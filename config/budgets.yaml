@@ -1,0 +1,10 @@
+# Spending caps, in dollars. "pnpm db:seed" loads this into the budget table.
+# run:* caps one run of that depth. month caps everything in a calendar month.
+# ask caps one question to the Brain before it must go to the Queue.
+
+budgets:
+  "run:light": 3
+  "run:standard": 12
+  "run:deep": 40
+  month: 150
+  ask: 0.5

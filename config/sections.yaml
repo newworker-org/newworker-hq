@@ -1,0 +1,48 @@
+# The sections of a Brain, by kind of Brain.
+# Taken from design/prototype/hq-preview-v3.html (SECS and OWN.SECS).
+# "pnpm db:seed" loads this into the section table. The order here is the order on screen.
+# us_only: nothing in this section may appear on a shared screen or a share link.
+
+company:
+  - code: I
+    name: Identity
+    color: "#E8A562"
+  - code: B
+    name: Business
+    color: "#C097E6"
+  - code: P
+    name: People
+    color: "#FFFFFF"
+  - code: D
+    name: Data
+    color: "#6BA6F2"
+  - code: H
+    name: Pain
+    color: "#E57C84"
+  - code: F
+    name: Fit
+    color: "#58C795"
+    us_only: true
+
+own:
+  - code: M
+    name: Market
+    color: "#E8A562"
+  - code: R
+    name: Relationships
+    color: "#FFFFFF"
+  - code: O
+    name: Offers
+    color: "#C097E6"
+  - code: D
+    name: Delivery
+    color: "#6BA6F2"
+  - code: C
+    name: Catalogue
+    color: "#58C795"
+  - code: "Y" # in quotes: some YAML readers take a bare Y for "yes"
+    name: Money
+    color: "#E57C84"
+  - code: L
+    name: Lessons
+    color: "#8E78E6"
