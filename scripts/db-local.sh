@@ -85,7 +85,23 @@ say_ready() {
   echo "database ready: postgres://$DB_USER:$DB_PASSWORD@localhost:$PORT/$DB_NAME"
 }
 
+# Two starts at the same moment must not both create the server. One waits for the other.
+take_lock() {
+  local lock="$DATA.lock" tries=0
+  mkdir -p "$(dirname "$DATA")"
+  until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+      echo "another start seems stuck. If none is running, remove $lock and try again." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  trap "rmdir '$lock' 2>/dev/null || true" EXIT
+}
+
 start() {
+  take_lock
   if is_up; then
     echo "a server already answers on port $PORT, using it"
     ensure_database

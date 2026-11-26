@@ -6,10 +6,10 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./lib/config.js";
+import { CONFIG_DIR, loadConfig } from "./lib/config.js";
 import { createScratchDatabase, databaseUrl, withClient } from "./lib/db.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
 import { seed } from "./lib/seed.js";
@@ -85,6 +85,39 @@ try {
   );
   assert.equal(reset.rows[0]?.model, config.routes.find((r) => r.job === "read")?.model);
   ok("seed keeps a route a person changed, --overwrite resets it");
+
+  // The price list is empty today. Prove the path works with one sample price.
+  const priced = mkdtempSync(join(tmpdir(), "hq-config-"));
+  cpSync(CONFIG_DIR, priced, { recursive: true });
+  const models = readFileSync(join(priced, "models.yaml"), "utf8").replace(
+    /^prices: \[\]$/m,
+    [
+      "prices:",
+      "  - model: ornek-model",
+      '    valid_from: "2026-11-26"',
+      "    source: https://example.com/ornek-prices",
+      "    usd_in: 1.5",
+      "    usd_out: 7.5",
+    ].join("\n"),
+  );
+  writeFileSync(join(priced, "models.yaml"), models);
+  await seed(scratch.url, { configDir: priced });
+  await seed(scratch.url, { configDir: priced });
+  const prices = await withClient(scratch.url, (c) =>
+    c.query(
+      "select model, valid_from::text, usd_in::float, usd_out::float, usd_cache_read from model_price",
+    ),
+  );
+  assert.deepEqual(prices.rows, [
+    {
+      model: "ornek-model",
+      valid_from: "2026-11-26",
+      usd_in: 1.5,
+      usd_out: 7.5,
+      usd_cache_read: null,
+    },
+  ]);
+  ok("a sample price loads into model_price, once");
 
   // 4. drift test
   const drift = spawnSync("pnpm", ["--filter", "@hq/contracts", "test:drift"], {

@@ -38,11 +38,9 @@ describe("the files in config/", () => {
   });
 
   it("routes every job from the events contract to a model", () => {
+    // Model names live only in config/, so this test names none.
     expect(config.routes.map((r) => r.job).sort()).toEqual([...ROUTING_JOBS].sort());
-    const model = (job: string) => config.routes.find((r) => r.job === job)?.model;
-    expect(model("read")).toBe("claude-haiku-5-5");
-    expect(model("plan")).toBe("claude-opus-5-5");
-    expect(model("argue")).toBe("claude-fable-5-2");
+    for (const r of config.routes) expect(r.model, r.job).not.toBe("");
   });
 
   it("has the five caps", () => {
@@ -68,7 +66,7 @@ describe("the loader refuses a broken file", () => {
 
   it("a job without a model", () => {
     const dir = copy();
-    edit(dir, "models.yaml", (t) => t.replace("  argue: claude-fable-5-2\n", ""));
+    edit(dir, "models.yaml", (t) => t.replace(/^ {2}argue: .*\n/m, ""));
     expect(() => loadConfig(dir)).toThrow(/models\.yaml/);
   });
 
@@ -78,14 +76,27 @@ describe("the loader refuses a broken file", () => {
     expect(() => loadConfig(dir)).toThrow(/no section Z/);
   });
 
+  const price =
+    'prices:\n  - model: ornek-model\n    valid_from: "2026-11-26"\n    usd_in: 1\n    usd_out: 2\n';
+
   it("a price without the page it came from", () => {
     const dir = copy();
-    edit(dir, "models.yaml", (t) =>
-      t.replace(
-        "prices: []",
-        'prices:\n  - model: ornek-model\n    valid_from: "2026-11-26"\n    usd_in: 1\n    usd_out: 2\n',
-      ),
-    );
+    edit(dir, "models.yaml", (t) => t.replace("prices: []", price));
     expect(() => loadConfig(dir)).toThrow(/models\.yaml/);
+  });
+
+  it("and takes a price that names its page", () => {
+    const dir = copy();
+    const source = "    source: https://example.com/ornek-prices\n";
+    edit(dir, "models.yaml", (t) => t.replace("prices: []", price + source));
+    expect(loadConfig(dir).prices).toEqual([
+      {
+        model: "ornek-model",
+        valid_from: "2026-11-26",
+        source: "https://example.com/ornek-prices",
+        usd_in: 1,
+        usd_out: 2,
+      },
+    ]);
   });
 });
