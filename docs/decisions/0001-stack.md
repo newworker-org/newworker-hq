@@ -33,6 +33,8 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Pages that need a browser | Playwright (Apache 2.0) | Only when a plain fetch fails |
 | File and folder upload | Plain multipart upload | tus is dropped: no release since January 2025, and 50 MB files do not need resuming |
 | Search the web | Brave Search API. Back-up: Tavily | About 1,000 free searches a month each |
+| PostgreSQL from Python | asyncpg (Apache 2.0) | psycopg is LGPL, which is outside the rule below |
+| PostgreSQL from TypeScript | `pg` (MIT) | The driver Hyperdrive recommends |
 
 Still to test on real files in task P1: whether page numbers survive in Docling and MarkItDown output, how much memory Docling needs, and Turkish quality on scans.
 

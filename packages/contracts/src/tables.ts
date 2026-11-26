@@ -1,4 +1,4 @@
-// One zod schema per table in db/migrations/0001_core.sql, written by hand.
+// One zod schema per table in db/migrations/, written by hand.
 // A schema describes one whole row as it is read from the database.
 // The drift test (test/db/drift.test.ts) fails when a table, a column, its type or a
 // "may be empty" differs between this file and the database.
@@ -16,6 +16,7 @@ import { z } from "zod";
 import {
   BRAIN_KINDS,
   BRAIN_STATES,
+  CLAIM_DATE_BASES,
   CLAIM_KINDS,
   CLAIM_KINDS_WITHOUT_PASSAGE,
   CLAIM_LIKELIHOODS,
@@ -23,6 +24,8 @@ import {
   CLAIM_SEEN_BY,
   CLAIM_STATES,
   CLAIM_TIES,
+  DOC_DATE_BASES,
+  DOC_KINDS,
   PERSON_ROLES,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
@@ -58,6 +61,7 @@ const fromText = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? Num
 const numeric = z.preprocess(fromText, z.number());
 const bigint = z.preprocess(fromText, z.number().int());
 const jsonObject = z.record(z.string(), z.unknown());
+const level = int.min(1).max(4);
 
 // ---------- people ----------
 export const person = z.object({
@@ -66,6 +70,20 @@ export const person = z.object({
   name: text,
   role: z.enum(PERSON_ROLES),
   created_at: timestamp,
+  disabled_at: timestamp.nullable(),
+});
+
+/** A signed-in browser. The cookie holds the token, the row only its hash. */
+export const session = z.object({
+  id: uuid,
+  token_sha256: text,
+  person_id: uuid,
+  created_at: timestamp,
+  last_seen_at: timestamp,
+  expires_at: timestamp,
+  ended_at: timestamp.nullable(),
+  ip: text.nullable(),
+  agent: text.nullable(),
 });
 
 // ---------- Brains ----------
@@ -88,6 +106,9 @@ export const section = z.object({
   color: text,
   us_only: bool,
   pos: int,
+  sensitivity_floor: level,
+  tip: text.nullable(),
+  found_in: text.nullable(),
 });
 
 export const question = z.object({
@@ -105,6 +126,8 @@ export const sectionSummary = z.object({
   body: text,
   claims_seen: int,
   written_at: timestamp,
+  sensitivity: level,
+  source_claims: z.array(uuid),
 });
 
 // ---------- records ----------
@@ -123,8 +146,8 @@ export const record = z.object({
   storage_key: text.nullable(),
   text_key: text.nullable(),
   lang: text.nullable(),
-  doc_kind: text.nullable(),
-  sensitivity: int.min(1).max(4),
+  doc_kind: z.enum(DOC_KINDS).nullable(),
+  sensitivity: level,
   state: z.enum(RECORD_STATES),
   batch_id: uuid.nullable(),
   sorted_by: text.nullable(),
@@ -132,6 +155,8 @@ export const record = z.object({
   created_by: uuid.nullable(),
   fetched_at: timestamp,
   meta: jsonObject,
+  doc_date: dateOnly.nullable(),
+  doc_date_basis: z.enum(DOC_DATE_BASES).nullable(),
 });
 
 export const passage = z.object({
@@ -141,6 +166,10 @@ export const passage = z.object({
   start_char: int.nullable(),
   end_char: int.nullable(),
   body: text,
+  context: text.nullable(),
+  // The database copies these two from the record. A writer never sets them.
+  brain_id: uuid,
+  sensitivity: level,
 });
 
 // ---------- things and claims ----------
@@ -181,15 +210,22 @@ export const claim = z.object({
   state: z.enum(CLAIM_STATES),
   replaces: uuid.nullable(),
   created_at: timestamp,
+  // When it was true. created_at is when the Brain learned it.
+  true_from: dateOnly.nullable(),
+  true_to: dateOnly.nullable(),
+  date_basis: z.enum(CLAIM_DATE_BASES).nullable(),
+  // The database raises this to the level of the record and of the section. It is never lower.
+  sensitivity: level,
 });
 
 type ClaimProof = Pick<
   z.infer<typeof claim>,
-  "kind" | "origin" | "about_id" | "to_id" | "relation" | "passage_id"
->;
+  "kind" | "origin" | "about_id" | "to_id" | "relation" | "record_id" | "passage_id"
+> &
+  Partial<Pick<z.infer<typeof claim>, "true_from" | "true_to">>;
 
 /**
- * The two rules the claim table checks across columns. Returns what is wrong, in plain words.
+ * The rules the claim table checks across columns. Returns what is wrong, in plain words.
  * An empty list means the database will not refuse the claim for these rules.
  */
 export function claimProblems(c: ClaimProof): string[] {
@@ -201,6 +237,12 @@ export function claimProblems(c: ClaimProof): string[] {
   if (c.origin === "worker" && !free.includes(c.kind) && c.passage_id === null) {
     problems.push(`A worker's ${c.kind} needs the passage it rests on.`);
   }
+  if (c.passage_id !== null && c.record_id === null) {
+    problems.push("A claim with a passage needs the record that passage is part of.");
+  }
+  if (c.true_from && c.true_to && c.true_to < c.true_from) {
+    problems.push("A claim cannot stop being true before it started.");
+  }
   return problems;
 }
 
@@ -209,6 +251,8 @@ export const claimTie = z.object({
   to_id: uuid,
   tie: z.enum(CLAIM_TIES),
   created_at: timestamp,
+  // The database copies this from the two claims, which must share a Brain.
+  brain_id: uuid,
 });
 
 // ---------- work ----------
@@ -292,7 +336,14 @@ export const modelPrice = z.object({
   usd_in: numeric,
   usd_out: numeric,
   usd_cache_read: numeric.nullable(),
+  // The 5-minute cache write price. The 1-hour price is usd_cache_write_1h.
   usd_cache_write: numeric.nullable(),
+  // A prompt longer than long_from_tokens pays usd_in_long and usd_out_long.
+  long_from_tokens: int.nullable(),
+  usd_in_long: numeric.nullable(),
+  usd_out_long: numeric.nullable(),
+  usd_cache_write_1h: numeric.nullable(),
+  source: text.nullable(),
 });
 
 export const budget = z.object({
@@ -353,6 +404,7 @@ export const audit = z.object({
 /** Every table, under its exact name in the database. The drift test walks this map. */
 export const tables = {
   person,
+  session,
   brain,
   section,
   question,
@@ -379,6 +431,7 @@ export const tables = {
 export type TableName = keyof typeof tables;
 
 export type Person = z.infer<typeof person>;
+export type Session = z.infer<typeof session>;
 export type Brain = z.infer<typeof brain>;
 export type Section = z.infer<typeof section>;
 export type Question = z.infer<typeof question>;

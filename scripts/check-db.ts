@@ -3,13 +3,14 @@
 //   2. a migration that fails leaves nothing behind, and an edited old migration is refused
 //   3. the seed loads, and a second run changes nothing
 //   4. the schemas in packages/contracts match the tables (the drift test)
+//   5. the Brain seal holds: every leak probe in db/probes/seal.sql answers "ok"
 // It works in fresh databases and drops them, also when it is stopped with Ctrl-C.
 
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFIG_DIR, loadConfig } from "./lib/config.js";
+import { CONFIG_DIR, loadConfig, REPO_ROOT } from "./lib/config.js";
 import { createScratchDatabase, databaseUrl, run, withClient } from "./lib/db.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
 import { seed } from "./lib/seed.js";
@@ -159,11 +160,13 @@ try {
   assert.equal(reset.rows[0]?.model, config.routes.find((r) => r.job === "read")?.model);
   ok("seed keeps a route a person changed, --overwrite resets it");
 
-  // The price list is empty today. Prove the path works with one sample price.
+  // A new price in the file is loaded once, with every column the provider prints.
   const priced = mkdtempSync(join(tmpdir(), "hq-config-"));
   cpSync(CONFIG_DIR, priced, { recursive: true });
-  const models = readFileSync(join(priced, "models.yaml"), "utf8").replace(
-    /^prices: \[\]$/m,
+  const before = readFileSync(join(priced, "models.yaml"), "utf8");
+  assert.match(before, /^prices:$/m, "config/models.yaml has no prices list");
+  const models = before.replace(
+    /^prices:$/m,
     [
       "prices:",
       "  - model: ornek-model",
@@ -171,6 +174,9 @@ try {
       "    source: https://example.com/ornek-prices",
       "    usd_in: 1.5",
       "    usd_out: 7.5",
+      "    usd_cache_write_1h: 3",
+      "    long_from_tokens: 100000",
+      "    usd_in_long: 4.5",
     ].join("\n"),
   );
   writeFileSync(join(priced, "models.yaml"), models);
@@ -178,7 +184,9 @@ try {
   await seed(scratch.url, { configDir: priced });
   const prices = await withClient(scratch.url, (c) =>
     c.query(
-      "select model, valid_from::text, usd_in::float, usd_out::float, usd_cache_read from model_price",
+      `select model, valid_from::text, usd_in::float, usd_out::float, usd_cache_read,
+              usd_cache_write_1h::float, long_from_tokens, usd_in_long::float, source
+         from model_price where model = 'ornek-model'`,
     ),
   );
   assert.deepEqual(prices.rows, [
@@ -188,6 +196,10 @@ try {
       usd_in: 1.5,
       usd_out: 7.5,
       usd_cache_read: null,
+      usd_cache_write_1h: 3,
+      long_from_tokens: 100000,
+      usd_in_long: 4.5,
+      source: "https://example.com/ornek-prices",
     },
   ]);
   ok("a sample price loads into model_price, once");
@@ -199,6 +211,25 @@ try {
   });
   assert.equal(drift, 0, "the drift test failed");
   ok("schemas in packages/contracts match the database");
+
+  // 5. leak probes. One file of plain SQL, run in one go. It rolls itself back.
+  const probeSql = readFileSync(join(REPO_ROOT, "db", "probes", "seal.sql"), "utf8");
+  const answers = await withClient(scratch.url, async (c) => {
+    const results = (await c.query(probeSql)) as unknown as { rows: Record<string, unknown>[] }[];
+    return results
+      .flatMap((r) => r.rows ?? [])
+      .map((row) => Object.values(row)[0])
+      .filter((v): v is string => typeof v === "string" && /^p\d\d /.test(v));
+  });
+  const wanted = [...probeSql.matchAll(/'(p\d\d) /g)].map((m) => m[1]);
+  assert.deepEqual(
+    answers.map((a) => a.slice(0, 3)).sort(),
+    [...new Set(wanted)].sort(),
+    "not every leak probe answered",
+  );
+  const bad = answers.filter((a) => !/: ok( \(.*\))?$/.test(a));
+  assert.deepEqual(bad, [], "a leak probe failed");
+  ok(`the Brain seal holds: ${answers.length} leak probes answered ok`);
 } finally {
   await scratch.drop();
 }

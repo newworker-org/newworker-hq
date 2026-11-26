@@ -25,7 +25,7 @@ A worker that is working rewrites its `worker_beat` row every 5 seconds with its
 
 ## Live
 
-A database trigger announces every new step on the channel `live`. The access service listens and sends it on to the browser as server-sent events at `GET /api/live`. The strip and the Live page read only this stream plus `worker_beat`. They never poll.
+The access service sends new steps to the browser as server-sent events at `GET /api/live`. While a browser is connected it reads the steps newer than the last one it sent, about once a second, by `(at, task_id, n)`. The browser itself never polls: the strip and the Live page read only this stream plus `worker_beat`. A database trigger also announces every step on the channel `live`. Where the database connection allows listening (a laptop, a plain server) the service may use it to wake up sooner. Through Hyperdrive it does not rely on it.
 
 ## Money
 

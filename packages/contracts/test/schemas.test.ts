@@ -28,6 +28,10 @@ const sampleClaim = {
   state: "live",
   replaces: null,
   created_at: "2026-11-26T10:00:00.000Z",
+  true_from: "2024-03-01",
+  true_to: null,
+  date_basis: "stated",
+  sensitivity: 1,
 };
 
 describe("row schemas", () => {
@@ -92,12 +96,14 @@ describe("claim rules", () => {
     about_id: null,
     to_id: null,
     relation: null,
+    record_id: null,
     passage_id: null,
   } as const;
 
   it("a worker's fact needs its passage, a worker's guess does not", () => {
     expect(claimProblems(base)).toHaveLength(1);
-    expect(claimProblems({ ...base, passage_id: id(4) })).toEqual([]);
+    expect(claimProblems({ ...base, record_id: id(3), passage_id: id(4) })).toEqual([]);
+    expect(claimProblems({ ...base, passage_id: id(4) })).toHaveLength(1);
     expect(claimProblems({ ...base, kind: "guess" })).toEqual([]);
     expect(claimProblems({ ...base, origin: "hand" })).toEqual([]);
   });
@@ -108,6 +114,32 @@ describe("claim rules", () => {
     expect(claimProblems({ ...line, about_id: id(6), to_id: id(7), relation: "funds" })).toEqual(
       [],
     );
+  });
+});
+
+describe("claim dates and levels", () => {
+  it("a claim cannot stop being true before it started", () => {
+    const dated = {
+      kind: "guess",
+      origin: "hand",
+      about_id: null,
+      to_id: null,
+      relation: null,
+      record_id: null,
+      passage_id: null,
+    } as const;
+    expect(
+      claimProblems({ ...dated, true_from: "2026-06-01", true_to: "2026-01-01" }),
+    ).toHaveLength(1);
+    expect(claimProblems({ ...dated, true_from: "2026-01-01", true_to: "2026-06-01" })).toEqual([]);
+    expect(claimProblems({ ...dated, true_from: "2026-01-01", true_to: null })).toEqual([]);
+  });
+
+  it("takes levels 1 to 4 and nothing else", () => {
+    expect(claim.safeParse({ ...sampleClaim, sensitivity: 3 }).success).toBe(true);
+    expect(claim.safeParse({ ...sampleClaim, sensitivity: 0 }).success).toBe(false);
+    expect(claim.safeParse({ ...sampleClaim, sensitivity: 5 }).success).toBe(false);
+    expect(claim.safeParse({ ...sampleClaim, date_basis: "guessed" }).success).toBe(false);
   });
 });
 
