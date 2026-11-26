@@ -3,20 +3,38 @@
 //   2. a migration that fails leaves nothing behind, and an edited old migration is refused
 //   3. the seed loads, and a second run changes nothing
 //   4. the schemas in packages/contracts match the tables (the drift test)
+// It works in fresh databases and drops them, also when it is stopped with Ctrl-C.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_DIR, loadConfig } from "./lib/config.js";
-import { createScratchDatabase, databaseUrl, withClient } from "./lib/db.js";
+import { createScratchDatabase, databaseUrl, run, withClient } from "./lib/db.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
 import { seed } from "./lib/seed.js";
 
 const ok = (line: string) => console.log(`  ok  ${line}`);
 const fails = async (work: () => Promise<unknown>, pattern: RegExp) =>
   assert.rejects(work, (e: unknown) => e instanceof Error && pattern.test(e.message));
+
+// Every temporary folder made below goes into this one, which is removed however this ends.
+// Commands started from here keep the outer folder: they must not write into one that goes away.
+const outerEnv = { ...process.env };
+const temp = mkdtempSync(join(tmpdir(), "hq-check-db-"));
+process.env.TMPDIR = temp; // tmpdir() reads it on every call
+process.on("exit", () => rmSync(temp, { recursive: true, force: true, maxRetries: 3 }));
+
+// 0. the account: a superuser, or one that skips row policies, would hide access mistakes.
+const who = await withClient(databaseUrl(), (c) =>
+  c.query("select rolsuper, rolbypassrls from pg_roles where rolname = current_user"),
+);
+assert.deepEqual(
+  who.rows[0],
+  { rolsuper: false, rolbypassrls: false },
+  "DATABASE_URL must log in as a plain account. For the local server: scripts/db-local.sh fix-roles",
+);
+ok("the database account is not a superuser and cannot skip row policies");
 
 const scratch = await createScratchDatabase(databaseUrl());
 try {
@@ -64,6 +82,50 @@ try {
   writeFileSync(join(edited, firstFile), "-- edited\n", { flag: "a" });
   await fails(() => migrate(scratch.url, edited), /changed after it was applied/);
   ok("an edited old migration is refused");
+
+  // More rules, on a database of their own: the last one leaves things behind.
+  const spare = await createScratchDatabase(databaseUrl());
+  try {
+    await migrate(spare.url);
+
+    const early = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    cpSync(MIGRATIONS_DIR, early, { recursive: true });
+    writeFileSync(join(early, "0000_early.sql"), "create table ornek_early (id int);\n");
+    await fails(() => migrate(spare.url, early), /0000_early\.sql sorts before .* already applied/);
+    ok("a new migration that sorts before an applied one is refused");
+
+    // The seed stops when it cannot make the own Brain, and when the files lost a row.
+    const one = (sql: string) => withClient(spare.url, (c) => c.query(sql));
+    await one("insert into brain (kind, slug, name) values ('company', 'newworker', 'Örnek A.Ş.')");
+    await fails(() => seed(spare.url), /own Brain could not be made.*slug "newworker"/);
+    assert.equal((await one("select 1 from section")).rowCount, 0, "the seed left rows behind");
+    await one("delete from brain");
+    await seed(spare.url);
+    await one(`insert into section (brain_kind, code, name, color, pos)
+               values ('company', 'Z', 'Örnek', '#FFFFFF', 99)`);
+    await one(`insert into question (brain_kind, code, section_code, label, body, pos)
+               values ('company', 'Z1', 'Z', 'Örnek', 'Örnek?', 99)`);
+    await fails(() => seed(spare.url), /config\/ do not: section company Z, question company Z1\./);
+    ok("the seed stops when the own Brain's slug is taken, and names rows the files lost");
+
+    const own = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    cpSync(MIGRATIONS_DIR, own, { recursive: true });
+    writeFileSync(
+      join(own, "9997_commits.sql"),
+      "create table ornek_first (id int);\ncommit;\ncreate table ornek_second (id int);\n",
+    );
+    await fails(() => migrate(spare.url, own), /9997_commits\.sql ended its own transaction/);
+    writeFileSync(
+      join(own, "9997_commits.sql"),
+      "create table ornek_third (id int);\ncommit;\nselect no_such_function();\n",
+    );
+    await fails(() => migrate(spare.url, own), /9997_commits\.sql ended its own transaction/);
+    const recorded = await one("select 1 from schema_migrations where name like '9997%'");
+    assert.equal(recorded.rowCount, 0);
+    ok("a migration with its own commit is refused and not recorded");
+  } finally {
+    await spare.drop();
+  }
 
   // 3. seed
   const config = loadConfig();
@@ -131,11 +193,11 @@ try {
   ok("a sample price loads into model_price, once");
 
   // 4. drift test
-  const drift = spawnSync("pnpm", ["--filter", "@hq/contracts", "test:db"], {
-    stdio: "inherit",
-    env: { ...process.env, DATABASE_URL: scratch.url },
+  const drift = await run("pnpm", ["--filter", "@hq/contracts", "test:db"], {
+    ...outerEnv,
+    DATABASE_URL: scratch.url,
   });
-  assert.equal(drift.status, 0, "the drift test failed");
+  assert.equal(drift, 0, "the drift test failed");
   ok("schemas in packages/contracts match the database");
 } finally {
   await scratch.drop();
