@@ -22,7 +22,7 @@ The HQ is a sibling of the product, not the product. It shares the spine (record
 
 | # | Change | Book | Why it matters here |
 |---|---|---|---|
-| 1 | Seal each Brain in the database: row policies on every knowledge table. Only the login role sets the Brain and the person, once per transaction. Share links read through their own database role, capped at level 2 | T10.1, T10.4, T15.4 | Today the seal is a coding rule. On the book's test database a cap kept in a setting was forged, and one forged query read 240,000 rows |
+| 1 | Seal each Brain in the database: rules on every knowledge table that decide row by row, and hold for every account. Each piece of work names its service and its Brain. Without a Brain it gets no rows. A request through a share link signs in with an account of its own, capped at level 2. The seal stops a query that forgot its Brain. It does not stop the access service from naming any Brain: see `docs/contracts/data.md` | T10.1, T10.4, T15.4 | Today the seal is a coding rule. On the book's test database a cap kept in a setting was forged, and one forged query read 240,000 rows |
 | 2 | No default sensitivity. A file nobody has sorted is level 3 until sorted | T10.7, audit change D | Our column defaults to level 1 and the drop to level 2. A low default fails open |
 | 3 | Every claim carries when it was true and when we learned it, with the book's five date rules | T4.3 | An article from 2023 must not read as today's fact |
 | 4 | Workers never fetch the web themselves. The record service fetches, stores the page as a record and flags text that addresses an AI. Fetch is read only. No tool takes a free address to send to | T8.7, T11.7 | Open web pages are where planted orders live |
@@ -49,7 +49,7 @@ The HQ is a sibling of the product, not the product. It shares the spine (record
 | Book | HQ | Consequence |
 |---|---|---|
 | The customer's Google Cloud, Frankfurt, Claude on Vertex AI in the EU (T1, T12.2) | Cloudflare in front, Claude on our own API key | The HQ does not rehearse a customer install, and model processing is not EU-only. Until that changes, the HQ holds public material and our own notes. Files a prospect gives us in confidence stay out |
-| No passwords with us (T10.10) | Name and password, no sign-up (asked for on 2026-11-26) | We hash, lock out after five wrong tries, keep sessions on the server. Recommended: Cloudflare's free e-mail-code gate in front before real data goes in |
+| No passwords with us (T10.10) | Followed since the evening of 2026-11-26: Cloudflare Access checks a code sent by e-mail, for listed addresses only. No sign-up. The first plan that day was name and password | We store no password. Sessions are kept in the database |
 | An ontology file and a generator (T3.1, T3.2, T14.2) | Fixed tables and fixed claim kinds | One user of the model, so a generator buys nothing |
 | Meaning search with vectors (T9.1, T9.2) | Word search and links first | A company Brain is far under the book's 20,000-passage line for exact search |
 | No worker opens the web | The research motor reads the open web, through change 4 | The point of the HQ is outside research |

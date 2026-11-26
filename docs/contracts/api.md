@@ -28,7 +28,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 `SectionCount` is `{ code, name, color, us_only, pos, claims }`.
 
-`LiveStep` is one `run_step` row without `message`, plus the Brain's `slug` and `name`.
+`LiveStep` is one `run_step` row without `message`, plus the Brain's `slug` and `name`. It carries `seq`, the step's number. `cursor` is the highest `seq` sent so far, as text. An answer may hold steps the screen already has, because the service reads a short way behind the cursor: the screen drops them by `seq`.
 
 ## Later phases
 
