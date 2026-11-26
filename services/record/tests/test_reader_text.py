@@ -1,0 +1,171 @@
+"""Plain text, Markdown and CSV. Every sample is written here, with invented content."""
+
+import codecs
+from datetime import date
+from pathlib import Path
+
+import pytest
+from reader_checks import check_result
+
+from record_service.reader import ReadResult, read_file
+
+pytestmark = pytest.mark.usefixtures("no_network")
+
+LETTERS = "ı İ ş Ş ğ Ğ ç Ç ö Ö ü Ü"
+NOTE = (
+    f"Örnek Belediyesi toplantı notu. Harfler: {LETTERS}.\n\n"
+    "Dr. Örnek Yılmaz ve Örnek Yapı A.Ş. temsilcisi katıldı. Tutar 1.250,75 TL olarak "
+    "12.03.2025 tarihinde ödendi. Bu not bir örnek için yazıldı ve gerçek değildir.\n"
+)
+
+
+def read(tmp_path: Path, name: str, data: bytes, mime: str | None = None) -> ReadResult:
+    path = tmp_path / name
+    path.write_bytes(data)
+    found = read_file(path, mime=mime)
+    check_result(found)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("data", "encoding"),
+    [
+        (NOTE.encode("utf-8"), "utf-8"),
+        (codecs.BOM_UTF8 + NOTE.encode("utf-8"), "utf-8-sig"),
+        (NOTE.encode("iso-8859-9"), "iso-8859-9"),
+        # Curly quotes and a long dash exist in Windows-1254 and not in ISO-8859-9.
+        (NOTE.replace("Harfler", "“Harfler” —").encode("cp1254"), "windows-1254"),
+        (NOTE.encode("utf-16"), "utf-16"),
+        (NOTE.replace("\n", "\r\n").encode("utf-8"), "utf-8"),
+    ],
+)
+def test_turkish_letters_survive_every_encoding(tmp_path: Path, data: bytes, encoding: str) -> None:
+    found = read(tmp_path, "not.txt", data)
+    assert found.state == "parsed"
+    assert found.encoding == encoding
+    assert LETTERS in found.text
+    assert "\r" not in found.text and "﻿" not in found.text
+    assert found.text.startswith("Örnek Belediyesi") and found.text.endswith("gerçek değildir.")
+    assert (found.lang, found.mime, found.pages_count) == ("tr", "text/plain", 1)
+    assert found.bytes == len(data)
+
+
+def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
+    found = read(tmp_path, "not.txt", NOTE.encode())
+    assert found.title is None and found.author is None
+    assert found.doc_date is not None and found.doc_date_basis == "file"
+    assert found.sha256 is not None and len(found.sha256) == 64
+
+
+MARKDOWN = """---
+title: "Örnek Proje Raporu"
+author: Örnek Yazar
+date: 12.03.2025
+---
+
+# Örnek Proje Raporu
+
+Bu rapor **Örnek Belediyesi** için yazıldı. ![logo](https://example.invalid/logo.png)
+
+Alt Başlık
+----------
+
+Ayrıntı için [bağlantı](https://example.invalid/sayfa) verildi.
+
+```
+# bu bir başlık değil
+| bu | tablo | değil |
+```
+
+## [Bütçe](https://example.invalid/butce) ve `süre`
+
+| Kalem | Tutar |
+|:------|------:|
+| Örnek Köprü | 1.250,75 |
+"""
+
+
+def test_markdown_headings_tables_code_and_stated_facts(tmp_path: Path) -> None:
+    found = read(tmp_path, "rapor.md", MARKDOWN.encode())
+    assert found.state == "parsed" and found.mime == "text/markdown"
+    assert (found.title, found.author) == ("Örnek Proje Raporu", "Örnek Yazar")
+    assert (found.doc_date, found.doc_date_basis) == (date(2025, 3, 12), "stated")
+    contexts = [passage.context for passage in found.passages]
+    assert contexts == [
+        "Örnek Proje Raporu",
+        "Örnek Proje Raporu",
+        "Örnek Proje Raporu > Alt Başlık",
+        "Örnek Proje Raporu > Bütçe ve süre > Kalem | Tutar",
+    ]
+    assert "# bu bir başlık değil" in found.passages[2].body
+    assert found.passages[3].body.endswith("| Örnek Köprü | 1.250,75 |")
+    # Markdown is kept as written: nothing is rendered and no address is followed.
+    assert "![logo](https://example.invalid/logo.png)" in found.text
+
+
+def test_markdown_is_believed_from_the_stated_type_when_the_name_says_nothing(
+    tmp_path: Path,
+) -> None:
+    found = read(tmp_path, "yukleme-0001", b"# \xc3\x96rnek\n\nMetin.\n", mime="text/markdown")
+    assert found.mime == "text/markdown" and found.title == "Örnek"
+
+
+def test_the_original_name_is_a_hint_when_the_kept_copy_has_another_name(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "3f9a1c"  # a kept copy is named by its key, not by its file name
+    path.write_bytes("# Örnek Başlık\n\nMetin burada.\n".encode())
+    found = read_file(path, name="toplantı notu.md")
+    assert found.mime == "text/markdown"
+    untitled = tmp_path / "7b2e"
+    untitled.write_bytes("Başlıksız kısa not.".encode())
+    assert read_file(untitled, name="örnek not.txt").passages[0].context == "örnek not"
+
+
+CSV_ROWS = [
+    "Proje;Tutar (TL);Tarih;Not",
+    'Örnek Köprü;1.250,75;12.03.2025;"İlk ödeme; gecikmeli"',
+    "Örnek Yol;980,00;01.04.2025;",
+    ";;;",
+    'Örnek Okul;12.500,00;15.04.2025;"İki satırlı\nnot"',
+]
+
+
+def test_csv_with_turkish_numbers_is_one_table_on_one_page(tmp_path: Path) -> None:
+    found = read(tmp_path, "odemeler.csv", "\r\n".join(CSV_ROWS).encode("cp1254"))
+    assert found.state == "parsed" and found.mime == "text/csv"
+    assert found.text.split("\n") == [
+        "Proje | Tutar (TL) | Tarih | Not",
+        "Örnek Köprü | 1.250,75 | 12.03.2025 | İlk ödeme; gecikmeli",
+        "Örnek Yol | 980,00 | 01.04.2025 |",
+        "Örnek Okul | 12.500,00 | 15.04.2025 | İki satırlı not",
+    ]
+    assert [p.context for p in found.passages] == ["odemeler > Proje | Tutar (TL) | Tarih | Not"]
+    assert found.pages_count == 1
+
+
+def test_a_long_csv_is_cut_between_rows_and_every_piece_names_the_columns(
+    tmp_path: Path,
+) -> None:
+    rows = ["Ad,Tutar,Tarih"] + [f"Örnek {n},{n}.5,2025-03-{n % 28 + 1:02d}" for n in range(300)]
+    found = read(tmp_path, "uzun.csv", "\n".join(rows).encode())
+    assert len(found.passages) > 5
+    assert {p.context for p in found.passages} == {"uzun > Ad | Tutar | Tarih"}
+    assert all(p.body.split("\n")[-1].count("|") == 2 for p in found.passages)
+
+
+def test_a_csv_without_a_header_row_names_no_columns(tmp_path: Path) -> None:
+    found = read(tmp_path, "sayilar.csv", b"1;2;3\n4;5;6\n")
+    assert [p.context for p in found.passages] == ["sayilar"]
+
+
+def test_a_csv_with_a_quote_that_never_closes_is_still_read(tmp_path: Path) -> None:
+    rows = ["Ad;Not", 'Örnek A;"açık kalan tırnak'] + [f"Örnek {n};{'x' * 600}" for n in range(300)]
+    found = read(tmp_path, "bozuk.csv", "\n".join(rows).encode())
+    assert found.state == "parsed"
+    assert "Örnek 299 |" in found.text
+
+
+def test_a_formula_in_a_cell_is_text_and_nothing_is_worked_out(tmp_path: Path) -> None:
+    found = read(tmp_path, "formul.csv", b'Ad;Deger\n\xc3\x96rnek;=1+1\nKomut;=cmd|"/c calc"!A1\n')
+    assert "=1+1" in found.text and "2" not in found.text
