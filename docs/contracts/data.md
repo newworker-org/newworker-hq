@@ -25,16 +25,16 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The six knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account, also for the account that owns the tables. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The six knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
-5. **Us or room.** `seen_by = 'room'` may appear on a shared screen or a share link. Guesses, ideas, objections, prices and every claim in a `us_only` section are `us`.
+5. **Us or room.** `seen_by = 'room'` may appear on a shared screen or a share link. Guesses, ideas, objections, prices and every claim in a `us_only` section are `us`. The database refuses a guess, an idea or an objection marked for the room, and a share link never reads a `us_only` section. Prices are not a kind of claim, so that part is the writer's care.
 6. **People.** Roles and public statements only. No private details. A person is never merged on a name alone.
-7. **Proposed first.** Anything from a share link, and anything a worker's card marks "a person signs", is written with state `proposed` and a `queue_item`. It turns `live` only on a yes.
+7. **Proposed first.** Anything a worker's card marks "a person signs" is written with state `proposed` and a `queue_item`. It turns `live` only on a yes. The same will hold for anything a guest sends through a share link. That is not built yet: see "What a share link reads".
 8. **Ids only in tasks.** `task.input` holds ids, never content.
 9. **Levels, and no default.** Every record, passage, thing, claim and summary has a level (`sensitivity`): 1 public, 2 internal, 3 personal data, 4 secret. The database refuses any other number. See "Levels" below for who sets what.
-10. **Share links are capped in the database.** A request that comes through a share link has its own account, which can do nothing but what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing.
+10. **Share links are capped in the database.** A request that comes through a share link has its own account. Of our data it can reach only what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing, and so does a link to an archived Brain. What that account can still do to the server itself is listed there too.
 11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`). A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
 
 ## Levels
@@ -51,26 +51,41 @@ Only two levels are written by code. Every other level is worked out by the data
 
 - **Floors.** A section has a floor, the lowest level anything in it can have. People (company Brains) and Relationships (our own Brain) are 3. The rest are 1.
 - **Stating a level.** Code may only raise: write `sensitivity_stated` on a claim or a thing. Writing `sensitivity` on a passage, thing, claim or summary does nothing. So no writer can state less than the source has, and a claim about a person is level 3 in any section.
-- **When a level changes.** Sorting a record, raising a thing or changing a floor moves the passages, things and claims that rest on it, up or down, at once. A level stated higher stays. When two writers meet at the same moment, one waits for the other, so a new claim never keeps an old, lower level.
-- **Unknown sections.** A claim, thing or summary in a section that its kind of Brain does not have is refused. Sector Brains have no sections yet, so they cannot hold claims or things until task C3 gives them some.
+- **When a level changes.** Sorting a record, raising a thing or changing a floor moves the passages, things and claims that rest on it, up or down, at once. A level stated higher stays. When two writers meet at the same moment, one waits for the other, and one of them may be told to try again. So a new claim never keeps an old, lower level. This holds at the default isolation level ("read committed"). A writer at "repeatable read" can keep an old, lower level, so the data modules never use that level for writes.
+- **Unknown sections.** A claim, thing or summary in a section that its kind of Brain does not have is refused. Sector Brains have no sections yet, so they cannot hold claims or things until task C3b gives them some.
 
 ## What a share link reads
 
 Only this, in the one Brain the link belongs to:
 
 - **Claims** that are level 2 or lower, `live`, marked `seen_by = 'room'`, and in a section the link lists. A section that is `us_only`, or has a floor above 2, is left out whatever the link lists. So People can never be shown.
-- **A record, a passage or a thing** only when one of those claims rests on it or names it, and it is itself level 2 or lower. A person is never shown.
-- **Its own Brain's name.** Not the names of other Brains.
+- **A record, a passage or a thing** only when one of those claims rests on it or names it, and it is itself level 2 or lower. A thing must also sit in a section the link may show. A person is never shown.
+- **Sections and questions** only of the sections it may show, and only of its own Brain's kind. Without a good link it reads none.
+- **Its own Brain's name.** Not the names of other Brains, and not its kind or state.
 - **Not everything in a row.** It cannot read who or which worker wrote a claim, where a file is stored, or a Brain's summary.
 - **No summaries**, no people, no tasks, no steps, nothing else.
 
-It may write one thing: a line in `share_open` that says its own link was opened.
+A link stops reading when it runs out, from the next statement on, also inside a piece of work that is still open. The same when it is revoked or its Brain is archived.
+
+**What it writes.** One thing: a line in `share_open` that says its own link was opened. The database writes the time itself. The line may name a section the link shows, and a length of time up to one day. The database does not limit how many such lines a link writes: the access service does.
+
+**What is not built.** A share link only reads and notes openings today. Answers, flags and files from a guest come with the Share task (SH1 on the board). Each will go through one narrow function added by a later migration, and be written as `proposed` with a Queue item. Until then `allow_answers` and `allow_flags` on a link do nothing.
+
+**What the guest account can still do to the server.** These are not our data, and on a hosted database we are not the server's own account, so we cannot take them away:
+
+- take the server's shared locks, which can hold up a migration (the migration runner waits 30 seconds, then stops and names the holder)
+- store large objects, which uses disk
+- see how many rows each table has, roughly, and the names of tables and columns
+- see the statements that other sessions of the same guest account are running
+- change its own password and its own settings
+
+It matters little, for one reason: nobody outside ever writes a statement for that account. It only runs our own fixed statements, with values passed as parameters. The hash of the token is always such a parameter, never part of the statement's text.
 
 ## What the seal stops, and what it does not
 
 The seal is a second lock, kept in the database, behind the code.
 
-It stops three things. A query that forgot to name its Brain gets no rows, not every Brain's rows. A share link cannot reach outside what its link allows, whatever the request asks for. The record service cannot read or write a claim, a thing or a summary at all.
+It stops three things. A query that forgot to name its Brain gets no rows, not every Brain's rows. That holds as long as the Brain is named for one piece of work only, as "For the developer" below says. A share link cannot reach outside what its link allows, whatever the request asks for. The record service cannot read or write a claim, a thing or a summary at all.
 
 It does not stop the access service from naming any Brain. That service works for founders who may see every Brain, so it can name each of them, one after the other. The record service can do the same, for records and passages only. If text from outside ever became part of a SQL statement inside the access service, that statement could name any Brain too. That is why SQL takes parameters only and is never built from text, and why this is checked in review. Tasks, steps and Queue items are not sealed yet: Live and the Queue show every Brain to a founder. Closing them further is task C3.
 
@@ -80,14 +95,14 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 
 | Table | Record service (Python) | Access service (TypeScript) |
 |---|---|---|
-| `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting) | reads, and creates `record` rows for typed notes and uploads |
+| `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting) | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits) |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
-| `section`, `question` | reads | reads |
+| `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot make a task or change a budget | everything |
 | `run_step` | adds steps for its own two workers, on their own tasks. Cannot read steps | adds and reads. Nobody changes a step |
 | `worker_beat` | writes the beats of its own two workers | everything |
-| `queue_item` | adds `sort` items, for the Brain it named or for none | everything |
+| `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | people, sessions, share links, budgets, prices, audit, all other tables | nothing | reads and writes |
 
 ## Accounts in the database
@@ -99,7 +114,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing a Brain, by a named job | read and delete every knowledge row |
+| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the six knowledge tables. It adds and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -111,7 +126,7 @@ A service signs in with an account of its own, made by `pnpm db:logins`. Each ac
 
 - A share-link request uses `hq_guest` from its first statement to its last. That account cannot become `hq_app`, `hq_maint` or the owner, so nothing a request sends can lift the cap. `pnpm check` signs in as each account and tries.
 - No service ever signs in as `hq_maint` or as the owner. The owner's address, `DATABASE_URL`, is for migrations, the seed and tests only.
-- Passwords come from `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD`. On a developer's own machine a missing password becomes the account's own name. Anywhere else `pnpm db:logins` stops when one is missing.
+- Passwords come from `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD`. When the database is on the same machine, a missing password becomes the account's own name. Anywhere else `pnpm db:logins` stops when one is missing. "The same machine" is decided from the host the database driver really connects to (`localhost`, `127.0.0.1`, `::1` or a socket folder), not from how the address looks.
 - No account but the owner can make temporary tables, and every function in the database looks for its tables by their full name. Without both, a temporary table could stand in for a real one.
 
 For the developer, the exact words. One piece of work is one transaction, and it starts like this:
@@ -121,7 +136,11 @@ begin;
 set local role hq_app;                                -- or hq_ingest, or hq_share
 select set_config('hq.brain', $1, true);              -- the Brain's id. hq_app and hq_ingest
 select set_config('hq.share_token_sha256', $1, true); -- the SHA-256 of the link's token, never the token. hq_share
+-- the work
+commit;
 ```
+
+Only this form, always inside a transaction: `set local role`, and `set_config(…, true)`. Never `set role`, `set session …` or `set_config(…, false)`. Those last for the whole connection, and connections are reused: the next request would start with the last request's Brain already named. A test in each service reads its source and fails when another form appears (`services/access/test/sql-forms.test.ts`, `services/record/tests/test_sql_forms.py`).
 
 ## The owner, migrations and dumps
 
@@ -131,12 +150,16 @@ The account that owns the tables is held to the seal too. It reads and changes s
 set local hq.all_brains = 'on';
 ```
 
-No other account gains anything from saying it.
+No other account gains anything from saying it. Three things to know about the owner:
 
-- **Migrations.** A migration that changes rows of a sealed table starts with that line. Without it the change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that changes a sealed table without the line.
+- **It is trusted.** The seal protects against a mistake by the owner, not against the owner. It can switch the line on whenever it likes, and it can take on the rights `hq_maint`.
+- **`set local` ends with the transaction.** Our code uses only that form. A plain `set hq.all_brains = 'on'` would last for the whole connection, so it is never written.
+- **Two accounts are not held at all.** The server's own account skips every row rule. So does an owner on a host that lets its owner skip them. That is why no service signs in as the owner (see `docs/plan.md`).
+
+- **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing** a Brain is done with the rights `hq_maint`, by a named job, and written to `audit`.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the six knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (E1 on the board) and its own migration.
 
 ## Changing this contract
 

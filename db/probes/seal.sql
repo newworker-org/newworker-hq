@@ -3,6 +3,7 @@
 -- One "LEAK" or "FAIL" fails "pnpm check". Plain SQL, run in one go by scripts/check-db.ts
 -- on a freshly migrated database, as the owner of the tables. Everything is rolled back at the end.
 -- scripts/check-db.ts holds the list of probe numbers. A probe that is removed here fails the check there.
+-- A probe keeps its number for good. Probes 82 to 93 were added later and stand next to the probes they belong with.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -558,7 +559,7 @@ update section set sensitivity_floor = 1 where brain_kind = 'company' and code =
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
 --   task, run_step, queue_item   Live and the Queue show every Brain to a founder. Sealing them is task C3.
---                                The record service is held to its own rows by rules of their own (probes 50 to 63).
+--                                The record service is held to its own rows by rules of their own (probes 50 to 63, and 91).
 --   share_link                   Read only by the access service and, through three functions, by a share link.
 select pg_temp.same('p72 every table with brain_id is sealed, or is on the written list',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c join pg_attribute a on a.attrelid = c.oid

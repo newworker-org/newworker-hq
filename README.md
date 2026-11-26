@@ -72,14 +72,19 @@ A migration file is `db/migrations/NNNN_short_name.sql` with the next free numbe
 in one transaction. So the runner cannot run `create index concurrently`, and it refuses a file
 with its own `commit`.
 
-The owner of the tables is held to the Brain seal too. A migration that changes rows of `record`,
-`passage`, `thing`, `claim`, `claim_tie` or `section_summary` must start with this line:
+The owner of the tables is held to the Brain seal too. A migration that names `record`,
+`passage`, `thing`, `claim`, `claim_tie` or `section_summary` anywhere, to read or to change,
+must have this line as its first statement:
 
 ```sql
 set local hq.all_brains = 'on';
 ```
 
-Without it the change would touch no row and say nothing. The runner refuses such a file.
+Without it the file would read and change no row there, and say nothing. The runner refuses
+such a file.
+
+Only one runner works on a database at a time. A second one waits up to 30 seconds for the
+first, then stops and names the session that holds the lock.
 
 ### Check everything
 
