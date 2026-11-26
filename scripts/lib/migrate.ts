@@ -3,6 +3,15 @@
 // Safe to run again: applied files are skipped.
 // Safe to run from two places at once: each transaction takes a lock first. The lock lasts
 // only for that transaction, so the runner also works through a connection pooler.
+//
+// What it refuses, with the file's name:
+//   - a .sql file whose name is not four digits, an underscore and a short name
+//   - two files with the same number
+//   - a new file that sorts before one already applied
+//   - a file that was edited after it was applied, or that is gone
+//   - a file that ends the transaction itself ("commit" or "rollback" in it)
+// What it cannot do: a statement that may not run in a transaction, such as
+// "create index concurrently".
 
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -16,10 +25,31 @@ const LOCK = 4_815_162_342; // any fixed number: one runner at a time per databa
 
 export type MigrateResult = { applied: string[]; skipped: string[] };
 
+const FILE_NAME = /^(\d{4})_[a-z0-9_]+\.sql$/;
+
+/** Every .sql file in the folder, in the order they run. A wrong name stops here. */
 export function migrationFiles(dir: string = MIGRATIONS_DIR): string[] {
-  return readdirSync(dir)
-    .filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
+  const files = readdirSync(dir)
+    .filter((f) => f.toLowerCase().endsWith(".sql"))
     .sort();
+  const byNumber = new Map<string, string>();
+  for (const name of files) {
+    const number = FILE_NAME.exec(name)?.[1];
+    if (!number) {
+      throw new Error(
+        `${name} is not a migration name. Use four digits, an underscore, then small letters, ` +
+          "digits or underscores, like 0002_add_notes.sql",
+      );
+    }
+    const twin = byNumber.get(number);
+    if (twin) {
+      throw new Error(
+        `${twin} and ${name} have the same number. Give the newer one the next free number.`,
+      );
+    }
+    byNumber.set(number, name);
+  }
+  return files;
 }
 
 /** Runs the work in one transaction, after taking the runner's lock. */
@@ -54,6 +84,15 @@ export async function migrate(url: string, dir: string = MIGRATIONS_DIR): Promis
         throw new Error(`${name} was applied to this database but the file is gone.`);
       }
     }
+    const done = new Set(known.rows.map((row) => row.name));
+    const last = files.findLast((name) => done.has(name));
+    const early = files.find((name) => !done.has(name) && last !== undefined && name < last);
+    if (early) {
+      throw new Error(
+        `${early} sorts before ${last}, which is already applied. ` +
+          "A new migration takes the next number after the last one.",
+      );
+    }
 
     const result: MigrateResult = { applied: [], skipped: [] };
     for (const name of files) {
@@ -74,9 +113,30 @@ export async function migrate(url: string, dir: string = MIGRATIONS_DIR): Promis
           }
           return false;
         }
-        try {
-          await client.query(sql);
-        } catch (cause) {
+        // The transaction's number before and after: it changes when the file ends the
+        // transaction itself. Then the file did not run as one piece and nothing can undo it.
+        const xact = "select pg_current_xact_id()::text as id";
+        const opened = (await client.query<{ id: string }>(xact)).rows[0]?.id;
+        const failure = await client.query(sql).then(
+          () => undefined,
+          (cause: unknown) => ({ cause }),
+        );
+        // After a failure inside the transaction this question is refused too: then the
+        // file never left the transaction, and the number counts as unchanged.
+        const closed = await client.query<{ id: string }>(xact).then(
+          (asked) => asked.rows[0]?.id,
+          () => opened,
+        );
+        if (closed !== opened) {
+          throw new Error(
+            `${name} ended its own transaction: it has a "commit" or a "rollback" in it. ` +
+              "The runner wraps each file in one transaction, so take those lines out. " +
+              "What the file did before that line may now be in the database. It is not " +
+              "recorded as applied: look at the database before you run it again.",
+          );
+        }
+        if (failure) {
+          const { cause } = failure;
           const why = cause instanceof Error ? cause.message : String(cause);
           throw new Error(`${name} failed and was rolled back: ${why}`, { cause });
         }
