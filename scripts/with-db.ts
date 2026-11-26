@@ -4,9 +4,9 @@
 // workers on the same machine never share rows.
 //   pnpm with-db pnpm --filter @hq/access test
 //   pnpm with-db bash -c "cd services/record && uv run pytest"
+// Ctrl-C or "kill" stops the command and still drops the database.
 
-import { spawnSync } from "node:child_process";
-import { createScratchDatabase, databaseUrl } from "./lib/db.js";
+import { createScratchDatabase, databaseUrl, run } from "./lib/db.js";
 import { migrate } from "./lib/migrate.js";
 import { seed } from "./lib/seed.js";
 
@@ -21,12 +21,7 @@ let status = 1;
 try {
   await migrate(scratch.url);
   await seed(scratch.url);
-  const run = spawnSync(command, args, {
-    stdio: "inherit",
-    env: { ...process.env, DATABASE_URL: scratch.url },
-  });
-  if (run.error) console.error(`with-db: could not run ${command}: ${run.error.message}`);
-  status = run.status ?? 1;
+  status = await run(command, args, { ...process.env, DATABASE_URL: scratch.url });
 } finally {
   await scratch.drop();
 }
