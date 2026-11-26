@@ -1,0 +1,96 @@
+// The one place that talks to the access service. No other file calls fetch.
+// The calls and their shapes are in docs/contracts/api.md and @hq/contracts.
+
+import {
+  type API_ERROR_CODES,
+  apiError,
+  brainReply,
+  brainsReply,
+  meReply,
+  type newBrain,
+  newBrainReply,
+  signOutReply,
+  slug as slugShape,
+} from "@hq/contracts";
+import type { z } from "zod";
+
+/**
+ * A code from the contract, or one of our own three:
+ * "offline" when the browser has no network, "no_answer" when nothing usable came back in time,
+ * "bad_reply" when a success did not fit its shape.
+ */
+export type FailureCode = (typeof API_ERROR_CODES)[number] | "offline" | "no_answer" | "bad_reply";
+
+/** Every call that does not succeed throws this, and only this. */
+export class ApiFailure extends Error {
+  constructor(
+    readonly code: FailureCode,
+    readonly status: number | null,
+  ) {
+    super(code);
+    this.name = "ApiFailure";
+  }
+}
+
+/** The code of anything a call threw. The screen decides what to show from it. */
+export function failureCode(error: unknown): FailureCode {
+  return error instanceof ApiFailure ? error.code : "no_answer";
+}
+
+/** How long a call may take before it counts as no answer. */
+export const TIME_LIMIT_MS = 15_000;
+
+async function ask<T>(
+  shape: z.ZodType<T>,
+  path: string,
+  send?: { method: "POST"; body?: unknown },
+): Promise<T> {
+  let reply: Response;
+  let data: unknown;
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), TIME_LIMIT_MS);
+  try {
+    reply = await fetch(`/api${path}`, {
+      method: send?.method ?? "GET",
+      credentials: "same-origin",
+      // A redirect is Cloudflare sending the page to its sign-in. It is never followed.
+      redirect: "manual",
+      signal: limit.signal,
+      headers: {
+        accept: "application/json",
+        ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body: send?.body === undefined ? undefined : JSON.stringify(send.body),
+    });
+    data = await reply.json().catch(() => undefined);
+  } catch {
+    throw new ApiFailure(navigator.onLine === false ? "offline" : "no_answer", null);
+  } finally {
+    clearTimeout(timer);
+  }
+  // The contract: a 401 with any body, and a redirect to another site, both mean "not signed in".
+  if (reply.status === 401 || reply.type === "opaqueredirect") {
+    throw new ApiFailure("not_signed_in", reply.status);
+  }
+  if (!reply.ok) {
+    const refusal = apiError.safeParse(data);
+    throw new ApiFailure(refusal.success ? refusal.data.error : "no_answer", reply.status);
+  }
+  const parsed = shape.safeParse(data);
+  if (!parsed.success) throw new ApiFailure("bad_reply", reply.status);
+  return parsed.data;
+}
+
+export type NewBrain = z.input<typeof newBrain>;
+
+export const api = {
+  me: () => ask(meReply, "/me"),
+  signOut: () => ask(signOutReply, "/sign-out", { method: "POST" }),
+  brains: () => ask(brainsReply, "/brains"),
+  // A slug without the contract's shape names no Brain. It is never put in an address.
+  brain: async (slug: string) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    return ask(brainReply, `/brains/${slug}`);
+  },
+  newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
+};
