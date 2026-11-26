@@ -9,19 +9,19 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 | C1 | Plan, four contracts, first migration | coordinator | done | `docs/`, `db/migrations/0001_core.sql` |
 | R1 | Check open-source picks, licences, free-tier limits, model prices | research | done | `docs/decisions/0002-checked-facts.md`, picks changed in `0001-stack.md` |
 | D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | done | published as preview v4, waits for Muhammed's reaction |
-| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | doing | builds on D1a |
+| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | done | published as preview v5, waits for Muhammed's "this is it" |
 
 ## Phase 1: skeleton online
 
 | Id | Task | Line | State | Result |
 |---|---|---|---|---|
 | S1 | Repository skeleton: workspaces, checks, local database, migration runner, CI, shared types | all | done | pull request 1, merged after a second review and ten fixes |
-| A1 | Access service: sign-in, Brains API, Live, money wrapper, one test model call. It must refuse to start in production when `DEV_SIGN_IN_EMAIL` is set. It signs in as `hq_access`, and as `hq_guest` for a share link | access | todo | needs S1 |
-| H1 | HQ shell in the real look: places, empty states, strip, sign-in screen | screen | todo | needs S1 |
-| P1 | Record service: take a dropped file, keep it, read it into text and passages. It signs in as `hq_record`. Its two workers are `parser` and `fetcher` | record | todo | needs S1 |
+| A1 | Access service: sign-in, Brains API, Live, money wrapper, one test model call. It must refuse to start in production when `DEV_SIGN_IN_EMAIL` is set. It signs in as `hq_access`, and as `hq_guest` for a share link | access | doing | A1a (sign-in, Brains calls) is in work. A1b (Live, the money wrapper, one test model call) follows |
+| H1 | HQ shell in the real look: places, empty states, strip, sign-in screen | screen | done | pull request 3, merged after a second review and its fixes. 79 tests |
+| P1 | Record service: take a dropped file, keep it, read it into text and passages. It signs in as `hq_record`. Its two workers are `parser` and `fetcher` | record | review | the reader is built (pull requests 4 and 5, with a second reviewer). P1b, the runner that takes tasks and reads each file in a child process, follows |
 | X1 | Deploy: the Worker, the reader container, Hyperdrive, R2, secrets, the address, `pnpm db:logins` with three real passwords, no service signs in as the owner | all | blocked | needs Workers Paid, the API token, the database and the Claude key as repository secrets |
 
-| C2 | Contract changes from the technical book and the new sign-in: migration 0002 (the Brain seal and four sets of rights, three accounts for the services, levels worked out by the database, claim dates, passage context line, sessions for the e-mail gate, prices as printed), 93 leak probes in `pnpm check`, contract pages | coordinator | review | pull request 2, fixed after the second and the third review. See `docs/decisions/0003-technical-book.md` |
+| C2 | Contract changes from the technical book and the new sign-in: migration 0002 (the Brain seal and four sets of rights, three accounts for the services, levels worked out by the database, claim dates, passage context line, sessions for the e-mail gate, prices as printed), 93 leak probes in `pnpm check`, contract pages | coordinator | done | pull request 2, merged after three reviews. 93 leak probes. See `docs/decisions/0003-technical-book.md` |
 | C3a | Decide: seal or limit `task.handover`, `run_step.message` and `queue_item` for the access service. Live and the Queue show every Brain to a founder by design, so this needs a decision, not a quick rule | coordinator | todo | needs C2 |
 | C3b | Sections for sector Brains. They have none, so a sector Brain can hold no claim and no thing yet | coordinator | todo | needs C2 |
 | C3c | `model_price.source` may not be empty in the database | coordinator | todo | needs C2 |

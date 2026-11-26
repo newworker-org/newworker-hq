@@ -53,9 +53,9 @@ Ready-made knowledge-graph, memory or agent frameworks. They bring their own dat
 
 A permissive licence, alive in the last six months, and it replaces code we would otherwise write and maintain. Anything else needs a line in this folder.
 
-Permissive means: MIT, Apache 2.0, BSD, ISC, the Python Software Foundation licence, and MPL 2.0 when we use the package as it is and do not change its files (for example the certificate list `certifi`).
+Permissive means: MIT (and MIT-0, which asks for even less), Apache 2.0, BSD, ISC, the Python Software Foundation licence, and MPL 2.0 when we use the package as it is and do not change its files (for example the certificate list `certifi`).
 
-"Alive" has one exception, because a strict reading shuts out the standard readers for Office files: a library may be older than six months when the file format it reads is frozen, it is widely used, and it has no open security warning on the day we add it. Each such library gets a line below with that day.
+"Alive" has one exception, because a strict reading shuts out the standard readers for Office files: a library may be older than six months when the file format it reads is frozen, it is widely used, and it has no open security warning on the day we add it. Each such library gets a line below with that day. A small helper that such a library pulls in, and that reads no file by itself, is covered by the library's line: it is named there with its licence.
 
 A package that reads files people drop is held to more: no network use, no running of anything inside the file, and a test for each (see task P1).
 

@@ -36,6 +36,7 @@
   --color-section-4: #6ba6f2;
   --color-section-5: #ffffff;
   --color-section-6: #e57c84;
+  --color-section-7: #46dcfa;
 
   --font-*: initial;
   --font-sans: "Chivo", system-ui, sans-serif;
@@ -120,7 +121,7 @@
 }
 
 /* The mark of a section. The access service names its colour (data-color).
-   Only the six section colours are drawn. Any other colour stays an empty square. */
+   Only the seven section colours are drawn. Any other colour stays an empty square. */
 @utility section-mark {
   width: 12px;
   height: 12px;
@@ -148,5 +149,9 @@
   &[data-color="#e57c84" i] {
     border-color: var(--color-section-6);
     background: var(--color-section-6);
+  }
+  &[data-color="#46dcfa" i] {
+    border-color: var(--color-section-7);
+    background: var(--color-section-7);
   }
 }
