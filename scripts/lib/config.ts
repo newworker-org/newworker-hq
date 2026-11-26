@@ -18,7 +18,7 @@ const sectionSchema = z.strictObject({
   code: z.string().regex(/^[A-Z]$/, "one capital letter"),
   name: z.string().min(1),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "a colour like #E8A562"),
-  us_only: z.boolean().default(false),
+  us_only: z.boolean(),
 });
 
 const questionSchema = z.strictObject({

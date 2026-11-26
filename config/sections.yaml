@@ -7,18 +7,23 @@ company:
   - code: I
     name: Identity
     color: "#E8A562"
+    us_only: false
   - code: B
     name: Business
     color: "#C097E6"
+    us_only: false
   - code: P
     name: People
     color: "#FFFFFF"
+    us_only: false
   - code: D
     name: Data
     color: "#6BA6F2"
+    us_only: false
   - code: H
     name: Pain
     color: "#E57C84"
+    us_only: false
   - code: F
     name: Fit
     color: "#58C795"
@@ -28,21 +33,28 @@ own:
   - code: M
     name: Market
     color: "#E8A562"
+    us_only: false
   - code: R
     name: Relationships
     color: "#FFFFFF"
+    us_only: false
   - code: O
     name: Offers
     color: "#C097E6"
+    us_only: false
   - code: D
     name: Delivery
     color: "#6BA6F2"
+    us_only: false
   - code: C
     name: Catalogue
     color: "#58C795"
+    us_only: false
   - code: "Y" # in quotes: some YAML readers take a bare Y for "yes"
     name: Money
     color: "#E57C84"
+    us_only: false
   - code: L
     name: Lessons
     color: "#8E78E6"
+    us_only: false
