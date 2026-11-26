@@ -1,0 +1,60 @@
+# Runs "pnpm check" on every pull request and on main. The same script runs on a laptop.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hq
+          POSTGRES_PASSWORD: hq
+          POSTGRES_DB: hq
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U hq -d hq"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      # A throwaway database inside this job. Not a secret.
+      DATABASE_URL: postgres://hq:hq@localhost:54329/hq
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # takes the pnpm version from package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/record/uv.lock
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: uv sync --locked --project services/record
+
+      - run: pnpm check
