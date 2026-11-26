@@ -1,6 +1,6 @@
 # Rules for anyone, person or agent, working in this repository
 
-Read `docs/plan.md` and the four pages in `docs/contracts/` before you write code. They are short.
+Read `docs/plan.md` and the pages in `docs/contracts/` before you write code. They are short.
 
 ## Layout
 
