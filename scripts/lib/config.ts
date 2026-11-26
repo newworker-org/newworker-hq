@@ -47,6 +47,10 @@ const priceSchema = z.strictObject({
   long_from_tokens: z.number().int().positive().optional(),
   usd_in_long: z.number().nonnegative().optional(),
   usd_out_long: z.number().nonnegative().optional(),
+  // The long tier has its own cache prices.
+  usd_cache_read_long: z.number().nonnegative().optional(),
+  usd_cache_write_long: z.number().nonnegative().optional(),
+  usd_cache_write_1h_long: z.number().nonnegative().optional(),
 });
 
 const exactKeys = <K extends string, V extends z.ZodType>(keys: readonly K[], value: V) =>

@@ -10,6 +10,9 @@
 //   - a new file that sorts before one already applied
 //   - a file that was edited after it was applied, or that is gone
 //   - a file that ends the transaction itself ("commit" or "rollback" in it)
+//   - a file that changes rows of a sealed table without "set local hq.all_brains = 'on'".
+//     The owner of the tables is held to the Brain seal too, so such a change would touch
+//     no row and say nothing (and touch every row on a server where the owner skips the seal)
 // What it cannot do: a statement that may not run in a transaction, such as
 // "create index concurrently".
 
@@ -50,6 +53,24 @@ export function migrationFiles(dir: string = MIGRATIONS_DIR): string[] {
     byNumber.set(number, name);
   }
   return files;
+}
+
+const SAYS_ALL_BRAINS = /set\s+local\s+hq\.all_brains\s*(=|to)\s*'on'/i;
+
+/**
+ * The sealed tables that the file changes rows of without saying "set local hq.all_brains = 'on'".
+ * It reads the words of the file, with comments taken out, so it can be wrong in one way only:
+ * it may name a table that the file changes inside a function. Adding the line costs nothing.
+ */
+export function unsaidSealedChanges(sql: string, sealed: string[]): string[] {
+  const words = sql.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  if (SAYS_ALL_BRAINS.test(words)) return [];
+  return sealed.filter((table) =>
+    new RegExp(
+      `\\b(update|delete\\s+from|insert\\s+into|merge\\s+into|copy)\\s+(only\\s+)?(public\\.)?"?${table}"?(?![\\w"])`,
+      "i",
+    ).test(words),
+  );
 }
 
 /** Runs the work in one transaction, after taking the runner's lock. */
@@ -112,6 +133,24 @@ export async function migrate(url: string, dir: string = MIGRATIONS_DIR): Promis
             );
           }
           return false;
+        }
+        // Sealed tables are the ones whose row rules are forced on their owner.
+        const sealed = await client.query<{ name: string }>(
+          `select c.relname as name from pg_class c
+            where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+              and c.relrowsecurity and c.relforcerowsecurity`,
+        );
+        const unsaid = unsaidSealedChanges(
+          sql,
+          sealed.rows.map((r) => r.name),
+        );
+        if (unsaid.length > 0) {
+          throw new Error(
+            `${name} changes rows of a sealed table (${unsaid.join(", ")}) and does not say ` +
+              `"set local hq.all_brains = 'on';" first. Without that line the owner of the ` +
+              "tables sees no row there, and the change would do nothing. " +
+              'See docs/contracts/data.md, "The owner and migrations".',
+          );
         }
         // The transaction's number before and after: it changes when the file ends the
         // transaction itself. Then the file did not run as one piece and nothing can undo it.
