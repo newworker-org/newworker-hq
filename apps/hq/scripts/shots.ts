@@ -18,21 +18,41 @@ const types: Record<string, string> = {
   ".js": "text/javascript",
   ".css": "text/css",
   ".woff2": "font/woff2",
-  ".woff": "font/woff",
+};
+
+// A name long enough to show that nothing is cut on the phone.
+const long = {
+  ...sample.created,
+  id: sample.created.id.replace(/.$/, "9"),
+  slug: "ornek-uzun",
+  name: "Örnek Uluslararası Danışmanlık Mühendislik ve Taahhüt Anonim Şirketi",
+  state: "prospect" as const,
 };
 
 /** Who /api/me says is there: a person, or one of the refusals, or nothing at all. */
 let door: "open" | "not_signed_in" | "not_on_the_list" | "dead" = "open";
+/** New Brain works once. After that the name is taken. */
+let made = false;
 
 function api(method: string, path: string): [number, unknown?] {
   if (door === "dead") return [502, "Bad gateway"];
   if (door !== "open") return [door === "not_signed_in" ? 401 : 403, { error: door }];
   const call = `${method} ${path}`;
   if (call === "GET /api/me") return [200, sample.me];
-  if (call === "GET /api/brains") return [200, { brains: sample.brains }];
+  if (call === "GET /api/brains") {
+    return [200, { brains: [...sample.brains, long, ...(made ? [sample.created] : [])] }];
+  }
   if (call === "GET /api/brains/ornek-danismanlik") return [200, sample.brain];
-  if (call === "POST /api/brains") return [409, { error: "slug_taken" }];
-  if (call === "POST /api/sign-out") return [204];
+  if (call === "GET /api/brains/ornek-uzun") return [200, { ...sample.brain, brain: long }];
+  if (call === "GET /api/brains/ornek-sigorta" && made) {
+    return [200, { ...sample.brain, brain: sample.created }];
+  }
+  if (call === "POST /api/brains") {
+    if (made) return [409, { error: "slug_taken" }];
+    made = true;
+    return [201, { brain: sample.created }];
+  }
+  if (call === "POST /api/sign-out") return [200, { next: null }];
   return [404, { error: "not_found" }];
 }
 
@@ -65,11 +85,16 @@ for (const [size, width, height] of [
   ["desk", 1440, 900],
   ["phone", 360, 740],
 ] as const) {
+  made = false;
   const page = await browser.newPage({ viewport: { width, height } });
   page.on("request", (request: { url(): string }) => {
     if (!request.url().startsWith(base)) problems.push(`${size}: asked ${request.url()}`);
   });
   page.on("pageerror", (error: Error) => problems.push(`${size}: ${error.message}`));
+  const expect = async (what: string, wanted: string, read: () => unknown) => {
+    const got = await page.evaluate(read);
+    if (got !== wanted) problems.push(`${size}/${what}: wanted "${wanted}", got "${got}"`);
+  };
 
   const shot = async (name: string) => {
     await page.evaluate(() => document.fonts.ready);
@@ -86,23 +111,50 @@ for (const [size, width, height] of [
     await page.goto(base + path, { waitUntil: "networkidle" });
     await shot(name);
   };
+  const fillNewBrain = async () => {
+    await page.getByRole("button", { name: "NEW BRAIN" }).click();
+    await page.getByRole("textbox", { name: "NAME" }).fill(sample.created.name);
+  };
 
   await go("/", "home");
   await go("/brains", "brains");
+  await expect("brains", "Brains · HQ", () => document.title);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await shot("focus");
   await page.getByRole("button", { name: sample.me.person.name }).click();
   await shot("menu");
+  const covered = await page.evaluate(() => {
+    const box = (el: Element | null | undefined) => el?.getBoundingClientRect();
+    const menu = box(document.querySelector('[role="menu"]'));
+    const action = box(
+      Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "NEW BRAIN"),
+    );
+    return !menu || !action || (menu.bottom > action.top && menu.right > action.left);
+  });
+  if (covered) problems.push(`${size}/menu: the menu covers NEW BRAIN`);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "NEW BRAIN" }).click();
-  await page.getByRole("textbox", { name: "NAME" }).fill("Örnek Danışmanlık");
+
+  // New Brain works once, and the new Brain opens with the focus on its name.
+  await fillNewBrain();
   await shot("new-brain");
+  await page.getByRole("button", { name: "Create" }).click();
+  await page.waitForURL("**/brains/ornek-sigorta");
+  await page.getByRole("heading", { level: 1, name: sample.created.name }).waitFor();
+  await expect("created", sample.created.name, () => document.activeElement?.textContent);
+  await expect("created", `${sample.created.name} · HQ`, () => document.title);
+  await shot("created");
+  // The second time the name is taken.
+  await page.getByRole("link", { name: "BRAINS" }).click();
+  await expect("back to brains", "Brains", () => document.activeElement?.textContent);
+  await fillNewBrain();
   await page.getByRole("button", { name: "Create" }).click();
   await page.getByRole("alert").waitFor();
   await shot("new-brain-taken");
+
   await go("/brains/ornek-danismanlik", "brain");
   await go("/brains/ornek-danismanlik/report", "brain-report");
+  await go("/brains/ornek-uzun", "brain-long-name");
   await go("/brains/ornek-yok", "not-found");
   for (const place of ["live", "agents", "queue", "rules"]) await go(`/${place}`, place);
   await go("/", "sign-in", "not_signed_in");
@@ -116,6 +168,6 @@ server.close();
 console.log(
   problems.length
     ? problems.join("\n")
-    : "No problems: nothing scrolls sideways, no request left the page's own address.",
+    : "No problems: nothing scrolls sideways, no request left the page's own address, the menu covers nothing.",
 );
 process.exitCode = problems.length ? 1 : 0;
