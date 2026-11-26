@@ -39,6 +39,7 @@ const sampleClaim = {
   true_from: "2024-03-01",
   true_to: null,
   date_basis: "stated",
+  sensitivity_stated: null,
   sensitivity: 1,
 };
 
@@ -125,13 +126,16 @@ describe("claim rules", () => {
   });
 });
 
-describe("a dropped file", () => {
-  it("is level 3 or more until it is sorted", () => {
-    const dropped = { origin: "upload", state: "received", sensitivity: 2 } as const;
+describe("a file from outside", () => {
+  it("is level 3 or more until somebody or something has sorted it", () => {
+    const dropped = { origin: "upload", sorted_by: null, sensitivity: 2 } as const;
     expect(recordProblems(dropped)).toHaveLength(1);
+    expect(recordProblems({ ...dropped, origin: "share_link" })).toHaveLength(1);
+    expect(recordProblems({ ...dropped, origin: "import" })).toHaveLength(1);
     expect(recordProblems({ ...dropped, sensitivity: 3 })).toEqual([]);
-    expect(recordProblems({ ...dropped, state: "sorted" })).toEqual([]);
+    expect(recordProblems({ ...dropped, sorted_by: "rule" })).toEqual([]);
     expect(recordProblems({ ...dropped, origin: "typed" })).toEqual([]);
+    expect(recordProblems({ ...dropped, origin: "crawl", sensitivity: 1 })).toEqual([]);
   });
 });
 

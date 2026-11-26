@@ -24,9 +24,22 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((passage_id IS NULL) OR (record_id IS NOT NULL)))",
     // mirrored by claimProblems(): a period does not end before it starts
     "CHECK (((true_from IS NULL) OR (true_to IS NULL) OR (true_to >= true_from)))",
+    // mirrored by claim.sensitivity and claim.sensitivity_stated: level 1 to 4
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
   ],
   record: [
-    // mirrored by recordProblems(): a dropped file is personal (level 3 or more) until sorted
-    "CHECK (((origin <> 'upload'::text) OR (state <> ALL (ARRAY['received'::text, 'parsed'::text, 'needs_you'::text])) OR (sensitivity >= 3)))",
+    // mirrored by recordProblems(): a file from outside is personal (level 3 or more) until sorted
+    "CHECK (((origin <> ALL (ARRAY['upload'::text, 'share_link'::text, 'import'::text])) OR (sorted_by IS NOT NULL) OR (sensitivity >= 3)))",
+    // mirrored by record.sensitivity: level 1 to 4
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
   ],
+  // mirrored by the "level" type in tables.ts: 1 to 4
+  passage: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
+  thing: [
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
+  ],
+  section: ["CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))"],
+  section_summary: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
 };

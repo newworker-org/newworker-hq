@@ -44,6 +44,7 @@ describe("the shapes under /api", () => {
 
   it("a live step has no kept message", () => {
     const step = {
+      seq: 7,
       task_id: id(3),
       n: 1,
       brain_id: id(2),
@@ -71,5 +72,8 @@ describe("the shapes under /api", () => {
       cursor: "7",
     });
     expect(parsed.steps[0]).toEqual(step);
+    expect(liveReply.safeParse({ steps: [{ ...step, seq: undefined }], cursor: "7" }).success).toBe(
+      false,
+    );
   });
 });

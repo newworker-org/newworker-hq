@@ -31,6 +31,8 @@ import {
   QUEUE_ITEM_STATES,
   RECORD_KINDS,
   RECORD_ORIGINS,
+  RECORD_ORIGINS_FROM_OUTSIDE,
+  RECORD_SORTED_BY,
   RECORD_STATES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
@@ -61,6 +63,7 @@ const fromText = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? Num
 const numeric = z.preprocess(fromText, z.number());
 const bigint = z.preprocess(fromText, z.number().int());
 const jsonObject = z.record(z.string(), z.unknown());
+// A sensitivity level: 1 public, 2 internal, 3 personal data, 4 secret. The database checks the range.
 const level = int.min(1).max(4);
 
 // ---------- people ----------
@@ -150,7 +153,7 @@ export const record = z.object({
   sensitivity: level,
   state: z.enum(RECORD_STATES),
   batch_id: uuid.nullable(),
-  sorted_by: text.nullable(),
+  sorted_by: z.enum(RECORD_SORTED_BY).nullable(),
   sort_conf: z.number().nullable(),
   created_by: uuid.nullable(),
   fetched_at: timestamp,
@@ -167,7 +170,7 @@ export const passage = z.object({
   end_char: int.nullable(),
   body: text,
   context: text.nullable(),
-  // The database copies these two from the record. A writer never sets them.
+  // The database copies these two from the record. What a writer puts there is ignored.
   brain_id: uuid,
   sensitivity: level,
 });
@@ -183,6 +186,10 @@ export const thing = z.object({
   opens_brain: uuid.nullable(),
   merged_into: uuid.nullable(),
   created_at: timestamp,
+  // What a person stated, if anything. The level itself is worked out by the database:
+  // a person (kind "role") is 3, never below the section's floor, never below what was stated.
+  sensitivity_stated: level.nullable(),
+  sensitivity: level,
 });
 
 export const claim = z.object({
@@ -214,22 +221,25 @@ export const claim = z.object({
   true_from: dateOnly.nullable(),
   true_to: dateOnly.nullable(),
   date_basis: z.enum(CLAIM_DATE_BASES).nullable(),
-  // The database raises this to the level of the record and of the section. It is never lower.
+  // What the writer stated, if anything. Write this one, never "sensitivity".
+  sensitivity_stated: level.nullable(),
+  // Worked out by the database on every write: the highest of what was stated, the record's level
+  // (2 with no record), the section's floor, and the levels of the things the claim names.
+  // A value written here is ignored.
   sensitivity: level,
 });
 
-/** A dropped file that nobody has sorted yet: these are the states before the Sorter is done. */
-const UNSORTED_STATES: readonly string[] = ["received", "parsed", "needs_you"];
-
 /**
  * The rule the record table checks across columns. Returns what is wrong, in plain words.
- * A dropped file is treated as personal data (level 3 or more) until it is sorted.
+ * A file that came from outside (dropped, sent through a share link, loaded from a sheet) is
+ * treated as personal data (level 3 or more) until sorted_by says who sorted it.
  */
 export function recordProblems(
-  r: Pick<z.infer<typeof record>, "origin" | "state" | "sensitivity">,
+  r: Pick<z.infer<typeof record>, "origin" | "sorted_by" | "sensitivity">,
 ): string[] {
-  if (r.origin === "upload" && UNSORTED_STATES.includes(r.state) && r.sensitivity < 3) {
-    return ["A dropped file is level 3 or more until it is sorted."];
+  const outside: readonly string[] = RECORD_ORIGINS_FROM_OUTSIDE;
+  if (outside.includes(r.origin) && r.sorted_by === null && r.sensitivity < 3) {
+    return ["A file from outside is level 3 or more until it is sorted."];
   }
   return [];
 }
@@ -315,6 +325,8 @@ export const runStep = z.object({
   error: text.nullable(),
   message: z.unknown().nullable(),
   at: timestamp,
+  // Given by the database, rising with every step written. Live reads by it.
+  seq: bigint,
 });
 
 export const workerBeat = z.object({
@@ -359,6 +371,10 @@ export const modelPrice = z.object({
   usd_in_long: numeric.nullable(),
   usd_out_long: numeric.nullable(),
   usd_cache_write_1h: numeric.nullable(),
+  // The long tier has its own cache prices.
+  usd_cache_read_long: numeric.nullable(),
+  usd_cache_write_long: numeric.nullable(),
+  usd_cache_write_1h_long: numeric.nullable(),
   source: text.nullable(),
 });
 
