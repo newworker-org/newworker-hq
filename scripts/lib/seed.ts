@@ -1,0 +1,105 @@
+// Loads the files in config/ into the database, and makes the one own Brain.
+// Safe to run again. Sections, questions and prices follow the files.
+// Routes and budgets are only filled in when missing, because a person may have changed
+// them on the Rules page. Pass overwrite to make them follow the files again.
+
+import { CONFIG_DIR, loadConfig } from "./config.js";
+import { withClient } from "./db.js";
+
+export const OWN_BRAIN = { kind: "own", slug: "newworker", name: "newworker", state: "ours" };
+
+export type SeedCounts = {
+  section: number;
+  question: number;
+  model_route: number;
+  model_price: number;
+  budget: number;
+  own_brain: number;
+};
+
+export async function seed(
+  url: string,
+  options: { overwrite?: boolean; configDir?: string } = {},
+): Promise<SeedCounts> {
+  const config = loadConfig(options.configDir ?? CONFIG_DIR);
+  const keepOrFollow = (target: string, set: string) =>
+    options.overwrite ? `on conflict (${target}) do update set ${set}` : "on conflict do nothing";
+
+  return withClient(url, async (client) => {
+    await client.query("begin");
+    try {
+      for (const s of config.sections) {
+        await client.query(
+          `insert into section (brain_kind, code, name, color, us_only, pos)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (brain_kind, code) do update
+             set name = excluded.name, color = excluded.color,
+                 us_only = excluded.us_only, pos = excluded.pos`,
+          [s.brain_kind, s.code, s.name, s.color, s.us_only, s.pos],
+        );
+      }
+      for (const q of config.questions) {
+        await client.query(
+          `insert into question (brain_kind, code, section_code, label, body, pos)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (brain_kind, code) do update
+             set section_code = excluded.section_code, label = excluded.label,
+                 body = excluded.body, pos = excluded.pos`,
+          [q.brain_kind, q.code, q.section_code, q.label, q.body, q.pos],
+        );
+      }
+      for (const r of config.routes) {
+        await client.query(
+          `insert into model_route (job, model) values ($1, $2)
+           ${keepOrFollow("job", "model = excluded.model")}`,
+          [r.job, r.model],
+        );
+      }
+      for (const b of config.budgets) {
+        await client.query(
+          `insert into budget (scope, usd) values ($1, $2)
+           ${keepOrFollow("scope", "usd = excluded.usd")}`,
+          [b.scope, b.usd],
+        );
+      }
+      for (const p of config.prices) {
+        await client.query(
+          `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (model, valid_from) do update
+             set usd_in = excluded.usd_in, usd_out = excluded.usd_out,
+                 usd_cache_read = excluded.usd_cache_read,
+                 usd_cache_write = excluded.usd_cache_write`,
+          [
+            p.model,
+            p.valid_from,
+            p.usd_in,
+            p.usd_out,
+            p.usd_cache_read ?? null,
+            p.usd_cache_write ?? null,
+          ],
+        );
+      }
+      // Exactly one own Brain can exist: the database has a unique index for it.
+      await client.query(
+        `insert into brain (kind, slug, name, state) values ($1, $2, $3, $4)
+         on conflict do nothing`,
+        [OWN_BRAIN.kind, OWN_BRAIN.slug, OWN_BRAIN.name, OWN_BRAIN.state],
+      );
+      const counts = await client.query<SeedCounts>(`
+        select (select count(*)::int from section)      as section,
+               (select count(*)::int from question)     as question,
+               (select count(*)::int from model_route)  as model_route,
+               (select count(*)::int from model_price)  as model_price,
+               (select count(*)::int from budget)       as budget,
+               (select count(*)::int from brain where kind = 'own') as own_brain`);
+      await client.query("commit");
+      const row = counts.rows[0];
+      if (!row) throw new Error("The seed could not count its rows.");
+      return row;
+    } catch (cause) {
+      await client.query("rollback");
+      throw cause;
+    }
+  });
+}
