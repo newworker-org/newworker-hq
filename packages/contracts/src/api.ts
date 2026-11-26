@@ -24,9 +24,19 @@ const moment = z.iso.datetime({ offset: true });
 export const apiPerson = person.pick({ id: true, name: true, email: true, role: true });
 export const meReply = z.object({ person: apiPerson });
 
+/** Where the screen goes right after signing out, or null. Never another site. */
+export const signOutReply = z.object({ next: z.string().startsWith("/").nullable() });
+
+/** A slug is safe inside an address: small letters, digits, single dashes between them. */
+export const slug = z
+  .string()
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  .max(80);
+
 export const brainCard = brain
-  .pick({ id: true, kind: true, slug: true, name: true, state: true, sector: true })
+  .pick({ id: true, kind: true, name: true, state: true, sector: true })
   .extend({
+    slug,
     next_meeting: day.nullable(),
     claims: z.number().int().nonnegative(),
     gaps: z.number().int().nonnegative(),

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { apiError, brainsReply, liveReply, meReply, newBrain } from "../src/index.js";
+import {
+  apiError,
+  brainsReply,
+  liveReply,
+  meReply,
+  newBrain,
+  signOutReply,
+  slug,
+} from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 
@@ -34,6 +42,19 @@ describe("the shapes under /api", () => {
     expect(brainsReply.safeParse({ brains: [{ ...card, next_meeting: "1 Dec" }] }).success).toBe(
       false,
     );
+  });
+
+  it("a slug is safe inside an address", () => {
+    for (const bad of ["..", ".", "a/b", "A", "a--b", "-a", "a-", "örnek", ""]) {
+      expect(slug.safeParse(bad).success, bad).toBe(false);
+    }
+    expect(slug.safeParse("ornek-danismanlik-2").success).toBe(true);
+  });
+
+  it("after sign-out the screen is sent to an address on this site, or nowhere", () => {
+    expect(signOutReply.safeParse({ next: "/cdn-cgi/access/logout" }).success).toBe(true);
+    expect(signOutReply.safeParse({ next: null }).success).toBe(true);
+    expect(signOutReply.safeParse({ next: "https://example.com/" }).success).toBe(false);
   });
 
   it("a new Brain is a company or a sector, never our own", () => {

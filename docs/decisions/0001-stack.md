@@ -26,7 +26,8 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 
 | Need | Pick | Note |
 |---|---|---|
-| Word, PowerPoint, Excel, HTML into text | MarkItDown (MIT) | Light, no model downloads. Keeps a small free machine small |
+| Word, PowerPoint, Excel, HTML into text | The small libraries MarkItDown itself is built on, used directly | MarkItDown is dropped, see below |
+| PDF with a text layer | pypdf (BSD) | Keeps the real page numbers. Measured in task P1: 1.5 seconds and 45 MB for 200 pages |
 | PDF with layout, and scans | Docling (MIT) | Keeps positions. Downloads model weights, so it runs only where needed |
 | Text from scans | Tesseract with the Turkish pack | Through Docling |
 | Cleaning a web page into text | Trafilatura (Apache 2.0) | |
@@ -36,7 +37,9 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | PostgreSQL from Python | asyncpg (Apache 2.0) | psycopg is LGPL, which is outside the rule below |
 | PostgreSQL from TypeScript | `pg` (MIT) | The driver Hyperdrive recommends |
 
-Still to test on real files in task P1: whether page numbers survive in Docling and MarkItDown output, how much memory Docling needs, and Turkish quality on scans.
+Tested in task P1 on 2026-11-26: MarkItDown does not keep PDF page numbers reliably (a page with only a picture vanished, so every later number was wrong), and it took 20 seconds and 128 MB where pypdf took 1.5 seconds and 45 MB. It also brings a file-type guesser with its own model and 45 MB of number libraries that we do not need. So it is dropped: the record service reads PDF with pypdf and Office files with the libraries underneath.
+
+Still to test, when scans are built: whether page numbers survive in Docling output, how much memory it needs, and Turkish quality on scans.
 
 ## Where it runs
 
@@ -48,4 +51,15 @@ Ready-made knowledge-graph, memory or agent frameworks. They bring their own dat
 
 ## Rule for adding a dependency
 
-A permissive licence (MIT, Apache 2.0, BSD), alive in the last six months, and it replaces code we would otherwise write and maintain. Anything else needs a line in this folder.
+A permissive licence, alive in the last six months, and it replaces code we would otherwise write and maintain. Anything else needs a line in this folder.
+
+Permissive means: MIT, Apache 2.0, BSD, ISC, the Python Software Foundation licence, and MPL 2.0 when we use the package as it is and do not change its files (for example the certificate list `certifi`).
+
+"Alive" has one exception, because a strict reading shuts out the standard readers for Office files: a library may be older than six months when the file format it reads is frozen, it is widely used, and it has no open security warning on the day we add it. Each such library gets a line below with that day.
+
+A package that reads files people drop is held to more: no network use, no running of anything inside the file, and a test for each (see task P1).
+
+Lines for anything else:
+
+- **Office file readers under the "frozen format" exception** are listed here by task P1 with the day each was checked.
+- **Chivo and Chivo Mono** (`@fontsource/chivo`, `@fontsource/chivo-mono`), SIL Open Font License 1.1. Allowed: the licence lets us ship the font files with the HQ, and it does not reach our code. Decided 2026-11-26. This covers font files under OFL 1.1 in general, not other kinds of package.
