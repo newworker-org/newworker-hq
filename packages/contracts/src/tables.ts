@@ -1,13 +1,13 @@
 // One zod schema per table in db/migrations/0001_core.sql, written by hand.
 // A schema describes one whole row as it is read from the database.
-// The drift test (test/drift.test.ts) fails when a table, a column or a "may be empty"
-// differs between this file and the database.
+// The drift test (test/db/drift.test.ts) fails when a table, a column, its type or a
+// "may be empty" differs between this file and the database.
 //
 // How column types are read:
 //   uuid                 string
 //   timestamptz          Date (an ISO string is also accepted and turned into a Date)
-//   date                 "YYYY-MM-DD" string. With the "pg" driver, keep dates as text:
-//                        types.setTypeParser(types.builtins.DATE, (v) => v)
+//   date                 "YYYY-MM-DD" string. The "pg" driver returns a Date at local
+//                        midnight: that is accepted too and turned into the text form
 //   numeric, bigint      number (the text that "pg" returns is also accepted)
 //   jsonb                parsed JSON
 //   text[]               string[]
@@ -45,7 +45,15 @@ const text = z.string();
 const int = z.number().int();
 const bool = z.boolean();
 const timestamp = z.preprocess((v) => (typeof v === "string" ? new Date(v) : v), z.date());
-const dateOnly = z.iso.date();
+// The local parts of the Date are the date: the driver builds it at local midnight.
+const localDay = (d: Date) =>
+  [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+    .map((part, i) => String(part).padStart(i === 0 ? 4 : 2, "0"))
+    .join("-");
+const dateOnly = z.preprocess(
+  (v) => (v instanceof Date && !Number.isNaN(v.getTime()) ? localDay(v) : v),
+  z.iso.date(),
+);
 const fromText = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? Number(v) : v);
 const numeric = z.preprocess(fromText, z.number());
 const bigint = z.preprocess(fromText, z.number().int());
