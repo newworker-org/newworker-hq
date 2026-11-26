@@ -55,10 +55,10 @@ Decided on 2026-11-26: the HQ is hosted on Cloudflare, where the domain already 
 | File reader | The record service as one Cloudflare Container, pinned to the EU. It wakes when files wait and sleeps after | Cents to a few dollars | Cloud Run, Frankfurt |
 | Database | Neon PostgreSQL, Frankfurt, reached through Hyperdrive | Free up to 1 GB | Cloud SQL, Frankfurt |
 | Files | Cloudflare R2, EU bucket | Free up to 10 GB | Cloud Storage, Frankfurt |
-| Sign-in | Name and password, no sign-up. Sessions live in the database | 0 | Identity Platform |
+| Sign-in | Cloudflare Access: a code by e-mail, only for listed addresses. No passwords stored. Sessions live in the database | Free up to 50 people | Identity Platform |
 | Models | Claude API on our own key | Pay per use | Vertex AI in the EU |
 
-Why not the free plan: it allows 10 milliseconds of processor time per request and no containers. A password check alone needs more.
+Why not the free plan: it allows 10 milliseconds of processor time per request and no containers, so neither the workers' runs nor the file reader fit.
 
 The code stays plain so the move in phase 7 stays possible. Everything that is Cloudflare's own (the database connection, the file store, the wake-up) sits behind three small files in `services/access/src/platform/`. On a laptop and in tests the same code runs on Node with a local PostgreSQL.
 

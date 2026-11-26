@@ -18,7 +18,7 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Database | PostgreSQL, plain numbered migrations | pgvector arrives with search, in its own migration |
 | Queue | The `task` table | No second system to look in |
 | Workers | Our own loop on the Messages API, official Anthropic SDK | No agent framework |
-| Sign-in | Name and password, no sign-up. scrypt hashes, lockout after five wrong tries, sessions in the database | Asked for on 2026-11-26. Identity Platform in phase 7 |
+| Sign-in | Cloudflare Access in front: a one-time code by e-mail, only for listed addresses. The access service checks the signed Access token and keeps its own session in the database. No passwords stored | Agreed on 2026-11-26. Share links pass through a bypass rule for their own path. Identity Platform in phase 7 |
 | Hosting | Cloudflare: a Worker for the access service, a Container for the record service | The domain is already there. See `0004-cloudflare-facts.md` |
 | Live | Server-sent events that read new steps by cursor every second | Hyperdrive does not document LISTEN and NOTIFY |
 

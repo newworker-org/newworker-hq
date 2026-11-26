@@ -37,12 +37,28 @@ Dropped on a Brain: the Brain is given, the Sorter only labels. Dropped on Home:
 | sheet | Reader on a summary of the sheet | Tables stay in the record |
 | other, or unreadable | nobody | Kept and listed, `skipped` with the reason |
 
+## Without a document
+
+Not every dot has a document behind it. Knowledge we simply have comes in two ways, and neither uses a model.
+
+**Typed by hand.** The Add form in a Brain: kind (decision, need, promise, fact, relation and the rest), what it is about, a short line, the full sentence, a date, who said it. It becomes a claim with `origin = hand`. Its proof is the person and the day: "said by Muhammed, 26 Nov".
+
+**A sheet in our format.** One row per claim, dropped on a Brain like any file. The Sorter sees the header and loads it as it is, with `origin = import`. Columns: `kind, about, short, body, section, date, said_by, relation, to`. Bad rows are listed, good rows load. The rows wait as `proposed` until a person approves them in one go in the Queue.
+
+A meeting is the middle case: the notes are kept as a record of kind `note`, so every claim from them still points at a sentence.
+
+The Report page is the way back out: it writes a readable document from a Brain's claims.
+
+## Two tiers
+
+Every dropped file is kept, read and made searchable. That is tier 1 and costs no model beyond the Sorter's one call. Tier 2, turning a file into claims, runs by itself only inside the drop's budget (set in Rules). Above it the drop waits with a `spend` item in the Queue that states the price.
+
 ## Limits for the start
 
 - 50 MB per file, 500 files per drop.
 - Text, PDF, Word, PowerPoint, Excel, CSV, Markdown, HTML, images with text.
 - Scans go through text recognition. Audio and video are out of scope.
-- A dropped file is `sensitivity` 2 until sorted. Level 3 and 4 never leave the Brain and never appear on a share link.
+- A dropped file is `sensitivity` 3 until sorted. There is no default level. Level 3 and 4 never leave the Brain and never appear on a share link.
 
 ## On screen
 
