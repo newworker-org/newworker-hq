@@ -5,6 +5,7 @@ description = "newworker HQ record service: intake, reading files into text, pas
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.165.0",
+    "pypdf>=7.1.1",
     "uvicorn>=0.54.0",
 ]
 
