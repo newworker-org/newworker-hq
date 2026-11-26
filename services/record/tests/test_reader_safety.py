@@ -98,20 +98,27 @@ def test_a_file_at_the_size_limit_is_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "data", "mime", "reason"),
+    ("name", "data", "kind"),
     [
-        ("a.docx", b"PK\x03\x04" + b"\x00" * 26 + b"word/document.xml", None, "Word files"),
-        ("a.bin", b"PK\x03\x04" + b"\x00" * 26 + b"ppt/presentation.xml", None, "PowerPoint"),
-        ("a.zip", b"PK\x03\x04" + b"\x00" * 26 + b"xl/workbook.xml", None, "Excel files"),
-        ("a.txt", b"<!DOCTYPE html><html><body><p>\xc3\x96rnek</p></body></html>", None, "HTML"),
+        (
+            "a.docx",
+            b"PK\x03\x04" + b"\x00" * 22 + b"\x11\0\0\0word/document.xml",
+            "wordprocessingml",
+        ),
+        (
+            "a.bin",
+            b"PK\x03\x04" + b"\x00" * 22 + b"\x14\0\0\0ppt/presentation.xml",
+            "presentationml",
+        ),
+        ("a.zip", b"PK\x03\x04" + b"\x00" * 22 + b"\x0f\0\0\0xl/workbook.xml", "spreadsheetml"),
     ],
 )
-def test_kinds_that_wait_for_their_reader_say_so(
-    tmp_path: Path, name: str, data: bytes, mime: str | None, reason: str
+def test_an_office_file_that_is_only_a_beginning_is_damaged_not_a_crash(
+    tmp_path: Path, name: str, data: bytes, kind: str
 ) -> None:
-    found = read(tmp_path, name, data, mime=mime)
-    assert found.state == "skipped"
-    assert (found.reason or "").startswith("a kind we do not read yet: " + reason)
+    found = read(tmp_path, name, data)
+    assert found.state == "skipped" and kind in found.mime
+    assert found.reason == "damaged: this Office file cannot be opened as a zip archive"
 
 
 @pytest.mark.parametrize(

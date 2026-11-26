@@ -11,20 +11,20 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from . import detect as kinds
+from .formats.html import read_html
+from .formats.ooxml import Package
 from .formats.pdf import read_pdf
+from .formats.sheets import read_sheets
+from .formats.slides import read_slides
 from .formats.table import read_csv
 from .formats.text import read_markdown, read_text
+from .formats.word import read_word
 from .lang import guess_lang
 from .passages import Draft, assemble
 from .result import Clock, DateBasis, Limits, Page, Passage, ReadResult, Skip, State
 
 _SNIFF = 8192
-_NOT_YET = {
-    kinds.DOCX: "Word files",
-    kinds.PPTX: "PowerPoint files",
-    kinds.XLSX: "Excel files",
-    kinds.HTML: "HTML pages",
-}
+_OFFICE = (kinds.DOCX, kinds.PPTX, kinds.XLSX)
 _NOT_READ = {
     kinds.ZIP: "a zip file",
     kinds.OLD_OFFICE: "an old Office file (.doc, .xls, .ppt) or an Office file with a password",
@@ -35,7 +35,7 @@ _NOT_READ = {
 
 _JUNK_TITLE = re.compile(
     r"^(untitled|başlıksız|adsız|document\d*|belge\d*|presentation\d*|sunu\d*|book\d*|kitap\d*)$"
-    r"|^microsoft (word|excel|powerpoint) - "
+    r"|^microsoft (word|excel|powerpoint) - |^powerpoint (presentation|sunusu)$"
     r"|\.(docx?|xlsx?|pptx?|pdf|rtf|odt|txt|tmp|indd|dvi|tex|html?)$",
     re.IGNORECASE,
 )
@@ -103,6 +103,7 @@ def read_file(
             sha256=sha256,
             mime=kind,
             encoding=draft.encoding if draft else None,
+            cut=draft.cut if draft and state != "skipped" else (),
         )
 
     try:
@@ -129,6 +130,8 @@ def read_file(
         if size == 0:
             raise Skip("empty: the file has no content")
         kind = kinds.detect(head, tail, shown_name, mime)
+        if kind == kinds.ZIP:
+            kind = kinds.office_kind_listed(path) or kind
         clock = Clock(limits.max_seconds)
 
         if kind.startswith("image/"):
@@ -136,12 +139,23 @@ def read_file(
             return result(
                 "needs_slow_reader", "a picture: its text needs the slow reader (text recognition)"
             )
-        if kind in _NOT_YET:
-            raise Skip(f"a kind we do not read yet: {_NOT_YET[kind]}")
         if kind in _NOT_READ:
             raise Skip(f"a kind we do not read: {_NOT_READ[kind]}")
 
-        if kind == kinds.PDF:
+        if kind in _OFFICE:
+            package = Package(path, limits, clock)  # the gate: zip bombs and DTDs stop here
+            try:
+                if kind == kinds.DOCX:
+                    draft = read_word(path, package, limits, clock)
+                elif kind == kinds.PPTX:
+                    draft = read_slides(package, limits, clock)
+                else:
+                    draft = read_sheets(path, package, limits, clock)
+            finally:
+                package.close()
+        elif kind == kinds.HTML:
+            draft = read_html(path.read_bytes(), limits, clock)
+        elif kind == kinds.PDF:
             draft = read_pdf(path, limits, clock)
         elif kind == kinds.CSV:
             draft = read_csv(path.read_bytes(), limits, clock)
