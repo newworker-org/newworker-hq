@@ -151,14 +151,18 @@ begin
     exception when duplicate_object or unique_violation then null;   -- another migration made it first
     end;
     begin
+      -- "set_option": being a member is not enough. An account that made the role, or was only
+      -- given the right to manage it, is a member that may not step into it.
       if not exists (select from pg_auth_members m
-                      where m.roleid = r::regrole and m.member = current_user::regrole) then
+                      where m.roleid = r::regrole and m.member = current_user::regrole
+                        and m.set_option) then
         -- "inherit false": the owner can step into a role with SET ROLE, but holds none of its rights until it does.
         execute format('grant %I to current_user with inherit false, set true', r);
       end if;
     exception when others then
       if not exists (select from pg_auth_members m
-                      where m.roleid = r::regrole and m.member = current_user::regrole) then
+                      where m.roleid = r::regrole and m.member = current_user::regrole
+                        and m.set_option) then
         raise;
       end if;
     end;

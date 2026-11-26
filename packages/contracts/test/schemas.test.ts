@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { brain, claim, claimProblems, ROUTING_JOBS, RUN_STEP_VERBS, task } from "../src/index.js";
+import {
+  brain,
+  claim,
+  claimProblems,
+  ROUTING_JOBS,
+  RUN_STEP_VERBS,
+  recordProblems,
+  task,
+} from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 
@@ -114,6 +122,16 @@ describe("claim rules", () => {
     expect(claimProblems({ ...line, about_id: id(6), to_id: id(7), relation: "funds" })).toEqual(
       [],
     );
+  });
+});
+
+describe("a dropped file", () => {
+  it("is level 3 or more until it is sorted", () => {
+    const dropped = { origin: "upload", state: "received", sensitivity: 2 } as const;
+    expect(recordProblems(dropped)).toHaveLength(1);
+    expect(recordProblems({ ...dropped, sensitivity: 3 })).toEqual([]);
+    expect(recordProblems({ ...dropped, state: "sorted" })).toEqual([]);
+    expect(recordProblems({ ...dropped, origin: "typed" })).toEqual([]);
   });
 });
 

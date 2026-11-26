@@ -218,6 +218,22 @@ export const claim = z.object({
   sensitivity: level,
 });
 
+/** A dropped file that nobody has sorted yet: these are the states before the Sorter is done. */
+const UNSORTED_STATES: readonly string[] = ["received", "parsed", "needs_you"];
+
+/**
+ * The rule the record table checks across columns. Returns what is wrong, in plain words.
+ * A dropped file is treated as personal data (level 3 or more) until it is sorted.
+ */
+export function recordProblems(
+  r: Pick<z.infer<typeof record>, "origin" | "state" | "sensitivity">,
+): string[] {
+  if (r.origin === "upload" && UNSORTED_STATES.includes(r.state) && r.sensitivity < 3) {
+    return ["A dropped file is level 3 or more until it is sorted."];
+  }
+  return [];
+}
+
 type ClaimProof = Pick<
   z.infer<typeof claim>,
   "kind" | "origin" | "about_id" | "to_id" | "relation" | "record_id" | "passage_id"

@@ -20,5 +20,13 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((kind <> 'relation'::text) OR ((about_id IS NOT NULL) AND (to_id IS NOT NULL) AND (relation IS NOT NULL))))",
     // mirrored by claimProblems() and CLAIM_KINDS_WITHOUT_PASSAGE: a worker's claim needs its passage
     "CHECK (((origin <> 'worker'::text) OR (kind = ANY (ARRAY['guess'::text, 'idea'::text, 'gap'::text, 'lesson'::text])) OR (passage_id IS NOT NULL)))",
+    // mirrored by claimProblems(): a passage belongs to a record, so the claim names both
+    "CHECK (((passage_id IS NULL) OR (record_id IS NOT NULL)))",
+    // mirrored by claimProblems(): a period does not end before it starts
+    "CHECK (((true_from IS NULL) OR (true_to IS NULL) OR (true_to >= true_from)))",
+  ],
+  record: [
+    // mirrored by recordProblems(): a dropped file is personal (level 3 or more) until sorted
+    "CHECK (((origin <> 'upload'::text) OR (state <> ALL (ARRAY['received'::text, 'parsed'::text, 'needs_you'::text])) OR (sensitivity >= 3)))",
   ],
 };
