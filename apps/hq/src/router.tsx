@@ -45,7 +45,8 @@ const routeTree = root.addChildren([
 ]);
 
 export function makeRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history });
+  // "/BRAINS" is no place. Addresses are read exactly as written.
+  return createRouter({ routeTree, history, caseSensitive: true });
 }
 
 declare module "@tanstack/react-router" {
