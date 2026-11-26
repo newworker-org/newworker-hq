@@ -1,6 +1,6 @@
 # Decision 1: the stack and what we take from open source
 
-Status: proposed on 2026-11-26. Versions, licences and free-tier limits are checked by task R1 and written into `0002-checked-facts.md` before phase 1 closes.
+Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits are in `0002-checked-facts.md`, with a link for every line.
 
 ## The stack, taken from the technical book
 
@@ -11,27 +11,43 @@ Status: proposed on 2026-11-26. Versions, licences and free-tier limits are chec
 | Access service | TypeScript, pnpm, Hono | One place that knows who is asking |
 | HQ | React single-page app on Vite, served by the access service | One container, one address, one boundary |
 | Routing and data | TanStack Router and TanStack Query | Typed routes, one cache that live events can mark stale |
-| Components | Our own small set on Base UI primitives, Tailwind CSS | We own them and can make them dense |
+| Components | Our own small set on Base UI primitives (`@base-ui/react`), Tailwind CSS | We own them and can make them dense |
 | Tables | TanStack Table with TanStack Virtual | Long lists stay fast |
-| Command bar | cmdk | Small and proven |
+| Command bar | Our own, on Base UI | cmdk has had no release since March 2025, which breaks our own rule below |
 | Cloud | react-force-graph (3D) | Fallback: our own canvas from the preview, or sigma.js |
 | Database | PostgreSQL, plain numbered migrations | pgvector arrives with search, in its own migration |
 | Queue | The `task` table | No second system to look in |
 | Workers | Our own loop on the Messages API, official Anthropic SDK | No agent framework |
-| Sign-in | Google sign-in, allow-listed e-mails | Identity Platform in phase 7 |
+| Sign-in | Plain Google OpenID Connect, allow-listed e-mails | No cost. Identity Platform in phase 7 |
 
 ## Open source: plumbing yes, engine no
 
-| Need | Candidate | To check |
+| Need | Pick | Note |
 |---|---|---|
-| Reading PDF, Word, PowerPoint, Excel into text with pages | Docling. Others: MarkItDown, Unstructured | Licence, Turkish text, speed on a small machine, page numbers kept |
-| Text from scans | Tesseract, or the reader built into the pick above | Turkish quality |
-| Cleaning a web page into text | Trafilatura | Licence |
-| Pages that need a browser | Playwright | Cost on a free machine |
-| Large or folder uploads | Uppy with tus, or a plain multipart upload | Whether we need resumable uploads at 50 MB |
-| Search the web | A search API with a free tier | Price per 1,000 searches, terms |
+| Word, PowerPoint, Excel, HTML into text | MarkItDown (MIT) | Light, no model downloads. Keeps a small free machine small |
+| PDF with layout, and scans | Docling (MIT) | Keeps positions. Downloads model weights, so it runs only where needed |
+| Text from scans | Tesseract with the Turkish pack | Through Docling |
+| Cleaning a web page into text | Trafilatura (Apache 2.0) | |
+| Pages that need a browser | Playwright (Apache 2.0) | Only when a plain fetch fails |
+| File and folder upload | Plain multipart upload | tus is dropped: no release since January 2025, and 50 MB files do not need resuming |
+| Search the web | Brave Search API. Back-up: Tavily | About 1,000 free searches a month each |
 
-**Not adopted:** ready-made knowledge-graph, memory or agent frameworks. They bring their own data shape and their own loop, and would become a second engine beside ours. We read them for ideas only.
+Still to test on real files in task P1: whether page numbers survive in Docling and MarkItDown output, how much memory Docling needs, and Turkish quality on scans.
+
+## The free start
+
+| Part | Pick | Limit | Catch |
+|---|---|---|---|
+| Host | Cloud Run | 2M requests and 180,000 vCPU-seconds a month | Frankfurt is a Tier 2 region. Whether the free allowance covers it is not confirmed. Check in the billing console before choosing the region |
+| Database | Neon, Frankfurt | 1 GB, 100 compute hours a month | Sleeps after 5 minutes idle, wakes in about a second |
+| Files | Cloudflare R2 | 10 GB, free downloads | A second account beside Google. Google's free storage is US only |
+| Sign-in | Google OpenID Connect | No cost | We write the session code |
+| Search | Brave Search API | About 1,000 searches a month | Tavily as back-up |
+| Models | Claude API on our own key | Pay per use | No free tier. Prices are data in `model_price` |
+
+## Not adopted
+
+Ready-made knowledge-graph, memory or agent frameworks. They bring their own data shape and their own loop, and would become a second engine beside ours. We read them for ideas only.
 
 ## Rule for adding a dependency
 
