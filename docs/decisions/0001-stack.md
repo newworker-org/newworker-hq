@@ -47,3 +47,7 @@ Ready-made knowledge-graph, memory or agent frameworks. They bring their own dat
 ## Rule for adding a dependency
 
 A permissive licence (MIT, Apache 2.0, BSD), alive in the last six months, and it replaces code we would otherwise write and maintain. Anything else needs a line in this folder.
+
+Lines for anything else:
+
+- **Chivo and Chivo Mono** (`@fontsource/chivo`, `@fontsource/chivo-mono`), SIL Open Font License 1.1. Allowed: the licence lets us ship the font files with the HQ, and it does not reach our code. Decided 2026-11-26. This covers font files under OFL 1.1 in general, not other kinds of package.
