@@ -3,7 +3,7 @@
 // The command gets it in DATABASE_URL. Use it for tests that write, so that two
 // workers on the same machine never share rows.
 //   pnpm with-db pnpm --filter @hq/access test
-//   pnpm with-db uv run --project services/record pytest
+//   pnpm with-db bash -c "cd services/record && uv run pytest"
 
 import { spawnSync } from "node:child_process";
 import { createScratchDatabase, databaseUrl } from "./lib/db.js";

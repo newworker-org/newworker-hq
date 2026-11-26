@@ -5,13 +5,16 @@ packages:
 
 # One version of each shared tool for every package. Use "catalog:" in a package.json.
 catalog:
-  "@types/node": ^22.19.0
+  "@types/node": ^22.20.5
   "@types/pg": ^8.23.1
   pg: ^8.23.1
   typescript: ^7.0.2
-  vitest: ^5.1.2
+  vitest: ^5.1.1
   zod: ^4.6.7
 
-# pnpm 10 runs no install scripts unless they are listed here.
-onlyBuiltDependencies:
+# Package hygiene (docs/decisions/0003-technical-book.md, change 7).
+# A new release waits 7 days (in minutes) before it can be installed here.
+minimumReleaseAge: 10080
+# No package runs its own install script. esbuild has one and works without it.
+ignoredBuiltDependencies:
   - esbuild

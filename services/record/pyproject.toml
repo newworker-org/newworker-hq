@@ -8,9 +8,22 @@ dependencies = [
     "uvicorn>=0.54.0",
 ]
 
-[build-system]
-requires = ["uv_build>=0.11.32,<0.12.0"]
-build-backend = "uv_build"
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+# The service runs from src/. It is not built into a package.
+package = false
+# Package hygiene (docs/decisions/0003-technical-book.md, change 7).
+# A new release waits 7 days before it can be installed here.
+exclude-newer = "7 days"
+# Ready-made wheels only: installing a package never runs that package's own code.
+no-build = true
 
 [tool.ruff]
 line-length = 100
@@ -22,14 +35,8 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+mypy_path = "src"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-[dependency-groups]
-dev = [
-    "httpx2>=2.16.2",
-    "mypy>=2.4.1",
-    "pytest>=9.2.0",
-    "ruff>=0.17.6",
-]
+pythonpath = ["src"]

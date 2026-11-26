@@ -20,6 +20,10 @@ uv sync --project services/record        # Python: services/record
 cp .env.example .env                     # settings. The database scripts read DATABASE_URL from it
 ```
 
+Adding a package: `pnpm add <name> --filter @hq/access` or `cd services/record && uv add <name>`.
+A release must be 7 days old before it installs here, and no package runs its own install
+script. Both are set in `pnpm-workspace.yaml` and `services/record/pyproject.toml`.
+
 ### The database
 
 ```sh
