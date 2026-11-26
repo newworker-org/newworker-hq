@@ -1,22 +1,52 @@
 // Opens the whole app at an address, with fetch answered from a table of invented replies.
 
 import { createMemoryHistory } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { App } from "../App.js";
 import { makeQueryClient } from "../api/queries.js";
 import { makeRouter } from "../router.js";
 import * as sample from "./fixtures.js";
 
-/** "GET /api/me" and the like, each with a status and a body. A missing call fails like a dead network. */
-export type Replies = Record<string, [status: number, body?: unknown]>;
+/** A status and a body, or a function for anything else (a slow answer, a redirect). */
+export type Reply = readonly [status: number, body?: unknown] | ((init?: RequestInit) => unknown);
+/** "GET /api/me" and the like. A call that is not in the table fails like a dead network. */
+export type Replies = Record<string, Reply>;
 
 export const signedIn: Replies = {
   "GET /api/me": [200, sample.me],
   "GET /api/brains": [200, { brains: sample.brains }],
   "GET /api/brains/ornek-danismanlik": [200, sample.brain],
 };
+
+const respond = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status });
+
+/** Never answers. It gives up only when the client's time limit stops the call. */
+export const hang: Reply = (init) =>
+  new Promise((_, reject) => {
+    init?.signal?.addEventListener("abort", () =>
+      reject(new DOMException("stopped", "AbortError")),
+    );
+  });
+
+/** What fetch gives for a redirect that is not followed: Cloudflare sending the page to its sign-in. */
+export const redirect: Reply = () => ({
+  type: "opaqueredirect",
+  status: 0,
+  ok: false,
+  json: () => Promise.reject(),
+});
+
+/** An answer that comes when the test says so. */
+export function later() {
+  let answer: (status: number, body?: unknown) => void = () => {};
+  const waiting = new Promise<Response>((done) => {
+    answer = (status, body) => done(respond(status, body));
+  });
+  return { reply: (() => waiting) as Reply, answer };
+}
 
 export function answerWith(replies: Replies) {
   const calls: { call: string; body: unknown }[] = [];
@@ -25,16 +55,34 @@ export function answerWith(replies: Replies) {
     calls.push({ call, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const reply = replies[call];
     if (!reply) throw new TypeError("Failed to fetch");
-    const [status, body] = reply;
-    return new Response(body === undefined ? null : JSON.stringify(body), { status });
+    return typeof reply === "function" ? reply(init) : respond(...reply);
   });
   vi.stubGlobal("fetch", fetch);
-  return { calls, fetch, replies };
+  /** How often a call was made. */
+  const count = (call: string) => calls.filter((c) => c.call === call).length;
+  return { calls, count, fetch, replies };
 }
 
 export function open(address: string, replies: Replies = signedIn) {
   const server = answerWith({ ...replies });
   const router = makeRouter(createMemoryHistory({ initialEntries: [address] }));
-  render(<App router={router} queries={makeQueryClient()} />);
-  return { ...server, router, user: userEvent.setup() };
+  const queries = makeQueryClient();
+  render(<App router={router} queries={queries} />);
+  return { ...server, router, queries, user: userEvent.setup() };
+}
+
+export const heading = () => screen.findByRole("heading", { level: 1 });
+/** Waits until the page's one heading says this. A page has a heading while it waits, too. */
+export const headingIs = (text: string) =>
+  waitFor(() => expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(text));
+
+/** Every text the page showed from now on, however briefly. */
+export function everShown() {
+  const seen: string[] = [];
+  const watch = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return (text: string) => {
+    seen.push(document.body.textContent ?? "");
+    return seen.some((shown) => shown.includes(text));
+  };
 }

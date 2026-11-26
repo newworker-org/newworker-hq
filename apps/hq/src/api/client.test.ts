@@ -1,8 +1,8 @@
 import { brainReply, brainsReply, meReply, newBrainReply } from "@hq/contracts";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { answerWith } from "../test/open.js";
-import { ApiFailure, api } from "./client.js";
+import { answerWith, hang, redirect } from "../test/open.js";
+import { ApiFailure, api, TIME_LIMIT_MS } from "./client.js";
 
 const failure = (call: Promise<unknown>) =>
   call.then(
@@ -17,10 +17,13 @@ it("the invented answers fit the contract", () => {
   expect(newBrainReply.safeParse({ brain: sample.created }).success).toBe(true);
 });
 
-it("sends the session cookie to the same address only, and returns the parsed answer", async () => {
+it("sends the session cookie to the same address only, follows no redirect, returns the parsed answer", async () => {
   const { fetch } = answerWith({ "GET /api/me": [200, sample.me] });
   expect(await api.me()).toEqual(sample.me);
-  expect(fetch.mock.calls[0]?.[1]?.credentials).toBe("same-origin");
+  expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+    credentials: "same-origin",
+    redirect: "manual",
+  });
 });
 
 it("turns every refusal into one error that carries the contract's code", async () => {
@@ -40,22 +43,81 @@ it("turns every refusal into one error that carries the contract's code", async 
   }
 });
 
+it("reads a 401 with any body, and a redirect, as not signed in", async () => {
+  answerWith({
+    "GET /api/me": [401, { error: "not_signed_in" }],
+    "GET /api/brains": [401, "<html>Sign in</html>"],
+    "POST /api/brains": [401],
+    "POST /api/sign-out": redirect,
+  });
+  for (const call of [
+    api.me(),
+    api.brains(),
+    api.newBrain({ name: "Örnek Yapı", kind: "company" }),
+    api.signOut(),
+  ]) {
+    expect(await failure(call)).toMatchObject({ code: "not_signed_in" });
+  }
+});
+
 it("treats a refusal it does not know, and a dead network, as no answer", async () => {
   answerWith({ "GET /api/me": [502, "<html>Bad gateway</html>"] });
   expect(await failure(api.me())).toMatchObject({ code: "no_answer", status: 502 });
   expect(await failure(api.brains())).toMatchObject({ code: "no_answer", status: null });
 });
 
-it("treats a success that does not fit the contract as a failure", async () => {
-  const { claims: _, ...noClaims } = sample.own;
-  answerWith({ "GET /api/brains": [200, { brains: [noClaims] }] });
-  const error = await failure(api.brains());
-  expect(error).toBeInstanceOf(ApiFailure);
-  expect(error).toMatchObject({ code: "bad_reply", status: 200 });
+it("says offline when the browser has no network", async () => {
+  answerWith({});
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  expect(await failure(api.brains())).toMatchObject({ code: "offline", status: null });
 });
 
-it("signs out with a POST and expects no body", async () => {
-  const { calls } = answerWith({ "POST /api/sign-out": [204] });
-  await expect(api.signOut()).resolves.toBeUndefined();
+it("gives up after the time limit, as no answer", async () => {
+  vi.useFakeTimers();
+  answerWith({ "GET /api/me": hang });
+  const error = failure(api.me());
+  await vi.advanceTimersByTimeAsync(TIME_LIMIT_MS - 1);
+  expect(await Promise.race([error, "still waiting"])).toBe("still waiting");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await error).toMatchObject({ code: "no_answer", status: null });
+});
+
+it("treats a success that does not fit the contract as a failure", async () => {
+  const { claims: _, ...noClaims } = sample.own;
+  answerWith({
+    "GET /api/brains": [200, { brains: [noClaims] }],
+    "GET /api/me": [200, "not JSON"],
+    // A slug has a fixed shape. One that could climb out of an address is a bad reply.
+    "POST /api/brains": [201, { brain: { ...sample.created, slug: ".." } }],
+  });
+  for (const call of [
+    api.brains(),
+    api.me(),
+    api.newBrain({ name: "Örnek Sigorta", kind: "company" }),
+  ]) {
+    const error = await failure(call);
+    expect(error).toBeInstanceOf(ApiFailure);
+    expect(error).toMatchObject({ code: "bad_reply" });
+  }
+});
+
+it("never puts a slug without the contract's shape into an address", async () => {
+  const { calls } = answerWith({ "GET /api/brains/ornek-yapi": [200, sample.brain] });
+  for (const slug of ["..", "a/b", "../me", "a?b", "a#b", "ö ş", "", "Ornek"]) {
+    expect(await failure(api.brain(slug))).toMatchObject({ code: "not_found", status: null });
+  }
+  expect(calls).toEqual([]);
+  await api.brain("ornek-yapi");
+  expect(calls.map((c) => c.call)).toEqual(["GET /api/brains/ornek-yapi"]);
+});
+
+it("signs out with a POST and reads where to go next", async () => {
+  const { calls, replies } = answerWith({ "POST /api/sign-out": [200, { next: null }] });
+  expect(await api.signOut()).toEqual({ next: null });
   expect(calls).toEqual([{ call: "POST /api/sign-out", body: undefined }]);
+  replies["POST /api/sign-out"] = [200, { next: "/cdn-cgi/access/logout" }];
+  expect(await api.signOut()).toEqual({ next: "/cdn-cgi/access/logout" });
+  // Never another site.
+  replies["POST /api/sign-out"] = [200, { next: "https://example.com/" }];
+  expect(await failure(api.signOut())).toMatchObject({ code: "bad_reply" });
 });
