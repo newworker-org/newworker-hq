@@ -19,10 +19,10 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 | A1 | Access service: sign-in, Brains API, live stream, money wrapper, one test model call | access | todo | needs S1 |
 | H1 | HQ shell in the real look: places, empty states, strip, sign-in screen | screen | todo | needs S1 |
 | P1 | Record service: take a dropped file, keep it, read it into text and passages | record | todo | needs S1 |
-| X1 | Deploy: container, free host, secrets, the link | all | blocked | needs hosting account and the Claude key as a secret |
+| X1 | Deploy: the Worker, the reader container, Hyperdrive, R2, secrets, the address | all | blocked | needs Workers Paid, the API token, the database and the Claude key as repository secrets |
 
 | C2 | Contract changes from the technical book and the new sign-in: migration 0002 (row policies and roles, claim dates, passage context line, no default sensitivity, name and password sign-in with sessions), contract pages | coordinator | todo | needs S1. See `docs/decisions/0003-technical-book.md` |
-| R2 | Check Cloudflare hosting facts: Workers limits, Postgres from Workers, containers, sign-in, deploy | research | doing | `docs/decisions/0004-cloudflare-facts.md` |
+| R2 | Check Cloudflare hosting facts: Workers limits, Postgres from Workers, containers, sign-in, deploy | research | done | `docs/decisions/0004-cloudflare-facts.md`, the pick is in `docs/plan.md` |
 
 ## Decided by Muhammed on 2026-11-26
 
@@ -32,7 +32,7 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 
 ## Waiting on Muhammed
 
-- The address for the HQ, and a Cloudflare API token stored as a repository secret.
+- The address for the HQ. Cloudflare Workers Paid (5 dollars a month). A Cloudflare API token and the account id stored as repository secrets.
 - A database (Neon, Frankfurt) and the Claude key, both stored as repository secrets.
 - Who gets an account.
 - The first real company, and a small folder of real, non-sensitive files to test the drop.

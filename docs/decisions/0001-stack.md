@@ -18,7 +18,9 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Database | PostgreSQL, plain numbered migrations | pgvector arrives with search, in its own migration |
 | Queue | The `task` table | No second system to look in |
 | Workers | Our own loop on the Messages API, official Anthropic SDK | No agent framework |
-| Sign-in | Plain Google OpenID Connect, allow-listed e-mails | No cost. Identity Platform in phase 7 |
+| Sign-in | Name and password, no sign-up. scrypt hashes, lockout after five wrong tries, sessions in the database | Asked for on 2026-11-26. Identity Platform in phase 7 |
+| Hosting | Cloudflare: a Worker for the access service, a Container for the record service | The domain is already there. See `0004-cloudflare-facts.md` |
+| Live | Server-sent events that read new steps by cursor every second | Hyperdrive does not document LISTEN and NOTIFY |
 
 ## Open source: plumbing yes, engine no
 
@@ -34,16 +36,9 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 
 Still to test on real files in task P1: whether page numbers survive in Docling and MarkItDown output, how much memory Docling needs, and Turkish quality on scans.
 
-## The free start
+## Where it runs
 
-| Part | Pick | Limit | Catch |
-|---|---|---|---|
-| Host | Cloud Run | 2M requests and 180,000 vCPU-seconds a month | Frankfurt is a Tier 2 region. Whether the free allowance covers it is not confirmed. Check in the billing console before choosing the region |
-| Database | Neon, Frankfurt | 1 GB, 100 compute hours a month | Sleeps after 5 minutes idle, wakes in about a second |
-| Files | Cloudflare R2 | 10 GB, free downloads | A second account beside Google. Google's free storage is US only |
-| Sign-in | Google OpenID Connect | No cost | We write the session code |
-| Search | Brave Search API | About 1,000 searches a month | Tavily as back-up |
-| Models | Claude API on our own key | Pay per use | No free tier. Prices are data in `model_price` |
+See the table in `docs/plan.md`, "Starting small". Cloudflare Workers Paid at 5 dollars a month, Neon in Frankfurt, R2 with an EU bucket, Brave Search with Tavily as back-up.
 
 ## Not adopted
 

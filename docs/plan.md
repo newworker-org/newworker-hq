@@ -44,19 +44,27 @@ Phases 2 and 3 run at the same time. That is possible because the two services n
 - **A fixed test set.** About 20 companies with known answers, in `eval/`. It runs after every worker change, so a change is measured, not felt.
 - **Money is measured from phase 1.** Every model call is a `run_step` row with tokens and dollars. Caps stop a run. Nothing calls a model outside the one wrapper.
 
-## Starting free
+## Starting small: about 5 dollars a month
 
-| Part | Start | Later (phase 7) |
-|---|---|---|
-| Services | One small container on a free allowance | Cloud Run, Frankfurt |
-| Database | Plain PostgreSQL on a free host | Cloud SQL with pgvector, Frankfurt |
-| Files | A free object store | Cloud Storage, Frankfurt |
-| Sign-in | Google sign-in, allow-listed e-mails | Identity Platform |
-| Models | Claude API on our own key | Vertex AI in the EU |
+Decided on 2026-11-26: the HQ is hosted on Cloudflare, where the domain already is. The checked limits are in `docs/decisions/0004-cloudflare-facts.md`.
 
-The free limits are checked in phase 0 and written into `docs/decisions`. Because every part is plain and standard, the move is a settings change.
+| Part | Start | Cost | Later (phase 7), if we move |
+|---|---|---|---|
+| Site and API | The access service as one Cloudflare Worker on our own address. It serves the built HQ | Workers Paid, 5 dollars a month | Cloud Run, Frankfurt |
+| Workers' runs | The same Worker, woken by a queue message or once a minute. A run may take 15 minutes | Included | The same loop in a container |
+| File reader | The record service as one Cloudflare Container, pinned to the EU. It wakes when files wait and sleeps after | Cents to a few dollars | Cloud Run, Frankfurt |
+| Database | Neon PostgreSQL, Frankfurt, reached through Hyperdrive | Free up to 1 GB | Cloud SQL, Frankfurt |
+| Files | Cloudflare R2, EU bucket | Free up to 10 GB | Cloud Storage, Frankfurt |
+| Sign-in | Name and password, no sign-up. Sessions live in the database | 0 | Identity Platform |
+| Models | Claude API on our own key | Pay per use | Vertex AI in the EU |
 
-Limits of the free start, said plainly: free services sleep when idle, the database is small and not in Frankfurt, and without a paid crawler some sites will not read. Fine for our own HQ and public research. Not for real meeting notes or customer data.
+Why not the free plan: it allows 10 milliseconds of processor time per request and no containers. A password check alone needs more.
+
+The code stays plain so the move in phase 7 stays possible. Everything that is Cloudflare's own (the database connection, the file store, the wake-up) sits behind three small files in `services/access/src/platform/`. On a laptop and in tests the same code runs on Node with a local PostgreSQL.
+
+Three things to prove in phase 1, because the documentation does not say: the Brain seal (row policies with a per-transaction setting) works through Hyperdrive, the Live stream keeps up by reading new steps every second, and the reader container starts fast with its model files baked into the image.
+
+Limits, said plainly: model processing is not EU-only on our own key, the database sleeps after five idle minutes and wakes in about a second, and without a paid crawler some sites will not read. Fine for our own HQ and public research. Files a prospect gives us in confidence stay out until phase 7.
 
 ## File drop
 
