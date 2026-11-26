@@ -29,6 +29,17 @@ try {
   assert.deepEqual(second, { applied: [], skipped: files });
   ok("second run applied nothing");
 
+  // Two runners at the same moment, on another fresh database: each file is applied once.
+  const race = await createScratchDatabase(databaseUrl());
+  try {
+    const both = await Promise.all([migrate(race.url), migrate(race.url)]);
+    assert.deepEqual(both.flatMap((r) => r.applied).sort(), files);
+    assert.deepEqual(both.flatMap((r) => r.skipped).sort(), files);
+  } finally {
+    await race.drop();
+  }
+  ok("two runs at the same moment applied each migration once");
+
   // 2. the runner's own rules, on a copy of the folder
   const copy = mkdtempSync(join(tmpdir(), "hq-migrations-"));
   cpSync(MIGRATIONS_DIR, copy, { recursive: true });
