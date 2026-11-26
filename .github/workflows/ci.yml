@@ -23,14 +23,14 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: hq
-          POSTGRES_PASSWORD: hq
-          POSTGRES_DB: hq
+          # The server's own account. The checks never log in with it.
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
         ports:
           - 54329:5432
         options: >-
-          --health-cmd "pg_isready -U hq -d hq"
+          --health-cmd "pg_isready -U postgres"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 15
@@ -57,5 +57,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: uv sync --locked --project services/record
+
+      # The plain account "hq" and its database, made by the server's own account.
+      - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
 
       - run: pnpm check
