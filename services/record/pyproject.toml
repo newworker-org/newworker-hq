@@ -17,14 +17,28 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+[build-system]
+requires = ["uv_build>=0.11.32,<0.14"]
+build-backend = "uv_build"
+
 [tool.uv]
-# The service runs from src/. It is not built into a package.
-package = false
+# The service is installed into its own environment as a link to src/ (an editable install),
+# so "python -m record_service.reader" runs from any folder. No wheel of it is published.
+package = true
 # Package hygiene (docs/decisions/0003-technical-book.md, change 7).
 # A new release waits 7 days before it can be installed here.
 exclude-newer = "7 days"
 # Ready-made wheels only: installing a package never runs that package's own code.
-no-build = true
+# The plain switch "no-build = true" would also refuse to link our own src/ folder, so every
+# package from outside is named here instead. tests/test_packaging.py fails when uv.lock holds
+# a package that is missing from this list or that ships no wheel. After "uv add", add the name.
+no-build-package = [
+    "annotated-doc", "annotated-types", "anyio", "ast-serialize", "click", "colorama", "fastapi",
+    "h11", "httpcore2", "httpx2", "httpx2-jsfetch", "idna", "iniconfig", "librt", "mypy",
+    "mypy-extensions", "opentelemetry-api", "packaging", "pathspec", "pluggy", "pydantic",
+    "pydantic-core", "pygments", "pypdf", "pytest", "ruff", "starlette", "truststore",
+    "typing-extensions", "typing-inspection", "uvicorn",
+]
 
 [tool.ruff]
 line-length = 100
