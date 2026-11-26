@@ -8,20 +8,20 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 |---|---|---|---|---|
 | C1 | Plan, four contracts, first migration | coordinator | done | `docs/`, `db/migrations/0001_core.sql` |
 | R1 | Check open-source picks, licences, free-tier limits, model prices | research | done | `docs/decisions/0002-checked-facts.md`, picks changed in `0001-stack.md` |
-| D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | doing | `design/prototype/hq-preview-v4.html` |
-| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | todo | needs D1a |
+| D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | done | published as preview v4, waits for Muhammed's reaction |
+| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | doing | builds on D1a |
 
 ## Phase 1: skeleton online
 
 | Id | Task | Line | State | Result |
 |---|---|---|---|---|
-| S1 | Repository skeleton: workspaces, checks, local database, migration runner, CI, shared types | all | review | pull request 1 |
+| S1 | Repository skeleton: workspaces, checks, local database, migration runner, CI, shared types | all | done | pull request 1, merged after a second review and ten fixes |
 | A1 | Access service: sign-in, Brains API, live stream, money wrapper, one test model call | access | todo | needs S1 |
 | H1 | HQ shell in the real look: places, empty states, strip, sign-in screen | screen | todo | needs S1 |
 | P1 | Record service: take a dropped file, keep it, read it into text and passages | record | todo | needs S1 |
 | X1 | Deploy: the Worker, the reader container, Hyperdrive, R2, secrets, the address, database login roles that cannot skip row policies | all | blocked | needs Workers Paid, the API token, the database and the Claude key as repository secrets |
 
-| C2 | Contract changes from the technical book and the new sign-in: migration 0002 (row policies and roles, claim dates, passage context line, no default sensitivity, sessions for the e-mail gate, prices as printed), 28 leak probes in `pnpm check`, contract pages | coordinator | review | branch `t/c2-contracts`. See `docs/decisions/0003-technical-book.md` |
+| C2 | Contract changes from the technical book and the new sign-in: migration 0002 (row policies and roles, claim dates, passage context line, no default sensitivity, sessions for the e-mail gate, prices as printed), 28 leak probes in `pnpm check`, contract pages | coordinator | review | pull request 2. See `docs/decisions/0003-technical-book.md` |
 | R2 | Check Cloudflare hosting facts: Workers limits, Postgres from Workers, containers, sign-in, deploy | research | done | `docs/decisions/0004-cloudflare-facts.md`, the pick is in `docs/plan.md` |
 
 ## Decided by Muhammed on 2026-11-26
