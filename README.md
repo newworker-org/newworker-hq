@@ -17,7 +17,7 @@ You need Node 22, pnpm 10, Python 3.13 with uv, and PostgreSQL 16 (or Docker).
 ```sh
 pnpm install                             # TypeScript: apps/hq, services/access, packages/contracts
 uv sync --project services/record        # Python: services/record
-cp .env.example .env                     # settings. The database scripts read DATABASE_URL from it
+cp .env.example .env                     # settings. Without it the database scripts use the local address below
 ```
 
 Adding a package: `pnpm add <name> --filter @hq/access` or `cd services/record && uv add <name>`.
@@ -38,6 +38,7 @@ The address is `postgres://hq:hq@localhost:54329/hq`. More:
 |---|---|
 | `scripts/db-local.sh stop` | Stop the server |
 | `scripts/db-local.sh status` | Where the data is, and whether the server answers |
+| `scripts/db-local.sh fix-roles` | Once, for a server made before "hq" became a plain account. Keeps the data |
 | `pnpm db:reset` | Empty the database "hq", then migrate and seed again |
 | `pnpm db:seed --overwrite` | Also put model routes and budgets back to the files in `config/` |
 | `pnpm with-db <command>` | Run a command against a fresh, migrated, seeded database, then drop it |
@@ -45,6 +46,15 @@ The address is `postgres://hq:hq@localhost:54329/hq`. More:
 
 The data sits in `.pgdata/` in the main checkout. Git worktrees share that one server.
 Tests that write rows should run through `pnpm with-db`, so two people never share rows.
+Ctrl-C drops that database too. One that is still left behind is dropped an hour later, by the next run.
+
+The server has two accounts. The code connects as "hq": a plain account that owns the database,
+may create databases and roles, and is not a superuser, so row policies apply to it.
+"postgres" (password "postgres") is the server's own account, for the scripts above only.
+
+A migration file is `db/migrations/NNNN_short_name.sql` with the next free number. Each file runs
+in one transaction. So the runner cannot run `create index concurrently`, and it refuses a file
+with its own `commit`.
 
 ### Check everything
 
@@ -55,7 +65,7 @@ pnpm check
 This is what a pull request must pass, and what CI runs. It needs the database server to be up.
 It does lint and format (Biome, ruff), types (tsc, mypy), tests (vitest, pytest), the HQ build,
 and on a fresh database: the migrations twice, the seed twice, and the drift test between the
-tables and `packages/contracts`.
+tables and `packages/contracts`. It fails when `DATABASE_URL` logs in as a superuser.
 
 Parts of it, when you want one:
 
@@ -66,6 +76,7 @@ Parts of it, when you want one:
 | `pnpm typecheck` | `tsc` in every package |
 | `pnpm test` | vitest in every package |
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
+| `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 
 ### Run each service
