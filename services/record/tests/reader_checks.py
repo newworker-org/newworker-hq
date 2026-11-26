@@ -36,7 +36,9 @@ def check_result(found: ReadResult, limits: Limits | None = None) -> None:
 
     if found.state == "skipped":
         assert found.reason
-        assert text == "" and found.passages == ()
+        assert text == "" and found.passages == () and found.cut == ()
+    # A note on what was left out is one plain line.
+    assert all(note.strip() and "\n" not in note for note in found.cut)
     if found.state == "parsed":
         assert found.reason is None and found.title
         assert text.strip()

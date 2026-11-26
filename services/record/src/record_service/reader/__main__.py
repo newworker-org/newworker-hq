@@ -43,6 +43,7 @@ def report(name: str, found: ReadResult, passages: int) -> str:
         ("Characters", f"{len(found.text):,}"),
         ("Passages", f"{len(found.passages):,}"),
     ]
+    rows += [("Left out", _safe(note)) for note in found.cut]
     lines = [f"{label:<11}{value}" for label, value in rows]
     for number, passage in enumerate(found.passages[:passages], start=1):
         lines += [

@@ -59,6 +59,8 @@ class ReadResult:
     """What the content looks like. The file name is only a hint."""
     encoding: str | None
     """For text files: how the bytes were turned into letters."""
+    cut: tuple[str, ...] = ()
+    """What was left out because of a limit, in plain words. Empty when everything was read."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +73,27 @@ class Limits:
     max_chars: int = 60_000_000
     """The most text one file may turn into."""
     max_seconds: float = 120.0
+    max_zip_members: int = 10_000
+    """Office files are zip archives. A real one has a few hundred parts."""
+    max_unpacked_bytes: int = 512 * 1024 * 1024
+    """The most an Office file may say it unpacks to."""
+    max_zip_ratio: int = 100
+    """Unpacked size over packed size. Office XML packs 5 to 30 times. A zip bomb, 1,000 times."""
+    zip_ratio_from_bytes: int = 16 * 1024 * 1024
+    """The ratio is judged only above this unpacked size: small files can pack very well."""
+    max_part_bytes: int = 48 * 1024 * 1024
+    """The most one part of a Word or PowerPoint file may unpack to: it is held in memory whole."""
+    max_xml_tags: int = 1_500_000
+    """Tags in the XML of one Word file, or of one part that is held in memory whole.
+
+    Memory follows the count of tags, not the bytes: Word files cost about 400 bytes a tag.
+    A plain 4,000-page report has about 650,000.
+    """
+    max_blocks: int = 1_000_000
+    """Paragraphs, headings and tables in one file. Each costs memory, however short it is."""
+    max_rows: int = 200_000
+    """Rows read from one workbook. More are left out, and the result says so in `cut`."""
+    max_cells: int = 3_000_000
     min_chars: int = 600
     """A passage of at least this size closes when a new paragraph starts."""
     target_chars: int = 1_200
@@ -83,6 +106,11 @@ class Limits:
 
 class Skip(Exception):
     """The file cannot or must not be read. The message is the plain-words reason."""
+
+
+def check_blocks(count: int, limits: Limits) -> None:
+    if count > limits.max_blocks:
+        raise Skip(f"too large: more than {limits.max_blocks:,} paragraphs")
 
 
 class Clock:

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from .result import Clock, Limits, Page, Passage, Skip
+from .result import Clock, Limits, Page, Passage, Skip, check_blocks
 from .sentences import add_span, cut_long, sentence_spans
 
 BLOCK_GAP = "\n\n"
@@ -44,7 +44,9 @@ class PageDraft:
     number: int
     blocks: tuple[Block, ...]
     label: str = ""
-    """The name of this unit when it has one, such as a sheet name or a slide title."""
+    """The name of this unit when it has one, such as a sheet name."""
+    own_headings: bool = False
+    """True for a slide or a sheet: headings from the page before do not reach into it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +59,7 @@ class Draft:
     doc_date: date | None = None
     encoding: str | None = None
     slow_pages: tuple[int, ...] = ()
+    cut: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,12 +176,15 @@ def assemble(
     spans: list[tuple[int, int, int]] = []  # page number, start, end
     plan: list[tuple[int, list[_Unit]]] = []
     heads: list[tuple[int, str]] = []
+    check_blocks(sum(len(draft.blocks) for draft in drafts), limits)
 
     for index, draft in enumerate(drafts):
         if index:
             parts.append(PAGE_GAP)
             position += len(PAGE_GAP)
         page_start = position
+        if draft.own_headings:
+            heads.clear()
         units: list[_Unit] = []
         for block in draft.blocks:
             clock.check()
