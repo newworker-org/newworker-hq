@@ -1,0 +1,35 @@
+# Contract 5: what the HQ screen asks the access service
+
+The screen (`apps/hq`) talks only to the access service, under `/api`. Both sides use the shapes in `packages/contracts/src/api.ts`. A change here goes through the coordinator, like every contract.
+
+## Rules
+
+- JSON in, JSON out. Dates are text: a day is `YYYY-MM-DD`, a moment is ISO 8601.
+- The session is a cookie the browser sends by itself. The screen never holds a token.
+- Every answer that is not a success has the same shape: `{ "error": "<code>" }`, with an optional `message` for a person. Codes are fixed words in `snake_case`. The screen decides what to show from the code, never from the message.
+- A Brain is named by its `slug` in an address, never by its id.
+- A Brain the person may not see answers `404 not_found`, the same as one that does not exist.
+
+## Phase 1
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/health` | `200 { ok: true }` | none. No sign-in needed |
+| `GET /api/me` | `200 { person }` | `401 not_signed_in`: no valid session and no valid Cloudflare Access token. `403 not_on_the_list`: Cloudflare let the address in, but it is not a person in the HQ, or the person is switched off |
+| `POST /api/sign-out` | `204` | none |
+| `GET /api/brains` | `200 { brains: BrainCard[] }`, our own Brain first, then by name | `401` |
+| `GET /api/brains/:slug` | `200 { brain: BrainCard, summary, sections: SectionCount[] }` | `401`, `404 not_found` |
+| `POST /api/brains` with `{ name, kind, state?, sector? }` | `201 { brain: BrainCard }`. `kind` is `company` or `sector`. The slug is made from the name, with Turkish letters folded | `400 bad_request`, `401`, `409 slug_taken` |
+| `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor }`. The screen asks again every second with the cursor it got. See `events.md` | `401` |
+
+`person` is `{ id, name, email, role }`.
+
+`BrainCard` is `{ id, kind, slug, name, state, sector, next_meeting, claims, gaps, updated_at }`. `claims` counts live claims, `gaps` counts live claims of kind `gap`, `updated_at` is the newest claim's moment, or the Brain's own when it has none.
+
+`SectionCount` is `{ code, name, color, us_only, pos, claims }`.
+
+`LiveStep` is one `run_step` row without `message`, plus the Brain's `slug` and `name`.
+
+## Later phases
+
+Claims, things, sources, the Queue, workers, share links and file drop get their calls when their task starts. They are added to this page first.

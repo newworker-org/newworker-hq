@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { apiError, brainsReply, liveReply, meReply, newBrain } from "../src/index.js";
+
+const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+
+describe("the shapes under /api", () => {
+  it("a person, as the screen gets it", () => {
+    const reply = {
+      person: { id: id(1), name: "Örnek Kişi", email: "ornek@example.com", role: "founder" },
+    };
+    expect(meReply.parse(reply)).toEqual(reply);
+  });
+
+  it("a refusal has a fixed code", () => {
+    expect(apiError.safeParse({ error: "not_on_the_list" }).success).toBe(true);
+    expect(apiError.safeParse({ error: "something else" }).success).toBe(false);
+  });
+
+  it("a Brain card carries text dates and counts", () => {
+    const card = {
+      id: id(2),
+      kind: "company",
+      slug: "ornek-danismanlik",
+      name: "Örnek Danışmanlık",
+      state: "prospect",
+      sector: null,
+      next_meeting: "2026-12-01",
+      claims: 76,
+      gaps: 3,
+      updated_at: "2026-11-26T20:00:00.000Z",
+    };
+    expect(brainsReply.parse({ brains: [card] }).brains[0]).toEqual(card);
+    expect(brainsReply.safeParse({ brains: [{ ...card, claims: -1 }] }).success).toBe(false);
+    expect(brainsReply.safeParse({ brains: [{ ...card, next_meeting: "1 Dec" }] }).success).toBe(
+      false,
+    );
+  });
+
+  it("a new Brain is a company or a sector, never our own", () => {
+    expect(newBrain.parse({ name: "  Örnek Enerji ", kind: "company" }).name).toBe("Örnek Enerji");
+    expect(newBrain.safeParse({ name: "Örnek", kind: "own" }).success).toBe(false);
+    expect(newBrain.safeParse({ name: " ", kind: "company" }).success).toBe(false);
+  });
+
+  it("a live step has no kept message", () => {
+    const step = {
+      task_id: id(3),
+      n: 1,
+      brain_id: id(2),
+      worker: "reader",
+      worker_version: 1,
+      kind: "model",
+      verb: "wrote",
+      target: "Örnek rapor",
+      state: "ok",
+      model: null,
+      tokens_in: null,
+      tokens_out: null,
+      tokens_cache_read: null,
+      tokens_cache_write: null,
+      cost_usd: 0.02,
+      ms: 900,
+      claims: 2,
+      error: null,
+      at: "2026-11-26T20:00:00.000Z",
+      brain_slug: "ornek-danismanlik",
+      brain_name: "Örnek Danışmanlık",
+    };
+    const parsed = liveReply.parse({
+      steps: [{ ...step, message: { secret: true } }],
+      cursor: "7",
+    });
+    expect(parsed.steps[0]).toEqual(step);
+  });
+});
