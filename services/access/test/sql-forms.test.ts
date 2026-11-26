@@ -16,6 +16,9 @@ const FORBIDDEN: readonly [RegExp, string][] = [
   [/\bset\s+session\b/i, '"set session"'],
   [/(?<!\blocal\s+)\bset\s+hq\./i, '"set hq.…" without "local"'],
   [/set_config\s*\([^;]*,\s*false\s*\)/i, "set_config(…, false)"],
+  // At these levels a revoked share link keeps reading, and a writer can keep an old, lower level.
+  [/\brepeatable\s+read\b/i, '"repeatable read"'],
+  [/\bserializable\b/i, '"serializable"'],
 ];
 
 function problems(text: string): string[] {
@@ -40,6 +43,8 @@ describe("the Brain and the role are named for one transaction only", () => {
     "set hq.brain = '00000000-0000-0000-0000-00000000000a'",
     "select set_config('hq.brain', $1, false)",
     "select set_config('hq.share_token_sha256', $1,\n  false)",
+    "begin isolation level repeatable read",
+    "set transaction isolation level serializable",
   ])("the test sees: %s", (sql) => {
     expect(problems(sql)).not.toEqual([]);
   });

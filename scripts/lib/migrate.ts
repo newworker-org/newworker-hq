@@ -128,7 +128,10 @@ export function sqlParts(sql: string): SqlPart[] {
   return parts;
 }
 
-const THE_LINE = /^\s*set\s+local\s+hq\.all_brains\s*(=|to)\s*'on'\s*$/i;
+// The keywords may be in capitals. The value may not: the database compares it with 'on' exactly,
+// so 'ON' would switch nothing on and the file would change no row.
+const THE_LINE =
+  /^\s*[sS][eE][tT]\s+[lL][oO][cC][aA][lL]\s+hq\.all_brains\s*(=|[tT][oO])\s*'on'\s*$/;
 
 /**
  * The sealed tables that the file names without doing what such a file must do: its first

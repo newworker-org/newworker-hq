@@ -117,6 +117,11 @@ describe("unsaidSealedChanges", () => {
     ],
     ["not local", "set hq.all_brains = 'on';\nupdate claim set body = body;", ["claim"]],
     [
+      "the value in capitals, which the database does not take for on",
+      "SET LOCAL hq.all_brains = 'ON';\nupdate claim set body = body;",
+      ["claim"],
+    ],
+    [
       "by set_config",
       "select set_config('hq.all_brains','on',true);\nupdate claim set body = body;",
       ["claim"],

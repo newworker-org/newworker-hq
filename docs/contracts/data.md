@@ -61,11 +61,11 @@ Only this, in the one Brain the link belongs to:
 - **Claims** that are level 2 or lower, `live`, marked `seen_by = 'room'`, and in a section the link lists. A section that is `us_only`, or has a floor above 2, is left out whatever the link lists. So People can never be shown.
 - **A record, a passage or a thing** only when one of those claims rests on it or names it, and it is itself level 2 or lower. A thing must also sit in a section the link may show. A person is never shown.
 - **Sections and questions** only of the sections it may show, and only of its own Brain's kind. Without a good link it reads none.
-- **Its own Brain's name.** Not the names of other Brains, and not its kind or state.
+- **Its own Brain's name.** Not the names of other Brains, and not its state. It can tell its Brain's kind (a company, a sector or our own), because it reads that kind's sections.
 - **Not everything in a row.** It cannot read who or which worker wrote a claim, where a file is stored, or a Brain's summary.
 - **No summaries**, no people, no tasks, no steps, nothing else.
 
-A link stops reading when it runs out, from the next statement on, also inside a piece of work that is still open. The same when it is revoked or its Brain is archived.
+A link stops reading when it runs out, from the next statement on, also inside a piece of work that is still open. The same when it is revoked or its Brain is archived, at the default isolation level. A piece of work at `repeatable read` or `serializable` would keep reading until it ends, so the data modules never ask for those levels, and a test in each service checks it.
 
 **What it writes.** One thing: a line in `share_open` that says its own link was opened. The database writes the time itself. The line may name a section the link shows, and a length of time up to one day. The database does not limit how many such lines a link writes: the access service does.
 
@@ -156,7 +156,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **`set local` ends with the transaction.** Our code uses only that form. A plain `set hq.all_brains = 'on'` would last for the whole connection, so it is never written.
 - **Two accounts are not held at all.** The server's own account skips every row rule. So does an owner on a host that lets its owner skip them. That is why no service signs in as the owner (see `docs/plan.md`).
 
-- **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs.
+- **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
 - **Erasing.** The rights `hq_maint` can read and delete rows of the six knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (E1 on the board) and its own migration.

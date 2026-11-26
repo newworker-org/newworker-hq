@@ -18,6 +18,9 @@ FORBIDDEN: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bset\s+session\b", re.I), '"set session"'),
     (re.compile(r"(?<!\blocal\s)\bset\s+hq\.", re.I), '"set hq.…" without "local"'),
     (re.compile(r"set_config\s*\([^;]*,\s*false\s*\)", re.I), "set_config(…, false)"),
+    # At these levels a revoked share link keeps reading, and a writer can keep an old, lower level.
+    (re.compile(r"\brepeatable\s+read\b", re.I), '"repeatable read"'),
+    (re.compile(r"\bserializable\b", re.I), '"serializable"'),
 ]
 
 
@@ -37,6 +40,8 @@ def problems(text: str) -> list[str]:
         "set hq.brain = '00000000-0000-0000-0000-00000000000a'",
         "select set_config('hq.brain', %s, false)",
         "select set_config('hq.brain', %s,\n  false)",
+        "begin isolation level repeatable read",
+        "set transaction isolation level serializable",
     ],
 )
 def test_the_test_sees(sql: str) -> None:

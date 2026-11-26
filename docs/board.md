@@ -27,7 +27,7 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 | C3c | `model_price.source` may not be empty in the database | coordinator | todo | needs C2 |
 | C3d | One probe that compares every grant, column grant and row rule with a written list. The third review listed weakenings that the probes do not see without it | coordinator | todo | needs C2 |
 | C3e | Merging things and levels: a thing merged into a person takes the person's level, and so do its claims | coordinator | todo | needs C2 |
-| C3f | `pnpm db:logins` puts an existing login fully right: replication, direct grants, the login's own settings, other members of the four sets of rights. A time limit per statement for `hq_guest` | coordinator | todo | needs C2 |
+| C3f | `pnpm db:logins` puts an existing login fully right: replication, direct grants, the login's own settings, other members of the four sets of rights. A time limit per statement for `hq_guest`. An owner address with `?user=` must not decide who a service login signs in as. The migration check stops asking for the line where `record` is only a variable's type | coordinator | todo | needs C2 |
 | E1 | Erase a Brain: the rights, the job, the audit line. Today the erase rights only read and delete knowledge rows | coordinator | todo | needs C2 |
 | SH1 | A guest's answers, flags and files through a share link, each through one narrow function, written as `proposed` with a Queue item. Until then `allow_answers` and `allow_flags` do nothing | access | todo | needs C2 |
 | R2 | Check Cloudflare hosting facts: Workers limits, Postgres from Workers, containers, sign-in, deploy | research | done | `docs/decisions/0004-cloudflare-facts.md`, the pick is in `docs/plan.md` |

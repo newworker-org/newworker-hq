@@ -189,7 +189,7 @@ alter table model_price add column source                   text;      -- the ad
 drop trigger run_step_announce on run_step;
 drop function announce_step();
 alter table run_step add column seq bigint generated always as identity;
-alter table run_step add constraint run_step_cost check (cost_usd >= 0);   -- money is only ever spent
+alter table run_step add constraint run_step_cost check (cost_usd >= 0 and cost_usd < 'Infinity');   -- money is only ever spent, and it is a real number (NaN sorts above Infinity)
 create unique index run_step_seq on run_step (seq);
 
 -- ---------- 7. roles ----------

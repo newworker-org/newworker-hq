@@ -426,8 +426,10 @@ select pg_temp.all_fail('p89 a guess, an idea and an objection are for us, never
   $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by) values (current_brain(), 'idea', 'B', 'x', 'x', 'hand', 'room')$q$,
   $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by) values (current_brain(), 'objection', 'B', 'x', 'x', 'hand', 'room')$q$,
   $q$update claim set seen_by = 'room' where short = 'our guess'$q$]);
-select pg_temp.must_fail('p90 a step never costs less than nothing', '23514', 'hq_app', '',
-  $q$insert into run_step (task_id, n, worker, kind, verb, cost_usd) values ('00000000-0000-0000-0000-000000000072', 99, 'reader', 'model', 'read', -1)$q$);
+select pg_temp.all_fail('p90 a step never costs less than nothing, and its cost is a real number', '23514', 'hq_app', '', array[
+  $q$insert into run_step (task_id, n, worker, kind, verb, cost_usd) values ('00000000-0000-0000-0000-000000000072', 99, 'reader', 'model', 'read', -1)$q$,
+  $q$insert into run_step (task_id, n, worker, kind, verb, cost_usd) values ('00000000-0000-0000-0000-000000000072', 99, 'reader', 'model', 'read', 'NaN')$q$,
+  $q$insert into run_step (task_id, n, worker, kind, verb, cost_usd) values ('00000000-0000-0000-0000-000000000072', 99, 'reader', 'model', 'read', 'Infinity')$q$]);
 select pg_temp.must_fail('p44 a record needs a stated level', '23502', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into record (brain_id, kind, origin, title) values (current_brain(), 'web', 'crawl', 'x')$q$);
 select pg_temp.all_fail('p45 a level is 1, 2, 3 or 4', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
