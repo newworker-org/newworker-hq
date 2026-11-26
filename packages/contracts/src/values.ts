@@ -117,6 +117,8 @@ export const CLAIM_KINDS = [
 ] as const;
 /** A worker may write these kinds without a passage. Every other kind from a worker needs one. */
 export const CLAIM_KINDS_WITHOUT_PASSAGE = ["guess", "idea", "gap", "lesson"] as const;
+/** These kinds are for us (seen_by "us"), never for the room: rule 5 in docs/contracts/data.md. */
+export const CLAIM_KINDS_NEVER_FOR_ROOM = ["guess", "idea", "objection"] as const;
 /**
  * Where the period a claim was true came from (technical book T4.3):
  * stated in the text, a relative date resolved against the document's date,

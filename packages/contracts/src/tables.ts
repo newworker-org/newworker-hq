@@ -18,6 +18,7 @@ import {
   BRAIN_STATES,
   CLAIM_DATE_BASES,
   CLAIM_KINDS,
+  CLAIM_KINDS_NEVER_FOR_ROOM,
   CLAIM_KINDS_WITHOUT_PASSAGE,
   CLAIM_LIKELIHOODS,
   CLAIM_ORIGINS,
@@ -248,7 +249,7 @@ type ClaimProof = Pick<
   z.infer<typeof claim>,
   "kind" | "origin" | "about_id" | "to_id" | "relation" | "record_id" | "passage_id"
 > &
-  Partial<Pick<z.infer<typeof claim>, "true_from" | "true_to">>;
+  Partial<Pick<z.infer<typeof claim>, "true_from" | "true_to" | "seen_by">>;
 
 /**
  * The rules the claim table checks across columns. Returns what is wrong, in plain words.
@@ -268,6 +269,10 @@ export function claimProblems(c: ClaimProof): string[] {
   }
   if (c.true_from && c.true_to && c.true_to < c.true_from) {
     problems.push("A claim cannot stop being true before it started.");
+  }
+  const ours: readonly string[] = CLAIM_KINDS_NEVER_FOR_ROOM;
+  if (ours.includes(c.kind) && c.seen_by === "room") {
+    problems.push(`A ${c.kind} is for us, never for the room.`);
   }
   return problems;
 }
@@ -319,7 +324,7 @@ export const runStep = z.object({
   tokens_out: int.nullable(),
   tokens_cache_read: int.nullable(),
   tokens_cache_write: int.nullable(),
-  cost_usd: numeric,
+  cost_usd: numeric.pipe(z.number().nonnegative()),
   ms: int.nullable(),
   claims: int,
   error: text.nullable(),
@@ -421,7 +426,7 @@ export const shareOpen = z.object({
   link_id: uuid,
   at: timestamp,
   section_code: text.nullable(),
-  seconds: int.nullable(),
+  seconds: int.min(0).max(86400).nullable(),
 });
 
 export const audit = z.object({

@@ -117,6 +117,15 @@ describe("claim rules", () => {
     expect(claimProblems({ ...base, origin: "hand" })).toEqual([]);
   });
 
+  it("a guess, an idea and an objection are for us, never for the room", () => {
+    for (const kind of ["guess", "idea", "objection"] as const) {
+      const ours = { ...base, kind, origin: "hand", seen_by: "room" } as const;
+      expect(claimProblems(ours)).toEqual([`A ${kind} is for us, never for the room.`]);
+      expect(claimProblems({ ...ours, seen_by: "us" })).toEqual([]);
+    }
+    expect(claimProblems({ ...base, kind: "need", origin: "hand", seen_by: "room" })).toEqual([]);
+  });
+
   it("a relation needs both ends and its name", () => {
     const line = { ...base, kind: "relation", origin: "hand" } as const;
     expect(claimProblems(line)).toHaveLength(1);

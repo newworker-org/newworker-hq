@@ -10,7 +10,7 @@
 // they are made once, a second database finds them there, and nothing here ever drops one.
 
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import type pg from "pg";
+import pg from "pg";
 import { withClient } from "./db.js";
 
 export const LOGINS = [
@@ -37,10 +37,22 @@ export const LOGINS = [
 export type Login = (typeof LOGINS)[number];
 export type LoginResult = { login: string; group: string; did: string[]; defaultPassword: boolean };
 
-/** True for a database on this machine. Only there may a login's password be its own name. */
+/**
+ * The host the driver will really connect to for this address. The driver's own reading is
+ * asked, not the text of the address: "?host=" in an address wins over the part after "@",
+ * and an address without a host takes PGHOST.
+ */
+export function databaseHost(url: string): string {
+  return String(new pg.Client({ connectionString: url }).host ?? "");
+}
+
+/**
+ * True for a database on this machine: the host is "localhost", 127.0.0.1 or ::1, or a folder
+ * (a socket on this machine). Only there may a login's password be its own name.
+ */
 export function isLocalDatabase(url: string): boolean {
-  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
-  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  const host = databaseHost(url).toLowerCase();
+  return host === "localhost" || host === "127.0.0.1" || host === "::1" || host.startsWith("/");
 }
 
 /** The same server and database, signed in as one of the three logins. */

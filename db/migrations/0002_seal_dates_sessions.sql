@@ -45,10 +45,45 @@ alter table claim add column true_to     date;                -- closed when a n
 alter table claim add column date_basis  text check (date_basis in ('stated', 'relative', 'assumed', 'file'));
 alter table claim add constraint claim_period check (true_from is null or true_to is null or true_to >= true_from);
 -- created_at stays "when the Brain learned it".
+
+-- Rule 5: a guess, an idea and an objection are for us, never for the room.
+update claim set seen_by = 'us' where kind in ('guess', 'idea', 'objection') and seen_by <> 'us';
+alter table claim add constraint claim_ours_not_for_room check (kind not in ('guess', 'idea', 'objection') or seen_by = 'us');
 update claim c set record_id = p.record_id from passage p where p.id = c.passage_id and c.record_id is null;
 alter table claim add constraint claim_passage_has_record check (passage_id is null or record_id is not null);
 
 -- ---------- 3. levels: 1 public, 2 internal, 3 personal data, 4 secret. No default anywhere ----------
+-- A level needs the floor of the row's section. A claim, a thing or a summary in a section that its kind of
+-- Brain does not have has no floor. Such rows are not guessed at: the migration stops and names them.
+do $$
+declare
+  n     int;
+  lines text;
+begin
+  with odd as (
+    select 'claim' as what, c.id::text as id, b.slug, b.kind, c.section_code
+      from claim c join brain b on b.id = c.brain_id
+     where not exists (select from section s where s.brain_kind = b.kind and s.code = c.section_code)
+    union all
+    select 'thing', t.id::text, b.slug, b.kind, t.section_code
+      from thing t join brain b on b.id = t.brain_id
+     where not exists (select from section s where s.brain_kind = b.kind and s.code = t.section_code)
+    union all
+    select 'summary', m.brain_id::text, b.slug, b.kind, m.section_code
+      from section_summary m join brain b on b.id = m.brain_id
+     where not exists (select from section s where s.brain_kind = b.kind and s.code = m.section_code)
+  ), listed as (
+    select count(*) over () as total,
+           format('  %s %s in Brain "%s" (%s): section "%s"', what, id, slug, kind, section_code) as line
+      from odd order by what, id limit 20
+  )
+  select max(total), string_agg(line, E'\n') into n, lines from listed;
+  if n > 0 then
+    raise exception E'% row(s) sit in a section that their kind of Brain does not have. Nothing was changed. Move them to a section that exists, or add the section, then run again. The first 20:\n%', n, lines
+      using errcode = 'HQ001';
+  end if;
+end $$;
+
 -- A section's floor is the lowest level anything in it can have. People and Relationships are 3.
 alter table section add column sensitivity_floor smallint not null default 1
   constraint section_floor_range check (sensitivity_floor between 1 and 4);
@@ -90,7 +125,7 @@ alter table thing add column sensitivity        smallint constraint thing_level 
 update thing t set sensitivity = greatest(
   case when t.kind = 'role' then 3 else 1 end,
   coalesce((select s.sensitivity_floor from section s join brain b on b.kind = s.brain_kind
-             where b.id = t.brain_id and s.code = t.section_code), 4));   -- a section nobody knows: closed
+             where b.id = t.brain_id and s.code = t.section_code), 4));   -- checked above: every row has a section
 alter table thing alter column sensitivity set not null;
 
 -- A claim's level is the highest of: what was stated, its record's level (2 when it has no record: our own
@@ -154,6 +189,7 @@ alter table model_price add column source                   text;      -- the ad
 drop trigger run_step_announce on run_step;
 drop function announce_step();
 alter table run_step add column seq bigint generated always as identity;
+alter table run_step add constraint run_step_cost check (cost_usd >= 0);   -- money is only ever spent
 create unique index run_step_seq on run_step (seq);
 
 -- ---------- 7. roles ----------
@@ -205,20 +241,29 @@ create function all_brains() returns boolean language sql stable
   select coalesce(current_setting('hq.all_brains', true), '') = 'on'
 $$;
 
--- The share link this request holds. A wrong, expired or revoked token gives nothing, and nothing matches no row.
--- These three read share_link for a role that cannot, so they run as their owner. They return ids and section
--- letters only, never a row of a sealed table.
+-- The share link this request holds. A wrong, expired or revoked token gives nothing, and so does a link
+-- to an archived Brain. Nothing matches no row. Expiry is asked of the clock, not of the transaction's
+-- start, so a link that runs out while a transaction is open stops reading at the next statement.
+-- These four read share_link and brain for a role that cannot, so they run as their owner. They return
+-- ids, a kind and section letters only, never a row of a sealed table.
 create function share_link_id() returns uuid language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
-  select l.id from public.share_link l
+  select l.id from public.share_link l join public.brain b on b.id = l.brain_id
    where l.token_sha256 = nullif(current_setting('hq.share_token_sha256', true), '')
-     and l.revoked_at is null and l.expires_at > now()
+     and l.revoked_at is null and l.expires_at > clock_timestamp() and b.state <> 'archived'
 $$;
 create function share_brain() returns uuid language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
-  select l.brain_id from public.share_link l
+  select l.brain_id from public.share_link l join public.brain b on b.id = l.brain_id
    where l.token_sha256 = nullif(current_setting('hq.share_token_sha256', true), '')
-     and l.revoked_at is null and l.expires_at > now()
+     and l.revoked_at is null and l.expires_at > clock_timestamp() and b.state <> 'archived'
+$$;
+-- The kind of the link's Brain. Section letters repeat between kinds, so a section is named by kind and letter.
+create function share_brain_kind() returns text language sql stable security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+  select b.kind from public.share_link l join public.brain b on b.id = l.brain_id
+   where l.token_sha256 = nullif(current_setting('hq.share_token_sha256', true), '')
+     and l.revoked_at is null and l.expires_at > clock_timestamp() and b.state <> 'archived'
 $$;
 -- The sections the link lists, without any that is "us only" or has a floor above 2, whatever the link says.
 create function share_sections() returns text[] language sql stable security definer
@@ -228,7 +273,7 @@ create function share_sections() returns text[] language sql stable security def
     join public.brain b on b.id = l.brain_id
     join public.section s on s.brain_kind = b.kind and s.code = any (l.sections)
    where l.token_sha256 = nullif(current_setting('hq.share_token_sha256', true), '')
-     and l.revoked_at is null and l.expires_at > now()
+     and l.revoked_at is null and l.expires_at > clock_timestamp() and b.state <> 'archived'
      and not s.us_only and s.sensitivity_floor <= 2
 $$;
 
@@ -386,7 +431,7 @@ create trigger section_floor_changed after update on section
   for each row when (old.sensitivity_floor is distinct from new.sensitivity_floor) execute function section_floor_changed();
 
 -- ---------- 9. the seal: row rules, forced, deny by default ----------
--- hq_app and hq_ingest see the Brain they named. hq_maint sees all (erase). The owner of the tables is held
+-- hq_app and hq_ingest see the Brain they named. hq_maint reads and deletes all (erase). The owner of the tables is held
 -- to the rules too ("force"), and passes only in a transaction that set hq.all_brains to 'on'.
 do $$
 declare t text;
@@ -395,7 +440,8 @@ begin
     execute format('alter table public.%I enable row level security', t);
     execute format('alter table public.%I force row level security', t);
     execute format('create policy %I on public.%I for all to hq_app using (brain_id = (select public.current_brain())) with check (brain_id = (select public.current_brain()))', t || '_app', t);
-    execute format('create policy %I on public.%I for all to hq_maint using (true) with check (true)', t || '_maint', t);
+    execute format('create policy %I on public.%I for select to hq_maint using (true)', t || '_maint', t);
+    execute format('create policy %I on public.%I for delete to hq_maint using (true)', t || '_maint_erase', t);
     execute format('create policy %I on public.%I for all to %I using ((select public.all_brains())) with check ((select public.all_brains()))', t || '_owner', t, current_user);
   end loop;
 end $$;
@@ -408,7 +454,8 @@ create policy passage_ingest on passage for all to hq_ingest
 
 -- A share link reads claims that are in its Brain, level 2 or lower, live, marked for the room, and in a section
 -- the link may show. It reads a record, a passage or a thing only when such a claim rests on it or names it:
--- the "exists" below asks the claim table as hq_share, so claim_share decides. Summaries are not shared.
+-- the "exists" below asks the claim table as hq_share, so claim_share decides. A thing must also sit in a
+-- section the link may show itself. Summaries are not shared.
 create policy claim_share on claim for select to hq_share
   using (brain_id = (select public.share_brain()) and sensitivity <= 2 and state = 'live' and seen_by = 'room'
          and section_code = any ((select public.share_sections())::text[]));
@@ -420,6 +467,7 @@ create policy passage_share on passage for select to hq_share
          and exists (select 1 from public.claim c where c.passage_id = passage.id));
 create policy thing_share on thing for select to hq_share
   using (brain_id = (select public.share_brain()) and sensitivity <= 2
+         and (section_code is null or section_code = any ((select public.share_sections())::text[]))
          and exists (select 1 from public.claim c where c.about_id = thing.id or c.to_id = thing.id));
 
 -- ---------- 10. tables that are not sealed, but not open to every role either ----------
@@ -428,8 +476,19 @@ create policy thing_share on thing for select to hq_share
 alter table brain enable row level security;
 create policy brain_app    on brain for all    to hq_app    using (true) with check (true);
 create policy brain_ingest on brain for select to hq_ingest using (true);
-create policy brain_maint  on brain for all    to hq_maint  using (true) with check (true);
+create policy brain_maint  on brain for select to hq_maint  using (true);
 create policy brain_share  on brain for select to hq_share  using (id = (select public.share_brain()));
+
+-- Sections and questions are our method. The services read all of them. A share link reads only the
+-- sections it may show, of its own Brain's kind, and the questions of those sections.
+alter table section enable row level security;
+create policy section_ours  on section for select to hq_app, hq_ingest, hq_maint using (true);
+create policy section_share on section for select to hq_share
+  using (brain_kind = (select public.share_brain_kind()) and code = any ((select public.share_sections())::text[]));
+alter table question enable row level security;
+create policy question_ours  on question for select to hq_app, hq_ingest, hq_maint using (true);
+create policy question_share on question for select to hq_share
+  using (brain_kind = (select public.share_brain_kind()) and section_code = any ((select public.share_sections())::text[]));
 
 -- The record service has two workers of its own: "parser" reads a file into text, "fetcher" fetches a page.
 -- It takes only their tasks, writes only their steps and beats, and may open only "sort" items in the Queue.
@@ -452,13 +511,22 @@ create policy worker_beat_ingest on worker_beat for all to hq_ingest
 
 alter table queue_item enable row level security;
 create policy queue_item_app    on queue_item for all    to hq_app    using (true) with check (true);
+-- A "sort" item is new and undecided, points at no claim, and names a record only of the Brain it is for.
 create policy queue_item_ingest on queue_item for insert to hq_ingest
-  with check (kind = 'sort' and (brain_id is null or brain_id = (select public.current_brain())));
+  with check (kind = 'sort' and state = 'open' and decision is null and decided_by is null and decided_at is null
+              and claim_id is null
+              and (brain_id is null or brain_id = (select public.current_brain()))
+              and (record_id is null or exists (select 1 from public.record r
+                                                 where r.id = queue_item.record_id and r.brain_id = queue_item.brain_id)));
 
--- A share link may note that it was opened, for its own link only.
+-- A share link may note that it was opened: for its own link only, at the moment the database says, for a
+-- section it may show or for none, and for a length of time that fits in a day.
+alter table share_open add constraint share_open_seconds check (seconds is null or seconds between 0 and 86400);
 alter table share_open enable row level security;
 create policy share_open_app   on share_open for all    to hq_app   using (true) with check (true);
-create policy share_open_share on share_open for insert to hq_share with check (link_id = (select public.share_link_id()));
+create policy share_open_share on share_open for insert to hq_share
+  with check (link_id = (select public.share_link_id())
+              and (section_code is null or section_code = any ((select public.share_sections())::text[])));
 
 -- ---------- 11. grants: nothing unless listed ----------
 revoke all on all tables in schema public from public;
@@ -509,12 +577,11 @@ grant select (id, brain_id, record_id, page, start_char, end_char, body, context
 grant select (id, brain_id, kind, name, aliases, section_code, sensitivity) on thing to hq_share;
 grant select (id, slug, name) on brain to hq_share;
 grant select on section, question to hq_share;
-grant insert on share_open to hq_share;
-grant execute on function share_link_id(), share_brain(), share_sections() to hq_share;
+grant insert (link_id, section_code, seconds) on share_open to hq_share;   -- not "at": the database writes the moment
+grant execute on function share_link_id(), share_brain(), share_brain_kind(), share_sections() to hq_share;
 
--- erase
-grant select, insert, update, delete on record, passage, thing, claim, claim_tie, section_summary to hq_maint;
+-- erase: read and delete knowledge rows, and write down that it did. It adds and changes nothing.
+grant select, delete on record, passage, thing, claim, claim_tie, section_summary to hq_maint;
 grant select on person, brain, section, question to hq_maint;
 grant insert on audit to hq_maint;
 grant usage on sequence audit_id_seq to hq_maint;
-grant execute on function section_floor(uuid, text) to hq_maint;

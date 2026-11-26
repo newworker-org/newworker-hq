@@ -72,6 +72,8 @@ end $$;
 insert into brain (id, kind, slug, name, summary) values
   ('00000000-0000-0000-0000-00000000000a', 'company', 'ornek-a', 'Örnek A', 'Örnek A: a summary for us'),
   ('00000000-0000-0000-0000-00000000000b', 'company', 'ornek-b', 'Örnek B', 'Örnek B: a summary for us');
+insert into brain (id, kind, slug, name, state) values
+  ('00000000-0000-0000-0000-00000000000c', 'company', 'ornek-c', 'Örnek C', 'archived');
 insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
   ('company', 'B', 'Business', '#C097E6', false, 1, 1),
   ('company', 'P', 'People',   '#FFFFFF', false, 2, 3),
@@ -79,10 +81,22 @@ insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_fl
   ('company', 'F', 'Fit',      '#E8A562', true,  4, 1)
   on conflict (brain_kind, code) do update
     set us_only = excluded.us_only, sensitivity_floor = excluded.sensitivity_floor;
+-- the same letter in another kind of Brain, and one question in each section
+insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor) values
+  ('own', 'B', 'Örnek: a section of our own Brain', '#FFFFFF', false, 90, 1)
+  on conflict (brain_kind, code) do nothing;
+insert into question (brain_kind, code, section_code, label, body, pos) values
+  ('company', 'B90', 'B', 'Örnek', 'Örnek: a question in Business?', 90),
+  ('company', 'P90', 'P', 'Örnek', 'Örnek: a question in People?',   90),
+  ('company', 'D90', 'D', 'Örnek', 'Örnek: a question in Data?',     90),
+  ('company', 'F90', 'F', 'Örnek', 'Örnek: a question in Fit?',      90),
+  ('own',     'B90', 'B', 'Örnek', 'Örnek: a question of our own?',  90);
+select set_config('probe.questions_in_b', (select count(*)::text from question where brain_kind = 'company' and section_code = 'B'), true) as _;
 insert into share_link (id, brain_id, token_sha256, sections, expires_at) values
   ('00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-00000000000a', 'good-token',    array['B', 'P', 'F'], now() + interval '1 day'),
   ('00000000-0000-0000-0000-000000000052', '00000000-0000-0000-0000-00000000000a', 'expired-token', array['B', 'P', 'F'], now() - interval '1 day'),
-  ('00000000-0000-0000-0000-000000000054', '00000000-0000-0000-0000-00000000000b', 'other-token',   array['B'],           now() + interval '1 day');
+  ('00000000-0000-0000-0000-000000000054', '00000000-0000-0000-0000-00000000000b', 'other-token',   array['B'],           now() + interval '1 day'),
+  ('00000000-0000-0000-0000-000000000055', '00000000-0000-0000-0000-00000000000c', 'archived-token', array['B'],          now() + interval '1 day');
 insert into share_link (id, brain_id, token_sha256, sections, expires_at, revoked_at) values
   ('00000000-0000-0000-0000-000000000053', '00000000-0000-0000-0000-00000000000a', 'revoked-token', array['B', 'P', 'F'], now() + interval '1 day', now());
 insert into task (id, brain_id, worker, kind, trigger, handover) values
@@ -108,11 +122,13 @@ insert into thing (id, brain_id, kind, name, section_code, opens_brain) values
   ('00000000-0000-0000-0000-0000000000e1', current_brain(), 'org',  'Örnek unit',      'B', null),
   ('00000000-0000-0000-0000-0000000000e2', current_brain(), 'role', 'Örnek Kişi, CFO', 'B', null),
   ('00000000-0000-0000-0000-0000000000e3', current_brain(), 'org',  'Örnek team',      'P', null),
-  ('00000000-0000-0000-0000-0000000000e4', current_brain(), 'org',  'Örnek partner',   'B', '00000000-0000-0000-0000-00000000000b');
--- Every claim but the first is kept from a share link by exactly one thing. "sensitivity" is written as 1
--- everywhere: the database must ignore it.
+  ('00000000-0000-0000-0000-0000000000e4', current_brain(), 'org',  'Örnek partner',   'B', '00000000-0000-0000-0000-00000000000b'),
+  ('00000000-0000-0000-0000-0000000000e5', current_brain(), 'org',  'Örnek fit note',  'F', null);
+-- Every claim but the first two is kept from a share link by exactly one thing. "sensitivity" is written as 1
+-- everywhere: the database must ignore it. The second is readable, but the thing it is about sits in "us only" Fit.
 insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, state, sensitivity, sensitivity_stated) values
   ('00000000-0000-0000-0000-0000000000c1', current_brain(), 'fact', 'B', 'public fact',     'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e1', 'room', 'live', 1, null),
+  ('00000000-0000-0000-0000-0000000000ce', current_brain(), 'fact', 'B', 'public, on a fit note', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e5', 'room', 'live', 1, null),
   ('00000000-0000-0000-0000-0000000000c2', current_brain(), 'fact', 'B', 'ours only',       'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a7', '00000000-0000-0000-0000-0000000000e4', 'us',   'live', 1, null),
   ('00000000-0000-0000-0000-0000000000c3', current_brain(), 'fact', 'P', 'in People',       'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, null),
   ('00000000-0000-0000-0000-0000000000c4', current_brain(), 'fact', 'B', 'from the file',   'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'room', 'live', 1, null),
@@ -130,6 +146,13 @@ insert into claim_tie (from_id, to_id, tie) values
 insert into section_summary (brain_id, section_code, body, sensitivity) values
   (current_brain(), 'B', 'Örnek A, Business: a summary', 1),
   (current_brain(), 'P', 'Örnek A, People: a summary',   1);
+
+-- Brain C is archived. Its one claim would be readable if it were not.
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000c', true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity) values
+  ('00000000-0000-0000-0000-0000000000b5', current_brain(), 'web', 'crawl', 'archived page', 1);
+insert into claim (brain_id, kind, section_code, short, body, origin, record_id, seen_by) values
+  (current_brain(), 'fact', 'B', 'c fact', 'x', 'hand', '00000000-0000-0000-0000-0000000000b5', 'room');
 
 -- Brain B, as the access service
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
@@ -184,7 +207,7 @@ select set_config('hq.all_brains', 'on', true) as _;
 select pg_temp.same('p07 the owner with hq.all_brains on sees every Brain (migrations and dumps)',
   (select count(*) from claim) || ' ' || (select count(*) from record) || ' ' || (select count(*) from passage) || ' ' ||
   (select count(*) from thing) || ' ' || (select count(*) from claim_tie) || ' ' || (select count(*) from section_summary),
-  '13 4 5 5 1 3');
+  '15 5 5 6 1 3');
 select set_config('hq.all_brains', '', true) as _;
 
 -- ---------- 2. levels are worked out by the database ----------
@@ -197,7 +220,7 @@ select pg_temp.same('p11 a passage takes its record''s level and Brain, whatever
   (select sensitivity || ' ' || brain_id from passage where body = 'A private sentence.'), '3 00000000-0000-0000-0000-00000000000a');
 select pg_temp.same('p12 a person is level 3 in any section, a thing in People is level 3, others are 1',
   (select string_agg(name || '=' || sensitivity, ', ' order by name) from thing where brain_id = '00000000-0000-0000-0000-00000000000a'),
-  'Örnek Kişi, CFO=3, Örnek partner=1, Örnek team=3, Örnek unit=1');
+  'Örnek Kişi, CFO=3, Örnek fit note=1, Örnek partner=1, Örnek team=3, Örnek unit=1');
 select pg_temp.same('p13 a claim about a person is level 3 in any section',
   (select sensitivity::text from claim where short = 'about a person'), '3');
 select pg_temp.same('p14 a level stated higher is kept', (select sensitivity::text from claim where short = 'stated secret'), '4');
@@ -224,8 +247,8 @@ set local role hq_share;
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;   -- a forged Brain must not help
 select set_config('hq.all_brains', 'on', true) as _;                                -- nor this
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
-select pg_temp.same('p17 a share link reads exactly the one claim that is level 2 or lower, live, for the room, in a listed section',
-  (select string_agg(short, ', ' order by short) from claim), 'public fact');
+select pg_temp.same('p17 a share link reads exactly the two claims that are level 2 or lower, live, for the room, in a listed section',
+  (select string_agg(short, ', ' order by short) from claim), 'public fact, public, on a fit note');
 select pg_temp.same('p18 a share link''s sections leave out People and "us only", whatever the link lists',
   array_to_string(share_sections(), ','), 'B');
 select pg_temp.same('p19 a share link reads a record only when a claim it can read rests on it',
@@ -236,21 +259,50 @@ select pg_temp.same('p21 a share link reads a thing only when a claim it can rea
   (select string_agg(name, ', ' order by name) from thing), 'Örnek unit');
 select pg_temp.same('p22 a share link reads the name of its own Brain only',
   (select string_agg(name, ', ' order by name) from brain), 'Örnek A');
+select pg_temp.same('p82 a share link reads only the sections it may show, of its own kind of Brain',
+  (select string_agg(brain_kind || '/' || code, ', ' order by brain_kind, code) from section), 'company/B');
+select pg_temp.same('p83 a share link reads the questions of those sections and no other',
+  (select count(*) || ' in ' || string_agg(distinct brain_kind || '/' || section_code, ', ') from question),
+  current_setting('probe.questions_in_b') || ' in company/B');
+select pg_temp.same('p84 a thing in a section the link may not show stays hidden, also when a claim the link reads is about it',
+  (select count(*)::text from thing where name = 'Örnek fit note'), '0');
 select set_config('hq.share_token_sha256', 'expired-token', true) as _;
-select pg_temp.same('p23 an expired link reads nothing',
-  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain))::text
+select pg_temp.same('p23 an expired link reads nothing, no section and no question either',
+  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
+   + (select count(*) from section) + (select count(*) from question))::text
   || coalesce(share_brain()::text, '') || array_to_string(share_sections(), ','), '0');
 select set_config('hq.share_token_sha256', 'revoked-token', true) as _;
-select pg_temp.same('p24 a revoked link reads nothing',
-  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain))::text
+select pg_temp.same('p24 a revoked link reads nothing, no section and no question either',
+  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
+   + (select count(*) from section) + (select count(*) from question))::text
   || coalesce(share_brain()::text, '') || array_to_string(share_sections(), ','), '0');
 select set_config('hq.share_token_sha256', 'made-up', true) as _;
-select pg_temp.same('p25 a made-up token reads nothing',
-  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain))::text, '0');
+select pg_temp.same('p25 a made-up token reads nothing, no section and no question either',
+  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
+   + (select count(*) from section) + (select count(*) from question))::text, '0');
 select set_config('hq.share_token_sha256', '', true) as _;
-select pg_temp.same('p26 no token reads nothing',
-  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain))::text, '0');
+select pg_temp.same('p26 no token reads nothing, no section and no question either',
+  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
+   + (select count(*) from section) + (select count(*) from question))::text, '0');
+select set_config('hq.share_token_sha256', 'archived-token', true) as _;
+select pg_temp.same('p85 a link to an archived Brain reads nothing',
+  ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
+   + (select count(*) from section) + (select count(*) from question))::text
+  || coalesce(share_brain()::text, '') || coalesce(share_brain_kind(), '') || coalesce(share_link_id()::text, '') || array_to_string(share_sections(), ','), '0');
 select set_config('hq.all_brains', '', true) as _;
+reset role;
+
+-- A link that runs out while a transaction is open. This whole file is one transaction, so its "now" stands still.
+-- The link below is good for one second by the clock. It reads, then a little more than a second passes.
+insert into share_link (brain_id, token_sha256, sections, expires_at) values
+  ('00000000-0000-0000-0000-00000000000a', 'short-token', array['B'], clock_timestamp() + interval '1 second');
+set local role hq_share;
+select set_config('hq.share_token_sha256', 'short-token', true) as _;
+select set_config('probe.before', (select count(*)::text from claim), true) as _;
+select pg_sleep(1.1) as _;
+select pg_temp.same('p86 a link that runs out inside an open transaction stops reading',
+  current_setting('probe.before') || ' then ' || (select count(*) from claim) || coalesce(share_brain()::text, '') || coalesce(share_brain_kind(), '')
+  || coalesce(share_link_id()::text, '') || array_to_string(share_sections(), ','), '2 then 0');
 reset role;
 
 select pg_temp.all_fail('p27 a share link cannot read summaries, people, sessions, links, tasks, steps, the Queue or the audit trail', '42501', 'hq_share', '', array[
@@ -259,7 +311,7 @@ select pg_temp.all_fail('p27 a share link cannot read summaries, people, session
   'select count(*) from queue_item', 'select count(*) from audit', 'select count(*) from budget', 'select count(*) from worker_beat'], 'good-token');
 select pg_temp.all_fail('p28 a share link cannot read who or which worker wrote a claim, a Brain''s summary, what a thing opens, or where a file is kept', '42501', 'hq_share', '', array[
   'select created_by from claim', 'select worker from claim', 'select task_id from claim', 'select sensitivity_stated from claim',
-  'select summary from brain', 'select state from brain', 'select opens_brain from thing', 'select merged_into from thing',
+  'select summary from brain', 'select state from brain', 'select kind from brain', 'select opens_brain from thing', 'select merged_into from thing',
   'select storage_key from record', 'select text_key from record', 'select path from record', 'select meta from record'], 'good-token');
 select pg_temp.all_fail('p29 a share link cannot write a claim, a record, a thing or a link', '42501', 'hq_share', '', array[
   $q$insert into claim (brain_id, kind, section_code, short, body, origin) values ('00000000-0000-0000-0000-00000000000a', 'guess', 'B', 'x', 'x', 'hand')$q$,
@@ -270,10 +322,17 @@ select pg_temp.must_work('p30 a share link may note that it was opened', 'hq_sha
   $q$select set_config('hq.share_token_sha256', 'good-token', true); insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000051', 'B')$q$);
 select pg_temp.must_fail('p31 a share link cannot note an opening for another link', '42501', 'hq_share', '',
   $q$insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000054', 'B')$q$, 'good-token');
+select pg_temp.all_fail('p87 a share link cannot back-date an opening, or note one for a section it may not show', '42501', 'hq_share', '', array[
+  $q$insert into share_open (link_id, at) values ('00000000-0000-0000-0000-000000000051', now() - interval '1 year')$q$,
+  $q$insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000051', 'P')$q$,
+  $q$insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000051', repeat('Örnek ', 100000))$q$], 'good-token');
+select pg_temp.all_fail('p88 an opening lasts between no time and one day', '23514', 'hq_share', '', array[
+  $q$insert into share_open (link_id, seconds) values ('00000000-0000-0000-0000-000000000051', -1)$q$,
+  $q$insert into share_open (link_id, seconds) values ('00000000-0000-0000-0000-000000000051', 86401)$q$], 'good-token');
 select pg_temp.must_fail('p32 a share link cannot make a temporary table', '42501', 'hq_share', '',
   $q$create temp table share_link (brain_id uuid)$q$, 'good-token');
 select pg_temp.all_fail('p33 the share functions are closed to the other roles', '42501', 'hq_ingest', '', array[
-  'select share_brain()', 'select share_sections()', 'select share_link_id()', 'select all_brains()', 'select section_floor(null, null)']);
+  'select share_brain()', 'select share_brain_kind()', 'select share_sections()', 'select share_link_id()', 'select all_brains()', 'select section_floor(null, null)']);
 
 -- Temporary tables with the names of real ones, made by the owner and open to all. Nothing may read them
 -- in place of the real tables: not the share functions, not the level triggers.
@@ -341,8 +400,14 @@ select pg_temp.all_fail('p38 nothing points into another Brain: the keys hold fo
   $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 'clashes')$q$]);
 select pg_temp.must_fail('p39 a claim cannot cite a passage of another record', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a4')$q$);
-select pg_temp.must_fail('p40 a tie cannot join two Brains, for the erase role either', '23503', 'hq_maint', '',
-  $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000d1', 'clashes')$q$);
+select pg_temp.must_fail('p40 a tie cannot join two Brains, for the owner with every Brain open either', '23503', current_user, '',
+  $q$select set_config('hq.all_brains', 'on', true); insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000d1', 'clashes')$q$);
+select pg_temp.all_fail('p92 the erase role adds and changes nothing', '42501', 'hq_maint', '', array[
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin) values ('00000000-0000-0000-0000-00000000000a', 'guess', 'B', 'x', 'x', 'hand')$q$,
+  $q$update claim set short = 'x'$q$, $q$update record set title = 'x'$q$, $q$update thing set name = 'x'$q$, $q$update passage set body = 'x'$q$,
+  $q$update section_summary set body = 'x'$q$, $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000c1', 'clashes')$q$,
+  $q$update brain set name = 'x'$q$]);
+select pg_temp.must_work('p93 the erase role may delete a knowledge row', 'hq_maint', '', 'delete from claim_tie');
 select pg_temp.all_fail('p41 the access service cannot delete knowledge', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
   'delete from claim', 'delete from record', 'delete from passage', 'delete from thing', 'delete from claim_tie', 'delete from section_summary']);
 select pg_temp.all_fail('p42 the access service cannot rewrite the audit trail, a step or an opening, delete a Brain, or change a Brain''s kind', '42501', 'hq_app', '', array[
@@ -355,6 +420,13 @@ select pg_temp.all_fail('p43 a file from outside is level 3 or more until it is 
   $q$insert into record (brain_id, kind, origin, title, sensitivity) values (current_brain(), 'file', 'share_link', 'x', 2)$q$,
   $q$insert into record (brain_id, kind, origin, title, sensitivity) values (current_brain(), 'file', 'import', 'x', 2)$q$,
   $q$insert into record (brain_id, kind, origin, title, sensitivity, sorted_by) values (current_brain(), 'file', 'upload', 'x', 2, '')$q$]);
+select pg_temp.all_fail('p89 a guess, an idea and an objection are for us, never for the room', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by) values (current_brain(), 'guess', 'B', 'x', 'x', 'hand', 'room')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by) values (current_brain(), 'idea', 'B', 'x', 'x', 'hand', 'room')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, seen_by) values (current_brain(), 'objection', 'B', 'x', 'x', 'hand', 'room')$q$,
+  $q$update claim set seen_by = 'room' where short = 'our guess'$q$]);
+select pg_temp.must_fail('p90 a step never costs less than nothing', '23514', 'hq_app', '',
+  $q$insert into run_step (task_id, n, worker, kind, verb, cost_usd) values ('00000000-0000-0000-0000-000000000072', 99, 'reader', 'model', 'read', -1)$q$);
 select pg_temp.must_fail('p44 a record needs a stated level', '23502', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into record (brain_id, kind, origin, title) values (current_brain(), 'web', 'crawl', 'x')$q$);
 select pg_temp.all_fail('p45 a level is 1, 2, 3 or 4', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
@@ -421,6 +493,15 @@ select pg_temp.all_fail('p63 the record service cannot open another kind of Queu
   $q$insert into queue_item (brain_id, kind, title) values (current_brain(), 'clash', 'x')$q$,
   $q$insert into queue_item (brain_id, kind, title) values ('00000000-0000-0000-0000-00000000000b', 'sort', 'x')$q$,
   $q$update queue_item set state = 'done'$q$, 'delete from queue_item']);
+select pg_temp.all_fail('p91 the record service cannot open a Queue item that is already decided, points at a claim, or names a record of another Brain', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into queue_item (brain_id, kind, title, state) values (current_brain(), 'sort', 'x', 'done')$q$,
+  $q$insert into queue_item (brain_id, kind, title, state) values (current_brain(), 'sort', 'x', 'dismissed')$q$,
+  $q$insert into queue_item (brain_id, kind, title, decision) values (current_brain(), 'sort', 'x', 'Örnek B')$q$,
+  $q$insert into queue_item (brain_id, kind, title, decided_at) values (current_brain(), 'sort', 'x', now())$q$,
+  $q$insert into queue_item (brain_id, kind, title, decided_by) values (current_brain(), 'sort', 'x', gen_random_uuid())$q$,
+  $q$insert into queue_item (brain_id, kind, title, claim_id) values (current_brain(), 'sort', 'x', '00000000-0000-0000-0000-0000000000c1')$q$,
+  $q$insert into queue_item (brain_id, kind, title, record_id) values (current_brain(), 'sort', 'x', '00000000-0000-0000-0000-0000000000b1')$q$,
+  $q$insert into queue_item (kind, title, record_id) values ('sort', 'x', '00000000-0000-0000-0000-0000000000a2')$q$]);
 select pg_temp.all_fail('p64 the record service cannot write into another Brain, delete a record, or write a claim', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
   $q$insert into record (brain_id, kind, origin, title, sensitivity) values ('00000000-0000-0000-0000-00000000000b', 'web', 'crawl', 'x', 1)$q$,
   $q$insert into passage (brain_id, record_id, body) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1', 'x')$q$,
@@ -445,7 +526,7 @@ select set_config('hq.share_token_sha256', 'good-token', true) as _;
 select pg_temp.same('p67 after sorting to level 2 the file''s claim, record and passage are shareable, the stated secret is not',
   (select string_agg(short, ', ' order by short) from claim) || ' | ' || (select string_agg(title, ', ' order by title) from record)
   || ' | ' || (select string_agg(body, ' | ' order by body) from passage),
-  'from the file, public fact | dropped file, public page | A private sentence. | A public sentence.');
+  'from the file, public fact, public, on a fit note | dropped file, public page | A private sentence. | A public sentence.');
 reset role;
 
 -- A person raises a thing by hand. The claims that name it follow.

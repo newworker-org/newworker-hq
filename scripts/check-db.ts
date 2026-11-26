@@ -18,6 +18,7 @@ import { CONFIG_DIR, loadConfig, REPO_ROOT } from "./lib/config.js";
 import { createScratchDatabase, databaseUrl, run, withClient } from "./lib/db.js";
 import { ensureLogins, LOGINS, loginUrls } from "./lib/logins.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
+import { isProbeLine, probePassed } from "./lib/probes.js";
 import { seed } from "./lib/seed.js";
 
 const ok = (line: string) => console.log(`  ok  ${line}`);
@@ -44,7 +45,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 81;
+const PROBES = 93;
 const PROBE_IDS = Array.from({ length: PROBES }, (_, i) => `p${String(i + 1).padStart(2, "0")}`);
 
 const scratch = await createScratchDatabase(databaseUrl());
@@ -99,16 +100,19 @@ try {
   try {
     await migrate(spare.url);
 
-    // A later migration that changes rows of a sealed table must say so. The owner is held to
-    // the seal: without the line the change would touch no row.
+    // A later migration that names a sealed table must say so in its first statement. The owner
+    // is held to the seal: without the line it would read and change no row.
     const unsaid = mkdtempSync(join(tmpdir(), "hq-migrations-"));
     cpSync(MIGRATIONS_DIR, unsaid, { recursive: true });
-    writeFileSync(join(unsaid, "9996_unsaid.sql"), "update claim set body = body;\n");
+    writeFileSync(
+      join(unsaid, "9996_unsaid.sql"),
+      'create table ornek_copy as select * from public . "claim";\n',
+    );
     await fails(
       () => migrate(spare.url, unsaid),
-      /9996_unsaid\.sql changes rows of a sealed table \(claim\) and does not say/,
+      /9996_unsaid\.sql names a sealed table \(claim\)\. Its first statement must be/,
     );
-    ok("a migration that changes sealed rows without saying so is refused");
+    ok("a migration that names a sealed table without saying so first is refused");
 
     const early = mkdtempSync(join(tmpdir(), "hq-migrations-"));
     cpSync(MIGRATIONS_DIR, early, { recursive: true });
@@ -244,14 +248,14 @@ try {
     return results
       .flatMap((r) => r.rows ?? [])
       .map((row) => Object.values(row)[0])
-      .filter((v): v is string => typeof v === "string" && /^p\d\d /.test(v));
+      .filter((v): v is string => typeof v === "string" && isProbeLine(v));
   });
   assert.deepEqual(
     answers.map((a) => a.slice(0, 3)).sort(),
     PROBE_IDS,
     "the leak probes that answered are not p01 to the last one, each once",
   );
-  const bad = answers.filter((a) => !/: ok( \(.*\))?$/.test(a));
+  const bad = answers.filter((a) => !probePassed(a));
   assert.deepEqual(bad, [], "a leak probe failed");
   ok(`the Brain seal holds: ${answers.length} leak probes answered ok`);
 
@@ -350,6 +354,67 @@ try {
       "rows from before 0002 come out closed: People, a person, an unsorted file and the summary " +
         "are level 3, and a share link reads only the one public claim",
     );
+
+    // The same start, but with rows in sections that their kind of Brain does not have.
+    // 0002 must stop, name them and leave nothing behind.
+    const odd = await createScratchDatabase(databaseUrl());
+    try {
+      await migrate(odd.url, only0001);
+      await withClient(odd.url, async (c) => {
+        await c.query(
+          `insert into brain (id, kind, slug, name) values ($1, 'company', 'ornek-eski', 'Örnek Eski')`,
+          [A],
+        );
+        await c.query(
+          `insert into section (brain_kind, code, name, color, pos) values ('company', 'B', 'Business', '#C097E6', 1)`,
+        );
+        await c.query(
+          `insert into claim (id, brain_id, kind, section_code, short, body, origin) values
+             ($2, $1, 'guess', 'B', 'in a real section', 'x', 'hand'),
+             ($3, $1, 'guess', 'b', 'in no section', 'x', 'hand')`,
+          [A, id("c1"), id("c2")],
+        );
+        await c.query(
+          `insert into thing (id, brain_id, kind, name, section_code) values ($2, $1, 'org', 'Örnek Kurum', 'X')`,
+          [A, id("e9")],
+        );
+        await c.query(
+          `insert into section_summary (brain_id, section_code, body) values ($1, 'Q', 'Örnek özet')`,
+          [A],
+        );
+      });
+      const refusal = await migrate(odd.url).then(
+        () => "",
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      assert.match(refusal, /0002_seal_dates_sessions\.sql failed and was rolled back/);
+      assert.match(refusal, /3 row\(s\) sit in a section that their kind of Brain does not have/);
+      assert.match(
+        refusal,
+        new RegExp(`claim ${id("c2")} in Brain "ornek-eski" \\(company\\): section "b"`),
+      );
+      assert.match(
+        refusal,
+        new RegExp(`thing ${id("e9")} in Brain "ornek-eski" \\(company\\): section "X"`),
+      );
+      assert.match(
+        refusal,
+        new RegExp(`summary ${A} in Brain "ornek-eski" \\(company\\): section "Q"`),
+      );
+      assert.doesNotMatch(refusal, new RegExp(id("c1")));
+      const left = await withClient(odd.url, (c) =>
+        c.query<{ applied: string; sealed: string }>(
+          `select (select count(*) from schema_migrations)::text as applied,
+                  (select count(*) from pg_class where relname = 'claim' and relrowsecurity)::text as sealed`,
+        ),
+      );
+      assert.deepEqual(left.rows[0], { applied: "1", sealed: "0" });
+      ok(
+        "rows in a section their kind of Brain does not have: 0002 stops, names each row and changes nothing",
+      );
+    } finally {
+      await odd.drop();
+    }
   } finally {
     await old.drop();
   }
@@ -417,6 +482,19 @@ try {
     "the three logins hold nothing by themselves, step into their own role, " +
       "and cannot become any other role, the owner or the erase role",
   );
+
+  // Any account can take the migration runner's lock. The runner waits, then stops and says who.
+  await withClient(addresses.GUEST_DATABASE_URL, async (guest) => {
+    await guest.query("select pg_advisory_lock(4815162342)");
+    const stalled = await migrate(scratch.url, MIGRATIONS_DIR, 1000).then(
+      () => "",
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    assert.match(stalled, /The migration lock was not free for 1 seconds\. Nothing was applied\./);
+    assert.match(stalled, /held by: pid \d+, account hq_guest, connected since /);
+  });
+  assert.deepEqual(await migrate(scratch.url), { applied: [], skipped: files });
+  ok("a held migration lock: the runner stops after its wait and names the session that holds it");
 
   // A database restored from a dump comes back with temporary tables open to every role.
   // "pnpm db:logins" closes them again.
