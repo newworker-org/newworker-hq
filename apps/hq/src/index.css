@@ -1,12 +1,152 @@
-/* Ground and text from design/README.md. The rest of the look is task H1. */
-html,
-body {
-  margin: 0;
-  background: #080510;
-  color: #f4f1fb;
-  font-family: Chivo, system-ui, sans-serif;
+/* The look, from design/README.md and the approved preview.
+   The standard palette, radii, shadows and motion are switched off: only these tokens exist.
+   Never change the case of text here. Labels in capitals are typed as capitals.
+   src/look.test.ts builds this file and fails on anything outside the look. */
+
+/* Classes are read from the app's own source only. Tests and test helpers make no CSS. */
+@import "tailwindcss" source(none);
+@source "./";
+@source not "./test";
+@source not "./**/*.test.ts";
+@source not "./**/*.test.tsx";
+
+@theme {
+  /* Every colour of the look. The same list is in design/README.md, and a test compares them. */
+  --color-*: initial;
+  --color-ground: #080510;
+  --color-panel: rgba(8, 5, 16, 0.86);
+  --color-line: rgba(244, 241, 251, 0.16);
+  --color-text: #f4f1fb;
+  --color-quiet: rgba(244, 241, 251, 0.62);
+  /* Label: the lowest step that may carry words. Faint: marks and switched-off controls only. */
+  --color-label: rgba(244, 241, 251, 0.5);
+  --color-faint: rgba(244, 241, 251, 0.34);
+  /* Surfaces that react: under the pointer, pressed, a group row, behind a dialog. */
+  --color-hover: rgba(244, 241, 251, 0.07);
+  --color-press: rgba(244, 241, 251, 0.12);
+  --color-band: rgba(244, 241, 251, 0.03);
+  --color-scrim: rgba(8, 5, 16, 0.6);
+  /* Violet: selected, where you are. Yellow: needs you, or happening now. Nothing else. */
+  --color-violet: #8e78e6;
+  --color-yellow: #ffd400;
+  /* Section colours: dots and section marks only. */
+  --color-section-1: #e8a562;
+  --color-section-2: #c097e6;
+  --color-section-3: #58c795;
+  --color-section-4: #6ba6f2;
+  --color-section-5: #ffffff;
+  --color-section-6: #e57c84;
+
+  --font-*: initial;
+  --font-sans: "Chivo", system-ui, sans-serif;
+  --font-mono: "Chivo Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --text-*: initial;
+  --text-lbl: 11px;
+  --text-num: 12px;
+  --text-name: 13px;
+  --text-head: 17px;
+  --text-title: 22px;
+
+  --spacing-bar: 44px;
+  --spacing-sub: 40px;
+  --spacing-row: 30px;
+  --spacing-gutter: 24px;
+  --spacing-pad: 12px;
+  --spacing-square: 11px;
+  --spacing-left: 232px;
+
+  --breakpoint-*: initial;
+  --breakpoint-desk: 861px;
+
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --blur-*: initial;
+  --animate-*: initial;
+  --ease-*: initial;
 }
 
-main {
-  padding: 24px;
+/* The phone, as in the preview: a narrower gutter. */
+@media (max-width: 860px) {
+  :root {
+    --spacing-gutter: 16px;
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    overflow: hidden;
+    background: var(--color-ground);
+    color: var(--color-text);
+    font: 400 var(--text-name) / 1.4 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  #root {
+    isolation: isolate;
+  }
+  /* Focus from the keyboard: a 2 px violet line around the thing. */
+  :focus-visible {
+    outline: 2px solid var(--color-violet);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-label);
+  }
+}
+
+/* A label: Chivo Mono, small, spaced. The capitals are typed in the source. */
+@utility lbl {
+  font: 500 var(--text-lbl) / 1 var(--font-mono);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+/* A number, or a line in the mono face. */
+@utility num {
+  font: 400 var(--text-num) / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The mark of a section. The access service names its colour (data-color).
+   Only the six section colours are drawn. Any other colour stays an empty square. */
+@utility section-mark {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--color-faint);
+  &[data-color="#e8a562" i] {
+    border-color: var(--color-section-1);
+    background: var(--color-section-1);
+  }
+  &[data-color="#c097e6" i] {
+    border-color: var(--color-section-2);
+    background: var(--color-section-2);
+  }
+  &[data-color="#58c795" i] {
+    border-color: var(--color-section-3);
+    background: var(--color-section-3);
+  }
+  &[data-color="#6ba6f2" i] {
+    border-color: var(--color-section-4);
+    background: var(--color-section-4);
+  }
+  &[data-color="#ffffff" i] {
+    border-color: var(--color-section-5);
+    background: var(--color-section-5);
+  }
+  &[data-color="#e57c84" i] {
+    border-color: var(--color-section-6);
+    background: var(--color-section-6);
+  }
 }
