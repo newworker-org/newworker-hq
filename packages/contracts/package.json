@@ -8,8 +8,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --exclude test/drift.test.ts",
-    "test:drift": "vitest run test/drift.test.ts"
+    "test": "vitest run --exclude \"test/db/**\"",
+    "test:db": "vitest run test/db/"
   },
   "dependencies": {
     "zod": "catalog:"

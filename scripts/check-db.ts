@@ -131,7 +131,7 @@ try {
   ok("a sample price loads into model_price, once");
 
   // 4. drift test
-  const drift = spawnSync("pnpm", ["--filter", "@hq/contracts", "test:drift"], {
+  const drift = spawnSync("pnpm", ["--filter", "@hq/contracts", "test:db"], {
     stdio: "inherit",
     env: { ...process.env, DATABASE_URL: scratch.url },
   });
