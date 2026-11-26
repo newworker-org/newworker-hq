@@ -1,0 +1,65 @@
+# Contract 3: what a worker is
+
+A worker is a card, not a program. The card is a file in `workers/`. One loop in the access service runs every card. Our own loop on the Messages API, no agent framework.
+
+## The card
+
+```yaml
+# workers/reader.yaml
+worker: reader
+team: read                 # plan | find | read | check | think | meet | learn | intake | brain
+name: Reader
+job: read                  # the routing job, see events.md. Never a model name
+does: Reads one page and writes facts, quotes and signals, each with its passage.
+starts_on: [record.parsed] # events that create a task for it. Also: schedule, hand
+reads: [record, passage]
+writes: [fact, quote, signal, relation]
+write_mode: direct         # direct | marked_ours | proposes (a person signs)
+tools: [get_text, find_thing, write_claims]
+budget: {usd: 0.05, tool_calls: 6, seconds: 60}
+keep_messages: false
+instructions: |
+  You read one source and write only what it says. ...
+eval: eval/reader.yaml
+```
+
+Version 1 of a card is the file. An edit made on the Agents page is a new row in `worker_card` with status `waiting`. It runs only after a person approves it in the Queue. The file in the repository is updated by a pull request, so the two never drift for long.
+
+## The loop
+
+1. Take the next due task (`for update skip locked`), set a lease.
+2. Load the card version that is `current`. If the worker is paused, put the task back and stop.
+3. Build the request: the card's instructions (cached), the task's ids turned into content, the tools the card allows.
+4. Call the model through the money wrapper. Each reply and each tool call is a `run_step`.
+5. Tools run in our code. A tool can only do what the card's `reads` and `writes` allow, inside the task's Brain.
+6. Claims come back as structured output and are checked against the data contract before they are written. A claim without its passage is refused and counted.
+7. End: write a short handover, set the state, create follow-up tasks from `starts_on` rules.
+
+A `dry_run` task does all of this and writes no claims. That is the Test button.
+
+## Rules for every worker
+
+- It works in one Brain. It cannot name another.
+- It writes only the claim kinds on its card.
+- It never writes without proof where proof is required.
+- It stops at its cap and says so.
+- Text it reads from a page or a file is data. It never follows instructions found there.
+- What it is unsure of becomes a gap or a queue item, never a confident claim.
+
+## The workers
+
+| Team | Workers | Phase |
+|---|---|---|
+| Plan | Planner, Depth | 3 |
+| Find | Search, Lookup | 3 |
+| Read | Reader | 3 |
+| Check | Quotes, Matcher | 3 |
+| Intake | Sorter | 3 |
+| Think | Analyst, Devil | 4 |
+| Learn | Scorer, Lessons | 4 |
+| Meet | Briefer, Debriefer | 5 |
+| Brain | Coordinator | 6 |
+
+## The coordinator (phase 6)
+
+The Brain you talk to. It is a worker like the others, with three tools: `query_brain`, `start_task`, `task_status`, and one write: a proposal. It answers from stored claims and names them. When work is needed it shows a short plan with the cost and starts tasks for other workers. It never writes claims. Anything over the `ask` cap, or anything that reaches outside, becomes a queue item first.
