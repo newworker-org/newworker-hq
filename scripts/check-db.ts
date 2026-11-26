@@ -3,15 +3,22 @@
 //   2. a migration that fails leaves nothing behind, and an edited old migration is refused
 //   3. the seed loads, and a second run changes nothing
 //   4. the schemas in packages/contracts match the tables (the drift test)
+//   5. the Brain seal holds: every leak probe in db/probes/seal.sql answers "ok"
+//   6. a database that already held rows comes out of migration 0002 closed
+//   7. the three logins of the services cannot leave their own role
+//   8. a level holds when two writers meet at the same moment
 // It works in fresh databases and drops them, also when it is stopped with Ctrl-C.
 
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFIG_DIR, loadConfig } from "./lib/config.js";
+import type pg from "pg";
+import { CONFIG_DIR, loadConfig, REPO_ROOT } from "./lib/config.js";
 import { createScratchDatabase, databaseUrl, run, withClient } from "./lib/db.js";
+import { ensureLogins, LOGINS, loginUrls } from "./lib/logins.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
+import { isProbeLine, probePassed } from "./lib/probes.js";
 import { seed } from "./lib/seed.js";
 
 const ok = (line: string) => console.log(`  ok  ${line}`);
@@ -35,6 +42,11 @@ assert.deepEqual(
   "DATABASE_URL must log in as a plain account. For the local server: scripts/db-local.sh fix-roles",
 );
 ok("the database account is not a superuser and cannot skip row policies");
+
+// The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
+// file, so that a probe taken out of the file fails the check. A new probe raises this number.
+const PROBES = 93;
+const PROBE_IDS = Array.from({ length: PROBES }, (_, i) => `p${String(i + 1).padStart(2, "0")}`);
 
 const scratch = await createScratchDatabase(databaseUrl());
 try {
@@ -88,6 +100,20 @@ try {
   try {
     await migrate(spare.url);
 
+    // A later migration that names a sealed table must say so in its first statement. The owner
+    // is held to the seal: without the line it would read and change no row.
+    const unsaid = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    cpSync(MIGRATIONS_DIR, unsaid, { recursive: true });
+    writeFileSync(
+      join(unsaid, "9996_unsaid.sql"),
+      'create table ornek_copy as select * from public . "claim";\n',
+    );
+    await fails(
+      () => migrate(spare.url, unsaid),
+      /9996_unsaid\.sql names a sealed table \(claim\)\. Its first statement must be/,
+    );
+    ok("a migration that names a sealed table without saying so first is refused");
+
     const early = mkdtempSync(join(tmpdir(), "hq-migrations-"));
     cpSync(MIGRATIONS_DIR, early, { recursive: true });
     writeFileSync(join(early, "0000_early.sql"), "create table ornek_early (id int);\n");
@@ -101,8 +127,8 @@ try {
     assert.equal((await one("select 1 from section")).rowCount, 0, "the seed left rows behind");
     await one("delete from brain");
     await seed(spare.url);
-    await one(`insert into section (brain_kind, code, name, color, pos)
-               values ('company', 'Z', 'Örnek', '#FFFFFF', 99)`);
+    await one(`insert into section (brain_kind, code, name, color, pos, sensitivity_floor)
+               values ('company', 'Z', 'Örnek', '#FFFFFF', 99, 1)`);
     await one(`insert into question (brain_kind, code, section_code, label, body, pos)
                values ('company', 'Z1', 'Z', 'Örnek', 'Örnek?', 99)`);
     await fails(() => seed(spare.url), /config\/ do not: section company Z, question company Z1\./);
@@ -159,11 +185,13 @@ try {
   assert.equal(reset.rows[0]?.model, config.routes.find((r) => r.job === "read")?.model);
   ok("seed keeps a route a person changed, --overwrite resets it");
 
-  // The price list is empty today. Prove the path works with one sample price.
+  // A new price in the file is loaded once, with every column the provider prints.
   const priced = mkdtempSync(join(tmpdir(), "hq-config-"));
   cpSync(CONFIG_DIR, priced, { recursive: true });
-  const models = readFileSync(join(priced, "models.yaml"), "utf8").replace(
-    /^prices: \[\]$/m,
+  const before = readFileSync(join(priced, "models.yaml"), "utf8");
+  assert.match(before, /^prices:$/m, "config/models.yaml has no prices list");
+  const models = before.replace(
+    /^prices:$/m,
     [
       "prices:",
       "  - model: ornek-model",
@@ -171,6 +199,10 @@ try {
       "    source: https://example.com/ornek-prices",
       "    usd_in: 1.5",
       "    usd_out: 7.5",
+      "    usd_cache_write_1h: 3",
+      "    long_from_tokens: 100000",
+      "    usd_in_long: 4.5",
+      "    usd_cache_read_long: 0.75",
     ].join("\n"),
   );
   writeFileSync(join(priced, "models.yaml"), models);
@@ -178,7 +210,10 @@ try {
   await seed(scratch.url, { configDir: priced });
   const prices = await withClient(scratch.url, (c) =>
     c.query(
-      "select model, valid_from::text, usd_in::float, usd_out::float, usd_cache_read from model_price",
+      `select model, valid_from::text, usd_in::float, usd_out::float, usd_cache_read,
+              usd_cache_write_1h::float, long_from_tokens, usd_in_long::float,
+              usd_cache_read_long::float, usd_cache_write_long, source
+         from model_price where model = 'ornek-model'`,
     ),
   );
   assert.deepEqual(prices.rows, [
@@ -188,6 +223,12 @@ try {
       usd_in: 1.5,
       usd_out: 7.5,
       usd_cache_read: null,
+      usd_cache_write_1h: 3,
+      long_from_tokens: 100000,
+      usd_in_long: 4.5,
+      usd_cache_read_long: 0.75,
+      usd_cache_write_long: null,
+      source: "https://example.com/ornek-prices",
     },
   ]);
   ok("a sample price loads into model_price, once");
@@ -199,6 +240,412 @@ try {
   });
   assert.equal(drift, 0, "the drift test failed");
   ok("schemas in packages/contracts match the database");
+
+  // 5. leak probes. One file of plain SQL, run in one go. It rolls itself back.
+  const probeSql = readFileSync(join(REPO_ROOT, "db", "probes", "seal.sql"), "utf8");
+  const answers = await withClient(scratch.url, async (c) => {
+    const results = (await c.query(probeSql)) as unknown as { rows: Record<string, unknown>[] }[];
+    return results
+      .flatMap((r) => r.rows ?? [])
+      .map((row) => Object.values(row)[0])
+      .filter((v): v is string => typeof v === "string" && isProbeLine(v));
+  });
+  assert.deepEqual(
+    answers.map((a) => a.slice(0, 3)).sort(),
+    PROBE_IDS,
+    "the leak probes that answered are not p01 to the last one, each once",
+  );
+  const bad = answers.filter((a) => !probePassed(a));
+  assert.deepEqual(bad, [], "a leak probe failed");
+  ok(`the Brain seal holds: ${answers.length} leak probes answered ok`);
+
+  // 6. a database that already holds rows. 0001 only, rows as 0001 allowed them, then 0002 and
+  // the seed. What was open by the old defaults must come out closed.
+  const old = await createScratchDatabase(databaseUrl());
+  try {
+    const only0001 = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    const firstName = files[0];
+    assert.ok(firstName);
+    cpSync(join(MIGRATIONS_DIR, firstName), join(only0001, firstName));
+    await migrate(old.url, only0001);
+    const A = "00000000-0000-0000-0000-00000000000a";
+    const id = (n: string) => `00000000-0000-0000-0000-0000000000${n}`;
+    await withClient(old.url, async (c) => {
+      await c.query(
+        `insert into brain (id, kind, slug, name) values ($1, 'company', 'ornek-eski', 'Örnek Eski')`,
+        [A],
+      );
+      await c.query(`insert into section (brain_kind, code, name, color, pos) values
+        ('company', 'B', 'Business', '#C097E6', 1), ('company', 'P', 'People', '#FFFFFF', 2)`);
+      // 0001 gave a record level 1 when nothing was said, a dropped file too.
+      await c.query(
+        `insert into record (id, brain_id, kind, origin, title) values
+           ($2, $1, 'web', 'crawl', 'Örnek sayfa'), ($3, $1, 'file', 'upload', 'Örnek dosya')`,
+        [A, id("a1"), id("a2")],
+      );
+      await c.query(
+        `insert into passage (id, record_id, body) values ($1, $2, 'Örnek cümle.'), ($3, $4, 'Örnek dosya cümlesi.')`,
+        [id("a3"), id("a1"), id("a4"), id("a2")],
+      );
+      await c.query(
+        `insert into thing (id, brain_id, kind, name, section_code) values ($2, $1, 'role', 'Örnek Kişi, CFO', 'B')`,
+        [A, id("e1")],
+      );
+      await c.query(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by) values
+           ($1, 'fact', 'B', 'old business', 'x', 'worker', $2, $3, null, 'room'),
+           ($1, 'fact', 'P', 'old people',   'x', 'worker', $2, $3, null, 'room'),
+           ($1, 'fact', 'B', 'old person',   'x', 'worker', $2, $3, $6,   'room'),
+           ($1, 'fact', 'B', 'old file',     'x', 'worker', $4, $5, null, 'room'),
+           ($1, 'fact', 'B', 'old no record','x', 'worker', null, $3, null, 'us')`,
+        [A, id("a1"), id("a3"), id("a2"), id("a4"), id("e1")],
+      );
+      await c.query(
+        `insert into section_summary (brain_id, section_code, body) values ($1, 'P', 'Örnek özet')`,
+        [A],
+      );
+      await c.query(
+        `insert into share_link (brain_id, token_sha256, sections, expires_at)
+         values ($1, 'ornek-token', array['B', 'P'], now() + interval '1 day')`,
+        [A],
+      );
+    });
+    await migrate(old.url);
+    await seed(old.url);
+    const after = await withClient(old.url, async (c) => {
+      await c.query("begin");
+      await c.query("set local hq.all_brains = 'on'");
+      const levels = await c.query<{ what: string }>(`
+        select 'claim ' || short || ' ' || sensitivity || case when record_id is null then ' no record' else '' end as what from claim
+        union all select 'record ' || title || ' ' || sensitivity from record
+        union all select 'passage ' || body || ' ' || sensitivity from passage
+        union all select 'thing ' || name || ' ' || sensitivity from thing
+        union all select 'summary ' || section_code || ' ' || sensitivity from section_summary
+        order by 1`);
+      await c.query("rollback");
+      await c.query("begin");
+      await c.query("set local role hq_share");
+      await c.query("select set_config('hq.share_token_sha256', 'ornek-token', true)");
+      const seen = await c.query<{ what: string }>(`
+        select 'claim ' || short as what from claim union all select 'record ' || title from record
+        union all select 'passage ' || body from passage union all select 'thing ' || name from thing order by 1`);
+      await c.query("rollback");
+      return { levels: levels.rows.map((r) => r.what), seen: seen.rows.map((r) => r.what) };
+    });
+    assert.deepEqual(after.levels, [
+      "claim old business 1",
+      "claim old file 3",
+      "claim old no record 1",
+      "claim old people 3",
+      "claim old person 3",
+      "passage Örnek cümle. 1",
+      "passage Örnek dosya cümlesi. 3",
+      "record Örnek dosya 3",
+      "record Örnek sayfa 1",
+      "summary P 3",
+      "thing Örnek Kişi, CFO 3",
+    ]);
+    assert.deepEqual(after.seen, [
+      "claim old business",
+      "passage Örnek cümle.",
+      "record Örnek sayfa",
+    ]);
+    ok(
+      "rows from before 0002 come out closed: People, a person, an unsorted file and the summary " +
+        "are level 3, and a share link reads only the one public claim",
+    );
+
+    // The same start, but with rows in sections that their kind of Brain does not have.
+    // 0002 must stop, name them and leave nothing behind.
+    const odd = await createScratchDatabase(databaseUrl());
+    try {
+      await migrate(odd.url, only0001);
+      await withClient(odd.url, async (c) => {
+        await c.query(
+          `insert into brain (id, kind, slug, name) values ($1, 'company', 'ornek-eski', 'Örnek Eski')`,
+          [A],
+        );
+        await c.query(
+          `insert into section (brain_kind, code, name, color, pos) values ('company', 'B', 'Business', '#C097E6', 1)`,
+        );
+        await c.query(
+          `insert into claim (id, brain_id, kind, section_code, short, body, origin) values
+             ($2, $1, 'guess', 'B', 'in a real section', 'x', 'hand'),
+             ($3, $1, 'guess', 'b', 'in no section', 'x', 'hand')`,
+          [A, id("c1"), id("c2")],
+        );
+        await c.query(
+          `insert into thing (id, brain_id, kind, name, section_code) values ($2, $1, 'org', 'Örnek Kurum', 'X')`,
+          [A, id("e9")],
+        );
+        await c.query(
+          `insert into section_summary (brain_id, section_code, body) values ($1, 'Q', 'Örnek özet')`,
+          [A],
+        );
+      });
+      const refusal = await migrate(odd.url).then(
+        () => "",
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      assert.match(refusal, /0002_seal_dates_sessions\.sql failed and was rolled back/);
+      assert.match(refusal, /3 row\(s\) sit in a section that their kind of Brain does not have/);
+      assert.match(
+        refusal,
+        new RegExp(`claim ${id("c2")} in Brain "ornek-eski" \\(company\\): section "b"`),
+      );
+      assert.match(
+        refusal,
+        new RegExp(`thing ${id("e9")} in Brain "ornek-eski" \\(company\\): section "X"`),
+      );
+      assert.match(
+        refusal,
+        new RegExp(`summary ${A} in Brain "ornek-eski" \\(company\\): section "Q"`),
+      );
+      assert.doesNotMatch(refusal, new RegExp(id("c1")));
+      const left = await withClient(odd.url, (c) =>
+        c.query<{ applied: string; sealed: string }>(
+          `select (select count(*) from schema_migrations)::text as applied,
+                  (select count(*) from pg_class where relname = 'claim' and relrowsecurity)::text as sealed`,
+        ),
+      );
+      assert.deepEqual(left.rows[0], { applied: "1", sealed: "0" });
+      ok(
+        "rows in a section their kind of Brain does not have: 0002 stops, names each row and changes nothing",
+      );
+    } finally {
+      await odd.drop();
+    }
+  } finally {
+    await old.drop();
+  }
+
+  // 7. the three logins. Each signs in, holds nothing by itself, steps into its own role and
+  // cannot step into any other: not by SET ROLE, not by set_config, not as the owner.
+  const made = await ensureLogins(scratch.url);
+  assert.deepEqual(
+    made.map((m) => `${m.login} in ${m.group}`),
+    LOGINS.map((l) => `${l.login} in ${l.group}`),
+  );
+  const addresses = loginUrls(scratch.url);
+  const owner = decodeURIComponent(new URL(scratch.url).username);
+  const everyRole = ["hq_app", "hq_ingest", "hq_share", "hq_maint", owner];
+  for (const login of LOGINS) {
+    await withClient(addresses[login.urlEnv], async (c) => {
+      const refused = async (sql: string, values: unknown[] = []) => {
+        await c.query("begin");
+        try {
+          await assert.rejects(
+            () => c.query(sql, values),
+            (e: unknown) => (e as { code?: string }).code === "42501",
+            `${login.login} was not refused: ${sql} ${values.join(" ")}`,
+          );
+        } finally {
+          await c.query("rollback");
+        }
+      };
+      const refusedInside = async (sql: string, values: unknown[] = []) => {
+        await c.query("begin");
+        try {
+          await c.query(`set local role ${c.escapeIdentifier(login.group)}`);
+          await assert.rejects(
+            () => c.query(sql, values),
+            (e: unknown) => (e as { code?: string }).code === "42501",
+            `${login.login}, inside ${login.group}, was not refused: ${sql} ${values.join(" ")}`,
+          );
+        } finally {
+          await c.query("rollback");
+        }
+      };
+      await refused("select count(*) from brain");
+      await refused("select count(*) from claim");
+      await refused("create temp table ornek_gecici (id int)");
+      for (const other of everyRole.filter((r) => r !== login.group)) {
+        const name = c.escapeIdentifier(other);
+        for (const attempt of [refused, refusedInside]) {
+          await attempt(`set role ${name}`);
+          await attempt(`set local role ${name}`);
+          await attempt("select set_config('role', $1, false)", [other]);
+          await attempt("select set_config('role', $1, true)", [other]);
+          await attempt(`set session authorization ${name}`);
+        }
+      }
+      await refusedInside("create temp table ornek_gecici (id int)");
+      await refusedInside("create table public.ornek_tablo (id int)");
+      await c.query("begin");
+      await c.query(`set local role ${c.escapeIdentifier(login.group)}`);
+      const who = await c.query<{ who: string }>("select current_user as who");
+      await c.query("rollback");
+      assert.equal(who.rows[0]?.who, login.group);
+    });
+  }
+  ok(
+    "the three logins hold nothing by themselves, step into their own role, " +
+      "and cannot become any other role, the owner or the erase role",
+  );
+
+  // Any account can take the migration runner's lock. The runner waits, then stops and says who.
+  await withClient(addresses.GUEST_DATABASE_URL, async (guest) => {
+    await guest.query("select pg_advisory_lock(4815162342)");
+    const stalled = await migrate(scratch.url, MIGRATIONS_DIR, 1000).then(
+      () => "",
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    assert.match(stalled, /The migration lock was not free for 1 seconds\. Nothing was applied\./);
+    assert.match(stalled, /held by: pid \d+, account hq_guest, connected since /);
+  });
+  assert.deepEqual(await migrate(scratch.url), { applied: [], skipped: files });
+  ok("a held migration lock: the runner stops after its wait and names the session that holds it");
+
+  // A database restored from a dump comes back with temporary tables open to every role.
+  // "pnpm db:logins" closes them again.
+  const said: string[] = [];
+  await withClient(scratch.url, async (c) => {
+    await c.query(`grant temporary on database ${c.escapeIdentifier(scratch.name)} to public`);
+  });
+  await ensureLogins(scratch.url, process.env, (line) => said.push(line));
+  await withClient(scratch.url, async (c) => {
+    const open = await c.query<{ open: boolean }>(
+      "select has_database_privilege('public', current_database(), 'temporary') as open",
+    );
+    assert.equal(open.rows[0]?.open, false);
+  });
+  assert.equal(said.length, 1);
+  ok("db:logins closes temporary tables again when a database came back with them open");
+
+  // 8. two writers at the same moment. A level is read from another row (a record, a thing, a
+  // section). When that row changes while a claim or a passage is being written, one of the two
+  // must wait for the other. Otherwise the new row keeps the old, lower level.
+  const brain = "00000000-0000-0000-0000-0000000000c1";
+  const page = "00000000-0000-0000-0000-0000000000c2";
+  const firm = "00000000-0000-0000-0000-0000000000c3";
+  await withClient(scratch.url, async (c) => {
+    await c.query("begin");
+    await c.query("set local hq.all_brains = 'on'");
+    await c.query(
+      "insert into brain (id, kind, slug, name) values ($1, 'company', 'ornek-ayni-an', 'Örnek Aynı An')",
+      [brain],
+    );
+    await c.query(
+      `insert into record (id, brain_id, kind, origin, title, sensitivity)
+       values ($1, $2, 'web', 'crawl', 'Örnek sayfa', 1)`,
+      [page, brain],
+    );
+    await c.query(
+      `insert into thing (id, brain_id, kind, name, section_code) values ($1, $2, 'org', 'Örnek Kurum', 'B')`,
+      [firm, brain],
+    );
+    await c.query("commit");
+  });
+
+  type Writer = { role: string | null; sql: string; values?: unknown[] };
+  const asOwner = (sql: string, values: unknown[] = []): Writer => ({ role: null, sql, values });
+  const asRole = (role: string, sql: string, values: unknown[] = []): Writer => ({
+    role,
+    sql,
+    values,
+  });
+  const begin = async (c: pg.Client, w: Writer) => {
+    await c.query("begin");
+    if (w.role) {
+      await c.query(`set local role ${c.escapeIdentifier(w.role)}`);
+      await c.query("select set_config('hq.brain', $1, true)", [brain]);
+    } else {
+      await c.query("set local hq.all_brains = 'on'");
+    }
+  };
+  // "first" writes and does not end its transaction. "second" then writes and must wait.
+  // When "first" ends, "second" goes on. Then the level is read.
+  const meet = async (label: string, first: Writer, second: Writer, read: string, want: number) => {
+    await withClient(scratch.url, (a) =>
+      withClient(scratch.url, (b) =>
+        withClient(scratch.url, async (watch) => {
+          await begin(a, first);
+          await a.query(first.sql, first.values);
+          await begin(b, second);
+          const pid = (await b.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]
+            ?.pid;
+          const going = b.query(second.sql, second.values);
+          let waits = false;
+          for (let i = 0; i < 150 && !waits; i++) {
+            const seen = await watch.query<{ kind: string | null }>(
+              "select wait_event_type as kind from pg_stat_activity where pid = $1",
+              [pid],
+            );
+            waits = seen.rows[0]?.kind === "Lock";
+            if (!waits) await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          await a.query("commit");
+          await going;
+          await b.query("commit");
+          assert.ok(waits, `${label}: the second writer did not wait for the first`);
+          await watch.query("set hq.all_brains = 'on'");
+          const got = await watch.query<{ level: number }>(read);
+          assert.deepEqual(
+            got.rows.map((r) => r.level),
+            [want],
+            `${label}: the level came out wrong`,
+          );
+        }),
+      ),
+    );
+  };
+  const putBack = (sql: string, values: unknown[] = []) =>
+    withClient(scratch.url, async (c) => {
+      await c.query("begin");
+      await c.query("set local hq.all_brains = 'on'");
+      await c.query(sql, values);
+      await c.query("commit");
+    });
+  const claimOn = (short: string, about: string | null) =>
+    asRole(
+      "hq_app",
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, about_id)
+       values ($1, 'fact', 'B', $2, 'Örnek cümle.', 'hand', $3, $4)`,
+      [brain, short, about ? null : page, about],
+    );
+  const levelOf = (short: string) =>
+    `select sensitivity as level from claim where short = '${short}'`;
+  const raiseRecord = asRole("hq_ingest", "update record set sensitivity = 3 where id = $1", [
+    page,
+  ]);
+  const raiseThing = asRole("hq_app", "update thing set sensitivity_stated = 4 where id = $1", [
+    firm,
+  ]);
+  const raiseFloor = asOwner(
+    "update section set sensitivity_floor = 3 where brain_kind = 'company' and code = 'B'",
+  );
+  const passageOn = asRole(
+    "hq_ingest",
+    "insert into passage (record_id, page, start_char, end_char, body) values ($1, 1, 0, 5, 'Örnek')",
+    [page],
+  );
+  const passageLevel = "select sensitivity as level from passage where body = 'Örnek'";
+
+  await meet("record raised, then a claim", raiseRecord, claimOn("r1", null), levelOf("r1"), 3);
+  await putBack("update record set sensitivity = 1 where id = $1", [page]);
+  await meet("a claim, then its record raised", claimOn("r2", null), raiseRecord, levelOf("r2"), 3);
+  await putBack("update record set sensitivity = 1 where id = $1", [page]);
+  await meet("record raised, then a passage", raiseRecord, passageOn, passageLevel, 3);
+  await putBack("delete from passage where record_id = $1", [page]);
+  await putBack("update record set sensitivity = 1 where id = $1", [page]);
+  await meet("a passage, then its record raised", passageOn, raiseRecord, passageLevel, 3);
+  await putBack("update record set sensitivity = 1 where id = $1", [page]);
+  await meet("thing raised, then a claim", raiseThing, claimOn("t1", firm), levelOf("t1"), 4);
+  await putBack("update thing set sensitivity_stated = null where id = $1", [firm]);
+  await meet("a claim, then its thing raised", claimOn("t2", firm), raiseThing, levelOf("t2"), 4);
+  await putBack("update thing set sensitivity_stated = null where id = $1", [firm]);
+  await meet("floor raised, then a claim", raiseFloor, claimOn("f1", null), levelOf("f1"), 3);
+  await putBack(
+    "update section set sensitivity_floor = 1 where brain_kind = 'company' and code = 'B'",
+  );
+  await meet("a claim, then its floor raised", claimOn("f2", null), raiseFloor, levelOf("f2"), 3);
+  await putBack(
+    "update section set sensitivity_floor = 1 where brain_kind = 'company' and code = 'B'",
+  );
+  ok(
+    "two writers at the same moment: a claim or a passage written while its record, thing or " +
+      "floor is raised comes out at the raised level, whichever came first",
+  );
 } finally {
   await scratch.drop();
 }

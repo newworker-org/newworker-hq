@@ -62,7 +62,9 @@ Why not the free plan: it allows 10 milliseconds of processor time per request a
 
 The code stays plain so the move in phase 7 stays possible. Everything that is Cloudflare's own (the database connection, the file store, the wake-up) sits behind three small files in `services/access/src/platform/`. On a laptop and in tests the same code runs on Node with a local PostgreSQL.
 
-Three things to prove in phase 1, because the documentation does not say: the Brain seal (row policies with a per-transaction setting) works through Hyperdrive, the Live stream keeps up by reading new steps every second, and the reader container starts fast with its model files baked into the image.
+Three things to prove in phase 1, because the documentation does not say: the Brain seal (each piece of work names its service and its Brain, and the database decides row by row) works through Hyperdrive, Live keeps up when the screen asks for new steps every second, and the reader container starts fast with its model files baked into the image.
+
+One rule for the deploy: the services sign in to the database with their own three accounts, made by `pnpm db:logins`, never as the owner. Requests through a share link have an account of their own. A hosted database may let its owner skip the seal, so no service uses the owner. See `docs/contracts/data.md`.
 
 Limits, said plainly: model processing is not EU-only on our own key, the database sleeps after five idle minutes and wakes in about a second, and without a paid crawler some sites will not read. Fine for our own HQ and public research. Files a prospect gives us in confidence stay out until phase 7.
 

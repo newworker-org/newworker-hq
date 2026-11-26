@@ -1,6 +1,6 @@
 # newworker HQ
 
-newworker's own intelligence HQ. Start with `docs/plan.md`, then the four pages in `docs/contracts/`.
+newworker's own intelligence HQ. Start with `docs/plan.md`, then the pages in `docs/contracts/`.
 
 - The plan and phases: `docs/plan.md`
 - The shared rules: `docs/contracts/`
@@ -30,16 +30,18 @@ script. Both are set in `pnpm-workspace.yaml` and `services/record/pyproject.tom
 scripts/db-local.sh start                # start PostgreSQL 16 on port 54329, database "hq"
 pnpm db:migrate                          # apply db/migrations/*.sql, each once
 pnpm db:seed                             # load config/ and make our own Brain. Safe to repeat
+pnpm db:logins                           # make the three accounts the services sign in with. Safe to repeat
 ```
 
-The address is `postgres://hq:hq@localhost:54329/hq`. More:
+The owner's address is `postgres://hq:hq@localhost:54329/hq`. More:
 
 | Command | What it does |
 |---|---|
 | `scripts/db-local.sh stop` | Stop the server |
 | `scripts/db-local.sh status` | Where the data is, and whether the server answers |
 | `scripts/db-local.sh fix-roles` | Once, for a server made before "hq" became a plain account. Keeps the data |
-| `pnpm db:reset` | Empty the database "hq", then migrate and seed again |
+| `pnpm db:reset` | Empty the database "hq", then migrate, seed and make the three accounts again |
+| `pnpm db:logins` | Make the three accounts the services sign in with, or put them right. Run it after `pnpm db:migrate`, and after a restore |
 | `pnpm db:seed --overwrite` | Also put model routes and budgets back to the files in `config/` |
 | `pnpm with-db <command>` | Run a command against a fresh, migrated, seeded database, then drop it |
 | `docker compose -f infra/docker-compose.yml up -d` | The same database with Docker, instead of `db-local.sh` |
@@ -48,13 +50,41 @@ The data sits in `.pgdata/` in the main checkout. Git worktrees share that one s
 Tests that write rows should run through `pnpm with-db`, so two people never share rows.
 Ctrl-C drops that database too. One that is still left behind is dropped an hour later, by the next run.
 
-The server has two accounts. The code connects as "hq": a plain account that owns the database,
-may create databases and roles, and is not a superuser, so row policies apply to it.
-"postgres" (password "postgres") is the server's own account, for the scripts above only.
+The server has two accounts to begin with. "hq" owns the database and its tables. It is a plain
+account: it may create databases and accounts, and it is not a superuser, so the Brain seal holds
+for it too. Migrations, the seed and tests use it (`DATABASE_URL`). "postgres" (password
+"postgres") is the server's own account, for the scripts above only.
+
+The services do not sign in as "hq". `pnpm db:logins` makes three more accounts, one per use:
+
+| Account | Used for | Address in |
+|---|---|---|
+| `hq_access` | the access service | `ACCESS_DATABASE_URL` |
+| `hq_guest` | requests through a share link | `GUEST_DATABASE_URL` |
+| `hq_record` | the record service | `RECORD_DATABASE_URL` |
+
+On this machine each one's password is its own name, and the script says so. Anywhere else it
+stops unless `HQ_ACCESS_DB_PASSWORD`, `HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD` are set.
+The accounts belong to the whole server, so every database on it shares them. The script never
+drops one. What each account may do is in `docs/contracts/data.md`.
 
 A migration file is `db/migrations/NNNN_short_name.sql` with the next free number. Each file runs
 in one transaction. So the runner cannot run `create index concurrently`, and it refuses a file
 with its own `commit`.
+
+The owner of the tables is held to the Brain seal too. A migration that names `record`,
+`passage`, `thing`, `claim`, `claim_tie` or `section_summary` anywhere, to read or to change,
+must have this line as its first statement:
+
+```sql
+set local hq.all_brains = 'on';
+```
+
+Without it the file would read and change no row there, and say nothing. The runner refuses
+such a file.
+
+Only one runner works on a database at a time. A second one waits up to 30 seconds for the
+first, then stops and names the session that holds the lock.
 
 ### Check everything
 
@@ -64,8 +94,10 @@ pnpm check
 
 This is what a pull request must pass, and what CI runs. It needs the database server to be up.
 It does lint and format (Biome, ruff), types (tsc, mypy), tests (vitest, pytest), the HQ build,
-and on a fresh database: the migrations twice, the seed twice, and the drift test between the
-tables and `packages/contracts`. It fails when `DATABASE_URL` logs in as a superuser.
+and on a fresh database: the migrations twice, the seed twice, the drift test between the
+tables and `packages/contracts`, the leak probes in `db/probes/seal.sql` (each one tries
+something the Brain seal must refuse), a database that held rows before migration 0002, and the
+three accounts above, signed in for real. It fails when `DATABASE_URL` logs in as a superuser.
 
 Parts of it, when you want one:
 

@@ -20,7 +20,7 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Workers | Our own loop on the Messages API, official Anthropic SDK | No agent framework |
 | Sign-in | Cloudflare Access in front: a one-time code by e-mail, only for listed addresses. The access service checks the signed Access token and keeps its own session in the database. No passwords stored | Agreed on 2026-11-26. Share links pass through a bypass rule for their own path. Identity Platform in phase 7 |
 | Hosting | Cloudflare: a Worker for the access service, a Container for the record service | The domain is already there. See `0004-cloudflare-facts.md` |
-| Live | Server-sent events that read new steps by cursor every second | Hyperdrive does not document LISTEN and NOTIFY |
+| Live | The screen asks for new steps every second, with a cursor (`GET /api/live?after=`) | Hyperdrive does not document LISTEN and NOTIFY, and a short call fits a Worker better than a connection held open |
 
 ## Open source: plumbing yes, engine no
 
@@ -34,6 +34,8 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Pages that need a browser | Playwright (Apache 2.0) | Only when a plain fetch fails |
 | File and folder upload | Plain multipart upload | tus is dropped: no release since January 2025, and 50 MB files do not need resuming |
 | Search the web | Brave Search API. Back-up: Tavily | About 1,000 free searches a month each |
+| PostgreSQL from Python | asyncpg (Apache 2.0) | psycopg is LGPL, which is outside the rule below |
+| PostgreSQL from TypeScript | `pg` (MIT) | The driver Hyperdrive recommends |
 
 Tested in task P1 on 2026-11-26: MarkItDown does not keep PDF page numbers reliably (a page with only a picture vanished, so every later number was wrong), and it took 20 seconds and 128 MB where pypdf took 1.5 seconds and 45 MB. It also brings a file-type guesser with its own model and 45 MB of number libraries that we do not need. So it is dropped: the record service reads PDF with pypdf and Office files with the libraries underneath.
 

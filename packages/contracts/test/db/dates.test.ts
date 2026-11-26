@@ -2,10 +2,12 @@
 // The seed leaves all of them empty, so nothing else would notice a schema that refuses
 // what the driver returns. Needs a migrated database in DATABASE_URL, like the drift test.
 // Everything happens in one transaction that is rolled back.
+// Rows of a Brain are written the way the access service writes them: as the role hq_app,
+// with the Brain named in the setting hq.brain. The table owner alone sees no Brain at all.
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { brain, claim, modelPrice, queueItem } from "../../src/index.js";
+import { brain, claim, modelPrice, queueItem, record } from "../../src/index.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -27,6 +29,17 @@ beforeAll(async () => {
   brainId = made.rows[0]?.id ?? "";
 });
 
+/** Runs one statement as the access service inside the test's Brain, then steps back. */
+async function inBrain(sql: string, values: unknown[]) {
+  await client.query("set local role hq_app");
+  await client.query("select set_config('hq.brain', $1, true)", [brainId]);
+  try {
+    return await client.query(sql, values);
+  } finally {
+    await client.query("reset role");
+  }
+}
+
 afterAll(async () => {
   await client.query("rollback");
   await client.end();
@@ -43,14 +56,26 @@ describe("date columns, as the driver returns them", () => {
     expect(brain.parse(rows.rows[0]).next_meeting).toBe(DAY);
   });
 
-  it("claim.due", async () => {
-    const rows = await client.query(
-      `insert into claim (brain_id, kind, section_code, short, body, origin, due)
-       values ($1, 'promise', 'B', 'Örnek söz', 'Örnek: we send the offer.', 'hand', $2)
+  it("claim.due, claim.true_from and claim.true_to", async () => {
+    const rows = await inBrain(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, due,
+                          true_from, true_to, date_basis)
+       values ($1, 'promise', 'B', 'Örnek söz', 'Örnek: we send the offer.', 'hand', $2,
+               $2, $2, 'stated')
        returning *`,
       [brainId, DAY],
     );
-    expect(claim.parse(rows.rows[0]).due).toBe(DAY);
+    const row = claim.parse(rows.rows[0]);
+    expect([row.due, row.true_from, row.true_to]).toEqual([DAY, DAY, DAY]);
+  });
+
+  it("record.doc_date", async () => {
+    const rows = await inBrain(
+      `insert into record (brain_id, kind, origin, title, sensitivity, doc_date, doc_date_basis)
+       values ($1, 'note', 'typed', 'Örnek not', 2, $2, 'stated') returning *`,
+      [brainId, DAY],
+    );
+    expect(record.parse(rows.rows[0]).doc_date).toBe(DAY);
   });
 
   it("queue_item.due", async () => {

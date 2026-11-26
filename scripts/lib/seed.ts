@@ -31,12 +31,24 @@ export async function seed(
     try {
       for (const s of config.sections) {
         await client.query(
-          `insert into section (brain_kind, code, name, color, us_only, pos)
-           values ($1, $2, $3, $4, $5, $6)
+          `insert into section (brain_kind, code, name, color, us_only, pos, sensitivity_floor, tip, found_in)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            on conflict (brain_kind, code) do update
              set name = excluded.name, color = excluded.color,
-                 us_only = excluded.us_only, pos = excluded.pos`,
-          [s.brain_kind, s.code, s.name, s.color, s.us_only, s.pos],
+                 us_only = excluded.us_only, pos = excluded.pos,
+                 sensitivity_floor = excluded.sensitivity_floor,
+                 tip = excluded.tip, found_in = excluded.found_in`,
+          [
+            s.brain_kind,
+            s.code,
+            s.name,
+            s.color,
+            s.us_only,
+            s.pos,
+            s.sensitivity_floor,
+            s.tip ?? null,
+            s.found_in ?? null,
+          ],
         );
       }
       for (const q of config.questions) {
@@ -65,12 +77,21 @@ export async function seed(
       }
       for (const p of config.prices) {
         await client.query(
-          `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write)
-           values ($1, $2, $3, $4, $5, $6)
+          `insert into model_price (model, valid_from, usd_in, usd_out, usd_cache_read, usd_cache_write,
+                                    usd_cache_write_1h, long_from_tokens, usd_in_long, usd_out_long, source,
+                                    usd_cache_read_long, usd_cache_write_long, usd_cache_write_1h_long)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
            on conflict (model, valid_from) do update
              set usd_in = excluded.usd_in, usd_out = excluded.usd_out,
                  usd_cache_read = excluded.usd_cache_read,
-                 usd_cache_write = excluded.usd_cache_write`,
+                 usd_cache_write = excluded.usd_cache_write,
+                 usd_cache_write_1h = excluded.usd_cache_write_1h,
+                 long_from_tokens = excluded.long_from_tokens,
+                 usd_in_long = excluded.usd_in_long, usd_out_long = excluded.usd_out_long,
+                 source = excluded.source,
+                 usd_cache_read_long = excluded.usd_cache_read_long,
+                 usd_cache_write_long = excluded.usd_cache_write_long,
+                 usd_cache_write_1h_long = excluded.usd_cache_write_1h_long`,
           [
             p.model,
             p.valid_from,
@@ -78,6 +99,14 @@ export async function seed(
             p.usd_out,
             p.usd_cache_read ?? null,
             p.usd_cache_write ?? null,
+            p.usd_cache_write_1h ?? null,
+            p.long_from_tokens ?? null,
+            p.usd_in_long ?? null,
+            p.usd_out_long ?? null,
+            p.source,
+            p.usd_cache_read_long ?? null,
+            p.usd_cache_write_long ?? null,
+            p.usd_cache_write_1h_long ?? null,
           ],
         );
       }

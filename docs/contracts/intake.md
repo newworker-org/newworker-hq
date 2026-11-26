@@ -6,10 +6,12 @@ Drag files or folders onto a Brain, or onto Home. The Brain keeps them, reads th
 
 | Step | Who | Model? | `record.state` after |
 |---|---|---|---|
-| 1. Keep | access service takes the upload, stores the raw copy, writes the `record` with `origin = upload`, `path`, `sha256`, `batch_id` | no | `received` |
-| 2. Read | record service turns it into text with page numbers and stores it under `text_key` | no | `parsed` |
-| 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf` | cheap model, one call | `sorted` or `needs_you` |
+| 1. Keep | access service takes the upload, stores the raw copy, writes the `record` with `origin = upload`, `sensitivity` 3, `path`, `sha256`, `batch_id` | no | `received` |
+| 2. Read | record service (a task for its worker `parser`) turns it into text with page numbers and stores it under `text_key` | no | `parsed` |
+| 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf`. Whoever sorts writes `sorted_by`: `rule`, `model` or `hand` | cheap model, one call | `sorted` or `needs_you` |
 | 4. Understand | the worker that fits the kind writes claims with passages | yes | `read` |
+
+Step 2, when a file has no text to read: a scan or a picture waits as `needs_ocr` until text recognition is built; a PDF with some readable pages is `parsed` and lists the pages still to recognise.
 
 A file seen before (same `sha256` in the same Brain) is skipped and said so. A folder is one batch: its files share a `batch_id` and keep their paths.
 
@@ -24,18 +26,22 @@ Then the Sorter gets the first page, the path and the list of Brains, and answer
 
 Below `sort_conf` 0.7, or when the file could belong to two Brains, the file waits: state `needs_you` and a `sort` item in the Queue ("Which Brain is this for?"). A person's answer is kept as a rule for next time.
 
-Dropped on a Brain: the Brain is given, the Sorter only labels. Dropped on Home: the Sorter also picks the Brain.
+Dropped on a Brain: the Brain is given, the Sorter only labels.
+
+Dropped on Home: Home is our own Brain (the Brain whose state is `ours`), so the file is kept and read there. The Sorter also says which Brain it belongs to. When that is another Brain, or a person answers "Which Brain is this for?" with another Brain, the file is not moved, because no row ever changes its Brain. The access service makes a new record in the other Brain from the same stored file: the same `path` and `sha256`, and a `parser` task of its own. Reading it again costs no model. The Home record becomes `skipped`, and its reason, "moved to <Brain>", is kept in its `meta` as `reason`. Its passages stay in our own Brain at level 3 until the erase job exists (task E1).
 
 ## Which worker understands which kind
 
 | `doc_kind` | Worker | Notes |
 |---|---|---|
-| report, web page, long document | Reader | Section by section |
-| meeting_note, transcript | Debriefer | Needs, asks, promises, objections, decisions |
-| offer, invoice, contract | Reader with a fixed template | Amounts, dates, parties |
-| cv | Reader, roles only | Personal data: `sensitivity` 3, never on a share link |
-| sheet | Reader on a summary of the sheet | Tables stay in the record |
-| other, or unreadable | nobody | Kept and listed, `skipped` with the reason |
+| `report`, `web_page`, `long_document` | Reader | Section by section |
+| `mail` | Reader | Who wrote to whom, when, and what was said |
+| `meeting_note`, `transcript` | Debriefer | Needs, asks, promises, objections, decisions |
+| `offer`, `invoice`, `contract` | Reader with a fixed template | Amounts, dates, parties |
+| `cv` | Reader, roles only | Personal data: `sensitivity` 3, never on a share link |
+| `sheet` | Reader on a summary of the sheet | Tables stay in the record |
+| `structured` | nobody | A sheet in our format. Its rows are loaded as they are, see "Without a document" |
+| `other`, or unreadable | nobody | Kept and listed, `skipped` with the reason |
 
 ## Without a document
 
@@ -57,8 +63,8 @@ Every dropped file is kept, read and made searchable. That is tier 1 and costs n
 
 - 50 MB per file, 500 files per drop.
 - Text, PDF, Word, PowerPoint, Excel, CSV, Markdown, HTML, images with text.
-- Scans go through text recognition. Audio and video are out of scope.
-- A dropped file is `sensitivity` 3 until sorted. There is no default level. Level 3 and 4 never leave the Brain and never appear on a share link.
+- Scans and pictures wait as `needs_ocr` until text recognition is built. Audio and video are out of scope.
+- A file that came from outside is `sensitivity` 3 or more until it is sorted. That covers a dropped file (`origin = upload`), a loaded sheet (`import`) and, once it is built, a file a guest sends through a share link (`share_link`). Today a share link only reads: see `data.md`, "What a share link reads". "Sorted" means `sorted_by` is filled in. The database refuses a lower level before that, whatever state the file is in. There is no default level. Level 3 and 4 never leave the Brain and never appear on a share link.
 
 ## On screen
 

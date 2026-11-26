@@ -64,12 +64,20 @@ export const newBrain = z.object({
 });
 export const newBrainReply = z.object({ brain: brainCard });
 
-/** One run_step row as JSON: without the kept request and reply, plus whose Brain it is. */
-export const liveStep = runStep.omit({ message: true, at: true, cost_usd: true }).extend({
-  at: moment,
-  cost_usd: z.number().nonnegative(),
-  brain_slug: z.string().nullable(),
-  brain_name: z.string().nullable(),
-});
-/** The cursor is opaque text. The screen sends back the last one it got. */
+/**
+ * One run_step row as JSON: without the kept request and reply, plus whose Brain it is.
+ * "seq" is the step's number in the order steps were written. The screen keeps the highest
+ * it has shown and drops a step it already has: the service sends a short overlap again,
+ * because a step can be written late (see docs/contracts/events.md).
+ */
+export const liveStep = runStep
+  .omit({ message: true, at: true, cost_usd: true, seq: true })
+  .extend({
+    seq: z.number().int().positive(),
+    at: moment,
+    cost_usd: z.number().nonnegative(),
+    brain_slug: z.string().nullable(),
+    brain_name: z.string().nullable(),
+  });
+/** The cursor is the highest seq sent, as text. The screen sends back the last one it got. */
 export const liveReply = z.object({ steps: z.array(liveStep), cursor: z.string() });

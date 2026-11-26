@@ -1,0 +1,84 @@
+// Numbers and names that live twice: once in the database's row rules and triggers, once in
+// values.ts for the code. The drift test sees tables, columns and checks, not rules. This test
+// reads the rules themselves. Needs a migrated database in DATABASE_URL, like the drift test.
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  RECORD_SERVICE_WORKERS,
+  SHARE_LINK_MAX_SENSITIVITY,
+  THING_KINDS_PERSON,
+} from "../../src/index.js";
+
+const url = process.env.DATABASE_URL;
+if (!url) {
+  throw new Error("This test needs DATABASE_URL. Run it through: pnpm check");
+}
+
+type Rule = {
+  tablename: string;
+  policyname: string;
+  roles: string;
+  qual: string | null;
+  with_check: string | null;
+};
+
+const client = new pg.Client({ connectionString: url });
+let rules: Rule[] = [];
+
+beforeAll(async () => {
+  await client.connect();
+  rules = (
+    await client.query<Rule>(
+      `select tablename, policyname, roles::text as roles, qual, with_check
+         from pg_policies where schemaname = 'public'`,
+    )
+  ).rows;
+});
+
+afterAll(async () => {
+  await client.end();
+});
+
+const quoted = (text: string) => [...text.matchAll(/'(\w+)'::text/g)].map((m) => m[1]).sort();
+
+describe("what the row rules say, against values.ts", () => {
+  it("a share link stops at SHARE_LINK_MAX_SENSITIVITY, in every table it reads", () => {
+    const share = rules.filter((r) => r.roles === "{hq_share}" && r.qual?.includes("sensitivity"));
+    expect(share.map((r) => r.tablename).sort()).toEqual(["claim", "passage", "record", "thing"]);
+    for (const rule of share) {
+      const caps = [...(rule.qual ?? "").matchAll(/sensitivity <= (\d+)/g)].map((m) =>
+        Number(m[1]),
+      );
+      expect(caps, rule.policyname).toEqual([SHARE_LINK_MAX_SENSITIVITY]);
+    }
+  });
+
+  it("the record service's rules name RECORD_SERVICE_WORKERS and no other worker", () => {
+    const ingest = rules.filter(
+      (r) => r.roles === "{hq_ingest}" && ["task", "run_step", "worker_beat"].includes(r.tablename),
+    );
+    expect(ingest.map((r) => r.policyname).sort()).toEqual([
+      "run_step_ingest",
+      "task_ingest",
+      "task_ingest_lease",
+      "worker_beat_ingest",
+    ]);
+    const wanted = [...RECORD_SERVICE_WORKERS].sort();
+    for (const rule of ingest) {
+      for (const text of [rule.qual, rule.with_check]) {
+        if (text) expect(quoted(text), rule.policyname).toEqual(wanted);
+      }
+    }
+  });
+
+  it("the kinds of thing that are a person are THING_KINDS_PERSON", async () => {
+    const body = await client.query<{ prosrc: string }>(
+      "select prosrc from pg_proc where proname = 'thing_level' and pronamespace = 'public'::regnamespace",
+    );
+    const kinds = [...(body.rows[0]?.prosrc ?? "").matchAll(/new\.kind = '(\w+)'/g)].map(
+      (m) => m[1],
+    );
+    expect(kinds).toEqual([...THING_KINDS_PERSON]);
+  });
+});

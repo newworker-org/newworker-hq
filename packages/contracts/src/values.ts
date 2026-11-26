@@ -30,9 +30,53 @@ export const RECORD_ORIGINS = [
   "share_link",
   "import",
 ] as const;
+/** What the Sorter calls a document. docs/contracts/intake.md says which worker reads which kind. */
+export const DOC_KINDS = [
+  "report",
+  "web_page",
+  "long_document",
+  "meeting_note",
+  "transcript",
+  "offer",
+  "invoice",
+  "contract",
+  "cv",
+  "sheet",
+  "structured",
+  "mail",
+  "other",
+] as const;
+/** Who sorted a record: a rule, the Sorter's model call, or a person. Empty means nobody yet. */
+export const RECORD_SORTED_BY = ["rule", "model", "hand"] as const;
+/**
+ * Records that came from outside (a dropped file, a file sent through a share link, a loaded
+ * sheet). They are level 3 or more until sorted_by says who sorted them.
+ */
+export const RECORD_ORIGINS_FROM_OUTSIDE = ["upload", "share_link", "import"] as const;
+/** Where a record's own date came from: written in it, taken from the file, or not known. */
+export const DOC_DATE_BASES = ["stated", "file", "none"] as const;
+/** Sensitivity levels: 1 public, 2 internal, 3 personal data, 4 secret. There is no default. */
+export const SENSITIVITY_LEVELS = [1, 2, 3, 4] as const;
+/**
+ * The highest level a share link can ever read. The database holds this cap in its row rules.
+ * test/db/policies.test.ts fails when the rules say another number.
+ */
+export const SHARE_LINK_MAX_SENSITIVITY = 2;
+/**
+ * The kinds of thing that are a person. The database gives them level 3 in any section, and so
+ * every claim about them. thing.kind has no "person": a person at a company is a "role".
+ * test/db/policies.test.ts fails when the database says otherwise.
+ */
+export const THING_KINDS_PERSON = ["role"] as const;
+/**
+ * The record service's own two workers. Its database role takes only their tasks and writes
+ * only their steps and beats. test/db/policies.test.ts fails when the rules name others.
+ */
+export const RECORD_SERVICE_WORKERS = ["parser", "fetcher"] as const;
 export const RECORD_STATES = [
   "received",
   "parsed",
+  "needs_ocr",
   "sorted",
   "read",
   "needs_you",
@@ -73,6 +117,14 @@ export const CLAIM_KINDS = [
 ] as const;
 /** A worker may write these kinds without a passage. Every other kind from a worker needs one. */
 export const CLAIM_KINDS_WITHOUT_PASSAGE = ["guess", "idea", "gap", "lesson"] as const;
+/** These kinds are for us (seen_by "us"), never for the room: rule 5 in docs/contracts/data.md. */
+export const CLAIM_KINDS_NEVER_FOR_ROOM = ["guess", "idea", "objection"] as const;
+/**
+ * Where the period a claim was true came from (technical book T4.3):
+ * stated in the text, a relative date resolved against the document's date,
+ * assumed from the document's date, or taken from the file's own date.
+ */
+export const CLAIM_DATE_BASES = ["stated", "relative", "assumed", "file"] as const;
 export const CLAIM_LIKELIHOODS = ["very likely", "likely", "roughly even", "unlikely"] as const;
 export const CLAIM_SEEN_BY = ["us", "room"] as const;
 export const CLAIM_ORIGINS = ["worker", "hand", "meeting", "share_link", "import"] as const;
@@ -193,6 +245,10 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "record.kind": RECORD_KINDS,
   "record.origin": RECORD_ORIGINS,
   "record.state": RECORD_STATES,
+  "record.doc_kind": DOC_KINDS,
+  "record.doc_date_basis": DOC_DATE_BASES,
+  "record.sorted_by": RECORD_SORTED_BY,
+  "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
   "claim.kind": CLAIM_KINDS,
   "claim.likelihood": CLAIM_LIKELIHOODS,
