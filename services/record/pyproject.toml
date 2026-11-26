@@ -6,6 +6,8 @@ requires-python = ">=3.13"
 dependencies = [
     "cryptography>=50.0.2",
     "fastapi>=0.165.0",
+    "mammoth>=1.13.0",
+    "openpyxl>=3.1.5",
     "pypdf>=7.1.1",
     "uvicorn>=0.54.0",
 ]
@@ -34,11 +36,12 @@ exclude-newer = "7 days"
 # package from outside is named here instead. tests/test_packaging.py fails when uv.lock holds
 # a package that is missing from this list or that ships no wheel. After "uv add", add the name.
 no-build-package = [
-    "annotated-doc", "annotated-types", "anyio", "ast-serialize", "cffi", "click", "colorama",
-    "cryptography", "fastapi", "h11", "httpcore2", "httpx2", "httpx2-jsfetch", "idna",
-    "iniconfig", "librt", "mypy", "mypy-extensions", "opentelemetry-api", "packaging", "pathspec",
-    "pluggy", "pycparser", "pydantic", "pydantic-core", "pygments", "pypdf", "pytest", "ruff",
-    "starlette", "truststore", "typing-extensions", "typing-inspection", "uvicorn",
+    "annotated-doc", "annotated-types", "anyio", "ast-serialize", "cffi", "click", "cobble",
+    "colorama", "cryptography", "et-xmlfile", "fastapi", "h11", "httpcore2", "httpx2",
+    "httpx2-jsfetch", "idna", "iniconfig", "librt", "mammoth", "mypy", "mypy-extensions",
+    "openpyxl", "opentelemetry-api", "packaging", "pathspec", "pluggy", "pycparser", "pydantic",
+    "pydantic-core", "pygments", "pypdf", "pytest", "ruff", "starlette", "truststore",
+    "typing-extensions", "typing-inspection", "uvicorn",
 ]
 
 [tool.ruff]
@@ -48,10 +51,19 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# This file writes Office XML by hand. A tag is easier to check on one long line.
+"tests/office_builder.py" = ["E501"]
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+
+# These two ship no type notes. Our code states the types of what it takes from them.
+[[tool.mypy.overrides]]
+module = ["mammoth", "mammoth.*", "openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
