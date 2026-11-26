@@ -1,0 +1,31 @@
+# The local database for laptops with Docker. Same address as scripts/db-local.sh:
+#   postgres://hq:hq@localhost:54329/hq
+#
+#   docker compose -f infra/docker-compose.yml up -d        start
+#   docker compose -f infra/docker-compose.yml down         stop, keep the data
+#   docker compose -f infra/docker-compose.yml down -v      stop and throw the data away
+#
+# "hq" as user and password is for this local database only. It is not a secret.
+# Only this machine can connect.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: hq
+      POSTGRES_PASSWORD: hq
+      POSTGRES_DB: hq
+      # No locale: text sorts by bytes, the same as scripts/db-local.sh and CI.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - hq-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hq -d hq"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  hq-pgdata:
