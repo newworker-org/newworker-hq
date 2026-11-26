@@ -3,7 +3,8 @@
 // Routes and budgets are only filled in when missing, because a person may have changed
 // them on the Rules page. Pass overwrite to make them follow the files again.
 
-import { CONFIG_DIR, loadConfig } from "./config.js";
+import type pg from "pg";
+import { CONFIG_DIR, type Config, loadConfig } from "./config.js";
 import { withClient } from "./db.js";
 
 export const OWN_BRAIN = { kind: "own", slug: "newworker", name: "newworker", state: "ours" };
@@ -86,6 +87,7 @@ export async function seed(
          on conflict do nothing`,
         [OWN_BRAIN.kind, OWN_BRAIN.slug, OWN_BRAIN.name, OWN_BRAIN.state],
       );
+      await refuseHalfDone(client, config);
       const counts = await client.query<SeedCounts>(`
         select (select count(*)::int from section)      as section,
                (select count(*)::int from question)     as question,
@@ -102,4 +104,41 @@ export async function seed(
       throw cause;
     }
   });
+}
+
+/**
+ * Stops the seed, and so undoes it, when the database would not match the files after it:
+ *   - no own Brain: the insert above did nothing because another Brain has its slug
+ *   - a section or a question that the files no longer have. The seed deletes nothing,
+ *     because claims may point at it, so a person has to decide.
+ */
+async function refuseHalfDone(client: pg.Client, config: Config): Promise<void> {
+  const own = await client.query("select 1 from brain where kind = 'own'");
+  if (own.rowCount === 0) {
+    throw new Error(
+      `The own Brain could not be made: another Brain already has the slug "${OWN_BRAIN.slug}". ` +
+        "Give that Brain another slug, then run the seed again.",
+    );
+  }
+
+  const key = (row: { brain_kind: string; code: string }) => `${row.brain_kind} ${row.code}`;
+  const extra: string[] = [];
+  for (const [table, rows] of [
+    ["section", config.sections],
+    ["question", config.questions],
+  ] as const) {
+    const inFiles = new Set(rows.map(key));
+    const inDatabase = await client.query<{ brain_kind: string; code: string }>(
+      `select brain_kind, code from ${table} order by brain_kind, code`,
+    );
+    for (const row of inDatabase.rows) {
+      if (!inFiles.has(key(row))) extra.push(`${table} ${key(row)}`);
+    }
+  }
+  if (extra.length > 0) {
+    throw new Error(
+      `The database has what the files in config/ do not: ${extra.join(", ")}. ` +
+        "The seed deletes nothing. Put it back in the file, or remove it with a migration.",
+    );
+  }
 }
