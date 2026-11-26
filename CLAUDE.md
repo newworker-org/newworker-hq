@@ -21,8 +21,8 @@ infra/             containers and deploy files
 ## Hard rules
 
 1. The two services never call each other. They meet only in the database.
-2. Contracts change only through the coordinator: `db/migrations`, `docs/contracts`, `packages/contracts`. If your task needs a change there, stop and report it. Never edit an old migration.
-3. Every knowledge query takes a `brain_id`. Knowledge tables are touched only through the one data module of each service. That module opens a transaction, picks its role with `SET LOCAL ROLE`, and names the Brain with `set_config('hq.brain', id, true)`. The database enforces the seal. `db/probes/seal.sql` proves it, and a change that needs a probe removed is wrong.
+2. Contracts change only through the coordinator: `db/migrations`, `docs/contracts`, `packages/contracts`. If your task needs a change there, stop and report it. Never edit an old migration. A migration that changes rows of a sealed table starts with `set local hq.all_brains = 'on';`, and the runner refuses one that does not.
+3. Every knowledge query takes a `brain_id`. Knowledge tables are touched only through the one data module of each service. That module opens a transaction, picks its role with `SET LOCAL ROLE`, and names the Brain with `set_config('hq.brain', id, true)`. The database enforces the seal. `db/probes/seal.sql` tests it in `pnpm check`, and a change that needs a probe removed is wrong. The seal stops a query that forgot its Brain. It does not stop SQL built from text, which is why rule 5 exists.
 4. Every model call goes through `services/access/src/model/`. Model names live only in `config/`. Prices come from the provider's page, with a date.
 5. SQL takes parameters only. Never build a query by joining strings with values. No secrets in the repository. Settings come from the environment, listed in `.env.example` with fake values.
 6. No real people or real company data in code, tests or fixtures. Sample names start with "Örnek".
