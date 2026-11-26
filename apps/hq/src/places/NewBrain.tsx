@@ -3,7 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { newBrain } from "@hq/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainsQuery } from "../api/queries.js";
@@ -15,60 +15,87 @@ const KINDS = [
 ] as const;
 
 const field = "grid gap-2 border-b border-line px-pad py-3";
-const input = "w-full placeholder:text-faint";
+const input = "w-full placeholder:text-label";
 
 export function NewBrain() {
   const [open, setOpen] = useState(false);
-  const [unnamed, setUnnamed] = useState(false);
+  const [unfit, setUnfit] = useState<string | null>(null);
   const id = useId();
   const nameBox = useRef<HTMLInputElement>(null);
+  // True from the press on Create until the answer. A ref, because two presses can land
+  // before the page has drawn the first one.
+  const sending = useRef(false);
   const queries = useQueryClient();
   const navigate = useNavigate();
   const create = useMutation({
     mutationFn: api.newBrain,
-    onSuccess: async ({ brain }) => {
-      await queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
-      setOpen(false);
-      await navigate({ to: "/brains/$slug", params: { slug: brain.slug } });
+    // Made or not, the list may have changed. It is asked again without holding the dialog.
+    onSettled: () => {
+      sending.current = false;
+      void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
     },
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (sending.current) return;
     const form = new FormData(event.currentTarget);
+    const name = String(form.get("name") ?? "");
     const asked = newBrain.safeParse({
-      name: form.get("name"),
+      name,
       kind: form.get("kind"),
       sector: String(form.get("sector") ?? "").trim() || undefined,
     });
-    setUnnamed(!asked.success);
-    if (asked.success) create.mutate(asked.data);
+    if (!asked.success) {
+      setUnfit(name.trim() ? "Make the name or the sector shorter." : "Give it a name.");
+      return;
+    }
+    setUnfit(null);
+    sending.current = true;
+    // This runs only while the dialog is on screen. A person who has walked away is not pulled back.
+    create.mutate(asked.data, {
+      onSuccess: ({ brain }) => {
+        setOpen(false);
+        void navigate({ to: "/brains/$slug", params: { slug: brain.slug } });
+      },
+    });
   }
 
   const code = create.isError ? failureCode(create.error) : null;
-  const nameLine = unnamed
-    ? "Give it a name."
-    : code === "slug_taken"
-      ? "That name is taken."
-      : code === "bad_request"
-        ? "The HQ did not take that name."
-        : null;
-  const formLine = code !== null && nameLine === null ? "The HQ did not answer." : null;
+  // A success that cannot be read is still a success: the Brain exists.
+  const made = code === "bad_reply";
+  const nameLine = unfit ?? (code === "slug_taken" ? "That name is taken." : null);
+  const formLine =
+    nameLine !== null || code === null || code === "not_signed_in"
+      ? null
+      : made
+        ? "It was made, but the HQ's answer could not be read."
+        : code === "bad_request"
+          ? "The HQ did not take that. Check the name and the sector."
+          : code === "offline"
+            ? "You are offline."
+            : "The HQ did not answer.";
+
+  function close() {
+    setOpen(false);
+    setUnfit(null);
+    create.reset();
+  }
 
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        setOpen(next);
-        setUnnamed(false);
-        create.reset();
+        // No way out while the create is on its way: it cannot be taken back.
+        if (next) setOpen(true);
+        else if (!sending.current) close();
       }}
     >
       <Dialog.Trigger className={button(true)}>NEW BRAIN</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-10 bg-scrim" />
         <Dialog.Popup
-          className="fixed top-1/2 left-1/2 z-10 w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 border border-line bg-ground outline-none"
+          className="fixed top-1/2 left-1/2 z-10 max-h-[calc(100dvh-16px)] w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-line bg-ground outline-none"
           initialFocus={nameBox}
         >
           <form onSubmit={submit} autoComplete="off" noValidate>
@@ -76,7 +103,7 @@ export function NewBrain() {
               <Dialog.Title className="lbl text-quiet">NEW BRAIN</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
-                className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-line text-quiet -outline-offset-1 hover:bg-hover"
+                className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-line text-quiet -outline-offset-2 hover:bg-hover"
               >
                 <svg viewBox="0 0 10 10" aria-hidden="true" className="size-2.5">
                   <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" fill="none" />
@@ -96,6 +123,11 @@ export function NewBrain() {
                 aria-invalid={nameLine !== null}
                 aria-describedby={nameLine === null ? undefined : `${id}line`}
                 className={`${input} text-head leading-[1.3] font-semibold`}
+                onChange={() => {
+                  // The line was about the old name.
+                  setUnfit(null);
+                  if (code === "slug_taken") create.reset();
+                }}
               />
               {nameLine !== null && (
                 <p id={`${id}line`} role="alert">
@@ -108,7 +140,7 @@ export function NewBrain() {
               {KINDS.map((kind, i) => (
                 <label
                   key={kind.value}
-                  className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-faint -outline-offset-1 has-checked:border-b-text has-checked:bg-press has-checked:text-text has-focus-visible:outline has-focus-visible:outline-violet ${i > 0 ? "border-l border-l-line" : ""}`}
+                  className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-label -outline-offset-2 outline-violet has-checked:border-b-text has-checked:bg-press has-checked:text-text has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-line" : ""}`}
                 >
                   <input
                     type="radio"
@@ -136,13 +168,20 @@ export function NewBrain() {
             </div>
             <div className="grid gap-3 p-pad">
               {formLine !== null && <p role="alert">{formLine}</p>}
-              <button
-                type="submit"
-                disabled={create.isPending}
-                className="flex h-9 w-full cursor-pointer items-center bg-text px-pad font-bold text-ground"
-              >
-                Create
-              </button>
+              {made ? (
+                <Link to="/brains" className={`${button()} justify-self-start`} onClick={close}>
+                  BRAINS
+                </Link>
+              ) : (
+                // Not "disabled": that would drop the focus out of the dialog.
+                <button
+                  type="submit"
+                  aria-disabled={create.isPending}
+                  className="flex h-9 w-full cursor-pointer items-center bg-text px-pad font-bold text-ground"
+                >
+                  {create.isPending ? "Creating" : "Create"}
+                </button>
+              )}
             </div>
           </form>
         </Dialog.Popup>

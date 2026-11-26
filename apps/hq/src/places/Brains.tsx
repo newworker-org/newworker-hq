@@ -1,10 +1,10 @@
 // Brains: every Brain but our own, grouped by where the company stands with us.
 
 import type { BrainCard } from "@hq/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { brainsQuery } from "../api/queries.js";
-import { NoAnswer, Note, Page } from "../ui/bits.js";
+import { brainsQuery, useAsked } from "../api/queries.js";
+import { Note, Page, Unready } from "../ui/bits.js";
+import { shortDay } from "../ui/dates.js";
 import { NewBrain } from "./NewBrain.js";
 
 const GROUPS = [
@@ -14,29 +14,15 @@ const GROUPS = [
   { state: "sector", label: "SECTOR BRAINS" },
 ] as const;
 
-const dayParts = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
-/** "2026-12-03" becomes "Thu 3 Dec". */
-export function shortDay(day: string): string {
-  const parts = dayParts.formatToParts(new Date(`${day}T00:00:00Z`));
-  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${part("weekday")} ${part("day")} ${part("month")}`;
-}
-
 // On the phone a row is two lines: the name and sector, then the numbers with their words.
 // From the desk width up it is a table row.
 const cell = "desk:h-9 desk:px-[7px] desk:first:pl-pad desk:last:pr-pad";
-const head = `lbl h-row px-[7px] text-left font-medium text-faint first:pl-pad last:pr-pad`;
+const head = "lbl h-row px-[7px] text-left font-medium text-label first:pl-pad last:pr-pad";
 const number = `num whitespace-nowrap text-quiet max-desk:row-start-2 ${cell}`;
 
 function Row({ brain }: { brain: BrainCard }) {
   return (
-    <tr className="relative border-t border-line -outline-offset-1 hover:bg-hover has-[a:focus-visible]:outline has-[a:focus-visible]:outline-violet max-desk:grid max-desk:grid-cols-[11px_minmax(0,1fr)_auto_auto] max-desk:items-center max-desk:gap-x-2.5 max-desk:gap-y-2 max-desk:px-pad max-desk:py-2.5">
+    <tr className="relative border-t border-line -outline-offset-2 outline-violet hover:bg-hover has-[a:focus-visible]:outline-2 max-desk:grid max-desk:grid-cols-[11px_minmax(0,1fr)_auto_auto] max-desk:items-baseline max-desk:gap-x-2.5 max-desk:gap-y-2 max-desk:px-pad max-desk:py-2.5">
       <td className={cell}>
         <i
           aria-hidden="true"
@@ -44,10 +30,11 @@ function Row({ brain }: { brain: BrainCard }) {
         />
       </td>
       <td className={`min-w-0 ${cell}`}>
+        {/* The whole row opens the Brain. On the phone a long name wraps, it is never cut. */}
         <Link
           to="/brains/$slug"
           params={{ slug: brain.slug }}
-          className="block truncate font-semibold outline-none after:absolute after:inset-0"
+          className="block font-semibold outline-none after:absolute after:inset-0 max-desk:break-words desk:truncate"
         >
           {brain.name}
         </Link>
@@ -87,21 +74,11 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
         <thead className="max-desk:sr-only">
           <tr>
             <td />
-            <th scope="col" className={head}>
-              BRAIN
-            </th>
-            <th scope="col" className={head}>
-              SECTOR
-            </th>
-            <th scope="col" className={head}>
-              CLAIMS
-            </th>
-            <th scope="col" className={head}>
-              GAPS
-            </th>
-            <th scope="col" className={head}>
-              NEXT MEETING
-            </th>
+            {["BRAIN", "SECTOR", "CLAIMS", "GAPS", "NEXT MEETING"].map((name) => (
+              <th key={name} scope="col" className={head}>
+                {name}
+              </th>
+            ))}
           </tr>
         </thead>
         {GROUPS.map((group) => {
@@ -117,7 +94,7 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
                 >
                   {group.label}
                 </th>
-                <td className="num pr-pad text-right text-faint max-desk:pt-2.5">{rows.length}</td>
+                <td className="num pr-pad text-right text-label max-desk:pt-2.5">{rows.length}</td>
               </tr>
               {rows.map((brain) => (
                 <Row key={brain.id} brain={brain} />
@@ -131,16 +108,16 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
 }
 
 export function Brains() {
-  const brains = useQuery(brainsQuery);
-  // Our own Brain is Home. It is never a row here.
-  const others = brains.data?.brains.filter(
+  const asked = useAsked(brainsQuery);
+  // Our own Brain is Home. It is never a row here. A state without a group (archived) is not listed.
+  const others = asked.data?.brains.filter(
     (b) => b.kind !== "own" && GROUPS.some((g) => g.state === b.state),
   );
   return (
     <Page title="Brains" action={<NewBrain />}>
-      {brains.isError ? (
-        <NoAnswer onRetry={() => void brains.refetch()} />
-      ) : others === undefined ? null : others.length === 0 ? (
+      {others === undefined ? (
+        <Unready asked={asked} />
+      ) : others.length === 0 ? (
         <Note>No Brains yet.</Note>
       ) : (
         <Table brains={others} />
