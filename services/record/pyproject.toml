@@ -1,0 +1,42 @@
+[project]
+name = "record-service"
+version = "0.0.0"
+description = "newworker HQ record service: intake, reading files into text, passages"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165.0",
+    "uvicorn>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+# The service runs from src/. It is not built into a package.
+package = false
+# Package hygiene (docs/decisions/0003-technical-book.md, change 7).
+# A new release waits 7 days before it can be installed here.
+exclude-newer = "7 days"
+# Ready-made wheels only: installing a package never runs that package's own code.
+no-build = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,38 @@
+{
+  "name": "newworker-hq",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "bash scripts/check.sh",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r typecheck",
+    "test": "vitest run && pnpm -r test",
+    "build": "pnpm -r build",
+    "db:start": "bash scripts/db-local.sh start",
+    "db:stop": "bash scripts/db-local.sh stop",
+    "db:reset": "bash scripts/db-local.sh reset && pnpm db:migrate && pnpm db:seed",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed": "tsx scripts/seed.ts",
+    "with-db": "tsx scripts/with-db.ts",
+    "dev:access": "pnpm --filter @hq/access dev",
+    "dev:hq": "pnpm --filter @hq/app dev",
+    "dev:record": "cd services/record && uv run uvicorn --app-dir src record_service.app:app --reload --port 8788"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@hq/contracts": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "js-yaml": "^5.5.0",
+    "pg": "catalog:",
+    "tsx": "^4.23.15",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "zod": "catalog:"
+  }
+}

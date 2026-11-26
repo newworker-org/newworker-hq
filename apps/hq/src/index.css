@@ -1,0 +1,12 @@
+/* Ground and text from design/README.md. The rest of the look is task H1. */
+html,
+body {
+  margin: 0;
+  background: #080510;
+  color: #f4f1fb;
+  font-family: Chivo, system-ui, sans-serif;
+}
+
+main {
+  padding: 24px;
+}

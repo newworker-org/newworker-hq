@@ -1,0 +1,37 @@
+# The local database for laptops with Docker. Same address as scripts/db-local.sh:
+#   postgres://hq:hq@localhost:54329/hq
+#
+#   docker compose -f infra/docker-compose.yml up -d        start
+#   docker compose -f infra/docker-compose.yml down         stop, keep the data
+#   docker compose -f infra/docker-compose.yml down -v      stop and throw the data away
+#
+# Two accounts: "postgres" is the server's own and may do anything. "hq" is what the code
+# connects as: a plain account that owns the database "hq" (see db-init.sql).
+# The passwords are for this local database only. They are not secrets.
+# Only this machine can connect.
+#
+# A data volume made before "hq" became a plain account must be thrown away once: down -v.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      # No locale: text sorts by bytes, the same as scripts/db-local.sh and CI.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - hq-pgdata:/var/lib/postgresql/data
+      # Runs once, when the data volume is new: makes the account and the database "hq".
+      - ./db-init.sql:/docker-entrypoint-initdb.d/10-hq.sql:ro
+    healthcheck:
+      # Over TCP, so it only passes after db-init.sql has run.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hq -d hq"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  hq-pgdata:

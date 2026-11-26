@@ -1,0 +1,64 @@
+# Runs "pnpm check" on every pull request and on main. The same script runs on a laptop.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a pull request stops the older run. A run on main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # The server's own account. The checks never log in with it.
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_INITDB_ARGS: "--encoding=UTF8 --no-locale"
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    env:
+      # A throwaway database inside this job. Not a secret.
+      DATABASE_URL: postgres://hq:hq@localhost:54329/hq
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # takes the pnpm version from package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/record/uv.lock
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: uv sync --locked --project services/record
+
+      # The plain account "hq" and its database, made by the server's own account.
+      - run: psql postgres://postgres:postgres@localhost:54329/postgres -v ON_ERROR_STOP=1 -f infra/db-init.sql
+
+      - run: pnpm check

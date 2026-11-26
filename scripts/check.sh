@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Everything a pull request must pass. The same script runs on a laptop and in CI.
+# It needs a PostgreSQL 16 server: scripts/db-local.sh start (or the Docker file in infra/).
+# It never touches the database "hq": the database part runs in a fresh one and drops it.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+export DATABASE_URL="${DATABASE_URL:-postgres://hq:hq@localhost:54329/hq}"
+
+step() {
+  printf '\n== %s ==\n' "$1"
+}
+
+step "1/8 lint and format: TypeScript (Biome)"
+pnpm exec biome ci .
+
+step "2/8 lint and format: Python (ruff)"
+(cd services/record && uv run --locked ruff check . && uv run --locked ruff format --check .)
+
+step "3/8 types: TypeScript (tsc)"
+pnpm typecheck
+
+step "4/8 types: Python (mypy)"
+(cd services/record && uv run --locked mypy)
+
+step "5/8 tests: TypeScript (vitest)"
+pnpm test
+
+step "6/8 tests: Python (pytest)"
+(cd services/record && uv run --locked pytest -q)
+
+step "7/8 build: the HQ page"
+pnpm --filter @hq/app build
+
+step "8/8 database: migrations, seed, drift test"
+pnpm exec tsx scripts/check-db.ts
+
+printf '\ncheck: all 8 steps passed\n'

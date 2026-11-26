@@ -1,0 +1,28 @@
+# Which model does which job, and what the models cost.
+# This file is the only place in the repository where a model is named.
+# "pnpm db:seed" loads routes into model_route and prices into model_price.
+
+# A worker's card names a job, never a model. See docs/contracts/events.md.
+routes:
+  read: claude-haiku-5-5
+  check: claude-haiku-5-5
+  sort: claude-haiku-5-5
+  score: claude-haiku-5-5
+  plan: claude-opus-5-5
+  guess: claude-opus-5-5
+  meet: claude-opus-5-5
+  answer: claude-opus-5-5
+  coordinate: claude-opus-5-5
+  argue: claude-fable-5-2
+
+# Dollars per million tokens. Empty on purpose: another task fills this list from the
+# provider's price page, with the date. Never write a price from memory.
+# One entry looks like this:
+#   - model: <model id>
+#     valid_from: "YYYY-MM-DD"      # the day the price was read from the page
+#     source: <address of the provider's price page>
+#     usd_in: <number>
+#     usd_out: <number>
+#     usd_cache_read: <number>      # optional
+#     usd_cache_write: <number>     # optional
+prices: []

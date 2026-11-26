@@ -1,0 +1,134 @@
+// Reads and checks the files in config/. A mistake in a file stops here, with the file's name.
+
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { BUDGET_SCOPES, ROUTING_JOBS } from "@hq/contracts";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { z } from "zod";
+
+export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const CONFIG_DIR = join(REPO_ROOT, "config");
+
+// Sections and questions exist for these kinds of Brain. A sector Brain has none yet.
+const KINDS = ["company", "own"] as const;
+export type ConfigBrainKind = (typeof KINDS)[number];
+
+const sectionSchema = z.strictObject({
+  code: z.string().regex(/^[A-Z]$/, "one capital letter"),
+  name: z.string().min(1),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "a colour like #E8A562"),
+  us_only: z.boolean(),
+});
+
+const questionSchema = z.strictObject({
+  code: z.string().regex(/^[A-Z][1-9][0-9]?$/, "a section letter and a number, like B3"),
+  label: z.string().min(1),
+  body: z.string().min(1),
+});
+
+const byKind = <T extends z.ZodType>(item: T) =>
+  z.strictObject({ company: z.array(item).min(1), own: z.array(item).min(1) });
+
+const priceSchema = z.strictObject({
+  model: z.string().min(1),
+  valid_from: z.iso.date(),
+  source: z.url(),
+  usd_in: z.number().nonnegative(),
+  usd_out: z.number().nonnegative(),
+  usd_cache_read: z.number().nonnegative().optional(),
+  usd_cache_write: z.number().nonnegative().optional(),
+});
+
+const exactKeys = <K extends string, V extends z.ZodType>(keys: readonly K[], value: V) =>
+  z.strictObject(Object.fromEntries(keys.map((k) => [k, value])) as Record<K, V>);
+
+const modelsSchema = z.strictObject({
+  routes: exactKeys(ROUTING_JOBS, z.string().min(1)),
+  prices: z.array(priceSchema),
+});
+
+const budgetsSchema = z.strictObject({
+  budgets: exactKeys(BUDGET_SCOPES, z.number().positive()),
+});
+
+export type SectionRow = z.infer<typeof sectionSchema> & {
+  brain_kind: ConfigBrainKind;
+  pos: number;
+};
+export type QuestionRow = z.infer<typeof questionSchema> & {
+  brain_kind: ConfigBrainKind;
+  section_code: string;
+  pos: number;
+};
+export type Price = z.infer<typeof priceSchema>;
+
+export type Config = {
+  sections: SectionRow[];
+  questions: QuestionRow[];
+  routes: { job: string; model: string }[];
+  prices: Price[];
+  budgets: { scope: string; usd: number }[];
+};
+
+function readYaml<T extends z.ZodType>(dir: string, file: string, schema: T): z.infer<T> {
+  // CORE_SCHEMA keeps dates as text and has no YAML 1.1 surprises.
+  const raw = load(readFileSync(join(dir, file), "utf8"), { schema: CORE_SCHEMA });
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`config/${file} is not valid:\n${z.prettifyError(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
+function unique(values: string[], what: string): void {
+  const seen = new Set<string>();
+  for (const v of values) {
+    if (seen.has(v)) throw new Error(`${what}: "${v}" appears twice`);
+    seen.add(v);
+  }
+}
+
+export function loadConfig(dir: string = CONFIG_DIR): Config {
+  const sectionsFile = readYaml(dir, "sections.yaml", byKind(sectionSchema));
+  const questionsFile = readYaml(dir, "questions.yaml", byKind(questionSchema));
+  const models = readYaml(dir, "models.yaml", modelsSchema);
+  const budgets = readYaml(dir, "budgets.yaml", budgetsSchema);
+
+  const sections: SectionRow[] = [];
+  const questions: QuestionRow[] = [];
+  for (const kind of KINDS) {
+    const codes = sectionsFile[kind].map((s) => s.code);
+    unique(codes, `config/sections.yaml, ${kind}`);
+    sectionsFile[kind].forEach((s, i) => {
+      sections.push({ ...s, brain_kind: kind, pos: i + 1 });
+    });
+
+    unique(
+      questionsFile[kind].map((q) => q.code),
+      `config/questions.yaml, ${kind}`,
+    );
+    questionsFile[kind].forEach((q, i) => {
+      const section_code = q.code.charAt(0);
+      if (!codes.includes(section_code)) {
+        throw new Error(
+          `config/questions.yaml, ${kind}: question ${q.code} has no section ${section_code}`,
+        );
+      }
+      questions.push({ ...q, brain_kind: kind, section_code, pos: i + 1 });
+    });
+  }
+
+  unique(
+    models.prices.map((p) => `${p.model} from ${p.valid_from}`),
+    "config/models.yaml, prices",
+  );
+
+  return {
+    sections,
+    questions,
+    routes: Object.entries(models.routes).map(([job, model]) => ({ job, model })),
+    prices: models.prices,
+    budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
+  };
+}
