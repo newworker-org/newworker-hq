@@ -1,0 +1,2 @@
+# Same line ends everywhere. The migration runner keeps a checksum of each applied file.
+* text=auto eol=lf
