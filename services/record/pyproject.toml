@@ -4,6 +4,7 @@ version = "0.0.0"
 description = "newworker HQ record service: intake, reading files into text, passages"
 requires-python = ">=3.13"
 dependencies = [
+    "cryptography>=50.0.2",
     "fastapi>=0.165.0",
     "pypdf>=7.1.1",
     "uvicorn>=0.54.0",
@@ -33,11 +34,11 @@ exclude-newer = "7 days"
 # package from outside is named here instead. tests/test_packaging.py fails when uv.lock holds
 # a package that is missing from this list or that ships no wheel. After "uv add", add the name.
 no-build-package = [
-    "annotated-doc", "annotated-types", "anyio", "ast-serialize", "click", "colorama", "fastapi",
-    "h11", "httpcore2", "httpx2", "httpx2-jsfetch", "idna", "iniconfig", "librt", "mypy",
-    "mypy-extensions", "opentelemetry-api", "packaging", "pathspec", "pluggy", "pydantic",
-    "pydantic-core", "pygments", "pypdf", "pytest", "ruff", "starlette", "truststore",
-    "typing-extensions", "typing-inspection", "uvicorn",
+    "annotated-doc", "annotated-types", "anyio", "ast-serialize", "cffi", "click", "colorama",
+    "cryptography", "fastapi", "h11", "httpcore2", "httpx2", "httpx2-jsfetch", "idna",
+    "iniconfig", "librt", "mypy", "mypy-extensions", "opentelemetry-api", "packaging", "pathspec",
+    "pluggy", "pycparser", "pydantic", "pydantic-core", "pygments", "pypdf", "pytest", "ruff",
+    "starlette", "truststore", "typing-extensions", "typing-inspection", "uvicorn",
 ]
 
 [tool.ruff]
