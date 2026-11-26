@@ -77,9 +77,8 @@ def test_a_passage_never_crosses_a_page(tmp_path: Path) -> None:
 
 def test_a_page_with_only_a_picture_is_listed_for_the_slow_reader(tmp_path: Path) -> None:
     found = read(tmp_path, build_pdf([[Line("Örnek metin sayfası. " * 3)], [Picture()], []]))
-    assert found.state == "needs_slow_reader"
+    assert found.state == "parsed"  # what could be read is read
     assert found.slow_pages == (2,)  # page 3 is blank, not a scan
-    assert found.reason is not None and "pages without text: 2." in found.reason
     assert found.pages_count == 3
     assert (found.pages[1].text, found.pages[2].text) == ("", "")
     assert {passage.page for passage in found.passages} == {1}
@@ -103,25 +102,68 @@ def test_the_file_name_does_not_decide_the_kind(tmp_path: Path) -> None:
     assert read(tmp_path, "Örnek düz metin.".encode(), name="sahte.pdf").mime == "text/plain"
 
 
-def locked(data: bytes, user_password: str) -> bytes:
+LOCKS = ["RC4-128", "AES-128", "AES-256"]
+
+
+def locked(data: bytes, user_password: str, lock: str = "AES-256") -> bytes:
     writer = PdfWriter(clone_from=PdfReader(io.BytesIO(data)))
-    writer.encrypt(user_password, owner_password="örnek-sahip", algorithm="RC4-128")
+    writer.encrypt(user_password, owner_password="örnek-sahip", algorithm=lock)
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
 
 
-def test_a_password_protected_pdf_is_skipped(tmp_path: Path) -> None:
-    found = read(tmp_path, locked(build_pdf(REPORT), "gizli"))
+@pytest.mark.parametrize("lock", LOCKS)
+def test_a_pdf_that_needs_a_password_is_skipped(tmp_path: Path, lock: str) -> None:
+    found = read(tmp_path, locked(build_pdf(REPORT), "gizli", lock))
     assert found.state == "skipped"
     assert found.reason == "password-protected: this PDF does not open without a password"
     assert found.sha256 is not None and found.mime == "application/pdf"
 
 
-def test_a_pdf_locked_only_against_editing_is_read(tmp_path: Path) -> None:
-    found = read(tmp_path, locked(build_pdf(REPORT), ""))
+@pytest.mark.parametrize("lock", LOCKS)
+def test_a_pdf_locked_only_against_editing_is_read(tmp_path: Path, lock: str) -> None:
+    found = read(tmp_path, locked(build_pdf(REPORT), "", lock))
     assert found.state == "parsed" and found.pages_count == 3
     assert BODY_1 in found.text
+
+
+@pytest.mark.parametrize(
+    "junk", ["Microsoft Word - ornek rapor.docx", "taslak_son2.pdf", "Untitled", "RAPOR", "  "]
+)
+def test_a_junk_title_gives_way_to_the_first_heading(tmp_path: Path, junk: str) -> None:
+    found = read(tmp_path, build_pdf(REPORT, title=junk))
+    assert found.title == "Örnek Rapor 2024"
+    assert found.passages[0].context == "Örnek Rapor 2024 > 1. Giriş"
+
+
+def test_without_a_good_title_or_a_heading_the_file_name_is_the_title(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line(BODY_1)]], title="untitled"), name="örnek tutanak.pdf")
+    assert found.title == "örnek tutanak"
+    assert found.passages[0].context == "örnek tutanak"
+
+
+def test_a_word_split_at_a_line_end_is_put_back_together(tmp_path: Path) -> None:
+    lines = [
+        "Gecikmeler yılın üçüncü çeyreğinde belir-",
+        "gin biçimde azaldı, ancak long-",
+        "term plan değişmedi. Bu long-term hedef aynı kaldı. Ankara-",
+        "İstanbul hattı açıldı ve 2024-",
+        "2025 dönemi kapandı.",
+    ]
+    found = read(tmp_path, build_pdf([[Line(line) for line in lines]]))
+    assert found.text == (
+        "Gecikmeler yılın üçüncü çeyreğinde belirgin\n"
+        "biçimde azaldı, ancak long-term\n"  # written with a hyphen elsewhere, so it keeps it
+        "plan değişmedi. Bu long-term hedef aynı kaldı. Ankara-\n"  # a capital follows: not a split
+        "İstanbul hattı açıldı ve 2024-\n"  # numbers are never joined
+        "2025 dönemi kapandı."
+    )
+
+
+def test_a_word_split_across_two_pages_is_left_alone(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line("Örnek gecik-")], [Line("meler azaldı.")]]))
+    assert [page.text for page in found.pages] == ["Örnek gecik-", "meler azaldı."]
 
 
 def test_a_lock_this_reader_cannot_open_counts_as_password_protected(

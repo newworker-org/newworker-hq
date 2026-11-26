@@ -41,8 +41,10 @@ class ReadResult:
     """The pages joined by a blank line. All offsets point into this."""
     passages: tuple[Passage, ...]
     slow_pages: tuple[int, ...]
-    """Page numbers that have a picture but no text. The slow reader takes them later."""
+    """Page numbers that have a picture but no text. The slow reader takes them later.
+    The state stays `parsed` when other pages were read. It is `needs_slow_reader` when none was."""
     title: str | None
+    """What the file states, unless that is junk. Else its first heading, else its file name."""
     author: str | None
     lang: Lang
     lang_sure: float

@@ -4,8 +4,13 @@ Headings come from letter size: a short line in letters clearly larger than the 
 or a short bold line when the body is not bold. A page that has a picture and almost no text
 is a scan. It is listed for the slow reader and the other pages are still read.
 
-Not here: tables are not found as tables (a row stays on its line), words split by a hyphen
-at a line end are not joined, and two columns may come out mixed. Layout is the slow reader's.
+A word split by a hyphen at a line end is put back together ("gecik-" + "meler" becomes
+"gecikmeler"), so it can be found by searching. This happens before the text is laid down,
+so the text and every offset into it stay one thing. The hyphen is kept when the same
+compound is written with a hyphen elsewhere in the file ("long-term").
+
+Not here: tables are not found as tables (a row stays on its line), and two columns may
+come out mixed. Layout is the slow reader's.
 """
 
 import math
@@ -28,6 +33,8 @@ _HEADING_RATIO = 1.12
 _HEADING_MAX = 150
 _BOLD = re.compile(r"bold|black|heavy|semibold|demi", re.IGNORECASE)
 _PDF_DAY = re.compile(r"D:(\d{4})(\d{2})(\d{2})")
+_BROKEN_WORD = re.compile(r"([^\W\d_]{2,})[-\u2010\u00ad]$")
+_COMPOUND = re.compile(r"[^\W\d_]+-[^\W\d_]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +125,28 @@ def _facts(reader: PdfReader) -> tuple[str | None, str | None, date | None]:
     return title, author, day
 
 
+def _join_broken_words(lines: list[str], compounds: frozenset[str]) -> list[str]:
+    """Undo hyphenation at line ends. The rest of the word moves up to the line it began on."""
+    out = list(lines)
+    for index in range(len(out) - 1):
+        broken = _BROKEN_WORD.search(out[index])
+        following = out[index + 1]
+        if not broken or not broken[1][-1].islower() or not following[:1].islower():
+            continue
+        rest_of_word, _, rest_of_line = following.partition(" ")
+        letters = _COMPOUND.match(f"{broken[1]}-{rest_of_word}".lower())
+        keep = not out[index].endswith("\u00ad") and letters and letters[0] in compounds
+        out[index] = out[index][:-1] + ("-" if keep else "") + rest_of_word
+        out[index + 1] = rest_of_line
+    return [line for line in out if line]
+
+
 def _blocks(
-    lines: list[_Line], body: float, levels: dict[float, int], bold_level: int
+    lines: list[_Line],
+    body: float,
+    levels: dict[float, int],
+    bold_level: int,
+    compounds: frozenset[str],
 ) -> list[Block]:
     blocks: list[Block] = []
     text: list[str] = []
@@ -127,7 +154,7 @@ def _blocks(
 
     def flush() -> None:
         if text:
-            blocks.append(Block("text", "\n".join(text)))
+            blocks.append(Block("text", "\n".join(_join_broken_words(text, compounds))))
             text.clear()
         if heading:
             level = levels.get(heading[0].size, bold_level)
@@ -239,9 +266,12 @@ def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
     # Bold lines count as headings only when bold is the exception, not the rule.
     bold_level = min(len(larger), 5) + 1 if bold * 5 < sum(sizes.values()) else 0
 
+    compounds = frozenset(
+        found for lines in pages for line in lines for found in _COMPOUND.findall(line.text.lower())
+    )
     title, author, day = _facts(reader)
     drafts = tuple(
-        PageDraft(number, tuple(_blocks(lines, body, levels, bold_level)))
+        PageDraft(number, tuple(_blocks(lines, body, levels, bold_level, compounds)))
         for number, lines in enumerate(pages, start=1)
     )
     return Draft(pages=drafts, title=title, author=author, doc_date=day, slow_pages=tuple(slow))

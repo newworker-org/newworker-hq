@@ -52,7 +52,7 @@ def test_turkish_letters_survive_every_encoding(tmp_path: Path, data: bytes, enc
 
 def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
     found = read(tmp_path, "not.txt", NOTE.encode())
-    assert found.title is None and found.author is None
+    assert found.title == "not" and found.author is None  # no title inside: the file name
     assert found.doc_date is not None and found.doc_date_basis == "file"
     assert found.sha256 is not None and len(found.sha256) == 64
 

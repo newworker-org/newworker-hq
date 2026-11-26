@@ -38,5 +38,8 @@ def check_result(found: ReadResult, limits: Limits | None = None) -> None:
         assert found.reason
         assert text == "" and found.passages == ()
     if found.state == "parsed":
-        assert found.reason is None and found.slow_pages == ()
+        assert found.reason is None and found.title
         assert text.strip()
+        assert len(found.slow_pages) < found.pages_count
+    if found.state == "needs_slow_reader":
+        assert found.reason and len(found.slow_pages) == found.pages_count

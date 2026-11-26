@@ -6,6 +6,7 @@ change what the result says, never what the reader does.
 """
 
 import hashlib
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -32,9 +33,26 @@ _NOT_READ = {
 }
 
 
-def _numbers(pages: tuple[int, ...]) -> str:
-    shown = ", ".join(str(page) for page in pages[:20])
-    return shown + (f" and {len(pages) - 20} more" if len(pages) > 20 else "")
+_JUNK_TITLE = re.compile(
+    r"^(untitled|başlıksız|adsız|document\d*|belge\d*|presentation\d*|sunu\d*|book\d*|kitap\d*)$"
+    r"|^microsoft (word|excel|powerpoint) - "
+    r"|\.(docx?|xlsx?|pptx?|pdf|rtf|odt|txt|tmp|indd|dvi|tex|html?)$",
+    re.IGNORECASE,
+)
+
+
+def _title(draft: Draft, file_name: str) -> str:
+    """The title the file states, unless it is junk. Then the first heading, then the name."""
+    stem = Path(file_name).stem or file_name
+    stated = " ".join((draft.title or "").split())
+    if stated and not _JUNK_TITLE.search(stated) and stated.lower() != stem.lower():
+        return stated
+    for page in draft.pages:
+        for block in page.blocks:
+            heading = " ".join((block.title or block.text).split())
+            if block.kind == "heading" and 0 < len(heading) <= 200:
+                return heading
+    return stem
 
 
 def read_file(
@@ -61,6 +79,7 @@ def read_file(
     draft: Draft | None = None
     slow: tuple[int, ...] = ()
     count = 0
+    title: str | None = None
 
     def result(state: State, reason: str | None) -> ReadResult:
         text, pages, passages = built
@@ -73,7 +92,7 @@ def read_file(
             text=text,
             passages=passages,
             slow_pages=slow,
-            title=draft.title if draft else None,
+            title=title,
             author=draft.author if draft else None,
             lang=lang,
             lang_sure=sure,
@@ -131,23 +150,18 @@ def read_file(
         else:
             draft = read_text(path.read_bytes(), limits)
         slow, count = draft.slow_pages, len(draft.pages)
-        root = draft.title or Path(shown_name).stem or shown_name
-        built = assemble(draft.pages, root, limits, clock)
+        title = _title(draft, shown_name)
+        built = assemble(draft.pages, title, limits, clock)
 
-        if not built[0].strip():
-            if slow:
-                return result(
-                    "needs_slow_reader",
-                    "a scan: no page has text, all need the slow reader (text recognition)",
-                )
-            built = ("", (), ())
-            raise Skip("empty: the file has no text")
-        if slow:
+        if slow and len(slow) == count:
             return result(
                 "needs_slow_reader",
-                f"pages without text: {_numbers(slow)}. They need the slow reader "
-                "(text recognition). The other pages are read",
+                "a scan: no page has text of its own, all need the slow reader (text recognition)",
             )
+        if not built[0].strip():
+            built = ("", (), ())
+            raise Skip("empty: the file has no text")
+        # Pages that still need text recognition are listed in slow_pages. The rest is read.
         return result("parsed", None)
     except Skip as skip:
         return result("skipped", str(skip))
