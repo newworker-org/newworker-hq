@@ -199,7 +199,8 @@ export async function fileKeep(
             sha256: got.sha256,
             storageKey,
             batchId,
-            fileDate: localDay(file.mtime),
+            fileDate: file.mtime,
+            fileDay: localDay(file.mtime),
           });
           if (result.kept) {
             kept += 1;

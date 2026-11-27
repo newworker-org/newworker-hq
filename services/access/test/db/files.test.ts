@@ -57,12 +57,15 @@ type RecordRow = {
   storage_key: string;
   batch_id: string | null;
   meta: Record<string, string>;
+  file_date: string | null;
 };
 
 const recordsOf = (brainId: string) =>
   asOwner<RecordRow>(
     `select id, title, path, origin, kind, sensitivity, state, sha256, bytes, storage_key,
-            batch_id, meta from record where brain_id = $1 order by title`,
+            batch_id, meta,
+            to_char(file_date at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as file_date
+       from record where brain_id = $1 order by title`,
     [brainId],
     true,
   );
@@ -93,10 +96,25 @@ function folder() {
   symlinkSync(join(top, "not.md"), join(top, "bağlantı.md"));
   const day = new Date(2024, 0, 5, 12, 0);
   utimesSync(join(top, "Teklifler", "2026", "teklif.txt"), day, day);
+  const other = new Date("2023-06-01T08:30:15Z");
+  utimesSync(join(top, "not.md"), other, other);
   return { root, top };
 }
 
 describe("pnpm file:keep", () => {
+  it("a single file: record.file_date is the file's own modified time, not today", async () => {
+    const brain = await newBrain();
+    const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const dir = mkdtempSync(join(tmpdir(), "hq-one-"));
+    const file = join(dir, "eski.txt");
+    writeFileSync(file, "Örnek eski dosya.");
+    const old = new Date("2019-03-04T10:20:30Z");
+    utimesSync(file, old, old);
+    expect((await keep(brain.slug, file, store)).status).toBe(0);
+    const [row] = await recordsOf(brain.id);
+    expect(row?.file_date).toBe("2019-03-04T10:20:30Z");
+  });
+
   it("keeps a folder as one batch: copies, records at level 3 and a parser task each", async () => {
     const brain = await newBrain();
     const other = await newBrain();
@@ -136,6 +154,11 @@ describe("pnpm file:keep", () => {
       expect(r.meta.file_name).toBe(r.title);
     }
     expect(records[1]?.meta.file_date).toBe("2024-01-05");
+    // The column holds each file's own modified time, to the second, never today.
+    expect(records[0]?.file_date).toBe("2023-06-01T08:30:15Z");
+    expect(records[1]?.file_date).toBe(
+      `${new Date(2024, 0, 5, 12, 0).toISOString().slice(0, 19)}Z`,
+    );
 
     const tasks = await tasksOf(brain.id);
     const byDedupe = (a: { dedupe: string }, b: { dedupe: string }) =>
