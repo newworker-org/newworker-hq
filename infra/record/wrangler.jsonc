@@ -22,9 +22,10 @@
   // How the runner stays up. Every 5 minutes the Worker tells the container's Durable Object
   // to start the runner if it is not running, and to keep it up for RECORD_AWAKE_MINUTES
   // without another call. 15 is three times the gap, so one or two missed calls change
-  // nothing. To run the file reader only part of the day, change the schedule, for example
-  // "*/5 6-20 * * 1-5" (06:00 to 20:59 UTC, Monday to Friday): files dropped outside it wait.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // nothing. The file reader runs on weekdays from 8 AM to 8 PM Istanbul time (UTC+3), which is
+  // 05:00 to 16:59 UTC, Monday to Friday. A file dropped outside those hours is read the next
+  // working morning.
+  "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
 
   "containers": [
     {

@@ -39,7 +39,7 @@ for name in "${missing_secrets[@]}"; do
   echo "Missing secret: $name"
 done
 for name in "${missing_variables[@]}"; do
-  echo "Missing variable: $name"
+  echo "Missing variable: $name (a variable or a secret, either works)"
 done
 echo "Add each one in GitHub, the repository's Settings: in Environments, then production, when your"
 echo "plan has Environments; otherwise in Secrets and variables, then Actions."

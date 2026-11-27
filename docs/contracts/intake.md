@@ -34,7 +34,7 @@ The database keeps a key, never a full path: `record.storage_key` for the raw co
 
 - `<brain id>` and `<record id>` are uuids, `<sha256>` is 64 small hex letters.
 - A key is parts of letters, digits, `.`, `_` and `-`, joined by `/`. No part is `.` or `..`, and no key starts with `/`. Both sides refuse any other key, and a key that leads out of the store through a link.
-- On a laptop the store is the folder `STORAGE_DIR` (by default `.storage/` in the repository's root). In production it will be R2, with the same keys.
+- On a laptop the store is the folder `STORAGE_DIR` (by default `.storage/` in the repository's root). In production it is R2 (the bucket `hq-files`, in the EU), with the same keys.
 - A file is written whole or not at all: first to a temporary name in the same folder, then moved into place.
 
 ## Sorting

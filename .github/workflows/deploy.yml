@@ -88,8 +88,8 @@ jobs:
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
-          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1. It takes the pnpm version from package.json
 
@@ -105,7 +105,7 @@ jobs:
         working-directory: services/access
         run: |
           pnpm exec wrangler r2 bucket info hq-files --jurisdiction eu > /dev/null || {
-            echo "The R2 bucket hq-files in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8 says, and give the token Workers R2 Storage Read (step 3), then run this again."
+            echo "The R2 bucket hq-files in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8 says, and give the token Workers R2 Storage Edit (step 3), then run this again."
             exit 1
           }
         env:
@@ -155,8 +155,8 @@ jobs:
           HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
-          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
       - name: Deploy the Worker
         working-directory: services/access
@@ -175,7 +175,9 @@ jobs:
           folder="$(mktemp -d)"
           trap 'rm -rf "$folder"' EXIT
           pnpm exec tsx scripts/deploy.ts record-secrets "$folder/secrets.json"
-          pnpm --filter @hq/access exec wrangler deploy --config ../../infra/record/wrangler.jsonc --secrets-file "$folder/secrets.json"
+          # wrangler and the docker build it starts must not see the owner's address or the raw values.
+          env -u DATABASE_URL -u HQ_RECORD_DB_PASSWORD -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY \
+            pnpm --filter @hq/access exec wrangler deploy --config ../../infra/record/wrangler.jsonc --secrets-file "$folder/secrets.json"
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
@@ -187,8 +189,8 @@ jobs:
       - name: Check that Cloudflare Access stands in front
         run: pnpm exec tsx scripts/deploy.ts front
         env:
-          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
-          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN || secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD || secrets.CF_ACCESS_AUD }}
 
       - name: One real test model call
         if: ${{ inputs.model_try }}

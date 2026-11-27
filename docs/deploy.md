@@ -48,7 +48,7 @@ change. If a button has another name, look for the nearest match.
    | Account | **Workers Scripts** | **Edit** |
    | Account | **Hyperdrive** | **Edit** |
    | Zone | **Workers Routes** | **Edit** |
-   | Account | **Workers R2 Storage** | **Read** |
+   | Account | **Workers R2 Storage** | **Edit** |
    | Account | **Containers** | **Edit** |
 
    Containers Edit lets the workflow send the file reader's image to Cloudflare and start it
@@ -57,11 +57,13 @@ change. If a button has another name, look for the nearest match.
    "Deploy the file reader" stops with "Authentication error" or a 403, add **Containers**,
    **Edit** again, check it is there, and run it once more.
 
-   R2 Read is only for the workflow's first check, that the bucket of step 8 is there. Binding
+   R2 Edit is for the workflow's first check, that the bucket of step 8 is there. Binding
    the bucket to the Worker needs no R2 right of its own (developers.cloudflare.com/workers/
-   authorization/, read 2026-11-27). Not proven yet: that Read is enough for that check. If the
-   step "Check that the R2 bucket is there" stops although the bucket is there, change this
-   line to **Edit**.
+   authorization/, read 2026-11-27). What we know, from runs on 2026-11-27: that check failed
+   with "Authentication error [code: 10000]", and after the line was set to **Edit** the same
+   step reached the bucket lookup. We do not know whether the token had **Read** or no R2 line
+   before, so we do not know whether Read would have been enough. Edit is the value that was
+   tested.
 
    Some screens say **Write** where this says **Edit**. They are the same. If the screen offers
    Workers roles instead (Admin, Editor), choose **Admin** for the whole Workers product:
@@ -97,8 +99,8 @@ until you move to a paid plan. No data is lost, but the HQ is down. The database
 idle minutes, and every question wakes it. An open HQ tab asks for new steps every second, so it
 keeps the database awake as long as the tab is open. The smallest size is 0.25 compute, so a
 database that never sleeps uses about 180 compute hours a month: more than the Free plan gives.
-So close HQ tabs you are not using. When the file reader goes online (it looks for work all
-day), plan for Neon's paid Launch plan, which bills about 11 cents per compute hour.
+So close HQ tabs you are not using. When the file reader goes online, it keeps the database awake in its hours (12 hours a day on weekdays,
+about 65 compute hours a month at the smallest size). Add the open HQ tabs, and watch the 100 hours. Plan for Neon's paid Launch plan (about 11 cents per compute hour) if they run out.
 
 ## 5. The Claude key, with a spend limit
 
@@ -230,6 +232,10 @@ The table of values, for 10a and 10b alike:
 | `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | variable | step 7.8 |
 
+The last two are not secret, so they are meant as **variables**, on the page's Variables part,
+not its Secrets part. Saved as secrets they work too: the workflow reads either. When a name is
+saved both ways, the variable wins, so delete the one you no longer want.
+
 ### 10a. With Environments: an environment that only `main` can use
 
 Why: a repository secret reaches every branch. Anyone who can push a branch could change the
@@ -245,7 +251,8 @@ lock is only as good as `main`: it should change only through a reviewed pull re
    waits until you press **Approve** on the run. It is not shown on every plan.
 4. Under **Environment secrets**, choose **Add environment secret** once for each of the nine
    secrets in the table. The name exactly as written.
-5. Under **Environment variables**, choose **Add environment variable** for the two variables.
+5. Lower on the same page, under **Environment variables** (not Environment secrets), choose
+   **Add environment variable** for the two variables.
 6. Last, tell the workflow to use the environment: **Settings**, then **Secrets and
    variables**, then **Actions**, then the **Variables** tab, then **New repository variable**.
    Name: `DEPLOY_ENVIRONMENT`. Value: `production`. This one must be a repository variable,
@@ -334,15 +341,18 @@ in the EU, in the step "Deploy the file reader". From then on:
 - Cloudflare starts a container only when someone asks it to, and stops it a while after the
   last call. Nobody calls the file reader: it looks in the database for work on its own. So
   the Worker `hq-record` calls it every 5 minutes with a timer (a Cron Trigger), and starts it
-  again if it has stopped. Each call keeps it up for 15 more minutes. So it never sleeps.
+  again if it has stopped. Each call keeps it up for 15 more minutes. The timer runs only on
+  weekdays from 8 AM to 8 PM Istanbul time, so in those hours it never sleeps.
 - To see it: **Workers & Pages**, then `hq-record`, then **Logs**, and on the dashboard under
   **Containers**. Each start writes "record runner: signed in as hq_record". A runner that does
   not start writes why, and the next call 5 minutes later tries again.
 - Both numbers are in `infra/record/wrangler.jsonc`, not in the code: the timer
-  (`triggers.crons`) and the 15 minutes (`RECORD_AWAKE_MINUTES`). To run the file reader only
-  in working hours, change the timer to, for example, `*/5 6-20 * * 1-5` (06:00 to 20:59 UTC,
-  Monday to Friday). Files dropped outside those hours wait until it wakes, at most 5 minutes
-  into the next working morning. Run the workflow again after a change.
+  (`triggers.crons`) and the 15 minutes (`RECORD_AWAKE_MINUTES`). The timer is
+  `*/5 5-16 * * 1-5`: every 5 minutes from 05:00 to 16:59 UTC, which is 8 AM to 8 PM in
+  Istanbul, Monday to Friday. Muhammed chose these hours. A file dropped at night or at the
+  weekend is read the next working morning, within about 5 minutes of 8 AM (the runner may
+  stay up for up to 15 minutes after the last call, so it can also finish late work).
+  Run the workflow again after a change.
 
 ### What the file reader costs
 
@@ -360,7 +370,7 @@ Running all month, about 720 hours, on the size it uses ("basic": a quarter of a
 | Cloudflare in all | **about 7 to 8 dollars**, on top of the 5 dollars for Workers Paid | |
 | Neon | **about 20 dollars**, on the Launch plan | the file reader asks the database for work every 2 seconds, so the database never sleeps: about 180 compute hours a month at 0.106 dollars each, more than the Free plan's 100 (step 4) |
 
-Working hours only (the timer above, about 15 hours on 5 days) cuts both to about a third.
+The prices above are for a runner that never sleeps. With the working-hours timer (12 hours a day, 5 days a week, about 260 hours a month) both cost about a third of that.
 
 ## What is not proven yet
 
