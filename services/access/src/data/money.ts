@@ -79,6 +79,24 @@ export async function spentBetween(tx: Tx, from: Date, to: Date): Promise<string
   return rows[0]?.usd ?? "0";
 }
 
+/**
+ * The month's money as the top bar shows it (api.md, GET /api/month): the cost of the steps
+ * written in the month's window, and the month's cap. Only run_step.cost_usd: never what tasks
+ * hold or have put in task.spent_usd (events.md, "Money", rule 7). Exact decimal text.
+ */
+export async function monthMoney(
+  tx: Tx,
+  month: MonthWindow,
+): Promise<{ spentUsd: string; capUsd: string | null }> {
+  const rows = await tx.query<{ spent: string; cap: string | null }>(
+    `select (select coalesce(sum(cost_usd), 0) from run_step where at >= $1 and at < $2)::text
+              as spent,
+            (select usd::text from budget where scope = 'month') as cap`,
+    [month.from, month.to],
+  );
+  return { spentUsd: rows[0]?.spent ?? "0", capUsd: rows[0]?.cap ?? null };
+}
+
 /** What the task and the month have spent and hold now. */
 export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(
