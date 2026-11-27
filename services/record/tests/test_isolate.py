@@ -361,7 +361,7 @@ def test_the_child_cannot_write_an_answer_larger_than_the_cap(
     assert found.reason.startswith("the reader's answer was larger than the cap")
 
 
-@pytest.mark.skipif(not hasattr(os, "getuid") or os.getuid() != 0, reason="needs root to chown")
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="folders have no owner here")
 def test_a_stale_folder_of_another_user_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -370,7 +370,12 @@ def test_a_stale_folder_of_another_user_is_left_alone(
     theirs.mkdir()
     stale = time.time() - 3600
     os.utime(theirs, (stale, stale))
-    os.chown(theirs, 65534, 65534)
+    if os.getuid() == 0:
+        os.chown(theirs, 65534, 65534)
+    else:
+        # A plain user (as on CI) cannot give a folder away, so the runner is another user here.
+        mine = os.getuid()
+        monkeypatch.setattr(isolate.os, "getuid", lambda: mine + 1)
     assert isolate.clear_stale_folders(older_than_seconds=600) == 0
     assert theirs.exists()
 
