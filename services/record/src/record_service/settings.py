@@ -5,9 +5,13 @@ cannot be read stops the runner with a plain message: a wrong limit must never p
 """
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from .r2 import R2Settings
 
 BEAT_SECONDS = 5.0
 """docs/contracts/events.md: a working worker rewrites its beat every 5 seconds."""
@@ -33,6 +37,7 @@ class RunnerSettings:
     database_url: str
     """The hq_record login (RECORD_DATABASE_URL). Never the owner."""
     storage_dir: Path
+    """The folder store, on a laptop. Not used when `r2` is set."""
     read: ReadLimits = ReadLimits()
     lease_seconds: float = 60.0
     """How long a task stays ours without a beat. Each beat renews it. When it runs out, the
@@ -46,6 +51,8 @@ class RunnerSettings:
     workers_dir: Path | None = None
     """The worker cards (workers/*.yaml). They say which workers start after a file is read.
     None: no follow-up tasks are started."""
+    r2: R2Settings | None = None
+    """The R2 bucket, in production. None: the folder `storage_dir`."""
 
 
 def repository_root() -> Path | None:
@@ -117,6 +124,68 @@ def workers_dir(env: Mapping[str, str]) -> Path | None:
     return path.resolve()
 
 
+R2_NAMES = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
+"""The record service's own way into R2. All four or none. The reading child gets none."""
+
+_BUCKET = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+_EU_HOST = re.compile(r"^[0-9a-f]{32}\.eu\.r2\.cloudflarestorage\.com$")
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def r2_settings(env: Mapping[str, str]) -> R2Settings | None:
+    """R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY, or None when none is
+    set. In production the address must be an EU one:
+    https://<account id>.eu.r2.cloudflarestorage.com. Elsewhere a local stand-in on
+    http://127.0.0.1 is taken too, for tests."""
+    given = {name: env.get(name, "").strip() for name in R2_NAMES}
+    production = env.get("HQ_ENV", "").strip() == "production"
+    if not any(given.values()):
+        if production:
+            raise SettingsError(
+                "HQ_ENV is production and R2 is not set. A container's disk is wiped when it "
+                "restarts, so the record service keeps files only in R2: set "
+                + ", ".join(R2_NAMES)
+                + " (docs/deploy.md)."
+            )
+        return None
+    missing = [name for name, value in given.items() if not value]
+    if missing:
+        raise SettingsError(f"R2 is half set: {', '.join(missing)} missing. Set all four or none.")
+    parts = urlsplit(given["R2_ENDPOINT"])
+    plain = (
+        parts.hostname is not None
+        and not parts.username
+        and not parts.password
+        and parts.path in {"", "/"}
+        and not parts.query
+        and not parts.fragment
+    )
+    if production:
+        good = plain and parts.scheme == "https" and parts.port is None
+        if not good or not _EU_HOST.match(parts.hostname or ""):
+            raise SettingsError(
+                "R2_ENDPOINT must be https://<account id>.eu.r2.cloudflarestorage.com in "
+                "production: the bucket is in the EU jurisdiction."
+            )
+    elif not plain or not (
+        parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in _LOCAL_HOSTS)
+    ):
+        raise SettingsError(
+            "R2_ENDPOINT must be https://<host>, or http://127.0.0.1:<port> for a local stand-in."
+        )
+    if not _BUCKET.match(given["R2_BUCKET"]):
+        raise SettingsError(
+            "R2_BUCKET must be 3 to 63 small letters, digits and hyphens, not starting or "
+            "ending with a hyphen."
+        )
+    return R2Settings(
+        endpoint=f"{parts.scheme}://{parts.netloc}",
+        bucket=given["R2_BUCKET"],
+        access_key_id=given["R2_ACCESS_KEY_ID"],
+        secret_access_key=given["R2_SECRET_ACCESS_KEY"],
+    )
+
+
 def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
     env = os.environ if env is None else env
     url = env.get("RECORD_DATABASE_URL", "").strip()
@@ -136,4 +205,5 @@ def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
         max_attempts=int(_number(env, "HQ_RECORD_MAX_ATTEMPTS", 3, 1, 20)),
         poll_seconds=_number(env, "HQ_RECORD_POLL_SECONDS", 2.0, 0.1, 300),
         workers_dir=workers_dir(env),
+        r2=r2_settings(env),
     )

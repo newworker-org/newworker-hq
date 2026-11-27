@@ -22,6 +22,8 @@ In the child, before the reader is loaded, in this order:
     It can still read every file its user can read. That includes other Brains' raw copies
     in the store, which a hostile file's reader could return as passages of this Brain.
     Running the reader as another user that sees only its one file closes that (X1).
+    With R2 (production) the store is not on this disk at all: the runner downloads only
+    the one file for this read, to a private folder, and removes it after (r2.py).
     Threads still work. A call made through another ABI (32-bit int 0x80, x32 numbers)
     kills the child. The call needs no rights: it works for a plain user and for root.
 
