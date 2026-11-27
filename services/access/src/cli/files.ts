@@ -83,11 +83,11 @@ async function walk(target: string): Promise<Walk> {
 
 class TooLarge extends Error {}
 
-type Copy = { copy: string; sha256: string; bytes: number } | { tooLarge: number };
+export type Copy = { copy: string; sha256: string; bytes: number } | { tooLarge: number };
 
 /** Reads the file once: into a copy in `folder`, hashing what it copies. A link put in the
  * file's place after the walk is not followed. Stops past the size limit. */
-async function copyAndHash(full: string, folder: string): Promise<Copy> {
+export async function copyAndHash(full: string, folder: string): Promise<Copy> {
   const copy = join(folder, randomUUID());
   const hash = createHash("sha256");
   let bytes = 0;

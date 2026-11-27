@@ -1,10 +1,17 @@
 // Where kept files go: the key layout both services share, and the folder store on Node.
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { localDay, printable } from "../src/cli/files.js";
+import { copyAndHash, localDay, printable } from "../src/cli/files.js";
 import { folderStore } from "../src/platform/node.js";
 import { isPlainKey, rawKey, textKey } from "../src/storage-keys.js";
 
@@ -72,6 +79,29 @@ describe("the folder store", () => {
       /out of the store/,
     );
     expect(readdirSync(outside)).toEqual([]);
+  });
+});
+
+describe("how pnpm file:keep reads a file", () => {
+  it("copies it once while it hashes it", async () => {
+    const drop = mkdtempSync(join(tmpdir(), "hq-drop-"));
+    const copies = mkdtempSync(join(tmpdir(), "hq-keep-"));
+    writeFileSync(join(drop, "örnek.txt"), "Örnek içerik");
+    const got = await copyAndHash(join(drop, "örnek.txt"), copies);
+    if ("tooLarge" in got) throw new Error("too large");
+    expect(readFileSync(got.copy, "utf8")).toBe("Örnek içerik");
+    expect(got.bytes).toBe(14);
+    expect(got.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("does not follow a link put in the file's place after the folder was walked", async () => {
+    const drop = mkdtempSync(join(tmpdir(), "hq-drop-"));
+    const copies = mkdtempSync(join(tmpdir(), "hq-keep-"));
+    const secret = join(mkdtempSync(join(tmpdir(), "hq-outside-")), "gizli.txt");
+    writeFileSync(secret, "Örnek gizli");
+    symlinkSync(secret, join(drop, "örnek.txt"));
+    await expect(copyAndHash(join(drop, "örnek.txt"), copies)).rejects.toThrow(/ELOOP/);
+    expect(readdirSync(copies)).toEqual([]);
   });
 });
 
