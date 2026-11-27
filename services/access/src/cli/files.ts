@@ -39,12 +39,6 @@ export function storageDir(env: NodeJS.ProcessEnv): string {
   return isAbsolute(given) ? given : resolve(REPO, given);
 }
 
-/** The date on the file's own clock, as the person who dropped it saw it: their local day. */
-export function localDay(at: Date): string {
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-}
-
 async function walk(target: string): Promise<Walk> {
   const out: Walk = { files: [], hidden: 0, links: 0 };
   const top = await lstat(target);
@@ -199,7 +193,7 @@ export async function fileKeep(
             sha256: got.sha256,
             storageKey,
             batchId,
-            fileDate: localDay(file.mtime),
+            fileDate: file.mtime,
           });
           if (result.kept) {
             kept += 1;

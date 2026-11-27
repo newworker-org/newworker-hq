@@ -57,12 +57,13 @@ type RecordRow = {
   storage_key: string;
   batch_id: string | null;
   meta: Record<string, string>;
+  file_date: Date | null;
 };
 
 const recordsOf = (brainId: string) =>
   asOwner<RecordRow>(
     `select id, title, path, origin, kind, sensitivity, state, sha256, bytes, storage_key,
-            batch_id, meta from record where brain_id = $1 order by title`,
+            batch_id, meta, file_date from record where brain_id = $1 order by title`,
     [brainId],
     true,
   );
@@ -135,7 +136,10 @@ describe("pnpm file:keep", () => {
       expect(Number(r.bytes)).toBe(Buffer.byteLength(copy));
       expect(r.meta.file_name).toBe(r.title);
     }
-    expect(records[1]?.meta.file_date).toBe("2024-01-05");
+    // The file's own modification time goes into record.file_date, not into meta.
+    expect(records[1]?.file_date?.getTime()).toBe(new Date(2024, 0, 5, 12, 0).getTime());
+    for (const r of records) expect(r.meta.file_date).toBeUndefined();
+    expect(records[0]?.file_date).toBeInstanceOf(Date);
 
     const tasks = await tasksOf(brain.id);
     const byDedupe = (a: { dedupe: string }, b: { dedupe: string }) =>

@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copyAndHash, localDay, printable } from "../src/cli/files.js";
+import { copyAndHash, printable } from "../src/cli/files.js";
 import { folderStore } from "../src/platform/node.js";
 import { isPlainKey, rawKey, textKey } from "../src/storage-keys.js";
 
@@ -105,12 +105,8 @@ describe("how pnpm file:keep reads a file", () => {
   });
 });
 
-describe("what pnpm file:keep prints and dates", () => {
+describe("what pnpm file:keep prints", () => {
   it("shows a file name without its control signs", () => {
     expect(printable("örnek\u001b[31m.txt\n")).toBe("örnek?[31m.txt?");
-  });
-
-  it("dates a file by the day on the clock of the machine it was kept from", () => {
-    expect(localDay(new Date(2024, 0, 5, 23, 59))).toBe("2024-01-05");
   });
 });
