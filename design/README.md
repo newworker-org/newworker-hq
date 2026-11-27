@@ -1,6 +1,6 @@
 # The look
 
-The reference is `prototype/hq-preview-v3.html` (v4 follows). Open it in a browser. It is a mock on invented data and is the design, not the code to ship.
+The reference is `prototype/hq-preview-v5.html`. Muhammed approved it on 2026-11-27, so the design is locked. `prototype/hq-preview-v3.html` stays as history. Open it in a browser. It is a mock on invented data and is the design, not the code to ship.
 
 ## Tokens
 
