@@ -4,7 +4,14 @@ import { createHash } from "node:crypto";
 import { apiError, meReply, signOutReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readSettings } from "../../src/settings.js";
-import { accessKeyPair, accessSettings, b64url, devSettings, TEAM, tokenParts } from "../support/platform.js";
+import {
+  accessKeyPair,
+  accessSettings,
+  b64url,
+  devSettings,
+  TEAM,
+  tokenParts,
+} from "../support/platform.js";
 import { addPerson, asOwner, cookieFrom, harness, unique } from "./support.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -52,7 +59,10 @@ describe("no sign-in", () => {
     ["POST", "/api/brains"],
     ["GET", "/api/no-such-call"],
   ] as const)("%s %s answers 401 not_signed_in", async (method, path) => {
-    const reply = await h.call(path, { method, body: method === "POST" ? { name: "Örnek", kind: "company" } : undefined });
+    const reply = await h.call(path, {
+      method,
+      body: method === "POST" ? { name: "Örnek", kind: "company" } : undefined,
+    });
     expect(reply.status).toBe(401);
     expect(errorOf(reply.json)).toBe("not_signed_in");
     expect(reply.setCookie).toBeNull();
@@ -289,7 +299,11 @@ describe("on a laptop (DEV_SIGN_IN_EMAIL)", () => {
     const email = `${unique()}@example.com`;
     const dev = harness(devSettings(email));
     try {
-      const person = await addPerson(dev.data, { email, name: "Örnek Geliştirici", role: "engineer" });
+      const person = await addPerson(dev.data, {
+        email,
+        name: "Örnek Geliştirici",
+        role: "engineer",
+      });
       const reply = await dev.call("/api/me");
       expect(reply.status).toBe(200);
       expect(meReply.parse(reply.json).person).toEqual({
@@ -321,7 +335,11 @@ describe("on a laptop (DEV_SIGN_IN_EMAIL)", () => {
 describe("in production", () => {
   it('the cookie is Secure and named "__Host-", and the session works with it', async () => {
     const prod = harness(
-      readSettings({ HQ_ENV: "production", CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: "ornek-audience-tag" }),
+      readSettings({
+        HQ_ENV: "production",
+        CF_ACCESS_TEAM_DOMAIN: TEAM,
+        CF_ACCESS_AUD: "ornek-audience-tag",
+      }),
       { accessKeys: pair.keys },
     );
     try {

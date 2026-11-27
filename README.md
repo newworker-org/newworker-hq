@@ -95,7 +95,8 @@ pnpm check
 This is what a pull request must pass, and what CI runs. It needs the database server to be up.
 It does lint and format (Biome, ruff), types (tsc, mypy), tests (vitest, pytest), the HQ build,
 and on a fresh database: the migrations twice, the seed twice, the drift test between the
-tables and `packages/contracts`, the leak probes in `db/probes/seal.sql` (each one tries
+tables and `packages/contracts`, the access service's own database tests (signed in as
+`hq_access`), the leak probes in `db/probes/seal.sql` (each one tries
 something the Brain seal must refuse), a database that held rows before migration 0002, and the
 three accounts above, signed in for real. It fails when `DATABASE_URL` logs in as a superuser.
 
@@ -110,6 +111,7 @@ Parts of it, when you want one:
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
 | `pnpm --filter @hq/app build && node apps/hq/scripts/shots.ts <folder>` | Real screenshots of the built HQ page, with invented answers, into a folder |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
+| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 
 ### Run each service
@@ -119,3 +121,18 @@ Parts of it, when you want one:
 | `pnpm dev:access` | The access service: http://localhost:8787/api/health |
 | `pnpm dev:hq` | The HQ page: http://localhost:5173 (it sends `/api` to the access service) |
 | `pnpm dev:record` | The record service: http://localhost:8788/health |
+
+The access service signs in to the database as `hq_access` (`ACCESS_DATABASE_URL`) and refuses
+to start as the owner. It also serves the built HQ page from `apps/hq/dist`
+(`pnpm --filter @hq/app build`), at http://localhost:8787.
+
+### People who may sign in
+
+| Command | What it does |
+|---|---|
+| `pnpm people:add <email> <name> [role]` | Add a person, or switch one back on. The role is `founder` (the default), `engineer` or `guest`. A guest cannot sign in: guests come through share links |
+| `pnpm people:off <email>` | Switch a person off and end their sessions |
+
+Both sign in as `hq_access`, like the service. On a laptop, `DEV_SIGN_IN_EMAIL` signs every request in
+as that person, who must have been added first. With `HQ_ENV=production`, or with
+`CF_ACCESS_TEAM_DOMAIN` set, the service refuses to start when `DEV_SIGN_IN_EMAIL` is set.

@@ -2,7 +2,8 @@
 //   1. every migration applies, and a second run changes nothing
 //   2. a migration that fails leaves nothing behind, and an edited old migration is refused
 //   3. the seed loads, and a second run changes nothing
-//   4. the schemas in packages/contracts match the tables (the drift test)
+//   4. the schemas in packages/contracts match the tables (the drift test), and the access
+//      service's own tests that need a database pass, signed in as hq_access
 //   5. the Brain seal holds: every leak probe in db/probes/seal.sql answers "ok"
 //   6. a database that already held rows comes out of migration 0002 closed
 //   7. the three logins of the services cannot leave their own role
@@ -240,6 +241,24 @@ try {
   });
   assert.equal(drift, 0, "the drift test failed");
   ok("schemas in packages/contracts match the database");
+
+  // The access service's tests that need a database, on one of their own, made the way
+  // "pnpm with-db" makes one: migrated, seeded, with the three logins.
+  const forAccess = await createScratchDatabase(databaseUrl());
+  try {
+    await migrate(forAccess.url);
+    await seed(forAccess.url);
+    await ensureLogins(forAccess.url);
+    const access = await run("pnpm", ["--filter", "@hq/access", "test:db"], {
+      ...outerEnv,
+      DATABASE_URL: forAccess.url,
+      ...loginUrls(forAccess.url),
+    });
+    assert.equal(access, 0, "the access service's database tests failed");
+  } finally {
+    await forAccess.drop();
+  }
+  ok("the access service's database tests pass, signed in as hq_access");
 
   // 5. leak probes. One file of plain SQL, run in one go. It rolls itself back.
   const probeSql = readFileSync(join(REPO_ROOT, "db", "probes", "seal.sql"), "utf8");

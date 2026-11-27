@@ -1,12 +1,6 @@
 // The Brains calls, against a real database, signed in as hq_access.
 
-import {
-  apiError,
-  type BrainCard,
-  brainReply,
-  brainsReply,
-  newBrainReply,
-} from "@hq/contracts";
+import { apiError, type BrainCard, brainReply, brainsReply, newBrainReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, brainRow, harness, unique, writeClaims } from "./support.js";
@@ -57,7 +51,10 @@ describe("POST /api/brains", () => {
   it("a sector Brain starts in the state sector; a state given is kept", async () => {
     const sector = await create({ name: `Örnek Sektör ${unique("x")}`, kind: "sector" });
     expect(sector.status).toBe(201);
-    expect(newBrainReply.parse(sector.json).brain).toMatchObject({ kind: "sector", state: "sector" });
+    expect(newBrainReply.parse(sector.json).brain).toMatchObject({
+      kind: "sector",
+      state: "sector",
+    });
     const prospect = await made(`Örnek Aday ${unique("x")}`, { state: "prospect" });
     expect(prospect.state).toBe("prospect");
   });
@@ -161,7 +158,9 @@ describe("GET /api/brains", () => {
     const { brains } = brainsReply.parse(reply.json);
     expect(brains[0]).toMatchObject({ kind: "own", slug: "newworker", state: "ours" });
     expect(brains.filter((b) => b.kind === "own")).toHaveLength(1);
-    const ours = brains.filter((b) => b.name.startsWith(tag)).map((b) => b.name.slice(tag.length + 1));
+    const ours = brains
+      .filter((b) => b.name.startsWith(tag))
+      .map((b) => b.name.slice(tag.length + 1));
     expect(ours).toEqual(["alfa", "Cam", "Çınar", "Ova", "Öykü", "Sarı", "Şahin", "Zeta"]);
   });
 

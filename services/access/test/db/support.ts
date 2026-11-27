@@ -83,7 +83,8 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     const response = await app.request(`${ORIGIN}${path}`, {
       method,
       headers,
-      body: options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
+      body:
+        options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
     });
     const text = await response.text();
     let json: unknown;
@@ -92,7 +93,12 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     } catch {
       json = undefined;
     }
-    return { status: response.status, json, headers: response.headers, setCookie: setCookieOf(response) };
+    return {
+      status: response.status,
+      json,
+      headers: response.headers,
+      setCookie: setCookieOf(response),
+    };
   }
 
   return { app, platform, clock, pool, data, logs, call, end: () => pool.end() };
