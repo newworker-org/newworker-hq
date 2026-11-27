@@ -48,4 +48,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   // mirrored by shareOpen.seconds: between no time and one day
   share_open: ["CHECK (((seconds IS NULL) OR ((seconds >= 0) AND (seconds <= 86400))))"],
   section_summary: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
+  // mirrored by person.email: not empty, no A to Z in capitals, no space, tab or line break
+  person: [
+    "CHECK (((email <> ''::text) AND (email !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text)))",
+  ],
 };
