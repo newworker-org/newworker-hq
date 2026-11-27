@@ -124,12 +124,24 @@ fails when it is not.
 The HQ checks the signed token from Access on every request, so a request that goes around
 Access is refused anyway. Access keeps strangers from even seeing the page.
 
-## 8. The secrets in GitHub
+## 8. The secrets in GitHub, in an environment that only `main` can use
 
-1. Open the repository on GitHub, then **Settings**, then **Secrets and variables**, then
-   **Actions**.
-2. On the **Secrets** tab, choose **New repository secret** once for each of these seven. The
-   name exactly as written, the value from the step named:
+Why an environment, and not plain repository secrets: a repository secret reaches every
+branch. Anyone who can push a branch could change the workflow on that branch and read the
+secrets, or run that branch's migrations on the real database. An environment limited to
+`main` gives its secrets only to a run of `main`. So the lock is only as good as `main`: it
+should change only through a reviewed pull request. The workflow names this environment
+(`environment: production`), so it gets nothing from anywhere else.
+
+1. Open the repository on GitHub, then **Settings**, then **Environments**, then **New
+   environment**. Name: `production`. Choose **Configure environment**.
+2. Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add
+   deployment branch or tag rule**, and type `main`. Only `main` may use it now.
+3. Optional: tick **Required reviewers** and add yourself. Then every deploy waits until you
+   press **Approve** on the run.
+4. Further down the same page, under **Environment secrets**, choose **Add environment
+   secret** once for each of these seven. The name exactly as written, the value from the step
+   named:
 
    | Name | From |
    |---|---|
@@ -141,21 +153,19 @@ Access is refused anyway. Access keeps strangers from even seeing the page.
    | `HQ_GUEST_DB_PASSWORD` | step 6, the second |
    | `HQ_RECORD_DB_PASSWORD` | step 6, the third |
 
-3. On the **Variables** tab, choose **New repository variable** for these two. They are not
-   secret, so they are variables:
+5. Under **Environment variables**, choose **Add environment variable** for these two. They
+   are not secret, so they are variables:
 
    | Name | From |
    |---|---|
    | `CF_ACCESS_TEAM_DOMAIN` | step 7.1, like `newworker.cloudflareaccess.com` |
    | `CF_ACCESS_AUD` | step 7.8 |
 
-4. If your GitHub plan offers **Environments** for this repository (Pro or Team for a private
-   one), put the seven secrets in an environment named `production` instead, under **Settings**,
-   then **Environments**, with **Deployment branches** set to `main` only. That is a second lock
-   on top of the workflow's own rule in step 9. Then the workflow needs one more line,
-   `environment: production` on its `deploy` job: ask for it in a small pull request. Without
-   environments, repository secrets are fine: the workflow refuses to run from any branch but
-   `main`.
+6. Do not add any of these under **Settings**, then **Secrets and variables**, then **Actions**,
+   as repository secrets. If one is there already, delete it there.
+
+If GitHub does not show **Environments** (a private repository on the Free plan has none), stop
+here and say so: the repository then needs a paid plan, or another way to keep the secrets.
 
 ## 9. Run the workflow
 
@@ -188,7 +198,8 @@ there, the logins are put right, and the Worker is replaced by the new version.
 ## If something goes wrong
 
 - **"The deploy runs only from main".** Run it again with the branch `main`.
-- **The deploy stopped at "Stop if a secret is missing".** Add the names it lists (step 8).
+- **The deploy stopped at "Stop if a secret is missing".** Add the names it lists to the
+  environment `production` (step 8), not as repository secrets.
 - **"DATABASE_URL is Neon's pooled address".** Copy the address again with pooling off (step 4).
 - **"Cloudflare refused … (403)".** The token lacks a permission (step 3).
 - **"Cloudflare Access is not in front of it".** The page answered without a sign-in. Set up

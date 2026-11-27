@@ -39,6 +39,7 @@ done
 for name in "${missing_variables[@]}"; do
   echo "Missing variable: $name"
 done
-echo "Add each one in GitHub: the repository's Settings, then Secrets and variables, then Actions."
-echo "Secrets go under the Secrets tab, variables under the Variables tab. docs/deploy.md says where each value comes from."
+echo "Add each one in GitHub: the repository's Settings, then Environments, then production."
+echo "Secrets under Environment secrets, variables under Environment variables. Not as repository secrets."
+echo "docs/deploy.md, step 8, says where each value comes from."
 exit 1
