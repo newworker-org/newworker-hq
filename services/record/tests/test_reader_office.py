@@ -116,6 +116,52 @@ def test_word_keeps_tracked_insertions_and_drops_deleted_text(tmp_path: Path) ->
     assert found.title == "degisiklik"  # no stated title and no heading: the file name
 
 
+def test_word_drops_hidden_text_set_on_the_text_or_through_its_style(tmp_path: Path) -> None:
+    """Like the HTML reader: hidden text is a way to slip words past the person who reads."""
+
+    def run(text: str, properties: str = "") -> str:
+        return f"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space='preserve'>{text}</w:t></w:r>"
+
+    body = (
+        "<w:p>"
+        + run("Örnek görünen metin.")
+        + run(" GİZLİ-1 talimat.", "<w:vanish/>")
+        + run(" Açıkça görünür.", "<w:vanish w:val='0'/>")
+        + run(" GİZLİ-2.", "<w:rStyle w:val='GizliKarakter'/>")
+        + "</w:p>"
+        + "<w:p><w:pPr><w:pStyle w:val='GizliParagraf'/></w:pPr>"
+        + run("GİZLİ-3 paragraf.")
+        + run("Bu paragrafta görünen.", "<w:vanish w:val='false'/>")
+        + "</w:p>"
+        + f"<w:tbl><w:tr><w:tc><w:p>{run('Hücre')}{run(' GİZLİ-4', '<w:vanish/>')}</w:p></w:tc>"
+        + "</w:tr></w:tbl>"
+        + w_para("Son paragraf.", note=1)
+    )
+    styles = (
+        '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:style w:type="character" w:styleId="GizliKarakter"><w:rPr><w:vanish/></w:rPr>'
+        "</w:style>"
+        '<w:style w:type="paragraph" w:styleId="GizliTemel"><w:rPr><w:vanish/></w:rPr></w:style>'
+        '<w:style w:type="paragraph" w:styleId="GizliParagraf"><w:basedOn w:val="GizliTemel"/>'
+        "</w:style></w:styles>"
+    )
+    note = (
+        '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'<w:footnote w:id="1"><w:p>{run("Dipnot.")}{run(" GİZLİ-5", "<w:vanish/>")}</w:p>'
+        "</w:footnote></w:footnotes>"
+    )
+    data = build_docx(body, parts={"word/styles.xml": styles, "word/footnotes.xml": note})
+    found = read(tmp_path, "gizli.docx", data)
+    assert "GİZLİ" not in found.text
+    assert found.text.split("\n\n") == [
+        "Örnek görünen metin. Açıkça görünür.",
+        "Bu paragrafta görünen.",
+        "Hücre",
+        "Son paragraf.[1]",
+        "[1] Dipnot.",
+    ]
+
+
 def test_a_long_word_table_is_cut_between_rows_with_its_header_in_the_context(
     tmp_path: Path,
 ) -> None:
