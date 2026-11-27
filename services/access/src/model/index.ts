@@ -19,7 +19,10 @@
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
 //      together pass a cap. The wait for the month's lock and the task's row, both together,
 //      ends after MONTH_LOCK_WAIT_MS: then the call is not made ("busy", and the reason names
-//      the lock), with a step "skipped", no hold and no Queue item.
+//      the lock), with no hold and no Queue item. A step "skipped" is written when the month's
+//      lock was the one, and none when it was the task's row (the step would wait for that row).
+//   Each piece of work before the call is sent also waits at most POOL_WAIT_MS for a free
+//   connection (src/data/index.ts). Past it the call is not made either ("busy", no step).
 // A refusal at 2, 3, 4 or 6 writes one step "skipped" with the reason, stops the task and opens a
 // "spend" item in the Queue, all in one piece of work.
 //
@@ -44,14 +47,15 @@
 // the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
-import type {
-  Data,
-  Hold,
-  MonthWindow,
-  NewStep,
-  Refusal,
-  ReserveView,
-  WrittenStep,
+import {
+  type Data,
+  type Hold,
+  type MonthWindow,
+  type NewStep,
+  PoolWaitEnded,
+  type Refusal,
+  type ReserveView,
+  type WrittenStep,
 } from "../data/index.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
 import {
@@ -114,7 +118,9 @@ export type Refused = "cap" | "no_route" | "no_price";
 export type Answer =
   | { ok: true; message: ModelReply; costUsd: string; step: WrittenStep }
   | { ok: false; why: Refused; reason: string; step: WrittenStep }
-  | { ok: false; why: "failed" | "not_counted" | "busy"; reason: string; step: WrittenStep }
+  | { ok: false; why: "failed" | "not_counted"; reason: string; step: WrittenStep }
+  // Busy writes its skipped step when it can, and none when the task's row or the pool was busy.
+  | { ok: false; why: "busy"; reason: string; step: WrittenStep | null }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
 
 export type ModelDeps = {
@@ -291,14 +297,41 @@ export function createModel(deps: ModelDeps) {
       `A model call was sent and its step could not be written (${billed}). ` +
       `Its worst case of $${hold.usd} stays counted in held_usd. Check the bill before running this again.`;
     try {
-      await data.markUnrecorded(step.taskId, handover.slice(0, 1000), hold);
+      const there = await data.markUnrecorded(
+        step.taskId,
+        handover.slice(0, 1000),
+        hold,
+        step.callId ?? undefined,
+      );
+      if (there) {
+        log(
+          `the step of a model call for task ${step.taskId} was written after all: step ${there.n}`,
+        );
+        return there;
+      }
     } catch (cause) {
       log(`task ${step.taskId} could not be marked failed either: ${errorText(cause)}`);
     }
     throw last;
   }
 
+  /**
+   * One call. Work before the call is sent gives up when no connection to the database is free
+   * in time (PoolWaitEnded): then nothing was sent or held, and the answer is "busy", with no
+   * step. Work after the call was sent waits for its connection as long as it takes.
+   */
   async function ask(input: Ask): Promise<Answer> {
+    try {
+      return await askOnce(input);
+    } catch (cause) {
+      if (!(cause instanceof PoolWaitEnded)) throw cause;
+      const reason = `${cause.message}; no call was made`;
+      log(`model call for task ${input.task.id} not made: ${reason}`);
+      return { ok: false, why: "busy", reason, step: null };
+    }
+  }
+
+  async function askOnce(input: Ask): Promise<Answer> {
     if (!(ROUTING_JOBS as readonly string[]).includes(input.job)) {
       throw new Error(`"${input.job}" is not a job (events.md, "Routing")`);
     }
@@ -456,7 +489,7 @@ export function createModel(deps: ModelDeps) {
         log(`model call for task ${task.id} not made: ${reason}`);
         // Not a matter of money: the task keeps running and no Queue item opens. The caller
         // may ask again when counting works.
-        const step = await data.writeStep({
+        const step = await data.writeNote({
           ...base,
           kind: "note",
           verb: "skipped",
@@ -512,16 +545,23 @@ export function createModel(deps: ModelDeps) {
       const reason = `${what} was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
       log(`model call for task ${task.id} not made: ${reason}`);
       // Not a matter of money: nothing is held, the task keeps running and no Queue item
-      // opens. The caller may ask again.
-      const step = await data.writeStep({
-        ...base,
-        kind: "note",
-        verb: "skipped",
-        state: "skipped",
-        costUsd: "0",
-        error: cut(reason),
-        at: now,
-      });
+      // opens. The caller may ask again. The skipped step needs the task's row: when that was
+      // the lock that ran out, none is written, so the answer comes within the wait.
+      if (reserved.lock === "task") return { ok: false, why: "busy", reason, step: null };
+      let step: WrittenStep | null = null;
+      try {
+        step = await data.writeNote({
+          ...base,
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          costUsd: "0",
+          error: cut(reason),
+          at: now,
+        });
+      } catch (cause) {
+        if (!(cause instanceof PoolWaitEnded)) throw cause;
+      }
       return { ok: false, why: "busy", reason, step };
     }
 

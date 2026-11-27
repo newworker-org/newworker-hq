@@ -11,12 +11,64 @@ export interface Tx {
 }
 
 /**
+ * The longest that work which has sent nothing yet waits for a free connection from the pool.
+ * Past it the work is not done (PoolWaitEnded). Without it, a pool whose connections all hang
+ * would make every call wait for good.
+ */
+export const POOL_WAIT_MS = 10_000;
+
+/** A wait for a free connection from the pool that ran out. Nothing of the work was done. */
+export class PoolWaitEnded extends Error {
+  constructor(readonly waitMs: number) {
+    super(`no connection to the database was free for more than ${waitMs / 1000} seconds`);
+  }
+}
+
+/**
+ * A connection from the pool. With "waitMs", the wait for it ends there (PoolWaitEnded), and
+ * a connection that comes later goes straight back to the pool, unused.
+ */
+async function connect(pool: DbPool, waitMs?: number) {
+  if (waitMs === undefined) return pool.connect();
+  const coming = pool.connect();
+  let late = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      coming,
+      new Promise<never>((_, fail) => {
+        timer = setTimeout(() => {
+          late = true;
+          fail(new PoolWaitEnded(waitMs));
+        }, waitMs);
+      }),
+    ]);
+  } catch (cause) {
+    if (late)
+      coming.then(
+        (c) => c.release(),
+        () => {},
+      );
+    throw cause;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Runs "work" in one transaction as hq_app. Commits when it returns, rolls back when it throws.
  * The isolation level is said out loud, so a default changed on the server cannot raise it.
  * Never a higher level: data.md says why, and test/sql-forms.test.ts checks it.
+ *
+ * "waitMs" ends the wait for a free connection, for work that may give up before it starts
+ * (PoolWaitEnded). Without it the work waits as long as it takes.
  */
-export async function work<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+export async function work<T>(
+  pool: DbPool,
+  run: (tx: Tx) => Promise<T>,
+  waitMs?: number,
+): Promise<T> {
+  const client = await connect(pool, waitMs);
   let broken = false;
   try {
     await client.query("begin isolation level read committed");

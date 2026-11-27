@@ -252,14 +252,23 @@ async function sweptSince(tx: Tx, taskId: string, hold: Hold): Promise<boolean> 
  * again as if nothing had happened, and the handover says what was billed. Its hold stays in
  * held_usd, so the caps still count the call at its worst case. If the sweep released that hold
  * while the call was on its way, it is put back.
+ *
+ * A step whose COMMIT went through and whose answer was lost was written after all. So when
+ * the call's step is there (by its call id, under the task's row lock), nothing is changed and
+ * that step is returned: the call was counted once, by its step.
  */
 export async function markUnrecorded(
   tx: Tx,
   taskId: string,
   handover: string,
   hold?: Hold,
-): Promise<void> {
+  callId?: string,
+): Promise<WrittenStep | null> {
   await tx.query("select 1 from task where id = $1 for update", [taskId]);
+  if (callId !== undefined) {
+    const there = await stepOfCall(tx, taskId, callId);
+    if (there) return there;
+  }
   const back = hold !== undefined && (await sweptSince(tx, taskId, hold)) ? hold.usd : "0";
   const rows = await tx.query<{ held: string }>(
     `update task set state = 'failed', lease_until = null, handover = $2,
@@ -276,6 +285,17 @@ export async function markUnrecorded(
     held_usd: held,
     kept_usd: hold?.usd ?? held,
   });
+  return null;
+}
+
+/** The step of a model call, by its call id, if it was written. */
+async function stepOfCall(tx: Tx, taskId: string, callId: string): Promise<WrittenStep | null> {
+  const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
+    "select n, seq::text, brain_id from run_step where task_id = $1 and call_id = $2::uuid",
+    [taskId, callId],
+  );
+  const row = rows[0];
+  return row ? { n: row.n, seq: Number(row.seq), brain_id: row.brain_id } : null;
 }
 
 /** The audit line of a billed call with no step. Its task's hold is kept on purpose. */
@@ -426,15 +446,9 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
   const row = rows[0];
   if (!row) {
     // Skipped only on a conflict, and only a step with a call id can have one.
-    const there = step.callId
-      ? await tx.query<{ n: number; seq: string; brain_id: string | null }>(
-          "select n, seq::text, brain_id from run_step where task_id = $1 and call_id = $2::uuid",
-          [step.taskId, step.callId],
-        )
-      : [];
-    const written = there[0];
-    if (!written) throw new Error("the step was not written");
-    return { n: written.n, seq: Number(written.seq), brain_id: written.brain_id };
+    const there = step.callId ? await stepOfCall(tx, step.taskId, step.callId) : null;
+    if (!there) throw new Error("the step was not written");
+    return there;
   }
   await tx.query(
     // trim_scale: no trailing zeros ("0.0007", not "0.000700"), and a hold taken back reads "0".
