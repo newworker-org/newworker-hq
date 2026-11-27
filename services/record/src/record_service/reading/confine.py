@@ -37,6 +37,9 @@ Elsewhere than Linux each of these does nothing and says so by its return value.
 the child refuses to read when any of them fails (child.py).
 
 In the runner:
+  - keep_only_capabilities: a runner that runs as root (the container) keeps only the four
+    rights it uses, RUNNER_CAPABILITIES, and gives up every other one, from all its sets and
+    from the bounding set, so no program it starts can gain one back.
   - become_subreaper: anything the child started, and that outlived it, comes back to the
     runner instead of to init (PR_SET_CHILD_SUBREAPER). So the runner can find it.
   - hide_from_same_user: other processes of the runner's user can no longer read the
@@ -335,6 +338,53 @@ def drop_capabilities() -> bool:
     if libc.syscall(ctypes.c_long(_CAPSET[machine()]), header, data) != 0:
         return False
     return capabilities_left() == 0
+
+
+RUNNER_CAPABILITIES = {"CAP_CHOWN": 0, "CAP_KILL": 5, "CAP_SETGID": 6, "CAP_SETUID": 7}
+"""What a root runner keeps. CAP_CHOWN: to give each reading folder to its read's group.
+CAP_KILL: to kill a child that runs as another user. CAP_SETUID and CAP_SETGID: passed to the
+child, which needs them to turn into its own user, and gives them up as it does."""
+
+
+def _capability_sets() -> dict[str, int]:
+    with open("/proc/self/status", encoding="ascii") as file:
+        return {
+            name: int(value.strip(), 16)
+            for name, _, value in (row.partition(":") for row in file)
+            if name in ("CapInh", "CapPrm", "CapEff", "CapAmb", "CapBnd")
+        }
+
+
+def keep_only_capabilities(keep: tuple[int, ...]) -> bool:
+    """Gives up every capability but `keep`: from the bounding set first (while CAP_SETPCAP
+    is still held), then the ambient set, then the permitted and effective sets are set to
+    `keep` and the inheritable set emptied. True when no other capability is held or could
+    be passed on, in any set, the bounding set included. False when not on Linux."""
+    if not LINUX or machine() not in _CAPSET:
+        return False
+    wanted = 0
+    for cap in keep:
+        wanted |= 1 << cap
+    try:
+        with open("/proc/sys/kernel/cap_last_cap", encoding="ascii") as file:
+            last = int(file.read())
+    except (OSError, ValueError):
+        last = 63
+    for cap in range(last + 1):
+        if cap not in keep:
+            _prctl(_PR_CAPBSET_DROP, cap)
+    libc = _libc()
+    libc.prctl(_PR_CAP_AMBIENT, _PR_CAP_AMBIENT_CLEAR_ALL, None, 0, 0)
+    header = (ctypes.c_uint32 * 2)(_CAP_VERSION_3, 0)
+    low, high = wanted & 0xFFFFFFFF, wanted >> 32
+    data = (ctypes.c_uint32 * 6)(low, low, 0, high, high, 0)  # effective, permitted, inheritable
+    libc.syscall.restype = ctypes.c_long
+    libc.syscall(ctypes.c_long(_CAPSET[machine()]), header, data)
+    try:
+        held = _capability_sets()
+    except (OSError, ValueError):
+        return False
+    return all(value & ~wanted == 0 for value in held.values())
 
 
 def capabilities_left() -> int:

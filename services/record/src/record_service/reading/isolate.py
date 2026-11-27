@@ -18,12 +18,22 @@ child's process group while the child is still there to hold the group's number,
 every read kills every process that came back to it as an orphan (it is a child subreaper).
 Elsewhere than Linux only the process group is killed, and only when the child itself had to
 be stopped: a process there that the child started could outlive the read.
+
+Each read has a folder of its own in the temporary folder, named after a number from
+READER_IDS. The folder is made with one call that fails when the name is taken, so two reads
+never share a number, also two runners on one machine. When the runner runs as root (the
+container), that number is also the user and group the child reads as, and only that group
+may enter the folder: a child cannot open another read's folder, a live one or one that a
+killed runner left behind. A folder left behind keeps its number taken until it is removed,
+so no later child gets that group while the folder is there. The runner removes such folders
+when it starts (clear_stale_folders).
 """
 
 import asyncio
 import contextlib
 import json
 import os
+import secrets
 import shutil
 import signal
 import sys
@@ -62,15 +72,33 @@ _FOLDER_PREFIX = "hq-read-"
 
 NOT_CLOSED_OFF = "this machine could not close the reader off, so the file was not read"
 
-READER_USER = (65534, 65534)
-"""The user and group a child reads as when the runner runs as root: "nobody" and "nogroup"
-on most systems. It owns no file and runs no other process."""
+READER_IDS = range(30000, 60000)
+"""The numbers of the reading folders. When the runner runs as root, each read's child reads
+as the user and group of its folder's number. No account has these ids: such a user owns no
+file and runs no other process. All are below 65536, so they also exist in a container whose
+user ids are mapped onto a range of 65536."""
 
 
-def reader_user() -> tuple[int, int] | None:
-    """Who the child reads as: its own user when the runner is root on Linux (the production
-    container), else the runner's own user (a laptop: see child.py for what that leaves)."""
-    return READER_USER if LINUX and os.geteuid() == 0 else None
+def own_users() -> bool:
+    """True when each child reads as a user of its own: the runner is root on Linux (the
+    production container). Else the child is the runner's own user (a laptop: see child.py
+    for what that leaves)."""
+    return LINUX and os.geteuid() == 0
+
+
+def claim_folder() -> tuple[Path, int]:
+    """A new reading folder, 0700, and its number. The name is the number, and mkdir fails
+    when it is there already, so a number in use (or left behind) is never handed out twice."""
+    root = Path(tempfile.gettempdir())
+    for _ in range(1000):
+        number = READER_IDS[secrets.randbelow(len(READER_IDS))]
+        folder = root / f"{_FOLDER_PREFIX}{number}"
+        try:
+            folder.mkdir(mode=0o700)
+        except FileExistsError:
+            continue
+        return folder, number
+    raise OSError("no free reading folder: clear the temporary folder")
 
 
 _LIVE: set[int] = set()
@@ -160,7 +188,9 @@ def clear_stale_folders(older_than_seconds: float) -> int:
 
 def _hand_over(path: Path, folder: Path, gid: int) -> Path:
     """A copy of `path` in the reading folder, for a child of another user: the folder may be
-    entered and the copy read by group `gid` only. The runner's own files stay its own."""
+    entered and the copy read by group `gid` only. The runner (root) still owns both, so it
+    can remove them without any right to other users' files. The runner's own files stay its
+    own."""
     os.chown(folder, -1, gid)
     os.chmod(folder, 0o750)
     try:
@@ -215,102 +245,119 @@ async def read_in_child(
     """Reads `path` in a child. Never raises for what the child does. When this coroutine is
     cancelled, the child is killed before the cancellation goes on.
 
-    `user`: who the child reads as; "auto" is reader_user(). With a user of its own, the
-    child gets a copy of the file in its reading folder, which only that user's group may
-    read, and nothing else of the runner's."""
+    `user`: who the child reads as. "auto": the user and group of the reading folder's
+    number when own_users(), else the runner's own user. With a user of its own, the child
+    gets a copy of the file in its reading folder, which only that user's group may enter,
+    and nothing else of the runner's."""
     global _spawning, _subreaper
     if _subreaper is None:
         _subreaper = become_subreaper()
-    as_user = reader_user() if user == "auto" else user
-    with tempfile.TemporaryDirectory(prefix=_FOLDER_PREFIX) as folder:
-        if as_user is not None:
-            path = _hand_over(path, Path(folder), as_user[1])
-        job = Path(folder) / "job.json"
-        answer = Path(folder) / "answer.json"
-        errors = Path(folder) / "stderr.txt"
-        job.write_text(
-            json.dumps(
-                {
-                    "path": str(path.resolve()),
-                    "mime": mime,
-                    "name": name,
-                    "file_date": file_date.isoformat() if file_date else None,
-                    "memory_bytes": limits.memory_bytes,
-                    "file_bytes": ANSWER_MAX,
-                    "parent_pid": os.getpid(),
-                    "user": list(as_user) if as_user is not None else None,
-                }
-            ),
-            encoding="utf-8",
-        )
-        out = os.open(answer, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
-        _spawning += 1
-        try:
-            with errors.open("wb") as err:
-                process = await asyncio.create_subprocess_exec(
-                    *command,
-                    str(job),
-                    str(out),
-                    stdin=asyncio.subprocess.DEVNULL,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=err,
-                    env={},
-                    cwd=folder,
-                    start_new_session=True,
-                    close_fds=True,
-                    pass_fds=(out,),
-                )
-            _LIVE.add(process.pid)
-        finally:
-            _spawning -= 1
-            os.close(out)
-        try:
-            code = await asyncio.wait_for(process.wait(), limits.timeout_seconds)
-        except TimeoutError:
-            await _end(process)
-            seconds = limits.timeout_seconds
-            return Failure(
-                f"reading took longer than {seconds:g} second{'' if seconds == 1 else 's'}, "
-                "so it was stopped",
-                _tail(errors),
-            )
-        except BaseException:
-            await asyncio.shield(_end(process))
-            raise
-        await _end(process)
+    room, number = claim_folder()
+    try:
+        as_user = ((number, number) if own_users() else None) if user == "auto" else user
+        return await _read_in(room, path, mime, name, file_date, limits, command, as_user)
+    finally:
+        shutil.rmtree(room, ignore_errors=True)
 
-        detail = _tail(errors)
-        if code == EXIT_OUT_OF_MEMORY:
-            return Failure(
-                f"reading needed more memory than the cap of {_megabytes(limits.memory_bytes)}",
-                detail,
+
+async def _read_in(
+    room: Path,
+    path: Path,
+    mime: str | None,
+    name: str | None,
+    file_date: date | None,
+    limits: ReadLimits,
+    command: Sequence[str],
+    as_user: tuple[int, int] | None,
+) -> Reading | Failure:
+    global _spawning
+    folder = str(room)
+    if as_user is not None:
+        path = _hand_over(path, room, as_user[1])
+    job = room / "job.json"
+    answer = room / "answer.json"
+    errors = room / "stderr.txt"
+    job.write_text(
+        json.dumps(
+            {
+                "path": str(path.resolve()),
+                "mime": mime,
+                "name": name,
+                "file_date": file_date.isoformat() if file_date else None,
+                "memory_bytes": limits.memory_bytes,
+                "file_bytes": ANSWER_MAX,
+                "parent_pid": os.getpid(),
+                "user": list(as_user) if as_user is not None else None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    out = os.open(answer, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+    _spawning += 1
+    try:
+        with errors.open("wb") as err:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                str(job),
+                str(out),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=err,
+                env={},
+                cwd=folder,
+                start_new_session=True,
+                close_fds=True,
+                pass_fds=(out,),
             )
-        if code == EXIT_NOT_CLOSED_OFF:
-            return Failure(NOT_CLOSED_OFF, detail)
-        if code == EXIT_TOO_LARGE:
-            return Failure(
-                f"the reader's answer was larger than the cap of {_megabytes(ANSWER_MAX)}", detail
-            )
-        if code == EXIT_READER_UNREADABLE:
-            return Failure("the reading user cannot load the reader's code", detail)
-        if code == EXIT_BAD_JOB:
-            return Failure("the reader could not start on this file", detail)
-        if code < 0:
-            if code == -signal.SIGKILL:
-                return Failure(
-                    "the reader was stopped by the system, most likely for memory", detail
-                )
-            return Failure(f"the reader crashed ({_signal_name(-code)})", detail)
-        if code != 0:
-            return Failure(f"the reader stopped with an error (exit code {code})", detail)
-        try:
-            size = answer.stat().st_size
-        except OSError:
-            size = 0
-        if size > ANSWER_MAX:
-            return Failure(f"the reader's answer is too large ({_megabytes(size)})", detail)
-        try:
-            return from_wire(json.loads(answer.read_text(encoding="utf-8")))
-        except (OSError, ValueError, RecursionError, BadAnswer) as error:
-            what = str(error) if isinstance(error, BadAnswer) else type(error).__name__
-            return Failure(f"the reader's answer did not check out: {what}", detail)
+        _LIVE.add(process.pid)
+    finally:
+        _spawning -= 1
+        os.close(out)
+    try:
+        code = await asyncio.wait_for(process.wait(), limits.timeout_seconds)
+    except TimeoutError:
+        await _end(process)
+        seconds = limits.timeout_seconds
+        return Failure(
+            f"reading took longer than {seconds:g} second{'' if seconds == 1 else 's'}, "
+            "so it was stopped",
+            _tail(errors),
+        )
+    except BaseException:
+        await asyncio.shield(_end(process))
+        raise
+    await _end(process)
+
+    detail = _tail(errors)
+    if code == EXIT_OUT_OF_MEMORY:
+        return Failure(
+            f"reading needed more memory than the cap of {_megabytes(limits.memory_bytes)}",
+            detail,
+        )
+    if code == EXIT_NOT_CLOSED_OFF:
+        return Failure(NOT_CLOSED_OFF, detail)
+    if code == EXIT_TOO_LARGE:
+        return Failure(
+            f"the reader's answer was larger than the cap of {_megabytes(ANSWER_MAX)}", detail
+        )
+    if code == EXIT_READER_UNREADABLE:
+        return Failure("the reading user cannot load the reader's code", detail)
+    if code == EXIT_BAD_JOB:
+        return Failure("the reader could not start on this file", detail)
+    if code < 0:
+        if code == -signal.SIGKILL:
+            return Failure("the reader was stopped by the system, most likely for memory", detail)
+        return Failure(f"the reader crashed ({_signal_name(-code)})", detail)
+    if code != 0:
+        return Failure(f"the reader stopped with an error (exit code {code})", detail)
+    try:
+        size = answer.stat().st_size
+    except OSError:
+        size = 0
+    if size > ANSWER_MAX:
+        return Failure(f"the reader's answer is too large ({_megabytes(size)})", detail)
+    try:
+        return from_wire(json.loads(answer.read_text(encoding="utf-8")))
+    except (OSError, ValueError, RecursionError, BadAnswer) as error:
+        what = str(error) if isinstance(error, BadAnswer) else type(error).__name__
+        return Failure(f"the reader's answer did not check out: {what}", detail)
