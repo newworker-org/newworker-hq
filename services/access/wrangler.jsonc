@@ -2,7 +2,8 @@
 //
 // No account id, no secret and no real Hyperdrive id in this file. The deploy workflow
 // (.github/workflows/deploy.yml) writes wrangler.deploy.jsonc next to it with the Hyperdrive id
-// and the two Cloudflare Access values filled in (scripts/deploy/prepare.ts), and deploys that.
+// and the two Cloudflare Access values filled in ("scripts/deploy.ts cloudflare", the code is in
+// scripts/lib/deploy.ts), and deploys that.
 // The account id comes from CLOUDFLARE_ACCOUNT_ID.
 //
 // On a laptop: pnpm --filter @hq/access exec wrangler dev, with the hq_access address of a

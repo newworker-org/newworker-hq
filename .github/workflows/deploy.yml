@@ -11,8 +11,11 @@
 #   5. checks that a visitor without a sign-in is sent to Cloudflare Access
 #   6. only when asked: one real test model call (pnpm model:try)
 #
-# Each step gets only the secrets it needs. No step prints a secret: GitHub hides the values,
-# and our scripts print a database address by its host only.
+# It runs only from main: picked on any other branch, it stops with a plain message and gets no
+# secret. Each step gets only the secrets it needs. No step prints a secret: GitHub hides the
+# values, and our scripts print a database address by its host only. Every action is pinned to
+# a commit, with its version in a comment, because a tag can be moved and this job holds the
+# database owner's address and the Cloudflare token.
 name: deploy
 
 on:
@@ -39,14 +42,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Another branch's migrations would run on the real database, and cannot be undone.
+  not-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The deploy runs only from main
+        run: |
+          echo "The deploy runs only from main. Nothing was changed."
+          echo "Choose Run workflow again, with the branch main."
+          exit 1
+
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       WRANGLER_SEND_METRICS: "false"
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: no GitHub token is left in .git/config for later steps.
+          persist-credentials: false
 
       - name: Stop if a secret is missing
         run: bash scripts/deploy-check.sh
@@ -61,9 +80,9 @@ jobs:
           CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
           CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
 
-      - uses: pnpm/action-setup@v6 # takes the pnpm version from package.json
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1. It takes the pnpm version from package.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm

@@ -73,10 +73,22 @@ describe("the deploy's first step names each missing secret", () => {
       const from = name.startsWith("CF_ACCESS_") ? "vars" : "secrets";
       expect(workflow).toContain(`${name}: \${{ ${from}.${name} }}`);
     }
-    const steps = [...workflow.matchAll(/^\s+- (?:name|uses): (.+)$/gm)].map((m) => m[1]);
-    expect(steps.slice(0, 2)).toEqual(["actions/checkout@v7", "Stop if a secret is missing"]);
+    const job = workflow.slice(workflow.indexOf("\n  deploy:\n"));
+    const steps = [...job.matchAll(/^\s+- (?:name|uses): (.+)$/gm)].map((m) => m[1]);
+    expect(steps[0]).toMatch(/^actions\/checkout@[0-9a-f]{40} # v7/);
+    expect(steps[1]).toBe("Stop if a secret is missing");
     expect(workflow).toMatch(/^on:\n {2}workflow_dispatch:/m);
     expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule):/m);
+  });
+
+  it("the deploy job runs only from main, and every action is pinned to a commit", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(workflow).toContain("  deploy:\n    if: github.ref == 'refs/heads/main'\n");
+    expect(workflow).toContain("  not-main:\n    if: github.ref != 'refs/heads/main'\n");
+    const uses = [...workflow.matchAll(/uses: (\S+)/g)].map((m) => m[1] ?? "");
+    expect(uses.length).toBeGreaterThanOrEqual(3);
+    for (const action of uses) expect(action).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+    expect(workflow).toContain("persist-credentials: false");
   });
 });
 

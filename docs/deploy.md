@@ -8,8 +8,8 @@ Frankfurt, reached through Cloudflare Hyperdrive. Cloudflare Access stands in fr
 listed e-mail addresses get in, with a code sent by e-mail. The file reader (the record service)
 and file storage in R2 are not online yet; they come in the next tasks.
 
-Cost: Cloudflare Workers Paid is 5 dollars a month. Neon and Cloudflare Access are free at our
-size. Claude is paid per call.
+Cost: Cloudflare Workers Paid is 5 dollars a month. Cloudflare Access is free for up to 50
+people. Claude is paid per call. Neon's Free plan has a limit to watch: see step 4.
 
 Never paste a key, a password or a database address into a chat, an issue or a file in the
 repository. They go only into GitHub's secrets, in step 8.
@@ -34,17 +34,27 @@ change. If a button has another name, look for the nearest match.
 ## 3. The API token
 
 1. Go to **Manage account**, then **Account API tokens**, then **Create Token**.
-2. Next to **Edit Cloudflare Workers**, choose **Use template**.
-3. Under **Permissions**, check that these lines are there, and add the ones that are not:
-   - Account, **Workers Scripts**, **Edit**
-   - Account, **Hyperdrive**, **Edit** (not in the template: add it)
-   - Zone, **Workers Routes**, **Edit**
-   If the screen shows Workers roles instead (Admin, Editor), choose **Admin** for the whole
-   Workers product: Cloudflare asks for Admin the first time a new Worker is made.
+2. Choose **Create Custom Token**, not a template. The template "Edit Cloudflare Workers" also
+   gives rights we do not use (KV, R2, Pages, logs).
+3. Token name: `hq-deploy`. Under **Permissions**, add exactly these three lines, and nothing else:
+
+   | Kind | What | Level |
+   |---|---|---|
+   | Account | **Workers Scripts** | **Edit** |
+   | Account | **Hyperdrive** | **Edit** |
+   | Zone | **Workers Routes** | **Edit** |
+
+   Some screens say **Write** where this says **Edit**. They are the same. If the screen offers
+   Workers roles instead (Admin, Editor), choose **Admin** for the whole Workers product:
+   Cloudflare asks for Admin the first time a new Worker is made.
 4. Under **Account Resources**, choose this one account.
 5. Under **Zone Resources**, choose **Specific zone** and `newworker.site`.
 6. **Continue to summary**, then **Create Token**. Copy the token now: it is shown once. Keep it
    for step 8 as `CLOUDFLARE_API_TOKEN`.
+
+   Not proven yet: whether wrangler also asks for **Account Settings**, **Read** (or a user's
+   **Memberships**, **Read**) on the first deploy. If the deploy step stops with "Authentication
+   error" or a 403, edit the token, add **Account Settings**, **Read**, and run it again.
 7. In **DNS** for `newworker.site`, make sure there is no record named `hq`. Cloudflare makes it
    itself, and it cannot when a CNAME record is already there.
 
@@ -62,13 +72,24 @@ change. If a button has another name, look for the nearest match.
 `neondb_owner` owns the tables. Only the migrations, the seed and the logins use it. The HQ
 itself never signs in with it: it signs in as `hq_access`, which the workflow makes.
 
+The limit to watch on Neon's Free plan: 100 compute hours per project per month (neon.com/pricing,
+read 2026-11-27). When they are used up, the database stops answering until the next month, or
+until you move to a paid plan. No data is lost, but the HQ is down. The database sleeps after 5
+idle minutes, and every question wakes it. An open HQ tab asks for new steps every second, so it
+keeps the database awake as long as the tab is open. The smallest size is 0.25 compute, so a
+database that never sleeps uses about 180 compute hours a month: more than the Free plan gives.
+So close HQ tabs you are not using. When the file reader goes online (it looks for work all
+day), plan for Neon's paid Launch plan, which bills about 11 cents per compute hour.
+
 ## 5. The Claude key, with a spend limit
 
 1. Sign in at https://platform.claude.com.
 2. Open **API keys** and choose **Create key**. Name: `hq-production`. Copy it: it is shown
    once. Keep it for step 8 as `ANTHROPIC_API_KEY`.
-3. Open **Billing** (https://platform.claude.com/settings/billing) and set a monthly spend
-   limit, for example 20 dollars. Claude then refuses calls above it, whatever the HQ does.
+3. Set a monthly spend limit, for example 20 dollars. It is under **Billing**
+   (https://platform.claude.com/settings/billing), or under **Settings**, then **Limits**: the
+   page could not be confirmed on 2026-11-27. Claude then refuses calls above it, whatever the
+   HQ does.
 4. The HQ has its own monthly cap too, in `config/budgets.yaml`. It stops a call before it is
    sent. The Claude limit is the second lock.
 
@@ -128,11 +149,21 @@ Access is refused anyway. Access keeps strangers from even seeing the page.
    | `CF_ACCESS_TEAM_DOMAIN` | step 7.1, like `newworker.cloudflareaccess.com` |
    | `CF_ACCESS_AUD` | step 7.8 |
 
+4. If your GitHub plan offers **Environments** for this repository (Pro or Team for a private
+   one), put the seven secrets in an environment named `production` instead, under **Settings**,
+   then **Environments**, with **Deployment branches** set to `main` only. That is a second lock
+   on top of the workflow's own rule in step 9. Then the workflow needs one more line,
+   `environment: production` on its `deploy` job: ask for it in a small pull request. Without
+   environments, repository secrets are fine: the workflow refuses to run from any branch but
+   `main`.
+
 ## 9. Run the workflow
 
 1. On GitHub, open **Actions**, then **deploy** on the left, then **Run workflow**.
-2. Branch: `main`. Person's e-mail: `person-one@example.com`. Name: the name the HQ should show.
-   Leave the test call box empty the first time. Choose **Run workflow**.
+2. Branch: `main`. It runs only from `main`. Picked on another branch, it stops at once,
+   says so, and changes nothing: another branch's migrations would run on the real database.
+   Person's e-mail: `person-one@example.com`. Name: the name the HQ should show. Leave the test
+   call box empty the first time. Choose **Run workflow**.
 3. It takes about three minutes. Each step has a plain name. A red step says why it stopped. If
    a secret or variable is missing, the first step names it and nothing is changed.
 4. Run it once more for the second person: `person-two@example.com` and that name.
@@ -156,6 +187,7 @@ there, the logins are put right, and the Worker is replaced by the new version.
 
 ## If something goes wrong
 
+- **"The deploy runs only from main".** Run it again with the branch `main`.
 - **The deploy stopped at "Stop if a secret is missing".** Add the names it lists (step 8).
 - **"DATABASE_URL is Neon's pooled address".** Copy the address again with pooling off (step 4).
 - **"Cloudflare refused … (403)".** The token lacks a permission (step 3).
@@ -170,5 +202,6 @@ there, the logins are put right, and the Worker is replaced by the new version.
 - The Brain seal through Hyperdrive. Every piece of work is one transaction, which is what
   Hyperdrive keeps together, but nobody has run the leak probes through it yet.
 - Live asked every second through Hyperdrive.
-- That Neon takes the passwords the way `pnpm db:logins` sends them (as stored hashes). If the
-  logins step fails on Neon, that is the first place to look.
+- The logins on Neon. Neon takes a password only in plain text, and hashes it itself when it
+  keeps it (neon.com/docs/manage/roles). So away from a laptop, `pnpm db:logins` sends the
+  plain password, quoted by the database driver. This has not run against Neon yet.
