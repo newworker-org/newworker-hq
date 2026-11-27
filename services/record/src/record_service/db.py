@@ -370,7 +370,7 @@ class Data:
         each passage takes its record's level from the database.
 
         When the record is now `parsed`, the same transaction starts a task for each worker in
-        `follow_ups` that the database allows (`start_follow_up`). Returns the outcome and the
+        `follow_ups` that the database allows (`_start_follow_up`). Returns the outcome and the
         workers whose task was started.
         Raises LeaseLost, and writes nothing, when the task is no longer ours.
         """
