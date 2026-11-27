@@ -320,6 +320,20 @@ async def test_a_record_with_no_sha256_is_not_read(h: Harness) -> None:
 
 
 @in_db
+async def test_a_reader_answer_with_no_sha256_is_not_written(h: Harness) -> None:
+    """Without it, nothing shows the text came from the copy this record names."""
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    task_id = await h.task(brain, record)
+    assert await h.runner(child=fake("no_sha")).run_once()
+    row = await record_row(record)
+    assert row["state"] == "failed"
+    assert json.loads(row["meta"])["reason"] == "the reader gave no SHA-256 for the stored copy"
+    assert await passages_of(record) == []
+    assert (await task_row(task_id))["state"] == "failed"
+
+
+@in_db
 async def test_a_lost_lease_kills_the_child_and_leaves_the_record_alone(h: Harness) -> None:
     brain = await h.brain()
     record = await h.drop(brain, "örnek.txt", NOTE.encode())

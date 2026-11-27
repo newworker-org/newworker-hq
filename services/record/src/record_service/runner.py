@@ -22,9 +22,11 @@ import hashlib
 import os
 import signal
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from datetime import date
+from pathlib import Path
 
 from .db import (
     READABLE,
@@ -393,21 +395,52 @@ async def _cancel(job: "asyncio.Task[object]") -> None:
         await job
 
 
+class NotClosedOff(RuntimeError):
+    """The reading child cannot be closed off on this machine. The runner does not start."""
+
+
+async def prepare(
+    settings: RunnerSettings, log: Log = _say, *, child_command: Sequence[str] = CHILD
+) -> None:
+    """Before the first task: hides the runner from its own user's other processes, removes
+    reading folders a killed runner left, and reads one small file in a child, to be sure the
+    child can be closed off here. On Linux it raises NotClosedOff when it cannot."""
+    if not sys.platform.startswith("linux"):
+        log(
+            "This is not Linux: the child that reads a file runs without a memory cap or a "
+            "filter, can start other programs, and is not killed if this runner dies."
+        )
+    else:
+        hide_from_same_user()
+    left = clear_stale_folders(older_than_seconds=settings.read.timeout_seconds * 2 + 60)
+    if left:
+        log(f"record runner: removed {left} reading folder(s) a killed runner left behind")
+    with tempfile.TemporaryDirectory(prefix="hq-check-") as folder:
+        sample = Path(folder) / "örnek.txt"
+        sample.write_text("Örnek: the runner checks that it can read a file.\n", encoding="utf-8")
+        found = await read_in_child(
+            sample,
+            mime="text/plain",
+            name=sample.name,
+            file_date=None,
+            limits=settings.read,
+            command=child_command,
+        )
+    if isinstance(found, Failure) and sys.platform.startswith("linux"):
+        raise NotClosedOff(
+            f"The record runner does not start: its check read failed ({found.reason}). "
+            f"{found.detail}".strip()
+        )
+    if isinstance(found, Failure):
+        log(f"record runner: the check read failed ({found.reason})")
+
+
 async def serve(settings: RunnerSettings, log: Log = _say) -> None:
     pool = await connect(settings.database_url)
     try:
         data = Data(pool)
         login = await data.check_login()
-        if not sys.platform.startswith("linux"):
-            log(
-                "This is not Linux: the child that reads a file runs without a memory cap, "
-                "can start other programs, and is not killed if this runner dies."
-            )
-        else:
-            hide_from_same_user()
-        left = clear_stale_folders(older_than_seconds=settings.read.timeout_seconds * 2 + 60)
-        if left:
-            log(f"record runner: removed {left} reading folder(s) a killed runner left behind")
+        await prepare(settings, log)
         log(
             f"record runner: signed in as {login}, files in {settings.storage_dir}, "
             f"kill timer {settings.read.timeout_seconds:g} s, "
