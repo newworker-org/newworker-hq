@@ -2,7 +2,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -106,6 +106,15 @@ export function folderAssets(folder: string): Assets {
  * out of the folder (also through a link), is refused. A file is written next to its place and
  * renamed into it once it is whole, so a reader never sees half a file.
  */
+async function isThere(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function folderStore(folder: string): FileStore {
   const root = resolve(folder);
   return {
@@ -114,8 +123,17 @@ export function folderStore(folder: string): FileStore {
       if (!isPlainKey(key) || !full.startsWith(root + sep)) {
         throw new Error("This storage key is not a plain relative path.");
       }
-      await mkdir(dirname(full), { recursive: true });
+      // Before any folder is made: the nearest folder that is there must be inside the store.
+      // A link inside the store would otherwise get folders made where it points.
+      await mkdir(root, { recursive: true });
       const realRoot = await realpath(root);
+      let nearest = dirname(full);
+      while (nearest !== root && !(await isThere(nearest))) nearest = dirname(nearest);
+      const realNearest = await realpath(nearest);
+      if (realNearest !== realRoot && !realNearest.startsWith(realRoot + sep)) {
+        throw new Error("This storage key leads out of the store.");
+      }
+      await mkdir(dirname(full), { recursive: true });
       const realDir = await realpath(dirname(full));
       if (!realDir.startsWith(realRoot + sep)) {
         throw new Error("This storage key leads out of the store.");

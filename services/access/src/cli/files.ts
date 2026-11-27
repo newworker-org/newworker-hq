@@ -9,13 +9,17 @@
 // dropped folder's own name first. A file seen before in the same Brain (the same SHA-256) is
 // skipped and said so. Hidden files and folders (a name that starts with ".") and links are
 // left out and counted. The limits of the contract hold: 50 MB a file, 500 files a drop.
+// Each file is read once: copied to a private folder while it is hashed, so the copy that is
+// stored is the file its SHA-256 names, even if the file changes while it is kept.
 // Sorting, and moving a file dropped on Home to another Brain, are not done here.
 
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { constants, createReadStream, createWriteStream, existsSync } from "node:fs";
+import { lstat, mkdtemp, open, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { createData } from "../data/index.js";
 import { folderStore, nodePool } from "../platform/node.js";
 import type { FileStore } from "../platform/types.js";
@@ -77,10 +81,38 @@ async function walk(target: string): Promise<Walk> {
   return out;
 }
 
-async function sha256Of(full: string): Promise<string> {
+class TooLarge extends Error {}
+
+type Copy = { copy: string; sha256: string; bytes: number } | { tooLarge: number };
+
+/** Reads the file once: into a copy in `folder`, hashing what it copies. A link put in the
+ * file's place after the walk is not followed. Stops past the size limit. */
+async function copyAndHash(full: string, folder: string): Promise<Copy> {
+  const copy = join(folder, randomUUID());
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(full)) hash.update(chunk as Buffer);
-  return hash.digest("hex");
+  let bytes = 0;
+  const source = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    await pipeline(
+      source.createReadStream(),
+      async function* (chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
+          bytes += chunk.length;
+          if (bytes > MAX_FILE_BYTES) throw new TooLarge();
+          hash.update(chunk);
+          yield chunk;
+        }
+      },
+      createWriteStream(copy, { flags: "wx", mode: 0o600 }),
+    );
+  } catch (cause) {
+    await rm(copy, { force: true });
+    if (cause instanceof TooLarge) return { tooLarge: bytes };
+    throw cause;
+  } finally {
+    await source.close().catch(() => undefined);
+  }
+  return { copy, sha256: hash.digest("hex"), bytes };
 }
 
 const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
@@ -136,40 +168,52 @@ export async function fileKeep(
     let kept = 0;
     let seen = 0;
     let tooLarge = 0;
-    for (const file of found.files) {
-      const shown = printable(file.path ? `${file.path}/${file.name}` : file.name);
-      if (file.bytes > MAX_FILE_BYTES) {
-        tooLarge += 1;
-        say(`not kept, too large: ${shown} (${mb(file.bytes)}, the limit is 50 MB)`);
-        continue;
+    const copies = await mkdtemp(join(tmpdir(), "hq-keep-"));
+    try {
+      for (const file of found.files) {
+        const shown = printable(file.path ? `${file.path}/${file.name}` : file.name);
+        const got: Copy =
+          file.bytes > MAX_FILE_BYTES
+            ? { tooLarge: file.bytes }
+            : await copyAndHash(file.full, copies);
+        if ("tooLarge" in got) {
+          tooLarge += 1;
+          say(`not kept, too large: ${shown} (${mb(got.tooLarge)}, the limit is 50 MB)`);
+          continue;
+        }
+        try {
+          const sameAs = await data.seenBefore(brain.id, got.sha256);
+          if (sameAs !== null) {
+            seen += 1;
+            say(`seen before, skipped: ${shown} (the same file as "${printable(sameAs)}")`);
+            continue;
+          }
+          const storageKey = rawKey(brain.id, got.sha256);
+          const body = Readable.toWeb(createReadStream(got.copy)) as ReadableStream<Uint8Array>;
+          await store.put(storageKey, body, got.bytes);
+          const result = await data.keepFile({
+            brainId: brain.id,
+            name: file.name,
+            path: file.path,
+            bytes: got.bytes,
+            sha256: got.sha256,
+            storageKey,
+            batchId,
+            fileDate: localDay(file.mtime),
+          });
+          if (result.kept) {
+            kept += 1;
+            say(`kept: ${shown}`);
+          } else {
+            seen += 1;
+            say(`seen before, skipped: ${shown} (the same file as "${printable(result.sameAs)}")`);
+          }
+        } finally {
+          await rm(got.copy, { force: true });
+        }
       }
-      const sha256 = await sha256Of(file.full);
-      const sameAs = await data.seenBefore(brain.id, sha256);
-      if (sameAs !== null) {
-        seen += 1;
-        say(`seen before, skipped: ${shown} (the same file as "${printable(sameAs)}")`);
-        continue;
-      }
-      const storageKey = rawKey(brain.id, sha256);
-      const body = Readable.toWeb(createReadStream(file.full)) as ReadableStream<Uint8Array>;
-      await store.put(storageKey, body, file.bytes);
-      const result = await data.keepFile({
-        brainId: brain.id,
-        name: file.name,
-        path: file.path,
-        bytes: file.bytes,
-        sha256,
-        storageKey,
-        batchId,
-        fileDate: localDay(file.mtime),
-      });
-      if (result.kept) {
-        kept += 1;
-        say(`kept: ${shown}`);
-      } else {
-        seen += 1;
-        say(`seen before, skipped: ${shown} (the same file as "${printable(result.sameAs)}")`);
-      }
+    } finally {
+      await rm(copies, { recursive: true, force: true });
     }
     if (found.hidden > 0) say(`left out, hidden: ${found.hidden}`);
     if (found.links > 0) say(`left out, links: ${found.links}`);

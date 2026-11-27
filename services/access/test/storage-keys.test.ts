@@ -63,6 +63,16 @@ describe("the folder store", () => {
     );
     expect(readdirSync(outside)).toEqual([]);
   });
+
+  it("makes no folder through a link before it refuses the key", async () => {
+    const root = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const outside = mkdtempSync(join(tmpdir(), "hq-outside-"));
+    symlinkSync(outside, join(root, "brains"));
+    await expect(folderStore(root).put(rawKey(BRAIN, SHA), stream("x"), 1)).rejects.toThrow(
+      /out of the store/,
+    );
+    expect(readdirSync(outside)).toEqual([]);
+  });
 });
 
 describe("what pnpm file:keep prints and dates", () => {

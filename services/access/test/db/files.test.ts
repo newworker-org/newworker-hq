@@ -15,6 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileKeep } from "../../src/cli/files.js";
+import { createData } from "../../src/data/index.js";
+import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
@@ -242,6 +244,53 @@ describe("pnpm file:keep", () => {
         2,
       );
       expect(lines).toEqual(["usage: pnpm file:keep <brain-slug> <file-or-folder>"]);
+    }
+  });
+
+  it("does not follow a link given as the file or folder to keep", async () => {
+    const brain = await newBrain();
+    const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const drop = mkdtempSync(join(tmpdir(), "hq-drop-"));
+    const file = join(drop, "örnek.txt");
+    writeFileSync(file, `Örnek ${unique()}`);
+    const link = join(drop, "bağlantı.txt");
+    symlinkSync(file, link);
+    const done = await keep(brain.slug, link, store);
+    expect(done).toEqual({
+      status: 0,
+      lines: ["left out, links: 1", `Brain ${brain.slug}: 0 kept, 0 seen before, 0 too large.`],
+    });
+    expect(await recordsOf(brain.id)).toEqual([]);
+  });
+
+  it("keeps one file dropped twice at the same moment once, and says the other was seen", async () => {
+    const brain = await newBrain();
+    const pool = nodePool(ACCESS_URL, () => undefined);
+    try {
+      const data = createData(pool);
+      const sha256 = sha(`Örnek ${unique()}`);
+      const file = (name: string) => ({
+        brainId: brain.id,
+        name,
+        path: null,
+        bytes: 5,
+        sha256,
+        storageKey: `brains/${brain.id}/raw/${sha256}`,
+        batchId: null,
+        fileDate: null,
+      });
+      const both = await Promise.all([
+        data.keepFile(file("örnek-1.txt")),
+        data.keepFile(file("örnek-2.txt")),
+      ]);
+      expect(both.filter((r) => r.kept)).toHaveLength(1);
+      const other = both.find((r) => !r.kept);
+      const winner = (await recordsOf(brain.id)).map((r) => r.title);
+      expect(winner).toHaveLength(1);
+      expect(other).toEqual({ kept: false, sameAs: winner[0] });
+      expect(await tasksOf(brain.id)).toHaveLength(1);
+    } finally {
+      await pool.end();
     }
   });
 
