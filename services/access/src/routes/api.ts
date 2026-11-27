@@ -63,8 +63,6 @@ export function apiRoutes(platform: Platform, data: Data) {
     const asked = newBrain.safeParse(body);
     if (!asked.success) return c.json({ error: "bad_request" }, 400);
     const { name, kind, sector } = asked.data;
-    // "ours" is the state of our own Brain, and there is only one of those.
-    if (asked.data.state === "ours") return c.json({ error: "bad_request" }, 400);
     const slug = slugFromName(name);
     if (!slugShape.safeParse(slug).success) return c.json({ error: "bad_request" }, 400);
     const state: BrainState = asked.data.state ?? (kind === "sector" ? "sector" : "target");

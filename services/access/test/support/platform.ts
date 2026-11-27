@@ -18,7 +18,7 @@ export const AUD = "ornek-audience-tag";
 export const ORIGIN = "http://hq.example.com";
 
 export const accessSettings = (): Settings =>
-  readSettings({ CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: AUD });
+  readSettings({ HQ_ENV: "production", CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: AUD });
 
 export const devSettings = (email: string): Settings => readSettings({ DEV_SIGN_IN_EMAIL: email });
 
@@ -66,7 +66,8 @@ export async function accessKeyPair() {
       issuer?: string;
       audience?: string | string[];
       issuedAt?: Date;
-      expiresAt?: Date;
+      /** null leaves "exp" out. */
+      expiresAt?: Date | null;
       key?: CryptoKeyLike;
       kid?: string;
     } = {},
@@ -74,17 +75,19 @@ export async function accessKeyPair() {
   ): Promise<string> {
     const payload: JWTPayload = { type: "app", country: "TR" };
     if (options.email !== null) payload.email = options.email ?? "ornek@example.com";
-    return new SignJWT(payload)
+    const jwt = new SignJWT(payload)
       .setProtectedHeader({ alg: "RS256", kid: options.kid ?? "ornek-key-1" })
       .setIssuer(options.issuer ?? `https://${TEAM}`)
       .setAudience(options.audience ?? [AUD])
       .setSubject("00000000-0000-4000-8000-0000000000aa")
-      .setIssuedAt(options.issuedAt ?? now)
-      .setExpirationTime(options.expiresAt ?? new Date(now.getTime() + 60 * 60 * 1000))
-      .sign(options.key ?? ours.privateKey);
+      .setIssuedAt(options.issuedAt ?? now);
+    if (options.expiresAt !== null) {
+      jwt.setExpirationTime(options.expiresAt ?? new Date(now.getTime() + 60 * 60 * 1000));
+    }
+    return jwt.sign(options.key ?? ours.privateKey);
   }
 
-  return { keys, token, stranger: stranger.privateKey };
+  return { keys, jwk, token, stranger: stranger.privateKey };
 }
 
 /** The parts of a signed token, without checking it. */

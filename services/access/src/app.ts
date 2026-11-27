@@ -15,11 +15,9 @@ export function buildApp(platform: Platform) {
   const app = new Hono();
 
   // A call that changes something must come from the HQ page itself (see auth/same-origin.ts).
-  // 403 with the contract's nearest code: the contract has no code of its own for this yet.
+  // The refusal comes before the sign-in check (docs/contracts/api.md).
   app.use("/api/*", async (c, next) => {
-    if (!isSameOrigin(c.req.raw)) {
-      return c.json({ error: "bad_request", message: "A call from another site." }, 403);
-    }
+    if (!isSameOrigin(c.req.raw)) return c.json({ error: "cross_site" }, 403);
     return next();
   });
 

@@ -21,9 +21,12 @@ describe("settings", () => {
     ).toEqual({ env: "development", access: null, devSignInEmail: null });
   });
 
-  it("a laptop: the dev e-mail, in small letters", () => {
+  it("a laptop: the dev e-mail in its one form, A to Z in small letters only", () => {
     expect(readSettings({ DEV_SIGN_IN_EMAIL: " Ornek@Example.com " }).devSignInEmail).toBe(
       "ornek@example.com",
+    );
+    expect(readSettings({ DEV_SIGN_IN_EMAIL: "ÖRNEK@EXAMPLE.COM" }).devSignInEmail).toBe(
+      "Örnek@example.com",
     );
   });
 
@@ -42,6 +45,7 @@ describe("settings", () => {
 
   it("a team domain written as an address is taken as its host", () => {
     const s = readSettings({
+      HQ_ENV: "production",
       ...ACCESS,
       CF_ACCESS_TEAM_DOMAIN: "https://Ornek.cloudflareaccess.com/",
     });
@@ -67,14 +71,32 @@ describe("settings", () => {
     ],
     [{ HQ_ENV: "staging" }, /HQ_ENV is "staging"/],
     [{ HQ_ENV: "Production", ...ACCESS }, /HQ_ENV is "Production"/],
+    [ACCESS, /CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is "development"/],
+    [
+      { HQ_ENV: "development", ...ACCESS },
+      /CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is "development"/,
+    ],
+    [{ CF_ACCESS_AUD: "ornek-aud" }, /CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set/],
     [
       { CF_ACCESS_TEAM_DOMAIN: ACCESS.CF_ACCESS_TEAM_DOMAIN },
+      /CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD/,
+    ],
+    [
+      { HQ_ENV: "production", CF_ACCESS_TEAM_DOMAIN: ACCESS.CF_ACCESS_TEAM_DOMAIN },
       /both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD/,
     ],
-    [{ CF_ACCESS_AUD: "ornek-aud" }, /both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD/],
+    [
+      { HQ_ENV: "production", CF_ACCESS_AUD: "ornek-aud" },
+      /both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD/,
+    ],
     [{ HQ_ENV: "production" }, /Cloudflare Access is not configured/],
-    [{ ...ACCESS, CF_ACCESS_TEAM_DOMAIN: "ornek.example.com/evil?x=" }, /plain address/],
+    [
+      { HQ_ENV: "production", ...ACCESS, CF_ACCESS_TEAM_DOMAIN: "ornek.example.com/evil?x=" },
+      /plain address/,
+    ],
     [{ DEV_SIGN_IN_EMAIL: "not an address" }, /does not look like an e-mail/],
+    [{ DEV_SIGN_IN_EMAIL: "ornek\tx@example.com" }, /does not look like an e-mail/],
+    [{ DEV_SIGN_IN_EMAIL: "ornek@exa mple.com" }, /does not look like an e-mail/],
   ])("refuses %o", (env, words) => {
     expect(() => readSettings(env)).toThrow(SettingsError);
     expect(() => readSettings(env)).toThrow(words);

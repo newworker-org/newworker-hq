@@ -1,6 +1,13 @@
 // The Brains calls, against a real database, signed in as hq_access.
 
-import { apiError, type BrainCard, brainReply, brainsReply, newBrainReply } from "@hq/contracts";
+import {
+  apiError,
+  type BrainCard,
+  brainReply,
+  brainsReply,
+  NEW_BRAIN_STATES,
+  newBrainReply,
+} from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, brainRow, harness, unique, writeClaims } from "./support.js";
@@ -59,6 +66,16 @@ describe("POST /api/brains", () => {
     expect(prospect.state).toBe("prospect");
   });
 
+  it("each state its kind may start in is taken, as the contract lists them", async () => {
+    for (const [kind, states] of Object.entries(NEW_BRAIN_STATES)) {
+      for (const state of states) {
+        const reply = await create({ name: `Örnek ${kind} ${state} ${unique("x")}`, kind, state });
+        expect(reply.status, `${kind} ${state}`).toBe(201);
+        expect(newBrainReply.parse(reply.json).brain).toMatchObject({ kind, state });
+      }
+    }
+  });
+
   it("the name is trimmed", async () => {
     const tag = unique("x");
     const brain = await made(`   Örnek Boşluk ${tag}   `);
@@ -78,6 +95,10 @@ describe("POST /api/brains", () => {
     ["an unknown kind", { name: "Örnek", kind: "person" }],
     ["an unknown state", { name: "Örnek", kind: "company", state: "friend" }],
     ["the state of our own Brain", { name: "Örnek", kind: "company", state: "ours" }],
+    ["a sector Brain as ours", { name: "Örnek", kind: "sector", state: "ours" }],
+    ["a company Brain in the state sector", { name: "Örnek", kind: "company", state: "sector" }],
+    ["a sector Brain in the state target", { name: "Örnek", kind: "sector", state: "target" }],
+    ["a sector Brain as a customer", { name: "Örnek", kind: "sector", state: "customer" }],
     ["a number for a name", { name: 42, kind: "company" }],
     ["an empty sector", { name: "Örnek", kind: "company", sector: " " }],
   ])("400 bad_request: %s", async (_, body) => {
@@ -140,6 +161,7 @@ describe("POST /api/brains", () => {
       headers: { "sec-fetch-site": "cross-site" },
     });
     expect(reply.status).toBe(403);
+    expect(errorOf(reply.json)).toBe("cross_site");
     const rows = await asOwner("select 1 from brain where name = $1", [name]);
     expect(rows).toHaveLength(0);
   });
@@ -153,10 +175,13 @@ describe("GET /api/brains", () => {
       (n) => `${tag} ${n}`,
     );
     for (const name of names) await made(name);
+    // By name alone this one would come before "newworker": our own Brain must still be first.
+    const first = await made(`Aaa Örnek ${tag}`);
     const reply = await h.call("/api/brains");
     expect(reply.status).toBe(200);
     const { brains } = brainsReply.parse(reply.json);
     expect(brains[0]).toMatchObject({ kind: "own", slug: "newworker", state: "ours" });
+    expect(brains[1]?.id).toBe(first.id);
     expect(brains.filter((b) => b.kind === "own")).toHaveLength(1);
     const ours = brains
       .filter((b) => b.name.startsWith(tag))

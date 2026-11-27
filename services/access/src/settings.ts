@@ -8,8 +8,14 @@
 //   - DEV_SIGN_IN_EMAIL is set and HQ_ENV is "production"
 //   - DEV_SIGN_IN_EMAIL is set together with CF_ACCESS_TEAM_DOMAIN (Cloudflare is in front, so
 //     this is not a laptop, whatever HQ_ENV says)
+//   - CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is not "production": Cloudflare
+//     Access is only ever in front of production, and production must be said out loud
 //   - only one of CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD is set
 //   - HQ_ENV is "production" and Cloudflare Access is not configured
+//   - DEV_SIGN_IN_EMAIL is not an address in its one form (see src/email.ts)
+// So Cloudflare Access is configured exactly when HQ_ENV is "production".
+
+import { normalEmail } from "./email.js";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -28,7 +34,7 @@ export type Settings = {
   env: "development" | "production";
   /** Null when Cloudflare Access is not configured (on a laptop). */
   access: AccessSettings | null;
-  /** Signs every request in as this person. Only on a laptop. Small letters. */
+  /** Signs every request in as this person. Only on a laptop. In its one form (src/email.ts). */
   devSignInEmail: string | null;
 };
 
@@ -71,6 +77,12 @@ export function readSettings(env: Env): Settings {
         "front this is not a laptop. Remove DEV_SIGN_IN_EMAIL.",
     );
   }
+  if ((teamDomainGiven || audience) && hqEnv !== "production") {
+    throw new SettingsError(
+      `CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is "${hqEnv}". Cloudflare Access ` +
+        "stands only in front of production: set HQ_ENV=production, or remove both.",
+    );
+  }
   if (Boolean(teamDomainGiven) !== Boolean(audience)) {
     throw new SettingsError(
       "Set both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD, or neither. One without the other " +
@@ -103,9 +115,15 @@ export function readSettings(env: Env): Settings {
     };
   }
 
-  if (devEmail && !EMAIL.test(devEmail)) {
-    throw new SettingsError("DEV_SIGN_IN_EMAIL does not look like an e-mail address.");
+  let devSignInEmail: string | null = null;
+  if (devEmail) {
+    devSignInEmail = normalEmail(devEmail);
+    if (devSignInEmail === null || !EMAIL.test(devSignInEmail)) {
+      throw new SettingsError(
+        "DEV_SIGN_IN_EMAIL does not look like an e-mail address, or holds a space, a tab or a line break.",
+      );
+    }
   }
 
-  return { env: hqEnv, access, devSignInEmail: devEmail ? devEmail.toLowerCase() : null };
+  return { env: hqEnv, access, devSignInEmail };
 }

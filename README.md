@@ -133,6 +133,9 @@ to start as the owner. It also serves the built HQ page from `apps/hq/dist`
 | `pnpm people:add <email> <name> [role]` | Add a person, or switch one back on. The role is `founder` (the default), `engineer` or `guest`. A guest cannot sign in: guests come through share links |
 | `pnpm people:off <email>` | Switch a person off and end their sessions |
 
-Both sign in as `hq_access`, like the service. On a laptop, `DEV_SIGN_IN_EMAIL` signs every request in
-as that person, who must have been added first. With `HQ_ENV=production`, or with
+Both sign in as `hq_access`, like the service. The address is kept with A to Z in small letters;
+one with a space, a tab or a line break inside is refused. On a laptop, `DEV_SIGN_IN_EMAIL` signs
+every request in as that person, who must have been added first. With `HQ_ENV=production`, or with
 `CF_ACCESS_TEAM_DOMAIN` set, the service refuses to start when `DEV_SIGN_IN_EMAIL` is set.
+Cloudflare Access (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`) is only for `HQ_ENV=production`;
+there every request needs a good Access token, also with a session cookie.

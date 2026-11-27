@@ -1,20 +1,16 @@
 // People and their sessions. Neither table is sealed per Brain: no Brain is named here.
 
 import { type Person, type PersonRole, person } from "@hq/contracts";
+import { normalEmail } from "../email.js";
 import type { Tx } from "./tx.js";
 
 const PERSON_COLUMNS = "id, email, name, role, created_at, disabled_at";
 
-/** E-mail addresses are kept in small letters, so a lookup does not depend on how one is typed. */
-export function normalEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
+/** Null for an address that cannot be in its one form: then nobody has it. */
 export async function personByEmail(tx: Tx, email: string): Promise<Person | null> {
-  const rows = await tx.query(
-    `select ${PERSON_COLUMNS} from person where lower(email) = $1 order by created_at limit 1`,
-    [normalEmail(email)],
-  );
+  const normal = normalEmail(email);
+  if (normal === null) return null;
+  const rows = await tx.query(`select ${PERSON_COLUMNS} from person where email = $1`, [normal]);
   return rows[0] ? person.parse(rows[0]) : null;
 }
 
@@ -26,12 +22,15 @@ export async function addPerson(
   tx: Tx,
   input: { email: string; name: string; role: PersonRole | null },
 ): Promise<{ person: Person; added: boolean }> {
+  const email = normalEmail(input.email);
+  if (email === null)
+    throw new Error("An e-mail address may not hold a space, a tab or a line break.");
   const rows = await tx.query<Record<string, unknown> & { added: boolean }>(
     `insert into person (email, name, role) values ($1, $2, coalesce($3, 'founder'))
      on conflict (email) do update
         set name = excluded.name, role = coalesce($3, person.role), disabled_at = null
      returning ${PERSON_COLUMNS}, (xmax = 0) as added`,
-    [normalEmail(input.email), input.name, input.role],
+    [email, input.name, input.role],
   );
   const row = rows[0];
   if (!row) throw new Error("The person was not written.");
@@ -47,10 +46,12 @@ export async function switchOffPerson(
   email: string,
   now: Date,
 ): Promise<{ person: Person; sessionsEnded: number } | null> {
+  const normal = normalEmail(email);
+  if (normal === null) return null;
   const rows = await tx.query(
     `update person set disabled_at = coalesce(disabled_at, $2)
-      where lower(email) = $1 returning ${PERSON_COLUMNS}`,
-    [normalEmail(email), now],
+      where email = $1 returning ${PERSON_COLUMNS}`,
+    [normal, now],
   );
   const row = rows[0];
   if (!row) return null;

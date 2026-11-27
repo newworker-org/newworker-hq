@@ -45,17 +45,30 @@ describe("same origin", () => {
     }
   });
 
-  it.each(["/api/brains", "/api/sign-out", "/api/no-such-call"])(
-    "POST %s from another site is refused before sign-in and before the database",
-    async (path) => {
+  const refusedHeaders: [string, Record<string, string>][] = [
+    ["cross-site", { "sec-fetch-site": "cross-site" }],
+    ["same-site", { "sec-fetch-site": "same-site" }],
+    ["none", { "sec-fetch-site": "none" }],
+    ["another site's Origin", { origin: "https://evil.example.com" }],
+    ["neither header", {}],
+  ];
+  const cases = ["POST", "PUT", "PATCH", "DELETE"].flatMap((method) =>
+    ["/api/brains", "/api/sign-out", "/api/no-such-call"].flatMap((path) =>
+      refusedHeaders.map(([why, headers]) => [method, path, why, headers] as const),
+    ),
+  );
+
+  it.each(cases)(
+    "%s %s (%s) answers 403 cross_site, before sign-in and before the database",
+    async (method, path, _, headers) => {
       const app = buildApp(testPlatform({ settings: devSettings("ornek@example.com") }));
       const response = await app.request(`${ORIGIN}${path}`, {
-        method: "POST",
-        headers: { "sec-fetch-site": "cross-site", "content-type": "application/json" },
+        method,
+        headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ name: "Örnek A.Ş.", kind: "company" }),
       });
       expect(response.status).toBe(403);
-      expect(apiError.parse(await response.json()).error).toBe("bad_request");
+      expect(apiError.parse(await response.json())).toEqual({ error: "cross_site" });
       expect(response.headers.get("set-cookie")).toBeNull();
     },
   );

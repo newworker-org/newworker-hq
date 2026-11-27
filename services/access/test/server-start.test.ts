@@ -49,6 +49,11 @@ describe("the service refuses to start", () => {
       /together with CF_ACCESS_TEAM_DOMAIN/,
     ],
     ["in production without Cloudflare Access", { HQ_ENV: "production" }, /not configured/],
+    [
+      "with Cloudflare Access and HQ_ENV not production",
+      { CF_ACCESS_TEAM_DOMAIN: "ornek.cloudflareaccess.com", CF_ACCESS_AUD: "ornek-aud" },
+      /HQ_ENV is "development"/,
+    ],
     ["without its database login", { ACCESS_DATABASE_URL: "" }, /ACCESS_DATABASE_URL is not set/],
   ])("%s", (_, env, words) => {
     const run = start(env);

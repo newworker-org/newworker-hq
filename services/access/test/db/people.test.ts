@@ -23,6 +23,17 @@ const personRow = async (email: string) =>
   )[0];
 
 describe("pnpm people:add and people:off", () => {
+  it("the outer ends of the typed address are trimmed; only A to Z goes to small letters", async () => {
+    const tag = unique();
+    const added = await run(["add", `  ÖRNEK-${tag.toUpperCase()}@EXAMPLE.COM \t`, "Örnek Kişi"]);
+    const email = `Örnek-${tag}@example.com`;
+    expect(added).toEqual({ status: 0, out: `added: ${email}, Örnek Kişi, founder` });
+    expect(await personRow(email)).toMatchObject({ name: "Örnek Kişi" });
+    // "ö" is another address than "Ö": it is not found.
+    expect((await run(["off", `ö${email.slice(1)}`])).status).toBe(1);
+    expect((await run(["off", ` ${email.toUpperCase()} `])).status).toBe(0);
+  });
+
   it("adds a person, founder by default, the e-mail in small letters", async () => {
     const email = `${unique()}@example.com`;
     const added = await run(["add", email.toUpperCase(), "Örnek Kurucu"]);
@@ -84,6 +95,10 @@ describe("pnpm people:add and people:off", () => {
     [["add", "ornek@example.com", "Örnek", "founder", "extra"]],
     [["off"]],
     [["off", "ornek@example.com", "extra"]],
+    [["add", "ornek @example.com", "Örnek"]],
+    [["add", "ornek\t@example.com", "Örnek"]],
+    [["add", "ornek@exam\nple.com", "Örnek"]],
+    [["off", "ornek\v@example.com"]],
     [["drop", "ornek@example.com"]],
   ])("usage: %j", async (args) => {
     const result = await run(args);

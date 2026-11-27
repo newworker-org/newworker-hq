@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PERSON_ROLES, type PersonRole } from "@hq/contracts";
 import { createData } from "../data/index.js";
+import { normalEmail } from "../email.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -20,7 +21,10 @@ export async function people(
   env: NodeJS.ProcessEnv,
   say: (line: string) => void,
 ): Promise<number> {
-  const [command, email, name, role, ...extra] = args;
+  const [command, typed, name, role, ...extra] = args;
+  // The outer ends of what was typed may be trimmed. Inside, the address must already be in its
+  // one form apart from capitals A to Z: a space, a tab or a line break is refused, not removed.
+  const email = typed === undefined ? null : normalEmail(typed.trim());
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -28,11 +32,11 @@ export async function people(
   }
   const good =
     extra.length === 0 &&
-    email !== undefined &&
+    email !== null &&
     EMAIL.test(email) &&
     ((command === "add" && Boolean(name?.trim()) && (role === undefined || isRole(role))) ||
       (command === "off" && name === undefined));
-  if (!good) {
+  if (!good || email === null) {
     say(USAGE);
     return 2;
   }
@@ -53,7 +57,7 @@ export async function people(
     }
     const result = await data.switchOffPerson(email, nodeClock.now());
     if (!result) {
-      say(`no person with the e-mail ${email.trim().toLowerCase()}`);
+      say(`no person with the e-mail ${email}`);
       return 1;
     }
     say(`switched off: ${result.person.email}. Sessions ended: ${result.sessionsEnded}`);

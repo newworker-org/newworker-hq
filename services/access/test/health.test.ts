@@ -1,3 +1,4 @@
+import { apiError } from "@hq/contracts";
 import { expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { devSettings, testPlatform } from "./support/platform.js";
@@ -15,6 +16,6 @@ it("a fault answers 500 server_error, without its details, and is logged", async
   );
   const response = await app.request("/api/me");
   expect(response.status).toBe(500);
-  expect(await response.json()).toEqual({ error: "server_error" });
+  expect(apiError.parse(await response.json())).toEqual({ error: "server_error" });
   expect(logs).toEqual(["GET /api/me failed: Error: this test has no database"]);
 });
