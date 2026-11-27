@@ -1,15 +1,21 @@
 """Excel (.xlsx) through openpyxl (MIT), after the gate in ooxml.py.
 
-One sheet is one page, in the order of the tabs, hidden sheets included. Each row is one
-line, cells joined by " | ". The context line carries the sheet's name and its header row.
-A column that is empty in the whole sheet is left out, and so is an empty row.
+One tab is one page, in the order of the tabs, hidden sheets included. A chart sheet is a
+tab too: its page is empty, so the page numbers stay the tab positions a person sees. Each
+row is one line, cells joined by " | ". The context line carries the sheet's name and its
+header row. A column that is empty in the whole sheet is left out, and so is an empty row.
 
 Nothing is worked out. A formula cell gives the value Excel saved with it the last time the
 file was calculated. When the file holds no saved value, the formula itself is kept as text.
+A copy of a shared formula that has neither its own text nor a saved value is left empty.
 Links to other workbooks are not loaded and never opened.
 
 Numbers come out as stored, not as shown: 1250.75, not "1.250,75". A date comes out as
 2025-03-12. Excel keeps how a cell looks apart from what it holds, and we read what it holds.
+Excel writes some signs in text as _x000D_ and the like. They are turned back into signs.
+
+One odd cell (a number cell that holds text, a missing shared text, a broken cell address)
+does not cost the workbook: that cell keeps what it holds as plain text, or is left empty.
 
 openpyxl reads rows one by one in read-only mode, so a large sheet does not sit in memory
 as a grid. Reading stops at the row and cell limits, and the result says what was left out.
@@ -22,6 +28,8 @@ from pathlib import Path
 from typing import Any
 
 import openpyxl
+from openpyxl.utils.cell import coordinate_to_tuple
+from openpyxl.worksheet import _reader as cells_reader
 
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
@@ -30,6 +38,51 @@ from .ooxml import Package
 
 _NUMBER_LIKE = re.compile(r"^[\d\s.,%+\-/:₺$€]+$")
 _HEADER_WITHIN = 10
+_ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
+
+# --- one odd cell -------------------------------------------------------------------------
+# openpyxl turns each cell into a value in one function. When that fails on one cell, the
+# whole workbook fails with it. These two wrap openpyxl's own functions: on a failure the
+# cell keeps the text it holds, in its place, and the row keeps its place too.
+_parse_cell = cells_reader.WorkSheetParser.parse_cell
+_parse_row = cells_reader.WorkSheetParser.parse_row
+
+
+def _parse_cell_or_keep_it(parser: Any, element: Any) -> dict[str, Any]:
+    try:
+        return dict(_parse_cell(parser, element))
+    except (ValueError, TypeError, IndexError, KeyError, OverflowError, AttributeError):
+        pass
+    address = element.get("r")
+    if address:
+        try:
+            row, column = coordinate_to_tuple(address)
+        except (ValueError, TypeError):
+            row, column = parser.row_counter, parser.col_counter + 1
+    else:
+        row, column = parser.row_counter, parser.col_counter  # openpyxl counted it already
+    parser.col_counter = column
+    held = element.findtext(cells_reader.VALUE_TAG)
+    # A number into the list of shared texts says nothing when that text is not there.
+    kept = None if element.get("t") == "s" else held
+    return {"row": row, "column": column, "value": kept, "data_type": "s", "style_id": 0}
+
+
+def _parse_row_or_count_it(parser: Any, row: Any) -> Any:
+    try:
+        return _parse_row(parser, row)
+    except ValueError:
+        row.attrib.pop("r", None)  # a row number that is not one: the row is the next one
+        return _parse_row(parser, row)
+
+
+cells_reader.WorkSheetParser.parse_cell = _parse_cell_or_keep_it
+cells_reader.WorkSheetParser.parse_row = _parse_row_or_count_it
+
+
+def _unescaped(text: str) -> str:
+    """_x000D_ is a carriage return, _x005F_ an underscore. Read left to right, as Excel does."""
+    return _ESCAPED.sub(lambda found: chr(int(found[1], 16)), text) if "_x" in text else text
 
 
 def _shown(value: Any) -> str:
@@ -48,7 +101,7 @@ def _shown(value: Any) -> str:
         return value.isoformat()
     if isinstance(value, time):
         return value.isoformat("minutes")
-    return " ".join(str(value).split())
+    return one_line(_unescaped(str(value)))
 
 
 def _header(rows: list[list[str]]) -> str:
@@ -65,6 +118,17 @@ def _without_empty_columns(rows: list[list[str]]) -> list[list[str]]:
     if not used or len(used) == used[-1] + 1:
         return rows
     return [[row[at] for at in used if at < len(row)] for row in rows]
+
+
+def _trimmed(rows: list[list[str]]) -> list[list[str]]:
+    """Without empty cells at the end of a row, and without empty rows."""
+    out: list[list[str]] = []
+    for row in rows:
+        while row and not row[-1]:
+            row.pop()
+        if row:
+            out.append(row)
+    return out
 
 
 class _Budget:
@@ -138,43 +202,54 @@ def _put_saved_values(
                         rows_of[index][into][at_cell] = _shown(cell.value)
     finally:
         book.close()
+    for index, places in formulas_of.items():
+        for (_, at_cell), into in places.items():
+            if rows_of[index][into][at_cell] == "=":
+                # A copy of a shared formula, with no text of its own and no saved value.
+                rows_of[index][into][at_cell] = ""
 
 
 def _read(path: Path, limits: Limits, clock: Clock) -> tuple[list[PageDraft], list[str]]:
     book = openpyxl.load_workbook(path, read_only=True, data_only=False, keep_links=False)
     budget = _Budget(limits)
-    names: list[str] = []
-    rows_of: dict[int, list[list[str]]] = {}
+    labels: list[str] = []
+    rows_of: dict[int, list[list[str]]] = {}  # by worksheet, counted without chart sheets
     formulas_of: dict[int, dict[tuple[int, int], int]] = {}
+    tab_of: dict[int, int] = {}
     cut: list[str] = []
     try:
-        sheets = book.worksheets
-        if len(sheets) > limits.max_pages:
-            raise Skip(f"too large: {len(sheets):,} sheets, the limit is {limits.max_pages:,}")
-        for index, sheet in enumerate(sheets):
-            name = one_line(str(sheet.title))
-            names.append(name)
+        # openpyxl's own list of the tabs, worksheets and chart sheets in order. It has no
+        # public one: book.worksheets leaves the chart sheets out.
+        tabs = list(book._sheets)
+        if len(tabs) > limits.max_pages:
+            raise Skip(f"too large: {len(tabs):,} sheets, the limit is {limits.max_pages:,}")
+        labels = [one_line(str(tab.title)) for tab in tabs]
+        position = {id(tab): at for at, tab in enumerate(tabs)}
+        for index, sheet in enumerate(book.worksheets):
+            tab = tab_of[index] = position[id(sheet)]
+            name = labels[tab]
             if budget.spent():
-                cut.append(f"sheet {index + 1} ({name}) was not read: {budget.spent()} was reached")
+                cut.append(f"sheet {tab + 1} ({name}) was not read: {budget.spent()} was reached")
                 continue
             rows_of[index], formulas, stopped = _sheet_rows(sheet, budget, clock)
             if formulas:
                 formulas_of[index] = formulas
             if stopped:
                 cut.append(
-                    f"sheet {index + 1} ({name}): only the first {len(rows_of[index]):,} rows "
+                    f"sheet {tab + 1} ({name}): only the first {len(rows_of[index]):,} rows "
                     f"were read, {budget.spent()} was reached"
                 )
     finally:
         book.close()
     if formulas_of:
         _put_saved_values(path, rows_of, formulas_of, clock)
+    rows_at = {tab_of[index]: rows for index, rows in rows_of.items()}
     pages: list[PageDraft] = []
-    for index, name in enumerate(names):
-        rows = _without_empty_columns(rows_of.get(index, []))
+    for tab, name in enumerate(labels):
+        rows = _without_empty_columns(_trimmed(rows_at.get(tab, [])))
         lines = [" | ".join(row).strip() for row in rows]
         blocks = (Block("table", "\n".join(lines), header=_header(rows)),) if rows else ()
-        pages.append(PageDraft(index + 1, blocks, label=name, own_headings=True))
+        pages.append(PageDraft(tab + 1, blocks, label=name, own_headings=True))
     return pages, cut
 
 

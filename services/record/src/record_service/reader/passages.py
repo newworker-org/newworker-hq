@@ -75,11 +75,12 @@ class _Unit:
 
 
 def _short(part: str, limit: int) -> str:
-    part = " ".join(part.split())
+    part = one_line(part)
     return part if len(part) <= limit else part[: limit - 1].rstrip() + "…"
 
 
 def _context(root: str, label: str, heads: Sequence[tuple[int, str]], header: str = "") -> str:
+    """The context line. Every piece of it is tidy: no control signs, no line breaks."""
     parts: list[str] = []
     for part in (root, label, *(title for _, title in heads)):
         part = _short(part, _PART_MAX)

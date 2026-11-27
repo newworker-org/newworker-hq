@@ -12,6 +12,7 @@ from office_builder import (
     build_docx,
     build_pptx,
     build_xlsx,
+    rels,
     sheet_xml,
     w_heading,
     w_para,
@@ -234,6 +235,82 @@ def test_an_empty_sheet_keeps_its_page_number(tmp_path: Path) -> None:
     found = read(tmp_path, "bos.xlsx", data)
     assert [(page.number, page.text) for page in found.pages] == [(1, ""), (2, "Örnek | veri")]
     assert [passage.page for passage in found.passages] == [2]
+
+
+ODD_CELLS = {
+    "NaN in a number cell": ('<c r="C3"><v>NaN</v></c>', "Örnek B | 200 | NaN"),
+    "text in a number cell": ('<c r="C3" t="n"><v>abc</v></c>', "Örnek B | 200 | abc"),
+    "a missing shared text": ('<c r="C3" t="s"><v>7</v></c>', "Örnek B | 200"),
+    "a broken cell address": ('<c r="ZZZZ3"><v>1</v></c>', "Örnek B | 200 | 1"),
+    "a broken row number": ("", "Örnek B | 200"),
+    "a shared formula copy without its text": (
+        '<c r="C3"><f t="shared" si="0"/></c>',
+        "Örnek B | 200",
+    ),
+    "escaped signs": (
+        '<c r="C3" t="inlineStr"><is>'
+        "<t>satır_x000D__x000A_sonu _x0007_zil _x005F_x0041_</t></is></c>",
+        "Örnek B | 200 | satır sonu zil _x0041_",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", ODD_CELLS)
+def test_one_odd_cell_does_not_cost_the_workbook(tmp_path: Path, case: str) -> None:
+    cell, last = ODD_CELLS[case]
+    row = '<row r="3x">' if case == "a broken row number" else '<row r="3">'
+    sheet = (
+        f'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>Ad</t></is></c>'
+        '<c r="B1" t="inlineStr"><is><t>Tutar</t></is></c></row>'
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>Örnek A</t></is></c>'
+        '<c r="B2"><v>100</v></c></row>'
+        f'{row}<c r="A3" t="inlineStr"><is><t>Örnek B</t></is></c><c r="B3"><v>200</v></c>{cell}'
+        "</row></sheetData></worksheet>"
+    )
+    found = read(tmp_path, "tek-hucre.xlsx", build_xlsx([("Hesap", sheet)]))
+    assert found.state == "parsed", found.reason
+    assert found.text.split("\n") == ["Ad | Tutar", "Örnek A | 100", last]
+
+
+def test_a_chart_sheet_keeps_the_page_numbers_on_the_tabs(tmp_path: Path) -> None:
+    doc = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    spread = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    book = (
+        f'<workbook xmlns="{spread}" xmlns:r="{doc}"><sheets>'
+        '<sheet name="Bir" sheetId="1" r:id="rId1"/><sheet name="Grafik" sheetId="2" r:id="rId3"/>'
+        '<sheet name="İki" sheetId="3" r:id="rId2"/></sheets></workbook>'
+    )
+    data = build_xlsx(
+        [("Bir", sheet_xml([["Örnek", "bir"]])), ("İki", sheet_xml([["Örnek", "iki"]]))],
+        parts={
+            "xl/workbook.xml": book,
+            "xl/_rels/workbook.xml.rels": rels(
+                ("rId1", "worksheet", "worksheets/sheet1.xml"),
+                ("rId2", "worksheet", "worksheets/sheet2.xml"),
+                ("rId3", "chartsheet", "chartsheets/sheet1.xml"),
+                ("rId99", "styles", "styles.xml"),
+            ),
+            "xl/chartsheets/sheet1.xml": f'<chartsheet xmlns="{spread}"><sheetPr/></chartsheet>',
+            "xl/chartsheets/_rels/sheet1.xml.rels": rels(
+                ("rId1", "drawing", "../drawings/drawing1.xml")
+            ),
+            "xl/drawings/drawing1.xml": (
+                '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/'
+                'spreadsheetDrawing"/>'
+            ),
+        },
+    )
+    found = read(tmp_path, "grafikli.xlsx", data)
+    assert [(page.number, page.text) for page in found.pages] == [
+        (1, "Örnek | bir"),
+        (2, ""),
+        (3, "Örnek | iki"),
+    ]
+    assert [(p.page, p.context) for p in found.passages] == [
+        (1, "grafikli > Bir > Örnek | bir"),
+        (3, "grafikli > İki > Örnek | iki"),
+    ]
 
 
 def test_a_workbook_with_empty_sheets_only_is_skipped_as_empty(tmp_path: Path) -> None:
