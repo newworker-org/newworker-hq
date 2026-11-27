@@ -454,9 +454,7 @@ def one_sheet_under_four_tabs(same_id: bool) -> bytes:
     tabs = "".join(
         f'<sheet name="Örnek {n}" sheetId="{n}" r:id="{rid}"/>' for n, rid in enumerate(ids, 1)
     )
-    book = (
-        f'<workbook xmlns="{S}" xmlns:r="{DOC}/relationships"><sheets>{tabs}</sheets></workbook>'
-    )
+    book = f'<workbook xmlns="{S}" xmlns:r="{DOC}/relationships"><sheets>{tabs}</sheets></workbook>'
     links = sorted(set(ids)) if same_id else ids
     book_rels = rels(*((rid, "worksheet", "worksheets/sheet1.xml") for rid in links))
     return build_xlsx(
