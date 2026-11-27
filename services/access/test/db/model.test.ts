@@ -128,8 +128,8 @@ const stepsOf = (taskId: string) =>
 
 const taskRow = async (taskId: string) =>
   (
-    await asOwner<{ state: string; spent_usd: string; handover: string | null }>(
-      "select state, spent_usd::text, handover from task where id = $1",
+    await asOwner<{ state: string; spent_usd: string; held_usd: string; handover: string | null }>(
+      "select state, spent_usd::text, held_usd::text, handover from task where id = $1",
       [taskId],
     )
   )[0];
@@ -310,6 +310,68 @@ describe("a call that is made", () => {
   });
 });
 
+describe("money held apart from money spent", () => {
+  it("while a call is on its way its worst case is in held_usd, and spent_usd is spent only", async () => {
+    fake.count = 100; // worst 110 x 2 + 10 x 10 = 320 per million
+    fake.usage = { input_tokens: 100, output_tokens: 10 }; // 300 per million
+    const taskId = await newTask();
+    let during: Awaited<ReturnType<typeof taskRow>>;
+    fake.during = async () => {
+      during = await taskRow(taskId);
+    };
+    expect((await model().ask(ask(taskId))).ok).toBe(true);
+    expect(during).toMatchObject({ spent_usd: "0", held_usd: "0.00032" });
+    expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
+  });
+
+  it("the run's cap counts spent plus held", async () => {
+    const taskId = await newTask({ budget: "0.001" });
+    await asOwner("update task set held_usd = 0.0009 where id = $1", [taskId]);
+    fake.count = 10; // worst 0.000122: 0.0009 held + 0.000122 passes 0.001
+    try {
+      expect(await model().ask(ask(taskId))).toMatchObject({ ok: false, why: "cap" });
+      await expectRefused(
+        taskId,
+        "cap",
+        /the run's cap of \$0\.001 would be passed: \$0\.0009 spent or held/,
+      );
+    } finally {
+      await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+    }
+  });
+
+  it("the month counts the hold of every task, also of one made long before this month", async () => {
+    const [from, to] = monthOf(h.clock.now());
+    const old = await newTask();
+    try {
+      // A task that waited a long time, made long before this month, with a call on its way.
+      await asOwner(
+        "update task set created_at = '2025-01-15T00:00:00Z', held_usd = 50 where id = $1",
+        [old],
+      );
+      const spent = await h.data.spentBetween(from, to);
+      const held = await asOwner<{ usd: string }>(
+        "select coalesce(sum(held_usd), 0)::text as usd from task",
+      );
+      // Room for 0.0001 more, and the call's worst case is 0.000122: refused, because of the $50.
+      const cap = await asOwner<{ usd: string }>(
+        "select ($1::numeric + $2::numeric + 0.0001)::text as usd",
+        [spent, held[0]?.usd ?? "0"],
+      );
+      await monthCap(cap[0]?.usd ?? "0");
+      fake.count = 10;
+      const over = await newTask();
+      const answer = await model().ask(ask(over));
+      expect(answer).toMatchObject({ ok: false, why: "cap" });
+      const { item } = await expectRefused(over, "cap", /the month's cap/);
+      expect(Number(item?.payload.spent_usd)).toBeGreaterThanOrEqual(50);
+    } finally {
+      await asOwner("update task set held_usd = 0 where id = $1", [old]);
+      await monthCap("1000");
+    }
+  });
+});
+
 describe("a call that fails", () => {
   it("writes a failed step with a cost of 0 and the error, and does not stop the task", async () => {
     const taskId = await newTask();
@@ -331,7 +393,11 @@ describe("a call that fails", () => {
     });
     expect(steps[0]?.error).toMatch(/^529 OverloadedError/);
     // The hold is taken back: a failed call is not billed.
-    expect(await taskRow(taskId)).toMatchObject({ state: "running", spent_usd: "0" });
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0",
+      held_usd: "0",
+    });
     expect(await queueOf(taskId)).toEqual([]);
   });
 });
@@ -524,8 +590,8 @@ describe("a call that is refused before it is made", () => {
     expect(steps.filter((s) => s.state === "ok")).toHaveLength(1);
     expect(steps.filter((s) => s.state === "skipped")).toHaveLength(caps);
     expect((await taskRow(taskId))?.state).toBe("stopped");
-    // The hold is gone: spent_usd is the real cost again.
-    expect((await taskRow(taskId))?.spent_usd).toBe("0.0003");
+    // The hold is gone: spent_usd is the real cost, and nothing is held.
+    expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
   });
 
   it("five calls at once in five tasks, with room in the month for one worst case: one is sent", async () => {
@@ -894,7 +960,7 @@ describe("a billed reply whose step cannot be written", () => {
     expect(logs.some((l) => /cost \$0\.0003$/.test(l))).toBe(true);
     // The task is not taken up again blindly: it is failed, says why, and its hold stays.
     const task = await taskRow(taskId);
-    expect(task).toMatchObject({ state: "failed", spent_usd: "0.00032" });
+    expect(task).toMatchObject({ state: "failed", spent_usd: "0", held_usd: "0.00032" });
     expect(task?.handover).toMatch(/step could not be written \(.*100 in, 10 out.*\$0\.0003\)/);
     expect(await stepsOf(taskId)).toEqual([]);
   });

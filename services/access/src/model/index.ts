@@ -114,14 +114,12 @@ export function monthOf(at: Date): [Date, Date] {
 }
 
 /**
- * The month as the caps see it. Holds are looked for in tasks made since the first of the month
- * before: a hold lasts one call. A task older than that which holds money now is missed by the
- * month's cap (not by its own caps): a task runs that long only by mistake.
+ * The month as the caps see it: the steps of its calendar month, plus what every task holds now,
+ * whenever the task was made (src/data/money.ts).
  */
 export function monthWindow(at: Date): MonthWindow {
   const [from, to] = monthOf(at);
-  const heldSince = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - 1, 1));
-  return { from, to, heldSince };
+  return { from, to };
 }
 
 /** The day of a moment, in UTC, as YYYY-MM-DD. */
@@ -230,7 +228,7 @@ export function createModel(deps: ModelDeps) {
   /**
    * Writes the step of a call that was sent, and takes its hold back. Tried three times. If it
    * still cannot be written, the task is failed with a handover that says what was billed, so it
-   * is not run again as if nothing happened, and the hold stays in its spent_usd. What was
+   * is not run again as if nothing happened, and the hold stays in its held_usd. What was
    * billed is in the log before the first try, so it is kept even if the database is down.
    */
   async function record(step: NewStep, held: string, billed: string): Promise<WrittenStep> {
@@ -249,7 +247,7 @@ export function createModel(deps: ModelDeps) {
     }
     const handover =
       `A model call was sent and its step could not be written (${billed}). ` +
-      `Its worst case of $${held} stays counted in spent_usd. Check the bill before running this again.`;
+      `Its worst case of $${held} stays counted in held_usd. Check the bill before running this again.`;
     try {
       await data.markUnrecorded(step.taskId, handover.slice(0, 1000));
     } catch (cause) {

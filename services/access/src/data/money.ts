@@ -3,11 +3,12 @@
 // items are not sealed per Brain yet (data.md, "What the seal stops"). So the Brain a step
 // belongs to is always taken from its task's row here, never from what the caller says.
 //
-// Money that is held. A call holds its worst case in task.spent_usd from just before it is sent
-// until its step is written, which puts the real cost in its place (reserve and writeStep
-// below). So spent_usd is "spent, plus held for calls on their way", and it is never less than
-// the sum of the task's steps. The caps are checked against spent plus held, under locks, so
-// calls sent at the same time cannot all pass a cap that only one of them fits under.
+// Money that is held (data.md, "Money in a task"). A call holds its worst case in task.held_usd
+// from just before it is sent until its step is written. Then the hold goes and the step's real
+// cost goes into task.spent_usd (reserve and writeStep below). So spent_usd is money spent, the
+// cost of the steps written, and nothing else. The caps are checked against spent plus held,
+// under locks, so calls sent at the same time cannot all pass a cap that only one of them fits
+// under.
 
 import type { PriceRow } from "../model/price.js";
 import type { Tx } from "./tx.js";
@@ -22,9 +23,9 @@ export type TaskForMoney = {
 
 /** Money spent or held, as exact decimal text. */
 export type Spend = {
-  /** The task's money: spent_usd, or the sum of its steps if that were ever more. */
+  /** The task's money: spent (spent_usd, or the sum of its steps if that were ever more) plus held. */
   task: string;
-  /** The month's money: every step written in the month, plus what tasks hold now. */
+  /** The month's money: every step written in the month, plus what every task holds now. */
   month: string;
   /** The month's cap (budget row "month"). Null when there is no such row. */
   monthCapUsd: string | null;
@@ -39,11 +40,11 @@ export type MoneyPlan = {
 };
 
 /**
- * The month as the caps see it: its steps are those written in [from, to). Holds are looked
- * for in tasks made since heldSince: a hold lasts one call, so a task made long ago holds
- * nothing, and this keeps the sum to recent tasks.
+ * The month as the caps see it: its steps are those written in [from, to). Holds have no
+ * window: what every task holds now counts, however long ago the task was made. A task may
+ * wait for a long time (state "waiting", wake_at), and a hold is money on its way now.
  */
-export type MonthWindow = { from: Date; to: Date; heldSince: Date };
+export type MonthWindow = { from: Date; to: Date };
 
 const PRICE_COLUMNS = `model, to_char(valid_from, 'YYYY-MM-DD') as valid_from,
   usd_in::text, usd_out::text, usd_cache_read::text, usd_cache_write::text,
@@ -76,15 +77,12 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
     `select
        (select greatest(t.spent_usd,
                         (select coalesce(sum(s.cost_usd), 0) from run_step s where s.task_id = t.id))
+               + t.held_usd
           from task t where t.id = $1)::text as task,
        ((select coalesce(sum(cost_usd), 0) from run_step where at >= $2 and at < $3)
-        + (select coalesce(sum(t.spent_usd - paid.usd), 0)
-             from task t
-             cross join lateral (select coalesce(sum(s.cost_usd), 0) as usd
-                                   from run_step s where s.task_id = t.id) paid
-            where t.created_at >= $4 and t.spent_usd > paid.usd))::text as month,
+        + (select coalesce(sum(held_usd), 0) from task where held_usd > 0))::text as month,
        (select usd::text from budget where scope = 'month') as cap`,
-    [taskId, month.from, month.to, month.heldSince],
+    [taskId, month.from, month.to],
   );
   const row = rows[0];
   return { task: row?.task ?? "0", month: row?.month ?? "0", monthCapUsd: row?.cap ?? null };
@@ -129,7 +127,7 @@ export type Reserved =
 
 /**
  * Takes the month's lock, then the task's row, and asks "decide" whether the call may go.
- * Yes (null): the worst case is added to spent_usd, where it is held until the step is
+ * Yes (null): the worst case is added to held_usd, where it is held until the step is
  * written. A refusal is written in the same piece of work: the step, the task stopped, the
  * Queue item. A task that is not running holds nothing and writes nothing.
  *
@@ -156,7 +154,7 @@ export async function reserve(
   const decision = decide(view);
   if (decision === "not_running") return { kind: "not_running", state: row.state };
   if (decision !== null) return { kind: "refused", written: await refuse(tx, decision) };
-  await tx.query("update task set spent_usd = spent_usd + $2::numeric where id = $1", [
+  await tx.query("update task set held_usd = held_usd + $2::numeric where id = $1", [
     input.taskId,
     input.worstUsd,
   ]);
@@ -166,7 +164,7 @@ export async function reserve(
 /**
  * A billed reply whose step could not be written. The task is failed, so no runner takes it up
  * again as if nothing had happened, and the handover says what was billed. Its hold stays in
- * spent_usd, so the caps still count the call at its worst case.
+ * held_usd, so the caps still count the call at its worst case.
  */
 export async function markUnrecorded(tx: Tx, taskId: string, handover: string): Promise<void> {
   await tx.query(
@@ -199,9 +197,10 @@ export type NewStep = {
 export type WrittenStep = { n: number; seq: number; brain_id: string | null };
 
 /**
- * Writes one step and adds its cost to the task's spent_usd, taking away what its call held
- * ("release": the worst case that reserve() added, or "0"). The task row is locked first, so
- * two steps of one task get the next numbers one after the other.
+ * Writes one step, adds its cost to the task's spent_usd, and takes away from held_usd what its
+ * call held ("release": the worst case that reserve() added, or "0"). A hold never goes below
+ * 0: one the sweep already released (releaseDeadHolds) is not taken away twice. The task row is
+ * locked first, so two steps of one task get the next numbers one after the other.
  */
 export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<WrittenStep> {
   const tasks = await tx.query<{ brain_id: string | null }>(
@@ -241,8 +240,10 @@ export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<W
   const row = rows[0];
   if (!row) throw new Error("the step was not written");
   await tx.query(
-    // trim_scale: a hold of $0.000144 taken back leaves no trailing zeros ("0.0007", not "0.000700").
-    "update task set spent_usd = trim_scale(spent_usd + $2::numeric - $3::numeric) where id = $1",
+    // trim_scale: no trailing zeros ("0.0007", not "0.000700"), and a hold taken back reads "0".
+    `update task set spent_usd = trim_scale(spent_usd + $2::numeric),
+                     held_usd = trim_scale(greatest(held_usd - $3::numeric, 0))
+      where id = $1`,
     [step.taskId, step.costUsd, release],
   );
   return { n: row.n, seq: Number(row.seq), brain_id: row.brain_id };
