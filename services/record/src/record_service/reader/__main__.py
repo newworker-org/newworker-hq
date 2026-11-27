@@ -16,7 +16,7 @@ _STATES = {
     "skipped": "skipped",
 }
 _LANGS = {"tr": "Turkish", "en": "English", "unknown": "unknown"}
-_BASIS = {"stated": "stated in the file", "file": "the file's own date on disk", "none": ""}
+_BASIS = {"stated": "stated in the file", "file": "the file's date where it came from", "none": ""}
 
 
 def _safe(text: str, limit: int = 0) -> str:

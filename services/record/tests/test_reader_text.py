@@ -1,6 +1,7 @@
 """Plain text, Markdown and CSV. Every sample is written here, with invented content."""
 
 import codecs
+import os
 from datetime import date
 from pathlib import Path
 
@@ -68,8 +69,33 @@ def test_control_signs_are_removed_from_text_files(tmp_path: Path, name: str, te
 def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
     found = read(tmp_path, "not.txt", NOTE.encode())
     assert found.title == "not" and found.author is None  # no title inside: the file name
-    assert found.doc_date is not None and found.doc_date_basis == "file"
     assert found.sha256 is not None and len(found.sha256) == 64
+
+
+def test_the_date_of_the_kept_copy_on_disk_is_never_the_files_date(tmp_path: Path) -> None:
+    """After a download the copy's date is the download's. A zero date on disk is 1970."""
+    path = tmp_path / "not.txt"
+    path.write_bytes(NOTE.encode())
+    os.utime(path, (0, 0))
+    found = read_file(path)
+    assert (found.doc_date, found.doc_date_basis) == (None, "none")
+    given = read_file(path, file_date=date(2024, 5, 6))
+    assert (given.doc_date, given.doc_date_basis) == (date(2024, 5, 6), "file")
+    # A date the file states itself still comes first.
+    stated = tmp_path / "rapor.md"
+    stated.write_text("---\ndate: 12.03.2025\n---\n\n# Örnek\n\nmetin")
+    found = read_file(stated, file_date=date(2024, 5, 6))
+    assert (found.doc_date, found.doc_date_basis) == (date(2025, 3, 12), "stated")
+
+
+def test_one_stray_byte_does_not_turn_a_utf8_file_into_nonsense(tmp_path: Path) -> None:
+    data = NOTE.encode() + b"\xff" + NOTE.encode()
+    found = read(tmp_path, "bozuk.txt", data)
+    assert found.encoding == "utf-8"
+    assert found.text.count(LETTERS) == 2 and "�" in found.text
+    # A Turkish file in an old code page is still read as one, not taken for broken UTF-8.
+    old = read(tmp_path, "eski.txt", NOTE.encode("iso-8859-9"))
+    assert old.encoding == "iso-8859-9" and LETTERS in old.text
 
 
 MARKDOWN = """---

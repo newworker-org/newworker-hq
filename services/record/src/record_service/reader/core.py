@@ -7,7 +7,7 @@ change what the result says, never what the reader does.
 
 import hashlib
 import re
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 
 from . import detect as kinds
@@ -62,19 +62,23 @@ def read_file(
     mime: str | None = None,
     name: str | None = None,
     limits: Limits | None = None,
+    file_date: date | None = None,
 ) -> ReadResult:
     """Read one file. Never raises for a bad file: the result says `skipped` and why.
 
     `mime` is what the sender said the file is and `name` is its original file name. Both are
     hints. `name` also opens the context line when the file states no title of its own.
+
+    `file_date` is the date the file had where it came from, given by the caller. It is used
+    when the file states no date of its own. The date of the kept copy on disk is never used:
+    after an upload or a download it is only the day the copy was made.
     """
     limits = limits or Limits()
     shown_name = name or path.name
     size = 0
     sha256: str | None = None
     kind = kinds.UNKNOWN
-    day: date | None = None
-    basis: DateBasis = "none"
+    basis: DateBasis = "file" if file_date else "none"
 
     built: tuple[str, tuple[Page, ...], tuple[Passage, ...]] = ("", (), ())
     draft: Draft | None = None
@@ -97,7 +101,7 @@ def read_file(
             author=(one_line(draft.author or "") or None) if draft else None,
             lang=lang,
             lang_sure=sure,
-            doc_date=stated or day,
+            doc_date=stated or file_date,
             doc_date_basis="stated" if stated else basis,
             pages_count=count,
             bytes=size,
@@ -112,7 +116,6 @@ def read_file(
         if not path.is_file():
             raise Skip("not a file")
         size = facts.st_size
-        day, basis = datetime.fromtimestamp(facts.st_mtime, UTC).date(), "file"
         if size > limits.max_bytes:
             # Refused on its size alone. Not one byte of it is read.
             raise Skip(

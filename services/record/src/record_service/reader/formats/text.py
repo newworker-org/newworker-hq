@@ -13,6 +13,7 @@ from ..result import Limits, Skip, check_blocks
 from ..tidy import tidy
 
 _C1 = re.compile(rb"[\x80-\x9f]")
+_GOOD_PER_BAD = 10
 
 
 def decode(data: bytes) -> tuple[str, str]:
@@ -33,6 +34,15 @@ def decode(data: bytes) -> tuple[str, str]:
         return data.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
         pass
+    # One stray byte in a UTF-8 file must not turn all of its letters into nonsense. When the
+    # letters beyond plain ASCII are nearly all good UTF-8, the few bad bytes become "�".
+    # A Turkish file in an old code page has almost no good UTF-8 among them, so it is not
+    # taken for UTF-8 here.
+    mended = data.decode("utf-8", errors="replace")
+    bad = mended.count("�") - data.count("�".encode())
+    good = len(mended) - len(mended.encode("ascii", errors="ignore")) - bad
+    if good >= _GOOD_PER_BAD * bad:
+        return mended, "utf-8"
     if _C1.search(data):
         try:
             return data.decode("cp1254"), "windows-1254"

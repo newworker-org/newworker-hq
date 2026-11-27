@@ -33,7 +33,9 @@ _BREAKS = frozenset(
     header hgroup html main ol p pre section summary table tbody td tfoot th thead tr ul""".split()
 )
 _CHARSET = re.compile(rb"<meta[^>]+charset\s*=\s*[\"']?\s*([A-Za-z0-9_-]+)", re.IGNORECASE)
-_CHARSETS = re.compile(r"^(utf-16|windows-125\d|cp125\d|iso-8859-\d+|latin-?[1-9]|us-ascii|ascii)$")
+# Never UTF-16 or UTF-32 from a charset line, as in browsers: a page that says so in plain
+# bytes is not written in it. Only a byte order mark makes a page UTF-16.
+_CHARSETS = re.compile(r"^(windows-125\d|cp125\d|iso-8859-\d+|latin-?[1-9]|us-ascii|ascii)$")
 _FEED = 4 * 1024 * 1024
 _NUMBER_LIKE = re.compile(r"^[\d\s.,%+\-/:₺$€]+$")
 _NOTE = re.compile(r"^(foot|end)note-")

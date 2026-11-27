@@ -288,6 +288,14 @@ def test_html_is_known_by_its_content_and_read_in_the_charset_it_states(tmp_path
     assert found.text == "Örnek “tırnak” ığşİĞŞ"
 
 
+@pytest.mark.parametrize("charset", ["utf-16", "UTF-16LE", "utf-16be", "utf-32"])
+def test_a_charset_line_never_makes_a_plain_page_utf16(tmp_path: Path, charset: str) -> None:
+    """Browsers do the same: only a byte order mark makes a page UTF-16."""
+    page = f"<html><head><meta charset='{charset}'></head><body><p>Örnek sayfa metni.</p>"
+    found = read(tmp_path, "sayfa.html", page.encode())
+    assert (found.encoding, found.text) == ("utf-8", "Örnek sayfa metni.")
+
+
 def test_a_piece_of_a_page_is_html_when_its_name_or_stated_kind_says_so(tmp_path: Path) -> None:
     piece = "<h1>Örnek Başlık</h1><p>Örnek metin.</p>".encode()
     assert read(tmp_path, "parca.html", piece).text == "Örnek Başlık\n\nÖrnek metin."
