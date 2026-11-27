@@ -1,19 +1,26 @@
-// Who is asking. In this order:
+// Who is asking.
 //
-//   1. A session cookie with an open session: that person. Cloudflare's token is not checked
-//      again while the session lasts.
-//   2. Otherwise an e-mail address from Cloudflare Access (a good token in the request), or on a
-//      laptop DEV_SIGN_IN_EMAIL. The address must be a person in the HQ who is not switched off,
-//      or the answer is 403 not_on_the_list. Then a new session starts and its cookie is set.
-//   3. Otherwise 401 not_signed_in.
+// With Cloudflare Access (production), on every request:
+//   1. The Access token must be good, or the answer is 401 not_signed_in, cookie or not.
+//      Cloudflare is the one that knows who is at the keyboard; the keys are kept, so this is cheap.
+//   2. A session cookie whose open session belongs to the token's person: that person.
+//   3. A session that belongs to someone else is ended. Then the token's address must be a person
+//      in the HQ who may come in, or the answer is 403 not_on_the_list. A new session starts and
+//      its cookie is set.
+//
+// On a laptop (DEV_SIGN_IN_EMAIL): a session cookie with an open session is that person.
+// Otherwise the dev address, which must be a person in the HQ, gets a new session.
+// With neither: 401 not_signed_in.
 //
 // The session: a random token in the cookie, only its SHA-256 in the database, 12 hours long from
-// when it started, ended on sign-out or when the person is switched off.
+// when it started, ended on sign-out, when the person is switched off, or when Cloudflare says
+// someone else is at this browser.
 
 import type { Person } from "@hq/contracts";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Data } from "../data/index.js";
+import { normalEmail } from "../email.js";
 import type { Platform } from "../platform/types.js";
 import type { Settings } from "../settings.js";
 import { ACCESS_HEADER, verifiedEmail } from "./access-token.js";
@@ -41,9 +48,8 @@ function cookieOptions(settings: Settings) {
 }
 
 /**
- * Who may come in: a person who is not switched off. A person with the role "guest" is refused
- * too: a guest reaches the HQ only through a share link, never by signing in, and phase 1 has
- * nothing that limits what a signed-in person sees. The contract does not say this yet.
+ * Who may come in: a person who is not switched off and is not a guest (docs/contracts/api.md:
+ * a guest reads only through a share link).
  */
 export function mayEnter(person: Person | null): person is Person {
   return person !== null && person.disabled_at === null && person.role !== "guest";
@@ -55,35 +61,17 @@ const refuse = (c: Context, status: 401 | 403, error: "not_signed_in" | "not_on_
 export function signIn(platform: Platform, data: Data): MiddlewareHandler<SignedIn> {
   const { settings, clock, crypto } = platform;
   const cookie = sessionCookieName(settings);
+  const access = settings.access;
+  const keys = platform.accessKeys;
+  if (access && !keys) throw new Error("Cloudflare Access is configured without a key source.");
 
-  return async (c, next) => {
-    const now = clock.now();
-    const token = getCookie(c, cookie);
-    if (token) {
-      const person = await data.sessionPerson(await crypto.sha256Hex(token), now);
-      if (mayEnter(person)) {
-        c.set("person", person);
-        return next();
-      }
+  /** Starts a session for this address, or refuses it. */
+  async function startFor(c: Context, email: string | null, now: Date) {
+    const person = email === null ? null : await data.personByEmail(email);
+    if (!mayEnter(person)) {
       deleteCookie(c, cookie, cookieOptions(settings));
+      return null;
     }
-
-    let email: string | null = null;
-    if (settings.devSignInEmail) {
-      email = settings.devSignInEmail;
-    } else if (settings.access && platform.accessKeys) {
-      email = await verifiedEmail(
-        c.req.header(ACCESS_HEADER),
-        platform.accessKeys,
-        settings.access,
-        now,
-      );
-    }
-    if (!email) return refuse(c, 401, "not_signed_in");
-
-    const person = await data.personByEmail(email);
-    if (!mayEnter(person)) return refuse(c, 403, "not_on_the_list");
-
     const fresh = crypto.randomToken();
     await data.startSession({
       personId: person.id,
@@ -94,6 +82,44 @@ export function signIn(platform: Platform, data: Data): MiddlewareHandler<Signed
       agent: c.req.header("user-agent")?.slice(0, 300) ?? null,
     });
     setCookie(c, cookie, fresh, { ...cookieOptions(settings), maxAge: SESSION_MS / 1000 });
+    return person;
+  }
+
+  return async (c, next) => {
+    const now = clock.now();
+    const sessionToken = getCookie(c, cookie);
+    const hash = sessionToken ? await crypto.sha256Hex(sessionToken) : null;
+
+    if (access && keys) {
+      const given = await verifiedEmail(c.req.header(ACCESS_HEADER), keys, access, now);
+      if (given === null) return refuse(c, 401, "not_signed_in");
+      const email = normalEmail(given);
+      if (hash) {
+        const held = await data.sessionPerson(hash, now);
+        if (mayEnter(held) && held.email === email) {
+          c.set("person", held);
+          return next();
+        }
+        // Someone else's session, or one that may no longer be used: it ends here.
+        if (held) await data.endSession(hash, now);
+      }
+      const person = await startFor(c, email, now);
+      if (!person) return refuse(c, 403, "not_on_the_list");
+      c.set("person", person);
+      return next();
+    }
+
+    if (hash) {
+      const held = await data.sessionPerson(hash, now);
+      if (mayEnter(held)) {
+        c.set("person", held);
+        return next();
+      }
+      deleteCookie(c, cookie, cookieOptions(settings));
+    }
+    if (!settings.devSignInEmail) return refuse(c, 401, "not_signed_in");
+    const person = await startFor(c, settings.devSignInEmail, now);
+    if (!person) return refuse(c, 403, "not_on_the_list");
     c.set("person", person);
     return next();
   };

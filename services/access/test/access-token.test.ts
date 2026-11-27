@@ -1,7 +1,19 @@
-// The Cloudflare Access token. Keys are made here; nothing goes to the network.
+// The Cloudflare Access token. Keys are made here. Nothing goes to the network: the one key
+// server below listens on 127.0.0.1 only.
 
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { apiError } from "@hq/contracts";
+import {
+  createLocalJWKSet,
+  createRemoteJWKSet,
+  errors,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+} from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
 import { verifiedEmail } from "../src/auth/access-token.js";
 import type { AccessKeys } from "../src/platform/types.js";
 import type { AccessSettings } from "../src/settings.js";
@@ -11,6 +23,7 @@ import {
   accessSettings,
   b64url,
   TEAM,
+  testPlatform,
   tokenParts,
 } from "./support/platform.js";
 
@@ -30,9 +43,9 @@ beforeAll(async () => {
 });
 
 describe("a Cloudflare Access token", () => {
-  it("a good one gives its e-mail, in small letters", async () => {
+  it("a good one gives its e-mail as the token says it (the lookup puts it in its one form)", async () => {
     expect(await check(await pair.token({ email: "Ornek@Example.com" }, NOW))).toBe(
-      "ornek@example.com",
+      "Ornek@Example.com",
     );
   });
 
@@ -126,10 +139,104 @@ describe("a Cloudflare Access token", () => {
     expect(await check(token, keys)).toBeNull();
   });
 
+  it("a token without an expiry is refused", async () => {
+    expect(await check(await pair.token({ expiresAt: null }, NOW))).toBeNull();
+  });
+
   it("when the keys cannot be fetched, that is a fault of the service, not a refusal", async () => {
     const down: AccessKeys = async () => {
       throw new TypeError("fetch failed");
     };
     await expect(check(await pair.token({}, NOW), down)).rejects.toThrow(/fetch failed/);
+    const broken: AccessKeys = async () => {
+      throw new errors.JOSEError("Expected 200 OK from the JSON Web Key Set HTTP response");
+    };
+    await expect(check(await pair.token({}, NOW), broken)).rejects.toThrow(/200 OK/);
+    const timeout: AccessKeys = async () => {
+      throw new errors.JWKSTimeout();
+    };
+    await expect(check(await pair.token({}, NOW), timeout)).rejects.toThrow(errors.JWKSTimeout);
   });
+});
+
+/** A key server on this machine only (127.0.0.1), answering what the test says. */
+async function keyServer(answer: (res: ServerResponse) => void) {
+  const server = createServer((_req, res) => answer(res));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: new URL(`http://127.0.0.1:${port}/cdn-cgi/access/certs`),
+    close: () => server.close(),
+  };
+}
+
+const answers: [string, (res: ServerResponse) => void][] = [
+  [
+    "503",
+    (res) => {
+      res.writeHead(503);
+      res.end("down");
+    },
+  ],
+  [
+    "not JSON",
+    (res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{ornek");
+    },
+  ],
+  [
+    "JSON that is not a key set",
+    (res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ornek: true }));
+    },
+  ],
+];
+
+describe("the team's keys, fetched for real from a local server", () => {
+  it("a good key set: the token is checked against it", async () => {
+    const ks = await keyServer((res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ keys: [pair.jwk] }));
+    });
+    try {
+      const keys = createRemoteJWKSet(ks.url);
+      expect(await check(await pair.token({}, NOW), keys)).toBe("ornek@example.com");
+      expect(await check(await pair.token({ key: pair.stranger }, NOW), keys)).toBeNull();
+    } finally {
+      ks.close();
+    }
+  });
+
+  it.each(answers)(
+    "a key server answering %s: a fault, and through the app 500 server_error, logged",
+    async (_, answer) => {
+      const ks = await keyServer(answer);
+      try {
+        const keys = createRemoteJWKSet(ks.url);
+        const token = await pair.token({}, NOW);
+        await expect(check(token, keys)).rejects.toThrow();
+
+        const logs: string[] = [];
+        const app = buildApp(
+          testPlatform({
+            settings: accessSettings(),
+            accessKeys: createRemoteJWKSet(ks.url),
+            clock: { now: () => NOW },
+            log: (line) => logs.push(line),
+          }),
+        );
+        const response = await app.request("/api/me", {
+          headers: { "cf-access-jwt-assertion": token },
+        });
+        expect(response.status).toBe(500);
+        expect(apiError.parse(await response.json())).toEqual({ error: "server_error" });
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatch(/^GET \/api\/me failed: /);
+      } finally {
+        ks.close();
+      }
+    },
+  );
 });
