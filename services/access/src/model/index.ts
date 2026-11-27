@@ -41,8 +41,12 @@ import {
 
 /** Above this a request must stream, which the wrapper does not do yet. */
 export const MAX_TOKENS_LIMIT = 16_000;
-/** Counted input tokens are raised by this much for the worst case: a count is an estimate. */
-export const COUNT_MARGIN = 1.1;
+/** Counted input tokens are raised by this share for the worst case: a count is an estimate. */
+export const COUNT_MARGIN_PERCENT = 10;
+
+/** The counted tokens with the margin, in whole numbers only (110 percent of 100 is 110, not 111). */
+export const withMargin = (counted: number) =>
+  counted + Math.ceil((counted * COUNT_MARGIN_PERCENT) / 100);
 /** Texts in a step (target, error) are cut to this many characters. */
 const STEP_TEXT = 500;
 
@@ -250,7 +254,7 @@ export function createModel(deps: ModelDeps) {
     let worst: bigint;
     try {
       worst = worstCase(price, {
-        inputTokens: Math.ceil(counted * COUNT_MARGIN),
+        inputTokens: withMargin(counted),
         maxTokens: input.maxTokens,
         cache: cacheUse(request),
       }).atto;

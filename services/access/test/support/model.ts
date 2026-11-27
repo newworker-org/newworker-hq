@@ -1,0 +1,83 @@
+// A fake model provider for tests. It never reaches the network. It keeps every request it was
+// sent, answers with the usage the test sets, and can move the test's clock as if it took time.
+
+import type Anthropic from "@anthropic-ai/sdk";
+import type { ModelProvider, ModelRequest, WorkerCard } from "../../src/platform/types.js";
+import type { TestClock } from "./platform.js";
+
+export type FakeUsage = Partial<Anthropic.Usage>;
+
+export class FakeModel implements ModelProvider {
+  /** Every request sent with create(): one per provider request. */
+  readonly sent: ModelRequest[] = [];
+  /** Every request counted. */
+  readonly counted: ModelRequest[] = [];
+  /** What countTokens answers, or an error it throws. */
+  count: number | Error = 20;
+  /** The usage of the next replies. */
+  usage: FakeUsage = { input_tokens: 20, output_tokens: 10 };
+  /** When set, create() throws this instead of answering. */
+  fail: Error | null = null;
+  /** How long a call takes, on the test clock. */
+  takesMs = 0;
+
+  constructor(private readonly clock?: TestClock) {}
+
+  async countTokens(request: ModelRequest): Promise<number> {
+    this.counted.push(request);
+    if (this.count instanceof Error) throw this.count;
+    return this.count;
+  }
+
+  async create(request: ModelRequest): Promise<Anthropic.Message> {
+    this.sent.push(request);
+    this.clock?.move(this.takesMs);
+    if (this.fail) throw this.fail;
+    return reply(request.model, this.usage);
+  }
+}
+
+export function reply(model: string, usage: FakeUsage, text = "Merhaba, nasılsın, dostum?") {
+  const full: Anthropic.Usage = {
+    cache_creation: null,
+    cache_creation_input_tokens: null,
+    cache_read_input_tokens: null,
+    inference_geo: null,
+    input_tokens: 0,
+    output_tokens: 0,
+    output_tokens_details: null,
+    server_tool_use: null,
+    service_tier: "standard",
+    speed: null,
+    ...usage,
+  };
+  return {
+    id: "msg_ornek",
+    type: "message",
+    role: "assistant",
+    model,
+    content: [{ type: "text", text, citations: null }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: full,
+  } as unknown as Anthropic.Message;
+}
+
+/** An error as the SDK throws one for an answer with a status. */
+export function providerError(status: number, message = "Overloaded"): Error {
+  const error = new Error(message) as Error & { status: number };
+  error.name = "OverloadedError";
+  error.status = status;
+  return error;
+}
+
+/** Cards the test writes, by worker. */
+export function fakeCards(cards: Record<string, Partial<WorkerCard>>) {
+  return {
+    get: async (worker: string): Promise<WorkerCard | null> => {
+      const card = cards[worker];
+      if (!card) return null;
+      return { worker, version: 1, budgetUsd: null, keepMessages: false, ...card };
+    },
+  };
+}
