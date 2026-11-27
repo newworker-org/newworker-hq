@@ -14,7 +14,7 @@ import { TRY_WORKER, tryModel } from "../../src/model/try.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
-import { FakeModel, fakeCards, providerError } from "../support/model.js";
+import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -924,6 +924,144 @@ describe("pnpm model:try", () => {
     });
     expect(result.ok).toBe(true);
     expect(logs.some((l) => /could not be taken away: .*went away/.test(l))).toBe(true);
+  });
+});
+
+describe("a hold is never left behind", () => {
+  it("a reply that cannot be read: one step settles the hold at its worst case, then the fault", async () => {
+    fake.count = 100; // worst case $0.00032
+    fake.answer = { ...reply(BASE, {}), usage: undefined };
+    const taskId = await newTask();
+    await expect(model().ask(ask(taskId))).rejects.toThrow(TypeError);
+    expect(fake.sent).toHaveLength(1);
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    // Billed, so not "failed" (a failed step costs 0): priced at what was held.
+    expect(steps[0]).toMatchObject({
+      kind: "model",
+      state: "ok",
+      cost_usd: "0.00032",
+      model: BASE,
+    });
+    expect(steps[0]?.error).toMatch(
+      /the reply could not be read \(TypeError: .*\); priced at its worst case/,
+    );
+    expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.00032", held_usd: "0" });
+  });
+
+  it("a reply that cannot be read and a step that cannot be written: failed, the hold kept", async () => {
+    fake.count = 100;
+    fake.answer = { ...reply(BASE, {}), usage: undefined };
+    const taskId = await newTask();
+    const broken = {
+      ...h.data,
+      writeStep: async () => {
+        throw new Error("ornek: the database went away");
+      },
+    } as Data;
+    const wrapper = createModel({
+      data: broken,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs: [0, 0],
+    });
+    try {
+      await expect(wrapper.ask(ask(taskId))).rejects.toThrow(/went away/);
+      expect(await taskRow(taskId)).toMatchObject({
+        state: "failed",
+        spent_usd: "0",
+        held_usd: "0.00032",
+      });
+    } finally {
+      await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+    }
+  });
+
+  describe("the sweep, at the start of each call", () => {
+    /** A task with a hold, made as the owner, as a runner that is gone would leave it. */
+    async function holding(
+      usd: string,
+      how: { state?: string; lease?: string; beat?: string; old?: boolean; worker?: string },
+    ) {
+      const worker = how.worker ?? "ornek-sweep";
+      const id = await newTask({ worker });
+      await asOwner(
+        `update task set held_usd = $2::numeric, state = $3,
+                         lease_until = now() + $4::interval,
+                         created_at = case when $5::boolean then now() - interval '1 day' else created_at end
+          where id = $1`,
+        [id, usd, how.state ?? "running", how.lease ?? null, how.old ?? false],
+      );
+      if (how.beat !== undefined) {
+        await asOwner(
+          "insert into worker_beat (worker, task_id, state, at) values ($1, $2, 'working', now() + $3::interval)",
+          [worker, id, how.beat],
+        );
+      }
+      return id;
+    }
+    const heldOf = async (id: string) => (await taskRow(id))?.held_usd;
+    const released = (id: string) =>
+      asOwner<{ detail: Record<string, unknown> }>(
+        "select detail from audit where action = 'task.hold_released' and object = $1",
+        [`task:${id}`],
+      );
+
+    it("releases the holds of runners that are gone, with an audit line, and keeps the others", async () => {
+      const gone = {
+        lapsed: await holding("5", { lease: "-1 minute" }),
+        staleBeat: await holding("2", { beat: "-2 minutes" }),
+        stoppedQuiet: await holding("1", { state: "stopped", old: true }),
+      };
+      const kept = {
+        // A call on its way in a task that a runner started and holds (pnpm model:try).
+        onItsWay: await holding("3", {}),
+        beating: await holding("4", { lease: "-1 minute", beat: "-5 seconds" }),
+        // Stopped a moment ago, maybe by a refusal while one of its calls is still on its way.
+        stoppedJustNow: await holding("0.5", { state: "stopped" }),
+        leased: await holding("0.25", { lease: "5 minutes" }),
+      };
+      const unrecorded = await holding("6", {});
+      await h.data.markUnrecorded(unrecorded, "ornek: a step that could not be written");
+      try {
+        expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+        for (const [name, id] of Object.entries(gone)) {
+          expect([name, await heldOf(id)]).toEqual([name, "0"]);
+          expect((await released(id)).map((r) => r.detail)).toEqual([
+            expect.objectContaining({ held_usd: expect.any(String) }),
+          ]);
+        }
+        expect((await released(gone.lapsed))[0]?.detail).toMatchObject({
+          held_usd: "5",
+          state: "running",
+        });
+        for (const [name, id] of Object.entries(kept)) {
+          expect([name, await heldOf(id)]).not.toEqual([name, "0"]);
+          expect(await released(id)).toEqual([]);
+        }
+        // A billed call with no step keeps its hold on purpose (events.md, "A hold with no step").
+        expect(await heldOf(unrecorded)).toBe("6");
+        expect(await released(unrecorded)).toEqual([]);
+      } finally {
+        await asOwner("delete from worker_beat where worker = 'ornek-sweep'");
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a runner killed mid-call no longer blocks its task's next call with its own hold", async () => {
+      // Probe G of the review: a cap of 1, and a stale hold of 5 left by a runner that died.
+      const taskId = await holding("5", { beat: "-2 minutes", worker: "ornek-reader" });
+      await asOwner("update task set budget_usd = 1 where id = $1", [taskId]);
+      try {
+        const answer = await model().ask(ask(taskId));
+        expect(answer.ok ? "ok" : answer.reason).toBe("ok");
+        expect(await heldOf(taskId)).toBe("0");
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+      }
+    });
   });
 });
 

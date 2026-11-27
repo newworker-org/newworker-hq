@@ -465,11 +465,47 @@ export function createModel(deps: ModelDeps) {
       return refused("cap", capReason, reserved.written);
     }
 
+    // For the two functions below, which TypeScript reads before the checks above.
+    const taskId: string = task.id;
+    const routedPrice: PriceRow = price;
     const started = clock.now();
     let reply: ModelReply;
     try {
       reply = await provider.create(request);
     } catch (cause) {
+      return failedCall(cause);
+    }
+    // From here the call was billed. Whatever throws before its step is tried still ends in a
+    // step that settles the hold at its worst case, or in markUnrecorded (inside record()).
+    let tried = false;
+    try {
+      return await billed(reply, () => {
+        tried = true;
+      });
+    } catch (cause) {
+      if (tried) throw cause; // record() wrote the step, or marked the task failed
+      const ended = clock.now();
+      const why = `the reply could not be read (${errorText(cause)}); priced at its worst case`;
+      log(`model call for task ${task.id}: ${why} of $${held}`);
+      await record(
+        {
+          ...base,
+          kind: "model",
+          verb: "asked",
+          state: "ok",
+          costUsd: held,
+          ms: ended.getTime() - started.getTime(),
+          error: cut(why),
+          message: null,
+          at: ended,
+        },
+        held,
+        `a reply that could not be read, priced at its worst case of $${held}`,
+      );
+      throw cause;
+    }
+
+    async function failedCall(cause: unknown): Promise<Answer> {
       const ended = clock.now();
       const reason = errorText(cause);
       const step = await record(
@@ -489,58 +525,63 @@ export function createModel(deps: ModelDeps) {
       );
       return { ok: false, why: "failed", reason, step };
     }
-    const ended = clock.now();
-    const usage = reply.usage;
-    const tokens = billedTokens(usage);
-    const said = `${reply.model}: ${tokens.input} in, ${tokens.output} out, ${tokens.cacheRead} cache read, ${tokens.cacheWrite5m + tokens.cacheWrite1h} cache write`;
-    log(`model call for task ${task.id} billed (${said})`);
 
-    // The price of the model that answered. One with no price is priced as the routed model,
-    // and the step says so.
-    const flags: string[] = [];
-    let priceUsed = price;
-    if (reply.model !== plan.model) {
-      let own: PriceRow | null = null;
-      try {
-        own = await data.priceOn(reply.model, day);
-      } catch (cause) {
-        log(`the price of ${reply.model} could not be read: ${errorText(cause)}`);
+    /** A call that answered: its tokens, its cost and its step. "trying" is said just before. */
+    async function billed(reply: ModelReply, trying: () => void): Promise<Answer> {
+      const ended = clock.now();
+      const usage = reply.usage;
+      const tokens = billedTokens(usage);
+      const said = `${reply.model}: ${tokens.input} in, ${tokens.output} out, ${tokens.cacheRead} cache read, ${tokens.cacheWrite5m + tokens.cacheWrite1h} cache write`;
+      log(`model call for task ${taskId} billed (${said})`);
+
+      // The price of the model that answered. One with no price is priced as the routed model,
+      // and the step says so.
+      const flags: string[] = [];
+      let priceUsed = routedPrice;
+      if (reply.model !== plan.model) {
+        let own: PriceRow | null = null;
+        try {
+          own = await data.priceOn(reply.model, day);
+        } catch (cause) {
+          log(`the price of ${reply.model} could not be read: ${errorText(cause)}`);
+        }
+        if (own) priceUsed = own;
+        else
+          flags.push(`${reply.model} answered and has no price on ${day}; priced as ${plan.model}`);
       }
-      if (own) priceUsed = own;
-      else
-        flags.push(`${reply.model} answered and has no price on ${day}; priced as ${plan.model}`);
-    }
-    const cost = costOf(priceUsed, tokens, { guess: true });
-    if (cost.guessed.length > 0) {
-      flags.push(
-        `priced without ${cost.guessed.join(", ")} of ${priceUsed.model} from ${priceUsed.valid_from}`,
+      const cost = costOf(priceUsed, tokens, { guess: true });
+      if (cost.guessed.length > 0) {
+        flags.push(
+          `priced without ${cost.guessed.join(", ")} of ${priceUsed.model} from ${priceUsed.valid_from}`,
+        );
+      }
+      const flag = flags.length === 0 ? null : flags.join("; ");
+      if (flag) log(`model call for task ${taskId}: ${flag}`);
+      const costUsd = attoToUsd(cost.atto);
+      log(`model call for task ${taskId} cost $${costUsd}`);
+      trying();
+      const step = await record(
+        {
+          ...base,
+          kind: "model",
+          verb: "asked",
+          state: "ok",
+          model: reply.model,
+          tokensIn: usage.input_tokens,
+          tokensOut: usage.output_tokens,
+          tokensCacheRead: usage.cache_read_input_tokens,
+          tokensCacheWrite: usage.cache_creation_input_tokens,
+          costUsd,
+          ms: ended.getTime() - started.getTime(),
+          error: cut(flag),
+          message: card?.keepMessages ? { request, reply } : null,
+          at: ended,
+        },
+        held,
+        `${said}, $${costUsd}`,
       );
+      return { ok: true, message: reply, costUsd, step };
     }
-    const flag = flags.length === 0 ? null : flags.join("; ");
-    if (flag) log(`model call for task ${task.id}: ${flag}`);
-    const costUsd = attoToUsd(cost.atto);
-    log(`model call for task ${task.id} cost $${costUsd}`);
-    const step = await record(
-      {
-        ...base,
-        kind: "model",
-        verb: "asked",
-        state: "ok",
-        model: reply.model,
-        tokensIn: usage.input_tokens,
-        tokensOut: usage.output_tokens,
-        tokensCacheRead: usage.cache_read_input_tokens,
-        tokensCacheWrite: usage.cache_creation_input_tokens,
-        costUsd,
-        ms: ended.getTime() - started.getTime(),
-        error: cut(flag),
-        message: card?.keepMessages ? { request, reply } : null,
-        at: ended,
-      },
-      held,
-      `${said}, $${costUsd}`,
-    );
-    return { ok: true, message: reply, costUsd, step };
   }
 
   return { ask };

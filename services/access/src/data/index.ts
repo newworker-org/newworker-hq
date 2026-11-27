@@ -23,6 +23,7 @@ import {
   type Refusal,
   type Reserved,
   refuse,
+  releaseDeadHolds,
   reserve,
   spentBetween,
   writeStep,
@@ -45,6 +46,7 @@ export type {
   MonthWindow,
   NewStep,
   Refusal,
+  ReleasedHold,
   Reserved,
   ReserveView,
   Spend,
@@ -188,6 +190,8 @@ export function createData(pool: DbPool) {
     /** A billed call whose step could not be written: the task is failed, with a handover. */
     markUnrecorded: (taskId: string, handover: string) =>
       work(pool, (tx) => markUnrecorded(tx, taskId, handover)),
+    /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
+    releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
 
     // ---------- tasks and beats ----------

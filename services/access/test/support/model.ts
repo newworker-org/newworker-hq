@@ -26,6 +26,8 @@ export class FakeModel implements ModelProvider {
   answersAs: string | null = null;
   /** Run while a call is on its way, after it was sent and before it answers. */
   during: (() => Promise<void>) | null = null;
+  /** When set, the reply as it comes back, in place of the one made from "usage". */
+  answer: unknown = null;
 
   constructor(private readonly clock?: TestClock) {}
 
@@ -41,6 +43,7 @@ export class FakeModel implements ModelProvider {
     if (this.during) await this.during();
     this.clock?.move(this.takesMs);
     if (this.fail) throw this.fail;
+    if (this.answer !== null) return this.answer as ModelReply;
     return reply(this.answersAs ?? request.model, this.usage);
   }
 }

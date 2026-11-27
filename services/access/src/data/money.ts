@@ -11,6 +11,7 @@
 // under.
 
 import type { PriceRow } from "../model/price.js";
+import { writeAudit } from "./audit.js";
 import type { Tx } from "./tx.js";
 
 export type TaskForMoney = {
@@ -92,6 +93,8 @@ export async function moneyPlan(
   tx: Tx,
   input: { taskId: string; job: string; day: string; month: MonthWindow },
 ): Promise<MoneyPlan> {
+  // First the holds whose runner is gone, so that no cap counts them against this call.
+  await releaseDeadHolds(tx);
   const tasks = await tx.query<TaskForMoney>(
     "select id, brain_id, worker, state, budget_usd::text from task where id = $1",
     [input.taskId],
@@ -167,10 +170,75 @@ export async function reserve(
  * held_usd, so the caps still count the call at its worst case.
  */
 export async function markUnrecorded(tx: Tx, taskId: string, handover: string): Promise<void> {
-  await tx.query(
-    "update task set state = 'failed', lease_until = null, handover = $2 where id = $1",
+  const rows = await tx.query<{ held: string }>(
+    `update task set state = 'failed', lease_until = null, handover = $2 where id = $1
+     returning held_usd::text as held`,
     [taskId, handover],
   );
+  // The sweep below reads this line and leaves the hold alone.
+  await writeAudit(tx, null, UNRECORDED, `task:${taskId}`, { held_usd: rows[0]?.held ?? null });
+}
+
+/** The audit line of a billed call with no step. Its task's hold is kept on purpose. */
+export const UNRECORDED = "task.unrecorded";
+/** The audit line of a hold the sweep released. */
+export const HOLD_RELEASED = "task.hold_released";
+/** No beat for this long means the runner is stuck (events.md, "Alive"). */
+export const STUCK_AFTER = "60 seconds";
+/**
+ * A task that is no longer running may still have a call on its way: a refusal in the same
+ * task can stop it while another call waits for its answer. A call takes at most 10 minutes
+ * (CALL_TIMEOUT_MS in src/model/anthropic.ts). After this long with no beat and no step, it
+ * has none.
+ */
+export const QUIET_AFTER = "15 minutes";
+
+export type ReleasedHold = { task: string; held: string; state: string };
+
+/**
+ * The sweep: releases the holds whose runner is gone, so a runner that died mid-call does not
+ * block the caps for good. Each release writes an audit line. A runner is gone when its task has
+ * no beat in the last STUCK_AFTER and one of these holds:
+ *   - the task is running and its lease ran out
+ *   - the task is running and had a beat, which stopped (pnpm model:try, killed mid-call)
+ *   - the task is not running, was made more than QUIET_AFTER ago, and has had no step since
+ * Never released: the hold of a billed call whose step could not be written (markUnrecorded):
+ * events.md says it stays counted. Nor a running task with no lease and no beat: that is a
+ * runner that holds its task and does not beat, with a call on its way.
+ *
+ * It runs at the start of every call, in moneyPlan, before the first cap check reads the holds.
+ * It needs no month's lock: it only takes away holds that no call is on its way for, so a call
+ * that reads the month at the same moment sees too much, never too little. Rows another piece
+ * of work has locked are skipped, never waited for, so it never waits in a circle with
+ * reserve(): that work is writing a step or a hold of its own.
+ */
+export async function releaseDeadHolds(tx: Tx): Promise<ReleasedHold[]> {
+  const rows = await tx.query<ReleasedHold>(
+    `with dead as (
+       select t.id, t.held_usd, t.state
+         from task t
+        where t.held_usd > 0
+          and not exists (select 1 from audit a where a.action = $1 and a.object = 'task:' || t.id::text)
+          and not exists (select 1 from worker_beat b
+                           where b.task_id = t.id and b.at > now() - $2::interval)
+          and (   (t.state = 'running' and t.lease_until < now())
+               or (t.state = 'running' and exists (select 1 from worker_beat b where b.task_id = t.id))
+               or (t.state <> 'running'
+                   and t.created_at < now() - $3::interval
+                   and not exists (select 1 from run_step s
+                                    where s.task_id = t.id and s.at > now() - $3::interval)))
+        for update of t skip locked)
+     update task t set held_usd = 0 from dead where t.id = dead.id
+     returning t.id::text as task, dead.held_usd::text as held, dead.state`,
+    [UNRECORDED, STUCK_AFTER, QUIET_AFTER],
+  );
+  for (const row of rows) {
+    await writeAudit(tx, null, HOLD_RELEASED, `task:${row.task}`, {
+      held_usd: row.held,
+      state: row.state,
+    });
+  }
+  return rows;
 }
 
 /** One step, as the wrapper writes it. The Brain comes from the task row. */
