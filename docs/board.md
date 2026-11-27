@@ -8,8 +8,8 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 |---|---|---|---|---|
 | C1 | Plan, four contracts, first migration | coordinator | done | `docs/`, `db/migrations/0001_core.sql` |
 | R1 | Check open-source picks, licences, free-tier limits, model prices | research | done | `docs/decisions/0002-checked-facts.md`, picks changed in `0001-stack.md` |
-| D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | done | published as preview v4, waits for Muhammed's reaction |
-| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | done | published as preview v5, waits for Muhammed's "this is it" |
+| D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | done | published as preview v4, followed by v5 |
+| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | done | published as preview v5. Muhammed agreed on 2026-11-27; copied to `design/prototype/hq-preview-v5.html`, design locked |
 
 ## Phase 1: skeleton online
 
@@ -48,10 +48,14 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 - The first three Brains: Muse, IDEMA and newworker.
 - A dot does not need a document behind it. It can be structured data in our format, typed by hand or loaded from a sheet.
 
+## Decided by Muhammed on 2026-11-27
+
+- Preview v5 is the design ("agreed on latest preview"). It lives in `design/prototype/hq-preview-v5.html`.
+- "Continue with your best picks" on what was still open. So: sign-in is the e-mail-code gate alone, with no extra password. Hosting stays on Cloudflare at 5 dollars a month. The HQ is a sibling of the product with a shared spine, as `docs/decisions/0003-technical-book.md` says.
+
 ## Waiting on Muhammed
 
 - Cloudflare Workers Paid (5 dollars a month). A Cloudflare API token and the account id stored as repository secrets.
 - A database (Neon, Frankfurt) and the Claude key, both stored as repository secrets.
 - At deploy: the two allowed e-mail addresses in Cloudflare Access.
 - A small folder of real, non-sensitive files to test the drop.
-- Whether the two engineers reuse this code. See decision 3.
