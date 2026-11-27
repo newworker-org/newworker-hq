@@ -93,24 +93,25 @@ class Harness:
         content: bytes,
         *,
         file_date: str | None = None,
+        meta: dict[str, str] | None = None,
         path: str | None = None,
         state: str = "received",
         keep_copy: bool = True,
     ) -> str:
-        """What the Keep step does: the raw copy in the store, and the record at level 3."""
+        """What the Keep step does: the raw copy in the store, and the record at level 3.
+        `file_date` is the file's own modification time (record.file_date), as a timestamp."""
         sha = hashlib.sha256(content).hexdigest()
         key = raw_key(brain_id, sha)
         if keep_copy:
             source = self.store.root.parent / f"in-{secrets.token_hex(4)}"
             source.write_bytes(content)
             self.store.put_file(key, source)
-        meta: dict[str, str] = {"file_name": name}
-        if file_date:
-            meta["file_date"] = file_date
+        given = {"file_name": name, **(meta or {})}
         row = await one(
             """insert into record (brain_id, kind, origin, title, path, bytes, sha256, storage_key,
-                                   sensitivity, state, meta)
-               values ($1, 'file', 'upload', $2, $3, $4, $5, $6, 3, $7, $8::jsonb)
+                                   sensitivity, state, meta, file_date)
+               values ($1, 'file', 'upload', $2, $3, $4, $5, $6, 3, $7, $8::jsonb,
+                       $9::text::timestamptz)
                returning id::text""",
             brain_id,
             name,
@@ -119,7 +120,8 @@ class Harness:
             sha,
             key,
             state,
-            json.dumps(meta),
+            json.dumps(given),
+            file_date,
         )
         return str(row["id"])
 

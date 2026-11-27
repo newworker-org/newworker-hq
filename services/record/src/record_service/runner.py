@@ -7,6 +7,12 @@
 Its task's input is {"record_id": "<uuid>"}, and the task's own brain_id names the Brain.
 `fetcher` is not built yet: each of its tasks ends as failed and says so.
 
+A paused worker (its switch off in `worker_switch`) takes no task. When a file is read into
+text (`record.parsed`), the runner starts a waiting task for each worker whose card starts on
+that event, as far as the database allows (cards.py, and data.md "Follow-up tasks from the
+record service"). Such a task has no money: the access service's worker loop gives it its
+budget and starts it (task A2).
+
 One task at a time per runner. More runners on more machines take more tasks: the database
 hands each task to one of them. While a task runs, its beat is rewritten every 5 seconds and
 its lease renewed with it. A runner that stops without a word leaves a lease that runs out,
@@ -25,9 +31,9 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Sequence
-from datetime import date
 from pathlib import Path
 
+from .cards import followers
 from .db import (
     READABLE,
     Data,
@@ -66,18 +72,6 @@ def _target(record: RecordToRead) -> str:
     return shown[:_TARGET_MAX]
 
 
-def _file_date(record: RecordToRead) -> date | None:
-    """The date the file had where it came from, as the Keep step wrote it. Never the date
-    of the stored copy on disk: that is only the day the copy was made."""
-    value = record.meta.get("file_date")
-    if not isinstance(value, str):
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
-
-
 def _pages(numbers: Sequence[int]) -> str:
     shown = ", ".join(str(n) for n in numbers[:10])
     return shown + (f" and {len(numbers) - 10} more" if len(numbers) > 10 else "")
@@ -114,6 +108,10 @@ class Runner:
         self.settings = settings
         self.child_command = tuple(child_command)
         self.log = log
+        found = followers(settings.workers_dir)
+        self.follow_ups = found.workers
+        for problem in found.problems:
+            log(f"record runner: a worker card was left out: {problem}")
 
     # ---------- the loop ----------
 
@@ -310,7 +308,9 @@ class Runner:
                     path,
                     mime=record.mime,
                     name=name if isinstance(name, str) else record.title,
-                    file_date=_file_date(record),
+                    # The file's own date as the Keep step gave it. Never the stored copy's date
+                    # on disk: that is only the day the copy was made.
+                    file_date=record.file_day,
                     limits=self.settings.read,
                     command=self.child_command,
                 )
@@ -359,8 +359,13 @@ class Runner:
         )
         if key is not None:
             self.storage.put_text(key, outcome.text)
-        written = await self.data.write_reading(
-            task, record.id, outcome, text_key=key, handover=handover_for(outcome)
+        written, started = await self.data.write_reading(
+            task,
+            record.id,
+            outcome,
+            text_key=key,
+            handover=handover_for(outcome),
+            follow_ups=self.follow_ups,
         )
         if written == "written":
             await self.data.add_step(
@@ -373,6 +378,11 @@ class Runner:
                 error=outcome.reason,
             )
             self.log(f"task {task.id}: {outcome.state}. {handover_for(outcome)}")
+            for worker in started:
+                await self.data.add_step(
+                    task, kind="action", verb="queued", target=worker, state="ok"
+                )
+                self.log(f"task {task.id}: started a waiting task for {worker}")
         else:
             await self.data.add_step(
                 task,

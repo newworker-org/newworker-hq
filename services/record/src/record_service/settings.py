@@ -43,6 +43,9 @@ class RunnerSettings:
     beat_seconds: float = BEAT_SECONDS
     retry_seconds: float = 30.0
     """A task given back after an error waits this long, times its attempts, before it is due."""
+    workers_dir: Path | None = None
+    """The worker cards (workers/*.yaml). They say which workers start after a file is read.
+    None: no follow-up tasks are started."""
 
 
 def repository_root() -> Path | None:
@@ -101,6 +104,19 @@ def storage_dir(env: Mapping[str, str]) -> Path:
     return path.resolve()
 
 
+def workers_dir(env: Mapping[str, str]) -> Path | None:
+    """HQ_WORKERS_DIR, or the checkout's workers/ folder. A relative path is taken from the
+    repository's root. None when it is not set and the package is installed elsewhere."""
+    raw = env.get("HQ_WORKERS_DIR", "").strip()
+    root = repository_root()
+    if not raw:
+        return (root / "workers").resolve() if root else None
+    path = Path(raw)
+    if not path.is_absolute():
+        path = (root or Path.cwd()) / path
+    return path.resolve()
+
+
 def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
     env = os.environ if env is None else env
     url = env.get("RECORD_DATABASE_URL", "").strip()
@@ -119,4 +135,5 @@ def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
         lease_seconds=lease,
         max_attempts=int(_number(env, "HQ_RECORD_MAX_ATTEMPTS", 3, 1, 20)),
         poll_seconds=_number(env, "HQ_RECORD_POLL_SECONDS", 2.0, 0.1, 300),
+        workers_dir=workers_dir(env),
     )

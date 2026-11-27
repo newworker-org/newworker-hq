@@ -170,6 +170,13 @@ most `HQ_READ_MEMORY_MB` (1536). The memory cap works on Linux only; elsewhere t
 so when it starts. A file that has no text yet waits as "needs text recognition"; one the reader
 does not read is skipped, with the reason. More runners can run at once: each task goes to one.
 
+A worker whose switch is off (`worker_switch`) takes no task until it is on again. When a file
+is read into text, the runner starts a waiting task for each worker whose card in `workers/`
+(`HQ_WORKERS_DIR`) has `record.parsed` in its `starts_on`, if that worker's current card in the
+database says so too. Such a task has no money and nobody takes it yet: the access service's
+worker loop gives it its budget (task A2). A document that states no date of its own takes
+the day of `record.file_date` in UTC: the file's modification time, which `file:keep` writes.
+
 ### Model calls
 
 | Command | What it does |

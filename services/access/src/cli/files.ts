@@ -43,11 +43,6 @@ export function storageDir(env: NodeJS.ProcessEnv): string {
   return isAbsolute(given) ? given : resolve(REPO, given);
 }
 
-/** The day of an instant in UTC, YYYY-MM-DD: the same day wherever the command runs. */
-export function utcDay(at: Date): string {
-  return at.toISOString().slice(0, 10);
-}
-
 const EARLIEST = Date.UTC(1980, 0, 1);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -224,7 +219,6 @@ export async function fileKeep(
             storageKey,
             batchId,
             fileDate,
-            fileDay: fileDate ? utcDay(fileDate) : null,
           });
           if (result.kept) {
             kept += 1;
