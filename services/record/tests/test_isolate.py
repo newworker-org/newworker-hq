@@ -4,13 +4,17 @@ No database."""
 
 import ast
 import asyncio
+import json
 import os
+import platform
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from office_builder import build_docx, build_xlsx, sheet_xml, w_para
@@ -271,6 +275,7 @@ def test_the_child_dies_with_the_runner(tmp_path: Path, note: Path) -> None:
     process = subprocess.Popen(
         [sys.executable, "-I", "-c", runner, str(note), str(marker), str(FAKE)],
         stdin=subprocess.DEVNULL,
+        env={"TMPDIR": str(tmp_path)},  # the killed runner's reading folder is left in here
     )
     child = 0
     try:
@@ -341,6 +346,20 @@ def test_the_child_cannot_write_an_answer_larger_than_the_cap(
     assert found.reason.startswith("the reader's answer was larger than the cap")
 
 
+@pytest.mark.skipif(not hasattr(os, "getuid") or os.getuid() != 0, reason="needs root to chown")
+def test_a_stale_folder_of_another_user_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    theirs = tmp_path / "hq-read-baskasinin"
+    theirs.mkdir()
+    stale = time.time() - 3600
+    os.utime(theirs, (stale, stale))
+    os.chown(theirs, 65534, 65534)
+    assert isolate.clear_stale_folders(older_than_seconds=600) == 0
+    assert theirs.exists()
+
+
 def test_folders_a_killed_runner_left_behind_are_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -357,3 +376,97 @@ def test_folders_a_killed_runner_left_behind_are_removed(
     assert isolate.clear_stale_folders(older_than_seconds=600) == 1
     assert not old.exists()
     assert new.exists() and other.exists()
+
+
+# Each rule of the filter, one by one (x86_64: the numbers in the probes are x86_64's).
+
+x86_64_only = pytest.mark.skipif(
+    not LINUX or platform.machine().lower() != "x86_64", reason="the probes use x86_64 numbers"
+)
+
+REFUSED = {
+    "execve": "EPERM",
+    "clone3": "ENOSYS",
+    "ptrace": "EPERM",
+    "process_vm_readv": "EPERM",
+    "process_vm_writev": "EPERM",
+    "io_uring_setup": "EPERM",
+    "io_uring_enter": "EPERM",
+    "io_uring_register": "EPERM",
+    "pidfd_open": "EPERM",
+    "pidfd_getfd": "EPERM",
+    "socket": "EPERM",
+    "connect": "EPERM",
+    "kill_runner": "EPERM",
+    "kill_self": "ok",
+    "tgkill_runner": "EPERM",
+    "prctl_pdeathsig": "EPERM",
+    "ioctl_tcgets": "ENOTTY",
+    "ioctl_other": "EPERM",
+    "memfd_create": "EPERM",
+}
+
+
+@pytest.fixture(scope="module")
+def probed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    folder = tmp_path_factory.mktemp("probes")
+    path = folder / "örnek.txt"
+    path.write_text("Örnek A.Ş. yeni bir depo açtı.\n", encoding="utf-8")
+    marker = folder / "seen.json"
+    found = read(path, fake("probes"), name=str(marker))
+    assert isinstance(found, Reading), found
+    assert found.state == "parsed"
+    seen: dict[str, Any] = json.loads(marker.read_text(encoding="utf-8"))
+    return seen
+
+
+@x86_64_only
+@pytest.mark.parametrize("call", sorted(REFUSED))
+def test_each_rule_of_the_filter_holds(probed: dict[str, Any], call: str) -> None:
+    assert probed["calls"][call] == REFUSED[call]
+
+
+@x86_64_only
+def test_the_child_holds_no_capability_and_cannot_gain_one(probed: dict[str, Any]) -> None:
+    status = probed["status"]
+    for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+        assert int(status[name], 16) == 0, name
+    assert status["NoNewPrivs"] == "1"
+    assert status["Seccomp"] == "2"
+
+
+@x86_64_only
+@pytest.mark.parametrize("which", ["old_abi", "x32"])
+def test_a_call_through_another_abi_kills_the_child(note: Path, which: str) -> None:
+    found = read(note, fake(which))
+    assert isinstance(found, Failure)
+    assert found.reason == "the reader crashed (SIGSYS)"
+
+
+@linux_only
+def test_a_child_that_cannot_be_closed_off_does_not_read(note: Path) -> None:
+    found = read(note, fake("unconfined"))
+    assert isinstance(found, Failure)
+    assert found.reason == isolate.NOT_CLOSED_OFF
+    assert "could not be closed off" in found.detail
+
+
+@linux_only
+def test_the_child_holds_none_of_the_runner_s_files(tmp_path: Path, note: Path) -> None:
+    """Even a file the runner left open to be passed on, and a connection it holds."""
+    marker = tmp_path / "fds.json"
+    left, right = socket.socketpair()
+    keep_open = os.open(note, os.O_RDONLY)
+    os.set_inheritable(keep_open, True)
+    left.set_inheritable(True)
+    try:
+        found = read(note, fake("fds"), name=str(marker))
+    finally:
+        os.close(keep_open)
+        left.close()
+        right.close()
+    assert isinstance(found, Reading), found
+    seen = json.loads(marker.read_text(encoding="utf-8"))
+    assert sorted(seen) == ["0", "1", "2"]
+    assert seen["0"] == seen["1"] == "/dev/null"
+    assert seen["2"].endswith("/stderr.txt")

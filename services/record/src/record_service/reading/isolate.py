@@ -6,13 +6,17 @@ runner gets a plain reason instead.
 
 The child is a fresh interpreter (not a fork), so it shares no database connection, no open
 file and no memory with the runner. It gets an empty environment, so it holds no address and
-no password. It gets the file's path in a job file and leaves its answer in a file next to it.
+no password. It is started with only /dev/null and its stderr file open (close_fds), so it
+holds none of the runner's files: no database connection. It gets the file's path in a job file
+and leaves its answer in a file next to it.
 
 Nothing the child starts may outlive the read. On Linux the child cannot start a process at all
-(a seccomp filter, see confine.py) and dies with the runner (PR_SET_PDEATHSIG). As a second line
-the runner, after every read, kills the child's process group and then every process that came
-back to it as an orphan (it is a child subreaper). Elsewhere only the process group is killed:
-a process there that left the group by setsid could outlive the read.
+(a seccomp allow-list, see confine.py), and it dies with the runner (PR_SET_PDEATHSIG). When it
+cannot set these up it does not read (exit code 5). As a second line, the runner kills the
+child's process group while the child is still there to hold the group's number, and after
+every read kills every process that came back to it as an orphan (it is a child subreaper).
+Elsewhere than Linux only the process group is killed, and only when the child itself had to
+be stopped: a process there that the child started could outlive the read.
 """
 
 import asyncio
@@ -31,7 +35,7 @@ from pathlib import Path
 
 from ..reader.result import Limits
 from ..settings import ReadLimits
-from .child import EXIT_BAD_JOB, EXIT_OUT_OF_MEMORY, EXIT_TOO_LARGE
+from .child import EXIT_BAD_JOB, EXIT_NOT_CLOSED_OFF, EXIT_OUT_OF_MEMORY, EXIT_TOO_LARGE
 from .confine import LINUX, become_subreaper, orphans
 from .wire import BadAnswer, Reading, from_wire
 
@@ -47,6 +51,8 @@ headings. The child's RLIMIT_FSIZE stops a larger write, and the runner refuses 
 before it reads one byte of it."""
 
 _FOLDER_PREFIX = "hq-read-"
+
+NOT_CLOSED_OFF = "this machine could not close the reader off, so the file was not read"
 
 _LIVE: set[int] = set()
 """The reading children that are running now. Never swept as orphans."""
@@ -74,11 +80,14 @@ def _quiet() -> contextlib.suppress:
 
 def _kill(process: asyncio.subprocess.Process) -> None:
     """Kills the child's process group: the child and anything it started that is still in
-    the group. Also after the child ended, since something it started may be left."""
+    the group. Only while the child is not yet reaped: until then it holds the group's
+    number, so the number cannot have passed to a new, unrelated group."""
+    if process.returncode is not None:
+        return
     try:
         if hasattr(os, "killpg"):
             os.killpg(process.pid, signal.SIGKILL)
-        elif process.returncode is None:
+        else:
             process.kill()
     except (ProcessLookupError, PermissionError):
         pass
@@ -153,7 +162,6 @@ async def _end(process: asyncio.subprocess.Process) -> None:
     """After a read, whichever way it ended: nothing the child started is left running."""
     _kill(process)
     await process.wait()
-    _kill(process)
     _LIVE.discard(process.pid)
     await sweep()
 
@@ -203,6 +211,8 @@ async def read_in_child(
                     env={},
                     cwd=folder,
                     start_new_session=True,
+                    close_fds=True,
+                    pass_fds=(),
                 )
             _LIVE.add(process.pid)
         finally:
@@ -228,6 +238,8 @@ async def read_in_child(
                 f"reading needed more memory than the cap of {_megabytes(limits.memory_bytes)}",
                 detail,
             )
+        if code == EXIT_NOT_CLOSED_OFF:
+            return Failure(NOT_CLOSED_OFF, detail)
         if code == EXIT_TOO_LARGE:
             return Failure(
                 f"the reader's answer was larger than the cap of {_megabytes(ANSWER_MAX)}", detail

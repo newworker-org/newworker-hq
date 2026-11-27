@@ -1,24 +1,35 @@
 """Linux calls that close the reading child off, and that let the runner clear up after it.
 
-In the child (before the reader is loaded):
+In the child, before the reader is loaded, in this order:
   - die_with_parent: the kernel kills the child when the runner dies, even by SIGKILL
     (PR_SET_PDEATHSIG). A child whose runner is already gone stops at once.
-  - no_new_processes: a seccomp filter. From then on the child cannot start a process or a
-    program (fork, vfork, clone without CLONE_THREAD, execve), open a socket, or look into
-    another process (ptrace, process_vm_readv/writev). Threads still work. The call needs no
-    rights: it works for a plain user and for root alike, because the child first gives up the
-    right to gain any (PR_SET_NO_NEW_PRIVS). Only on x86_64 and aarch64; elsewhere it is not
-    set and the child says so.
+  - drop_capabilities: the child gives up every capability, from all its sets and from the
+    bounding set. A child that runs as root then has no more rights over other processes
+    than a plain user: it cannot open the runner (which is not dumpable) or take its files.
+  - allow_only_reading: PR_SET_NO_NEW_PRIVS, then a seccomp filter that is an allow-list:
+    the system calls a read needs, and nothing else. Every other call fails with EPERM.
+    So the child cannot start a process or a program, open a socket (also not through
+    io_uring), look into or take from another process (ptrace, process_vm_*, pidfd_*),
+    signal any process but itself, or undo PR_SET_PDEATHSIG (prctl is not on the list).
+    Threads still work. A call made through another ABI (32-bit int 0x80, x32 numbers)
+    kills the child. The call needs no rights: it works for a plain user and for root.
+
+The list was made on Linux x86_64 by tracing the child with strace while it read text,
+Markdown, CSV, HTML, PDF (plain, encrypted and broken), docx, xlsx, pptx, a zip, a picture,
+an empty file and random bytes, plus the calls Python makes to end, to abort and to run a
+thread. The aarch64 numbers are the kernel's generic ones for the same calls. They were not
+run on an aarch64 machine. If one is missing there, a read fails; it never runs open.
+
+Elsewhere than Linux each of these does nothing and says so by its return value. On Linux,
+the child refuses to read when any of them fails (child.py).
 
 In the runner:
   - become_subreaper: anything the child started, and that outlived it, comes back to the
     runner instead of to init (PR_SET_CHILD_SUBREAPER). So the runner can find it.
+  - hide_from_same_user: other processes of the runner's user can no longer read the
+    runner's environment or memory under /proc (PR_SET_DUMPABLE 0). This holds against a
+    plain user, and against a root process with no capabilities, such as the child.
   - orphans: the runner's own child processes, read from /proc.
-  - hide_from_same_user: other processes of the runner's user (the reading child among them)
-    can no longer read the runner's environment or memory under /proc (PR_SET_DUMPABLE 0).
-    This holds against a plain user. A process running as root can still read them.
-
-Elsewhere than Linux each of these does nothing and says so by its return value.
 """
 
 import ctypes
@@ -26,45 +37,193 @@ import os
 import platform
 import struct
 import sys
+from dataclasses import dataclass
 
 LINUX = sys.platform.startswith("linux")
 
 _PR_SET_PDEATHSIG = 1
 _PR_SET_DUMPABLE = 4
 _PR_SET_SECCOMP = 22
+_PR_CAPBSET_DROP = 24
 _PR_SET_CHILD_SUBREAPER = 36
 _PR_SET_NO_NEW_PRIVS = 38
+_PR_CAP_AMBIENT = 47
+_PR_CAP_AMBIENT_CLEAR_ALL = 4
 _SECCOMP_MODE_FILTER = 2
+_CAP_VERSION_3 = 0x20080522
 
 _RET_ALLOW = 0x7FFF0000
 _RET_KILL_PROCESS = 0x80000000
+_RET_ERRNO = 0x00050000
 _EPERM = 1
 _ENOSYS = 38
 _CLONE_THREAD = 0x00010000
+_TCGETS = 0x5401
+_X32_BIT = 0x40000000
 
-# BPF: load a word, jump if equal, jump if any bit set, return.
+# BPF: load a word, jump if equal, jump if any bit set, jump if greater or equal, return.
+# A jump only goes forward.
 _LD_ABS = 0x20
 _JEQ = 0x15
 _JSET = 0x45
 _JGE = 0x35
 _RET = 0x06
 
-# (audit arch, clone, clone3, the other calls refused with EPERM)
-_ARCHES: dict[str, tuple[int, int, int, tuple[int, ...]]] = {
-    # x86_64: fork 57, vfork 58, execve 59, execveat 322, socket 41, socketpair 53,
-    # ptrace 101, process_vm_readv 310, process_vm_writev 311
-    "x86_64": (0xC000003E, 56, 435, (57, 58, 59, 322, 41, 53, 101, 310, 311)),
-    # aarch64 has no fork or vfork: execve 221, execveat 281, socket 198, socketpair 199,
-    # ptrace 117, process_vm_readv 270, process_vm_writev 271
-    "aarch64": (0xC00000B7, 220, 435, (221, 281, 198, 199, 117, 270, 271)),
+# Offsets in struct seccomp_data: nr, arch, then each argument's low 32-bit word. The kernel
+# reads pid, signal and ioctl numbers as 32-bit values, so the low word is the whole value.
+_NR = 0
+_ARCH = 4
+
+
+def _arg(n: int) -> int:
+    return 16 + 8 * n
+
+
+# The calls a read needs, by name: (x86_64 number, aarch64 number or None).
+ALLOWED: dict[str, tuple[int, int | None]] = {
+    "read": (0, 63),
+    "write": (1, 64),
+    "close": (3, 57),
+    "stat": (4, None),
+    "fstat": (5, 80),
+    "lstat": (6, None),
+    "lseek": (8, 62),
+    "mmap": (9, 222),
+    "mprotect": (10, 226),
+    "munmap": (11, 215),
+    "brk": (12, 214),
+    "rt_sigaction": (13, 134),
+    "rt_sigprocmask": (14, 135),
+    "rt_sigreturn": (15, 139),
+    "pread64": (17, 67),
+    "readv": (19, 65),
+    "writev": (20, 66),
+    "access": (21, None),
+    "sched_yield": (24, 124),
+    "mremap": (25, 216),
+    "madvise": (28, 233),
+    "nanosleep": (35, 101),
+    "getpid": (39, 172),
+    "exit": (60, 93),
+    "uname": (63, 160),
+    "fcntl": (72, 25),
+    "getcwd": (79, 17),
+    "rename": (82, None),
+    "readlink": (89, None),
+    "gettimeofday": (96, 169),
+    "getrusage": (98, 165),
+    "sysinfo": (99, 179),
+    "getuid": (102, 174),
+    "getgid": (104, 176),
+    "geteuid": (107, 175),
+    "getegid": (108, 177),
+    "sigaltstack": (131, 132),
+    "gettid": (186, 178),
+    "futex": (202, 98),
+    "sched_getaffinity": (204, 123),
+    "getdents64": (217, 61),
+    "clock_gettime": (228, 113),
+    "clock_getres": (229, 114),
+    "clock_nanosleep": (230, 115),
+    "exit_group": (231, 94),
+    "openat": (257, 56),
+    "newfstatat": (262, 79),
+    "renameat": (264, None),
+    "readlinkat": (267, 78),
+    "faccessat": (269, 48),
+    "set_robust_list": (273, 99),
+    "renameat2": (316, 276),
+    "getrandom": (318, 278),
+    "statx": (332, 291),
+    "rseq": (334, 293),
+    "faccessat2": (439, 439),
 }
 
+# Calls allowed only with some arguments: (x86_64 number, aarch64 number).
+_CLONE = (56, 220)  # only for a thread (CLONE_THREAD)
+_CLONE3 = (435, 435)  # its flags are in memory a filter cannot read: "not there" (ENOSYS)
+_KILL = (62, 129)  # only to this process itself
+_TGKILL = (234, 131)  # only within this process itself (abort() uses it)
+_IOCTL = (16, 29)  # only TCGETS, the question "is this a terminal?"
 
-def _prctl(option: int, value: int = 0, pointer: object = None) -> bool:
-    """prctl with all five arguments given: some options refuse a call whose unused ones are
-    not zero."""
-    if not LINUX:
-        return False
+_AUDIT_ARCH = {"x86_64": 0xC000003E, "aarch64": 0xC00000B7}
+_CAPSET = {"x86_64": 126, "aarch64": 91}
+
+
+@dataclass(frozen=True, slots=True)
+class _Op:
+    code: int
+    k: int
+    yes: str | int = 0  # a label, or how many to skip
+    no: str | int = 0
+
+
+def _assemble(program: list[_Op | str]) -> bytes:
+    """Turns ops and labels into BPF, working out each jump from its label."""
+    where: dict[str, int] = {}
+    ops: list[_Op] = []
+    for item in program:
+        if isinstance(item, str):
+            where[item] = len(ops)
+        else:
+            ops.append(item)
+    out = []
+    for index, op in enumerate(ops):
+
+        def jump(to: str | int, index: int = index) -> int:
+            skip = to if isinstance(to, int) else where[to] - index - 1
+            if not 0 <= skip <= 255:
+                raise ValueError("a jump in the filter is too long")
+            return skip
+
+        out.append(struct.pack("=HBBI", op.code, jump(op.yes), jump(op.no), op.k))
+    return b"".join(out)
+
+
+def _filter(machine: str, own_pid: int) -> bytes:
+    """The allow-list for `machine`, for the process `own_pid`."""
+    slot = 0 if machine == "x86_64" else 1
+    allowed = sorted(n for pair in ALLOWED.values() if (n := pair[slot]) is not None)
+    program: list[_Op | str] = [
+        _Op(_LD_ABS, _ARCH),
+        _Op(_JEQ, _AUDIT_ARCH[machine], yes=1),
+        _Op(_RET, _RET_KILL_PROCESS),  # another ABI: never ours
+        _Op(_LD_ABS, _NR),
+    ]
+    if machine == "x86_64":
+        program += [_Op(_JGE, _X32_BIT, yes="kill")]
+    program += [
+        _Op(_JEQ, _CLONE[slot], yes="clone"),
+        _Op(_JEQ, _CLONE3[slot], yes="enosys"),
+        _Op(_JEQ, _KILL[slot], yes="first_arg_is_us"),
+        _Op(_JEQ, _TGKILL[slot], yes="first_arg_is_us"),
+        _Op(_JEQ, _IOCTL[slot], yes="ioctl"),
+    ]
+    program += [_Op(_JEQ, number, yes="allow") for number in allowed]
+    program += [
+        _Op(_RET, _RET_ERRNO | _EPERM),  # not on the list
+        "clone",
+        _Op(_LD_ABS, _arg(0)),
+        _Op(_JSET, _CLONE_THREAD, yes="allow", no="refuse"),
+        "first_arg_is_us",
+        _Op(_LD_ABS, _arg(0)),
+        _Op(_JEQ, own_pid, yes="allow", no="refuse"),
+        "ioctl",
+        _Op(_LD_ABS, _arg(1)),
+        _Op(_JEQ, _TCGETS, yes="allow", no="refuse"),
+        "enosys",
+        _Op(_RET, _RET_ERRNO | _ENOSYS),
+        "refuse",
+        _Op(_RET, _RET_ERRNO | _EPERM),
+        "kill",
+        _Op(_RET, _RET_KILL_PROCESS),
+        "allow",
+        _Op(_RET, _RET_ALLOW),
+    ]
+    return _assemble(program)
+
+
+def _libc() -> ctypes.CDLL:
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.restype = ctypes.c_int
     libc.prctl.argtypes = [
@@ -74,7 +233,19 @@ def _prctl(option: int, value: int = 0, pointer: object = None) -> bool:
         ctypes.c_ulong,
         ctypes.c_ulong,
     ]
-    return int(libc.prctl(option, value, pointer, 0, 0)) == 0
+    return libc
+
+
+def _prctl(option: int, value: int = 0, pointer: object = None) -> bool:
+    """prctl with all five arguments given: some options refuse a call whose unused ones are
+    not zero."""
+    if not LINUX:
+        return False
+    return int(_libc().prctl(option, value, pointer, 0, 0)) == 0
+
+
+def machine() -> str:
+    return platform.machine().lower()
 
 
 def die_with_parent(parent_pid: int, signal_number: int = 9) -> bool:
@@ -86,47 +257,49 @@ def die_with_parent(parent_pid: int, signal_number: int = 9) -> bool:
     return True
 
 
-def hide_from_same_user() -> bool:
-    return _prctl(_PR_SET_DUMPABLE, 0)
-
-
-def become_subreaper() -> bool:
-    return _prctl(_PR_SET_CHILD_SUBREAPER, 1)
-
-
-def _filter(machine: str) -> bytes:
-    arch, clone, clone3, refused = _ARCHES[machine]
-    code: list[tuple[int, int, int, int]] = [
-        (_LD_ABS, 0, 0, 4),  # the arch the call was made with
-        (_JEQ, 1, 0, arch),
-        (_RET, 0, 0, _RET_KILL_PROCESS),  # another ABI (32-bit calls on x86_64): never ours
-        (_LD_ABS, 0, 0, 0),  # the call's number
-    ]
-    if machine == "x86_64":  # the x32 numbers
-        code += [(_JGE, 0, 1, 0x40000000), (_RET, 0, 0, 0x00050000 | _EPERM)]
-    for number in refused:
-        code += [(_JEQ, 0, 1, number), (_RET, 0, 0, 0x00050000 | _EPERM)]
-    # clone3 hides its flags in memory a filter cannot read: say it is not there, so the
-    # C library falls back to clone, whose flags it can.
-    code += [(_JEQ, 0, 1, clone3), (_RET, 0, 0, 0x00050000 | _ENOSYS)]
-    code += [
-        (_JEQ, 0, 4, clone),
-        (_LD_ABS, 0, 0, 16),  # the low word of clone's flags
-        (_JSET, 0, 1, _CLONE_THREAD),
-        (_RET, 0, 0, _RET_ALLOW),  # a thread
-        (_RET, 0, 0, 0x00050000 | _EPERM),  # a process
-        (_RET, 0, 0, _RET_ALLOW),
-    ]
-    return b"".join(struct.pack("=HBBI", c, jt, jf, k) for c, jt, jf, k in code)
-
-
-def no_new_processes() -> bool:
-    """Installs the seccomp filter for this process and all it would start. False when this
-    system or machine cannot; then nothing was changed."""
-    machine = platform.machine().lower()
-    if not LINUX or machine not in _ARCHES:
+def drop_capabilities() -> bool:
+    """Gives up every capability: the bounding set (while the right to do so is still held),
+    the ambient set, then the permitted, effective and inheritable sets. True when none is
+    held. A plain user holds none to start with, and cannot empty its bounding set."""
+    if not LINUX or machine() not in _CAPSET:
         return False
-    program = _filter(machine)
+    try:
+        with open("/proc/sys/kernel/cap_last_cap", encoding="ascii") as file:
+            last = int(file.read())
+    except (OSError, ValueError):
+        last = 63
+    for cap in range(last + 1):
+        _prctl(_PR_CAPBSET_DROP, cap)  # refused without CAP_SETPCAP: then it holds none
+    libc = _libc()
+    libc.prctl(_PR_CAP_AMBIENT, _PR_CAP_AMBIENT_CLEAR_ALL, None, 0, 0)
+    header = (ctypes.c_uint32 * 2)(_CAP_VERSION_3, 0)
+    data = (ctypes.c_uint32 * 6)()  # two of (effective, permitted, inheritable), all empty
+    libc.syscall.restype = ctypes.c_long
+    if libc.syscall(ctypes.c_long(_CAPSET[machine()]), header, data) != 0:
+        return False
+    return capabilities_left() == 0
+
+
+def capabilities_left() -> int:
+    """The capabilities this process holds or could pass on, as one bit mask. The bounding
+    set is not counted: a plain user cannot empty it, and it only limits what a new program
+    could gain, which no new privileges and no execve already rule out."""
+    left = 0
+    with open("/proc/self/status", encoding="ascii") as file:
+        for row in file:
+            name, _, value = row.partition(":")
+            if name in ("CapInh", "CapPrm", "CapEff", "CapAmb"):
+                left |= int(value.strip(), 16)
+    return left
+
+
+def allow_only_reading() -> bool:
+    """Installs the seccomp allow-list for this process and anything it would start. False
+    when this system or machine cannot; then nothing was changed, except that the process
+    may have given up the right to gain rights (no new privileges)."""
+    if not LINUX or machine() not in _AUDIT_ARCH:
+        return False
+    program = _filter(machine(), os.getpid())
     buffer = ctypes.create_string_buffer(program, len(program))
 
     class SockFprog(ctypes.Structure):
@@ -136,6 +309,14 @@ def no_new_processes() -> bool:
     if not _prctl(_PR_SET_NO_NEW_PRIVS, 1):
         return False
     return _prctl(_PR_SET_SECCOMP, _SECCOMP_MODE_FILTER, ctypes.addressof(prog))
+
+
+def hide_from_same_user() -> bool:
+    return _prctl(_PR_SET_DUMPABLE, 0)
+
+
+def become_subreaper() -> bool:
+    return _prctl(_PR_SET_CHILD_SUBREAPER, 1)
 
 
 def orphans(parent: int) -> list[int]:
