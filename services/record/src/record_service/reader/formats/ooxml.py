@@ -306,8 +306,10 @@ class _Routes:
             for book in books:
                 if book in names:
                     ids = [
-                        tab.get(f"{{{_REL_NS}}}id") or tab.get("id")
+                        value  # the link id, under the transitional or the strict namespace
                         for tab in _all(ElementTree.fromstring(archive.read(book)), "sheet")
+                        for key, value in tab.attrib.items()
+                        if key.rpartition("}")[2] == "id" and key.startswith("{")
                     ]
                     if len(ids) != len(set(ids)):
                         raise Skip(SHARED_SHEET_REASON)

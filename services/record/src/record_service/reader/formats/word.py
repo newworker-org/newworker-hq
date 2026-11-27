@@ -105,6 +105,12 @@ def _learn_styles(root: Any, styles: _Styles) -> None:
     for style in root.find_children("w:style"):
         name = style.attributes.get("w:styleId", "")
         own[name] = _vanishes(_child(style, "w:rPr"))
+        if own[name] is None:
+            # Conditional looks of a table style (first row and so on): Word hides the text
+            # where they apply. We do not know where, so one that hides counts for all.
+            for part in style.find_children("w:tblStylePr"):
+                if _vanishes(_child(part, "w:rPr")):
+                    own[name] = True
         based[name] = _value(style, "w:basedOn") or ""
         is_default = style.attributes.get("w:default") in ("1", "true", "on")
         if is_default and style.attributes.get("w:type") == "paragraph":
@@ -128,6 +134,8 @@ def _without_hidden_runs(root: Any, styles: _Styles) -> None:
         node, paragraph_hides, table = todo.pop()
         if node.name == "w:tbl":
             table = _value(_child(node, "w:tblPr"), "w:tblStyle") or table
+        if node.name == "w:tr":  # a row may name its own table style
+            table = _value(_child(node, "w:tblPrEx"), "w:tblStyle") or table
         if node.name == "w:p":
             paragraph_hides = styles.paragraph(_value(_child(node, "w:pPr"), "w:pStyle"), table)
         kept = []

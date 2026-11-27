@@ -473,3 +473,46 @@ def test_one_sheet_part_under_many_tabs_is_refused(tmp_path: Path, same_id: bool
 def test_one_sheet_part_under_one_tab_is_still_read(tmp_path: Path) -> None:
     found = read(tmp_path, "bir.xlsx", build_xlsx([("Örnek", sheet_xml([["Örnek"]]))]))
     assert found.state == "parsed" and found.text.endswith("Örnek")
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        "../xl/worksheets/sheet1.xml",
+        "/xl/worksheets/sheet1.xml",
+        "./worksheets/sheet1.xml",
+        "worksheets/sheet%31.xml",
+        "Worksheets/SHEET1.xml",
+    ],
+)
+def test_one_sheet_part_is_refused_whatever_way_its_second_link_is_written(
+    tmp_path: Path, second: str
+) -> None:
+    tabs = (
+        '<sheet name="Örnek 1" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Örnek 2" sheetId="2" r:id="rId2"/>'
+    )
+    book = f'<workbook xmlns="{S}" xmlns:r="{DOC}/relationships"><sheets>{tabs}</sheets></workbook>'
+    book_rels = rels(("rId1", "worksheet", "worksheets/sheet1.xml"), ("rId2", "worksheet", second))
+    data = build_xlsx(
+        [("Örnek", sheet_xml([["Örnek"]]))],
+        parts={"xl/workbook.xml": book, "xl/_rels/workbook.xml.rels": book_rels},
+    )
+    found = read(tmp_path, "yazim.xlsx", data)
+    assert (found.state, found.reason) == ("skipped", SHARED_REASON), second
+
+
+def test_two_tabs_in_the_strict_namespace_are_not_called_one_sheet_under_two_tabs(
+    tmp_path: Path,
+) -> None:
+    strict = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+    tabs = (
+        '<sheet name="Örnek 1" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Örnek 2" sheetId="2" r:id="rId2"/>'
+    )
+    book = f'<workbook xmlns="{S}" xmlns:r="{strict}"><sheets>{tabs}</sheets></workbook>'
+    data = build_xlsx(
+        [("A", sheet_xml([["Örnek"]])), ("B", sheet_xml([["Örnek"]]))],
+        parts={"xl/workbook.xml": book},
+    )
+    assert read(tmp_path, "siki.xlsx", data).reason != SHARED_REASON

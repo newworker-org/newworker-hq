@@ -575,3 +575,47 @@ def test_word_hidden_text_follows_the_table_style_between_paragraph_style_and_de
     body = table("TabloAcik", cell("Örnek tabloda görünen.")) + w_para("GİZLİ-3")
     found = read(tmp_path, "acik.docx", build_docx(body, parts={"word/styles.xml": part}))
     assert found.text == "Örnek tabloda görünen."
+
+
+def test_word_nested_tables_use_the_nearest_table_style_and_a_row_or_conditional_look_hides(
+    tmp_path: Path,
+) -> None:
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    def para(text: str) -> str:
+        return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+    def table(style: str, *content: str, row: str = "") -> str:
+        properties = f"<w:tblPr><w:tblStyle w:val='{style}'/></w:tblPr>" if style else ""
+        cells = "".join(f"<w:tc>{item}</w:tc>" for item in content)
+        return f"<w:tbl>{properties}<w:tr>{row}{cells}</w:tr></w:tbl>"
+
+    def style(name: str, hides: str | None, extra: str = "") -> str:
+        mark = "" if hides is None else f"<w:rPr><w:vanish w:val='{hides}'/></w:rPr>"
+        return f"<w:style w:type='table' w:styleId='{name}'>{mark}{extra}</w:style>"
+
+    conditional = "<w:tblStylePr w:type='firstRow'><w:rPr><w:vanish/></w:rPr></w:tblStylePr>"
+    styles = (
+        style("Gizli", "1")
+        + style("Acik", "0")
+        + style("KosulluGizli", None, conditional)
+        + style("Sessiz", None)
+    )
+    part = f"<w:styles xmlns:w='{w}'>{styles}</w:styles>"
+
+    def text_of(body: str, name: str) -> str:
+        return read(tmp_path, name, build_docx(body, parts={"word/styles.xml": part})).text
+
+    # Inner shown inside hidden outer: the inner text shows, the outer text is hidden.
+    body = table("Gizli", para("GİZLİ-1") + table("Acik", para("Örnek iç görünen.")))
+    assert text_of(body, "ic_acik.docx") == "Örnek iç görünen."
+    # The reverse: inner hidden inside shown outer.
+    body = table("Acik", para("Örnek dış görünen.") + table("Gizli", para("GİZLİ-2")))
+    assert text_of(body, "ic_gizli.docx") == "Örnek dış görünen."
+    # Conditional looks of a table style: hidden on the safe side.
+    body = table("KosulluGizli", para("GİZLİ-3")) + w_para("Örnek açık.")
+    assert text_of(body, "kosullu.docx") == "Örnek açık."
+    # A row may name its own table style.
+    row = "<w:tblPrEx><w:tblStyle w:val='Gizli'/></w:tblPrEx>"
+    body = table("Acik", para("GİZLİ-4"), row=row) + w_para("Örnek açık.")
+    assert text_of(body, "satir.docx") == "Örnek açık."
