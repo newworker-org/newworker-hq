@@ -1055,7 +1055,7 @@ describe("pnpm model:try", () => {
     const result = await tryModel({
       data: h.data,
       provider: fake,
-      cards: fakeCards({}),
+      cards: folderCards(join(REPO, "workers")),
       clock: h.clock,
       log: (l) => logs.push(l),
     });
@@ -1109,6 +1109,33 @@ describe("pnpm model:try", () => {
     expect((await stepsOf(tasks[0]?.id ?? ""))[0]?.worker_version).toBe(1);
   });
 
+  it("the card's cap refuses a call over its budget, and nothing is sent", async () => {
+    const real = await folderCards(join(REPO, "workers")).get(TRY_WORKER);
+    const cards = fakeCards({ [TRY_WORKER]: { ...real, budgetUsd: "0.00001" } });
+    const before = fake.sent.length;
+    const result = await tryModel({
+      data: h.data,
+      provider: fake,
+      cards,
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+    expect(result.ok).toBe(false);
+    expect(fake.sent).toHaveLength(before);
+  });
+
+  it("without a card there is no call", async () => {
+    const result = await tryModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.lines.join(" ")).toMatch(/no card/);
+  });
+
   it("without a key, or with the fake one from .env.example: a plain message, no call", async () => {
     const said: string[] = [];
     let made = 0;
@@ -1160,7 +1187,7 @@ describe("pnpm model:try", () => {
     const result = await tryModel({
       data: broken,
       provider: fake,
-      cards: fakeCards({}),
+      cards: folderCards(join(REPO, "workers")),
       clock: h.clock,
       log: (l) => logs.push(l),
     });

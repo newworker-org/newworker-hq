@@ -9,10 +9,8 @@ import { startBeat } from "../work/beat.js";
 import { anthropicProvider } from "./anthropic.js";
 import { createModel } from "./index.js";
 
-/** The worker name the test call's task and step carry. It has no card. */
+/** The worker name the test call's task and step carry. Its card is workers/model-try.yaml. */
 export const TRY_WORKER = "model-try";
-/** The run's cap of the test task. The call itself costs a small fraction of a cent. */
-export const TRY_BUDGET_USD = "0.01";
 export const TRY_PROMPT = "Say hello in Turkish in three words.";
 export const TRY_MAX_TOKENS = 256;
 
@@ -34,13 +32,18 @@ export async function tryModel(
   if (!brainId) {
     return { ok: false, lines: ["There is no own Brain yet. Run pnpm db:seed first."] };
   }
+  // The card is the one source of the cap: the task gets the card's budget.
+  const card = await cards.get(TRY_WORKER);
+  if (!card?.budgetUsd) {
+    return { ok: false, lines: [`There is no card with a budget for ${TRY_WORKER} in workers/.`] };
+  }
   const taskId = await data.startTask({
     brainId,
     worker: TRY_WORKER,
     kind: "test",
     trigger: "hand",
     askedBy: null,
-    budgetUsd: TRY_BUDGET_USD,
+    budgetUsd: card.budgetUsd,
     dryRun: true,
   });
   const beat = await startBeat({ data, worker: TRY_WORKER, taskId, target: "model:try", log });

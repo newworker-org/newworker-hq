@@ -34,7 +34,7 @@ export type KeptFile = {
   /** The file's own modified time as it arrived: written to record.file_date (intake.md). */
   fileDate: Date | null;
   /**
-   * The file's local day, YYYY-MM-DD, still written to meta.file_date for now: the record
+   * The same instant's UTC day, YYYY-MM-DD (the record service reads a day), still written to meta.file_date for now: the record
    * service reads it from there until task P1c-follow moves it to the column. Then drop it.
    */
   fileDay?: string | null;
