@@ -5,6 +5,7 @@
 -- scripts/check-db.ts holds the list of probe numbers. A probe that is removed here fails the check there.
 -- A probe keeps its number for good. Probes 82 to 93 were added later and stand next to the probes they belong with.
 -- Probes 94 to 108 came with migration 0004 and stand together in part 5b.
+-- Probes 109 to 119 came with migration 0005 and stand together in part 5c.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -637,6 +638,51 @@ select pg_temp.all_fail('p107 the record service cannot write a file''s own date
 select pg_temp.all_fail('p108 no follow-up for the record service''s own workers, also when a current card of theirs starts on record.parsed', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
   $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'fetcher', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071')$q$,
   $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071')$q$]);
+
+-- ---------- 5c. one step per model call, since 0005 ----------
+-- Steps 72/1 (a "reader" model step, Brain A) and 71/1 (a "parser" step, Brain A) are from part 5b.
+select pg_temp.same('p109 of all the hq_ roles, only the access service''s rights may read or write a step''s call id, and it may not change one',
+  (select string_agg(r.rolname || ' ' || concat_ws(' ',
+            case when has_column_privilege(r.oid, 'public.run_step', 'call_id', 'SELECT') then 'select' end,
+            case when has_column_privilege(r.oid, 'public.run_step', 'call_id', 'INSERT') then 'insert' end,
+            case when has_column_privilege(r.oid, 'public.run_step', 'call_id', 'UPDATE') then 'update' end,
+            case when has_column_privilege(r.oid, 'public.run_step', 'call_id', 'REFERENCES') then 'references' end), ', ' order by r.rolname)
+     from pg_roles r
+    where r.rolname like 'hq\_%'
+      and has_column_privilege(r.oid, 'public.run_step', 'call_id', 'SELECT, INSERT, UPDATE, REFERENCES')),
+  'hq_app select insert');
+select pg_temp.same('p110 the record service may write only these columns of a step: not the call id, and not seq',
+  (select string_agg(a.attname, ', ' order by a.attname) from pg_attribute a
+    where a.attrelid = 'public.run_step'::regclass and a.attnum > 0 and not a.attisdropped
+      and has_column_privilege('hq_ingest', 'public.run_step', a.attname, 'INSERT')),
+  'at, brain_id, claims, cost_usd, error, kind, message, model, ms, n, state, target, task_id, tokens_cache_read, tokens_cache_write, '
+  || 'tokens_cache_write_1h, tokens_in, tokens_out, verb, worker, worker_version');
+select pg_temp.must_work('p111 the record service still writes a step of its own, with no call id', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into run_step (task_id, n, brain_id, worker, kind, verb) values ('00000000-0000-0000-0000-000000000071', 2, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'read')$q$);
+select pg_temp.all_fail('p112 the record service cannot write or read a call id', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into run_step (task_id, n, brain_id, worker, kind, verb, call_id) values ('00000000-0000-0000-0000-000000000071', 2, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'read', gen_random_uuid())$q$,
+  'select call_id from run_step', 'update run_step set call_id = null']);
+select pg_temp.all_fail('p113 a share link reaches nothing of a step, also not its call id', '42501', 'hq_share', '', array[
+  'select call_id from run_step', 'select count(*) from run_step',
+  $q$insert into run_step (task_id, n, worker, kind, verb, call_id) values ('00000000-0000-0000-0000-000000000072', 9, 'reader', 'model', 'asked', gen_random_uuid())$q$], 'good-token');
+select pg_temp.all_fail('p114 the erase role reaches nothing of a step, also not its call id', '42501', 'hq_maint', '', array[
+  'select call_id from run_step', 'select count(*) from run_step',
+  $q$insert into run_step (task_id, n, worker, kind, verb, call_id) values ('00000000-0000-0000-0000-000000000072', 9, 'reader', 'model', 'asked', gen_random_uuid())$q$]);
+select pg_temp.all_fail('p115 a call has one step per task, also in one statement', '23505', 'hq_app', '', array[
+  $q$insert into run_step (task_id, n, worker, kind, verb, call_id) values ('00000000-0000-0000-0000-000000000072', 10, 'reader', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1'), ('00000000-0000-0000-0000-000000000072', 11, 'reader', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1')$q$]);
+select pg_temp.must_fail('p116 the access service cannot change a step''s call id', '42501', 'hq_app', '',
+  $q$update run_step set call_id = gen_random_uuid()$q$);
+select pg_temp.must_work('p117 a second step of the same call is skipped with "on conflict (task_id, call_id) ... do nothing"', 'hq_app', '',
+  $q$insert into run_step (task_id, n, worker, kind, verb, call_id) values ('00000000-0000-0000-0000-000000000072', 10, 'reader', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1');
+     insert into run_step (task_id, n, worker, kind, verb, call_id) values ('00000000-0000-0000-0000-000000000072', 11, 'reader', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1')
+     on conflict (task_id, call_id) where call_id is not null do nothing$q$, 0);
+select pg_temp.must_work('p118 steps with no call id, and one call id in two tasks, are not held to it', 'hq_app', '',
+  $q$insert into run_step (task_id, n, worker, kind, verb, call_id) values
+       ('00000000-0000-0000-0000-000000000072', 10, 'reader', 'model', 'asked', null),
+       ('00000000-0000-0000-0000-000000000072', 11, 'reader', 'model', 'asked', null),
+       ('00000000-0000-0000-0000-000000000072', 12, 'reader', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1'),
+       ('00000000-0000-0000-0000-000000000074', 10, 'fetcher', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1')$q$, 4);
+select pg_temp.same('p119 a step written with no call id has none: the column has no default', (select count(*)::text from run_step where call_id is not null), '0');
 
 -- ---------- 6. when a level changes, what rests on it follows ----------
 -- The record service sorts the dropped file down to level 2. It cannot touch a claim: the database moves them.
