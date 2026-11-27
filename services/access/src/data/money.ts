@@ -128,8 +128,24 @@ export function lockTimedOut(cause: unknown): boolean {
 /** What a reservation sees, under its locks. */
 export type ReserveView = Spend & { state: string; budgetUsd: string };
 
+/**
+ * A call's hold, as its step takes it back: what it held, and the last release by the sweep
+ * that came before it ("sweptUpTo", the id of that audit line, "0" for none). A release with a
+ * later id took this hold away already (writeStep).
+ */
+export type Hold = { usd: string; sweptUpTo: string };
+
+/** The id of the sweep's last release of this task's holds, "0" for none. */
+async function lastRelease(tx: Tx, taskId: string): Promise<string> {
+  const rows = await tx.query<{ id: string }>(
+    "select coalesce(max(id), 0)::text as id from audit where action = $1 and object = $2",
+    [HOLD_RELEASED, `task:${taskId}`],
+  );
+  return rows[0]?.id ?? "0";
+}
+
 export type Reserved =
-  | { kind: "held" }
+  | { kind: "held"; sweptUpTo: string }
   | { kind: "busy" }
   | { kind: "not_running"; state: string }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
@@ -174,19 +190,36 @@ export async function reserve(
     input.taskId,
     input.worstUsd,
   ]);
-  return { kind: "held" };
+  // Read under the task's row lock: a sweep that released this task's holds before this one was
+  // added has its audit line in already, and any later sweep writes one with a higher id.
+  return { kind: "held", sweptUpTo: await lastRelease(tx, input.taskId) };
+}
+
+/** Whether the sweep released this task's holds after this hold was added. */
+async function sweptSince(tx: Tx, taskId: string, hold: Hold): Promise<boolean> {
+  return BigInt(await lastRelease(tx, taskId)) > BigInt(hold.sweptUpTo);
 }
 
 /**
  * A billed reply whose step could not be written. The task is failed, so no runner takes it up
  * again as if nothing had happened, and the handover says what was billed. Its hold stays in
- * held_usd, so the caps still count the call at its worst case.
+ * held_usd, so the caps still count the call at its worst case. If the sweep released that hold
+ * while the call was on its way, it is put back.
  */
-export async function markUnrecorded(tx: Tx, taskId: string, handover: string): Promise<void> {
+export async function markUnrecorded(
+  tx: Tx,
+  taskId: string,
+  handover: string,
+  hold?: Hold,
+): Promise<void> {
+  await tx.query("select 1 from task where id = $1 for update", [taskId]);
+  const back = hold !== undefined && (await sweptSince(tx, taskId, hold)) ? hold.usd : "0";
   const rows = await tx.query<{ held: string }>(
-    `update task set state = 'failed', lease_until = null, handover = $2 where id = $1
+    `update task set state = 'failed', lease_until = null, handover = $2,
+                     held_usd = trim_scale(held_usd + $3::numeric)
+      where id = $1
      returning held_usd::text as held`,
-    [taskId, handover],
+    [taskId, handover, back],
   );
   // The sweep below reads this line and leaves the hold alone.
   await writeAudit(tx, null, UNRECORDED, `task:${taskId}`, { held_usd: rows[0]?.held ?? null });
@@ -282,17 +315,19 @@ export type WrittenStep = { n: number; seq: number; brain_id: string | null };
 
 /**
  * Writes one step, adds its cost to the task's spent_usd, and takes away from held_usd what its
- * call held ("release": the worst case that reserve() added, or "0"). A hold never goes below
- * 0: one the sweep already released (releaseDeadHolds) is not taken away twice. The task row is
- * locked first, so two steps of one task get the next numbers one after the other.
+ * call held (the worst case that reserve() added; nothing when no hold is given). A hold the
+ * sweep released after it was added (releaseDeadHolds) is gone already: then nothing is taken
+ * away, so the step does not take another call's hold. A hold never goes below 0. The task row
+ * is locked first, so two steps of one task get the next numbers one after the other.
  */
-export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<WrittenStep> {
+export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<WrittenStep> {
   const tasks = await tx.query<{ brain_id: string | null }>(
     "select brain_id from task where id = $1 for update",
     [step.taskId],
   );
   const task = tasks[0];
   if (!task) throw new Error(`there is no task ${step.taskId}`);
+  const release = hold === undefined || (await sweptSince(tx, step.taskId, hold)) ? "0" : hold.usd;
   const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
     `insert into run_step (task_id, n, brain_id, worker, worker_version, kind, verb, target, state,
                            model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,

@@ -16,6 +16,7 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { liveSteps } from "./live.js";
 import {
+  type Hold,
   lockTimedOut,
   markUnrecorded,
   moneyPlan,
@@ -43,6 +44,7 @@ import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from
 export type { BrainPage } from "./brains.js";
 export type { LiveRow } from "./live.js";
 export type {
+  Hold,
   MoneyPlan,
   MonthWindow,
   NewStep,
@@ -190,15 +192,15 @@ export function createData(pool: DbPool) {
     },
     /**
      * One step, in its own short piece of work, so it is saved right after it got its number.
-     * "release" is what its call held, taken back as the real cost goes in.
+     * "hold" is what its call held, taken back as the real cost goes in, unless the sweep took
+     * it already.
      */
-    writeStep: (step: NewStep, release?: string) =>
-      work(pool, (tx) => writeStep(tx, step, release)),
+    writeStep: (step: NewStep, hold?: Hold) => work(pool, (tx) => writeStep(tx, step, hold)),
     /** The refused step, the task stopped and the "spend" Queue item: all, or none. */
     refuseCall: (refusal: Refusal) => work(pool, (tx) => refuse(tx, refusal)),
     /** A billed call whose step could not be written: the task is failed, with a handover. */
-    markUnrecorded: (taskId: string, handover: string) =>
-      work(pool, (tx) => markUnrecorded(tx, taskId, handover)),
+    markUnrecorded: (taskId: string, handover: string, hold?: Hold) =>
+      work(pool, (tx) => markUnrecorded(tx, taskId, handover, hold)),
     /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
     releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),

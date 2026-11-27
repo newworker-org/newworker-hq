@@ -18,6 +18,7 @@ import {
   createModel,
   MONTH_LOCK_WAIT_MS,
   monthOf,
+  monthWindow,
 } from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
 import type { Cards } from "../../src/platform/types.js";
@@ -1345,6 +1346,97 @@ describe("a hold is never left behind", () => {
         expect(await heldOf(taskId)).toBe("0");
       } finally {
         await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+      }
+    });
+
+    it("a step that comes after the sweep released its hold takes away no other call's hold", async () => {
+      // Probe P1 of the second review: the beat went stale while call A was on its way.
+      const taskId = await newTask({ budget: "100" });
+      await asOwner(
+        "insert into worker_beat (worker, task_id, state, at) values ('ornek-reader', $1, 'working', now() - interval '2 minutes')",
+        [taskId],
+      );
+      fake.count = 100; // worst case $0.00032
+      fake.usage = { input_tokens: 100, output_tokens: 10 }; // $0.0003
+      let afterSweep: string | undefined;
+      let second: Awaited<ReturnType<Data["reserve"]>> | undefined;
+      fake.during = async () => {
+        await h.data.releaseDeadHolds();
+        afterSweep = await heldOf(taskId);
+        // Call B of the same task now holds its own worst case.
+        second = await h.data.reserve(
+          { taskId, month: monthWindow(h.clock.now()), worstUsd: "0.00032", lockWaitMs: 1000 },
+          () => null,
+        );
+      };
+      try {
+        expect((await model().ask(ask(taskId))).ok).toBe(true);
+        expect(afterSweep).toBe("0");
+        expect(second?.kind).toBe("held");
+        // A's step put its cost in and took nothing away: B is still on its way.
+        expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0.00032" });
+        // B's step takes away B's own hold.
+        if (second?.kind !== "held") throw new Error("B was not held");
+        await h.data.writeStep(
+          {
+            taskId,
+            worker: "ornek-reader",
+            workerVersion: null,
+            kind: "model",
+            verb: "asked",
+            target: null,
+            state: "ok",
+            model: BASE,
+            tokensIn: 100,
+            tokensOut: 10,
+            tokensCacheRead: null,
+            tokensCacheWrite: null,
+            tokensCacheWrite1h: null,
+            costUsd: "0.0003",
+            ms: 1,
+            error: null,
+            message: null,
+            at: h.clock.now(),
+          },
+          { usd: "0.00032", sweptUpTo: second.sweptUpTo },
+        );
+        expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0006", held_usd: "0" });
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+
+    it("a hold the sweep released is put back when the billed call's step cannot be written", async () => {
+      const taskId = await newTask({ budget: "100" });
+      await asOwner(
+        "insert into worker_beat (worker, task_id, state, at) values ('ornek-reader', $1, 'working', now() - interval '2 minutes')",
+        [taskId],
+      );
+      fake.count = 100; // worst case $0.00032
+      fake.during = async () => {
+        await h.data.releaseDeadHolds();
+      };
+      const broken = {
+        ...h.data,
+        writeStep: async () => {
+          throw new Error("ornek: the database went away");
+        },
+      } as Data;
+      const wrapper = createModel({
+        data: broken,
+        provider: fake,
+        cards: fakeCards({}),
+        clock: h.clock,
+        log: (l) => logs.push(l),
+        stepRetryMs: [0, 0],
+      });
+      try {
+        await expect(wrapper.ask(ask(taskId))).rejects.toThrow(/went away/);
+        expect(await taskRow(taskId)).toMatchObject({ state: "failed", held_usd: "0.00032" });
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
       }
     });
   });

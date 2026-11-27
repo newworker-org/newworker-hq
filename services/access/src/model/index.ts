@@ -29,9 +29,10 @@
 // it refused the request and the step costs 0. Anything else (a timeout after the request was
 // sent, a lost connection, a reply cut after a 2xx) may have been billed: the step costs the
 // whole hold, and says so. A reply that cannot be read (no usage, say) still writes its step,
-// priced at the worst case that was held, and then the fault is thrown. A step that cannot be written fails the task and keeps the hold.
-// Holds whose runner is gone are released by a sweep at the start of each call
-// (releaseDeadHolds in src/data/money.ts).
+// priced at the worst case that was held, and then the fault is thrown. A step that cannot be
+// written fails the task and keeps the hold. Holds whose runner is gone are released by a sweep
+// at the start of each call (releaseDeadHolds in src/data/money.ts). A step that comes after the
+// sweep took its hold takes nothing back, so it never takes another call's hold (writeStep).
 //
 // One call is sent once. The provider does not try it again (src/model/anthropic.ts), and
 // neither does this wrapper: a failed call is a "failed" step, and the caller decides whether to
@@ -40,6 +41,7 @@
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import type {
   Data,
+  Hold,
   MonthWindow,
   NewStep,
   Refusal,
@@ -256,11 +258,11 @@ export function createModel(deps: ModelDeps) {
    * is not run again as if nothing happened, and the hold stays in its held_usd. What was
    * billed is in the log before the first try, so it is kept even if the database is down.
    */
-  async function record(step: NewStep, held: string, billed: string): Promise<WrittenStep> {
+  async function record(step: NewStep, hold: Hold, billed: string): Promise<WrittenStep> {
     let last: unknown;
     for (let attempt = 0; attempt <= retryMs.length; attempt++) {
       try {
-        return await data.writeStep(step, held);
+        return await data.writeStep(step, hold);
       } catch (cause) {
         last = cause;
         log(
@@ -272,9 +274,9 @@ export function createModel(deps: ModelDeps) {
     }
     const handover =
       `A model call was sent and its step could not be written (${billed}). ` +
-      `Its worst case of $${held} stays counted in held_usd. Check the bill before running this again.`;
+      `Its worst case of $${hold.usd} stays counted in held_usd. Check the bill before running this again.`;
     try {
-      await data.markUnrecorded(step.taskId, handover.slice(0, 1000));
+      await data.markUnrecorded(step.taskId, handover.slice(0, 1000), hold);
     } catch (cause) {
       log(`task ${step.taskId} could not be marked failed either: ${errorText(cause)}`);
     }
@@ -507,6 +509,8 @@ export function createModel(deps: ModelDeps) {
       return { ok: false, why: "busy", reason, step };
     }
 
+    // What this call holds, for its step to take back (unless the sweep took it already).
+    const hold: Hold = { usd: held, sweptUpTo: reserved.sweptUpTo };
     // For the two functions below, which TypeScript reads before the checks above.
     const taskId: string = task.id;
     const routedPrice: PriceRow = price;
@@ -541,7 +545,7 @@ export function createModel(deps: ModelDeps) {
           message: null,
           at: ended,
         },
-        held,
+        hold,
         `a reply that could not be read, priced at its worst case of $${held}`,
       );
       throw cause;
@@ -567,7 +571,7 @@ export function createModel(deps: ModelDeps) {
           message: card?.keepMessages ? { request, error: reason } : null,
           at: ended,
         },
-        held,
+        hold,
         (refused
           ? `it was refused, so nothing should be billed: ${reason}`
           : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
@@ -631,7 +635,7 @@ export function createModel(deps: ModelDeps) {
           message: card?.keepMessages ? { request, reply } : null,
           at: ended,
         },
-        held,
+        hold,
         `${said}, $${costUsd}`,
       );
       return { ok: true, message: reply, costUsd, step };
