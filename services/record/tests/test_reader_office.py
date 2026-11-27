@@ -619,3 +619,19 @@ def test_word_nested_tables_use_the_nearest_table_style_and_a_row_or_conditional
     row = "<w:tblPrEx><w:tblStyle w:val='Gizli'/></w:tblPrEx>"
     body = table("Acik", para("GİZLİ-4"), row=row) + w_para("Örnek açık.")
     assert text_of(body, "satir.docx") == "Örnek açık."
+
+
+def test_a_short_word_file_gets_its_language_like_a_text_file_of_the_same_words(
+    tmp_path: Path,
+) -> None:
+    short = {
+        "tr": "Örnek Şirket yeni bir proje için toplantı yaptı.",
+        "en": "The Örnek team signed the offer for the project.",
+    }
+    for lang, line in short.items():
+        word = read(tmp_path, f"kisa-{lang}.docx", build_docx(w_para(line)))
+        plain = tmp_path / f"kisa-{lang}.txt"
+        plain.write_text(line, encoding="utf-8")
+        assert (word.lang, read_file(plain).lang) == (lang, lang)
+    too_short = read(tmp_path, "cok-kisa.docx", build_docx(w_para("Örnek Ltd. signed the offer.")))
+    assert (too_short.state, too_short.lang) == ("parsed", "unknown")
