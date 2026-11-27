@@ -5,8 +5,10 @@ gate looks first and reads second:
 
 - the zip's own list: how many members, how large they say they are, how hard they are packed.
   A zip bomb is refused here, before anything is unpacked. So is any one member that says it
-  unpacks to more than the part limit, whatever its name.
-- every member is then unpacked once, in small pieces, up to the size its listing states.
+  unpacks to more than the part limit, whatever its name, unless it is a picture, a sound or a
+  video that no reader opens (see below). Those still count towards the total size limit.
+- every member is then unpacked once, in small pieces, up to the size its listing states. The
+  file's own lists come first, so the gate knows what each member is before it unpacks it.
 - a member is taken as XML unless the XML parser (expat) would refuse it at its first sign.
   Expat's own rule decides how it reads the bytes: a byte order mark, or a zero in either of
   the first two bytes, means UTF-16. So a part cannot slip past the gate by its encoding.
@@ -22,12 +24,16 @@ for every member what a library may do with it. It errs on the side of "parsed":
 
 - parsed whole: the DTD check and the tag limit apply. This is every member that a fixed name,
   a content type or a link may lead a library to, and every member it cannot rule out.
-- parsed in pieces: the DTD check applies, the tag limit does not. Only Excel's sheets and its
-  shared strings, which openpyxl reads row by row and string by string.
+- parsed in pieces: the DTD check applies, and a tag limit of its own on all of them together.
+  Only Excel's sheets and its shared strings, which openpyxl reads row by row and string by
+  string. openpyxl clears only the elements it knows (rows, cells, strings) as it goes, so
+  every other tag stays in memory until the part is done, and the shared strings stay for as
+  long as the workbook is open.
 - never parsed: a picture, a sound or a video in Word or PowerPoint, reached only through
   links of those kinds. Our readers never open one, and mammoth opens a picture only through
   the function we give it, which does not. Such a member may hold a DTD (a drawing often does).
-  The size limit still applies to it, like to every member.
+  It is only ever unpacked in pieces, by the gate, so it may be larger than the part limit. In
+  Excel no member is let off the part limit: openpyxl reads the pictures of a chart sheet whole.
 
 After the gate the libraries read the same file, and they cannot unpack more than was listed.
 """
@@ -226,6 +232,10 @@ def _all(root: ElementTree.Element, name: str) -> list[ElementTree.Element]:
     return [item for item in root.iter() if str(item.tag).rpartition("}")[2] == name]
 
 
+def _is_list(name: str) -> bool:
+    return name == _TYPES or name.casefold().endswith(".rels")
+
+
 def _rels_of(part: str) -> str:
     folder, name = posixpath.split(part)
     return posixpath.join(folder, "_rels", f"{name}.rels").casefold()
@@ -241,6 +251,8 @@ class _Routes:
     def __init__(self, archive: zipfile.ZipFile, names: list[str], kind: Kind) -> None:
         self.whole: set[str] = set(_FIXED)
         self.pieces: set[str] = set()
+        self.media: set[str] = set()
+        """Names reached as a picture, a sound or a video, in Word and PowerPoint only."""
         self.known = True
         try:
             self._read(archive, names, kind)
@@ -254,6 +266,8 @@ class _Routes:
                 part, content = override.get("PartName", ""), override.get("ContentType", "")
                 found = _candidates("", part)
                 if content.startswith(_MEDIA_TYPES):
+                    if kind != "xlsx":
+                        self.media |= found
                     continue  # a picture by its content type: no library parses one
                 if kind == "xlsx" and content in (_SHEET_TYPE, _STRINGS_TYPE):
                     self.pieces |= found
@@ -272,6 +286,7 @@ class _Routes:
                 kind_of_link, target = link.get("Type", ""), link.get("Target", "")
                 found = _candidates(base, target)
                 if kind != "xlsx" and kind_of_link in _MEDIA_LINKS:
+                    self.media |= found
                     continue
                 if kind == "xlsx" and in_book and kind_of_link in _SHEET_LINKS:
                     self.pieces |= found
@@ -283,6 +298,10 @@ class _Routes:
         if not self.known or key in self.whole or key.endswith(".rels"):
             return "whole"
         return "pieces" if key in self.pieces else "never"
+
+    def only_streamed(self, name: str) -> bool:
+        """A picture, a sound or a video that no library holds whole: only the gate unpacks it."""
+        return self.how(name) == "never" and name.casefold() in self.media
 
 
 class Package:
@@ -320,25 +339,27 @@ class Package:
             )
         if any(info.flag_bits & 0x1 for info in members):
             raise Skip("password-protected: a part of this Office file is encrypted")
-        for info in members:  # every member, whatever its name: a library may hold it whole
+
+        # The lists are unpacked and judged first: they say what every other member is.
+        lists = [info for info in members if _is_list(info.filename)]
+        for info in lists:
             self._check_size(info.file_size, limits.max_part_bytes)
-
-        seen: list[tuple[str, _Seen]] = []
-        try:
-            for info in members:
-                seen.append((info.filename, _scan(self._zip, info, clock)))
-        except (zipfile.BadZipFile, OSError, EOFError, ValueError, NotImplementedError) as error:
-            raise Skip("damaged: a part of this Office file cannot be unpacked") from error
-
-        # The lists are read before anything else is judged, so they are judged first.
-        for name, found in seen:
-            if found.xml and (name == _TYPES or name.casefold().endswith(".rels")):
+        seen = self._scan_all(lists, clock)
+        for _, found in seen:
+            if found.xml:
                 self._refuse(found)
                 self.check_tags(found.tags, "one part of this file")
-        routes = _Routes(self._zip, [name for name, _ in seen], kind)
+        routes = _Routes(self._zip, [info.filename for info in members], kind)
+
+        rest = [info for info in members if not _is_list(info.filename)]
+        for info in rest:  # whatever its name: a library may hold it whole
+            if not routes.only_streamed(info.filename):
+                self._check_size(info.file_size, limits.max_part_bytes)
+        seen += self._scan_all(rest, clock)
 
         self._tags: dict[str, int] = {}
         self._unchecked: set[str] = set()
+        streamed = 0
         for name, found in seen:
             how = routes.how(name)
             if not found.xml:
@@ -350,11 +371,25 @@ class Package:
             self._refuse(found)
             if how == "whole" and kind != "docx":
                 self.check_tags(found.tags, "one part of this file")
+            if how == "pieces":
+                streamed += found.tags
             self._tags[name] = self._tags.get(name, 0) + found.tags
+        if streamed > limits.max_streamed_tags:
+            # The shared strings stay in memory while the sheets are read, so they add up.
+            raise Skip(
+                f"too large: the sheets of this Excel file are built from {streamed:,} pieces "
+                f"of markup, the limit is {limits.max_streamed_tags:,}"
+            )
         if kind == "docx":
             # mammoth holds all of the parts it reads as one tree. What that costs follows the
             # count of tags in all of them together.
             self.check_tags(self.tags(), "this Word file")
+
+    def _scan_all(self, infos: list[zipfile.ZipInfo], clock: Clock) -> list[tuple[str, _Seen]]:
+        try:
+            return [(info.filename, _scan(self._zip, info, clock)) for info in infos]
+        except (zipfile.BadZipFile, OSError, EOFError, ValueError, NotImplementedError) as error:
+            raise Skip("damaged: a part of this Office file cannot be unpacked") from error
 
     @staticmethod
     def _refuse(found: _Seen) -> None:
@@ -391,8 +426,8 @@ class Package:
             )
 
     def read(self, name: str, most: int) -> bytes:
-        """One part, whole."""
-        self.check_size(name, most)
+        """One part, whole. Never more than the part limit, whatever `most` says."""
+        self.check_size(name, min(most, self._limits.max_part_bytes))
         return self._zip.read(name)
 
     def xml(self, name: str, most: int = 64 * 1024 * 1024) -> ElementTree.Element:
