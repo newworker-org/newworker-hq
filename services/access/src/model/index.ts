@@ -25,7 +25,11 @@
 // After a call: exactly one step, before this returns. The tokens exactly as the provider gave
 // them, the cost from the price row of the model that answered, how long it took. The step puts
 // the real cost in the place of the hold. A call that failed writes a step "failed" with a cost
-// of 0: a provider does not bill a request it refused or could not answer.
+// of 0: a provider does not bill a request it refused or could not answer. A reply that cannot
+// be read (no usage, say) still writes its step, priced at the worst case that was held, and
+// then the fault is thrown. A step that cannot be written fails the task and keeps the hold.
+// Holds whose runner is gone are released by a sweep at the start of each call
+// (releaseDeadHolds in src/data/money.ts).
 //
 // One call is sent once. The provider does not try it again (src/model/anthropic.ts), and
 // neither does this wrapper: a failed call is a "failed" step, and the caller decides whether to
