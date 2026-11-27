@@ -124,48 +124,72 @@ fails when it is not.
 The HQ checks the signed token from Access on every request, so a request that goes around
 Access is refused anyway. Access keeps strangers from even seeing the page.
 
-## 8. The secrets in GitHub, in an environment that only `main` can use
+## 8. The secrets in GitHub
 
-Why an environment, and not plain repository secrets: a repository secret reaches every
-branch. Anyone who can push a branch could change the workflow on that branch and read the
-secrets, or run that branch's migrations on the real database. An environment limited to
-`main` gives its secrets only to a run of `main`. So the lock is only as good as `main`: it
-should change only through a reviewed pull request. The workflow names this environment
-(`environment: production`), so it gets nothing from anywhere else.
+The seven secrets and two variables go in one of two places, depending on the GitHub plan of
+the organization. First find out which:
 
-1. Open the repository on GitHub, then **Settings**, then **Environments**, then **New
-   environment**. Name: `production`. Choose **Configure environment**.
+1. Open the repository on GitHub, then **Settings**. Look in the left column, under **Code and
+   automation**, for **Environments**.
+2. If **Environments** is there, follow **8a**. If it is not there, the plan is GitHub Free,
+   which has no environments for a private repository: follow **8b**.
+
+GitHub's own pages (read 2026-11-27) say: environments, their secrets and their branch rules
+work in a private repository on GitHub Pro, Team and Enterprise, not on Free. Required
+reviewers work in a private repository only on Enterprise.
+
+The table of values, for 8a and 8b alike:
+
+| Name | Kind | From |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | secret | step 3 |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | step 2 |
+| `DATABASE_URL` | secret | step 4, the direct address |
+| `ANTHROPIC_API_KEY` | secret | step 5 |
+| `HQ_ACCESS_DB_PASSWORD` | secret | step 6, the first |
+| `HQ_GUEST_DB_PASSWORD` | secret | step 6, the second |
+| `HQ_RECORD_DB_PASSWORD` | secret | step 6, the third |
+| `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
+| `CF_ACCESS_AUD` | variable | step 7.8 |
+
+### 8a. With Environments: an environment that only `main` can use
+
+Why: a repository secret reaches every branch. Anyone who can push a branch could change the
+workflow on that branch and read the secrets, or run that branch's migrations on the real
+database. An environment limited to `main` gives its secrets only to a run of `main`. So the
+lock is only as good as `main`: it should change only through a reviewed pull request.
+
+1. **Settings**, then **Environments**, then **New environment**. Name: `production`. Choose
+   **Configure environment**.
 2. Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add
    deployment branch or tag rule**, and type `main`. Only `main` may use it now.
-3. Optional: tick **Required reviewers** and add yourself. Then every deploy waits until you
-   press **Approve** on the run.
-4. Further down the same page, under **Environment secrets**, choose **Add environment
-   secret** once for each of these seven. The name exactly as written, the value from the step
-   named:
+3. If **Required reviewers** is shown, you may tick it and add yourself. Then every deploy
+   waits until you press **Approve** on the run. It is not shown on every plan.
+4. Under **Environment secrets**, choose **Add environment secret** once for each of the seven
+   secrets in the table. The name exactly as written.
+5. Under **Environment variables**, choose **Add environment variable** for the two variables.
+6. Last, tell the workflow to use the environment: **Settings**, then **Secrets and
+   variables**, then **Actions**, then the **Variables** tab, then **New repository variable**.
+   Name: `DEPLOY_ENVIRONMENT`. Value: `production`. This one must be a repository variable,
+   because the workflow reads it before it enters the environment.
+7. Do not add any of the nine as repository secrets or variables. If one is there already,
+   delete it there.
 
-   | Name | From |
-   |---|---|
-   | `CLOUDFLARE_API_TOKEN` | step 3 |
-   | `CLOUDFLARE_ACCOUNT_ID` | step 2 |
-   | `DATABASE_URL` | step 4, the direct address |
-   | `ANTHROPIC_API_KEY` | step 5 |
-   | `HQ_ACCESS_DB_PASSWORD` | step 6, the first |
-   | `HQ_GUEST_DB_PASSWORD` | step 6, the second |
-   | `HQ_RECORD_DB_PASSWORD` | step 6, the third |
+### 8b. Without Environments (GitHub Free): repository secrets
 
-5. Under **Environment variables**, choose **Add environment variable** for these two. They
-   are not secret, so they are variables:
+1. **Settings**, then **Secrets and variables**, then **Actions**.
+2. On the **Secrets** tab, choose **New repository secret** once for each of the seven secrets
+   in the table.
+3. On the **Variables** tab, choose **New repository variable** for the two variables. Do not
+   make `DEPLOY_ENVIRONMENT`.
 
-   | Name | From |
-   |---|---|
-   | `CF_ACCESS_TEAM_DOMAIN` | step 7.1, like `newworker.cloudflareaccess.com` |
-   | `CF_ACCESS_AUD` | step 7.8 |
-
-6. Do not add any of these under **Settings**, then **Secrets and variables**, then **Actions**,
-   as repository secrets. If one is there already, delete it there.
-
-If GitHub does not show **Environments** (a private repository on the Free plan has none), stop
-here and say so: the repository then needs a paid plan, or another way to keep the secrets.
+What this risks, said plainly: a repository secret reaches every branch. Anyone who can push a
+branch to this repository could change the workflow on that branch and read every secret: the
+database owner's address, the Cloudflare token and the Claude key. The workflow's own rule,
+"only from main", stops a wrong pick in the list, not a changed workflow. Today only you and
+Claude can push to this repository. Give nobody else write access while it is like this.
+Moving the organization to GitHub Team closes the gap: then follow 8a, and delete the
+repository secrets.
 
 ## 9. Run the workflow
 
@@ -198,8 +222,12 @@ there, the logins are put right, and the Worker is replaced by the new version.
 ## If something goes wrong
 
 - **"The deploy runs only from main".** Run it again with the branch `main`.
-- **The deploy stopped at "Stop if a secret is missing".** Add the names it lists to the
-  environment `production` (step 8), not as repository secrets.
+- **The deploy stopped at "Stop if a secret is missing".** Add the names it lists, in the
+  place step 8 chose: the environment `production` (8a) or the repository's secrets (8b). With
+  8a, check that the repository variable `DEPLOY_ENVIRONMENT` is `production`.
+- **The run fails before its first step, about the environment.** With 8b, make sure there is
+  no repository variable `DEPLOY_ENVIRONMENT`. Then the job uses no environment. GitHub's pages
+  do not say what an empty environment name does; the workflow relies on it meaning none.
 - **"DATABASE_URL is Neon's pooled address".** Copy the address again with pooling off (step 4).
 - **"Cloudflare refused … (403)".** The token lacks a permission (step 3).
 - **"Cloudflare Access is not in front of it".** The page answered without a sign-in. Set up

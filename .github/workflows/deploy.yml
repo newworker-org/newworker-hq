@@ -12,7 +12,8 @@
 #   6. only when asked: one real test model call (pnpm model:try)
 #
 # It runs only from main: picked on any other branch, it stops with a plain message and gets no
-# secret. The secrets are in the environment "production", which only main may use. Each step gets only the secrets it needs. No step prints a secret: GitHub hides the
+# secret. The secrets are in the environment "production" when the plan has environments, or
+# else in the repository's own secrets (docs/deploy.md, step 8). Each step gets only the secrets it needs. No step prints a secret: GitHub hides the
 # values, and our scripts print a database address by its host only. Every action is pinned to
 # a commit, with its version in a comment, because a tag can be moved and this job holds the
 # database owner's address and the Cloudflare token.
@@ -56,9 +57,12 @@ jobs:
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    # The secrets and the two variables live in this environment, which only main may use
-    # (docs/deploy.md, step 8). A branch that edits this file gets none of them.
-    environment: production
+    # Where the secrets and the two variables are (docs/deploy.md, step 8). With the repository
+    # variable DEPLOY_ENVIRONMENT set to "production": the environment production, which only
+    # main may use, so a branch that edits this file gets none of them. Anything else, or not
+    # set, means no environment: the repository's own secrets, for a plan without environments.
+    # Only these two outcomes: no other name can be chosen here.
+    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

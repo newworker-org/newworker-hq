@@ -81,10 +81,10 @@ describe("the deploy's first step names each missing secret", () => {
     expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule):/m);
   });
 
-  it("the deploy job runs only from main, in the environment production, and every action is pinned", () => {
+  it("the deploy job runs only from main, in production or no environment, and every action is pinned", () => {
     const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
     expect(workflow).toMatch(
-      /\n {2}deploy:\n {4}if: github\.ref == 'refs\/heads\/main'\n(?: {4}#.*\n)* {4}environment: production\n/,
+      /\n {2}deploy:\n {4}if: github\.ref == 'refs\/heads\/main'\n(?: {4}#.*\n)* {4}environment: \$\{\{ vars\.DEPLOY_ENVIRONMENT == 'production' && 'production' \|\| '' \}\}\n/,
     );
     expect(workflow).toContain("  not-main:\n    if: github.ref != 'refs/heads/main'\n");
     const uses = [...workflow.matchAll(/uses: (\S+)/g)].map((m) => m[1] ?? "");
