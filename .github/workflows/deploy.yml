@@ -70,6 +70,19 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Before anything changes: the Worker's FILES binding needs this bucket (docs/deploy.md).
+      - name: Check that the R2 bucket is there
+        working-directory: services/access
+        run: |
+          pnpm exec wrangler r2 bucket info hq-files --jurisdiction eu > /dev/null || {
+            echo "The R2 bucket hq-files in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md step 8 says, then run this again."
+            exit 1
+          }
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+
       - name: Check the database address
         run: pnpm exec tsx scripts/deploy.ts address
         env:
