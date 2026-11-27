@@ -1,5 +1,7 @@
 // GET /api/month without a database: the month comes from the clock in UTC, in the money
 // wrapper's own window, and the money is sent as numbers. The sums are tested in db/month.test.ts.
+// This file runs in Istanbul's time zone, so a month taken from local time would fail here.
+process.env.TZ = "Europe/Istanbul";
 
 import { monthReply } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
@@ -51,6 +53,7 @@ describe("GET /api/month, the parts without a database", () => {
 
   it("the month is the UTC one: 1 December 01:30 in Istanbul still counts in November", async () => {
     // 1 December 01:30 in Istanbul is 30 November 22:30 in UTC: still November.
+    expect(new Date("2026-11-30T22:30:00.000Z").getDate()).toBe(1); // the zone is in force
     expect(
       (await month("2026-11-30T22:30:00.000Z", { spentUsd: "0", capUsd: "150" })).json.month,
     ).toBe("2026-11");

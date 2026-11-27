@@ -3,9 +3,13 @@
 // The top bar's sum must equal the sum of run_step.cost_usd for the month (events.md, "Money").
 
 import { monthReply } from "@hq/contracts";
+import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
+import { monthMoney, spendOf } from "../../src/data/money.js";
+import type { Tx } from "../../src/data/tx.js";
+import { monthWindow } from "../../src/model/index.js";
 import { devSettings, TestClock } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 let email: string;
 let taskId: string;
@@ -114,5 +118,28 @@ describe("GET /api/month", () => {
     const got = await monthAt("2001-02-15T09:00:00.000Z");
     expect(got.cap_usd).toBe(cap);
     expect(Object.keys(got)).toEqual(["month", "spent_usd", "cap_usd"]);
+  });
+
+  it("never what tasks hold: a hold counts for the caps, and not on the bar", async () => {
+    // In one transaction that is rolled back, so no other test file ever sees the hold.
+    const client = new pg.Client({ connectionString: OWNER_URL });
+    await client.connect();
+    const tx: Tx = { query: async (sql, values) => (await client.query(sql, values)).rows };
+    try {
+      await client.query("begin");
+      const held = await client.query<{ id: string }>(
+        `insert into task (worker, trigger, state, held_usd, wake_at, created_at)
+         values ('ornek-worker', 'hand', 'running', 50, '2001-02-10', '2001-02-10') returning id`,
+      );
+      const heldTask = held.rows[0]?.id ?? "";
+      const window = monthWindow(new Date("2001-02-15T09:00:00.000Z"));
+      const bar = await monthMoney(tx, window);
+      const caps = await spendOf(tx, heldTask, window);
+      expect(Number(bar.spentUsd)).toBe(1.750007);
+      expect(Number(caps.month)).toBeGreaterThanOrEqual(50 + 1.750007);
+    } finally {
+      await client.query("rollback");
+      await client.end();
+    }
   });
 });

@@ -88,13 +88,12 @@ export async function monthMoney(
   tx: Tx,
   month: MonthWindow,
 ): Promise<{ spentUsd: string; capUsd: string | null }> {
-  const rows = await tx.query<{ spent: string; cap: string | null }>(
-    `select (select coalesce(sum(cost_usd), 0) from run_step where at >= $1 and at < $2)::text
-              as spent,
-            (select usd::text from budget where scope = 'month') as cap`,
-    [month.from, month.to],
+  // spentBetween, not a copy of its SQL: the model tests hold it to the caps' own count.
+  const spentUsd = await spentBetween(tx, month.from, month.to);
+  const rows = await tx.query<{ cap: string | null }>(
+    "select usd::text as cap from budget where scope = 'month'",
   );
-  return { spentUsd: rows[0]?.spent ?? "0", capUsd: rows[0]?.cap ?? null };
+  return { spentUsd, capUsd: rows[0]?.cap ?? null };
 }
 
 /** What the task and the month have spent and hold now. */
