@@ -2,6 +2,9 @@
 # Taken from design/prototype/hq-preview-v3.html (SECS and OWN.SECS).
 # "pnpm db:seed" loads this into the section table. The order here is the order on screen.
 # us_only: nothing in this section may appear on a shared screen or a share link.
+# sensitivity_floor: the lowest level a claim in this section can have. 3 is personal data,
+#   and a share link stops at level 2, so a section with floor 3 can never be shared.
+# tip, found_in: optional one-line texts for the screen.
 
 company:
   - code: I
@@ -16,6 +19,7 @@ company:
     name: People
     color: "#FFFFFF"
     us_only: false
+    sensitivity_floor: 3
   - code: D
     name: Data
     color: "#6BA6F2"
@@ -38,6 +42,7 @@ own:
     name: Relationships
     color: "#FFFFFF"
     us_only: false
+    sensitivity_floor: 3
   - code: O
     name: Offers
     color: "#C097E6"
@@ -56,5 +61,5 @@ own:
     us_only: false
   - code: L
     name: Lessons
-    color: "#8E78E6"
+    color: "#46DCFA"
     us_only: false

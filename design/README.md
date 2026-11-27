@@ -9,7 +9,7 @@ The reference is `prototype/hq-preview-v3.html` (v4 follows). Open it in a brows
 - Surfaces that react: hover `rgba(244,241,251,.07)`, press `rgba(244,241,251,.12)`, band `rgba(244,241,251,.03)` for group rows, scrim `rgba(8,5,16,.6)` behind a dialog.
 - Focus from the keyboard: a 2 px violet line around the thing.
 - Accent violet `#8E78E6`: selected, where you are. Live yellow `#FFD400`: needs you, or happening now. Nothing else.
-- Section colours: `#E8A562 #C097E6 #58C795 #6BA6F2 #FFFFFF #E57C84`, used on dots and section marks only.
+- Section colours: `#E8A562 #C097E6 #58C795 #6BA6F2 #FFFFFF #E57C84 #46DCFA`, used on dots and section marks only. The seventh is for Lessons in our own Brain, which has seven sections. It is not the accent violet, because violet only ever means selected.
 - Type: Chivo for names and text, Chivo Mono in small capitals for labels and numbers.
 - Sizes: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, worker square 11 px.
 

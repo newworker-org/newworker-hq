@@ -1,0 +1,78 @@
+// Signed in or not. The page asks who is there, then shows the frame or one bare screen.
+// The bare screens have no bar and no strip.
+
+import { useQuery } from "@tanstack/react-query";
+import { Outlet, useLocation } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { doorQuery, meQuery, useAsked } from "../api/queries.js";
+import { button, failureLine, Mark, TryAgain, useTitle, Waiting } from "../ui/bits.js";
+import { Frame } from "./Frame.js";
+import { useSignOut } from "./signOut.js";
+
+function Bare({ line, children }: { line: string; children: ReactNode }) {
+  useTitle();
+  return (
+    <main className="grid h-full place-items-center p-gutter">
+      <div className="grid justify-items-start gap-4">
+        <Mark className="size-[22px]" />
+        <h1 className="text-head leading-[1.3] font-semibold" aria-live="polite">
+          {line}
+        </h1>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+function SignIn() {
+  // A full load of the address the person is at, not a move inside the page.
+  // In production Cloudflare Access sits in front and answers that load with its e-mail code page.
+  const here = useLocation({ select: (location) => location.href });
+  return (
+    <Bare line="Sign in with your e-mail.">
+      <a href={here} className={button(true)}>
+        SIGN IN
+      </a>
+    </Bare>
+  );
+}
+
+function NotOnTheList() {
+  const out = useSignOut();
+  return (
+    <Bare line="This address is not on the list.">
+      <button type="button" className={button()} onClick={() => out.mutate()}>
+        SIGN OUT
+      </button>
+      {out.isError && <p role="alert">Sign out did not work.</p>}
+    </Bare>
+  );
+}
+
+export function Gate() {
+  const me = useAsked(meQuery);
+  const door = useQuery(doorQuery);
+  // These two leave the frame. Any other failure keeps it, once a person is known:
+  // what they typed stays, and the page they are on says what went wrong.
+  if (!door.data || me.code === "not_signed_in") return <SignIn />;
+  if (me.code === "not_on_the_list") return <NotOnTheList />;
+  if (me.data) {
+    return (
+      <Frame person={me.data.person}>
+        <Outlet />
+      </Frame>
+    );
+  }
+  if (me.code === null) {
+    return (
+      <main className="grid h-full place-items-center p-gutter">
+        <Waiting />
+      </main>
+    );
+  }
+  return (
+    <Bare line={failureLine(me)}>
+      <TryAgain asked={me} />
+    </Bare>
+  );
+}

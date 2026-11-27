@@ -1,0 +1,124 @@
+// People and their sessions. Neither table is sealed per Brain: no Brain is named here.
+
+import { type Person, type PersonRole, person } from "@hq/contracts";
+import { normalEmail } from "../email.js";
+import type { Tx } from "./tx.js";
+
+const PERSON_COLUMNS = "id, email, name, role, created_at, disabled_at";
+
+/** Null for an address that cannot be in its one form: then nobody has it. */
+export async function personByEmail(tx: Tx, email: string): Promise<Person | null> {
+  const normal = normalEmail(email);
+  if (normal === null) return null;
+  const rows = await tx.query(`select ${PERSON_COLUMNS} from person where email = $1`, [normal]);
+  return rows[0] ? person.parse(rows[0]) : null;
+}
+
+/**
+ * Adds a person, or brings one back: the name is set, the role too when one is given, and a
+ * switched-off person is switched on again. Returns the row and whether it was new.
+ */
+export async function addPerson(
+  tx: Tx,
+  input: { email: string; name: string; role: PersonRole | null },
+): Promise<{ person: Person; added: boolean }> {
+  const email = normalEmail(input.email);
+  if (email === null)
+    throw new Error("An e-mail address may not hold a space, a tab or a line break.");
+  const rows = await tx.query<Record<string, unknown> & { added: boolean }>(
+    `insert into person (email, name, role) values ($1, $2, coalesce($3, 'founder'))
+     on conflict (email) do update
+        set name = excluded.name, role = coalesce($3, person.role), disabled_at = null
+     returning ${PERSON_COLUMNS}, (xmax = 0) as added`,
+    [email, input.name, input.role],
+  );
+  const row = rows[0];
+  if (!row) throw new Error("The person was not written.");
+  return { person: person.parse(row), added: row.added };
+}
+
+/**
+ * Switches a person off and ends every session they have. Returns null when there is no such
+ * person. A person who was already off stays off since the first time.
+ */
+export async function switchOffPerson(
+  tx: Tx,
+  email: string,
+  now: Date,
+): Promise<{ person: Person; sessionsEnded: number } | null> {
+  const normal = normalEmail(email);
+  if (normal === null) return null;
+  const rows = await tx.query(
+    `update person set disabled_at = coalesce(disabled_at, $2)
+      where email = $1 returning ${PERSON_COLUMNS}`,
+    [normal, now],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const off = person.parse(row);
+  const ended = await tx.query(
+    "update session set ended_at = $2 where person_id = $1 and ended_at is null returning id",
+    [off.id, now],
+  );
+  return { person: off, sessionsEnded: ended.length };
+}
+
+// ---------- sessions ----------
+
+export async function startSession(
+  tx: Tx,
+  input: {
+    personId: string;
+    tokenSha256: string;
+    now: Date;
+    expiresAt: Date;
+    ip: string | null;
+    agent: string | null;
+  },
+): Promise<void> {
+  await tx.query(
+    `insert into session (token_sha256, person_id, created_at, last_seen_at, expires_at, ip, agent)
+     values ($1, $2, $3, $3, $4, $5, $6)`,
+    [input.tokenSha256, input.personId, input.now, input.expiresAt, input.ip, input.agent],
+  );
+}
+
+/** How often "last_seen_at" is written, at most. */
+export const LAST_SEEN_EVERY_MS = 60_000;
+
+/**
+ * The person of a session that is open, not past its end and whose person is not switched off.
+ * Writes "last_seen_at" when the last write is a minute old or more. Null for anything else.
+ */
+export async function sessionPerson(
+  tx: Tx,
+  tokenSha256: string,
+  now: Date,
+): Promise<Person | null> {
+  const rows = await tx.query<Record<string, unknown> & { session_id: string; last_seen_at: Date }>(
+    `select p.id, p.email, p.name, p.role, p.created_at, p.disabled_at,
+            s.id as session_id, s.last_seen_at
+       from session s join person p on p.id = s.person_id
+      where s.token_sha256 = $1 and s.ended_at is null and s.expires_at > $2
+        and p.disabled_at is null`,
+    [tokenSha256, now],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (now.getTime() - new Date(row.last_seen_at).getTime() >= LAST_SEEN_EVERY_MS) {
+    await tx.query("update session set last_seen_at = $2 where id = $1 and last_seen_at < $2", [
+      row.session_id,
+      now,
+    ]);
+  }
+  return person.parse(row);
+}
+
+/** Ends the session with this token, if it is open. */
+export async function endSession(tx: Tx, tokenSha256: string, now: Date): Promise<boolean> {
+  const rows = await tx.query(
+    "update session set ended_at = $2 where token_sha256 = $1 and ended_at is null returning id",
+    [tokenSha256, now],
+  );
+  return rows.length > 0;
+}

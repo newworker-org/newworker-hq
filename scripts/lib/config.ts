@@ -19,6 +19,10 @@ const sectionSchema = z.strictObject({
   name: z.string().min(1),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "a colour like #E8A562"),
   us_only: z.boolean(),
+  // The lowest sensitivity a claim in this section can have. People is 3: personal data.
+  sensitivity_floor: z.number().int().min(1).max(4).default(1),
+  tip: z.string().min(1).optional(),
+  found_in: z.string().min(1).optional(),
 });
 
 const questionSchema = z.strictObject({
@@ -37,7 +41,16 @@ const priceSchema = z.strictObject({
   usd_in: z.number().nonnegative(),
   usd_out: z.number().nonnegative(),
   usd_cache_read: z.number().nonnegative().optional(),
-  usd_cache_write: z.number().nonnegative().optional(),
+  usd_cache_write: z.number().nonnegative().optional(), // the 5-minute price
+  usd_cache_write_1h: z.number().nonnegative().optional(),
+  // A prompt longer than long_from_tokens pays the two "long" prices.
+  long_from_tokens: z.number().int().positive().optional(),
+  usd_in_long: z.number().nonnegative().optional(),
+  usd_out_long: z.number().nonnegative().optional(),
+  // The long tier has its own cache prices.
+  usd_cache_read_long: z.number().nonnegative().optional(),
+  usd_cache_write_long: z.number().nonnegative().optional(),
+  usd_cache_write_1h_long: z.number().nonnegative().optional(),
 });
 
 const exactKeys = <K extends string, V extends z.ZodType>(keys: readonly K[], value: V) =>

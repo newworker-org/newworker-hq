@@ -20,7 +20,7 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Workers | Our own loop on the Messages API, official Anthropic SDK | No agent framework |
 | Sign-in | Cloudflare Access in front: a one-time code by e-mail, only for listed addresses. The access service checks the signed Access token and keeps its own session in the database. No passwords stored | Agreed on 2026-11-26. Share links pass through a bypass rule for their own path. Identity Platform in phase 7 |
 | Hosting | Cloudflare: a Worker for the access service, a Container for the record service | The domain is already there. See `0004-cloudflare-facts.md` |
-| Live | Server-sent events that read new steps by cursor every second | Hyperdrive does not document LISTEN and NOTIFY |
+| Live | The screen asks for new steps every second, with a cursor (`GET /api/live?after=`) | Hyperdrive does not document LISTEN and NOTIFY, and a short call fits a Worker better than a connection held open |
 
 ## Open source: plumbing yes, engine no
 
@@ -34,6 +34,8 @@ Status: checked on 2026-11-26. Versions, licences, prices and free-tier limits a
 | Pages that need a browser | Playwright (Apache 2.0) | Only when a plain fetch fails |
 | File and folder upload | Plain multipart upload | tus is dropped: no release since January 2025, and 50 MB files do not need resuming |
 | Search the web | Brave Search API. Back-up: Tavily | About 1,000 free searches a month each |
+| PostgreSQL from Python | asyncpg (Apache 2.0) | psycopg is LGPL, which is outside the rule below |
+| PostgreSQL from TypeScript | `pg` (MIT) | The driver Hyperdrive recommends |
 
 Tested in task P1 on 2026-11-26: MarkItDown does not keep PDF page numbers reliably (a page with only a picture vanished, so every later number was wrong), and it took 20 seconds and 128 MB where pypdf took 1.5 seconds and 45 MB. It also brings a file-type guesser with its own model and 45 MB of number libraries that we do not need. So it is dropped: the record service reads PDF with pypdf and Office files with the libraries underneath.
 
@@ -51,9 +53,9 @@ Ready-made knowledge-graph, memory or agent frameworks. They bring their own dat
 
 A permissive licence, alive in the last six months, and it replaces code we would otherwise write and maintain. Anything else needs a line in this folder.
 
-Permissive means: MIT, Apache 2.0, BSD, ISC, the Python Software Foundation licence, and MPL 2.0 when we use the package as it is and do not change its files (for example the certificate list `certifi`).
+Permissive means: MIT (and MIT-0, which asks for even less), Apache 2.0, BSD, ISC, the Python Software Foundation licence, and MPL 2.0 when we use the package as it is and do not change its files (for example the certificate list `certifi`).
 
-"Alive" has one exception, because a strict reading shuts out the standard readers for Office files: a library may be older than six months when the file format it reads is frozen, it is widely used, and it has no open security warning on the day we add it. Each such library gets a line below with that day.
+"Alive" has one exception, because a strict reading shuts out the standard readers for Office files: a library may be older than six months when the file format it reads is frozen, it is widely used, and it has no open security warning on the day we add it. Each such library gets a line below with that day. A small helper that such a library pulls in, and that reads no file by itself, is covered by the library's line: it is named there with its licence.
 
 A package that reads files people drop is held to more: no network use, no running of anything inside the file, and a test for each (see task P1).
 
@@ -64,3 +66,4 @@ Lines for anything else:
 - **mammoth 1.13.0** (BSD-2-Clause), for Word files. It brings **cobble 0.1.4** (BSD), last released 2024-06-01: under the "frozen format" exception. Decided 2026-11-27.
 - **openpyxl 3.1.5** (MIT), last released 2024-06-28, for Excel files. It brings **et-xmlfile 2.0.0** (MIT), last released 2024-10-25. Both under the "frozen format" exception. Decided 2026-11-27.
 - **Chivo and Chivo Mono** (`@fontsource/chivo`, `@fontsource/chivo-mono`), SIL Open Font License 1.1. Allowed: the licence lets us ship the font files with the HQ, and it does not reach our code. Decided 2026-11-26. This covers font files under OFL 1.1 in general, not other kinds of package.
+- **jose** 6.2.18 (`jose`), MIT, released 2026-11-18. The access service checks the signed Cloudflare Access token and fetches the team's keys with it. It uses only Web Crypto and `fetch`, so it runs on Node and on a Worker. Added by task A1a on 2026-11-27.

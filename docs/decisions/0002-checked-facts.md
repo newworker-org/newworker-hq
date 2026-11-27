@@ -75,6 +75,7 @@ Page: https://platform.claude.com/docs/en/about-claude/pricing. The page shows n
 | Fable 5.2 | Input $8, output $40 | pricing page |
 | Cache write 5 min / 1 hour | Haiku $0.125 / $0.20. Sonnet $2.50 / $4. Opus $5 / $8. Fable $10 / $16 | pricing page |
 | Cache read | Haiku $0.01. Sonnet $0.10. Opus $0.20. Fable $0.20 | pricing page |
+| Haiku 5.5 over 100,000 tokens, cache | Write 5 min $0.625, write 1 hour $1, read $0.05. Read again on 2026-11-26 for migration 0002, which added columns for them | pricing page |
 | Batch discount | 50% off input and output. Stacks with caching. Not available with fast mode | pricing page |
 | Other | Newer tokenizer gives about 30% more tokens than Sonnet 4.6 and older | pricing page |
 
