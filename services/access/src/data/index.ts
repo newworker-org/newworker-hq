@@ -22,9 +22,11 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
+import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import { asLogin, work } from "./tx.js";
 
 export type { BrainPage } from "./brains.js";
+export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 
 export type NewSession = {
   personId: string;
@@ -136,6 +138,17 @@ export function createData(pool: DbPool) {
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+
+    brainBySlug: (slug: string) => work(pool, (tx) => brainBySlug(tx, slug)),
+
+    seenBefore: (brainId: string, sha256: string) =>
+      work(pool, (tx) => seenBefore(tx, brainId, sha256)),
+
+    keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
+
+    /** One audit line for a whole drop: counts and the batch, never a file name. */
+    noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
+      work(pool, (tx) => writeAudit(tx, null, "files.keep", `brain:${brainId}`, detail)),
   };
 }
 

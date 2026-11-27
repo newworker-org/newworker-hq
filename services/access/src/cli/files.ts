@@ -1,0 +1,203 @@
+// pnpm file:keep <brain-slug> <file-or-folder>
+//
+// Step 1 of a file drop (docs/contracts/intake.md), from a laptop: each file is kept exactly as
+// it is, under STORAGE_DIR, and gets a record (origin upload, level 3, state received) and a
+// task for the record service's worker "parser". The record service reads it from there.
+//
+// It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the owner.
+// A folder is one batch: its files share a batch_id and keep their folder path, with the
+// dropped folder's own name first. A file seen before in the same Brain (the same SHA-256) is
+// skipped and said so. Hidden files and folders (a name that starts with ".") and links are
+// left out and counted. The limits of the contract hold: 50 MB a file, 500 files a drop.
+// Sorting, and moving a file dropped on Home to another Brain, are not done here.
+
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, existsSync } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
+import { basename, isAbsolute, join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { createData } from "../data/index.js";
+import { folderStore, nodePool } from "../platform/node.js";
+import type { FileStore } from "../platform/types.js";
+import { rawKey } from "../storage-keys.js";
+
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_FILES = 500;
+const REPO = join(import.meta.dirname, "..", "..", "..", "..");
+const USAGE = "usage: pnpm file:keep <brain-slug> <file-or-folder>";
+
+type Found = { full: string; path: string | null; name: string; bytes: number; mtime: Date };
+type Walk = { files: Found[]; hidden: number; links: number };
+
+/** STORAGE_DIR, or .storage. A relative path is taken from the repository's root. */
+export function storageDir(env: NodeJS.ProcessEnv): string {
+  const given = env.STORAGE_DIR?.trim() || "./.storage";
+  return isAbsolute(given) ? given : resolve(REPO, given);
+}
+
+/** The date on the file's own clock, as the person who dropped it saw it: their local day. */
+export function localDay(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
+async function walk(target: string): Promise<Walk> {
+  const out: Walk = { files: [], hidden: 0, links: 0 };
+  const top = await lstat(target);
+  if (top.isSymbolicLink()) {
+    out.links += 1;
+    return out;
+  }
+  if (top.isFile()) {
+    out.files.push({
+      full: target,
+      path: null,
+      name: basename(target),
+      bytes: top.size,
+      mtime: top.mtime,
+    });
+    return out;
+  }
+  async function into(folder: string, path: string): Promise<void> {
+    const entries = (await readdir(folder, { withFileTypes: true })).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+    for (const entry of entries) {
+      const full = join(folder, entry.name);
+      if (entry.name.startsWith(".")) out.hidden += 1;
+      else if (entry.isSymbolicLink()) out.links += 1;
+      else if (entry.isDirectory()) await into(full, `${path}/${entry.name}`);
+      else if (entry.isFile()) {
+        const facts = await lstat(full);
+        out.files.push({ full, path, name: entry.name, bytes: facts.size, mtime: facts.mtime });
+      }
+    }
+  }
+  await into(target, basename(resolve(target)));
+  return out;
+}
+
+async function sha256Of(full: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(full)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
+}
+
+const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
+
+/** A file name is the sender's text: shown, never obeyed. No control sign reaches the terminal. */
+export function printable(name: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control signs are what it removes
+  return name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+}
+
+/** Runs one command. Returns the exit status; "say" gets each line to print. */
+export async function fileKeep(
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  say: (line: string) => void,
+  store: FileStore = folderStore(storageDir(env)),
+): Promise<number> {
+  const [command, slug, target, ...extra] = args;
+  const url = env.ACCESS_DATABASE_URL?.trim();
+  if (!url) {
+    say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
+    return 2;
+  }
+  if (command !== "keep" || !slug?.trim() || !target?.trim() || extra.length > 0) {
+    say(USAGE);
+    return 2;
+  }
+  const where = resolve(target);
+  if (!existsSync(where)) {
+    say(`nothing at ${target}`);
+    return 1;
+  }
+
+  const pool = nodePool(url, say);
+  try {
+    const data = createData(pool);
+    await data.checkLogin();
+    const brain = await data.brainBySlug(slug.trim());
+    if (!brain) {
+      say(`no Brain with the slug ${slug.trim()}`);
+      return 1;
+    }
+    if (brain.state === "archived") {
+      say(`Brain ${brain.slug} is archived. Nothing was kept.`);
+      return 1;
+    }
+    const found = await walk(where);
+    if (found.files.length > MAX_FILES) {
+      say(`${found.files.length} files: a drop may hold ${MAX_FILES} at most. Nothing was kept.`);
+      return 1;
+    }
+    const batchId = found.files.some((f) => f.path !== null) ? randomUUID() : null;
+    let kept = 0;
+    let seen = 0;
+    let tooLarge = 0;
+    for (const file of found.files) {
+      const shown = printable(file.path ? `${file.path}/${file.name}` : file.name);
+      if (file.bytes > MAX_FILE_BYTES) {
+        tooLarge += 1;
+        say(`not kept, too large: ${shown} (${mb(file.bytes)}, the limit is 50 MB)`);
+        continue;
+      }
+      const sha256 = await sha256Of(file.full);
+      const sameAs = await data.seenBefore(brain.id, sha256);
+      if (sameAs !== null) {
+        seen += 1;
+        say(`seen before, skipped: ${shown} (the same file as "${printable(sameAs)}")`);
+        continue;
+      }
+      const storageKey = rawKey(brain.id, sha256);
+      const body = Readable.toWeb(createReadStream(file.full)) as ReadableStream<Uint8Array>;
+      await store.put(storageKey, body, file.bytes);
+      const result = await data.keepFile({
+        brainId: brain.id,
+        name: file.name,
+        path: file.path,
+        bytes: file.bytes,
+        sha256,
+        storageKey,
+        batchId,
+        fileDate: localDay(file.mtime),
+      });
+      if (result.kept) {
+        kept += 1;
+        say(`kept: ${shown}`);
+      } else {
+        seen += 1;
+        say(`seen before, skipped: ${shown} (the same file as "${printable(result.sameAs)}")`);
+      }
+    }
+    if (found.hidden > 0) say(`left out, hidden: ${found.hidden}`);
+    if (found.links > 0) say(`left out, links: ${found.links}`);
+    await data.noteDrop(brain.id, {
+      kept,
+      seen_before: seen,
+      too_large: tooLarge,
+      batch_id: batchId,
+    });
+    say(
+      `Brain ${brain.slug}: ${kept} kept, ${seen} seen before, ${tooLarge} too large.` +
+        (batchId ? ` Batch ${batchId}.` : ""),
+    );
+    return 0;
+  } finally {
+    await pool.end();
+  }
+}
+
+// Run as a script: pnpm file:keep
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  const envFile = join(REPO, ".env");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  fileKeep(process.argv.slice(2), process.env, (line) => console.log(line)).then(
+    (status) => process.exit(status),
+    (cause: unknown) => {
+      console.error(cause instanceof Error ? cause.message : String(cause));
+      process.exit(1);
+    },
+  );
+}

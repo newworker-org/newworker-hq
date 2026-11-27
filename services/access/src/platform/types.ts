@@ -47,6 +47,16 @@ export interface Assets {
  */
 export type AccessKeys = JWTVerifyGetKey;
 
+/**
+ * Where kept files go: a folder on a laptop (STORAGE_DIR), R2 on the host later. Keys follow
+ * src/storage-keys.ts. Not part of Platform yet: only "pnpm file:keep" keeps files today. The
+ * upload route will add it to Platform.
+ */
+export interface FileStore {
+  /** Keeps `body`, which is `bytes` long, under `key`: whole or not at all. */
+  put(key: string, body: ReadableStream<Uint8Array>, bytes: number): Promise<void>;
+}
+
 export interface Platform {
   settings: Settings;
   /** The pool that signs in as hq_access (ACCESS_DATABASE_URL). Never the owner. */

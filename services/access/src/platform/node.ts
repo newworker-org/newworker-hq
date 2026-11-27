@@ -1,12 +1,17 @@
 // The platform on Node: a laptop, a test, or a container later.
 
 import { createHash, randomBytes } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
-import { extname, resolve, sep } from "node:path";
+import { createWriteStream } from "node:fs";
+import { mkdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import pg from "pg";
 import type { Settings } from "../settings.js";
+import { isPlainKey } from "../storage-keys.js";
 import { remoteAccessKeys } from "./access-keys.js";
-import type { Assets, Clock, Crypto, DbPool, Platform } from "./types.js";
+import type { Assets, Clock, Crypto, DbPool, FileStore, Platform } from "./types.js";
 
 export const nodeClock: Clock = { now: () => new Date() };
 
@@ -68,6 +73,44 @@ export function folderAssets(folder: string): Assets {
         return new Response(await readFile(real), { headers: { "content-type": type } });
       } catch {
         return null;
+      }
+    },
+  };
+}
+
+/**
+ * Kept files in a folder on this machine (STORAGE_DIR). A key that is not plain, or that leads
+ * out of the folder (also through a link), is refused. A file is written next to its place and
+ * renamed into it once it is whole, so a reader never sees half a file.
+ */
+export function folderStore(folder: string): FileStore {
+  const root = resolve(folder);
+  return {
+    async put(key, body, bytes) {
+      const full = resolve(root, key);
+      if (!isPlainKey(key) || !full.startsWith(root + sep)) {
+        throw new Error("This storage key is not a plain relative path.");
+      }
+      await mkdir(dirname(full), { recursive: true });
+      const realRoot = await realpath(root);
+      const realDir = await realpath(dirname(full));
+      if (!realDir.startsWith(realRoot + sep)) {
+        throw new Error("This storage key leads out of the store.");
+      }
+      const temp = join(realDir, `.part-${randomBytes(6).toString("hex")}`);
+      try {
+        await pipeline(
+          Readable.fromWeb(body as NodeReadableStream<Uint8Array>),
+          createWriteStream(temp, { flags: "wx", flush: true }),
+        );
+        const written = (await stat(temp)).size;
+        if (written !== bytes) {
+          throw new Error(`The file changed while it was kept: ${written} bytes, not ${bytes}.`);
+        }
+        await rename(temp, join(realDir, key.split("/").at(-1) ?? ""));
+      } catch (cause) {
+        await rm(temp, { force: true });
+        throw cause;
       }
     },
   };
