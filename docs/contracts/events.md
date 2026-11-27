@@ -25,7 +25,13 @@ A worker that is working rewrites its `worker_beat` row every 5 seconds with its
 
 ## Live
 
-A database trigger announces every new step on the channel `live`. The access service listens and sends it on to the browser as server-sent events at `GET /api/live`. The strip and the Live page read only this stream plus `worker_beat`. They never poll.
+The screen asks `GET /api/live?after=<cursor>` about once a second (see `api.md`). The access service answers with the steps written since then. The strip and the Live page read only this and `worker_beat`.
+
+Every step gets a number when it is written: `run_step.seq`. The numbers only go up. The cursor is the highest number the screen has got so far.
+
+One thing can go wrong. Two workers write at the same moment, and the step with the lower number is saved a moment after the step with the higher one. A reader that looked only past its cursor would never see it. So on every call the access service also reads a short way behind the cursor (the last 500 numbers, to start with), and the screen drops any step it already has, by `seq`. A step is written in a short piece of work of its own, so it is never saved long after it got its number.
+
+Nothing announces steps on a database channel. Every account that can connect to the database can listen to a channel, also the one for share links. Migration 0002 took the announcement out.
 
 ## Money
 

@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from .result import Clock, Limits, Page, Passage, Skip
+from .result import Clock, Limits, Page, Passage, Skip, check_blocks
 from .sentences import add_span, cut_long, sentence_spans
+from .tidy import one_line, tidy
 
 BLOCK_GAP = "\n\n"
 PAGE_GAP = "\n\n"
@@ -44,7 +45,9 @@ class PageDraft:
     number: int
     blocks: tuple[Block, ...]
     label: str = ""
-    """The name of this unit when it has one, such as a sheet name or a slide title."""
+    """The name of this unit when it has one, such as a sheet name."""
+    own_headings: bool = False
+    """True for a slide or a sheet: headings from the page before do not reach into it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,7 @@ class Draft:
     doc_date: date | None = None
     encoding: str | None = None
     slow_pages: tuple[int, ...] = ()
+    cut: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,11 +75,12 @@ class _Unit:
 
 
 def _short(part: str, limit: int) -> str:
-    part = " ".join(part.split())
+    part = one_line(part)
     return part if len(part) <= limit else part[: limit - 1].rstrip() + "…"
 
 
 def _context(root: str, label: str, heads: Sequence[tuple[int, str]], header: str = "") -> str:
+    """The context line. Every piece of it is tidy: no control signs, no line breaks."""
     parts: list[str] = []
     for part in (root, label, *(title for _, title in heads)):
         part = _short(part, _PART_MAX)
@@ -133,6 +138,10 @@ def _pack(units: Sequence[_Unit], page: int, text: str, limits: Limits) -> list[
     for unit in units:
         if unit.kind == "heading":
             close()
+            if head is not None and unit.end - head[0] > limits.cap_chars:
+                # Headings in a row, like a table of contents, wait as one span. Not past the cap.
+                spans.append((*head, False))
+                head = None
             head = (head[0] if head else unit.start, unit.end, unit.context)
         elif unit.kind == "solid":
             close()
@@ -173,16 +182,19 @@ def assemble(
     spans: list[tuple[int, int, int]] = []  # page number, start, end
     plan: list[tuple[int, list[_Unit]]] = []
     heads: list[tuple[int, str]] = []
+    check_blocks(sum(len(draft.blocks) for draft in drafts), limits)
 
     for index, draft in enumerate(drafts):
         if index:
             parts.append(PAGE_GAP)
             position += len(PAGE_GAP)
         page_start = position
+        if draft.own_headings:
+            heads.clear()
         units: list[_Unit] = []
         for block in draft.blocks:
             clock.check()
-            body = unicodedata.normalize("NFC", block.text).strip()
+            body = unicodedata.normalize("NFC", tidy(block.text)).strip()
             if not body:
                 continue
             if position > page_start:
@@ -191,13 +203,14 @@ def assemble(
             if position + len(body) > limits.max_chars:
                 raise Skip(f"too large: more than {limits.max_chars:,} characters of text")
             kind = block.kind
-            if kind == "heading" and len(body) > _HEADING_MAX:
+            if kind == "heading" and len(body) > min(_HEADING_MAX, limits.cap_chars):
+                # Too long to be a heading, or to fit one passage: it is cut like text.
                 kind = "text"
             if kind == "heading":
                 level = max(block.level, 1)
                 while heads and heads[-1][0] >= level:
                     heads.pop()
-                heads.append((level, block.title or body))
+                heads.append((level, one_line(block.title) or body))
                 units.append(
                     _Unit(
                         "heading",

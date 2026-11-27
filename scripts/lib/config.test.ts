@@ -79,16 +79,23 @@ describe("the loader refuses a broken file", () => {
   const price =
     'prices:\n  - model: ornek-model\n    valid_from: "2026-11-26"\n    usd_in: 1\n    usd_out: 2\n';
 
+  // The price list in the copy is replaced by one sample entry.
+  const onlyPrice = (text: string, entry: string) => {
+    const at = text.search(/^prices:$/m);
+    if (at < 0) throw new Error("config/models.yaml has no prices list");
+    return text.slice(0, at) + entry;
+  };
+
   it("a price without the page it came from", () => {
     const dir = copy();
-    edit(dir, "models.yaml", (t) => t.replace("prices: []", price));
+    edit(dir, "models.yaml", (t) => onlyPrice(t, price));
     expect(() => loadConfig(dir)).toThrow(/models\.yaml/);
   });
 
   it("and takes a price that names its page", () => {
     const dir = copy();
     const source = "    source: https://example.com/ornek-prices\n";
-    edit(dir, "models.yaml", (t) => t.replace("prices: []", price + source));
+    edit(dir, "models.yaml", (t) => onlyPrice(t, price + source));
     expect(loadConfig(dir).prices).toEqual([
       {
         model: "ornek-model",

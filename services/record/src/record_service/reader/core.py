@@ -7,24 +7,25 @@ change what the result says, never what the reader does.
 
 import hashlib
 import re
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 
 from . import detect as kinds
+from .formats.html import read_html
+from .formats.ooxml import Kind, Package
 from .formats.pdf import read_pdf
+from .formats.sheets import read_sheets
+from .formats.slides import read_slides
 from .formats.table import read_csv
 from .formats.text import read_markdown, read_text
+from .formats.word import read_word
 from .lang import guess_lang
 from .passages import Draft, assemble
 from .result import Clock, DateBasis, Limits, Page, Passage, ReadResult, Skip, State
+from .tidy import one_line
 
 _SNIFF = 8192
-_NOT_YET = {
-    kinds.DOCX: "Word files",
-    kinds.PPTX: "PowerPoint files",
-    kinds.XLSX: "Excel files",
-    kinds.HTML: "HTML pages",
-}
+_OFFICE: dict[str, Kind] = {kinds.DOCX: "docx", kinds.PPTX: "pptx", kinds.XLSX: "xlsx"}
 _NOT_READ = {
     kinds.ZIP: "a zip file",
     kinds.OLD_OFFICE: "an old Office file (.doc, .xls, .ppt) or an Office file with a password",
@@ -35,7 +36,7 @@ _NOT_READ = {
 
 _JUNK_TITLE = re.compile(
     r"^(untitled|başlıksız|adsız|document\d*|belge\d*|presentation\d*|sunu\d*|book\d*|kitap\d*)$"
-    r"|^microsoft (word|excel|powerpoint) - "
+    r"|^microsoft (word|excel|powerpoint) - |^powerpoint (presentation|sunusu)$"
     r"|\.(docx?|xlsx?|pptx?|pdf|rtf|odt|txt|tmp|indd|dvi|tex|html?)$",
     re.IGNORECASE,
 )
@@ -43,13 +44,14 @@ _JUNK_TITLE = re.compile(
 
 def _title(draft: Draft, file_name: str) -> str:
     """The title the file states, unless it is junk. Then the first heading, then the name."""
-    stem = Path(file_name).stem or file_name
-    stated = " ".join((draft.title or "").split())
+    # The name is the sender's text too: tidied like a title, and never empty.
+    stem = one_line(Path(file_name).stem) or one_line(file_name) or "(no name)"
+    stated = one_line(draft.title or "")
     if stated and not _JUNK_TITLE.search(stated) and stated.lower() != stem.lower():
         return stated
     for page in draft.pages:
         for block in page.blocks:
-            heading = " ".join((block.title or block.text).split())
+            heading = one_line(block.title or block.text)
             if block.kind == "heading" and 0 < len(heading) <= 200:
                 return heading
     return stem
@@ -61,19 +63,23 @@ def read_file(
     mime: str | None = None,
     name: str | None = None,
     limits: Limits | None = None,
+    file_date: date | None = None,
 ) -> ReadResult:
     """Read one file. Never raises for a bad file: the result says `skipped` and why.
 
     `mime` is what the sender said the file is and `name` is its original file name. Both are
     hints. `name` also opens the context line when the file states no title of its own.
+
+    `file_date` is the date the file had where it came from, given by the caller. It is used
+    when the file states no date of its own. The date of the kept copy on disk is never used:
+    after an upload or a download it is only the day the copy was made.
     """
     limits = limits or Limits()
     shown_name = name or path.name
     size = 0
     sha256: str | None = None
     kind = kinds.UNKNOWN
-    day: date | None = None
-    basis: DateBasis = "none"
+    basis: DateBasis = "file" if file_date else "none"
 
     built: tuple[str, tuple[Page, ...], tuple[Passage, ...]] = ("", (), ())
     draft: Draft | None = None
@@ -93,16 +99,17 @@ def read_file(
             passages=passages,
             slow_pages=slow,
             title=title,
-            author=draft.author if draft else None,
+            author=(one_line(draft.author or "") or None) if draft else None,
             lang=lang,
             lang_sure=sure,
-            doc_date=stated or day,
+            doc_date=stated or file_date,
             doc_date_basis="stated" if stated else basis,
             pages_count=count,
             bytes=size,
             sha256=sha256,
             mime=kind,
             encoding=draft.encoding if draft else None,
+            cut=draft.cut if draft and state != "skipped" else (),
         )
 
     try:
@@ -110,7 +117,6 @@ def read_file(
         if not path.is_file():
             raise Skip("not a file")
         size = facts.st_size
-        day, basis = datetime.fromtimestamp(facts.st_mtime, UTC).date(), "file"
         if size > limits.max_bytes:
             # Refused on its size alone. Not one byte of it is read.
             raise Skip(
@@ -129,19 +135,31 @@ def read_file(
         if size == 0:
             raise Skip("empty: the file has no content")
         kind = kinds.detect(head, tail, shown_name, mime)
+        if kind == kinds.ZIP:
+            kind = kinds.office_kind_listed(path) or kind
         clock = Clock(limits.max_seconds)
 
         if kind.startswith("image/"):
             slow, count = (1,), 1
-            return result(
-                "needs_slow_reader", "a picture: its text needs the slow reader (text recognition)"
-            )
-        if kind in _NOT_YET:
-            raise Skip(f"a kind we do not read yet: {_NOT_YET[kind]}")
+            return result("needs_ocr", "a picture: its text needs text recognition (OCR)")
         if kind in _NOT_READ:
             raise Skip(f"a kind we do not read: {_NOT_READ[kind]}")
 
-        if kind == kinds.PDF:
+        if kind in _OFFICE:
+            # The gate: zip bombs, DTDs and parts too large for a library stop here.
+            package = Package(path, limits, clock, _OFFICE[kind])
+            try:
+                if kind == kinds.DOCX:
+                    draft = read_word(path, package, limits, clock)
+                elif kind == kinds.PPTX:
+                    draft = read_slides(package, limits, clock)
+                else:
+                    draft = read_sheets(path, package, limits, clock)
+            finally:
+                package.close()
+        elif kind == kinds.HTML:
+            draft = read_html(path.read_bytes(), limits, clock)
+        elif kind == kinds.PDF:
             draft = read_pdf(path, limits, clock)
         elif kind == kinds.CSV:
             draft = read_csv(path.read_bytes(), limits, clock)
@@ -155,8 +173,8 @@ def read_file(
 
         if slow and len(slow) == count:
             return result(
-                "needs_slow_reader",
-                "a scan: no page has text of its own, all need the slow reader (text recognition)",
+                "needs_ocr",
+                "a scan: no page has text of its own, all need text recognition (OCR)",
             )
         if not built[0].strip():
             built = ("", (), ())

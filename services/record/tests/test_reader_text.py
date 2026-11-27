@@ -1,6 +1,7 @@
 """Plain text, Markdown and CSV. Every sample is written here, with invented content."""
 
 import codecs
+import os
 from datetime import date
 from pathlib import Path
 
@@ -44,17 +45,65 @@ def test_turkish_letters_survive_every_encoding(tmp_path: Path, data: bytes, enc
     assert found.state == "parsed"
     assert found.encoding == encoding
     assert LETTERS in found.text
-    assert "\r" not in found.text and "﻿" not in found.text
+    assert "\r" not in found.text and "\ufeff" not in found.text
     assert found.text.startswith("Örnek Belediyesi") and found.text.endswith("gerçek değildir.")
     assert (found.lang, found.mime, found.pages_count) == ("tr", "text/plain", 1)
     assert found.bytes == len(data)
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("not.txt", "Örnek metin[31m burada,\tsekme kalır.\nYeni, satır."),
+        ("not.md", "Örnek metin[31m burada,\tsekme kalır.\nYeni, satır."),
+        ("not.csv", "Örnek metin[31m burada | sekme kalır.\nYeni | satır."),
+    ],
+)
+def test_control_signs_are_removed_from_text_files(tmp_path: Path, name: str, text: str) -> None:
+    """BEL, ESC, DEL and the C1 signs are not writing. Tabs and line breaks stay."""
+    data = "Örnek\x07 metin\x1b[31m burada\x7f,\tsekme\x9b kalır\ufeff.\r\nYeni, satır.".encode()
+    found = read(tmp_path, name, data)
+    assert (found.state, found.text) == ("parsed", text)
+
+
+def test_control_signs_in_the_file_name_never_reach_the_title(tmp_path: Path) -> None:
+    path = tmp_path / "not.txt"
+    path.write_bytes("Kısa bir not.".encode())
+    assert read_file(path, name="Örnek\x00not\x1b[2J.txt").title == "Örneknot[2J"
+    assert read_file(path, name="\x00\x07.txt").title == ".txt"
+    assert read_file(path, name="\x00\x07").title == "(no name)"
+
+
 def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
     found = read(tmp_path, "not.txt", NOTE.encode())
     assert found.title == "not" and found.author is None  # no title inside: the file name
-    assert found.doc_date is not None and found.doc_date_basis == "file"
     assert found.sha256 is not None and len(found.sha256) == 64
+
+
+def test_the_date_of_the_kept_copy_on_disk_is_never_the_files_date(tmp_path: Path) -> None:
+    """After a download the copy's date is the download's. A zero date on disk is 1970."""
+    path = tmp_path / "not.txt"
+    path.write_bytes(NOTE.encode())
+    os.utime(path, (0, 0))
+    found = read_file(path)
+    assert (found.doc_date, found.doc_date_basis) == (None, "none")
+    given = read_file(path, file_date=date(2024, 5, 6))
+    assert (given.doc_date, given.doc_date_basis) == (date(2024, 5, 6), "file")
+    # A date the file states itself still comes first.
+    stated = tmp_path / "rapor.md"
+    stated.write_text("---\ndate: 12.03.2025\n---\n\n# Örnek\n\nmetin")
+    found = read_file(stated, file_date=date(2024, 5, 6))
+    assert (found.doc_date, found.doc_date_basis) == (date(2025, 3, 12), "stated")
+
+
+def test_one_stray_byte_does_not_turn_a_utf8_file_into_nonsense(tmp_path: Path) -> None:
+    data = NOTE.encode() + b"\xff" + NOTE.encode()
+    found = read(tmp_path, "bozuk.txt", data)
+    assert found.encoding == "utf-8"
+    assert found.text.count(LETTERS) == 2 and "�" in found.text
+    # A Turkish file in an old code page is still read as one, not taken for broken UTF-8.
+    old = read(tmp_path, "eski.txt", NOTE.encode("iso-8859-9"))
+    assert old.encoding == "iso-8859-9" and LETTERS in old.text
 
 
 MARKDOWN = """---

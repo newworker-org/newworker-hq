@@ -12,11 +12,11 @@ from .result import ReadResult
 
 _STATES = {
     "parsed": "read",
-    "needs_slow_reader": "needs the slow reader",
+    "needs_ocr": "needs text recognition (OCR)",
     "skipped": "skipped",
 }
 _LANGS = {"tr": "Turkish", "en": "English", "unknown": "unknown"}
-_BASIS = {"stated": "stated in the file", "file": "the file's own date on disk", "none": ""}
+_BASIS = {"stated": "stated in the file", "file": "the file's date where it came from", "none": ""}
 
 
 def _safe(text: str, limit: int = 0) -> str:
@@ -43,6 +43,7 @@ def report(name: str, found: ReadResult, passages: int) -> str:
         ("Characters", f"{len(found.text):,}"),
         ("Passages", f"{len(found.passages):,}"),
     ]
+    rows += [("Left out", _safe(note)) for note in found.cut]
     lines = [f"{label:<11}{value}" for label, value in rows]
     for number, passage in enumerate(found.passages[:passages], start=1):
         lines += [

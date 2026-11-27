@@ -2,6 +2,7 @@
 
 import socket
 import time
+import typing
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ from pdf_builder import Line, build_many_pages_pdf, build_pdf
 from reader_checks import check_result
 
 from record_service.reader import Limits, ReadResult, read_file
-from record_service.reader.__main__ import main
+from record_service.reader.__main__ import _STATES, main
+from record_service.reader.result import State
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -26,6 +28,12 @@ def read(
     found = read_file(path, limits=limits, mime=mime)
     check_result(found, limits)
     return found
+
+
+def test_the_states_are_the_words_of_the_file_drop_contract() -> None:
+    """`needs_ocr` is the contract's word for a file that waits for text recognition."""
+    assert typing.get_args(State) == ("parsed", "needs_ocr", "skipped")
+    assert set(_STATES) == set(typing.get_args(State))
 
 
 def test_the_guard_itself_catches_a_socket(no_network: list[str]) -> None:
@@ -98,20 +106,27 @@ def test_a_file_at_the_size_limit_is_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "data", "mime", "reason"),
+    ("name", "data", "kind"),
     [
-        ("a.docx", b"PK\x03\x04" + b"\x00" * 26 + b"word/document.xml", None, "Word files"),
-        ("a.bin", b"PK\x03\x04" + b"\x00" * 26 + b"ppt/presentation.xml", None, "PowerPoint"),
-        ("a.zip", b"PK\x03\x04" + b"\x00" * 26 + b"xl/workbook.xml", None, "Excel files"),
-        ("a.txt", b"<!DOCTYPE html><html><body><p>\xc3\x96rnek</p></body></html>", None, "HTML"),
+        (
+            "a.docx",
+            b"PK\x03\x04" + b"\x00" * 22 + b"\x11\0\0\0word/document.xml",
+            "wordprocessingml",
+        ),
+        (
+            "a.bin",
+            b"PK\x03\x04" + b"\x00" * 22 + b"\x14\0\0\0ppt/presentation.xml",
+            "presentationml",
+        ),
+        ("a.zip", b"PK\x03\x04" + b"\x00" * 22 + b"\x0f\0\0\0xl/workbook.xml", "spreadsheetml"),
     ],
 )
-def test_kinds_that_wait_for_their_reader_say_so(
-    tmp_path: Path, name: str, data: bytes, mime: str | None, reason: str
+def test_an_office_file_that_is_only_a_beginning_is_damaged_not_a_crash(
+    tmp_path: Path, name: str, data: bytes, kind: str
 ) -> None:
-    found = read(tmp_path, name, data, mime=mime)
-    assert found.state == "skipped"
-    assert (found.reason or "").startswith("a kind we do not read yet: " + reason)
+    found = read(tmp_path, name, data)
+    assert found.state == "skipped" and kind in found.mime
+    assert found.reason == "damaged: this Office file cannot be opened as a zip archive"
 
 
 @pytest.mark.parametrize(
@@ -139,11 +154,13 @@ def test_kinds_we_do_not_read_are_skipped(
         ("tarama.tif", b"II*\x00" + b"\x00" * 40, "image/tiff"),
     ],
 )
-def test_a_picture_needs_the_slow_reader(tmp_path: Path, name: str, data: bytes, kind: str) -> None:
+def test_a_picture_needs_text_recognition(
+    tmp_path: Path, name: str, data: bytes, kind: str
+) -> None:
     found = read(tmp_path, name, data)
-    assert found.state == "needs_slow_reader" and found.mime == kind
+    assert found.state == "needs_ocr" and found.mime == kind
     assert found.slow_pages == (1,) and found.pages_count == 1
-    assert found.reason == "a picture: its text needs the slow reader (text recognition)"
+    assert found.reason == "a picture: its text needs text recognition (OCR)"
 
 
 def test_damaged_text_is_skipped(tmp_path: Path) -> None:

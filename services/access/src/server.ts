@@ -1,8 +1,66 @@
+// The access service on Node: a laptop, or a container later. The Worker entry comes with the
+// deploy task (X1). Settings come from the environment, and from the repository's .env when
+// there is one (a value already in the environment wins).
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { app } from "./app.js";
+import { buildApp } from "./app.js";
+import { createData } from "./data/index.js";
+import { nodePlatform } from "./platform/node.js";
+import { readSettings, SettingsError } from "./settings.js";
+
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
+
+function stop(why: string): never {
+  console.error(`The access service will not start. ${why}`);
+  process.exit(1);
+}
+
+const envFile = join(REPO_ROOT, ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+let settings: ReturnType<typeof readSettings>;
+try {
+  settings = readSettings(process.env);
+} catch (cause) {
+  if (cause instanceof SettingsError) stop(cause.message);
+  throw cause;
+}
+
+const databaseUrl = process.env.ACCESS_DATABASE_URL?.trim();
+if (!databaseUrl) {
+  stop("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
+}
+
+const platform = nodePlatform({
+  settings,
+  databaseUrl,
+  pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
+});
+
+try {
+  const login = await createData(platform.db).checkLogin();
+  platform.log(`database login: ${login}`);
+} catch (cause) {
+  await platform.db.end();
+  stop(cause instanceof Error ? cause.message : String(cause));
+}
 
 const port = Number(process.env.PORT ?? 8787);
+const sign = settings.devSignInEmail
+  ? `every request is signed in as ${settings.devSignInEmail} (DEV_SIGN_IN_EMAIL)`
+  : settings.access
+    ? `sign-in by Cloudflare Access, team ${settings.access.teamDomain}`
+    : "no sign-in is configured: every call but /api/health answers 401";
 
-serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`access service on http://localhost:${info.port}`);
+const server = serve({ fetch: buildApp(platform).fetch, port }, (info) => {
+  platform.log(`access service on http://localhost:${info.port} (${settings.env}); ${sign}`);
 });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    server.close();
+    void platform.db.end().finally(() => process.exit(0));
+  });
+}

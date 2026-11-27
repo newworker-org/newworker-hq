@@ -1,0 +1,129 @@
+// The access service's settings, read from the environment once, at start.
+// It takes a plain map of names to values, so a Worker can hand in its own bindings.
+// Nothing here may import a Node module: src/app.ts imports it.
+//
+// What "production" means: HQ_ENV=production. Nothing else turns it on, and nothing turns it
+// off. The service refuses to start when:
+//   - HQ_ENV is set to anything but "development" or "production"
+//   - DEV_SIGN_IN_EMAIL is set and HQ_ENV is "production"
+//   - DEV_SIGN_IN_EMAIL is set together with CF_ACCESS_TEAM_DOMAIN (Cloudflare is in front, so
+//     this is not a laptop, whatever HQ_ENV says)
+//   - CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is not "production": Cloudflare
+//     Access is only ever in front of production, and production must be said out loud
+//   - only one of CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD is set
+//   - HQ_ENV is "production" and Cloudflare Access is not configured
+//   - DEV_SIGN_IN_EMAIL is not an address in its one form (see src/email.ts)
+// So Cloudflare Access is configured exactly when HQ_ENV is "production".
+
+import { normalEmail } from "./email.js";
+
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export type AccessSettings = {
+  /** The team's address without "https://", like ornek.cloudflareaccess.com. */
+  teamDomain: string;
+  /** What the token's "iss" must say. */
+  issuer: string;
+  /** Where the team's public keys are. */
+  certsUrl: string;
+  /** The Access application's audience tag. The token's "aud" must hold it. */
+  audience: string;
+};
+
+export type Settings = {
+  env: "development" | "production";
+  /** Null when Cloudflare Access is not configured (on a laptop). */
+  access: AccessSettings | null;
+  /** Signs every request in as this person. Only on a laptop. In its one form (src/email.ts). */
+  devSignInEmail: string | null;
+};
+
+/** The service must not start with these settings. The message says why, in plain words. */
+export class SettingsError extends Error {
+  override name = "SettingsError";
+}
+
+const HOSTNAME =
+  /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** An empty value counts as not set: .env.example lists names with nothing after "=". */
+function value(env: Env, name: string): string | null {
+  const v = env[name]?.trim();
+  return v ? v : null;
+}
+
+export function readSettings(env: Env): Settings {
+  const hqEnv = value(env, "HQ_ENV") ?? "development";
+  if (hqEnv !== "development" && hqEnv !== "production") {
+    throw new SettingsError(
+      `HQ_ENV is "${hqEnv}". It must be "development" or "production", or not set (development).`,
+    );
+  }
+
+  const teamDomainGiven = value(env, "CF_ACCESS_TEAM_DOMAIN");
+  const audience = value(env, "CF_ACCESS_AUD");
+  const devEmail = value(env, "DEV_SIGN_IN_EMAIL");
+
+  if (devEmail && hqEnv === "production") {
+    throw new SettingsError(
+      "DEV_SIGN_IN_EMAIL is set and HQ_ENV is production. In production every request must be " +
+        "signed in by Cloudflare Access. Remove DEV_SIGN_IN_EMAIL.",
+    );
+  }
+  if (devEmail && teamDomainGiven) {
+    throw new SettingsError(
+      "DEV_SIGN_IN_EMAIL is set together with CF_ACCESS_TEAM_DOMAIN. With Cloudflare Access in " +
+        "front this is not a laptop. Remove DEV_SIGN_IN_EMAIL.",
+    );
+  }
+  if ((teamDomainGiven || audience) && hqEnv !== "production") {
+    throw new SettingsError(
+      `CF_ACCESS_TEAM_DOMAIN or CF_ACCESS_AUD is set and HQ_ENV is "${hqEnv}". Cloudflare Access ` +
+        "stands only in front of production: set HQ_ENV=production, or remove both.",
+    );
+  }
+  if (Boolean(teamDomainGiven) !== Boolean(audience)) {
+    throw new SettingsError(
+      "Set both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD, or neither. One without the other " +
+        "cannot check a Cloudflare Access token.",
+    );
+  }
+  if (hqEnv === "production" && !teamDomainGiven) {
+    throw new SettingsError(
+      "HQ_ENV is production and Cloudflare Access is not configured. Set CF_ACCESS_TEAM_DOMAIN " +
+        "and CF_ACCESS_AUD.",
+    );
+  }
+
+  let access: AccessSettings | null = null;
+  if (teamDomainGiven && audience) {
+    const teamDomain = teamDomainGiven
+      .toLowerCase()
+      .replace(/^https:\/\//, "")
+      .replace(/\/+$/, "");
+    if (!HOSTNAME.test(teamDomain)) {
+      throw new SettingsError(
+        `CF_ACCESS_TEAM_DOMAIN must be a plain address like ornek.cloudflareaccess.com.`,
+      );
+    }
+    access = {
+      teamDomain,
+      issuer: `https://${teamDomain}`,
+      certsUrl: `https://${teamDomain}/cdn-cgi/access/certs`,
+      audience,
+    };
+  }
+
+  let devSignInEmail: string | null = null;
+  if (devEmail) {
+    devSignInEmail = normalEmail(devEmail);
+    if (devSignInEmail === null || !EMAIL.test(devSignInEmail)) {
+      throw new SettingsError(
+        "DEV_SIGN_IN_EMAIL does not look like an e-mail address, or holds a space, a tab or a line break.",
+      );
+    }
+  }
+
+  return { env: hqEnv, access, devSignInEmail };
+}

@@ -1,6 +1,7 @@
 """PDF files, written by hand in pdf_builder.py so the page numbers are known for sure."""
 
 import io
+import re
 from datetime import date
 from pathlib import Path
 
@@ -75,7 +76,7 @@ def test_a_passage_never_crosses_a_page(tmp_path: Path) -> None:
     assert [(p.page, p.body) for p in found.passages] == [(1, line), (2, "ediyor. Yeni cümle.")]
 
 
-def test_a_page_with_only_a_picture_is_listed_for_the_slow_reader(tmp_path: Path) -> None:
+def test_a_page_with_only_a_picture_is_listed_for_text_recognition(tmp_path: Path) -> None:
     found = read(tmp_path, build_pdf([[Line("Örnek metin sayfası. " * 3)], [Picture()], []]))
     assert found.state == "parsed"  # what could be read is read
     assert found.slow_pages == (2,)  # page 3 is blank, not a scan
@@ -84,9 +85,9 @@ def test_a_page_with_only_a_picture_is_listed_for_the_slow_reader(tmp_path: Path
     assert {passage.page for passage in found.passages} == {1}
 
 
-def test_a_pdf_of_pictures_only_gives_no_text_and_asks_for_the_slow_reader(tmp_path: Path) -> None:
+def test_a_pdf_of_pictures_only_gives_no_text_and_asks_for_text_recognition(tmp_path: Path) -> None:
     found = read(tmp_path, build_pdf([[Picture()], [Picture(), Line("3")]]))
-    assert found.state == "needs_slow_reader" and found.slow_pages == (1, 2)
+    assert found.state == "needs_ocr" and found.slow_pages == (1, 2)
     assert found.pages_count == 2
     assert found.text.strip() == "3"
 
@@ -192,18 +193,27 @@ def test_a_damaged_pdf_is_skipped_with_a_reason(tmp_path: Path, data: bytes) -> 
 
 
 def test_a_pdf_cannot_start_a_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """pypdf can pass picture data to a jbig2dec program. The reader switches that off."""
+    """pypdf can pass picture data to a jbig2dec program. The reader switches that off.
+
+    A program is set up first, as if the machine had one. So the test fails on any machine
+    when the reader stops switching it off, not only on one where jbig2dec is installed.
+    """
     import subprocess
 
-    from pypdf import get_configuration
+    from pypdf import apply_configuration, get_configuration
+    from pypdf.filters import JBIG2Decode
 
     from record_service.reader.formats import pdf
 
+    program = tmp_path / "jbig2dec"
+    program.write_text("#!/bin/sh\nexit 1\n")
     seen: list[str | None] = []
     real = pdf._read
 
     def spy(*args: object) -> object:
         seen.append(get_configuration().jbig2dec_binary)
+        with pytest.raises(DependencyError, match="jbig2dec binary is not available"):
+            JBIG2Decode.decode(b"\x00")
         return real(*args)  # type: ignore[arg-type]
 
     def refuse(*args: object, **kwargs: object) -> None:
@@ -212,5 +222,25 @@ def test_a_pdf_cannot_start_a_program(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(pdf, "_read", spy)
     monkeypatch.setattr(subprocess, "run", refuse)
     monkeypatch.setattr(subprocess, "Popen", refuse)
-    assert read(tmp_path, build_pdf([[Picture(), Line("Örnek sayfa metni burada.")]])).text
+    with apply_configuration(jbig2dec_binary=str(program)):
+        assert get_configuration().jbig2dec_binary == str(program)
+        assert read(tmp_path, build_pdf([[Picture(), Line("Örnek sayfa metni burada.")]])).text
     assert seen == [None]
+
+
+CONTROL = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+
+
+def test_control_signs_from_a_pdf_never_reach_text_title_or_author(tmp_path: Path) -> None:
+    """A font may map a letter to NUL, BEL or ESC. The database refuses NUL in text."""
+    pdf = build_pdf(
+        [[Line("Örnek\x00rapor\x07metni\x1b[31m burada duruyor ve okunuyor.", size=15)]],
+        title="Örnek\x00Baş\x1b[2Jlık",
+        author="Örnek\x00Yazar\x07",
+    )
+    found = read(tmp_path, pdf)
+    assert found.state == "parsed"
+    assert found.text == "Örnekrapormetni[31m burada duruyor ve okunuyor."
+    for passage in found.passages:
+        assert not CONTROL.search(passage.body + passage.context)
+    assert (found.title, found.author) == ("ÖrnekBaş[2Jlık", "ÖrnekYazar")

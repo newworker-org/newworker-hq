@@ -150,6 +150,45 @@ def test_a_table_that_does_not_fit_is_cut_between_rows_and_repeats_its_header(
     assert passages[0].split(" :: ", 1)[1].startswith("# Örnek Liste\n\n| Proje | Tutar |")
 
 
+SMALL = Limits(min_chars=60, target_chars=120, cap_chars=160, small_chars=30)
+
+
+def heading_run(rng: random.Random) -> list[Block]:
+    """Headings in a row, like a table of contents, now and then with a little text."""
+    blocks: list[Block] = []
+    for number in range(rng.randint(1, 60)):
+        words = " ".join(rng.choice(["Örnek", "bölüm", "başlığı", "için", "ad"]) for _ in range(40))
+        title = f"{number}. {words[: rng.randint(1, 260)]}".strip()
+        blocks.append(Block("heading", title, rng.randint(1, 4)))
+        if rng.random() < 0.1:
+            blocks.append(Block("text", rng.choice(SENTENCES[:5])))
+    return blocks
+
+
+@pytest.mark.parametrize("limits", [Limits(), SMALL], ids=["default", "small"])
+@pytest.mark.parametrize("seed", range(60))
+def test_no_run_of_headings_makes_a_passage_longer_than_the_cap(seed: int, limits: Limits) -> None:
+    rng = random.Random(seed)
+    drafts = [PageDraft(n, tuple(heading_run(rng))) for n in range(1, rng.randint(1, 3) + 1)]
+    text, _, passages = assemble(drafts, "Örnek Belge", limits, Clock(60))
+    assert passages
+    assert all(len(passage.body) <= limits.cap_chars for passage in passages)
+    assert "".join("".join(p.body.split()) for p in passages) == "".join(text.split())
+
+
+@pytest.mark.parametrize("limits", [Limits(), SMALL], ids=["default", "small"])
+def test_a_table_of_contents_is_cut_under_the_cap_in_markdown_and_html(
+    tmp_path: Path, limits: Limits
+) -> None:
+    titles = [f"{n}. Örnek bölüm başlığı numara {n} için biraz daha uzun bir ad" for n in range(30)]
+    markdown = "\n\n".join(f"## {title}" for title in titles) + "\n\nKısa bir paragraf."
+    html = "<html><body>" + "".join(f"<h2>{title}</h2>" for title in titles) + "</body></html>"
+    for name, content in [("icindekiler.md", markdown), ("icindekiler.html", html)]:
+        assert len(read(tmp_path, name, content, limits)) > 1  # read() checks the cap
+    # One heading longer than a small cap is cut like text.
+    assert len(read(tmp_path, "uzun-baslik.md", "# " + "Örnek " * 30 + "\n\nmetin.", SMALL)) > 1
+
+
 def test_smaller_limits_are_kept_too(tmp_path: Path) -> None:
     limits = Limits(min_chars=50, target_chars=100, cap_chars=140, small_chars=30)
     bodies = read(tmp_path, "kucuk.txt", paragraph(1, 50), limits)

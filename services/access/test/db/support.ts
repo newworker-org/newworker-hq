@@ -1,0 +1,156 @@
+// For the tests that need a database. They run through "pnpm with-db", which gives a fresh,
+// migrated and seeded database: DATABASE_URL is its owner (set-up only), ACCESS_DATABASE_URL
+// the service's own login hq_access, which is what the app under test signs in with.
+
+import { randomBytes } from "node:crypto";
+import pg from "pg";
+import { buildApp } from "../../src/app.js";
+import { createData } from "../../src/data/index.js";
+import { nodeCrypto, nodePool } from "../../src/platform/node.js";
+import type { Platform } from "../../src/platform/types.js";
+import type { Settings } from "../../src/settings.js";
+import { noAssets, ORIGIN, TestClock } from "../support/platform.js";
+
+export const OWNER_URL = process.env.DATABASE_URL ?? "";
+export const ACCESS_URL = process.env.ACCESS_DATABASE_URL ?? "";
+if (!OWNER_URL || !ACCESS_URL) {
+  throw new Error(
+    "These tests need a database. Run them through: pnpm with-db pnpm --filter @hq/access test:db",
+  );
+}
+
+/** A name no other test uses, also when test files run at the same moment. */
+export const unique = (prefix = "ornek") => `${prefix}-${randomBytes(4).toString("hex")}`;
+
+/** One statement as the owner. With allBrains, the owner may pass the seal for it. */
+export async function asOwner<R extends pg.QueryResultRow = Record<string, unknown>>(
+  sql: string,
+  values: unknown[] = [],
+  allBrains = false,
+): Promise<R[]> {
+  const client = new pg.Client({ connectionString: OWNER_URL });
+  await client.connect();
+  try {
+    await client.query("begin");
+    if (allBrains) await client.query("set local hq.all_brains = 'on'");
+    const result = await client.query<R>(sql, values);
+    await client.query("commit");
+    return result.rows;
+  } finally {
+    await client.end();
+  }
+}
+
+/** The app as it runs, signed in to the database as hq_access, with a clock the test moves. */
+export function harness(settings: Settings, parts: Partial<Platform> = {}) {
+  const clock = new TestClock();
+  const pool = nodePool(ACCESS_URL, () => {});
+  const logs: string[] = [];
+  const platform: Platform = {
+    settings,
+    db: pool,
+    clock,
+    crypto: nodeCrypto,
+    accessKeys: null,
+    assets: noAssets,
+    log: (line) => logs.push(line),
+    ...parts,
+  };
+  const app = buildApp(platform);
+  const data = createData(pool);
+
+  /** A call as the HQ page makes it: same origin, JSON. */
+  async function call(
+    path: string,
+    options: {
+      method?: "GET" | "POST";
+      body?: unknown;
+      rawBody?: string;
+      cookie?: string | null;
+      token?: string;
+      headers?: Record<string, string>;
+    } = {},
+  ) {
+    const method = options.method ?? "GET";
+    const headers: Record<string, string> = { accept: "application/json" };
+    if (method === "POST") headers["sec-fetch-site"] = "same-origin";
+    if (options.body !== undefined || options.rawBody !== undefined) {
+      headers["content-type"] = "application/json";
+    }
+    if (options.cookie) headers.cookie = options.cookie;
+    if (options.token) headers["cf-access-jwt-assertion"] = options.token;
+    Object.assign(headers, options.headers);
+    const response = await app.request(`${ORIGIN}${path}`, {
+      method,
+      headers,
+      body:
+        options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
+    });
+    const text = await response.text();
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = undefined;
+    }
+    return {
+      status: response.status,
+      json,
+      headers: response.headers,
+      setCookie: setCookieOf(response),
+    };
+  }
+
+  return { app, platform, clock, pool, data, logs, call, end: () => pool.end() };
+}
+
+/** The Set-Cookie line of an answer, or null. */
+export function setCookieOf(response: Response): string | null {
+  return response.headers.get("set-cookie");
+}
+
+/** "name=value" from a Set-Cookie line, ready for a Cookie header. Null when it clears one. */
+export function cookieFrom(setCookie: string | null): string | null {
+  if (!setCookie) return null;
+  const first = setCookie.split(";")[0] ?? "";
+  const value = first.slice(first.indexOf("=") + 1);
+  return value ? first : null;
+}
+
+/** A person, written as the service's own login would (pnpm people:add does the same). */
+export async function addPerson(
+  data: ReturnType<typeof createData>,
+  options: { name?: string; role?: "founder" | "engineer" | "guest"; email?: string } = {},
+) {
+  const email = options.email ?? `${unique()}@example.com`;
+  const { person } = await data.addPerson({
+    email,
+    name: options.name ?? "Örnek Kişi",
+    role: options.role ?? null,
+  });
+  return person;
+}
+
+/** A Brain as the owner sees it, past the seal. Only for checking what the app wrote. */
+export async function brainRow(slug: string) {
+  const rows = await asOwner<{ id: string; kind: string; state: string; sector: string | null }>(
+    "select id, kind, state, sector from brain where slug = $1",
+    [slug],
+  );
+  return rows[0] ?? null;
+}
+
+/** Claims written as the owner, past the seal. "hand" claims need no source. */
+export async function writeClaims(
+  brainId: string,
+  claims: { kind?: string; section?: string; state?: string; at?: string }[],
+) {
+  for (const c of claims) {
+    await asOwner(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, state, created_at)
+       values ($1, $2, $3, 'Örnek kısa', 'Örnek cümle.', 'hand', $4, coalesce($5::timestamptz, now()))`,
+      [brainId, c.kind ?? "fact", c.section ?? "B", c.state ?? "live", c.at ?? null],
+      true,
+    );
+  }
+}

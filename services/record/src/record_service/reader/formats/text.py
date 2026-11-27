@@ -9,10 +9,11 @@ import re
 from datetime import date
 
 from ..passages import Block, Draft, PageDraft
-from ..result import Limits, Skip
+from ..result import Limits, Skip, check_blocks
+from ..tidy import tidy
 
 _C1 = re.compile(rb"[\x80-\x9f]")
-_JUNK = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f﻿]")
+_GOOD_PER_BAD = 10
 
 
 def decode(data: bytes) -> tuple[str, str]:
@@ -33,6 +34,15 @@ def decode(data: bytes) -> tuple[str, str]:
         return data.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
         pass
+    # One stray byte in a UTF-8 file must not turn all of its letters into nonsense. When the
+    # letters beyond plain ASCII are nearly all good UTF-8, the few bad bytes become "�".
+    # A Turkish file in an old code page has almost no good UTF-8 among them, so it is not
+    # taken for UTF-8 here.
+    mended = data.decode("utf-8", errors="replace")
+    bad = mended.count("�") - data.count("�".encode())
+    good = len(mended) - len(mended.encode("ascii", errors="ignore")) - bad
+    if good >= _GOOD_PER_BAD * bad:
+        return mended, "utf-8"
     if _C1.search(data):
         try:
             return data.decode("cp1254"), "windows-1254"
@@ -42,9 +52,8 @@ def decode(data: bytes) -> tuple[str, str]:
 
 
 def clean(text: str, limits: Limits) -> str:
-    """One kind of line break, no control signs, and no line too long to be writing."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n\n").replace("\v", "\n")
-    text = _JUNK.sub("", text)
+    """Tidy, and no line too long to be writing."""
+    text = tidy(text)
     start = 0
     while True:
         end = text.find("\n", start)
@@ -55,9 +64,15 @@ def clean(text: str, limits: Limits) -> str:
         start = end + 1
 
 
+_PARAGRAPH_GAP = re.compile(r"\n\s*\n")
+
+
 def read_text(data: bytes, limits: Limits) -> Draft:
     raw, encoding = decode(data)
-    blocks = [Block("text", part) for part in re.split(r"\n\s*\n", clean(raw, limits))]
+    text = clean(raw, limits)
+    # Counted before the paragraphs are made: a file of a million one-letter paragraphs is small.
+    check_blocks(sum(1 for _ in _PARAGRAPH_GAP.finditer(text)), limits)
+    blocks = [Block("text", part) for part in _PARAGRAPH_GAP.split(text)]
     return Draft(pages=(PageDraft(1, tuple(blocks)),), encoding=encoding)
 
 
@@ -118,6 +133,7 @@ def read_markdown(data: bytes, limits: Limits) -> Draft:
                 break
 
     while at < len(lines):
+        check_blocks(len(blocks), limits)
         line = lines[at].rstrip()
         if fence := _FENCE.match(line):
             flush()

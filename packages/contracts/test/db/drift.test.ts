@@ -51,6 +51,7 @@ const SAMPLES: Record<string, Samples> = {
   date: { good: [new Date(2026, 10, 26)], bad: ["x", 42], reads: (out) => out === "2026-11-26" },
   jsonb: { good: [{ a: 1 }], bad: [] }, // any JSON value is possible, so nothing is "never returned"
   _text: { good: [["x"]], bad: ["x", [1]] },
+  _uuid: { good: [["00000000-0000-0000-0000-000000000001"]], bad: ["x", ["x"], [1]] },
 };
 
 const client = new pg.Client({ connectionString: url });
