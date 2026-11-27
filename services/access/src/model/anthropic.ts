@@ -6,11 +6,17 @@
 // What is set here on purpose, so the environment cannot change it:
 //   - The address. ANTHROPIC_BASE_URL could send every call, with the key, elsewhere.
 //   - No log from the SDK. ANTHROPIC_LOG=debug would print requests and replies.
-//   - Only the headers the SDK itself makes. ANTHROPIC_CUSTOM_HEADERS could add others, such as
-//     a beta that changes what a call costs. Every other header is taken off before it is sent.
+//   - Only the headers the SDK itself makes, and the betas the code chose (BETAS).
+//     ANTHROPIC_CUSTOM_HEADERS could add others, such as a beta that changes what a call costs,
+//     and could change the SDK's own: the API version, or the key. So every request is rebuilt
+//     on its way out (ownHeaders): the key and the API version are set here, an anthropic-beta
+//     keeps only the values in BETAS, a few plain headers of the SDK pass, and every other one
+//     is taken off. A header a later feature needs (anthropic-workspace-id, say) is added to
+//     ownHeaders on purpose, with a test.
 //   - One attempt per call. The SDK would try a call again after a timeout, and a call the
 //     provider was still working on can be billed twice. The wrapper writes one step per call.
-// Errors come out with the key taken out of their text and no "cause" kept.
+// Errors come out with the key taken out of their text and no "cause" kept. They keep their
+// status and the type in the provider's own error body, when the body was the provider's.
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { ModelProvider, ModelRequest } from "./provider.js";
@@ -30,27 +36,80 @@ export const COUNT_TIMEOUT_MS = 30_000;
 /** A key is printable ASCII with no space: anything else could break a header or a log. */
 export const KEY_SHAPE = /^[!-~]+$/;
 
-/** The headers the SDK itself sends. Any other is taken off. */
-const OWN_HEADER =
-  /^(accept|anthropic-version|authorization|content-type|content-length|user-agent|x-stainless-[a-z-]+)$/i;
+/**
+ * The API version, as SDK 1.11.0 sends it. Set on every request here, so the environment cannot
+ * change it. test/model-door.test.ts fails when the SDK sends another one: an SDK update then
+ * changes this line on purpose.
+ */
+export const ANTHROPIC_VERSION = "2026-10-21";
+
+/**
+ * The betas the code chooses to send, in the anthropic-beta header of every request. None yet.
+ * A beta can change what a call does or costs, so one is added here on purpose, with its price
+ * checked, and never by the environment.
+ */
+export const BETAS: readonly string[] = [];
+
+/** Plain headers of the SDK that pass as they are. They change neither where nor what is billed. */
+const PLAIN_HEADER = /^(accept|content-type|content-length|user-agent|x-stainless-[a-z0-9-]+)$/i;
+
+/**
+ * The headers a request leaves with. The key and the API version are set here, whatever the
+ * request held. anthropic-beta keeps only the values in "betas". The plain headers pass. Every
+ * other header is taken off.
+ */
+export function ownHeaders(given: Headers, key: string, betas: readonly string[]): Headers {
+  const headers = new Headers();
+  for (const [name, value] of given) {
+    if (PLAIN_HEADER.test(name)) headers.set(name, value);
+  }
+  headers.set("authorization", `Bearer ${key}`);
+  headers.set("anthropic-version", ANTHROPIC_VERSION);
+  const asked = (given.get("anthropic-beta") ?? "").split(",").map((b) => b.trim());
+  const kept = betas.filter((b) => asked.includes(b));
+  if (kept.length > 0) headers.set("anthropic-beta", kept.join(","));
+  return headers;
+}
 
 export type AnthropicOptions = {
   apiKey: string;
   callTimeoutMs?: number;
   /** For tests only: a fetch that never reaches the network. */
   fetch?: typeof fetch;
+  /** For tests only: betas in place of BETAS. */
+  betas?: readonly string[];
 };
 
-/** A provider error as the wrapper sees it: a name, a status when there is one, and words. */
+/**
+ * A provider error as the wrapper sees it: a name, a status when there is one, words, and the
+ * type in the provider's own error body ("overloaded_error", say). That type is null when the
+ * body was not the provider's own: a gateway's error page, or no answer at all.
+ */
 export class ProviderError extends Error {
   constructor(
     name: string,
     message: string,
     readonly status: number | null,
+    readonly errorType: string | null = null,
   ) {
     super(message);
     this.name = name;
   }
+}
+
+/**
+ * The type of the provider's own error body, {"type":"error","error":{"type":"…"}}, which the
+ * SDK keeps parsed in an API error's "error". Null for any other body: an HTML page or plain
+ * text from a gateway or an edge server in between.
+ */
+export function providerErrorType(cause: unknown): string | null {
+  const body = (cause as { error?: unknown } | null)?.error;
+  if (body === null || typeof body !== "object") return null;
+  if ((body as { type?: unknown }).type !== "error") return null;
+  const inner = (body as { error?: unknown }).error;
+  if (inner === null || typeof inner !== "object") return null;
+  const type = (inner as { type?: unknown }).type;
+  return typeof type === "string" && type.length > 0 ? type : null;
 }
 
 /** The text with the key taken out, also in its JSON-escaped form. */
@@ -66,10 +125,12 @@ function clean(cause: unknown, key: string): ProviderError {
   const status = (cause as { status?: unknown } | null)?.status;
   const name = cause instanceof Error ? cause.name : "Error";
   const message = cause instanceof Error ? cause.message : String(cause);
+  const errorType = providerErrorType(cause);
   return new ProviderError(
     withoutKey(name, key),
     withoutKey(message, key),
     typeof status === "number" ? status : null,
+    errorType === null ? null : withoutKey(errorType, key),
   );
 }
 
@@ -81,14 +142,13 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
     throw new Error("The Claude API key holds a space or a sign that is not printable ASCII.");
   }
   const send = options.fetch ?? fetch;
+  const betas = options.betas ?? BETAS;
   const ownHeadersOnly: typeof fetch = (input, init) => {
     const request = new Request(input, init);
-    const headers = new Headers();
-    for (const [name, value] of request.headers) {
-      if (OWN_HEADER.test(name)) headers.set(name, value);
-    }
-    return send(new Request(request, { headers }));
+    return send(new Request(request, { headers: ownHeaders(request.headers, key, betas) }));
   };
+  // The betas go with each request as a request option, which the SDK puts last.
+  const withBetas = betas.length === 0 ? {} : { headers: { "anthropic-beta": betas.join(",") } };
   const client = new Anthropic({
     apiKey: key,
     baseURL: ANTHROPIC_ADDRESS,
@@ -102,12 +162,15 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
   return {
     async countTokens(request: ModelRequest) {
       try {
-        const counted = await client.messages.countTokens({
-          model: request.model,
-          messages: request.messages,
-          ...(request.system === undefined ? {} : { system: request.system }),
-          ...(request.tools === undefined ? {} : { tools: request.tools }),
-        });
+        const counted = await client.messages.countTokens(
+          {
+            model: request.model,
+            messages: request.messages,
+            ...(request.system === undefined ? {} : { system: request.system }),
+            ...(request.tools === undefined ? {} : { tools: request.tools }),
+          },
+          withBetas,
+        );
         return counted.input_tokens;
       } catch (cause) {
         throw clean(cause, key);
@@ -116,6 +179,7 @@ export function anthropicProvider(options: AnthropicOptions): ModelProvider {
     async create(request: ModelRequest) {
       try {
         return await client.messages.create(request, {
+          ...withBetas,
           maxRetries: 0,
           timeout: options.callTimeoutMs ?? CALL_TIMEOUT_MS,
         });

@@ -81,6 +81,11 @@ DTD_REASON = (
     "refused: a part of this file holds a document type definition (DTD). "
     "Office files never have one, and it is a known way to attack a reader"
 )
+SHARED_SHEET_REASON = (
+    "refused: this Excel file lists one sheet part under more than one tab. "
+    "Excel never writes that, and each tab would be read again"
+)
+_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 ODD_REASON = "damaged: a part of this file uses a text encoding Office never writes"
 
 _CORE = "docProps/core.xml"
@@ -276,6 +281,7 @@ class _Routes:
                 if content in _BOOK_TYPES:
                     books |= {part[1:], part.lstrip("/")}
         book_rels = {_rels_of(book) for book in books}
+        linked: set[str] = set()  # sheet parts the workbook links, by joined name
         for name in names:
             if not name.casefold().endswith(".rels"):
                 continue
@@ -290,8 +296,23 @@ class _Routes:
                     continue
                 if kind == "xlsx" and in_book and kind_of_link in _SHEET_LINKS:
                     self.pieces |= found
+                    once = posixpath.normpath(posixpath.join(base, unquote(target))).casefold()
+                    if once.lstrip("/") in linked:
+                        raise Skip(SHARED_SHEET_REASON)
+                    linked.add(once.lstrip("/"))
                 else:
                     self.whole |= found
+        if kind == "xlsx":
+            for book in books:
+                if book in names:
+                    ids = [
+                        value  # the link id, under the transitional or the strict namespace
+                        for tab in _all(ElementTree.fromstring(archive.read(book)), "sheet")
+                        for key, value in tab.attrib.items()
+                        if key.rpartition("}")[2] == "id" and key.startswith("{")
+                    ]
+                    if len(ids) != len(set(ids)):
+                        raise Skip(SHARED_SHEET_REASON)
 
     def how(self, name: str) -> Literal["whole", "pieces", "never"]:
         key = name.casefold()

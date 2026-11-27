@@ -14,7 +14,7 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Line | `claim` with kind `relation` | "A funds B". A line is a claim, so it has a source and can be opened |
 | Tie | `claim_tie` | How claims act on each other: closes, scores right, scores wrong, clashes, rests on |
 | Run | `task` | One piece of work for one worker. The table is also the queue |
-| Step | `run_step` | One thing a worker did, with its cost. The event log |
+| Step | `run_step` | One thing a worker did, with its cost. The event log. A model step carries the id of its call (`call_id`) |
 | Queue item | `queue_item` | Something that waits for a person |
 
 ## Claim kinds
@@ -50,7 +50,9 @@ Three columns of `task` hold money, all in dollars:
 
 Every cap counts spent plus held, so calls at the same moment cannot pass a cap together.
 
-`held_usd` came with migration 0004. Until task A1c moves them, the access service still puts its holds into `spent_usd`, so today `spent_usd` means "spent plus held" and `held_usd` stays 0. From A1c on each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
+A model step carries the id of its call in `run_step.call_id`. The wrapper makes one id per call. A task has at most one step per call id, and the database refuses a second one. So when the answer to a step's commit is lost and the wrapper writes it again, the second write is skipped: it adds no cost to `spent_usd` and takes no hold from `held_usd`. Only the access service writes `call_id`. Every other step, and every step written before migration 0005, has none.
+
+`held_usd` came with migration 0004, and task A1c moved the holds there. Each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
 
 ## Levels
 
@@ -115,7 +117,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
-| `run_step` | adds steps for its own two workers, on their own tasks. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step | adds and reads. Nobody changes a step |
+| `run_step` | adds steps for its own two workers, on their own tasks. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step. Cannot write `call_id` or `seq` | adds and reads, and writes `call_id`. Nobody changes a step |
 | `worker_beat` | writes the beats of its own two workers | everything |
 | `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |

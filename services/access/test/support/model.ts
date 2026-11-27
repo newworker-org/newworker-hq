@@ -24,6 +24,10 @@ export class FakeModel implements ModelProvider {
   waitsMs = 0;
   /** The model the reply names. Null: the model that was asked. */
   answersAs: string | null = null;
+  /** Run while a call is on its way, after it was sent and before it answers. */
+  during: (() => Promise<void>) | null = null;
+  /** When set, the reply as it comes back, in place of the one made from "usage". */
+  answer: unknown = null;
 
   constructor(private readonly clock?: TestClock) {}
 
@@ -36,8 +40,10 @@ export class FakeModel implements ModelProvider {
   async create(request: ModelRequest): Promise<ModelReply> {
     this.sent.push(request);
     if (this.waitsMs > 0) await new Promise((done) => setTimeout(done, this.waitsMs));
+    if (this.during) await this.during();
     this.clock?.move(this.takesMs);
     if (this.fail) throw this.fail;
+    if (this.answer !== null) return this.answer as ModelReply;
     return reply(this.answersAs ?? request.model, this.usage);
   }
 }
@@ -68,11 +74,19 @@ export function reply(model: string, usage: FakeUsage, text = "Merhaba, nasÄ±lsÄ
   } as unknown as ModelReply;
 }
 
-/** An error as the SDK throws one for an answer with a status. */
-export function providerError(status: number, message = "Overloaded"): Error {
-  const error = new Error(message) as Error & { status: number };
+/**
+ * An error as ./anthropic.ts throws one for an answer with a status. "errorType" is the type in
+ * the provider's own error body; null for a body that was not the provider's (a gateway's page).
+ */
+export function providerError(
+  status: number,
+  message = "Overloaded",
+  errorType: string | null = "overloaded_error",
+): Error {
+  const error = new Error(message) as Error & { status: number; errorType: string | null };
   error.name = "OverloadedError";
   error.status = status;
+  error.errorType = errorType;
   return error;
 }
 

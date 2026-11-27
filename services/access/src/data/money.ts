@@ -3,13 +3,15 @@
 // items are not sealed per Brain yet (data.md, "What the seal stops"). So the Brain a step
 // belongs to is always taken from its task's row here, never from what the caller says.
 //
-// Money that is held. A call holds its worst case in task.spent_usd from just before it is sent
-// until its step is written, which puts the real cost in its place (reserve and writeStep
-// below). So spent_usd is "spent, plus held for calls on their way", and it is never less than
-// the sum of the task's steps. The caps are checked against spent plus held, under locks, so
-// calls sent at the same time cannot all pass a cap that only one of them fits under.
+// Money that is held (data.md, "Money in a task"). A call holds its worst case in task.held_usd
+// from just before it is sent until its step is written. Then the hold goes and the step's real
+// cost goes into task.spent_usd (reserve and writeStep below). So spent_usd is money spent, the
+// cost of the steps written, and nothing else. The caps are checked against spent plus held,
+// under locks, so calls sent at the same time cannot all pass a cap that only one of them fits
+// under.
 
 import type { PriceRow } from "../model/price.js";
+import { writeAudit } from "./audit.js";
 import type { Tx } from "./tx.js";
 
 export type TaskForMoney = {
@@ -22,9 +24,12 @@ export type TaskForMoney = {
 
 /** Money spent or held, as exact decimal text. */
 export type Spend = {
-  /** The task's money: spent_usd, or the sum of its steps if that were ever more. */
+  /** The task's money: spent (spent_usd, or the sum of its steps if that were ever more) plus held. */
   task: string;
-  /** The month's money: every step written in the month, plus what tasks hold now. */
+  /**
+   * The month's money: every step written in the month, plus what calls on their way hold now,
+   * plus the holds kept in the month for billed calls with no step (markUnrecorded).
+   */
   month: string;
   /** The month's cap (budget row "month"). Null when there is no such row. */
   monthCapUsd: string | null;
@@ -39,11 +44,15 @@ export type MoneyPlan = {
 };
 
 /**
- * The month as the caps see it: its steps are those written in [from, to). Holds are looked
- * for in tasks made since heldSince: a hold lasts one call, so a task made long ago holds
- * nothing, and this keeps the sum to recent tasks.
+ * The month as the caps see it: its steps are those written in [from, to). Holds of calls on
+ * their way have no window: what every task holds now counts, however long ago the task was
+ * made. A task may wait for a long time (state "waiting", wake_at), and a hold is money on its
+ * way now. A hold kept for a billed call with no step (markUnrecorded) is money spent in the
+ * month its step was lost: it counts in that month only, by the time of its audit line, and by
+ * the amount that line keeps ("kept_usd"), so other calls of the task on their way still count.
+ * Its run counts it for good (events.md, "A hold with no step").
  */
-export type MonthWindow = { from: Date; to: Date; heldSince: Date };
+export type MonthWindow = { from: Date; to: Date };
 
 const PRICE_COLUMNS = `model, to_char(valid_from, 'YYYY-MM-DD') as valid_from,
   usd_in::text, usd_out::text, usd_cache_read::text, usd_cache_write::text,
@@ -76,15 +85,17 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
     `select
        (select greatest(t.spent_usd,
                         (select coalesce(sum(s.cost_usd), 0) from run_step s where s.task_id = t.id))
+               + t.held_usd
           from task t where t.id = $1)::text as task,
        ((select coalesce(sum(cost_usd), 0) from run_step where at >= $2 and at < $3)
-        + (select coalesce(sum(t.spent_usd - paid.usd), 0)
-             from task t
-             cross join lateral (select coalesce(sum(s.cost_usd), 0) as usd
-                                   from run_step s where s.task_id = t.id) paid
-            where t.created_at >= $4 and t.spent_usd > paid.usd))::text as month,
+        + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                    (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                       from audit a
+                      where a.action = $4 and a.object = 'task:' || t.id::text
+                        and not (a.at >= $2 and a.at < $3)), 0), 0)), 0)
+             from task t where t.held_usd > 0))::text as month,
        (select usd::text from budget where scope = 'month') as cap`,
-    [taskId, month.from, month.to, month.heldSince],
+    [taskId, month.from, month.to, UNRECORDED],
   );
   const row = rows[0];
   return { task: row?.task ?? "0", month: row?.month ?? "0", monthCapUsd: row?.cap ?? null };
@@ -94,6 +105,8 @@ export async function moneyPlan(
   tx: Tx,
   input: { taskId: string; job: string; day: string; month: MonthWindow },
 ): Promise<MoneyPlan> {
+  // First the holds whose runner is gone, so that no cap counts them against this call.
+  await releaseDeadHolds(tx);
   const tasks = await tx.query<TaskForMoney>(
     "select id, brain_id, worker, state, budget_usd::text from task where id = $1",
     [input.taskId],
@@ -119,17 +132,67 @@ export async function moneyPlan(
  */
 export const MONTH_LOCK = 4_242_001;
 
+/** Whether an error is PostgreSQL's "lock_not_available": a lock was not had within lock_timeout. */
+export function lockTimedOut(cause: unknown): boolean {
+  return (cause as { code?: unknown } | null)?.code === "55P03";
+}
+
+/** The two locks a reservation waits for: the month's money, then the task's row. */
+export type BusyLock = "month" | "task";
+
+/** A wait in reserve() that ran out, with the lock it was for. Still "lock_not_available". */
+export class LockWaitEnded extends Error {
+  readonly code = "55P03";
+  constructor(
+    readonly lock: BusyLock,
+    options: { cause: unknown },
+  ) {
+    super(`the wait for the ${lock === "month" ? "month's lock" : "task's row"} ran out`, options);
+  }
+}
+
+/** Which lock a wait that ran out was for. One that does not say was the month's. */
+export function busyLock(cause: unknown): BusyLock {
+  return cause instanceof LockWaitEnded ? cause.lock : "month";
+}
+
+async function waitFor<T>(lock: BusyLock, take: () => Promise<T>): Promise<T> {
+  try {
+    return await take();
+  } catch (cause) {
+    if (lockTimedOut(cause)) throw new LockWaitEnded(lock, { cause });
+    throw cause;
+  }
+}
+
 /** What a reservation sees, under its locks. */
 export type ReserveView = Spend & { state: string; budgetUsd: string };
 
+/**
+ * A call's hold, as its step takes it back: what it held, and the last release by the sweep
+ * that came before it ("sweptUpTo", the id of that audit line, "0" for none). A release with a
+ * later id took this hold away already (writeStep).
+ */
+export type Hold = { usd: string; sweptUpTo: string };
+
+/** The id of the sweep's last release of this task's holds, "0" for none. */
+async function lastRelease(tx: Tx, taskId: string): Promise<string> {
+  const rows = await tx.query<{ id: string }>(
+    "select coalesce(max(id), 0)::text as id from audit where action = $1 and object = $2",
+    [HOLD_RELEASED, `task:${taskId}`],
+  );
+  return rows[0]?.id ?? "0";
+}
+
 export type Reserved =
-  | { kind: "held" }
+  | { kind: "held"; sweptUpTo: string }
+  | { kind: "busy"; lock: BusyLock }
   | { kind: "not_running"; state: string }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
 
 /**
  * Takes the month's lock, then the task's row, and asks "decide" whether the call may go.
- * Yes (null): the worst case is added to spent_usd, where it is held until the step is
+ * Yes (null): the worst case is added to held_usd, where it is held until the step is
  * written. A refusal is written in the same piece of work: the step, the task stopped, the
  * Queue item. A task that is not running holds nothing and writes nothing.
  *
@@ -138,13 +201,27 @@ export type Reserved =
  */
 export async function reserve(
   tx: Tx,
-  input: { taskId: string; month: MonthWindow; worstUsd: string },
+  input: { taskId: string; month: MonthWindow; worstUsd: string; lockWaitMs: number },
   decide: (view: ReserveView) => Refusal | "not_running" | null,
 ): Promise<Reserved> {
-  await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
-  const rows = await tx.query<{ state: string; budget_usd: string }>(
-    "select state, budget_usd::text from task where id = $1 for update",
-    [input.taskId],
+  // Any account can take the lock's number, and a piece of work that holds it can hang. So the
+  // wait has an end, for this transaction only: past it PostgreSQL stops the statement with
+  // "lock_not_available", the transaction rolls back, and the call is not made (lockTimedOut).
+  // lock_timeout counts for each lock, so the wait for the task's row gets only what is left of
+  // lockWaitMs: both waits together end within it. The error says which lock it was (busyLock).
+  if (!Number.isInteger(input.lockWaitMs) || input.lockWaitMs < 1) {
+    throw new Error("the wait for the month's lock must be a whole number of milliseconds above 0");
+  }
+  const started = performance.now();
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
+  await waitFor("month", () => tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]));
+  const left = Math.max(1, Math.ceil(input.lockWaitMs - (performance.now() - started)));
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${left}ms`]);
+  const rows = await waitFor("task", () =>
+    tx.query<{ state: string; budget_usd: string }>(
+      "select state, budget_usd::text from task where id = $1 for update",
+      [input.taskId],
+    ),
   );
   const row = rows[0];
   if (!row) throw new Error(`there is no task ${input.taskId}`);
@@ -156,23 +233,131 @@ export async function reserve(
   const decision = decide(view);
   if (decision === "not_running") return { kind: "not_running", state: row.state };
   if (decision !== null) return { kind: "refused", written: await refuse(tx, decision) };
-  await tx.query("update task set spent_usd = spent_usd + $2::numeric where id = $1", [
+  await tx.query("update task set held_usd = held_usd + $2::numeric where id = $1", [
     input.taskId,
     input.worstUsd,
   ]);
-  return { kind: "held" };
+  // Read under the task's row lock: a sweep that released this task's holds before this one was
+  // added has its audit line in already, and any later sweep writes one with a higher id.
+  return { kind: "held", sweptUpTo: await lastRelease(tx, input.taskId) };
+}
+
+/** Whether the sweep released this task's holds after this hold was added. */
+async function sweptSince(tx: Tx, taskId: string, hold: Hold): Promise<boolean> {
+  return BigInt(await lastRelease(tx, taskId)) > BigInt(hold.sweptUpTo);
 }
 
 /**
  * A billed reply whose step could not be written. The task is failed, so no runner takes it up
  * again as if nothing had happened, and the handover says what was billed. Its hold stays in
- * spent_usd, so the caps still count the call at its worst case.
+ * held_usd, so the caps still count the call at its worst case. If the sweep released that hold
+ * while the call was on its way, it is put back.
+ *
+ * A step whose COMMIT went through and whose answer was lost was written after all. So when
+ * the call's step is there (by its call id, under the task's row lock), nothing is changed and
+ * that step is returned: the call was counted once, by its step.
  */
-export async function markUnrecorded(tx: Tx, taskId: string, handover: string): Promise<void> {
-  await tx.query(
-    "update task set state = 'failed', lease_until = null, handover = $2 where id = $1",
-    [taskId, handover],
+export async function markUnrecorded(
+  tx: Tx,
+  taskId: string,
+  handover: string,
+  hold?: Hold,
+  callId?: string,
+): Promise<WrittenStep | null> {
+  await tx.query("select 1 from task where id = $1 for update", [taskId]);
+  if (callId !== undefined) {
+    const there = await stepOfCall(tx, taskId, callId);
+    if (there) return there;
+  }
+  const back = hold !== undefined && (await sweptSince(tx, taskId, hold)) ? hold.usd : "0";
+  const rows = await tx.query<{ held: string }>(
+    `update task set state = 'failed', lease_until = null, handover = $2,
+                     held_usd = trim_scale(held_usd + $3::numeric)
+      where id = $1
+     returning held_usd::text as held`,
+    [taskId, handover, back],
   );
+  const held = rows[0]?.held ?? null;
+  // The sweep below reads this line and leaves the hold alone. "kept_usd" is this call's own
+  // hold (the whole of held_usd when no call is named): the month counts it in this month only
+  // (spendOf), and the rest of held_usd as calls on their way.
+  await writeAudit(tx, null, UNRECORDED, `task:${taskId}`, {
+    held_usd: held,
+    kept_usd: hold?.usd ?? held,
+  });
+  return null;
+}
+
+/** The step of a model call, by its call id, if it was written. */
+async function stepOfCall(tx: Tx, taskId: string, callId: string): Promise<WrittenStep | null> {
+  const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
+    "select n, seq::text, brain_id from run_step where task_id = $1 and call_id = $2::uuid",
+    [taskId, callId],
+  );
+  const row = rows[0];
+  return row ? { n: row.n, seq: Number(row.seq), brain_id: row.brain_id } : null;
+}
+
+/** The audit line of a billed call with no step. Its task's hold is kept on purpose. */
+export const UNRECORDED = "task.unrecorded";
+/** The audit line of a hold the sweep released. */
+export const HOLD_RELEASED = "task.hold_released";
+/** No beat for this long means the runner is stuck (events.md, "Alive"). */
+export const STUCK_AFTER = "60 seconds";
+/**
+ * A task that is no longer running may still have a call on its way: a refusal in the same
+ * task can stop it while another call waits for its answer. A call takes at most 10 minutes
+ * (CALL_TIMEOUT_MS in src/model/anthropic.ts). After this long with no beat and no step, it
+ * has none.
+ */
+export const QUIET_AFTER = "15 minutes";
+
+export type ReleasedHold = { task: string; held: string; state: string };
+
+/**
+ * The sweep: releases the holds whose runner is gone, so a runner that died mid-call does not
+ * block the caps for good. Each release writes an audit line. A runner is gone when its task has
+ * no beat in the last STUCK_AFTER and one of these holds:
+ *   - the task is running and its lease ran out
+ *   - the task is running and had a beat, which stopped (pnpm model:try, killed mid-call)
+ *   - the task is not running, was made more than QUIET_AFTER ago, and has had no step since
+ * Never released: the hold of a billed call whose step could not be written (markUnrecorded):
+ * events.md says it stays counted. Nor a running task with no lease and no beat: that is a
+ * runner that holds its task and does not beat, with a call on its way.
+ *
+ * It runs at the start of every call, in moneyPlan, before the first cap check reads the holds.
+ * It needs no month's lock: it only takes away holds that no call is on its way for, so a call
+ * that reads the month at the same moment sees too much, never too little. Rows another piece
+ * of work has locked are skipped, never waited for, so it never waits in a circle with
+ * reserve(): that work is writing a step or a hold of its own.
+ */
+export async function releaseDeadHolds(tx: Tx): Promise<ReleasedHold[]> {
+  const rows = await tx.query<ReleasedHold>(
+    `with dead as (
+       select t.id, t.held_usd, t.state
+         from task t
+        where t.held_usd > 0
+          and not exists (select 1 from audit a where a.action = $1 and a.object = 'task:' || t.id::text)
+          and not exists (select 1 from worker_beat b
+                           where b.task_id = t.id and b.at > now() - $2::interval)
+          and (   (t.state = 'running' and t.lease_until < now())
+               or (t.state = 'running' and exists (select 1 from worker_beat b where b.task_id = t.id))
+               or (t.state <> 'running'
+                   and t.created_at < now() - $3::interval
+                   and not exists (select 1 from run_step s
+                                    where s.task_id = t.id and s.at > now() - $3::interval)))
+        for update of t skip locked)
+     update task t set held_usd = 0 from dead where t.id = dead.id
+     returning t.id::text as task, dead.held_usd::text as held, dead.state`,
+    [UNRECORDED, STUCK_AFTER, QUIET_AFTER],
+  );
+  for (const row of rows) {
+    await writeAudit(tx, null, HOLD_RELEASED, `task:${row.task}`, {
+      held_usd: row.held,
+      state: row.state,
+    });
+  }
+  return rows;
 }
 
 /** One step, as the wrapper writes it. The Brain comes from the task row. */
@@ -188,34 +373,52 @@ export type NewStep = {
   tokensIn: number | null;
   tokensOut: number | null;
   tokensCacheRead: number | null;
+  /** Cache writes that last 5 minutes. */
   tokensCacheWrite: number | null;
+  /** Cache writes that last 1 hour, and those the provider did not split by time. */
+  tokensCacheWrite1h: number | null;
   costUsd: string;
   ms: number | null;
   error: string | null;
   message: unknown;
   at: Date;
+  /**
+   * The id of the model call this step belongs to, made once per call by the wrapper. A task
+   * has at most one step per call id: writing it again writes nothing (writeStep). Left out for
+   * a step that is not a model call.
+   */
+  callId?: string | null;
 };
 
 export type WrittenStep = { n: number; seq: number; brain_id: string | null };
 
 /**
- * Writes one step and adds its cost to the task's spent_usd, taking away what its call held
- * ("release": the worst case that reserve() added, or "0"). The task row is locked first, so
- * two steps of one task get the next numbers one after the other.
+ * Writes one step, adds its cost to the task's spent_usd, and takes away from held_usd what its
+ * call held (the worst case that reserve() added; nothing when no hold is given). A hold the
+ * sweep released after it was added (releaseDeadHolds) is gone already: then nothing is taken
+ * away, so the step does not take another call's hold. A hold never goes below 0. The task row
+ * is locked first, so two steps of one task get the next numbers one after the other.
+ *
+ * A step with a call id is written once (data.md, "Money in a task"). When that call's step is
+ * there already, because a COMMIT went through and its answer was lost, this writes nothing,
+ * changes neither spent_usd nor held_usd, and returns the step that is there.
  */
-export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<WrittenStep> {
+export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<WrittenStep> {
   const tasks = await tx.query<{ brain_id: string | null }>(
     "select brain_id from task where id = $1 for update",
     [step.taskId],
   );
   const task = tasks[0];
   if (!task) throw new Error(`there is no task ${step.taskId}`);
+  const release = hold === undefined || (await sweptSince(tx, step.taskId, hold)) ? "0" : hold.usd;
   const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
     `insert into run_step (task_id, n, brain_id, worker, worker_version, kind, verb, target, state,
                            model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
-                           cost_usd, ms, error, message, at)
+                           tokens_cache_write_1h, cost_usd, ms, error, message, at, call_id)
      values ($1, (select coalesce(max(n), 0) + 1 from run_step where task_id = $1), $2, $3, $4,
-             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::numeric, $15, $16, $17::jsonb, $18)
+             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18::jsonb, $19,
+             $20::uuid)
+     on conflict (task_id, call_id) where call_id is not null do nothing
      returning n, seq::text, brain_id`,
     [
       step.taskId,
@@ -231,18 +434,27 @@ export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<W
       step.tokensOut,
       step.tokensCacheRead,
       step.tokensCacheWrite,
+      step.tokensCacheWrite1h,
       step.costUsd,
       step.ms,
       step.error,
       step.message === null || step.message === undefined ? null : JSON.stringify(step.message),
       step.at,
+      step.callId ?? null,
     ],
   );
   const row = rows[0];
-  if (!row) throw new Error("the step was not written");
+  if (!row) {
+    // Skipped only on a conflict, and only a step with a call id can have one.
+    const there = step.callId ? await stepOfCall(tx, step.taskId, step.callId) : null;
+    if (!there) throw new Error("the step was not written");
+    return there;
+  }
   await tx.query(
-    // trim_scale: a hold of $0.000144 taken back leaves no trailing zeros ("0.0007", not "0.000700").
-    "update task set spent_usd = trim_scale(spent_usd + $2::numeric - $3::numeric) where id = $1",
+    // trim_scale: no trailing zeros ("0.0007", not "0.000700"), and a hold taken back reads "0".
+    `update task set spent_usd = trim_scale(spent_usd + $2::numeric),
+                     held_usd = trim_scale(greatest(held_usd - $3::numeric, 0))
+      where id = $1`,
     [step.taskId, step.costUsd, release],
   );
   return { n: row.n, seq: Number(row.seq), brain_id: row.brain_id };

@@ -16,6 +16,9 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { liveSteps } from "./live.js";
 import {
+  busyLock,
+  type Hold,
+  lockTimedOut,
   markUnrecorded,
   moneyPlan,
   type NewStep,
@@ -23,6 +26,7 @@ import {
   type Refusal,
   type Reserved,
   refuse,
+  releaseDeadHolds,
   reserve,
   spentBetween,
   writeStep,
@@ -36,22 +40,26 @@ import {
   switchOffPerson,
 } from "./people.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
-import { asLogin, work } from "./tx.js";
+import { asLogin, POOL_WAIT_MS, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type { BrainPage } from "./brains.js";
 export type { LiveRow } from "./live.js";
 export type {
+  BusyLock,
+  Hold,
   MoneyPlan,
   MonthWindow,
   NewStep,
   Refusal,
+  ReleasedHold,
   Reserved,
   ReserveView,
   Spend,
   WrittenStep,
 } from "./money.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
+export { POOL_WAIT_MS, PoolWaitEnded } from "./tx.js";
 export type { NewTask } from "./work.js";
 
 export type NewSession = {
@@ -72,7 +80,12 @@ export type NewBrainRow = {
   madeBy: string;
 };
 
-export function createData(pool: DbPool) {
+/**
+ * "poolWaitMs": how long the money work that comes before a model call is sent waits for a free
+ * connection (POOL_WAIT_MS unless a test says less). Everything else waits as long as it takes.
+ */
+export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) {
+  const before = options.poolWaitMs ?? POOL_WAIT_MS;
   return {
     /**
      * Refuses a database login that could do more than the access service may: a superuser, one
@@ -180,27 +193,48 @@ export function createData(pool: DbPool) {
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
 
     // ---------- money: only the model wrapper (src/model/) calls these ----------
-    moneyPlan: (input: Parameters<typeof moneyPlan>[1]) => work(pool, (tx) => moneyPlan(tx, input)),
+    // Work before a call is sent may give up: its wait for a connection ends after poolWaitMs
+    // (PoolWaitEnded), and nothing was sent or held. Work after a call was sent (writeStep,
+    // markUnrecorded, priceOn) waits for a connection as long as it takes: the call may have
+    // been billed, and its step must be written.
+    moneyPlan: (input: Parameters<typeof moneyPlan>[1]) =>
+      work(pool, (tx) => moneyPlan(tx, input), before),
     priceOn: (model: string, day: string) => work(pool, (tx) => priceOn(tx, model, day)),
     /**
      * Checks the caps under the month's lock and the task's row, and holds the worst case, or
-     * writes the refusal: in one piece of work, so two calls at once cannot both pass.
+     * writes the refusal: in one piece of work, so two calls at once cannot both pass. "busy"
+     * when a lock was not had within lockWaitMs: then nothing was held or written.
      */
-    reserve: (
+    reserve: async (
       input: Parameters<typeof reserve>[1],
       decide: Parameters<typeof reserve>[2],
-    ): Promise<Reserved> => work(pool, (tx) => reserve(tx, input, decide)),
+    ): Promise<Reserved> => {
+      try {
+        return await work(pool, (tx) => reserve(tx, input, decide), before);
+      } catch (cause) {
+        if (lockTimedOut(cause)) return { kind: "busy", lock: busyLock(cause) };
+        throw cause;
+      }
+    },
     /**
      * One step, in its own short piece of work, so it is saved right after it got its number.
-     * "release" is what its call held, taken back as the real cost goes in.
+     * "hold" is what its call held, taken back as the real cost goes in, unless the sweep took
+     * it already.
      */
-    writeStep: (step: NewStep, release?: string) =>
-      work(pool, (tx) => writeStep(tx, step, release)),
+    writeStep: (step: NewStep, hold?: Hold) => work(pool, (tx) => writeStep(tx, step, hold)),
+    /** A step of a call that was not sent (a note), with no hold. It may give up, as above. */
+    writeNote: (step: NewStep) => work(pool, (tx) => writeStep(tx, step), before),
     /** The refused step, the task stopped and the "spend" Queue item: all, or none. */
-    refuseCall: (refusal: Refusal) => work(pool, (tx) => refuse(tx, refusal)),
-    /** A billed call whose step could not be written: the task is failed, with a handover. */
-    markUnrecorded: (taskId: string, handover: string) =>
-      work(pool, (tx) => markUnrecorded(tx, taskId, handover)),
+    refuseCall: (refusal: Refusal) => work(pool, (tx) => refuse(tx, refusal), before),
+    /**
+     * A billed call whose step could not be written: the task is failed, with a handover. When
+     * the call's step is there after all (its COMMIT went through), nothing is changed and that
+     * step is returned.
+     */
+    markUnrecorded: (taskId: string, handover: string, hold?: Hold, callId?: string) =>
+      work(pool, (tx) => markUnrecorded(tx, taskId, handover, hold, callId)),
+    /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
+    releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
 
     // ---------- tasks and beats ----------
