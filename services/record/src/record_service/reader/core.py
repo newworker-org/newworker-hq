@@ -44,7 +44,8 @@ _JUNK_TITLE = re.compile(
 
 def _title(draft: Draft, file_name: str) -> str:
     """The title the file states, unless it is junk. Then the first heading, then the name."""
-    stem = Path(file_name).stem or file_name
+    # The name is the sender's text too: tidied like a title, and never empty.
+    stem = one_line(Path(file_name).stem) or one_line(file_name) or "(no name)"
     stated = one_line(draft.title or "")
     if stated and not _JUNK_TITLE.search(stated) and stated.lower() != stem.lower():
         return stated

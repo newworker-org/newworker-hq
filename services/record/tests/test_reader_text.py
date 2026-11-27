@@ -66,6 +66,14 @@ def test_control_signs_are_removed_from_text_files(tmp_path: Path, name: str, te
     assert (found.state, found.text) == ("parsed", text)
 
 
+def test_control_signs_in_the_file_name_never_reach_the_title(tmp_path: Path) -> None:
+    path = tmp_path / "not.txt"
+    path.write_bytes("Kısa bir not.".encode())
+    assert read_file(path, name="Örnek\x00not\x1b[2J.txt").title == "Örneknot[2J"
+    assert read_file(path, name="\x00\x07.txt").title == ".txt"
+    assert read_file(path, name="\x00\x07").title == "(no name)"
+
+
 def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
     found = read(tmp_path, "not.txt", NOTE.encode())
     assert found.title == "not" and found.author is None  # no title inside: the file name
