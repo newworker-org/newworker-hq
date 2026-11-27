@@ -13,7 +13,7 @@
 //      address the provider fetches, is not sent (its size cannot be known from its bytes).
 //   6. Three caps: the worker's own (its card, per run), the run's (task.budget_usd) and the
 //      month's (budget "month": every step of the calendar month in UTC, plus what calls on their
-//      way hold). The check and the hold are one piece of work under the month's lock and the
+//      way hold, plus holds kept in the month for calls with no step). The check and the hold are one piece of work under the month's lock and the
 //      task's row (reserve() in src/data/money.ts): when the money spent and held plus the worst
 //      case would pass a cap, no request is sent. Otherwise the worst case is held in the task
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
@@ -131,8 +131,9 @@ export function monthOf(at: Date): [Date, Date] {
 }
 
 /**
- * The month as the caps see it: the steps of its calendar month, plus what every task holds now,
- * whenever the task was made (src/data/money.ts).
+ * The month as the caps see it: the steps of its calendar month, plus what calls on their way
+ * hold now, whenever the task was made, plus the holds kept in it for billed calls with no step
+ * (src/data/money.ts).
  */
 export function monthWindow(at: Date): MonthWindow {
   const [from, to] = monthOf(at);

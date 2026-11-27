@@ -9,13 +9,14 @@ import { liveReply } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
-import type { Data } from "../../src/data/index.js";
+import type { Data, MonthWindow } from "../../src/data/index.js";
 import { MONTH_LOCK } from "../../src/data/money.js";
 import { anthropicProvider } from "../../src/model/anthropic.js";
 import {
   type Answer,
   type Ask,
   createModel,
+  dayOf,
   MONTH_LOCK_WAIT_MS,
   monthOf,
   monthWindow,
@@ -1284,6 +1285,38 @@ describe("a hold is never left behind", () => {
         expect(await released(unrecorded)).toEqual([]);
       } finally {
         await asOwner("delete from worker_beat where worker = 'ornek-sweep'");
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a hold kept for a call with no step counts in its own month, not in every month after", async () => {
+      // Probe P2 of the second review. Months by the database's clock, as the audit line has it.
+      const at = (await asOwner<{ now: Date }>("select now() as now"))[0]?.now ?? new Date();
+      const thisMonth = monthWindow(at);
+      const later = monthWindow(new Date(thisMonth.to.getTime() + 40 * 86_400_000));
+      const monthOfPlan = async (taskId: string, month: MonthWindow) =>
+        (await h.data.moneyPlan({ taskId, job: "read", day: dayOf(month.from), month })).spend
+          .month;
+      const probe = await newTask({ worker: "ornek-sweep" });
+      const before = {
+        now: await monthOfPlan(probe, thisMonth),
+        later: await monthOfPlan(probe, later),
+      };
+      const unrecorded = await holding("6", { old: true });
+      await h.data.markUnrecorded(unrecorded, "ornek: a step that could not be written");
+      try {
+        const plus = async (usd: string, more: string) =>
+          (
+            await asOwner<{ v: string }>("select ($1::numeric + $2::numeric)::text as v", [
+              usd,
+              more,
+            ])
+          )[0]?.v;
+        expect(await monthOfPlan(probe, thisMonth)).toBe(await plus(before.now, "6"));
+        expect(await monthOfPlan(probe, later)).toBe(await plus(before.later, "0"));
+        // Its run still counts it, for good.
+        expect(await heldOf(unrecorded)).toBe("6");
+      } finally {
         await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
       }
     });

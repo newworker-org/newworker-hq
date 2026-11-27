@@ -26,7 +26,10 @@ export type TaskForMoney = {
 export type Spend = {
   /** The task's money: spent (spent_usd, or the sum of its steps if that were ever more) plus held. */
   task: string;
-  /** The month's money: every step written in the month, plus what every task holds now. */
+  /**
+   * The month's money: every step written in the month, plus what calls on their way hold now,
+   * plus the holds kept in the month for billed calls with no step (markUnrecorded).
+   */
   month: string;
   /** The month's cap (budget row "month"). Null when there is no such row. */
   monthCapUsd: string | null;
@@ -41,9 +44,12 @@ export type MoneyPlan = {
 };
 
 /**
- * The month as the caps see it: its steps are those written in [from, to). Holds have no
- * window: what every task holds now counts, however long ago the task was made. A task may
- * wait for a long time (state "waiting", wake_at), and a hold is money on its way now.
+ * The month as the caps see it: its steps are those written in [from, to). Holds of calls on
+ * their way have no window: what every task holds now counts, however long ago the task was
+ * made. A task may wait for a long time (state "waiting", wake_at), and a hold is money on its
+ * way now. A hold kept for a billed call with no step (markUnrecorded) is money spent in the
+ * month its step was lost: it counts in that month only, by the time of its audit line. Its run
+ * counts it for good.
  */
 export type MonthWindow = { from: Date; to: Date };
 
@@ -81,9 +87,15 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
                + t.held_usd
           from task t where t.id = $1)::text as task,
        ((select coalesce(sum(cost_usd), 0) from run_step where at >= $2 and at < $3)
-        + (select coalesce(sum(held_usd), 0) from task where held_usd > 0))::text as month,
+        + (select coalesce(sum(t.held_usd), 0) from task t
+            where t.held_usd > 0
+              and (   not exists (select 1 from audit a
+                                   where a.action = $4 and a.object = 'task:' || t.id::text)
+                   or exists (select 1 from audit a
+                               where a.action = $4 and a.object = 'task:' || t.id::text
+                                 and a.at >= $2 and a.at < $3))))::text as month,
        (select usd::text from budget where scope = 'month') as cap`,
-    [taskId, month.from, month.to],
+    [taskId, month.from, month.to, UNRECORDED],
   );
   const row = rows[0];
   return { task: row?.task ?? "0", month: row?.month ?? "0", monthCapUsd: row?.cap ?? null };
