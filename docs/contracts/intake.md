@@ -29,7 +29,7 @@ The database keeps a key, never a full path: `record.storage_key` for the raw co
 
 | Key | What it holds | Written by |
 |---|---|---|
-| `brains/<brain id>/raw/<sha256>` | the file exactly as it arrived. One copy per file and Brain: the same file dropped twice is one copy | the access service, at Keep |
+| `brains/<brain id>/raw/<sha256>` | the file exactly as it arrived. One copy per file and Brain: the same file dropped twice in one Brain is one copy. A key always sits under its own record's Brain, never under another Brain's folder, so erasing a Brain can remove its folder whole | the access service, at Keep, and when it moves a file from Home |
 | `brains/<brain id>/text/<record id>.txt` | the reader's text, UTF-8. A passage's `start_char` and `end_char` count characters (Unicode code points) of this text, not bytes and not UTF-16 units | the record service, at Read |
 
 - `<brain id>` and `<record id>` are uuids, `<sha256>` is 64 small hex letters.
@@ -50,7 +50,7 @@ Below `sort_conf` 0.7, or when the file could belong to two Brains, the file wai
 
 Dropped on a Brain: the Brain is given, the Sorter only labels.
 
-Dropped on Home: Home is our own Brain (the Brain whose state is `ours`), so the file is kept and read there. The Sorter also says which Brain it belongs to. When that is another Brain, or a person answers "Which Brain is this for?" with another Brain, the file is not moved, because no row ever changes its Brain. The access service makes a new record in the other Brain from the same stored file: the same `path` and `sha256`, and a `parser` task of its own. Reading it again costs no model. The Home record becomes `skipped`, and its reason, "moved to <Brain>", is kept in its `meta` as `reason`. Its passages stay in our own Brain at level 3 until the erase job exists (task E1).
+Dropped on Home: Home is our own Brain (the Brain whose state is `ours`), so the file is kept and read there. The Sorter also says which Brain it belongs to. When that is another Brain, or a person answers "Which Brain is this for?" with another Brain, the file is not moved, because no row ever changes its Brain. The access service copies the stored file to the other Brain's folder (`brains/<other brain id>/raw/<sha256>`, see "Where the files are kept") and makes a new record there: the same `path` and `sha256`, the new `storage_key`, and a `parser` task of its own. Reading it again costs no model. The copy under our own Brain stays with the Home record. The Home record becomes `skipped`, and its reason, "moved to <Brain>", is kept in its `meta` as `reason`. Its passages stay in our own Brain at level 3 until the erase job exists (task E1).
 
 ## Which worker understands which kind
 

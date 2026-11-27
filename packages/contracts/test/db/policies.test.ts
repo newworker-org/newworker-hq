@@ -85,16 +85,18 @@ describe("what the row rules say, against values.ts", () => {
     }
   });
 
-  it("a follow-up task from the record service has no money and starts on RECORD_SERVICE_EVENTS", async () => {
+  it("a follow-up task from the record service is a waiting intake task with no money, started on RECORD_SERVICE_EVENTS", async () => {
     const rule = rules.find((r) => r.policyname === "task_ingest_follow_up");
     const check = rule?.with_check ?? "";
     for (const part of [
       "(brain_id = ( SELECT current_brain() AS current_brain))",
-      "follow_up_allowed(parent_id, brain_id, worker)",
+      "follow_up_allowed(parent_id, worker)",
+      "(kind = 'intake'::text)",
+      "(dedupe IS NULL)",
       "(budget_usd = (0)::numeric)",
       "(spent_usd = (0)::numeric)",
       "(held_usd = (0)::numeric)",
-      "(state = 'queued'::text)",
+      "(state = 'waiting'::text)",
     ]) {
       expect(check).toContain(part);
     }

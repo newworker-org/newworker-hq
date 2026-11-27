@@ -27,8 +27,17 @@ alter table run_step add column tokens_cache_write_1h int;
 -- The original modification time of a dropped file, given at the Keep step. It is the date a
 -- document with no date of its own takes (doc_date_basis 'file', data.md rule 11). Never the
 -- date of the copy on disk. The access service writes it (it may insert and update every column
--- of "record"), the record service reads it (it may read every column). A share link cannot.
+-- of "record"). The record service reads it and may not write it: it reads hostile files, and this
+-- column decides the dates of claims. So its rights on "record" become lists of columns: every
+-- column it had before, but not this one. A share link cannot read it.
 alter table record add column file_date timestamptz;
+revoke insert, update on record from hq_ingest;
+grant insert (id, brain_id, kind, origin, title, url, path, mime, bytes, pages, sha256, storage_key, text_key, lang,
+              doc_kind, sensitivity, state, batch_id, sorted_by, sort_conf, created_by, fetched_at, meta, doc_date, doc_date_basis)
+  on record to hq_ingest;
+grant update (id, brain_id, kind, origin, title, url, path, mime, bytes, pages, sha256, storage_key, text_key, lang,
+              doc_kind, sensitivity, state, batch_id, sorted_by, sort_conf, created_by, fetched_at, meta, doc_date, doc_date_basis)
+  on record to hq_ingest;
 
 -- ---------- 4. what the record service may do ----------
 -- 4a. Read the pause switch and the current card of its own two workers, "parser" and "fetcher".
@@ -55,28 +64,48 @@ create policy run_step_ingest_read on run_step for select to hq_ingest
 grant select (task_id, n) on run_step to hq_ingest;
 
 -- 4c. Start a follow-up task, the way a card's starts_on says (worker.md, loop step 7):
---   * for a worker whose current card starts on an event of the record service: 'record.parsed'
---   * after a task of its own workers ("parent_id"), in that task's Brain, which is the Brain it named
+--   * for a worker whose current card has a starts_on list that names an event of the record
+--     service: 'record.parsed'
+--   * after a task of its own workers ("parent_id") in the Brain it named, and the new task is in
+--     that Brain too
+--   * of kind 'intake': a record event starts intake work
+--   * its input is {"record_id": "<id>"} and nothing else, and that record is in the same Brain
+--   * at most one per parent task and worker (the index below)
 --   * with no money: budget, spent and held are 0, and it cannot write them
---   * queued, by an event, asked by nobody, not a dry run, not taken, with no handover
--- It reads the cards of other workers and the parent task, which the record service cannot,
--- so it runs as its owner. It returns yes or no, never a row.
-create function follow_up_allowed(of_parent uuid, of_brain uuid, of_worker text) returns boolean
+--   * 'waiting', by an event, asked by nobody, not a dry run, not taken, with no handover. The
+--     access service's worker loop gives it its card's budget and starts it (task A2)
+-- The function reads the cards of other workers and the parent task, which the record service
+-- cannot, so it runs as its owner. It returns yes or no, never a row. It asks for the Brain this
+-- piece of work named, not for one given to it.
+create function follow_up_allowed(of_parent uuid, of_worker text) returns boolean
   language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
   select exists (select 1 from public.task p
-                  where p.id = of_parent and p.brain_id = of_brain and p.worker in ('parser', 'fetcher'))
+                  where p.id = of_parent and p.brain_id = public.current_brain() and p.worker in ('parser', 'fetcher'))
      and exists (select 1 from public.worker_card w
                   where w.worker = of_worker and w.status = 'current'
+                    and jsonb_typeof(w.card -> 'starts_on') = 'array'
                     and (w.card -> 'starts_on') ?| array['record.parsed'])
 $$;
-grant execute on function follow_up_allowed(uuid, uuid, text) to hq_ingest;
+grant execute on function follow_up_allowed(uuid, text) to hq_ingest;
 
+-- The record is looked for as the record service, so its own rule on "record" holds the Brain too.
+-- A record_id that is not a uuid matches nothing: it is never cast, so it cannot raise an error.
 create policy task_ingest_follow_up on task for insert to hq_ingest
   with check (brain_id = (select public.current_brain())
-              and public.follow_up_allowed(parent_id, brain_id, worker)
+              and public.follow_up_allowed(parent_id, worker)
+              and kind = 'intake'
+              and jsonb_typeof(input) = 'object' and (input - 'record_id') = '{}'::jsonb
+              and jsonb_typeof(input -> 'record_id') = 'string'
+              and exists (select 1 from public.record r
+                           where r.brain_id = task.brain_id and r.id::text = (task.input ->> 'record_id'))
               and budget_usd = 0 and spent_usd = 0 and held_usd = 0
-              and trigger = 'event' and state = 'queued' and asked_by is null and not dry_run
-              and attempts = 0 and lease_until is null and handover is null);
--- Only these columns. Every other one takes its default: no budget, no money, state "queued", now.
-grant insert (brain_id, worker, kind, trigger, input, parent_id, dedupe) on task to hq_ingest;
+              and trigger = 'event' and state = 'waiting' and asked_by is null and not dry_run
+              and attempts = 0 and lease_until is null and handover is null and dedupe is null);
+-- Only these columns. Every other one takes its default: no budget, no money, now. Not "dedupe":
+-- that list is shared by every task, and the record service could take a text another task needs.
+grant insert (brain_id, worker, kind, trigger, state, input, parent_id) on task to hq_ingest;
+
+-- One follow-up per parent task and worker, for every writer. A second one is refused
+-- (or skipped with "on conflict do nothing"), so a loop cannot fill the Queue.
+create unique index task_one_follow_up on task (parent_id, worker) where trigger = 'event' and parent_id is not null;

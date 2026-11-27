@@ -13,7 +13,7 @@ Every single thing a worker does writes one `run_step` row: a model call, a tool
 | `state` | `ok`, `failed`, `skipped` (a rule said no), `blocked` (the site said no) |
 | `model`, `tokens_*` | Exactly as the provider returned them. Empty for tools |
 | `tokens_cache_write` | Cache writes that last 5 minutes |
-| `tokens_cache_write_1h` | Cache writes that last 1 hour. They cost more. Writes the provider did not split by time count here, as the dearer kind. Until task A1c the access service still puts every cache write into `tokens_cache_write` and leaves this one empty |
+| `tokens_cache_write_1h` | Cache writes that last 1 hour. They cost more. Writes the provider did not split by time count here, as the dearer kind. Until task A1c the access service still puts every cache write into `tokens_cache_write` and leaves this one empty. So in steps written before A1c, `tokens_cache_write` holds both kinds, and the split is right only from A1c on |
 | `cost_usd` | Tokens times `model_price` on the day of the call. Tools with a price (search) write their price |
 | `claims` | How many claims this step wrote |
 | `ms` | How long it took |

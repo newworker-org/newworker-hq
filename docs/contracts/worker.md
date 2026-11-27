@@ -33,7 +33,7 @@ Version 1 of a card is the file. An edit made on the Agents page is a new row in
 4. Call the model through the money wrapper. Each reply and each tool call is a `run_step`.
 5. Tools run in our code. A tool can only do what the card's `reads` and `writes` allow, inside the task's Brain.
 6. Claims come back as structured output and are checked against the data contract before they are written. A claim without its passage is refused and counted.
-7. End: write a short handover, set the state, create follow-up tasks from `starts_on` rules. The record service ends its own tasks and may start such tasks too, with limits the database holds (`data.md`, "Follow-up tasks from the record service").
+7. End: write a short handover, set the state, create follow-up tasks from `starts_on` rules. The record service ends its own tasks and may start such tasks too, with limits the database holds (`data.md`, "Follow-up tasks from the record service"). Its follow-up tasks start `waiting` with budget 0. The loop takes such a task, gives it the `budget` on its worker's current card, inside the month's cap, and sets it `queued`. Only then does step 1 take it. This part of the loop is task A2.
 
 A `dry_run` task does all of this and writes no claims. That is the Test button.
 
