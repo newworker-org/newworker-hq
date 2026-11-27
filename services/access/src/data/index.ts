@@ -16,6 +16,7 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { liveSteps } from "./live.js";
 import {
+  busyLock,
   type Hold,
   lockTimedOut,
   markUnrecorded,
@@ -44,6 +45,7 @@ import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from
 export type { BrainPage } from "./brains.js";
 export type { LiveRow } from "./live.js";
 export type {
+  BusyLock,
   Hold,
   MoneyPlan,
   MonthWindow,
@@ -186,7 +188,7 @@ export function createData(pool: DbPool) {
       try {
         return await work(pool, (tx) => reserve(tx, input, decide));
       } catch (cause) {
-        if (lockTimedOut(cause)) return { kind: "busy" };
+        if (lockTimedOut(cause)) return { kind: "busy", lock: busyLock(cause) };
         throw cause;
       }
     },

@@ -38,9 +38,25 @@ export const nodeCrypto: Crypto = {
   sha256Hex: async (text) => createHash("sha256").update(text, "utf8").digest("hex"),
 };
 
+/**
+ * The longest a piece of work waits for a free connection from the pool. Past it, connect()
+ * fails ("timeout exceeded when trying to connect") and the piece of work is not done. Without
+ * it, a pool whose connections all hang would make every request wait for good.
+ */
+export const POOL_WAIT_MS = 10_000;
+
 /** A "pg" pool. Errors on idle connections are logged, not thrown: the pool replaces them. */
-export function nodePool(url: string, log: (line: string) => void): DbPool & pg.Pool {
-  const pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30_000 });
+export function nodePool(
+  url: string,
+  log: (line: string) => void,
+  options: { max?: number; waitMs?: number } = {},
+): DbPool & pg.Pool {
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: options.max ?? 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: options.waitMs ?? POOL_WAIT_MS,
+  });
   pool.on("error", (cause) => log(`database connection lost: ${cause.message}`));
   return pool;
 }

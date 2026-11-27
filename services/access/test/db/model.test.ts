@@ -22,6 +22,7 @@ import {
   monthWindow,
 } from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
+import { nodePool, POOL_WAIT_MS } from "../../src/platform/node.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
@@ -1179,6 +1180,97 @@ describe("the month's lock", () => {
 
   it("waits 10 seconds by default", () => {
     expect(MONTH_LOCK_WAIT_MS).toBe(10_000);
+  });
+
+  /** Holds a lock in a session of its own until "free" is called. */
+  async function holder(take: (c: pg.Client) => Promise<unknown>) {
+    const c = new pg.Client({ connectionString: OWNER_URL });
+    await c.connect();
+    await c.query("begin");
+    await take(c);
+    let freed = false;
+    return async () => {
+      if (freed) return;
+      freed = true;
+      await c.query("rollback");
+      await c.end();
+    };
+  }
+  const lockedRow = (taskId: string) => (c: pg.Client) =>
+    c.query("select 1 from task where id = $1 for update", [taskId]);
+  const lockWrapper = (ms: number, at: Map<string, number>) =>
+    createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => {
+        logs.push(l);
+        if (/not made/.test(l)) at.set("refused", Date.now());
+      },
+      monthLockWaitMs: ms,
+    });
+
+  it("a task's row held too long: busy, and the reason names the task, not the month", async () => {
+    const taskId = await newTask();
+    const free = await holder(lockedRow(taskId));
+    // The busy step is written once the row is free again.
+    const later = setTimeout(() => void free(), 1000);
+    try {
+      const answer = await lockWrapper(200, new Map()).ask(ask(taskId));
+      expect(answer).toMatchObject({ ok: false, why: "busy" });
+      expect(answer.ok ? "" : answer.reason).toMatch(
+        /^the task was in use by other work for more than 0\.2 seconds; no call was made$/,
+      );
+      expect(fake.sent).toEqual([]);
+      expect(await stepsOf(taskId)).toMatchObject([{ kind: "note", state: "skipped" }]);
+      expect(await taskRow(taskId)).toMatchObject({ state: "running", held_usd: "0" });
+      expect(await queueOf(taskId)).toEqual([]);
+    } finally {
+      clearTimeout(later);
+      await free();
+    }
+  });
+
+  it("the two waits, for the month and then the task, together end within the wait", async () => {
+    const taskId = await newTask();
+    const freeMonth = await holder((c) =>
+      c.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]),
+    );
+    const freeRow = await holder(lockedRow(taskId));
+    const at = new Map<string, number>();
+    const started = Date.now();
+    setTimeout(() => void freeMonth(), 600);
+    const later = setTimeout(() => void freeRow(), 2500);
+    try {
+      const answer = await lockWrapper(1000, at).ask(ask(taskId));
+      expect(answer).toMatchObject({ ok: false, why: "busy" });
+      expect(answer.ok ? "" : answer.reason).toMatch(/^the task was in use/);
+      // One wait of 1 second in all. Two waits of 1 second each would end after 1.6 seconds.
+      const waited = (at.get("refused") ?? Number.POSITIVE_INFINITY) - started;
+      expect(waited).toBeGreaterThanOrEqual(900);
+      expect(waited).toBeLessThan(1450);
+    } finally {
+      clearTimeout(later);
+      await freeMonth();
+      await freeRow();
+    }
+  });
+});
+
+describe("the wait for a connection from the pool", () => {
+  it("has an end: 10 seconds by default, then connect() fails and nothing waits for good", async () => {
+    expect(POOL_WAIT_MS).toBe(10_000);
+    const pool = nodePool(ACCESS_URL, () => {}, { max: 1, waitMs: 200 });
+    const first = await pool.connect();
+    try {
+      const before = Date.now();
+      await expect(pool.connect()).rejects.toThrow(/timeout/);
+      expect(Date.now() - before).toBeLessThan(2000);
+    } finally {
+      first.release();
+      await pool.end();
+    }
   });
 });
 

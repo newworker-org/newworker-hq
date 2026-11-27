@@ -137,6 +137,34 @@ export function lockTimedOut(cause: unknown): boolean {
   return (cause as { code?: unknown } | null)?.code === "55P03";
 }
 
+/** The two locks a reservation waits for: the month's money, then the task's row. */
+export type BusyLock = "month" | "task";
+
+/** A wait in reserve() that ran out, with the lock it was for. Still "lock_not_available". */
+export class LockWaitEnded extends Error {
+  readonly code = "55P03";
+  constructor(
+    readonly lock: BusyLock,
+    options: { cause: unknown },
+  ) {
+    super(`the wait for the ${lock === "month" ? "month's lock" : "task's row"} ran out`, options);
+  }
+}
+
+/** Which lock a wait that ran out was for. One that does not say was the month's. */
+export function busyLock(cause: unknown): BusyLock {
+  return cause instanceof LockWaitEnded ? cause.lock : "month";
+}
+
+async function waitFor<T>(lock: BusyLock, take: () => Promise<T>): Promise<T> {
+  try {
+    return await take();
+  } catch (cause) {
+    if (lockTimedOut(cause)) throw new LockWaitEnded(lock, { cause });
+    throw cause;
+  }
+}
+
 /** What a reservation sees, under its locks. */
 export type ReserveView = Spend & { state: string; budgetUsd: string };
 
@@ -158,7 +186,7 @@ async function lastRelease(tx: Tx, taskId: string): Promise<string> {
 
 export type Reserved =
   | { kind: "held"; sweptUpTo: string }
-  | { kind: "busy" }
+  | { kind: "busy"; lock: BusyLock }
   | { kind: "not_running"; state: string }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
 
@@ -179,14 +207,21 @@ export async function reserve(
   // Any account can take the lock's number, and a piece of work that holds it can hang. So the
   // wait has an end, for this transaction only: past it PostgreSQL stops the statement with
   // "lock_not_available", the transaction rolls back, and the call is not made (lockTimedOut).
+  // lock_timeout counts for each lock, so the wait for the task's row gets only what is left of
+  // lockWaitMs: both waits together end within it. The error says which lock it was (busyLock).
   if (!Number.isInteger(input.lockWaitMs) || input.lockWaitMs < 1) {
     throw new Error("the wait for the month's lock must be a whole number of milliseconds above 0");
   }
+  const started = performance.now();
   await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
-  await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
-  const rows = await tx.query<{ state: string; budget_usd: string }>(
-    "select state, budget_usd::text from task where id = $1 for update",
-    [input.taskId],
+  await waitFor("month", () => tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]));
+  const left = Math.max(1, Math.ceil(input.lockWaitMs - (performance.now() - started)));
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${left}ms`]);
+  const rows = await waitFor("task", () =>
+    tx.query<{ state: string; budget_usd: string }>(
+      "select state, budget_usd::text from task where id = $1 for update",
+      [input.taskId],
+    ),
   );
   const row = rows[0];
   if (!row) throw new Error(`there is no task ${input.taskId}`);

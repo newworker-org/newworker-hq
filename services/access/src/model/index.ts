@@ -17,8 +17,9 @@
 //      task's row (reserve() in src/data/money.ts): when the money spent and held plus the worst
 //      case would pass a cap, no request is sent. Otherwise the worst case is held in the task
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
-//      together pass a cap. The wait for the month's lock ends after MONTH_LOCK_WAIT_MS: then
-//      the call is not made ("busy"), with a step "skipped", no hold and no Queue item.
+//      together pass a cap. The wait for the month's lock and the task's row, both together,
+//      ends after MONTH_LOCK_WAIT_MS: then the call is not made ("busy", and the reason names
+//      the lock), with a step "skipped", no hold and no Queue item.
 // A refusal at 2, 3, 4 or 6 writes one step "skipped" with the reason, stops the task and opens a
 // "spend" item in the Queue, all in one piece of work.
 //
@@ -86,9 +87,10 @@ const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
 export const STEP_RETRY_MS = [250, 1000];
 /**
- * The longest a call waits for the month's lock (src/data/money.ts). A reservation holds it for
- * a few short statements, so a wait this long means something hangs: the call is not made, and
- * its answer says so ("busy"), the way the migration runner bounds its own wait.
+ * The longest a call waits for the month's lock and then its task's row, both together
+ * (src/data/money.ts). A reservation holds them for a few short statements, so a wait this long
+ * means something hangs: the call is not made, and its answer says so ("busy"), the way the
+ * migration runner bounds its own wait.
  */
 export const MONTH_LOCK_WAIT_MS = 10_000;
 
@@ -506,7 +508,8 @@ export function createModel(deps: ModelDeps) {
       return refused("cap", capReason, reserved.written);
     }
     if (reserved.kind === "busy") {
-      const reason = `the month's money was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
+      const what = reserved.lock === "task" ? "the task" : "the month's money";
+      const reason = `${what} was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
       log(`model call for task ${task.id} not made: ${reason}`);
       // Not a matter of money: nothing is held, the task keeps running and no Queue item
       // opens. The caller may ask again.
