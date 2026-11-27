@@ -1,0 +1,287 @@
+"""What the runner does with the rights of migration 0004: it honours a paused worker, starts
+follow-up tasks from the cards' starts_on, and finds the next step number. Signed in as
+hq_record."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from pathlib import Path
+
+from db_support import (
+    RECORD_URL,
+    Harness,
+    in_db,
+    one,
+    owner,
+    steps_of,
+    task_row,
+    unique,
+)
+
+from record_service.db import Data, Task, connect
+
+NOTE = "Örnek Rapor\n\nÖrnek A.Ş. yeni bir depo açtı. Depo kırk kişiye iş verdi.\n".encode()
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+# ---------- a paused worker ----------
+
+
+@asynccontextmanager
+async def paused(worker: str) -> AsyncIterator[None]:
+    """The worker's switch is off for the test, and on again after it."""
+    await owner(
+        """insert into worker_switch (worker, paused) values ($1, true)
+           on conflict (worker) do update set paused = true""",
+        worker,
+    )
+    try:
+        yield
+    finally:
+        await owner("update worker_switch set paused = false where worker = $1", worker)
+
+
+@in_db
+async def test_a_paused_worker_takes_no_task(h: Harness) -> None:
+    brain = await h.brain()
+    due = await h.task(brain, await h.drop(brain, "bekle.txt", NOTE))
+    lapsed = await h.task(brain, await h.drop(brain, "eski.txt", NOTE + b"2"))
+    await owner(
+        """update task set state = 'running', attempts = 1, lease_until = now() - interval '1 s'
+            where id = $1""",
+        lapsed,
+    )
+    async with paused("parser"):
+        assert await h.data.take_task(30, workers=("parser",)) is None
+        assert not await h.runner().run_once()
+        assert (await task_row(due))["state"] == "queued"
+        assert (await task_row(lapsed))["attempts"] == 1  # not taken, not counted
+    taken = [await h.data.take_task(30), await h.data.take_task(30)]
+    assert {t.id for t in taken if t is not None} == {due, lapsed}
+    for task in taken:
+        assert task is not None
+        assert await h.data.end_task(task, "done", "Örnek")
+
+
+@in_db
+async def test_a_paused_parser_does_not_stop_the_fetcher(h: Harness) -> None:
+    brain = await h.brain()
+    parse = await h.task(brain, await h.drop(brain, "bekle.txt", NOTE))
+    fetch = await h.task(brain, None, worker="fetcher", input={})
+    async with paused("parser"):
+        taken = await h.data.take_task(30)
+        assert taken is not None and taken.id == fetch
+        assert await h.data.take_task(30) is None
+        assert await h.data.end_task(taken, "done", "Örnek")
+    again = await h.data.take_task(30)
+    assert again is not None and again.id == parse
+    assert await h.data.end_task(again, "done", "Örnek")
+
+
+@in_db
+async def test_a_switch_that_is_on_changes_nothing(h: Harness) -> None:
+    brain = await h.brain()
+    await owner(
+        """insert into worker_switch (worker, paused) values ('parser', false)
+           on conflict (worker) do update set paused = false"""
+    )
+    task_id = await h.task(brain, await h.drop(brain, "açık.txt", NOTE))
+    assert await h.runner().run_once()
+    assert (await task_row(task_id))["state"] == "done"
+
+
+# ---------- follow-up tasks ----------
+
+
+def card_file(folder: Path, worker: str, starts_on: object) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{worker}.yaml").write_text(
+        f"worker: {worker}\nteam: intake\nstarts_on: {json.dumps(starts_on)}\n", encoding="utf-8"
+    )
+
+
+async def card_row(worker: str, starts_on: object, status: str = "current") -> None:
+    await owner(
+        "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, $3)",
+        worker,
+        json.dumps({"worker": worker, "starts_on": starts_on}),
+        status,
+    )
+
+
+async def follow_ups_of(parent: str) -> list[dict[str, object]]:
+    rows = await owner(
+        """select worker, kind, trigger, state, input::text as input, brain_id::text as brain_id,
+                  budget_usd, spent_usd, held_usd, dedupe, asked_by, dry_run, attempts, handover
+             from task where parent_id = $1 order by worker""",
+        parent,
+    )
+    return [dict(r) | {"input": json.loads(r["input"])} for r in rows]
+
+
+@in_db
+async def test_a_read_file_starts_a_waiting_task_for_each_worker_whose_card_starts_on_it(
+    h: Harness,
+) -> None:
+    cards = h.store.root.parent / "workers"
+    sorter, other = unique("ornek-sirala"), unique("ornek-diger")
+    card_file(cards, sorter, ["record.parsed"])
+    await card_row(sorter, ["record.parsed"])
+    # Its file names the event, but its card in the database does not: the database decides.
+    card_file(cards, other, ["record.parsed"])
+    await card_row(other, ["hand"])
+    # The record service's own workers never get a follow-up, whatever a card says.
+    card_file(cards, "fetcher", ["record.parsed"])
+
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE)
+    parent = await h.task(brain, record)
+    runner = h.runner(workers_dir=cards)
+    assert runner.follow_ups == tuple(sorted([sorter, other]))
+    assert await runner.run_once()
+
+    assert await follow_ups_of(parent) == [
+        {
+            "worker": sorter,
+            "kind": "intake",
+            "trigger": "event",
+            "state": "waiting",
+            "input": {"record_id": record},
+            "brain_id": brain,
+            "budget_usd": 0,
+            "spent_usd": 0,
+            "held_usd": 0,
+            "dedupe": None,
+            "asked_by": None,
+            "dry_run": False,
+            "attempts": 0,
+            "handover": None,
+        }
+    ]
+    steps = await steps_of(parent)
+    assert [(s["n"], s["kind"], s["verb"], s["target"], s["state"]) for s in steps] == [
+        (1, "tool", "read", "örnek.txt", "ok"),
+        (2, "action", "queued", sorter, "ok"),
+    ]
+    assert f"task {parent}: started a waiting task for {sorter}" in h.logs
+    # Nobody takes it yet: the access service's worker loop gives it its money first (A2).
+    assert await h.data.take_task(30, workers=("parser", "fetcher", sorter)) is None
+
+
+@in_db
+async def test_a_file_that_is_not_read_into_text_starts_nothing(h: Harness) -> None:
+    cards = h.store.root.parent / "workers"
+    sorter = unique("ornek-sirala")
+    card_file(cards, sorter, ["record.parsed"])
+    await card_row(sorter, ["record.parsed"])
+    brain = await h.brain()
+    parent = await h.task(brain, await h.drop(brain, "tarama.png", PNG))
+    assert await h.runner(workers_dir=cards).run_once()
+    assert await follow_ups_of(parent) == []
+    assert [s["verb"] for s in await steps_of(parent)] == ["read"]
+
+
+@in_db
+async def test_a_second_read_of_the_same_parent_starts_no_second_follow_up(h: Harness) -> None:
+    cards = h.store.root.parent / "workers"
+    sorter = unique("ornek-sirala")
+    await card_row(sorter, ["record.parsed"])
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE)
+    parent = await h.task(brain, record)
+    assert await h.runner(workers_dir=cards).run_once()  # no card file yet: nobody follows
+    assert await follow_ups_of(parent) == []
+
+    card_file(cards, sorter, ["record.parsed"])
+    await owner("update record set state = 'received' where id = $1", record)
+    await owner("delete from passage where record_id = $1", record)
+    await owner("update task set state = 'queued' where id = $1", parent)
+    assert await h.runner(workers_dir=cards).run_once()
+    await owner("update record set state = 'received' where id = $1", record)
+    await owner("delete from passage where record_id = $1", record)
+    await owner("update task set state = 'queued' where id = $1", parent)
+    assert await h.runner(workers_dir=cards).run_once()
+    assert [f["worker"] for f in await follow_ups_of(parent)] == [sorter]
+    assert [s["verb"] for s in await steps_of(parent)] == ["read", "read", "queued", "read"]
+
+
+@in_db
+async def test_a_card_retired_after_the_runner_started_starts_nothing(h: Harness) -> None:
+    cards = h.store.root.parent / "workers"
+    sorter = unique("ornek-sirala")
+    card_file(cards, sorter, ["record.parsed"])
+    await card_row(sorter, ["record.parsed"])
+    runner = h.runner(workers_dir=cards)
+    await owner("update worker_card set status = 'retired' where worker = $1", sorter)
+    brain = await h.brain()
+    parent = await h.task(brain, await h.drop(brain, "örnek.txt", NOTE))
+    assert await runner.run_once()
+    assert (await task_row(parent))["state"] == "done"
+    assert await follow_ups_of(parent) == []
+
+
+# ---------- step numbers ----------
+
+
+async def taken_task(h: Harness, brain: str | None, takes: int = 1) -> Task:
+    record = await h.drop(brain, f"{unique()}.txt", NOTE) if brain else None
+    task_id = await h.task(brain, record, input=None if record else {})
+    if takes > 1:
+        await owner("update task set attempts = $2 where id = $1", task_id, takes - 1)
+    taken = await h.data.take_task(30)
+    assert taken is not None and taken.id == task_id and taken.attempts == takes
+    return taken
+
+
+async def note(data: Data, task: Task) -> int:
+    return await data.add_step(task, kind="note", verb="ran", target=None, state="ok")
+
+
+@in_db
+async def test_the_next_step_number_is_one_past_the_highest_not_the_take(h: Harness) -> None:
+    brain = await h.brain()
+    third = await taken_task(h, brain, takes=3)
+    assert await note(h.data, third) == 1
+    assert await note(h.data, third) == 2
+    # A step written by an earlier take, with a gap before it: the next one comes after it.
+    await owner(
+        """insert into run_step (task_id, n, brain_id, worker, kind, verb, state)
+           values ($1, 7, $2, 'parser', 'note', 'ran', 'ok')""",
+        third.id,
+        brain,
+    )
+    assert await note(h.data, third) == 8
+    assert await h.data.end_task(third, "done", "Örnek")
+
+
+@in_db
+async def test_two_runners_never_write_the_same_step_number(h: Harness) -> None:
+    brain = await h.brain()
+    task = await taken_task(h, brain)
+    # The runner whose lease ran out still holds the task with its old take; the new one has
+    # the next take. Both write steps at the same moment, each on its own pool.
+    stale = task
+    fresh = replace(task, attempts=task.attempts + 1)
+    pools = [await connect(RECORD_URL, max_size=6) for _ in range(2)]
+    try:
+        first, second = Data(pools[0]), Data(pools[1])
+        written = await asyncio.gather(
+            *[note(first, stale) for _ in range(15)], *[note(second, fresh) for _ in range(15)]
+        )
+    finally:
+        for pool in pools:
+            await pool.close()
+    assert sorted(written) == list(range(1, 31))
+    assert [s["n"] for s in await steps_of(task.id)] == list(range(1, 31))
+    assert await h.data.end_task(task, "done", "Örnek")
+
+
+@in_db
+async def test_a_task_with_no_brain_still_numbers_its_steps(h: Harness) -> None:
+    task = await taken_task(h, None)
+    assert [await note(h.data, task) for _ in range(3)] == [1, 2, 3]
+    row = await one("select count(*) as n from run_step where task_id = $1", task.id)
+    assert row["n"] == 3
+    assert await h.data.end_task(task, "failed", "Örnek")

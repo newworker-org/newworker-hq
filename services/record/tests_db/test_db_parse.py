@@ -135,7 +135,7 @@ async def test_a_pdf_keeps_its_page_numbers_dates_and_the_pages_still_to_recogni
         ],
         created="D:20250312101500+03'00'",
     )
-    record = await h.drop(brain, "teklif.pdf", pdf, file_date="2024-01-05")
+    record = await h.drop(brain, "teklif.pdf", pdf, file_date="2024-01-05T09:30:00+00:00")
     await h.task(brain, record)
     assert await h.runner().run_once()
     row = await record_row(record)
@@ -149,11 +149,39 @@ async def test_a_pdf_keeps_its_page_numbers_dates_and_the_pages_still_to_recogni
 @in_db
 async def test_the_file_s_own_date_is_used_when_the_file_states_none(h: Harness) -> None:
     brain = await h.brain()
-    record = await h.drop(brain, "not.txt", NOTE.encode(), file_date="2024-01-05")
+    record = await h.drop(brain, "not.txt", NOTE.encode(), file_date="2024-01-05T09:30:00+00:00")
     await h.task(brain, record)
     assert await h.runner().run_once()
     row = await record_row(record)
     assert (row["doc_date"], row["doc_date_basis"]) == (date(2024, 1, 5), "file")
+
+
+@in_db
+async def test_the_file_s_own_date_is_its_day_in_utc(h: Harness) -> None:
+    """record.file_date is a moment. The document's date is the day of that moment in UTC,
+    whatever the time zone it was given in."""
+    brain = await h.brain()
+    late = await h.drop(brain, "geç.txt", NOTE.encode(), file_date="2024-01-05T23:30:00-05:00")
+    early = await h.drop(
+        brain, "erken.txt", NOTE.encode() + b"2", file_date="2024-01-06T01:30:00+03:00"
+    )
+    for record in (late, early):
+        await h.task(brain, record)
+        assert await h.runner().run_once()
+    assert (await record_row(late))["doc_date"] == date(2024, 1, 6)
+    assert (await record_row(early))["doc_date"] == date(2024, 1, 5)
+
+
+@in_db
+async def test_a_date_in_the_record_s_meta_is_not_the_file_s_own_date(h: Harness) -> None:
+    """Only record.file_date counts. The day "pnpm file:keep" once put into meta.file_date,
+    before that column existed, is not read, and neither is the stored copy's date on disk."""
+    brain = await h.brain()
+    record = await h.drop(brain, "eski.txt", NOTE.encode(), meta={"file_date": "2024-01-05"})
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    row = await record_row(record)
+    assert (row["doc_date"], row["doc_date_basis"]) == (None, "none")
 
 
 @pytest.mark.parametrize(
@@ -287,7 +315,7 @@ async def test_a_failed_record_that_has_passages_does_not_get_them_twice(h: Harn
     outcome = await h.data.write_reading(
         taken, record, _reading(h), text_key=None, handover="Örnek"
     )
-    assert outcome == "already_read"
+    assert outcome == ("already_read", [])
     assert await passages_of(record) == first
     assert (await task_row(again))["handover"] == (
         "Already read (the record is failed). Nothing written again."

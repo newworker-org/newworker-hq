@@ -10,6 +10,7 @@ dependencies = [
     "mammoth>=1.13.0",
     "openpyxl>=3.1.5",
     "pypdf>=7.1.1",
+    "pyyaml>=6.0.2",
     "uvicorn>=0.54.0",
 ]
 
@@ -41,7 +42,7 @@ no-build-package = [
     "colorama", "cryptography", "et-xmlfile", "fastapi", "h11", "httpcore2", "httpx2",
     "httpx2-jsfetch", "idna", "iniconfig", "librt", "mammoth", "mypy", "mypy-extensions",
     "openpyxl", "opentelemetry-api", "packaging", "pathspec", "pluggy", "pycparser", "pydantic",
-    "pydantic-core", "pygments", "pypdf", "pytest", "ruff", "starlette", "truststore",
+    "pydantic-core", "pygments", "pypdf", "pytest", "pyyaml", "ruff", "starlette", "truststore",
     "typing-extensions", "typing-inspection", "uvicorn",
 ]
 
@@ -63,7 +64,7 @@ mypy_path = "src:tests:tests_db"
 
 # These ship no type notes. Our code states the types of what it takes from them.
 [[tool.mypy.overrides]]
-module = ["mammoth", "mammoth.*", "openpyxl", "openpyxl.*", "asyncpg", "asyncpg.*"]
+module = ["mammoth", "mammoth.*", "openpyxl", "openpyxl.*", "asyncpg", "asyncpg.*", "yaml"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
