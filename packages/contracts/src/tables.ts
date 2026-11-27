@@ -164,6 +164,9 @@ export const record = z.object({
   meta: jsonObject,
   doc_date: dateOnly.nullable(),
   doc_date_basis: z.enum(DOC_DATE_BASES).nullable(),
+  // The file's own modification time, given at the Keep step. A document with no date of its
+  // own takes it (doc_date_basis "file"). Never the date of the copy on disk.
+  file_date: timestamp.nullable(),
 });
 
 export const passage = z.object({
@@ -305,10 +308,15 @@ export const task = z.object({
   attempts: int,
   lease_until: timestamp.nullable(),
   budget_usd: numeric,
+  // Money spent: the cost of the steps written. Until task A1c the access service also adds
+  // its holds here (docs/contracts/data.md). The screens sum run_step.cost_usd instead.
   spent_usd: numeric,
   dry_run: bool,
   dedupe: text.nullable(),
   created_at: timestamp,
+  // The worst case of calls on their way, held until each one's step is written. A cap counts
+  // spent_usd plus held_usd. Mirrored by the check task_held: never below zero, a real number.
+  held_usd: numeric.pipe(z.number().nonnegative()),
 });
 
 export const runStep = z.object({
@@ -326,6 +334,7 @@ export const runStep = z.object({
   tokens_in: int.nullable(),
   tokens_out: int.nullable(),
   tokens_cache_read: int.nullable(),
+  // Cache writes that last 5 minutes. The 1-hour ones are tokens_cache_write_1h. Empty for a tool.
   tokens_cache_write: int.nullable(),
   cost_usd: numeric.pipe(z.number().nonnegative()),
   ms: int.nullable(),
@@ -335,6 +344,8 @@ export const runStep = z.object({
   at: timestamp,
   // Given by the database, rising with every step written. Live reads by it.
   seq: bigint,
+  // Cache writes that last 1 hour. Empty for a tool.
+  tokens_cache_write_1h: int.nullable(),
 });
 
 export const workerBeat = z.object({

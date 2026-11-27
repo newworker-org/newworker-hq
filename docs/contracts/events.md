@@ -12,6 +12,8 @@ Every single thing a worker does writes one `run_step` row: a model call, a tool
 | `target` | What it worked on: an address, a file name, a thing. Never content |
 | `state` | `ok`, `failed`, `skipped` (a rule said no), `blocked` (the site said no) |
 | `model`, `tokens_*` | Exactly as the provider returned them. Empty for tools |
+| `tokens_cache_write` | Cache writes that last 5 minutes |
+| `tokens_cache_write_1h` | Cache writes that last 1 hour. They cost more. Writes the provider did not split by time count here, as the dearer kind. Until task A1c the access service still puts every cache write into `tokens_cache_write` and leaves this one empty. So in steps written before A1c, `tokens_cache_write` holds both kinds, and the split is right only from A1c on |
 | `cost_usd` | Tokens times `model_price` on the day of the call. Tools with a price (search) write their price |
 | `claims` | How many claims this step wrote |
 | `ms` | How long it took |
@@ -38,9 +40,14 @@ Nothing announces steps on a database channel. Every account that can connect to
 1. **One door.** Every model call goes through one wrapper in `services/access/src/model/`. It picks the model from `model_route` by job, checks the caps, calls the provider, and writes the `run_step` with tokens and dollars before it returns. Code that calls a provider anywhere else fails review.
 2. **Prices are data.** `model_price` is filled from the provider's price page with a date. Never from memory.
 3. **Caps.** Before every call the wrapper checks three caps: the worker's own (`budget` in its card), the run's (`task.budget_usd`), and the month's (`budget` table, scope `month`). Over a cap, the step is written as `skipped` with the reason, the task stops, and a `spend` item goes to the Queue.
-4. **Routing.** A worker's card names a job (`read`, `check`, `plan`, `guess`, `argue`, `meet`, `score`, `sort`, `answer`, `coordinate`), not a model. `model_route` maps job to model. Changing a row in Rules changes every worker with that job.
-5. **Cheaper by design.** Long shared instructions are cached. Reading that can wait overnight goes through the batch door at half price. The cheap model reads, the strong model judges.
-6. **What the screens show.** Top bar: this month against the cap. Brains: cost per Brain. Agents: cost and runs per worker. Live: cost of the run so far. All are sums over `run_step`.
+   - **A cheap check first.** Before anything is sent, the wrapper asks whether even the smallest possible bill (`max_tokens` at the cheaper output price, no input) would pass a cap. If so, it refuses at once and sends nothing.
+   - **Then the count.** When the cheap check passes, the request is sent to the provider's token counter, which is free. So the provider sees the request even when the call is then refused at its worst case. A call refused after counting was still counted: that is the price of knowing its size.
+   - **Holds.** When the worst case fits, it is held in `task.held_usd` from just before the call is sent until its step is written. The caps count money spent plus money held, so calls at the same moment cannot pass a cap together. Then the step's real cost goes into `task.spent_usd` and the hold goes. Until task A1c the access service keeps its holds inside `spent_usd` (`data.md`, "Money in a task").
+   - **A hold with no step.** If the step of a billed call cannot be written, the task is set to `failed` with a handover that says what was billed, and its hold stays counted.
+4. **One attempt per call.** A call is sent once. Neither the provider's library nor the wrapper sends it again by itself, also not after a timeout. A failed call is a `failed` step with cost 0, and whoever asked decides whether to ask again. Asking again is a new call, with its own caps check and its own step.
+5. **Routing.** A worker's card names a job (`read`, `check`, `plan`, `guess`, `argue`, `meet`, `score`, `sort`, `answer`, `coordinate`), not a model. `model_route` maps job to model. Changing a row in Rules changes every worker with that job.
+6. **Cheaper by design.** Long shared instructions are cached. Reading that can wait overnight goes through the batch door at half price. The cheap model reads, the strong model judges.
+7. **What the screens show.** Top bar: this month against the cap. Brains: cost per Brain. Agents: cost and runs per worker. Live: cost of the run so far. All are sums over `run_step.cost_usd`, never `task.spent_usd` or `task.held_usd`.
 
 ## Tests every change must keep green
 

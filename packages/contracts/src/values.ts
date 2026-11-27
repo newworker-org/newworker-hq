@@ -69,10 +69,16 @@ export const SHARE_LINK_MAX_SENSITIVITY = 2;
  */
 export const THING_KINDS_PERSON = ["role"] as const;
 /**
- * The record service's own two workers. Its database role takes only their tasks and writes
- * only their steps and beats. test/db/policies.test.ts fails when the rules name others.
+ * The record service's own two workers. Its database role takes only their tasks, writes only
+ * their steps and beats, and reads only their step numbers, switches and current cards.
+ * test/db/policies.test.ts fails when the rules name others.
  */
 export const RECORD_SERVICE_WORKERS = ["parser", "fetcher"] as const;
+/**
+ * The events the record service may start a follow-up task on: a worker whose current card
+ * names one of these in starts_on. test/db/policies.test.ts fails when the database says others.
+ */
+export const RECORD_SERVICE_EVENTS = ["record.parsed"] as const;
 export const RECORD_STATES = [
   "received",
   "parsed",

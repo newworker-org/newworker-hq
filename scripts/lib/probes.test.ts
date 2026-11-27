@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isProbeLine, probePassed } from "./probes.js";
+import { isProbeLine, probeId, probePassed } from "./probes.js";
 
 describe("probePassed", () => {
   it.each([
     "p01 the access service in Brain B sees only Brain B, in all six tables: ok",
     "p16 a level written by hand is ignored: claim, passage, thing, summary: ok",
     "p06 the owner alone sees nothing: ok (not tested: this server lets the owner skip row rules)",
+    "p103 the access service still reads every card and switch: ok",
   ])("passed: %s", (line) => {
     expect(isProbeLine(line)).toBe(true);
     expect(probePassed(line)).toBe(true);
@@ -22,5 +23,14 @@ describe("probePassed", () => {
     "p01 the access service: OK",
   ])("not passed: %s", (line) => {
     expect(probePassed(line)).toBe(false);
+  });
+});
+
+describe("probeId", () => {
+  it("reads two and three digits, and nothing else", () => {
+    expect(probeId("p07 a probe: ok")).toBe("p07");
+    expect(probeId("p103 a probe: ok")).toBe("p103");
+    expect(probeId("p1000 a probe: ok")).toBe("");
+    expect(probeId("x p07 a probe: ok")).toBe("");
   });
 });

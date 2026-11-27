@@ -5,7 +5,7 @@
 //   4. the schemas in packages/contracts match the tables (the drift test), and the access
 //      service's own tests that need a database pass, signed in as hq_access
 //   5. the Brain seal holds: every leak probe in db/probes/seal.sql answers "ok"
-//   6. a database that already held rows comes out of migration 0002 closed
+//   6. a database that already held rows comes out of migration 0002 closed, and of 0003 and 0004 right
 //   7. the three logins of the services cannot leave their own role
 //   8. a level holds when two writers meet at the same moment
 // It works in fresh databases and drops them, also when it is stopped with Ctrl-C.
@@ -19,7 +19,7 @@ import { CONFIG_DIR, loadConfig, REPO_ROOT } from "./lib/config.js";
 import { createScratchDatabase, databaseUrl, run, withClient } from "./lib/db.js";
 import { ensureLogins, LOGINS, loginUrls } from "./lib/logins.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
-import { isProbeLine, probePassed } from "./lib/probes.js";
+import { isProbeLine, probeId, probePassed } from "./lib/probes.js";
 import { seed } from "./lib/seed.js";
 
 const ok = (line: string) => console.log(`  ok  ${line}`);
@@ -46,8 +46,11 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 93;
-const PROBE_IDS = Array.from({ length: PROBES }, (_, i) => `p${String(i + 1).padStart(2, "0")}`);
+const PROBES = 108;
+const PROBE_IDS = Array.from(
+  { length: PROBES },
+  (_, i) => `p${String(i + 1).padStart(2, "0")}`,
+).sort();
 
 const scratch = await createScratchDatabase(databaseUrl());
 try {
@@ -270,7 +273,7 @@ try {
       .filter((v): v is string => typeof v === "string" && isProbeLine(v));
   });
   assert.deepEqual(
-    answers.map((a) => a.slice(0, 3)).sort(),
+    answers.map(probeId).sort(),
     PROBE_IDS,
     "the leak probes that answered are not p01 to the last one, each once",
   );
@@ -482,6 +485,108 @@ try {
     );
   } finally {
     await mails.drop();
+  }
+
+  // 6c. rows from before 0004. It turns row rules on for worker_card and worker_switch, which
+  // already hold rows. The access service must still see and change all of them, the record
+  // service only its own two workers' switches and current cards. Old money and steps stay as
+  // they were, with the new columns empty or 0.
+  const before0004 = await createScratchDatabase(databaseUrl());
+  try {
+    const upTo0003 = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    for (const name of files.filter((f) => f < "0004")) {
+      cpSync(join(MIGRATIONS_DIR, name), join(upTo0003, name));
+    }
+    await migrate(before0004.url, upTo0003);
+    const A = "00000000-0000-0000-0000-00000000000a";
+    const task = (n: string) => `00000000-0000-0000-0000-0000000000${n}`;
+    await withClient(before0004.url, async (c) => {
+      await c.query("begin");
+      await c.query("set local hq.all_brains = 'on'");
+      await c.query(
+        "insert into brain (id, kind, slug, name) values ($1, 'company', 'ornek-eski', 'Örnek Eski')",
+        [A],
+      );
+      await c.query(
+        `insert into record (brain_id, kind, origin, title, sensitivity, meta)
+         values ($1, 'file', 'upload', 'Örnek dosya', 3, '{"file_date": "2026-11-20"}')`,
+        [A],
+      );
+      await c.query(
+        `insert into task (id, brain_id, worker, kind, trigger, budget_usd, spent_usd) values
+           ($2, $1, 'parser', 'intake', 'event', 0, 0), ($3, $1, 'reader', 'research', 'hand', 1, 0.25)`,
+        [A, task("71"), task("72")],
+      );
+      await c.query(
+        `insert into run_step (task_id, n, brain_id, worker, kind, verb, model, tokens_cache_write, cost_usd)
+         values ($1, 1, $2, 'reader', 'model', 'read', 'ornek-model', 120, 0.25)`,
+        [task("72"), A],
+      );
+      await c.query(`insert into worker_card (worker, n, card, status) values
+        ('parser', 1, '{"starts_on": ["hand"]}', 'current'), ('parser', 2, '{}', 'waiting'),
+        ('reader', 1, '{"starts_on": ["record.parsed"]}', 'current')`);
+      await c.query(
+        "insert into worker_switch (worker, paused) values ('parser', true), ('reader', false)",
+      );
+      await c.query("commit");
+    });
+    await migrate(before0004.url);
+    const seen = await withClient(before0004.url, async (c) => {
+      const as = async (role: string, sql: string) => {
+        await c.query("begin");
+        await c.query(`set local role ${c.escapeIdentifier(role)}`);
+        await c.query("select set_config('hq.brain', $1, true)", [A]);
+        try {
+          return (await c.query(sql)).rows;
+        } finally {
+          await c.query("rollback");
+        }
+      };
+      return {
+        money: await as(
+          "hq_app",
+          "select worker, held_usd::text as held, spent_usd::text as spent from task order by worker",
+        ),
+        steps: await as(
+          "hq_app",
+          "select tokens_cache_write as m5, tokens_cache_write_1h as h1 from run_step",
+        ),
+        dates: await as("hq_app", "select file_date, meta ->> 'file_date' as in_meta from record"),
+        appCards: await as(
+          "hq_app",
+          "select string_agg(worker || ' ' || n, ', ' order by worker, n) as cards from worker_card",
+        ),
+        appChanges: await as(
+          "hq_app",
+          `with s as (update worker_switch set paused = not paused returning 1),
+                c as (update worker_card set card = card returning 1)
+           select (select count(*) from s)::int as switches, (select count(*) from c)::int as cards`,
+        ),
+        ingest: await as(
+          "hq_ingest",
+          `select (select string_agg(worker || ' ' || n, ', ') from worker_card) as cards,
+                  (select string_agg(worker, ', ') from worker_switch) as switches`,
+        ),
+      };
+    });
+    assert.deepEqual(seen, {
+      money: [
+        { worker: "parser", held: "0", spent: "0" },
+        { worker: "reader", held: "0", spent: "0.25" },
+      ],
+      steps: [{ m5: 120, h1: null }],
+      dates: [{ file_date: null, in_meta: "2026-11-20" }],
+      appCards: [{ cards: "parser 1, parser 2, reader 1" }],
+      appChanges: [{ switches: 2, cards: 3 }],
+      ingest: [{ cards: "parser 1", switches: "parser" }],
+    });
+    ok(
+      "rows from before 0004: old money is kept with nothing held, old steps and records keep " +
+        "their values, the access service still sees and changes every card and switch, the " +
+        "record service only its own",
+    );
+  } finally {
+    await before0004.drop();
   }
 
   // 7. the three logins. Each signs in, holds nothing by itself, steps into its own role and
