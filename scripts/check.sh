@@ -29,8 +29,11 @@ pnpm test
 step "6/8 tests: Python (pytest)"
 (cd services/record && uv run --locked pytest -q)
 
-step "7/8 build: the HQ page"
+step "7/8 build: the HQ page, and the Worker around it (wrangler, nothing is sent)"
 pnpm --filter @hq/app build
+worker_out="$(mktemp -d)"
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --outdir "$worker_out")
+rm -rf "$worker_out"
 
 step "8/8 database: migrations, seed, drift test, access and record service tests, leak probes, old rows, the three logins"
 pnpm exec tsx scripts/check-db.ts

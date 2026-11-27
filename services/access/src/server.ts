@@ -1,5 +1,5 @@
-// The access service on Node: a laptop, or a container later. The Worker entry comes with the
-// deploy task (X1). Settings come from the environment, and from the repository's .env when
+// The access service on Node: a laptop, or a container later. The Worker entry is
+// src/worker.ts. Settings come from the environment, and from the repository's .env when
 // there is one (a value already in the environment wins).
 
 import { existsSync } from "node:fs";

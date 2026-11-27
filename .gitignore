@@ -12,3 +12,5 @@ __pycache__/
 .pgdata/
 .storage/
 .DS_Store
+.wrangler/
+services/access/wrangler.deploy.jsonc

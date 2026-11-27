@@ -25,6 +25,7 @@
     "@types/pg": "catalog:",
     "tsx": "^4.23.15",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "4.165.0"
   }
 }
