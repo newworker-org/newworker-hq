@@ -364,6 +364,6 @@ if __name__ == "__main__":
         confine.capabilities_left = lambda: 1 << 21
         sys.exit(main(rest, reader=read_file))
     if which == "no_death_tie":  # PR_SET_PDEATHSIG cannot be set: the child must not read
-        child.die_with_parent = lambda parent_pid: False  # type: ignore[attr-defined]
+        child.die_with_parent = lambda parent_pid, signal_number=9: False  # type: ignore[attr-defined]
         sys.exit(main(rest, reader=read_file))
     sys.exit(main(rest, reader=READERS[which]))
