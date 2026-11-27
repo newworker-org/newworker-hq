@@ -17,13 +17,14 @@ const stream = (text: string) => new Blob([text]).stream() as ReadableStream<Uin
 describe("the key layout", () => {
   it("is the one the record service reads (services/record/tests/test_storage.py)", () => {
     expect(rawKey(BRAIN, SHA)).toBe(`brains/${BRAIN}/raw/${SHA}`);
-    expect(textKey(BRAIN, RECORD)).toBe(`brains/${BRAIN}/text/${RECORD}.txt`);
+    expect(textKey(BRAIN, RECORD, SHA)).toBe(`brains/${BRAIN}/text/${RECORD}/${SHA}.txt`);
   });
 
   it("takes only ids", () => {
     expect(() => rawKey("../..", SHA)).toThrow();
     expect(() => rawKey(BRAIN, SHA.toUpperCase())).toThrow();
-    expect(() => textKey(BRAIN, "örnek")).toThrow();
+    expect(() => textKey(BRAIN, "örnek", SHA)).toThrow();
+    expect(() => textKey(BRAIN, RECORD, "örnek")).toThrow();
   });
 
   it.each(["", "/etc/passwd", "../x", "a/../../x", "a//b", "a/./b", "a\\b", "a/b\0", "ö/x", "a b"])(

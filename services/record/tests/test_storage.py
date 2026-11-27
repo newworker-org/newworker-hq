@@ -16,7 +16,7 @@ SHA = "ab" * 32
 def test_the_layout_is_the_one_the_access_service_writes() -> None:
     # services/access/test/storage-keys.test.ts checks the same two lines.
     assert raw_key(BRAIN, SHA) == f"brains/{BRAIN}/raw/{SHA}"
-    assert text_key(BRAIN, RECORD) == f"brains/{BRAIN}/text/{RECORD}.txt"
+    assert text_key(BRAIN, RECORD, SHA) == f"brains/{BRAIN}/text/{RECORD}/{SHA}.txt"
 
 
 @pytest.mark.parametrize(
@@ -32,15 +32,17 @@ def test_keys_take_only_ids() -> None:
     with pytest.raises(StorageError):
         raw_key("../..", SHA)
     with pytest.raises(StorageError):
-        text_key(BRAIN, "örnek")
+        text_key(BRAIN, "örnek", SHA)
+    with pytest.raises(StorageError):
+        text_key(BRAIN, RECORD, "örnek")
 
 
 def test_text_is_kept_whole_and_read_back(tmp_path: Path) -> None:
     store = LocalStorage(tmp_path)
-    store.put_text(text_key(BRAIN, RECORD), "Örnek metin 🙂\nikinci satır")
-    with store.local_copy(text_key(BRAIN, RECORD)) as path:
+    store.put_text(text_key(BRAIN, RECORD, SHA), "Örnek metin 🙂\nikinci satır")
+    with store.local_copy(text_key(BRAIN, RECORD, SHA)) as path:
         assert path.read_text(encoding="utf-8") == "Örnek metin 🙂\nikinci satır"
-    assert [p.name for p in path.parent.iterdir()] == [f"{RECORD}.txt"]  # no part left behind
+    assert [p.name for p in path.parent.iterdir()] == [f"{SHA}.txt"]  # no part left behind
 
 
 def test_a_file_is_copied_in(tmp_path: Path) -> None:

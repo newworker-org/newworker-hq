@@ -5,9 +5,11 @@ the key (record.storage_key for the raw copy, record.text_key for the text), nev
 So the folder on a laptop can move, and R2 can take its place later behind the same interface.
 
 The layout, shared with the access service (services/access/src/storage-keys.ts):
-  brains/<brain id>/raw/<sha256>        the file exactly as it arrived
-  brains/<brain id>/text/<record id>.txt  the reader's text, UTF-8. Passage offsets count
-                                          characters (Unicode code points) of this text.
+  brains/<brain id>/raw/<sha256>                       the file exactly as it arrived
+  brains/<brain id>/text/<record id>/<text sha256>.txt  the reader's text, UTF-8. Passage
+      offsets count characters (Unicode code points) of this text, not bytes and not UTF-16
+      units. The text's own SHA-256 is in the key, so two reads of one record never overwrite
+      each other's text: the record points at the text its passages were cut from.
 """
 
 import os
@@ -33,10 +35,10 @@ def raw_key(brain_id: str, sha256: str) -> str:
     return f"brains/{brain_id}/raw/{sha256}"
 
 
-def text_key(brain_id: str, record_id: str) -> str:
-    if not _UUID.match(brain_id) or not _UUID.match(record_id):
-        raise StorageError("a text key needs a Brain id and a record id")
-    return f"brains/{brain_id}/text/{record_id}.txt"
+def text_key(brain_id: str, record_id: str, text_sha256: str) -> str:
+    if not _UUID.match(brain_id) or not _UUID.match(record_id) or not _SHA256.match(text_sha256):
+        raise StorageError("a text key needs a Brain id, a record id and the text's SHA-256")
+    return f"brains/{brain_id}/text/{record_id}/{text_sha256}.txt"
 
 
 def check_key(key: str) -> str:
