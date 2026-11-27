@@ -137,9 +137,7 @@ def read_file(
 
         if kind.startswith("image/"):
             slow, count = (1,), 1
-            return result(
-                "needs_ocr", "a picture: its text needs text recognition (OCR)"
-            )
+            return result("needs_ocr", "a picture: its text needs text recognition (OCR)")
         if kind in _NOT_READ:
             raise Skip(f"a kind we do not read: {_NOT_READ[kind]}")
 

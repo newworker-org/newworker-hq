@@ -44,7 +44,7 @@ def test_turkish_letters_survive_every_encoding(tmp_path: Path, data: bytes, enc
     assert found.state == "parsed"
     assert found.encoding == encoding
     assert LETTERS in found.text
-    assert "\r" not in found.text and "﻿" not in found.text
+    assert "\r" not in found.text and "\ufeff" not in found.text
     assert found.text.startswith("Örnek Belediyesi") and found.text.endswith("gerçek değildir.")
     assert (found.lang, found.mime, found.pages_count) == ("tr", "text/plain", 1)
     assert found.bytes == len(data)
@@ -60,7 +60,7 @@ def test_turkish_letters_survive_every_encoding(tmp_path: Path, data: bytes, enc
 )
 def test_control_signs_are_removed_from_text_files(tmp_path: Path, name: str, text: str) -> None:
     """BEL, ESC, DEL and the C1 signs are not writing. Tabs and line breaks stay."""
-    data = "Örnek\x07 metin\x1b[31m burada\x7f,\tsekme\x9b kalır﻿.\r\nYeni, satır.".encode()
+    data = "Örnek\x07 metin\x1b[31m burada\x7f,\tsekme\x9b kalır\ufeff.\r\nYeni, satır.".encode()
     found = read(tmp_path, name, data)
     assert (found.state, found.text) == ("parsed", text)
 

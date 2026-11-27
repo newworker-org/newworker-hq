@@ -154,7 +154,9 @@ def test_kinds_we_do_not_read_are_skipped(
         ("tarama.tif", b"II*\x00" + b"\x00" * 40, "image/tiff"),
     ],
 )
-def test_a_picture_needs_text_recognition(tmp_path: Path, name: str, data: bytes, kind: str) -> None:
+def test_a_picture_needs_text_recognition(
+    tmp_path: Path, name: str, data: bytes, kind: str
+) -> None:
     found = read(tmp_path, name, data)
     assert found.state == "needs_ocr" and found.mime == kind
     assert found.slow_pages == (1,) and found.pages_count == 1

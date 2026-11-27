@@ -7,7 +7,7 @@ UTF-16 pair (a surrogate) cannot be stored as UTF-8 at all.
 
 import re
 
-_JUNK = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f﻿\ud800-\udfff]")
+_JUNK = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\ufeff\ud800-\udfff]")
 
 
 def tidy(text: str) -> str:
