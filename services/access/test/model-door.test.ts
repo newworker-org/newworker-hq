@@ -6,8 +6,16 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { anthropicProvider, CALL_TIMEOUT_MS, withoutKey } from "../src/model/anthropic.js";
+import {
+  ANTHROPIC_VERSION,
+  anthropicProvider,
+  BETAS,
+  CALL_TIMEOUT_MS,
+  ownHeaders,
+  withoutKey,
+} from "../src/model/anthropic.js";
 import { readCard } from "../src/model/cards.js";
 import {
   billedTokens,
@@ -16,6 +24,7 @@ import {
   dayOf,
   errorText,
   monthOf,
+  refusedByProvider,
   withMargin,
 } from "../src/model/index.js";
 import { folderCards } from "../src/platform/node.js";
@@ -182,6 +191,106 @@ describe("the real provider, against a fetch that stays in this process", () => 
     expect(printed).toEqual([]);
   });
 
+  /** A fetch that answers both calls and keeps the headers of each request. */
+  function headersSeen() {
+    const seen: Headers[] = [];
+    const fake: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      seen.push(request.headers);
+      const body = request.url.endsWith("/count_tokens")
+        ? { input_tokens: 1 }
+        : reply("ornek-model", { input_tokens: 1, output_tokens: 1 });
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    return { seen, fake };
+  }
+  const small = {
+    model: "ornek-model",
+    max_tokens: 8,
+    messages: [{ role: "user" as const, content: "Merhaba" }],
+  };
+
+  it("sends the API version the SDK itself sends, and the betas the code chose, on every request", async () => {
+    const { seen, fake } = headersSeen();
+    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
+    await provider.countTokens(small);
+    await provider.create(small);
+    expect(seen).toHaveLength(2);
+    for (const headers of seen) {
+      expect(headers.get("anthropic-version")).toBe(ANTHROPIC_VERSION);
+      expect(headers.get("anthropic-beta")).toBe(BETAS.length === 0 ? null : BETAS.join(","));
+    }
+  });
+
+  it("the API version pinned here is the one the SDK sends: an SDK that changes it fails here", async () => {
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", ""); // the SDK on its own, whatever this shell says
+    let sent: string | null = null;
+    const sdk = new Anthropic({
+      apiKey: "ornek-key",
+      fetch: async (input, init) => {
+        sent = new Request(input, init).headers.get("anthropic-version");
+        return new Response(JSON.stringify({ input_tokens: 1 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    await sdk.messages.countTokens({ model: small.model, messages: small.messages });
+    expect(sent).toBe(ANTHROPIC_VERSION);
+  });
+
+  it("keeps a beta the code sends on purpose, and drops every header ANTHROPIC_CUSTOM_HEADERS adds or changes", async () => {
+    vi.stubEnv(
+      "ANTHROPIC_CUSTOM_HEADERS",
+      [
+        "anthropic-beta: ornek-env-beta",
+        "anthropic-version: 1999-01-01",
+        "authorization: Bearer ornek-other-key",
+        "anthropic-workspace-id: ornek-workspace",
+        "x-ornek: 1",
+      ].join("\n"),
+    );
+    const { seen, fake } = headersSeen();
+    const provider = anthropicProvider({
+      apiKey: "ornek-key",
+      fetch: fake,
+      betas: ["ornek-beta-2026-01-01", "ornek-beta-2026-02-01"],
+    });
+    await provider.countTokens(small);
+    await provider.create(small);
+    expect(seen).toHaveLength(2);
+    for (const headers of seen) {
+      expect(headers.get("anthropic-beta")).toBe("ornek-beta-2026-01-01,ornek-beta-2026-02-01");
+      expect(headers.get("anthropic-version")).toBe(ANTHROPIC_VERSION);
+      expect(headers.get("authorization")).toBe("Bearer ornek-key");
+      expect(headers.has("anthropic-workspace-id")).toBe(false);
+      expect(headers.has("x-ornek")).toBe(false);
+    }
+  });
+
+  it("the filter keeps only the listed betas and sets the version and the key itself", () => {
+    const given = new Headers({
+      "anthropic-beta": "ornek-env-beta, ornek-beta-2026-01-01",
+      "anthropic-version": "1999-01-01",
+      authorization: "Bearer ornek-other-key",
+      accept: "application/json",
+      "x-stainless-retry-count": "0",
+      "x-ornek": "1",
+    });
+    const kept = ownHeaders(given, "ornek-key", ["ornek-beta-2026-01-01"]);
+    expect(Object.fromEntries(kept)).toEqual({
+      accept: "application/json",
+      "anthropic-beta": "ornek-beta-2026-01-01",
+      "anthropic-version": ANTHROPIC_VERSION,
+      authorization: "Bearer ornek-key",
+      "x-stainless-retry-count": "0",
+    });
+    expect(ownHeaders(given, "ornek-key", []).has("anthropic-beta")).toBe(false);
+  });
+
   const ask = {
     model: "ornek-model",
     max_tokens: 16_000,
@@ -200,7 +309,44 @@ describe("the real provider, against a fetch that stays in this process", () => 
     const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
     const failed = await provider.create(ask).catch((cause: unknown) => cause);
     expect(errorText(failed)).toMatch(/^529 /);
+    expect(failed).toMatchObject({ status: 529, errorType: "overloaded_error" });
+    expect(refusedByProvider(failed)).toBe(true);
     expect(sent).toBe(1);
+  });
+
+  it("an error page from a gateway keeps its status, but has no provider error type", async () => {
+    for (const [status, body, type] of [
+      [502, "<html><body>502 Bad Gateway</body></html>", "text/html"],
+      [504, "<html><body>504 Gateway Time-out</body></html>", "text/html"],
+      [524, "error code: 524", "text/plain"],
+      [503, JSON.stringify({ message: "no healthy upstream" }), "application/json"],
+    ] as const) {
+      const page: typeof fetch = async () =>
+        new Response(body, { status, headers: { "content-type": type } });
+      const provider = anthropicProvider({ apiKey: "ornek-key", fetch: page });
+      const failed = await provider.create(ask).catch((cause: unknown) => cause);
+      expect([status, failed]).toMatchObject([status, { status, errorType: null }]);
+      expect([status, refusedByProvider(failed)]).toEqual([status, false]);
+    }
+  });
+
+  it("only an error status of 4xx or 5xx is a refusal that costs 0 (events.md, Money, 4)", () => {
+    for (const status of [400, 429, 500, 529, 599]) {
+      expect([status, refusedByProvider(providerError(status))]).toEqual([status, true]);
+    }
+    for (const status of [200, 204, 304, 600]) {
+      expect([status, refusedByProvider(providerError(status))]).toEqual([status, false]);
+    }
+    // A status with a body that is not the provider's own: a gateway's error page.
+    for (const status of [502, 504, 524]) {
+      expect([status, refusedByProvider(providerError(status, "<html>", null))]).toEqual([
+        status,
+        false,
+      ]);
+    }
+    expect(refusedByProvider(new TypeError("terminated"))).toBe(false);
+    expect(refusedByProvider(Object.assign(new Error("x"), { status: null }))).toBe(false);
+    expect(refusedByProvider(null)).toBe(false);
   });
 
   it("a call that runs past its time is sent once, never again: it may still be billed", async () => {
@@ -218,7 +364,9 @@ describe("the real provider, against a fetch that stays in this process", () => 
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     };
     const provider = anthropicProvider({ apiKey: "ornek-key", fetch: slow, callTimeoutMs: 50 });
-    await expect(provider.create(ask)).rejects.toThrow();
+    const failed = await provider.create(ask).catch((cause: unknown) => cause);
+    expect(failed).toBeInstanceOf(Error);
+    expect(refusedByProvider(failed)).toBe(false);
     expect(sent).toBe(1);
   });
 

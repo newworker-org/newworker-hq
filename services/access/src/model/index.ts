@@ -13,18 +13,26 @@
 //      address the provider fetches, is not sent (its size cannot be known from its bytes).
 //   6. Three caps: the worker's own (its card, per run), the run's (task.budget_usd) and the
 //      month's (budget "month": every step of the calendar month in UTC, plus what calls on their
-//      way hold). The check and the hold are one piece of work under the month's lock and the
+//      way hold, plus holds kept in the month for calls with no step). The check and the hold are one piece of work under the month's lock and the
 //      task's row (reserve() in src/data/money.ts): when the money spent and held plus the worst
 //      case would pass a cap, no request is sent. Otherwise the worst case is held in the task
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
-//      together pass a cap.
+//      together pass a cap. The wait for the month's lock ends after MONTH_LOCK_WAIT_MS: then
+//      the call is not made ("busy"), with a step "skipped", no hold and no Queue item.
 // A refusal at 2, 3, 4 or 6 writes one step "skipped" with the reason, stops the task and opens a
 // "spend" item in the Queue, all in one piece of work.
 //
 // After a call: exactly one step, before this returns. The tokens exactly as the provider gave
 // them, the cost from the price row of the model that answered, how long it took. The step puts
-// the real cost in the place of the hold. A call that failed writes a step "failed" with a cost
-// of 0: a provider does not bill a request it refused or could not answer.
+// the real cost in the place of the hold. A call that failed writes a step "failed" (events.md,
+// "Money", rule 4). When the provider itself answered with an error status (4xx or 5xx) and its
+// own error body, it refused the request and the step costs 0. Anything else (a gateway's error
+// page, a timeout after the request was sent, a lost connection, a reply cut after a 2xx) may
+// have been billed: the step costs the whole hold, and says so. A reply that cannot be read (no usage, say) still writes its step,
+// priced at the worst case that was held, and then the fault is thrown. A step that cannot be
+// written fails the task and keeps the hold. Holds whose runner is gone are released by a sweep
+// at the start of each call (releaseDeadHolds in src/data/money.ts). A step that comes after the
+// sweep took its hold takes nothing back, so it never takes another call's hold (writeStep).
 //
 // One call is sent once. The provider does not try it again (src/model/anthropic.ts), and
 // neither does this wrapper: a failed call is a "failed" step, and the caller decides whether to
@@ -33,6 +41,7 @@
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import type {
   Data,
+  Hold,
   MonthWindow,
   NewStep,
   Refusal,
@@ -72,6 +81,12 @@ export const withMargin = (counted: number) =>
 const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
 export const STEP_RETRY_MS = [250, 1000];
+/**
+ * The longest a call waits for the month's lock (src/data/money.ts). A reservation holds it for
+ * a few short statements, so a wait this long means something hangs: the call is not made, and
+ * its answer says so ("busy"), the way the migration runner bounds its own wait.
+ */
+export const MONTH_LOCK_WAIT_MS = 10_000;
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -93,7 +108,7 @@ export type Refused = "cap" | "no_route" | "no_price";
 export type Answer =
   | { ok: true; message: ModelReply; costUsd: string; step: WrittenStep }
   | { ok: false; why: Refused; reason: string; step: WrittenStep }
-  | { ok: false; why: "failed" | "not_counted"; reason: string; step: WrittenStep }
+  | { ok: false; why: "failed" | "not_counted" | "busy"; reason: string; step: WrittenStep }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
 
 export type ModelDeps = {
@@ -104,6 +119,8 @@ export type ModelDeps = {
   log: (line: string) => void;
   /** The waits between tries to write a step. Tests pass [0, 0]. */
   stepRetryMs?: number[];
+  /** How long a call waits for the month's lock. MONTH_LOCK_WAIT_MS unless a test says less. */
+  monthLockWaitMs?: number;
 };
 
 /** The calendar month of a moment, in UTC: [first moment, first moment of the next]. */
@@ -114,14 +131,13 @@ export function monthOf(at: Date): [Date, Date] {
 }
 
 /**
- * The month as the caps see it. Holds are looked for in tasks made since the first of the month
- * before: a hold lasts one call. A task older than that which holds money now is missed by the
- * month's cap (not by its own caps): a task runs that long only by mistake.
+ * The month as the caps see it: the steps of its calendar month, plus what calls on their way
+ * hold now, whenever the task was made, plus the holds kept in it for billed calls with no step
+ * (src/data/money.ts).
  */
 export function monthWindow(at: Date): MonthWindow {
   const [from, to] = monthOf(at);
-  const heldSince = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - 1, 1));
-  return { from, to, heldSince };
+  return { from, to };
 }
 
 /** The day of a moment, in UTC, as YYYY-MM-DD. */
@@ -218,6 +234,23 @@ export function errorText(cause: unknown): string {
   return String(cause);
 }
 
+/**
+ * Whether the provider refused a call: it answered itself, with an error status (4xx or 5xx)
+ * and its own error body (ProviderError.errorType in ./anthropic.ts), so it billed nothing. An
+ * error page from a gateway in between is not a refusal: the call may have reached the model.
+ * Any other failure may have been billed (events.md, "Money", rule 4).
+ */
+export function refusedByProvider(cause: unknown): boolean {
+  const { status, errorType } = (cause ?? {}) as { status?: unknown; errorType?: unknown };
+  return (
+    typeof status === "number" &&
+    status >= 400 &&
+    status <= 599 &&
+    typeof errorType === "string" &&
+    errorType.length > 0
+  );
+}
+
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -226,18 +259,19 @@ type Cap = { cap: string; name: string; limit: bigint; spent: bigint };
 export function createModel(deps: ModelDeps) {
   const { data, provider, cards, clock, log } = deps;
   const retryMs = deps.stepRetryMs ?? STEP_RETRY_MS;
+  const lockWaitMs = deps.monthLockWaitMs ?? MONTH_LOCK_WAIT_MS;
 
   /**
    * Writes the step of a call that was sent, and takes its hold back. Tried three times. If it
    * still cannot be written, the task is failed with a handover that says what was billed, so it
-   * is not run again as if nothing happened, and the hold stays in its spent_usd. What was
+   * is not run again as if nothing happened, and the hold stays in its held_usd. What was
    * billed is in the log before the first try, so it is kept even if the database is down.
    */
-  async function record(step: NewStep, held: string, billed: string): Promise<WrittenStep> {
+  async function record(step: NewStep, hold: Hold, billed: string): Promise<WrittenStep> {
     let last: unknown;
     for (let attempt = 0; attempt <= retryMs.length; attempt++) {
       try {
-        return await data.writeStep(step, held);
+        return await data.writeStep(step, hold);
       } catch (cause) {
         last = cause;
         log(
@@ -249,9 +283,9 @@ export function createModel(deps: ModelDeps) {
     }
     const handover =
       `A model call was sent and its step could not be written (${billed}). ` +
-      `Its worst case of $${held} stays counted in spent_usd. Check the bill before running this again.`;
+      `Its worst case of $${hold.usd} stays counted in held_usd. Check the bill before running this again.`;
     try {
-      await data.markUnrecorded(step.taskId, handover.slice(0, 1000));
+      await data.markUnrecorded(step.taskId, handover.slice(0, 1000), hold);
     } catch (cause) {
       log(`task ${step.taskId} could not be marked failed either: ${errorText(cause)}`);
     }
@@ -297,6 +331,7 @@ export function createModel(deps: ModelDeps) {
       tokensOut: null,
       tokensCacheRead: null,
       tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
       ms: null,
       message: null,
     };
@@ -445,7 +480,7 @@ export function createModel(deps: ModelDeps) {
     // The caps again, under the locks, with every hold in: and the worst case held if it fits.
     let capReason = "";
     const reserved = await data.reserve(
-      { taskId: task.id, month, worstUsd: held },
+      { taskId: task.id, month, worstUsd: held, lockWaitMs },
       (view: ReserveView) => {
         if (view.state !== "running") return "not_running";
         const caps = capsOf(view);
@@ -466,83 +501,154 @@ export function createModel(deps: ModelDeps) {
     if (reserved.kind === "refused") {
       return refused("cap", capReason, reserved.written);
     }
+    if (reserved.kind === "busy") {
+      const reason = `the month's money was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
+      log(`model call for task ${task.id} not made: ${reason}`);
+      // Not a matter of money: nothing is held, the task keeps running and no Queue item
+      // opens. The caller may ask again.
+      const step = await data.writeStep({
+        ...base,
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        costUsd: "0",
+        error: cut(reason),
+        at: now,
+      });
+      return { ok: false, why: "busy", reason, step };
+    }
 
+    // What this call holds, for its step to take back (unless the sweep took it already).
+    const hold: Hold = { usd: held, sweptUpTo: reserved.sweptUpTo };
+    // For the two functions below, which TypeScript reads before the checks above.
+    const taskId: string = task.id;
+    const routedPrice: PriceRow = price;
     const started = clock.now();
     let reply: ModelReply;
     try {
       reply = await provider.create(request);
     } catch (cause) {
+      return failedCall(cause);
+    }
+    // From here the call was billed. Whatever throws before its step is tried still ends in a
+    // step that settles the hold at its worst case, or in markUnrecorded (inside record()).
+    let tried = false;
+    try {
+      return await billed(reply, () => {
+        tried = true;
+      });
+    } catch (cause) {
+      if (tried) throw cause; // record() wrote the step, or marked the task failed
       const ended = clock.now();
-      const reason = errorText(cause);
+      const why = `the reply could not be read (${errorText(cause)}); priced at its worst case`;
+      log(`model call for task ${task.id}: ${why} of $${held}`);
+      await record(
+        {
+          ...base,
+          kind: "model",
+          verb: "asked",
+          state: "ok",
+          costUsd: held,
+          ms: ended.getTime() - started.getTime(),
+          error: cut(why),
+          message: null,
+          at: ended,
+        },
+        hold,
+        `a reply that could not be read, priced at its worst case of $${held}`,
+      );
+      throw cause;
+    }
+
+    async function failedCall(cause: unknown): Promise<Answer> {
+      const ended = clock.now();
+      // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
+      const refused = refusedByProvider(cause);
+      const reason = refused
+        ? errorText(cause)
+        : `it may have been billed, so it costs its worst case: ${errorText(cause)}`;
+      if (!refused) log(`model call for task ${taskId} failed and may have been billed: $${held}`);
       const step = await record(
         {
           ...base,
           kind: "model",
           verb: "asked",
           state: "failed",
-          costUsd: "0",
+          costUsd: refused ? "0" : held,
           ms: ended.getTime() - started.getTime(),
           error: cut(reason),
           message: card?.keepMessages ? { request, error: reason } : null,
           at: ended,
         },
-        held,
-        `it failed, so nothing should be billed: ${reason}`.slice(0, 300),
+        hold,
+        (refused
+          ? `it was refused, so nothing should be billed: ${reason}`
+          : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
+        ).slice(0, 300),
       );
       return { ok: false, why: "failed", reason, step };
     }
-    const ended = clock.now();
-    const usage = reply.usage;
-    const tokens = billedTokens(usage);
-    const said = `${reply.model}: ${tokens.input} in, ${tokens.output} out, ${tokens.cacheRead} cache read, ${tokens.cacheWrite5m + tokens.cacheWrite1h} cache write`;
-    log(`model call for task ${task.id} billed (${said})`);
 
-    // The price of the model that answered. One with no price is priced as the routed model,
-    // and the step says so.
-    const flags: string[] = [];
-    let priceUsed = price;
-    if (reply.model !== plan.model) {
-      let own: PriceRow | null = null;
-      try {
-        own = await data.priceOn(reply.model, day);
-      } catch (cause) {
-        log(`the price of ${reply.model} could not be read: ${errorText(cause)}`);
+    /** A call that answered: its tokens, its cost and its step. "trying" is said just before. */
+    async function billed(reply: ModelReply, trying: () => void): Promise<Answer> {
+      const ended = clock.now();
+      const usage = reply.usage;
+      const tokens = billedTokens(usage);
+      const said = `${reply.model}: ${tokens.input} in, ${tokens.output} out, ${tokens.cacheRead} cache read, ${tokens.cacheWrite5m + tokens.cacheWrite1h} cache write`;
+      log(`model call for task ${taskId} billed (${said})`);
+
+      // The price of the model that answered. One with no price is priced as the routed model,
+      // and the step says so.
+      const flags: string[] = [];
+      let priceUsed = routedPrice;
+      if (reply.model !== plan.model) {
+        let own: PriceRow | null = null;
+        try {
+          own = await data.priceOn(reply.model, day);
+        } catch (cause) {
+          log(`the price of ${reply.model} could not be read: ${errorText(cause)}`);
+        }
+        if (own) priceUsed = own;
+        else
+          flags.push(`${reply.model} answered and has no price on ${day}; priced as ${plan.model}`);
       }
-      if (own) priceUsed = own;
-      else
-        flags.push(`${reply.model} answered and has no price on ${day}; priced as ${plan.model}`);
-    }
-    const cost = costOf(priceUsed, tokens, { guess: true });
-    if (cost.guessed.length > 0) {
-      flags.push(
-        `priced without ${cost.guessed.join(", ")} of ${priceUsed.model} from ${priceUsed.valid_from}`,
+      const cost = costOf(priceUsed, tokens, { guess: true });
+      if (cost.guessed.length > 0) {
+        flags.push(
+          `priced without ${cost.guessed.join(", ")} of ${priceUsed.model} from ${priceUsed.valid_from}`,
+        );
+      }
+      const flag = flags.length === 0 ? null : flags.join("; ");
+      if (flag) log(`model call for task ${taskId}: ${flag}`);
+      const costUsd = attoToUsd(cost.atto);
+      log(`model call for task ${taskId} cost $${costUsd}`);
+      trying();
+      const step = await record(
+        {
+          ...base,
+          kind: "model",
+          verb: "asked",
+          state: "ok",
+          model: reply.model,
+          tokensIn: usage.input_tokens,
+          tokensOut: usage.output_tokens,
+          tokensCacheRead: usage.cache_read_input_tokens,
+          // Split by how long they last, as they are priced. Empty when the reply says nothing
+          // of cache writes at all.
+          ...(usage.cache_creation_input_tokens == null && usage.cache_creation == null
+            ? { tokensCacheWrite: null, tokensCacheWrite1h: null }
+            : { tokensCacheWrite: tokens.cacheWrite5m, tokensCacheWrite1h: tokens.cacheWrite1h }),
+          costUsd,
+          ms: ended.getTime() - started.getTime(),
+          error: cut(flag),
+          message: card?.keepMessages ? { request, reply } : null,
+          at: ended,
+        },
+        hold,
+        `${said}, $${costUsd}`,
       );
+      return { ok: true, message: reply, costUsd, step };
     }
-    const flag = flags.length === 0 ? null : flags.join("; ");
-    if (flag) log(`model call for task ${task.id}: ${flag}`);
-    const costUsd = attoToUsd(cost.atto);
-    log(`model call for task ${task.id} cost $${costUsd}`);
-    const step = await record(
-      {
-        ...base,
-        kind: "model",
-        verb: "asked",
-        state: "ok",
-        model: reply.model,
-        tokensIn: usage.input_tokens,
-        tokensOut: usage.output_tokens,
-        tokensCacheRead: usage.cache_read_input_tokens,
-        tokensCacheWrite: usage.cache_creation_input_tokens,
-        costUsd,
-        ms: ended.getTime() - started.getTime(),
-        error: cut(flag),
-        message: card?.keepMessages ? { request, reply } : null,
-        at: ended,
-      },
-      held,
-      `${said}, $${costUsd}`,
-    );
-    return { ok: true, message: reply, costUsd, step };
   }
 
   return { ask };

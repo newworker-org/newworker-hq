@@ -6,17 +6,28 @@
 // steps with a cost, so its tests run one after the other and own the "month" budget row.
 
 import { liveReply } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
-import type { Data } from "../../src/data/index.js";
-import { type Ask, createModel, monthOf } from "../../src/model/index.js";
+import type { Data, MonthWindow, ReleasedHold } from "../../src/data/index.js";
+import { MONTH_LOCK } from "../../src/data/money.js";
+import { anthropicProvider } from "../../src/model/anthropic.js";
+import {
+  type Answer,
+  type Ask,
+  createModel,
+  dayOf,
+  MONTH_LOCK_WAIT_MS,
+  monthOf,
+  monthWindow,
+} from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
-import { FakeModel, fakeCards, providerError } from "../support/model.js";
+import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
-import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const BASE = "ornek-model-a"; // routed for "read": every price, a long tier above 1,000 tokens
 const DATED = "ornek-model-dated"; // routed for "check": three prices with three dates
@@ -110,6 +121,7 @@ type StepRow = {
   tokens_out: number | null;
   tokens_cache_read: number | null;
   tokens_cache_write: number | null;
+  tokens_cache_write_1h: number | null;
   cost_usd: string;
   ms: number | null;
   error: string | null;
@@ -121,15 +133,16 @@ type StepRow = {
 const stepsOf = (taskId: string) =>
   asOwner<StepRow>(
     `select n, brain_id, worker, worker_version, kind, verb, state, model, tokens_in, tokens_out,
-            tokens_cache_read, tokens_cache_write, cost_usd::text, ms, error, message, target, at
+            tokens_cache_read, tokens_cache_write, tokens_cache_write_1h, cost_usd::text, ms,
+            error, message, target, at
        from run_step where task_id = $1 order by n`,
     [taskId],
   );
 
 const taskRow = async (taskId: string) =>
   (
-    await asOwner<{ state: string; spent_usd: string; handover: string | null }>(
-      "select state, spent_usd::text, handover from task where id = $1",
+    await asOwner<{ state: string; spent_usd: string; held_usd: string; handover: string | null }>(
+      "select state, spent_usd::text, held_usd::text, handover from task where id = $1",
       [taskId],
     )
   )[0];
@@ -210,6 +223,7 @@ describe("a call that is made", () => {
       tokens_out: 50,
       tokens_cache_read: null,
       tokens_cache_write: null,
+      tokens_cache_write_1h: null,
       cost_usd: "0.0007",
       ms: 1234,
       error: null,
@@ -236,10 +250,71 @@ describe("a call that is made", () => {
     await model().ask(ask(taskId));
     // 101 x 4 + 50 x 20 + 200 x 0.4 + 300 x 5 + 400 x 8 = 6,184 per million. 1,001 tokens.
     const steps = await stepsOf(taskId);
-    expect(steps.map((s) => [s.cost_usd, s.tokens_cache_read, s.tokens_cache_write])).toEqual([
-      ["0.00309", 200, 700],
-      ["0.006184", 200, 700],
+    // The 5-minute writes in tokens_cache_write, the 1-hour ones in tokens_cache_write_1h.
+    expect(
+      steps.map((s) => [
+        s.cost_usd,
+        s.tokens_cache_read,
+        s.tokens_cache_write,
+        s.tokens_cache_write_1h,
+      ]),
+    ).toEqual([
+      ["0.00309", 200, 300, 400],
+      ["0.006184", 200, 300, 400],
     ]);
+  });
+
+  it("cache writes the provider did not split by time are stored as 1-hour ones, the dearer kind", async () => {
+    const taskId = await newTask();
+    const usages = [
+      { cache_creation_input_tokens: 700, cache_creation: null }, // not split at all
+      {
+        cache_creation_input_tokens: 700, // split in part: 300 + 100, and 300 not said
+        cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 100 },
+      },
+      { cache_creation_input_tokens: 0 }, // none written
+    ];
+    for (const usage of usages) {
+      fake.usage = { input_tokens: 10, output_tokens: 10, ...usage };
+      expect((await model().ask(ask(taskId))).ok).toBe(true);
+    }
+    const steps = await stepsOf(taskId);
+    expect(steps.map((s) => [s.tokens_cache_write, s.tokens_cache_write_1h])).toEqual([
+      [0, 700],
+      [300, 400],
+      [0, 0],
+    ]);
+    // 10 x 2 + 10 x 10 = 120 per million, plus 700 x 4, then 300 x 2.5 + 400 x 4, then nothing.
+    expect(steps.map((s) => s.cost_usd)).toEqual(["0.00292", "0.00247", "0.00012"]);
+  });
+
+  it("Live sends both kinds of cache write", async () => {
+    const taskId = await newTask();
+    fake.usage = {
+      input_tokens: 100,
+      output_tokens: 50,
+      cache_creation_input_tokens: 700,
+      cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 400 },
+    };
+    const answer = await model().ask(ask(taskId));
+    if (!answer.ok) throw new Error("the call was refused");
+    const reply = await h.call(`/api/live?after=${answer.step.seq - 1}`);
+    const raw = (reply.json as { steps: { seq: number }[] }).steps.find(
+      (s) => s.seq === answer.step.seq,
+    );
+    expect(raw).toMatchObject({ tokens_cache_write: 300, tokens_cache_write_1h: 400 });
+    expect(liveReply.parse(reply.json).steps.length).toBeGreaterThan(0);
+    // A step with no cache at all sends both as empty, never leaves one out.
+    const plain = await newTask();
+    fake.usage = { input_tokens: 1, output_tokens: 1 };
+    const second = await model().ask(ask(plain));
+    if (!second.ok) throw new Error("the call was refused");
+    const again = await h.call(`/api/live?after=${second.step.seq - 1}`);
+    const row = (again.json as { steps: Record<string, unknown>[] }).steps.find(
+      (s) => s.seq === second.step.seq,
+    );
+    expect(row).toHaveProperty("tokens_cache_write_1h", null);
+    expect(row).toHaveProperty("tokens_cache_write", null);
   });
 
   it("the price is the row valid on the day of the call", async () => {
@@ -310,6 +385,68 @@ describe("a call that is made", () => {
   });
 });
 
+describe("money held apart from money spent", () => {
+  it("while a call is on its way its worst case is in held_usd, and spent_usd is spent only", async () => {
+    fake.count = 100; // worst 110 x 2 + 10 x 10 = 320 per million
+    fake.usage = { input_tokens: 100, output_tokens: 10 }; // 300 per million
+    const taskId = await newTask();
+    let during: Awaited<ReturnType<typeof taskRow>>;
+    fake.during = async () => {
+      during = await taskRow(taskId);
+    };
+    expect((await model().ask(ask(taskId))).ok).toBe(true);
+    expect(during).toMatchObject({ spent_usd: "0", held_usd: "0.00032" });
+    expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
+  });
+
+  it("the run's cap counts spent plus held", async () => {
+    const taskId = await newTask({ budget: "0.001" });
+    await asOwner("update task set held_usd = 0.0009 where id = $1", [taskId]);
+    fake.count = 10; // worst 0.000122: 0.0009 held + 0.000122 passes 0.001
+    try {
+      expect(await model().ask(ask(taskId))).toMatchObject({ ok: false, why: "cap" });
+      await expectRefused(
+        taskId,
+        "cap",
+        /the run's cap of \$0\.001 would be passed: \$0\.0009 spent or held/,
+      );
+    } finally {
+      await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+    }
+  });
+
+  it("the month counts the hold of every task, also of one made long before this month", async () => {
+    const [from, to] = monthOf(h.clock.now());
+    const old = await newTask();
+    try {
+      // A task that waited a long time, made long before this month, with a call on its way.
+      await asOwner(
+        "update task set created_at = '2025-01-15T00:00:00Z', held_usd = 50 where id = $1",
+        [old],
+      );
+      const spent = await h.data.spentBetween(from, to);
+      const held = await asOwner<{ usd: string }>(
+        "select coalesce(sum(held_usd), 0)::text as usd from task",
+      );
+      // Room for 0.0001 more, and the call's worst case is 0.000122: refused, because of the $50.
+      const cap = await asOwner<{ usd: string }>(
+        "select ($1::numeric + $2::numeric + 0.0001)::text as usd",
+        [spent, held[0]?.usd ?? "0"],
+      );
+      await monthCap(cap[0]?.usd ?? "0");
+      fake.count = 10;
+      const over = await newTask();
+      const answer = await model().ask(ask(over));
+      expect(answer).toMatchObject({ ok: false, why: "cap" });
+      const { item } = await expectRefused(over, "cap", /the month's cap/);
+      expect(Number(item?.payload.spent_usd)).toBeGreaterThanOrEqual(50);
+    } finally {
+      await asOwner("update task set held_usd = 0 where id = $1", [old]);
+      await monthCap("1000");
+    }
+  });
+});
+
 describe("a call that fails", () => {
   it("writes a failed step with a cost of 0 and the error, and does not stop the task", async () => {
     const taskId = await newTask();
@@ -330,9 +467,147 @@ describe("a call that fails", () => {
       tokens_in: null,
     });
     expect(steps[0]?.error).toMatch(/^529 OverloadedError/);
-    // The hold is taken back: a failed call is not billed.
-    expect(await taskRow(taskId)).toMatchObject({ state: "running", spent_usd: "0" });
+    // The hold is taken back: a call the provider refused with a status is not billed.
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0",
+      held_usd: "0",
+    });
     expect(await queueOf(taskId)).toEqual([]);
+  });
+});
+
+// events.md, "Money", rule 4: only an error status with no reply costs 0. Through the real
+// provider, with a fetch that never leaves this process.
+describe("a call that may have been billed", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  /** The real provider. Counting answers 100 tokens; "messages" answers the call itself. */
+  function realModel(messages: (request: Request) => Promise<Response>, callTimeoutMs?: number) {
+    const provider = anthropicProvider({
+      apiKey: "ornek-key-123",
+      ...(callTimeoutMs === undefined ? {} : { callTimeoutMs }),
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url.endsWith("/count_tokens")) {
+          return new Response(JSON.stringify({ input_tokens: 100 }), {
+            status: 200,
+            headers: JSON_TYPE,
+          });
+        }
+        return messages(request);
+      },
+    });
+    return createModel({
+      data: h.data,
+      provider,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+  }
+
+  /** One failed step at the whole hold (110 x 2 + 10 x 10 per million), moved into spent_usd. */
+  async function expectWholeHold(taskId: string, answer: Answer, error: RegExp) {
+    expect(answer).toMatchObject({ ok: false, why: "failed" });
+    if (answer.ok) return;
+    expect(answer.reason).toMatch(/may have been billed/);
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({
+      kind: "model",
+      verb: "asked",
+      state: "failed",
+      cost_usd: "0.00032",
+      model: BASE,
+      tokens_in: null,
+    });
+    expect(steps[0]?.error).toMatch(error);
+    expect(steps[0]?.error).toMatch(/may have been billed/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0.00032",
+      held_usd: "0",
+    });
+    expect(await queueOf(taskId)).toEqual([]);
+  }
+
+  it("a timeout after the request was sent costs the whole hold", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(
+      (request) =>
+        new Promise<Response>((_, fail) => {
+          request.signal.addEventListener("abort", () =>
+            fail(new DOMException("The operation was aborted.", "AbortError")),
+          );
+        }),
+      100,
+    ).ask(ask(taskId));
+    await expectWholeHold(taskId, answer, /APIConnectionTimeoutError: /);
+  });
+
+  it("a lost connection costs the whole hold", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(async () => {
+      throw new TypeError("fetch failed");
+    }).ask(ask(taskId));
+    await expectWholeHold(taskId, answer, /APIConnectionError: /);
+  });
+
+  it("a reply cut after the provider said 200 costs the whole hold", async () => {
+    const taskId = await newTask();
+    const full = JSON.stringify(reply(BASE, { input_tokens: 100, output_tokens: 10 }));
+    const answer = await realModel(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode(full.slice(0, 60)));
+          setTimeout(() => stream.error(new TypeError("terminated")), 10);
+        },
+      });
+      return new Response(body, { status: 200, headers: JSON_TYPE });
+    }).ask(ask(taskId));
+    await expectWholeHold(taskId, answer, /terminated/);
+  });
+
+  // Not the provider's own error body: a gateway in between gave up, and the call may have
+  // reached the model (events.md, "Money", rule 4, "Refused").
+  for (const [status, body, type] of [
+    [502, "<html><body>502 Bad Gateway</body></html>", "text/html"],
+    [504, "<html><body>504 Gateway Time-out</body></html>", "text/html"],
+    [524, "error code: 524", "text/plain"],
+  ] as const) {
+    it(`an error page from a gateway (${status}, ${type}) costs the whole hold`, async () => {
+      const taskId = await newTask();
+      const answer = await realModel(
+        async () => new Response(body, { status, headers: { "content-type": type } }),
+      ).ask(ask(taskId));
+      await expectWholeHold(taskId, answer, new RegExp(`${status} `));
+    });
+  }
+
+  it("an error status with the provider's own error body (529) costs 0, and the hold goes", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: "error",
+            error: { type: "overloaded_error", message: "Overloaded" },
+          }),
+          { status: 529, headers: JSON_TYPE },
+        ),
+    ).ask(ask(taskId));
+    expect(answer).toMatchObject({ ok: false, why: "failed" });
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ state: "failed", cost_usd: "0" });
+    expect(steps[0]?.error).toMatch(/^529 /);
+    expect(steps[0]?.error).not.toMatch(/may have been billed/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0",
+      held_usd: "0",
+    });
   });
 });
 
@@ -524,8 +799,8 @@ describe("a call that is refused before it is made", () => {
     expect(steps.filter((s) => s.state === "ok")).toHaveLength(1);
     expect(steps.filter((s) => s.state === "skipped")).toHaveLength(caps);
     expect((await taskRow(taskId))?.state).toBe("stopped");
-    // The hold is gone: spent_usd is the real cost again.
-    expect((await taskRow(taskId))?.spent_usd).toBe("0.0003");
+    // The hold is gone: spent_usd is the real cost, and nothing is held.
+    expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
   });
 
   it("five calls at once in five tasks, with room in the month for one worst case: one is sent", async () => {
@@ -861,6 +1136,440 @@ describe("pnpm model:try", () => {
   });
 });
 
+describe("the month's lock", () => {
+  it("is waited for a short time only: a call refused with a plain reason, no hold, no Queue item", async () => {
+    // Any account can take the lock's number (check-db.ts shows hq_guest doing it).
+    const other = new pg.Client({ connectionString: OWNER_URL });
+    await other.connect();
+    try {
+      await other.query("begin");
+      await other.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
+      const taskId = await newTask();
+      const wrapper = createModel({
+        data: h.data,
+        provider: fake,
+        cards: fakeCards({}),
+        clock: h.clock,
+        log: (l) => logs.push(l),
+        monthLockWaitMs: 200,
+      });
+      const before = Date.now();
+      const answer = await wrapper.ask(ask(taskId));
+      expect(Date.now() - before).toBeLessThan(5000);
+      expect(answer).toMatchObject({ ok: false, why: "busy" });
+      expect(answer.ok ? "" : answer.reason).toMatch(
+        /the month's money was in use by other work for more than 0\.2 seconds; no call was made/,
+      );
+      expect(fake.sent).toEqual([]);
+      const steps = await stepsOf(taskId);
+      expect(steps).toHaveLength(1);
+      expect(steps[0]).toMatchObject({
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        cost_usd: "0",
+      });
+      expect(await taskRow(taskId)).toMatchObject({ state: "running", held_usd: "0" });
+      expect(await queueOf(taskId)).toEqual([]);
+    } finally {
+      await other.query("rollback");
+      await other.end();
+    }
+  });
+
+  it("waits 10 seconds by default", () => {
+    expect(MONTH_LOCK_WAIT_MS).toBe(10_000);
+  });
+});
+
+describe("a hold is never left behind", () => {
+  it("a reply that cannot be read: one step settles the hold at its worst case, then the fault", async () => {
+    fake.count = 100; // worst case $0.00032
+    fake.answer = { ...reply(BASE, {}), usage: undefined };
+    const taskId = await newTask();
+    await expect(model().ask(ask(taskId))).rejects.toThrow(TypeError);
+    expect(fake.sent).toHaveLength(1);
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    // Billed, so "ok", not "failed": priced at what was held.
+    expect(steps[0]).toMatchObject({
+      kind: "model",
+      state: "ok",
+      cost_usd: "0.00032",
+      model: BASE,
+    });
+    expect(steps[0]?.error).toMatch(
+      /the reply could not be read \(TypeError: .*\); priced at its worst case/,
+    );
+    expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.00032", held_usd: "0" });
+  });
+
+  it("a reply that cannot be read and a step that cannot be written: failed, the hold kept", async () => {
+    fake.count = 100;
+    fake.answer = { ...reply(BASE, {}), usage: undefined };
+    const taskId = await newTask();
+    const broken = {
+      ...h.data,
+      writeStep: async () => {
+        throw new Error("ornek: the database went away");
+      },
+    } as Data;
+    const wrapper = createModel({
+      data: broken,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs: [0, 0],
+    });
+    try {
+      await expect(wrapper.ask(ask(taskId))).rejects.toThrow(/went away/);
+      expect(await taskRow(taskId)).toMatchObject({
+        state: "failed",
+        spent_usd: "0",
+        held_usd: "0.00032",
+      });
+    } finally {
+      await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+    }
+  });
+
+  describe("the sweep, at the start of each call", () => {
+    /** A task with a hold, made as the owner, as a runner that is gone would leave it. */
+    async function holding(
+      usd: string,
+      how: { state?: string; lease?: string; beat?: string; old?: boolean; worker?: string },
+    ) {
+      const worker = how.worker ?? "ornek-sweep";
+      const id = await newTask({ worker });
+      await asOwner(
+        `update task set held_usd = $2::numeric, state = $3,
+                         lease_until = now() + $4::interval,
+                         created_at = case when $5::boolean then now() - interval '1 day' else created_at end
+          where id = $1`,
+        [id, usd, how.state ?? "running", how.lease ?? null, how.old ?? false],
+      );
+      if (how.beat !== undefined) {
+        await asOwner(
+          "insert into worker_beat (worker, task_id, state, at) values ($1, $2, 'working', now() + $3::interval)",
+          [worker, id, how.beat],
+        );
+      }
+      return id;
+    }
+    const heldOf = async (id: string) => (await taskRow(id))?.held_usd;
+    const released = (id: string) =>
+      asOwner<{ detail: Record<string, unknown> }>(
+        "select detail from audit where action = 'task.hold_released' and object = $1",
+        [`task:${id}`],
+      );
+
+    it("releases the holds of runners that are gone, with an audit line, and keeps the others", async () => {
+      const gone = {
+        lapsed: await holding("5", { lease: "-1 minute" }),
+        staleBeat: await holding("2", { beat: "-2 minutes" }),
+        stoppedQuiet: await holding("1", { state: "stopped", old: true }),
+      };
+      const kept = {
+        // A call on its way in a task that a runner started and holds (pnpm model:try).
+        onItsWay: await holding("3", {}),
+        beating: await holding("4", { lease: "-1 minute", beat: "-5 seconds" }),
+        // Stopped a moment ago, maybe by a refusal while one of its calls is still on its way.
+        stoppedJustNow: await holding("0.5", { state: "stopped" }),
+        leased: await holding("0.25", { lease: "5 minutes" }),
+      };
+      const unrecorded = await holding("6", {});
+      await h.data.markUnrecorded(unrecorded, "ornek: a step that could not be written");
+      try {
+        expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+        for (const [name, id] of Object.entries(gone)) {
+          expect([name, await heldOf(id)]).toEqual([name, "0"]);
+          expect((await released(id)).map((r) => r.detail)).toEqual([
+            expect.objectContaining({ held_usd: expect.any(String) }),
+          ]);
+        }
+        expect((await released(gone.lapsed))[0]?.detail).toMatchObject({
+          held_usd: "5",
+          state: "running",
+        });
+        for (const [name, id] of Object.entries(kept)) {
+          expect([name, await heldOf(id)]).not.toEqual([name, "0"]);
+          expect(await released(id)).toEqual([]);
+        }
+        // A billed call with no step keeps its hold on purpose (events.md, "A hold with no step").
+        expect(await heldOf(unrecorded)).toBe("6");
+        expect(await released(unrecorded)).toEqual([]);
+      } finally {
+        await asOwner("delete from worker_beat where worker = 'ornek-sweep'");
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a hold kept for a call with no step counts in its own month, not in every month after", async () => {
+      // Probe P2 of the second review. Months by the database's clock, as the audit line has it.
+      const at = (await asOwner<{ now: Date }>("select now() as now"))[0]?.now ?? new Date();
+      const thisMonth = monthWindow(at);
+      const later = monthWindow(new Date(thisMonth.to.getTime() + 40 * 86_400_000));
+      const monthOfPlan = async (taskId: string, month: MonthWindow) =>
+        (await h.data.moneyPlan({ taskId, job: "read", day: dayOf(month.from), month })).spend
+          .month;
+      const probe = await newTask({ worker: "ornek-sweep" });
+      const before = {
+        now: await monthOfPlan(probe, thisMonth),
+        later: await monthOfPlan(probe, later),
+      };
+      const unrecorded = await holding("6", { old: true });
+      await h.data.markUnrecorded(unrecorded, "ornek: a step that could not be written");
+      try {
+        const plus = async (usd: string, more: string) =>
+          (
+            await asOwner<{ v: string }>("select ($1::numeric + $2::numeric)::text as v", [
+              usd,
+              more,
+            ])
+          )[0]?.v;
+        expect(await monthOfPlan(probe, thisMonth)).toBe(await plus(before.now, "6"));
+        expect(await monthOfPlan(probe, later)).toBe(await plus(before.later, "0"));
+        // Its run still counts it, for good.
+        expect(await heldOf(unrecorded)).toBe("6");
+      } finally {
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a kept hold from last month hides no other call of its task that is on its way now", async () => {
+      // Probe Q2 of the round-2 review: call B is on its way, and call A of the same task lost
+      // its step just before midnight, in the month before.
+      const at = (await asOwner<{ now: Date }>("select now() as now"))[0]?.now ?? new Date();
+      const thisMonth = monthWindow(at);
+      const lastMonth = monthWindow(new Date(thisMonth.from.getTime() - 86_400_000));
+      // Sums as exact decimal text with no trailing zeros, so "502.0" and "502" compare equal.
+      const plus = async (usd: string, more: string) =>
+        (
+          await asOwner<{ v: string }>("select trim_scale($1::numeric + $2::numeric)::text as v", [
+            usd,
+            more,
+          ])
+        )[0]?.v ?? "";
+      const monthOfPlan = async (taskId: string, month: MonthWindow) =>
+        plus(
+          (await h.data.moneyPlan({ taskId, job: "read", day: dayOf(month.from), month })).spend
+            .month,
+          "0",
+        );
+      const taskId = await newTask({ worker: "ornek-sweep", budget: "100" });
+      const before = {
+        now: await monthOfPlan(taskId, thisMonth),
+        last: await monthOfPlan(taskId, lastMonth),
+      };
+      const hold = async (usd: string) => {
+        const held = await h.data.reserve(
+          { taskId, month: thisMonth, worstUsd: usd, lockWaitMs: 1000 },
+          () => null,
+        );
+        if (held.kind !== "held") throw new Error("not held");
+        return { usd, sweptUpTo: held.sweptUpTo };
+      };
+      const a = await hold("2");
+      const b = await hold("0.5");
+      await h.data.markUnrecorded(taskId, "ornek: A's step could not be written", a);
+      await asOwner(
+        "update audit set at = $2::timestamptz - interval '1 second' where action = 'task.unrecorded' and object = $1",
+        [`task:${taskId}`, thisMonth.from],
+      );
+      try {
+        expect(await heldOf(taskId)).toBe("2.5");
+        // This month: B, on its way. Not A, lost last month.
+        expect(await monthOfPlan(taskId, thisMonth)).toBe(await plus(before.now, "0.5"));
+        // Last month: A, and B as well, since a hold on its way counts in any month.
+        expect(await monthOfPlan(taskId, lastMonth)).toBe(await plus(before.last, "2.5"));
+        // Then B's step is lost too, this month: each kept hold counts in its own month only.
+        await h.data.markUnrecorded(taskId, "ornek: B's step could not be written", b);
+        expect(await monthOfPlan(taskId, thisMonth)).toBe(await plus(before.now, "0.5"));
+        expect(await monthOfPlan(taskId, lastMonth)).toBe(await plus(before.last, "2"));
+      } finally {
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+
+    // Tasks made a day ago, so the age rule alone does not keep their holds: only the guard does.
+    it("a day-old task with a billed call and no step keeps its hold", async () => {
+      const unrecorded = await holding("6", { old: true });
+      await h.data.markUnrecorded(unrecorded, "ornek: a step that could not be written");
+      try {
+        expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+        expect(await taskRow(unrecorded)).toMatchObject({ state: "failed", held_usd: "6" });
+        expect(await released(unrecorded)).toEqual([]);
+      } finally {
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a day-old stopped task with a step just now keeps its hold; one with no step for long does not", async () => {
+      // Stopped by a refusal a moment ago, while another of its calls is still on its way.
+      const stoppedBusy = await holding("0.5", { state: "stopped", old: true });
+      await h.data.writeStep({
+        taskId: stoppedBusy,
+        worker: "ornek-sweep",
+        workerVersion: null,
+        kind: "note",
+        verb: "skipped",
+        target: null,
+        state: "skipped",
+        model: null,
+        tokensIn: null,
+        tokensOut: null,
+        tokensCacheRead: null,
+        tokensCacheWrite: null,
+        tokensCacheWrite1h: null,
+        costUsd: "0",
+        ms: null,
+        error: "ornek: refused a moment ago",
+        message: null,
+        at: new Date(),
+      });
+      // The same, with no step in the last 15 minutes: its runner is gone.
+      const stoppedQuiet = await holding("1", { state: "stopped", old: true });
+      try {
+        expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+        expect(await heldOf(stoppedBusy)).toBe("0.5");
+        expect(await released(stoppedBusy)).toEqual([]);
+        expect(await heldOf(stoppedQuiet)).toBe("0");
+      } finally {
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a runner killed mid-call no longer blocks its task's next call with its own hold", async () => {
+      // Probe G of the review: a cap of 1, and a stale hold of 5 left by a runner that died.
+      const taskId = await holding("5", { beat: "-2 minutes", worker: "ornek-reader" });
+      await asOwner("update task set budget_usd = 1 where id = $1", [taskId]);
+      try {
+        const answer = await model().ask(ask(taskId));
+        expect(answer.ok ? "ok" : answer.reason).toBe("ok");
+        expect(await heldOf(taskId)).toBe("0");
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+      }
+    });
+
+    it("a step that comes after the sweep released its hold takes away no other call's hold", async () => {
+      // Probe P1 of the second review: the beat went stale while call A was on its way.
+      const taskId = await newTask({ budget: "100" });
+      await asOwner(
+        "insert into worker_beat (worker, task_id, state, at) values ('ornek-reader', $1, 'working', now() - interval '2 minutes')",
+        [taskId],
+      );
+      fake.count = 100; // worst case $0.00032
+      fake.usage = { input_tokens: 100, output_tokens: 10 }; // $0.0003
+      let afterSweep: string | undefined;
+      let second: Awaited<ReturnType<Data["reserve"]>> | undefined;
+      fake.during = async () => {
+        await h.data.releaseDeadHolds();
+        afterSweep = await heldOf(taskId);
+        // Call B of the same task now holds its own worst case.
+        second = await h.data.reserve(
+          { taskId, month: monthWindow(h.clock.now()), worstUsd: "0.00032", lockWaitMs: 1000 },
+          () => null,
+        );
+      };
+      try {
+        expect((await model().ask(ask(taskId))).ok).toBe(true);
+        expect(afterSweep).toBe("0");
+        expect(second?.kind).toBe("held");
+        // A's step put its cost in and took nothing away: B is still on its way.
+        expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0.00032" });
+        // B's step takes away B's own hold.
+        if (second?.kind !== "held") throw new Error("B was not held");
+        await h.data.writeStep(
+          {
+            taskId,
+            worker: "ornek-reader",
+            workerVersion: null,
+            kind: "model",
+            verb: "asked",
+            target: null,
+            state: "ok",
+            model: BASE,
+            tokensIn: 100,
+            tokensOut: 10,
+            tokensCacheRead: null,
+            tokensCacheWrite: null,
+            tokensCacheWrite1h: null,
+            costUsd: "0.0003",
+            ms: 1,
+            error: null,
+            message: null,
+            at: h.clock.now(),
+          },
+          { usd: "0.00032", sweptUpTo: second.sweptUpTo },
+        );
+        expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0006", held_usd: "0" });
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+
+    it("the sweep releasing another task's hold mid-call does not keep this call's hold", async () => {
+      const taskId = await newTask({ budget: "100" });
+      fake.count = 100; // worst case $0.00032
+      fake.usage = { input_tokens: 100, output_tokens: 10 }; // $0.0003
+      let other = "";
+      let released: ReleasedHold[] = [];
+      fake.during = async () => {
+        // While this call is on its way: another task, whose runner is gone (no beat for two
+        // minutes), and the sweep that releases its hold.
+        other = await holding("2", { beat: "-2 minutes" });
+        released = await h.data.releaseDeadHolds();
+      };
+      try {
+        expect((await model().ask(ask(taskId))).ok).toBe(true);
+        expect(released.map((r) => r.task)).toContain(other);
+        expect(await heldOf(other)).toBe("0");
+        // Only the other task's hold was released: this call's step takes its own back.
+        expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
+      } finally {
+        await asOwner("delete from worker_beat where worker = 'ornek-sweep'");
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+
+    it("a hold the sweep released is put back when the billed call's step cannot be written", async () => {
+      const taskId = await newTask({ budget: "100" });
+      await asOwner(
+        "insert into worker_beat (worker, task_id, state, at) values ('ornek-reader', $1, 'working', now() - interval '2 minutes')",
+        [taskId],
+      );
+      fake.count = 100; // worst case $0.00032
+      fake.during = async () => {
+        await h.data.releaseDeadHolds();
+      };
+      const broken = {
+        ...h.data,
+        writeStep: async () => {
+          throw new Error("ornek: the database went away");
+        },
+      } as Data;
+      const wrapper = createModel({
+        data: broken,
+        provider: fake,
+        cards: fakeCards({}),
+        clock: h.clock,
+        log: (l) => logs.push(l),
+        stepRetryMs: [0, 0],
+      });
+      try {
+        await expect(wrapper.ask(ask(taskId))).rejects.toThrow(/went away/);
+        expect(await taskRow(taskId)).toMatchObject({ state: "failed", held_usd: "0.00032" });
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+  });
+});
+
 // Last in the file: these leave a hold in a failed task, which the month's cap then counts.
 describe("a billed reply whose step cannot be written", () => {
   it("is tried three times, logged first, and the task is failed with what was billed", async () => {
@@ -894,7 +1603,7 @@ describe("a billed reply whose step cannot be written", () => {
     expect(logs.some((l) => /cost \$0\.0003$/.test(l))).toBe(true);
     // The task is not taken up again blindly: it is failed, says why, and its hold stays.
     const task = await taskRow(taskId);
-    expect(task).toMatchObject({ state: "failed", spent_usd: "0.00032" });
+    expect(task).toMatchObject({ state: "failed", spent_usd: "0", held_usd: "0.00032" });
     expect(task?.handover).toMatch(/step could not be written \(.*100 in, 10 out.*\$0\.0003\)/);
     expect(await stepsOf(taskId)).toEqual([]);
   });

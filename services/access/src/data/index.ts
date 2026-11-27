@@ -16,6 +16,8 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { liveSteps } from "./live.js";
 import {
+  type Hold,
+  lockTimedOut,
   markUnrecorded,
   moneyPlan,
   type NewStep,
@@ -23,6 +25,7 @@ import {
   type Refusal,
   type Reserved,
   refuse,
+  releaseDeadHolds,
   reserve,
   spentBetween,
   writeStep,
@@ -41,10 +44,12 @@ import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from
 export type { BrainPage } from "./brains.js";
 export type { LiveRow } from "./live.js";
 export type {
+  Hold,
   MoneyPlan,
   MonthWindow,
   NewStep,
   Refusal,
+  ReleasedHold,
   Reserved,
   ReserveView,
   Spend,
@@ -171,23 +176,33 @@ export function createData(pool: DbPool) {
     priceOn: (model: string, day: string) => work(pool, (tx) => priceOn(tx, model, day)),
     /**
      * Checks the caps under the month's lock and the task's row, and holds the worst case, or
-     * writes the refusal: in one piece of work, so two calls at once cannot both pass.
+     * writes the refusal: in one piece of work, so two calls at once cannot both pass. "busy"
+     * when a lock was not had within lockWaitMs: then nothing was held or written.
      */
-    reserve: (
+    reserve: async (
       input: Parameters<typeof reserve>[1],
       decide: Parameters<typeof reserve>[2],
-    ): Promise<Reserved> => work(pool, (tx) => reserve(tx, input, decide)),
+    ): Promise<Reserved> => {
+      try {
+        return await work(pool, (tx) => reserve(tx, input, decide));
+      } catch (cause) {
+        if (lockTimedOut(cause)) return { kind: "busy" };
+        throw cause;
+      }
+    },
     /**
      * One step, in its own short piece of work, so it is saved right after it got its number.
-     * "release" is what its call held, taken back as the real cost goes in.
+     * "hold" is what its call held, taken back as the real cost goes in, unless the sweep took
+     * it already.
      */
-    writeStep: (step: NewStep, release?: string) =>
-      work(pool, (tx) => writeStep(tx, step, release)),
+    writeStep: (step: NewStep, hold?: Hold) => work(pool, (tx) => writeStep(tx, step, hold)),
     /** The refused step, the task stopped and the "spend" Queue item: all, or none. */
     refuseCall: (refusal: Refusal) => work(pool, (tx) => refuse(tx, refusal)),
     /** A billed call whose step could not be written: the task is failed, with a handover. */
-    markUnrecorded: (taskId: string, handover: string) =>
-      work(pool, (tx) => markUnrecorded(tx, taskId, handover)),
+    markUnrecorded: (taskId: string, handover: string, hold?: Hold) =>
+      work(pool, (tx) => markUnrecorded(tx, taskId, handover, hold)),
+    /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
+    releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
 
     // ---------- tasks and beats ----------

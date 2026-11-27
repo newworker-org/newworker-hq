@@ -46,6 +46,7 @@ function liveStepOf(row: LiveRow) {
     tokens_out: row.tokens_out,
     tokens_cache_read: row.tokens_cache_read,
     tokens_cache_write: row.tokens_cache_write,
+    tokens_cache_write_1h: row.tokens_cache_write_1h,
     cost_usd: Number(row.cost_usd),
     ms: row.ms,
     claims: row.claims,
