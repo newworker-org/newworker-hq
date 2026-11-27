@@ -17,8 +17,12 @@
 //      task's row (reserve() in src/data/money.ts): when the money spent and held plus the worst
 //      case would pass a cap, no request is sent. Otherwise the worst case is held in the task
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
-//      together pass a cap. The wait for the month's lock ends after MONTH_LOCK_WAIT_MS: then
-//      the call is not made ("busy"), with a step "skipped", no hold and no Queue item.
+//      together pass a cap. The wait for the month's lock and the task's row, both together,
+//      ends after MONTH_LOCK_WAIT_MS: then the call is not made ("busy", and the reason names
+//      the lock), with no hold and no Queue item. A step "skipped" is written when the month's
+//      lock was the one, and none when it was the task's row (the step would wait for that row).
+//   Each piece of work before the call is sent also waits at most POOL_WAIT_MS for a free
+//   connection (src/data/index.ts). Past it the call is not made either ("busy", no step).
 // A refusal at 2, 3, 4 or 6 writes one step "skipped" with the reason, stops the task and opens a
 // "spend" item in the Queue, all in one piece of work.
 //
@@ -37,16 +41,21 @@
 // One call is sent once. The provider does not try it again (src/model/anthropic.ts), and
 // neither does this wrapper: a failed call is a "failed" step, and the caller decides whether to
 // ask again. Asking again is a new call, with its own caps check and its own step.
+//
+// Each call that is sent has an id of its own (crypto.randomUUID), and its step carries it. A
+// task has one step per call id, so when a step's COMMIT went through and its answer was lost,
+// the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
-import type {
-  Data,
-  Hold,
-  MonthWindow,
-  NewStep,
-  Refusal,
-  ReserveView,
-  WrittenStep,
+import {
+  type Data,
+  type Hold,
+  type MonthWindow,
+  type NewStep,
+  PoolWaitEnded,
+  type Refusal,
+  type ReserveView,
+  type WrittenStep,
 } from "../data/index.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
 import {
@@ -82,9 +91,10 @@ const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
 export const STEP_RETRY_MS = [250, 1000];
 /**
- * The longest a call waits for the month's lock (src/data/money.ts). A reservation holds it for
- * a few short statements, so a wait this long means something hangs: the call is not made, and
- * its answer says so ("busy"), the way the migration runner bounds its own wait.
+ * The longest a call waits for the month's lock and then its task's row, both together
+ * (src/data/money.ts). A reservation holds them for a few short statements, so a wait this long
+ * means something hangs: the call is not made, and its answer says so ("busy"), the way the
+ * migration runner bounds its own wait.
  */
 export const MONTH_LOCK_WAIT_MS = 10_000;
 
@@ -108,7 +118,9 @@ export type Refused = "cap" | "no_route" | "no_price";
 export type Answer =
   | { ok: true; message: ModelReply; costUsd: string; step: WrittenStep }
   | { ok: false; why: Refused; reason: string; step: WrittenStep }
-  | { ok: false; why: "failed" | "not_counted" | "busy"; reason: string; step: WrittenStep }
+  | { ok: false; why: "failed" | "not_counted"; reason: string; step: WrittenStep }
+  // Busy writes its skipped step when it can, and none when the task's row or the pool was busy.
+  | { ok: false; why: "busy"; reason: string; step: WrittenStep | null }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
 
 export type ModelDeps = {
@@ -285,14 +297,41 @@ export function createModel(deps: ModelDeps) {
       `A model call was sent and its step could not be written (${billed}). ` +
       `Its worst case of $${hold.usd} stays counted in held_usd. Check the bill before running this again.`;
     try {
-      await data.markUnrecorded(step.taskId, handover.slice(0, 1000), hold);
+      const there = await data.markUnrecorded(
+        step.taskId,
+        handover.slice(0, 1000),
+        hold,
+        step.callId ?? undefined,
+      );
+      if (there) {
+        log(
+          `the step of a model call for task ${step.taskId} was written after all: step ${there.n}`,
+        );
+        return there;
+      }
     } catch (cause) {
       log(`task ${step.taskId} could not be marked failed either: ${errorText(cause)}`);
     }
     throw last;
   }
 
+  /**
+   * One call. Work before the call is sent gives up when no connection to the database is free
+   * in time (PoolWaitEnded): then nothing was sent or held, and the answer is "busy", with no
+   * step. Work after the call was sent waits for its connection as long as it takes.
+   */
   async function ask(input: Ask): Promise<Answer> {
+    try {
+      return await askOnce(input);
+    } catch (cause) {
+      if (!(cause instanceof PoolWaitEnded)) throw cause;
+      const reason = `${cause.message}; no call was made`;
+      log(`model call for task ${input.task.id} not made: ${reason}`);
+      return { ok: false, why: "busy", reason, step: null };
+    }
+  }
+
+  async function askOnce(input: Ask): Promise<Answer> {
     if (!(ROUTING_JOBS as readonly string[]).includes(input.job)) {
       throw new Error(`"${input.job}" is not a job (events.md, "Routing")`);
     }
@@ -450,7 +489,7 @@ export function createModel(deps: ModelDeps) {
         log(`model call for task ${task.id} not made: ${reason}`);
         // Not a matter of money: the task keeps running and no Queue item opens. The caller
         // may ask again when counting works.
-        const step = await data.writeStep({
+        const step = await data.writeNote({
           ...base,
           kind: "note",
           verb: "skipped",
@@ -502,24 +541,35 @@ export function createModel(deps: ModelDeps) {
       return refused("cap", capReason, reserved.written);
     }
     if (reserved.kind === "busy") {
-      const reason = `the month's money was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
+      const what = reserved.lock === "task" ? "the task" : "the month's money";
+      const reason = `${what} was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
       log(`model call for task ${task.id} not made: ${reason}`);
       // Not a matter of money: nothing is held, the task keeps running and no Queue item
-      // opens. The caller may ask again.
-      const step = await data.writeStep({
-        ...base,
-        kind: "note",
-        verb: "skipped",
-        state: "skipped",
-        costUsd: "0",
-        error: cut(reason),
-        at: now,
-      });
+      // opens. The caller may ask again. The skipped step needs the task's row: when that was
+      // the lock that ran out, none is written, so the answer comes within the wait.
+      if (reserved.lock === "task") return { ok: false, why: "busy", reason, step: null };
+      let step: WrittenStep | null = null;
+      try {
+        step = await data.writeNote({
+          ...base,
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          costUsd: "0",
+          error: cut(reason),
+          at: now,
+        });
+      } catch (cause) {
+        if (!(cause instanceof PoolWaitEnded)) throw cause;
+      }
       return { ok: false, why: "busy", reason, step };
     }
 
     // What this call holds, for its step to take back (unless the sweep took it already).
     const hold: Hold = { usd: held, sweptUpTo: reserved.sweptUpTo };
+    // This call's id. Its step carries it, so a step written again after a lost answer to its
+    // COMMIT is skipped, not written twice (writeStep).
+    const callId = crypto.randomUUID();
     // For the two functions below, which TypeScript reads before the checks above.
     const taskId: string = task.id;
     const routedPrice: PriceRow = price;
@@ -545,6 +595,7 @@ export function createModel(deps: ModelDeps) {
       await record(
         {
           ...base,
+          callId,
           kind: "model",
           verb: "asked",
           state: "ok",
@@ -571,6 +622,7 @@ export function createModel(deps: ModelDeps) {
       const step = await record(
         {
           ...base,
+          callId,
           kind: "model",
           verb: "asked",
           state: "failed",
@@ -626,6 +678,7 @@ export function createModel(deps: ModelDeps) {
       const step = await record(
         {
           ...base,
+          callId,
           kind: "model",
           verb: "asked",
           state: "ok",

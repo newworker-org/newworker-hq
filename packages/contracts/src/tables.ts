@@ -308,8 +308,8 @@ export const task = z.object({
   attempts: int,
   lease_until: timestamp.nullable(),
   budget_usd: numeric,
-  // Money spent: the cost of the steps written. Until task A1c the access service also adds
-  // its holds here (docs/contracts/data.md). The screens sum run_step.cost_usd instead.
+  // Money spent: the cost of the steps written (docs/contracts/data.md). The screens sum
+  // run_step.cost_usd instead.
   spent_usd: numeric,
   dry_run: bool,
   dedupe: text.nullable(),
@@ -346,6 +346,9 @@ export const runStep = z.object({
   seq: bigint,
   // Cache writes that last 1 hour. Empty for a tool.
   tokens_cache_write_1h: int.nullable(),
+  // The id of the model call this step belongs to, made by the wrapper once per call. A task
+  // has at most one step per call id. Empty for every other step, and for steps before 0005.
+  call_id: uuid.nullable(),
 });
 
 export const workerBeat = z.object({

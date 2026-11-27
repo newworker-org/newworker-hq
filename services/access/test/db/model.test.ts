@@ -9,7 +9,13 @@ import { liveReply } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
-import type { Data, MonthWindow, ReleasedHold } from "../../src/data/index.js";
+import {
+  createData,
+  type Data,
+  type MonthWindow,
+  POOL_WAIT_MS,
+  type ReleasedHold,
+} from "../../src/data/index.js";
 import { MONTH_LOCK } from "../../src/data/money.js";
 import { anthropicProvider } from "../../src/model/anthropic.js";
 import {
@@ -22,6 +28,7 @@ import {
   monthWindow,
 } from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
+import { nodePool } from "../../src/platform/node.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
@@ -1180,6 +1187,158 @@ describe("the month's lock", () => {
   it("waits 10 seconds by default", () => {
     expect(MONTH_LOCK_WAIT_MS).toBe(10_000);
   });
+
+  /** Holds a lock in a session of its own until "free" is called. */
+  async function holder(take: (c: pg.Client) => Promise<unknown>) {
+    const c = new pg.Client({ connectionString: OWNER_URL });
+    await c.connect();
+    await c.query("begin");
+    await take(c);
+    let freed = false;
+    return async () => {
+      if (freed) return;
+      freed = true;
+      await c.query("rollback");
+      await c.end();
+    };
+  }
+  const lockedRow = (taskId: string) => (c: pg.Client) =>
+    c.query("select 1 from task where id = $1 for update", [taskId]);
+  const lockWrapper = (ms: number, at: Map<string, number>) =>
+    createModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => {
+        logs.push(l);
+        if (/not made/.test(l)) at.set("refused", Date.now());
+      },
+      monthLockWaitMs: ms,
+    });
+
+  it("a task's row held too long: busy within the wait, the reason names the task, and no step waits for the row", async () => {
+    const taskId = await newTask();
+    const free = await holder(lockedRow(taskId));
+    const later = setTimeout(() => void free(), 3000);
+    try {
+      const before = Date.now();
+      const answer = await lockWrapper(300, new Map()).ask(ask(taskId));
+      expect(Date.now() - before).toBeLessThan(1500);
+      expect(answer).toMatchObject({ ok: false, why: "busy", step: null });
+      expect(answer.ok ? "" : answer.reason).toMatch(
+        /^the task was in use by other work for more than 0\.3 seconds; no call was made$/,
+      );
+      expect(fake.sent).toEqual([]);
+      expect(logs.some((l) => /not made: the task was in use/.test(l))).toBe(true);
+    } finally {
+      clearTimeout(later);
+      await free();
+    }
+    // The skipped step would have to wait for the row it could not have: none is written.
+    expect(await stepsOf(taskId)).toEqual([]);
+    expect(await taskRow(taskId)).toMatchObject({ state: "running", held_usd: "0" });
+    expect(await queueOf(taskId)).toEqual([]);
+  });
+
+  it("the two waits, for the month and then the task, together end within the wait", async () => {
+    const taskId = await newTask();
+    const freeMonth = await holder((c) =>
+      c.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]),
+    );
+    const freeRow = await holder(lockedRow(taskId));
+    const at = new Map<string, number>();
+    const started = Date.now();
+    setTimeout(() => void freeMonth(), 600);
+    const later = setTimeout(() => void freeRow(), 2500);
+    try {
+      const answer = await lockWrapper(1000, at).ask(ask(taskId));
+      expect(answer).toMatchObject({ ok: false, why: "busy" });
+      expect(answer.ok ? "" : answer.reason).toMatch(/^the task was in use/);
+      // One wait of 1 second in all. Two waits of 1 second each would end after 1.6 seconds.
+      const waited = (at.get("refused") ?? Number.POSITIVE_INFINITY) - started;
+      expect(waited).toBeGreaterThanOrEqual(900);
+      expect(waited).toBeLessThan(1450);
+    } finally {
+      clearTimeout(later);
+      await freeMonth();
+      await freeRow();
+    }
+  });
+});
+
+describe("the wait for a connection from the pool", () => {
+  /** A wrapper on a pool of its own, with "max" connections and a pool wait of 200 ms. */
+  function onSmallPool(max: number, stepRetryMs = [0, 0]) {
+    const pool = nodePool(ACCESS_URL, () => {}, { max });
+    const data = createData(pool, { poolWaitMs: 200 });
+    const wrapper = createModel({
+      data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs,
+    });
+    return { pool, data, wrapper };
+  }
+
+  it("is 10 seconds by default", () => {
+    expect(POOL_WAIT_MS).toBe(10_000);
+  });
+
+  it("before anything is sent it has an end: busy, nothing sent, nothing held, nothing thrown", async () => {
+    const taskId = await newTask();
+    const { pool, wrapper } = onSmallPool(1);
+    const taken = await pool.connect();
+    try {
+      const before = Date.now();
+      const answer = await wrapper.ask(ask(taskId));
+      expect(Date.now() - before).toBeLessThan(2000);
+      expect(answer).toMatchObject({ ok: false, why: "busy", step: null });
+      expect(answer.ok ? "" : answer.reason).toMatch(
+        /^no connection to the database was free for more than 0\.2 seconds; no call was made$/,
+      );
+      expect(fake.sent).toEqual([]);
+      expect(fake.counted).toEqual([]);
+    } finally {
+      taken.release();
+    }
+    expect(await stepsOf(taskId)).toEqual([]);
+    expect(await taskRow(taskId)).toMatchObject({ state: "running", held_usd: "0" });
+    // The connection the wrapper stopped waiting for went back to the pool: it is free again.
+    const again = await pool.connect();
+    again.release();
+    await pool.end();
+  });
+
+  it("the step of a call that was sent waits for a connection: the pool full for 3 s during the call, and the step is still written", async () => {
+    const taskId = await newTask();
+    fake.count = 100; // worst case $0.00032
+    const { pool, wrapper } = onSmallPool(2, [250, 1000]);
+    const taken: { release(): void }[] = [];
+    fake.during = async () => {
+      // Other work takes every connection of the pool for 3 seconds.
+      taken.push(await pool.connect(), await pool.connect());
+      setTimeout(() => {
+        for (const c of taken) c.release();
+      }, 3000);
+    };
+    try {
+      const answer = await wrapper.ask(ask(taskId));
+      expect(answer).toMatchObject({ ok: true, costUsd: "0.00014" });
+    } finally {
+      await pool.end();
+    }
+    expect(await stepsOf(taskId)).toMatchObject([
+      { kind: "model", state: "ok", cost_usd: "0.00014" },
+    ]);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0.00014",
+      held_usd: "0",
+    });
+  }, 15_000);
 });
 
 describe("a hold is never left behind", () => {
@@ -1630,5 +1789,128 @@ describe("a billed reply whose step cannot be written", () => {
     expect((await wrapper.ask(ask(taskId))).ok).toBe(true);
     expect(await stepsOf(taskId)).toHaveLength(1);
     expect((await taskRow(taskId))?.state).toBe("running");
+  });
+
+  it("a write whose COMMIT went through but whose answer was lost: the retry writes nothing and moves no other call's hold", async () => {
+    const taskId = await newTask();
+    // Call B of the same task is on its way, holding its worst case, while A answers.
+    fake.during = async () => {
+      await asOwner("update task set held_usd = held_usd + 0.01022 where id = $1", [taskId]);
+    };
+    let tries = 0;
+    const lost = {
+      ...h.data,
+      writeStep: async (...args: Parameters<Data["writeStep"]>) => {
+        tries += 1;
+        const written = await h.data.writeStep(...args);
+        if (tries === 1) throw new Error("ornek: the connection was reset after COMMIT");
+        return written;
+      },
+    } as Data;
+    const wrapper = createModel({
+      data: lost,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs: [0, 0],
+    });
+    const answer = await wrapper.ask(ask(taskId));
+    expect(tries).toBe(2);
+    expect(answer).toMatchObject({ ok: true, costUsd: "0.00014" });
+    // One step, at one call's cost. B's hold is still there, whole.
+    const steps = await asOwner<{
+      n: number;
+      seq: string;
+      call_id: string | null;
+      cost_usd: string;
+    }>("select n, seq::text, call_id::text, cost_usd::text from run_step where task_id = $1", [
+      taskId,
+    ]);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]?.call_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0.00014",
+      held_usd: "0.01022",
+    });
+    // The retry answers with the step that was written.
+    expect(answer.step).toMatchObject({ n: steps[0]?.n, seq: Number(steps[0]?.seq) });
+    await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+  });
+
+  for (const swept of [false, true]) {
+    it(`a step that was written, whose answer was lost, and the next tries fail: no markUnrecorded, nothing kept${swept ? ", also when the sweep had taken the hold" : ""}`, async () => {
+      const taskId = await newTask();
+      fake.count = 100; // worst case $0.00032
+      if (swept) {
+        // A beat two minutes old: the sweep at the start of the next call takes this call's hold.
+        await asOwner(
+          "insert into worker_beat (worker, task_id, state, at) values ('ornek-reader', $1, 'working', now() - interval '2 minutes')",
+          [taskId],
+        );
+        fake.during = async () => {
+          await h.data.releaseDeadHolds();
+        };
+      }
+      let tries = 0;
+      const away = {
+        ...h.data,
+        writeStep: async (...args: Parameters<Data["writeStep"]>) => {
+          tries += 1;
+          if (tries === 1) await h.data.writeStep(...args);
+          throw new Error(
+            tries === 1
+              ? "ornek: the connection was reset after COMMIT"
+              : "ornek: the database is away",
+          );
+        },
+      } as Data;
+      const wrapper = createModel({
+        data: away,
+        provider: fake,
+        cards: fakeCards({}),
+        clock: h.clock,
+        log: (l) => logs.push(l),
+        stepRetryMs: [0, 0],
+      });
+      try {
+        const answer = await wrapper.ask(ask(taskId));
+        expect(tries).toBe(3);
+        expect(answer).toMatchObject({ ok: true, costUsd: "0.00014" });
+        expect(await stepsOf(taskId)).toMatchObject([{ state: "ok", cost_usd: "0.00014" }]);
+        // The step is there, so the task is not failed and no hold is kept for it.
+        expect(await taskRow(taskId)).toMatchObject({
+          state: "running",
+          spent_usd: "0.00014",
+          held_usd: "0",
+        });
+        const lines = await asOwner<{ action: string }>(
+          "select action from audit where object = $1 order by id",
+          [`task:${taskId}`],
+        );
+        expect(lines.map((l) => l.action)).toEqual(swept ? ["task.hold_released"] : []);
+      } finally {
+        await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+  }
+
+  it("each model call has an id of its own; a step that is not a model call has none", async () => {
+    const taskId = await newTask();
+    await model().ask(ask(taskId));
+    await model().ask(ask(taskId));
+    const over = await newTask({ budget: "0" });
+    await model().ask(ask(over));
+    const ids = await asOwner<{ kind: string; call_id: string | null }>(
+      "select kind, call_id::text from run_step where task_id in ($1, $2) order by task_id = $2, n",
+      [taskId, over],
+    );
+    expect(ids.map((s) => s.kind)).toEqual(["model", "model", "note"]);
+    expect(ids[0]?.call_id).not.toBeNull();
+    expect(ids[1]?.call_id).not.toBeNull();
+    expect(ids[0]?.call_id).not.toBe(ids[1]?.call_id);
+    expect(ids[2]?.call_id).toBeNull();
   });
 });

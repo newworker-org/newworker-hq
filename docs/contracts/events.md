@@ -18,6 +18,7 @@ Every single thing a worker does writes one `run_step` row: a model call, a tool
 | `claims` | How many claims this step wrote |
 | `ms` | How long it took |
 | `message` | The request and reply, kept only when the worker's card says `keep_messages: true` |
+| `call_id` | The id of the model call the step belongs to, made by the wrapper once per call. A task has at most one step per call id. Empty for every other step, and for steps written before migration 0005 |
 
 Verbs: `queued`, `found`, `fetched`, `read`, `wrote`, `guessed`, `doubted`, `checked`, `flagged`, `merged`, `sorted`, `asked`, `scored`, `learned`, `briefed`, `stopped`, `skipped`, `failed`, `ran`.
 
@@ -44,7 +45,7 @@ Nothing announces steps on a database channel. Every account that can connect to
    - **Then the count.** When the cheap check passes, the request is sent to the provider's token counter, which is free. So the provider sees the request even when the call is then refused at its worst case. A call refused after counting was still counted: that is the price of knowing its size.
    - **Holds.** When the worst case fits, it is held in `task.held_usd` from just before the call is sent until its step is written. The caps count money spent plus money held, so calls at the same moment cannot pass a cap together. Then the step's real cost goes into `task.spent_usd` and the hold goes.
    - **A hold with no step.** If the step of a billed call cannot be written, the task is set to `failed` with a handover that says what was billed, and its hold stays counted: in its run for good, and in the month its step was lost.
-4. **One attempt per call.** A call is sent once. Neither the provider's library nor the wrapper sends it again by itself, also not after a timeout. A failed call is a `failed` step, and whoever asked decides whether to ask again. Its cost depends on how it failed:
+4. **One attempt per call.** A step is written once per call: a retry of the same call writes nothing and moves no money. A call is sent once. Neither the provider's library nor the wrapper sends it again by itself, also not after a timeout. A failed call is a `failed` step, and whoever asked decides whether to ask again. Its cost depends on how it failed:
    - **Refused.** The provider itself answered with an error status (4xx or 5xx) and its own error body. An error page from a gateway in between (a 502, 504 or 524 with an HTML body, say) is not a refusal: the call may have reached the model. Cost 0, and the hold goes.
    - **Maybe billed.** Anything else: a timeout after the request was sent, a lost connection, or a reply cut after a 2xx status. The provider may have billed it, so the step costs the whole hold (the worst case), and its reason says "may have been billed". The hold moves into `spent_usd` like any cost, so the caps and the screens count it. Asking again is a new call, with its own caps check and its own step.
 5. **Routing.** A worker's card names a job (`read`, `check`, `plan`, `guess`, `argue`, `meet`, `score`, `sort`, `answer`, `coordinate`), not a model. `model_route` maps job to model. Changing a row in Rules changes every worker with that job.

@@ -38,9 +38,22 @@ export const nodeCrypto: Crypto = {
   sha256Hex: async (text) => createHash("sha256").update(text, "utf8").digest("hex"),
 };
 
-/** A "pg" pool. Errors on idle connections are logged, not thrown: the pool replaces them. */
-export function nodePool(url: string, log: (line: string) => void): DbPool & pg.Pool {
-  const pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30_000 });
+/**
+ * A "pg" pool. Errors on idle connections are logged, not thrown: the pool replaces them.
+ * The pool itself puts no end to the wait for a free connection: the step of a model call that
+ * was sent must wait until it can be written. The work that may give up says so itself
+ * (work() in src/data/tx.ts, with a wait).
+ */
+export function nodePool(
+  url: string,
+  log: (line: string) => void,
+  options: { max?: number } = {},
+): DbPool & pg.Pool {
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: options.max ?? 10,
+    idleTimeoutMillis: 30_000,
+  });
   pool.on("error", (cause) => log(`database connection lost: ${cause.message}`));
   return pool;
 }
