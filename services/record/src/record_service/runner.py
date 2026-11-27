@@ -350,7 +350,7 @@ class Runner:
                 ms=ms,
                 error=outcome.reason,
             )
-            self.log(f"task {task.id}: {outcome.state}, {len(outcome.passages)} passages")
+            self.log(f"task {task.id}: {outcome.state}. {handover_for(outcome)}")
         else:
             await self.data.add_step(
                 task,
