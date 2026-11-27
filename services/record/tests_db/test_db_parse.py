@@ -3,6 +3,7 @@ state, the offsets exactly, the dates, the levels, no passages twice, a lost lea
 timer, the memory cap, a crash, the beat and one step per parse. Signed in as hq_record."""
 
 import asyncio
+import hashlib
 import io
 import json
 import sys
@@ -27,6 +28,7 @@ from pdf_builder import Line, Picture, build_pdf
 
 from record_service.db import LeaseLost
 from record_service.reader import read_file
+from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits
 from record_service.storage import text_key
 
@@ -66,7 +68,9 @@ async def test_a_text_file_is_read_into_exact_passages_and_stored_text(h: Harnes
     assert row["pages"] == 1
     # No date from the file where it came from, and the copy's date on disk is never used.
     assert (row["doc_date"], row["doc_date_basis"]) == (None, "none")
-    assert row["text_key"] == text_key(brain, record)
+    assert row["text_key"] == text_key(
+        brain, record, hashlib.sha256(direct.text.encode()).hexdigest()
+    )
     assert row["mime"] == "text/plain"
     assert row["sensitivity"] == 3  # untouched: a dropped file stays 3 until it is sorted
     meta = json.loads(row["meta"])
@@ -236,6 +240,85 @@ async def test_a_runner_whose_lease_was_taken_over_writes_nothing(h: Harness) ->
     assert (await task_row(task_id))["state"] == "done"
 
 
+def _reading(h: Harness) -> Reading:
+    """What the child would answer for NOTE."""
+    from record_service.reading.wire import from_wire, to_wire
+
+    source = h.store.root.parent / "örnek-guard.txt"
+    source.write_bytes(NOTE.encode())
+    return from_wire(to_wire(read_file(source)))
+
+
+@in_db
+async def test_a_runner_whose_lease_another_runner_now_holds_writes_nothing(h: Harness) -> None:
+    """The other runner is still reading: the task is running, only its take differs. So
+    the lease token alone stops the first runner."""
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    task_id = await h.task(brain, record)
+    stale = await h.data.take_task(30)
+    assert stale is not None
+    await owner("update task set lease_until = now() - interval '1 second' where id = $1", task_id)
+    holder = await h.data.take_task(30)
+    assert holder is not None and holder.attempts == stale.attempts + 1
+    with pytest.raises(LeaseLost, match="another runner took the task"):
+        await h.data.write_reading(stale, record, _reading(h), text_key=None, handover="Örnek")
+    with pytest.raises(LeaseLost, match="another runner took the task"):
+        await h.data.write_failure(stale, record, "Örnek", "Örnek")
+    assert await passages_of(record) == []
+    assert (await record_row(record))["state"] == "received"
+    task = await task_row(task_id)
+    assert (task["state"], task["attempts"]) == ("running", holder.attempts)
+
+
+@in_db
+async def test_a_failed_record_that_has_passages_does_not_get_them_twice(h: Harness) -> None:
+    """A failed record waits to be read again, unless it already has passages."""
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    first = await passages_of(record)
+    assert first
+    await owner("update record set state = 'failed' where id = $1", record)
+    again = await h.task(brain, record)
+    taken = await h.data.take_task(30)
+    assert taken is not None and taken.id == again
+    outcome = await h.data.write_reading(
+        taken, record, _reading(h), text_key=None, handover="Örnek"
+    )
+    assert outcome == "already_read"
+    assert await passages_of(record) == first
+    assert (await task_row(again))["handover"] == (
+        "Already read (the record is failed). Nothing written again."
+    )
+
+
+@in_db
+async def test_a_failed_record_with_no_passages_is_read_again(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode(), state="failed")
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    assert (await record_row(record))["state"] == "parsed"
+    assert await passages_of(record)
+
+
+@in_db
+async def test_a_record_with_no_sha256_is_not_read(h: Harness) -> None:
+    """Its storage key could name another Brain's copy: nothing would show it."""
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    await owner("update record set sha256 = null where id = $1", record)
+    task_id = await h.task(brain, record)
+    assert await h.runner().run_once()
+    row = await record_row(record)
+    assert row["state"] == "failed"
+    assert json.loads(row["meta"])["reason"] == "the record has no SHA-256 to check its copy by"
+    assert await passages_of(record) == []
+    assert (await task_row(task_id))["state"] == "failed"
+
+
 @in_db
 async def test_a_lost_lease_kills_the_child_and_leaves_the_record_alone(h: Harness) -> None:
     brain = await h.brain()
@@ -255,7 +338,9 @@ async def test_a_lost_lease_kills_the_child_and_leaves_the_record_alone(h: Harne
     assert await passages_of(record) == []
     assert [(s["verb"], s["state"]) for s in await steps_of(task_id)] == [("stopped", "failed")]
     assert (await task_row(task_id))["state"] == "running"  # it is the other runner's now
-    assert any("another runner took it over" in line for line in h.logs)
+    assert any("another runner took the task" in line for line in h.logs)
+    # The beat row (parser, task) is the new holder's now: it stays.
+    assert await beat_of(task_id) is not None
 
 
 @pytest.mark.parametrize(

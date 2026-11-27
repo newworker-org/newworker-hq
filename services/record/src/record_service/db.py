@@ -41,7 +41,19 @@ class LoginError(Exception):
 
 
 class LeaseLost(Exception):
-    """Another runner took the task after our lease ran out. Nothing was written."""
+    """The task is no longer ours. Nothing was written. The message says why, in plain words:
+    another runner took it after our lease ran out, or somebody stopped or ended it."""
+
+
+Lost = Literal["taken", "ended"]
+"""Why a task is no longer ours: "taken" by another runner (a later take, still running), or
+"ended" by somebody else (stopped by a person, or set to done or failed)."""
+
+
+def lost_words(why: Lost, state: str | None) -> str:
+    if why == "taken":
+        return "the lease ran out and another runner took the task"
+    return f"the task was set to {state or 'another state'} while it was being read"
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,8 +194,9 @@ class Data:
             attempts=row["attempts"],
         )
 
-    async def beat(self, task: Task, target: str, lease_seconds: float) -> bool:
-        """Renews the lease and rewrites the beat. False when the task is no longer ours."""
+    async def beat(self, task: Task, target: str, lease_seconds: float) -> str | None:
+        """Renews the lease and rewrites the beat. None while the task is ours; otherwise the
+        plain words for why it is not, and nothing is written."""
         async with self._work() as conn:
             renewed = await conn.execute(
                 """update public.task set lease_until = now() + make_interval(secs => $3)
@@ -193,7 +206,7 @@ class Data:
                 float(lease_seconds),
             )
             if renewed != "UPDATE 1":
-                return False
+                return await _why_not_ours(conn, task)
             await conn.execute(
                 """insert into public.worker_beat (worker, task_id, state, target, at)
                    values ($1, $2, 'working', $3, now())
@@ -203,14 +216,21 @@ class Data:
                 task.id,
                 target,
             )
-        return True
+        return None
 
     async def end_beat(self, task: Task) -> None:
+        """Removes the task's beat, on every way a run ends. It is left only when another
+        runner holds the task now: the beat row (worker, task) is then that runner's."""
         async with self._work() as conn:
             await conn.execute(
-                "delete from public.worker_beat where worker = $1 and task_id = $2",
+                """delete from public.worker_beat b
+                    where b.worker = $1 and b.task_id = $2
+                      and not exists (select 1 from public.task t
+                                       where t.id = $2 and t.state = 'running'
+                                         and t.attempts <> $3)""",
                 task.worker,
                 task.id,
+                task.attempts,
             )
 
     async def end_task(self, task: Task, state: Literal["done", "failed"], handover: str) -> bool:
@@ -226,23 +246,20 @@ class Data:
             )
         return bool(done == "UPDATE 1")
 
-    async def give_back(
-        self, task: Task, wait_seconds: float, handover: str, *, count_attempt: bool = True
-    ) -> bool:
-        """Puts the task back in the queue, due again after `wait_seconds`. Without
-        `count_attempt` (the runner is stopping), the take is not counted."""
+    async def give_back(self, task: Task, wait_seconds: float, handover: str) -> bool:
+        """Puts the task back in the queue, due again after `wait_seconds`. The take stays
+        counted, also when the runner gave it back because it was stopping: a task whose
+        runner is stopped on every try still reaches the limit."""
         async with self._work() as conn:
             done = await conn.execute(
                 """update public.task
                       set state = 'queued', wake_at = now() + make_interval(secs => $3),
-                          lease_until = null, handover = $4,
-                          attempts = attempts - case when $5 then 0 else 1 end
+                          lease_until = null, handover = $4
                     where id = $1 and attempts = $2 and state = 'running'""",
                 task.id,
                 task.attempts,
                 float(wait_seconds),
                 handover,
-                count_attempt,
             )
         return bool(done == "UPDATE 1")
 
@@ -350,6 +367,8 @@ class Data:
                 handover = f"Already read (the record is {found['state']}). Nothing written again."
             else:
                 outcome = "written"
+            if outcome == "not_found":
+                handover = "Could not read the file: the record is not in this task's Brain."
             await _end_ours(conn, task, "done" if outcome != "not_found" else "failed", handover)
             if outcome != "written":
                 return outcome
@@ -436,4 +455,11 @@ async def _end_ours(conn: Any, task: Task, state: str, handover: str) -> None:
         handover,
     )
     if done != "UPDATE 1":
-        raise LeaseLost(task.id)
+        raise LeaseLost(await _why_not_ours(conn, task))
+
+
+async def _why_not_ours(conn: Any, task: Task) -> str:
+    row = await conn.fetchrow("select state, attempts from public.task where id = $1", task.id)
+    if row is not None and row["state"] == "running" and row["attempts"] != task.attempts:
+        return lost_words("taken", None)
+    return lost_words("ended", row["state"] if row is not None else None)

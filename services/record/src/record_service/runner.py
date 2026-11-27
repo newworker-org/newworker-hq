@@ -18,6 +18,7 @@ nothing in it decides what the runner does next.
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import signal
 import sys
@@ -25,8 +26,19 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import date
 
-from .db import READABLE, Data, LeaseLost, RecordToRead, StepState, Task, connect, is_uuid
-from .reading.isolate import CHILD, Failure, read_in_child
+from .db import (
+    READABLE,
+    Data,
+    LeaseLost,
+    RecordToRead,
+    StepState,
+    Task,
+    connect,
+    is_uuid,
+    lost_words,
+)
+from .reading.confine import hide_from_same_user
+from .reading.isolate import CHILD, Failure, clear_stale_folders, read_in_child
 from .reading.wire import Reading
 from .settings import RunnerSettings, SettingsError, load_env_file, read_settings
 from .storage import LocalStorage, Storage, StorageError, text_key
@@ -132,17 +144,19 @@ class Runner:
         self.log(f"took {task.worker} task {task.id} (take {task.attempts})")
         try:
             await self._do(task)
-        except LeaseLost:
-            self.log(f"task {task.id}: another runner took it over. Nothing was written.")
+        except LeaseLost as lost:
+            self.log(f"task {task.id}: {lost}. Nothing was written.")
         except asyncio.CancelledError:
+            # The take counts: a file whose every read is cut short still reaches the limit.
             with contextlib.suppress(Exception):
-                await self.data.give_back(
-                    task, 0, "The runner stopped. Given back.", count_attempt=False
-                )
-                await self.data.end_beat(task)
+                await self.data.give_back(task, 0, "The runner stopped. Given back.")
             raise
         except Exception as error:
             await self._after_error(task, error)
+        finally:
+            # Every way out removes the beat, unless another runner holds the task now.
+            with contextlib.suppress(Exception):
+                await self.data.end_beat(task)
         return True
 
     async def _do(self, task: Task) -> None:
@@ -200,7 +214,6 @@ class Runner:
                 await self.data.give_back(
                     task, wait, "The runner ran into an error. It will try again."
                 )
-            await self.data.end_beat(task)
         except Exception as second:
             self.log(f"task {task.id}: could not hand it back either ({type(second).__name__})")
 
@@ -235,52 +248,53 @@ class Runner:
         if not record.storage_key:
             await self._fail(task, record.id, "the record names no stored copy")
             return
+        if not record.sha256:
+            # Without it the stored copy cannot be checked: the key could name any file.
+            await self._fail(task, record.id, "the record has no SHA-256 to check its copy by")
+            return
 
-        lost = asyncio.Event()
-        if not await self.data.beat(task, target, self.settings.lease_seconds):
-            raise LeaseLost(task.id)
-        beating = asyncio.create_task(self._beat(task, target, lost))
+        why = await self.data.beat(task, target, self.settings.lease_seconds)
+        if why is not None:
+            raise LeaseLost(why)
+        lost: list[str] = []
+        losing = asyncio.Event()
+        beating = asyncio.create_task(self._beat(task, target, lost, losing))
         reading = asyncio.create_task(self._read(record))
-        losing = asyncio.create_task(lost.wait())
-        ours = True
+        waiting = asyncio.create_task(losing.wait())
         try:
             started = time.monotonic()
-            await asyncio.wait({reading, losing}, return_when=asyncio.FIRST_COMPLETED)
-            if lost.is_set():
-                ours = False
-                await _cancel(reading)
+            await asyncio.wait({reading, waiting}, return_when=asyncio.FIRST_COMPLETED)
+            if lost:
+                await _cancel(reading)  # the child is killed
+                taken = lost[0] == lost_words("taken", None)
                 await self.data.add_step(
                     task,
                     kind="note",
                     verb="stopped",
                     target=target,
-                    state="failed",
-                    error="the lease ran out and another runner took the task",
+                    state="failed" if taken else "skipped",
+                    error=lost[0],
                 )
-                raise LeaseLost(task.id)
+                raise LeaseLost(lost[0])
             outcome = reading.result()
             ms = int((time.monotonic() - started) * 1000)
             await _cancel(beating)
-            try:
-                await self._write(task, record, outcome, target, ms)
-            except LeaseLost:
-                ours = False
-                raise
+            await self._write(task, record, outcome, target, ms)
         finally:
             # Also when this coroutine is cancelled: the child is killed, nothing is left running.
-            for job in (reading, losing, beating):
+            for job in (reading, waiting, beating):
                 await _cancel(job)
-            if ours:
-                with contextlib.suppress(Exception):
-                    await self.data.end_beat(task)
 
-    async def _beat(self, task: Task, target: str, lost: asyncio.Event) -> None:
-        """Every 5 seconds: the beat and the lease. Sets `lost` when the task is not ours."""
+    async def _beat(self, task: Task, target: str, lost: list[str], losing: asyncio.Event) -> None:
+        """Every 5 seconds: the beat and the lease. When the task is no longer ours, puts the
+        reason in `lost` and sets `losing`."""
         while True:
             await asyncio.sleep(self.settings.beat_seconds)
             try:
-                if not await self.data.beat(task, target, self.settings.lease_seconds):
-                    lost.set()
+                why = await self.data.beat(task, target, self.settings.lease_seconds)
+                if why is not None:
+                    lost.append(why)
+                    losing.set()
                     return
             except Exception as error:  # one missed beat is not the end: the lease is longer
                 self.log(f"task {task.id}: a beat failed ({type(error).__name__})")
@@ -309,13 +323,13 @@ class Runner:
         target: str,
         ms: int,
     ) -> None:
-        if (
-            isinstance(outcome, Reading)
-            and record.sha256
-            and outcome.sha256
-            and outcome.sha256 != record.sha256
-        ):
-            outcome = Failure("the stored copy is not the file that was kept (its SHA-256 differs)")
+        if isinstance(outcome, Reading) and outcome.state != "skipped":
+            if outcome.sha256 is None:
+                outcome = Failure("the reader gave no SHA-256 for the stored copy")
+            elif outcome.sha256 != record.sha256:
+                outcome = Failure(
+                    "the stored copy is not the file that was kept (its SHA-256 differs)"
+                )
         if isinstance(outcome, Failure):
             if outcome.detail:
                 self.log(f"task {task.id}: the child said: {outcome.detail}")
@@ -334,7 +348,13 @@ class Runner:
             self.log(f"task {task.id}: failed: {outcome.reason}")
             return
 
-        key = text_key(record.brain_id, record.id) if outcome.state == "parsed" else None
+        # The text's own SHA-256 is in its key: two runs of one record never overwrite each
+        # other's text, and the record points at the text its passages were cut from.
+        key = (
+            text_key(record.brain_id, record.id, hashlib.sha256(outcome.text.encode()).hexdigest())
+            if outcome.state == "parsed"
+            else None
+        )
         if key is not None:
             self.storage.put_text(key, outcome.text)
         written = await self.data.write_reading(
@@ -379,7 +399,15 @@ async def serve(settings: RunnerSettings, log: Log = _say) -> None:
         data = Data(pool)
         login = await data.check_login()
         if not sys.platform.startswith("linux"):
-            log("This is not Linux: the child that reads a file runs without a memory cap.")
+            log(
+                "This is not Linux: the child that reads a file runs without a memory cap, "
+                "can start other programs, and is not killed if this runner dies."
+            )
+        else:
+            hide_from_same_user()
+        left = clear_stale_folders(older_than_seconds=settings.read.timeout_seconds * 2 + 60)
+        if left:
+            log(f"record runner: removed {left} reading folder(s) a killed runner left behind")
         log(
             f"record runner: signed in as {login}, files in {settings.storage_dir}, "
             f"kill timer {settings.read.timeout_seconds:g} s, "

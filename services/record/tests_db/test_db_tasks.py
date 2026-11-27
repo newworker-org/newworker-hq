@@ -1,5 +1,6 @@
 """Taking tasks: the login, the lease, two runners, a lease that runs out, the stub fetcher,
-the limit on takes, an error of our own, and a runner that stops. Signed in as hq_record."""
+the limit on takes, a person who stops a task, an error of our own, and a runner that stops.
+Signed in as hq_record."""
 
 import asyncio
 from pathlib import Path
@@ -103,9 +104,11 @@ async def test_a_lease_that_ran_out_is_taken_again_and_a_live_one_is_not(h: Harn
     again = await h.data.take_task(30)
     assert again is not None and again.id == task_id and again.attempts == 2
     # The first runner's lease is gone: it can renew nothing and end nothing.
-    assert not await h.data.beat(first, "örnek.txt", 30)
+    assert await h.data.beat(first, "örnek.txt", 30) == (
+        "the lease ran out and another runner took the task"
+    )
     assert not await h.data.end_task(first, "done", "Örnek")
-    assert await h.data.beat(again, "örnek.txt", 30)
+    assert await h.data.beat(again, "örnek.txt", 30) is None
 
 
 @in_db
@@ -133,16 +136,48 @@ async def test_a_fetcher_task_fails_and_says_fetching_is_not_built(h: Harness) -
 
 
 @in_db
-async def test_a_task_taken_too_often_fails_with_its_record(h: Harness) -> None:
+async def test_a_task_taken_too_often_fails_with_its_record_and_leaves_no_beat(
+    h: Harness,
+) -> None:
     brain = await h.brain()
     record = await h.drop(brain, "örnek.txt", NOTE)
     task_id = await h.task(brain, record)
     await owner("update task set attempts = 3 where id = $1", task_id)
+    # The beat the last runner left when it was killed mid-read.
+    await owner(
+        """insert into worker_beat (worker, task_id, state, target, at)
+           values ('parser', $1, 'working', 'örnek.txt', now() - interval '5 minutes')""",
+        task_id,
+    )
     assert await h.runner().run_once()
     row = await task_row(task_id)
     assert row["state"] == "failed" and row["attempts"] == 4
     assert "tried 3 times" in row["handover"]
     assert (await record_row(record))["state"] == "failed"
+    assert await beat_of(task_id) is None
+
+
+@in_db
+async def test_a_task_a_person_stops_mid_read_says_so_and_leaves_no_beat(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE)
+    task_id = await h.task(brain, record)
+    work = asyncio.create_task(h.runner(child=fake("sleeps"), beat_seconds=0.2).run_once())
+    for _ in range(100):
+        if await beat_of(task_id):
+            break
+        await asyncio.sleep(0.05)
+    assert await beat_of(task_id) is not None
+    await owner("update task set state = 'stopped' where id = $1", task_id)
+    assert await asyncio.wait_for(work, 10)
+    words = "the task was set to stopped while it was being read"
+    steps = await steps_of(task_id)
+    assert [(s["verb"], s["state"], s["error"]) for s in steps] == [("stopped", "skipped", words)]
+    assert (await task_row(task_id))["state"] == "stopped"
+    assert (await record_row(record))["state"] == "received"
+    assert await beat_of(task_id) is None
+    assert any(words in line for line in h.logs)
+    assert not any("another runner" in line for line in h.logs)
 
 
 class BrokenStore:
@@ -183,7 +218,7 @@ async def test_an_error_of_our_own_gives_the_task_back_then_gives_up(h: Harness)
 
 
 @in_db
-async def test_a_runner_that_stops_gives_its_task_back_uncounted(h: Harness) -> None:
+async def test_a_runner_that_stops_gives_its_task_back_and_the_take_counts(h: Harness) -> None:
     brain = await h.brain()
     record = await h.drop(brain, "örnek.txt", NOTE)
     task_id = await h.task(brain, record)
@@ -198,6 +233,6 @@ async def test_a_runner_that_stops_gives_its_task_back_uncounted(h: Harness) -> 
     stop.set()
     await asyncio.wait_for(loop, 10)
     row = await task_row(task_id)
-    assert (row["state"], row["attempts"], row["lease_until"]) == ("queued", 0, None)
+    assert (row["state"], row["attempts"], row["lease_until"]) == ("queued", 1, None)
     assert (await record_row(record))["state"] == "received"
     assert await beat_of(task_id) is None
