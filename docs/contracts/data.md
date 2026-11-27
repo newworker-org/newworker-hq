@@ -35,8 +35,22 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 8. **Ids only in tasks.** `task.input` holds ids, never content.
 9. **Levels, and no default.** Every record, passage, thing, claim and summary has a level (`sensitivity`): 1 public, 2 internal, 3 personal data, 4 secret. The database refuses any other number. See "Levels" below for who sets what.
 10. **Share links are capped in the database.** A request that comes through a share link has its own account. Of our data it can reach only what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing, and so does a link to an archived Brain. What that account can still do to the server itself is listed there too.
-11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`). A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
+11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`): that is `record.file_date`, the file's original modification time, given at the Keep step (see `intake.md`). Never the day the copy was made. A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
 12. **One person per address.** `person.email` is kept with A to Z in small letters and no space, tab or line break anywhere. The database refuses any other form, and the address is unique. Code writes it in that form and looks it up the same way.
+
+## Money in a task
+
+Three columns of `task` hold money, all in dollars:
+
+| Column | What it means |
+|---|---|
+| `budget_usd` | The run's cap. A call that would take spent plus held plus its worst case above it is not made |
+| `spent_usd` | Money spent: the cost of the steps written for this task, nothing else |
+| `held_usd` | Money held: the worst case of each call on its way, from just before it is sent until its step is written. Then the hold goes and the real cost goes into `spent_usd`. Never below 0 |
+
+Every cap counts spent plus held, so calls at the same moment cannot pass a cap together.
+
+`held_usd` came with migration 0004. Until task A1c moves them, the access service still puts its holds into `spent_usd`, so today `spent_usd` means "spent plus held" and `held_usd` stays 0. From A1c on each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
 
 ## Levels
 
@@ -88,7 +102,7 @@ The seal is a second lock, kept in the database, behind the code.
 
 It stops three things. A query that forgot to name its Brain gets no rows, not every Brain's rows. That holds as long as the Brain is named for one piece of work only, as "For the developer" below says. A share link cannot reach outside what its link allows, whatever the request asks for. The record service cannot read or write a claim, a thing or a summary at all.
 
-It does not stop the access service from naming any Brain. That service works for founders who may see every Brain, so it can name each of them, one after the other. The record service can do the same, for records and passages only. If text from outside ever became part of a SQL statement inside the access service, that statement could name any Brain too. That is why SQL takes parameters only and is never built from text, and why this is checked in review. Tasks, steps and Queue items are not sealed yet: Live and the Queue show every Brain to a founder. Closing them further is task C3.
+It does not stop the access service from naming any Brain. That service works for founders who may see every Brain, so it can name each of them, one after the other. The record service can do the same, for records, passages, its own steps' numbers and the follow-up tasks it starts. If text from outside ever became part of a SQL statement inside the access service, that statement could name any Brain too. That is why SQL takes parameters only and is never built from text, and why this is checked in review. Tasks, steps and Queue items are not sealed yet: Live and the Queue show every Brain to a founder. Closing them further is task C3.
 
 The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names one thing that must be refused or must come out a certain way.
 
@@ -96,15 +110,34 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 
 | Table | Record service (Python) | Access service (TypeScript) |
 |---|---|---|
-| `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting) | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
+| `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting). Reads `record.file_date` and may not write it: the file's own date comes from the sender, at the Keep step, not from the file it reads. What the file says of its own date goes into `doc_date`, which it writes | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits) |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
-| `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot make a task or change a budget | everything |
-| `run_step` | adds steps for its own two workers, on their own tasks. Cannot read steps | adds and reads. Nobody changes a step |
+| `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
+| `run_step` | adds steps for its own two workers, on their own tasks. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step | adds and reads. Nobody changes a step |
 | `worker_beat` | writes the beats of its own two workers | everything |
+| `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | people, sessions, share links, budgets, prices, audit, all other tables | nothing | reads and writes |
+
+### Follow-up tasks from the record service
+
+When the record service ends a task, it may start the next one, the way a card's `starts_on` says (`worker.md`, step 7 of the loop). The database allows a new task only when all of this holds:
+
+- Its worker has a `current` card whose `starts_on` is a list that names `record.parsed`. That is the one event of the record service today.
+- Its worker is not `parser` or `fetcher`. The record service may queue and take their tasks itself, so a follow-up for them would skip the worker loop below and could start a chain with no end.
+- Its `parent_id` is a task of `parser` or `fetcher` in the Brain the record service named, and the new task is in that Brain too.
+- Its `kind` is `intake`: a record event starts intake work.
+- Its `input` is `{ "record_id": "<id>" }` and nothing else, and that record is in the same Brain. The id is written the way the database writes it, in small letters.
+- There is at most one per parent task and worker. A database index holds this for every writer, so a loop cannot fill the Queue.
+- It has no money: `budget_usd`, `spent_usd` and `held_usd` are 0. The record service cannot write them.
+- Its `state` is `waiting` and its `trigger` is `event`.
+- The record service gives only `brain_id`, `worker`, `kind`, `trigger`, `state`, `input` and `parent_id`. Everything else is the default: now, not a dry run, asked by nobody, no handover, no `dedupe`. `dedupe` is one list across all tasks, and the record service could take a text that another task needs.
+
+It cannot read the task it made. Write it with `insert … on conflict do nothing` and no conflict target: a second one for the same parent and worker is then skipped. A conflict target (`on conflict (…)`) makes PostgreSQL check the new row against the read rules, and the record service may not read a task of another worker, so that form is refused. The same holds for `on conflict (task_id, n)` on a step: it works only with the step's Brain named.
+
+**Where its money comes from.** A follow-up task starts with budget 0 and state `waiting`, so nothing runs it yet. The access service's worker loop must give it its money and start it: the `budget` on the worker's current card, inside the month's cap, then state `queued`. The loop takes exactly the tasks with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null` and `budget_usd = 0`, and no other task that waits. That loop is not built yet (task A2 on the board). Until then follow-up tasks wait and cost nothing.
 
 ## Accounts in the database
 

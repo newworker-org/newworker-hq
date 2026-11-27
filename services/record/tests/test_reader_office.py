@@ -162,6 +162,53 @@ def test_word_drops_hidden_text_set_on_the_text_or_through_its_style(tmp_path: P
     ]
 
 
+def test_word_hidden_text_follows_the_defaults_and_the_nearest_style_that_says_so(
+    tmp_path: Path,
+) -> None:
+    """Run first, then its character style, then the paragraph's style or the default one,
+    then the document's defaults."""
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    def run(text: str, style: str = "") -> str:
+        properties = f"<w:rPr><w:rStyle w:val='{style}'/></w:rPr>" if style else ""
+        return f"<w:r>{properties}<w:t xml:space='preserve'>{text}</w:t></w:r>"
+
+    def paragraph(runs: str, style: str = "") -> str:
+        properties = f"<w:pPr><w:pStyle w:val='{style}'/></w:pPr>" if style else ""
+        return f"<w:p>{properties}{runs}</w:p>"
+
+    def style(kind: str, name: str, hides: str | None, default: bool = False) -> str:
+        mark = "" if hides is None else f"<w:rPr><w:vanish w:val='{hides}'/></w:rPr>"
+        flag = " w:default='1'" if default else ""
+        return f"<w:style w:type='{kind}' w:styleId='{name}'{flag}>{mark}</w:style>"
+
+    def word(body: str, styles: str, defaults: str = "") -> bytes:
+        part = f"<w:styles xmlns:w='{w}'>{defaults}{styles}</w:styles>"
+        return build_docx(body, parts={"word/styles.xml": part})
+
+    shown = style("character", "Acik", "0")
+    hidden_paragraph = style("paragraph", "GizliParagraf", "1")
+    body = paragraph(run("GİZLİ-1 ") + run("Açık karakter.", "Acik"), "GizliParagraf")
+    found = read(tmp_path, "karakter.docx", word(body, shown + hidden_paragraph))
+    assert found.text == "Açık karakter."
+
+    normal = style("paragraph", "Normal", "1", default=True) + style("paragraph", "Baslik", "0")
+    body = (
+        paragraph(run("GİZLİ-2"))
+        + paragraph(run("GİZLİ-3"), "Yok")
+        + paragraph(run("Başlıkta görünen."), "Baslik")
+    )
+    assert read(tmp_path, "varsayilan.docx", word(body, normal)).text == "Başlıkta görünen."
+
+    defaults = (
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>"
+    )
+    body = paragraph(run("GİZLİ-4")) + paragraph(run("Açık.", "Acik"))
+    assert read(tmp_path, "belge.docx", word(body, shown, defaults)).text == "Açık."
+    found = read(tmp_path, "hepsi.docx", word(paragraph(run("GİZLİ-5")), "", defaults))
+    assert (found.state, found.reason) == ("skipped", "empty: the file has no text")
+
+
 def test_a_long_word_table_is_cut_between_rows_with_its_header_in_the_context(
     tmp_path: Path,
 ) -> None:
@@ -322,6 +369,11 @@ ODD_CELLS = {
     "a missing shared text": ('<c r="C3" t="s"><v>7</v></c>', "Örnek B | 200"),
     "a broken cell address": ('<c r="ZZZZ3"><v>1</v></c>', "Örnek B | 200 | 1"),
     "a broken row number": ("", "Örnek B | 200"),
+    "a bad look number, no address": ('<c s="x"><v>7</v></c>', "Örnek B | 200 | 7"),
+    "an inline text with a bad look number": (
+        '<c r="C3" t="inlineStr" s="x"><is><t>Örnek</t><r><t> metin</t></r></is></c>',
+        "Örnek B | 200 | Örnek metin",
+    ),
     "a shared formula copy without its text": (
         '<c r="C3"><f t="shared" si="0"/></c>',
         "Örnek B | 200",

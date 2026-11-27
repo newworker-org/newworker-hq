@@ -5,6 +5,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  RECORD_SERVICE_EVENTS,
   RECORD_SERVICE_WORKERS,
   SHARE_LINK_MAX_SENSITIVITY,
   THING_KINDS_PERSON,
@@ -56,20 +57,67 @@ describe("what the row rules say, against values.ts", () => {
 
   it("the record service's rules name RECORD_SERVICE_WORKERS and no other worker", () => {
     const ingest = rules.filter(
-      (r) => r.roles === "{hq_ingest}" && ["task", "run_step", "worker_beat"].includes(r.tablename),
+      (r) =>
+        r.roles === "{hq_ingest}" &&
+        ["task", "run_step", "worker_beat", "worker_card", "worker_switch"].includes(r.tablename),
     );
     expect(ingest.map((r) => r.policyname).sort()).toEqual([
       "run_step_ingest",
+      "run_step_ingest_read",
       "task_ingest",
+      "task_ingest_follow_up",
       "task_ingest_lease",
       "worker_beat_ingest",
+      "worker_card_ingest",
+      "worker_switch_ingest",
     ]);
     const wanted = [...RECORD_SERVICE_WORKERS].sort();
-    for (const rule of ingest) {
+    // A rule limits the workers with "worker = ANY (ARRAY['parser'::text, ...])", or
+    // "t.worker = ..." for the task a step belongs to. Every such list must be the two workers.
+    const workerLists = (text: string) =>
+      [...text.matchAll(/worker = ANY \(ARRAY\[([^\]]*)\]\)/g)].map((m) => quoted(m[1] ?? ""));
+    for (const rule of ingest.filter((r) => r.policyname !== "task_ingest_follow_up")) {
       for (const text of [rule.qual, rule.with_check]) {
-        if (text) expect(quoted(text), rule.policyname).toEqual(wanted);
+        if (!text) continue;
+        expect(workerLists(text).length, rule.policyname).toBeGreaterThan(0);
+        for (const list of workerLists(text)) expect(list, rule.policyname).toEqual(wanted);
       }
     }
+  });
+
+  it("a follow-up task from the record service is a waiting intake task with no money, started on RECORD_SERVICE_EVENTS", async () => {
+    const rule = rules.find((r) => r.policyname === "task_ingest_follow_up");
+    const check = rule?.with_check ?? "";
+    for (const part of [
+      "(brain_id = ( SELECT current_brain() AS current_brain))",
+      "follow_up_allowed(parent_id, worker)",
+      "(worker <> ALL (ARRAY['parser'::text, 'fetcher'::text]))",
+      "(kind = 'intake'::text)",
+      "(dedupe IS NULL)",
+      "(budget_usd = (0)::numeric)",
+      "(spent_usd = (0)::numeric)",
+      "(held_usd = (0)::numeric)",
+      "(state = 'waiting'::text)",
+    ]) {
+      expect(check).toContain(part);
+    }
+    const body = await client.query<{ prosrc: string }>(
+      "select prosrc from pg_proc where proname = 'follow_up_allowed' and pronamespace = 'public'::regnamespace",
+    );
+    const source = body.rows[0]?.prosrc ?? "";
+    // Never for the record service's own workers: it could queue and take their tasks itself.
+    const own = /of_worker not in \(([^)]*)\)/.exec(source)?.[1] ?? "";
+    expect([...own.matchAll(/'([\w.]+)'/g)].map((m) => m[1]).sort()).toEqual(
+      [...RECORD_SERVICE_WORKERS].sort(),
+    );
+    const parents = /p\.worker in \(([^)]*)\)/.exec(source)?.[1] ?? "";
+    expect([...parents.matchAll(/'([\w.]+)'/g)].map((m) => m[1]).sort()).toEqual(
+      [...RECORD_SERVICE_WORKERS].sort(),
+    );
+    const events = /\?\| array\[([^\]]*)\]/.exec(source)?.[1] ?? "";
+    expect([...events.matchAll(/'([\w.]+)'/g)].map((m) => m[1]).sort()).toEqual(
+      [...RECORD_SERVICE_EVENTS].sort(),
+    );
   });
 
   it("the kinds of thing that are a person are THING_KINDS_PERSON", async () => {

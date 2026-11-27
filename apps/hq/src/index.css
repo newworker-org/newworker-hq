@@ -26,6 +26,9 @@
   --color-press: rgba(244, 241, 251, 0.12);
   --color-band: rgba(244, 241, 251, 0.03);
   --color-scrim: rgba(8, 5, 16, 0.6);
+  --color-scrim-drop: rgba(8, 5, 16, 0.72);
+  /* Cloud grey: dots and lines outside what is selected. */
+  --color-grey: rgb(141, 138, 150);
   /* Violet: selected, where you are. Yellow: needs you, or happening now. Nothing else. */
   --color-violet: #8e78e6;
   --color-yellow: #ffd400;

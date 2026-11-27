@@ -96,5 +96,11 @@ describe("the shapes under /api", () => {
     expect(liveReply.safeParse({ steps: [{ ...step, seq: undefined }], cursor: "7" }).success).toBe(
       false,
     );
+    const split = { ...step, tokens_cache_write: 40, tokens_cache_write_1h: 2000 };
+    expect(liveReply.parse({ steps: [split], cursor: "7" }).steps[0]).toEqual(split);
+    expect(
+      liveReply.safeParse({ steps: [{ ...step, tokens_cache_write_1h: -1.5 }], cursor: "7" })
+        .success,
+    ).toBe(false);
   });
 });

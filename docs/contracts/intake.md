@@ -6,14 +6,36 @@ Drag files or folders onto a Brain, or onto Home. The Brain keeps them, reads th
 
 | Step | Who | Model? | `record.state` after |
 |---|---|---|---|
-| 1. Keep | access service takes the upload, stores the raw copy, writes the `record` with `origin = upload`, `sensitivity` 3, `path`, `sha256`, `batch_id` | no | `received` |
+| 1. Keep | access service takes the upload, stores the raw copy, writes the `record` with `origin = upload`, `sensitivity` 3, `path`, `sha256`, `batch_id`, `storage_key`, `file_date`, and a task for `parser` | no | `received` |
 | 2. Read | record service (a task for its worker `parser`) turns it into text with page numbers and stores it under `text_key` | no | `parsed` |
 | 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf`. Whoever sorts writes `sorted_by`: `rule`, `model` or `hand` | cheap model, one call | `sorted` or `needs_you` |
 | 4. Understand | the worker that fits the kind writes claims with passages | yes | `read` |
 
+**The parser's task.** The Keep step writes the record and its task in one piece of work. The task has `worker = parser`, `kind = intake`, `trigger = event`, the record's Brain in `brain_id`, and `dedupe = parse:<record id>`, so a record gets one parser task. Its `input` holds the id only (data.md, rule 8):
+
+```json
+{ "record_id": "<uuid>" }
+```
+
+**The file's own date.** The Keep step writes the file's original modification time into `record.file_date`, as it was on the sender's side. Never the time the copy was made. The reader uses it when the document states no date of its own (`doc_date_basis = 'file'`, data.md rule 11). `pnpm file:keep` in pull request 9 came before this column and puts the file's local day into `meta.file_date` instead. Task A1c moves it here, and task P1c-follow reads it from here.
+
 Step 2, when a file has no text to read: a scan or a picture waits as `needs_ocr` until text recognition is built; a PDF with some readable pages is `parsed` and lists the pages still to recognise.
 
 A file seen before (same `sha256` in the same Brain) is skipped and said so. A folder is one batch: its files share a `batch_id` and keep their paths.
+
+## Where the files are kept
+
+The database keeps a key, never a full path: `record.storage_key` for the raw copy, `record.text_key` for the text. Both services build the keys the same way (`services/access/src/storage-keys.ts` and `services/record/src/record_service/storage.py`), and a test on each side pins the two lines:
+
+| Key | What it holds | Written by |
+|---|---|---|
+| `brains/<brain id>/raw/<sha256>` | the file exactly as it arrived. One copy per file and Brain: the same file dropped twice in one Brain is one copy. A key always sits under its own record's Brain, never under another Brain's folder, so erasing a Brain can remove its folder whole | the access service, at Keep, and when it moves a file from Home |
+| `brains/<brain id>/text/<record id>.txt` | the reader's text, UTF-8. A passage's `start_char` and `end_char` count characters (Unicode code points) of this text, not bytes and not UTF-16 units | the record service, at Read |
+
+- `<brain id>` and `<record id>` are uuids, `<sha256>` is 64 small hex letters.
+- A key is parts of letters, digits, `.`, `_` and `-`, joined by `/`. No part is `.` or `..`, and no key starts with `/`. Both sides refuse any other key, and a key that leads out of the store through a link.
+- On a laptop the store is the folder `STORAGE_DIR` (by default `.storage/` in the repository's root). In production it will be R2, with the same keys.
+- A file is written whole or not at all: first to a temporary name in the same folder, then moved into place.
 
 ## Sorting
 
@@ -28,7 +50,7 @@ Below `sort_conf` 0.7, or when the file could belong to two Brains, the file wai
 
 Dropped on a Brain: the Brain is given, the Sorter only labels.
 
-Dropped on Home: Home is our own Brain (the Brain whose state is `ours`), so the file is kept and read there. The Sorter also says which Brain it belongs to. When that is another Brain, or a person answers "Which Brain is this for?" with another Brain, the file is not moved, because no row ever changes its Brain. The access service makes a new record in the other Brain from the same stored file: the same `path` and `sha256`, and a `parser` task of its own. Reading it again costs no model. The Home record becomes `skipped`, and its reason, "moved to <Brain>", is kept in its `meta` as `reason`. Its passages stay in our own Brain at level 3 until the erase job exists (task E1).
+Dropped on Home: Home is our own Brain (the Brain whose state is `ours`), so the file is kept and read there. The Sorter also says which Brain it belongs to. When that is another Brain, or a person answers "Which Brain is this for?" with another Brain, the file is not moved, because no row ever changes its Brain. The access service copies the stored file to the other Brain's folder (`brains/<other brain id>/raw/<sha256>`, see "Where the files are kept") and makes a new record there: the same `path` and `sha256`, the new `storage_key`, and a `parser` task of its own. Reading it again costs no model. The copy under our own Brain stays with the Home record. The Home record becomes `skipped`, and its reason, "moved to <Brain>", is kept in its `meta` as `reason`. Its passages stay in our own Brain at level 3 until the erase job exists (task E1).
 
 ## Which worker understands which kind
 

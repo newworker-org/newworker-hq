@@ -8,21 +8,28 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 |---|---|---|---|---|
 | C1 | Plan, four contracts, first migration | coordinator | done | `docs/`, `db/migrations/0001_core.sql` |
 | R1 | Check open-source picks, licences, free-tier limits, model prices | research | done | `docs/decisions/0002-checked-facts.md`, picks changed in `0001-stack.md` |
-| D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | done | published as preview v4, waits for Muhammed's reaction |
-| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | done | published as preview v5, waits for Muhammed's "this is it" |
+| D1a | Last preview, part 1: Home, real connections, grey on select, hover names, the strip | screen | done | published as preview v4, followed by v5 |
+| D1b | Last preview, part 2: Live, Report, Sources table, item pages, share link, coordinator card, file drop, command bar | screen | done | published as preview v5. Muhammed agreed on 2026-11-27; copied to `design/prototype/hq-preview-v5.html`, design locked |
 
 ## Phase 1: skeleton online
 
 | Id | Task | Line | State | Result |
 |---|---|---|---|---|
 | S1 | Repository skeleton: workspaces, checks, local database, migration runner, CI, shared types | all | done | pull request 1, merged after a second review and ten fixes |
-| A1 | Access service: sign-in, Brains API, Live, money wrapper, one test model call. It must refuse to start in production when `DEV_SIGN_IN_EMAIL` is set. It signs in as `hq_access`, and as `hq_guest` for a share link | access | doing | A1a (sign-in, Brains calls) is in work. A1b (Live, the money wrapper, one test model call) follows |
+| A1 | Access service: sign-in, Brains API, Live, money wrapper, one test model call. It must refuse to start in production when `DEV_SIGN_IN_EMAIL` is set. It signs in as `hq_access`, and as `hq_guest` for a share link | access | done | A1a (sign-in, Brains calls) in pull request 6, A1b (Live, the money wrapper, one test model call) in pull request 8, each merged after a second review |
+| A1c | The access service follows C5: holds move from `spent_usd` to `held_usd`, cache writes split into `tokens_cache_write` (5 minutes) and `tokens_cache_write_1h`, Live sends the new column, `pnpm file:keep` writes `file_date`. Also the "fix soon" items of the second review of pull request 8: a hold kept when something throws after the reply, the month missing holds of old tasks, a wait with no end on the month's lock, and the header filter | access | todo | needs C5 |
 | H1 | HQ shell in the real look: places, empty states, strip, sign-in screen | screen | done | pull request 3, merged after a second review and its fixes. 79 tests |
-| P1 | Record service: take a dropped file, keep it, read it into text and passages. It signs in as `hq_record`. Its two workers are `parser` and `fetcher` | record | review | the reader is built (pull requests 4 and 5, with a second reviewer). P1b, the runner that takes tasks and reads each file in a child process, follows |
+| A2 | The worker loop gives a follow-up task its card budget and starts it: a task with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null` and `budget_usd = 0` (a follow-up from the record service, and no other) gets the `budget` on its worker's current card, inside the month's cap, and becomes `queued` | access | todo | needs C5. Until it is built, follow-up tasks wait and cost nothing |
+| P1 | Record service: take a dropped file, keep it, read it into text and passages. It signs in as `hq_record`. Its two workers are `parser` and `fetcher` | record | review | the reader is done (pull requests 4 and 5, merged after a second review). P1b is in review |
+| P1b | The record service's runner: takes `parser` tasks with a lease, reads each file in a child process with limits, writes the text, passages and one step. `pnpm file:keep` for step 1 from a laptop | record | review | pull request 9 |
+| P1c-follow | The runner uses what C5 gives it: honours a paused worker, starts follow-up tasks from `starts_on`, finds the next step number instead of guessing, reads `record.file_date` | record | todo | needs C5 and P1b |
+| P1d | Reader hardening: the Word and Excel readers and their gate, tidying text that turns around on screen, no open security warnings for the four file readers | record | done | pull request 10. Still open, for a later task: the reading child of P1b is not a full sandbox (same OS user, no file-system or system-call limits, the memory cap is Linux only) |
 | X1 | Deploy: the Worker, the reader container, Hyperdrive, R2, secrets, the address, `pnpm db:logins` with three real passwords, no service signs in as the owner | all | blocked | needs Workers Paid, the API token, the database and the Claude key as repository secrets |
 
 | C2 | Contract changes from the technical book and the new sign-in: migration 0002 (the Brain seal and four sets of rights, three accounts for the services, levels worked out by the database, claim dates, passage context line, sessions for the e-mail gate, prices as printed), 93 leak probes in `pnpm check`, contract pages | coordinator | done | pull request 2, merged after three reviews. 93 leak probes. See `docs/decisions/0003-technical-book.md` |
-| C3a | Decide: seal or limit `task.handover`, `run_step.message` and `queue_item` for the access service. Live and the Queue show every Brain to a founder by design, so this needs a decision, not a quick rule | coordinator | todo | needs C2 |
+| C4 | Contract changes after A1a: one written form per e-mail address in the database and in TypeScript, the cross-site rule in full, start states by kind of Brain, the codes `cross_site` and `server_error` | coordinator | done | pull request 7 |
+| C5 | Contract changes after A1b and P1b: migration 0004 (`task.held_usd`, `run_step.tokens_cache_write_1h`, `record.file_date`; the record service reads its workers' switches, current cards and step numbers, and starts follow-up tasks: waiting, intake, one record, one per parent and worker, with no money; it may no longer write `record.file_date`), 108 leak probes, contract pages | coordinator | review | pull request 11 |
+| C3a | Decide: seal or limit `task.handover`, `run_step.message` and `queue_item` for the access service. Live and the Queue show every Brain to a founder by design, so this needs a decision, not a quick rule. Also, from the review of pull request 11: the record service may add a step to its own workers' task in any Brain (`run_step_ingest` asks for no Brain), and it sees `parser` and `fetcher` tasks of every Brain | coordinator | todo | needs C2 |
 | C3b | Sections for sector Brains. They have none, so a sector Brain can hold no claim and no thing yet | coordinator | todo | needs C2 |
 | C3c | `model_price.source` may not be empty in the database | coordinator | todo | needs C2 |
 | C3d | One probe that compares every grant, column grant and row rule with a written list. The third review listed weakenings that the probes do not see without it | coordinator | todo | needs C2 |
@@ -41,10 +48,14 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 - The first three Brains: Muse, IDEMA and newworker.
 - A dot does not need a document behind it. It can be structured data in our format, typed by hand or loaded from a sheet.
 
+## Decided by Muhammed on 2026-11-27
+
+- Preview v5 is the design ("agreed on latest preview"). It lives in `design/prototype/hq-preview-v5.html`.
+- "Continue with your best picks" on what was still open. So: sign-in is the e-mail-code gate alone, with no extra password. Hosting stays on Cloudflare at 5 dollars a month. The HQ is a sibling of the product with a shared spine, as `docs/decisions/0003-technical-book.md` says.
+
 ## Waiting on Muhammed
 
 - Cloudflare Workers Paid (5 dollars a month). A Cloudflare API token and the account id stored as repository secrets.
 - A database (Neon, Frankfurt) and the Claude key, both stored as repository secrets.
 - At deploy: the two allowed e-mail addresses in Cloudflare Access.
 - A small folder of real, non-sensitive files to test the drop.
-- Whether the two engineers reuse this code. See decision 3.
