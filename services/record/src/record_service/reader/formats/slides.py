@@ -9,10 +9,13 @@ One slide is one page, so `page` is the slide number a person sees. The slide ti
 the context line. Speaker notes follow the slide under a line that says "Notes", so a
 passage from the notes is marked as such in its text and in its context.
 
-Left out: the date, footer and slide-number boxes, text inside charts and SmartArt.
+Left out: the date, footer and slide-number boxes, text inside charts and SmartArt. Of a
+shape written twice (mc:AlternateContent), only the plain version is read, so text is not
+read twice.
 """
 
 import posixpath
+from collections.abc import Iterator
 from xml.etree.ElementTree import Element
 
 from ..passages import Block, Draft, PageDraft
@@ -26,7 +29,30 @@ _RELS = "{http://schemas.openxmlformats.org/package/2006/relationships}Relations
 _DECK = "ppt/presentation.xml"
 _TITLES = ("title", "ctrTitle")
 _FURNITURE = ("dt", "ftr", "sldNum", "hdr", "sldImg")
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 NOTES_MARK = "Notes"
+
+
+def _walk(root: Element, tag: str | None = None) -> Iterator[Element]:
+    """Like `root.iter(tag)`, but only one branch of each mc:AlternateContent.
+
+    PowerPoint writes newer things twice: as an mc:Choice for programs that know them, and as
+    an mc:Fallback in plain terms. Both often hold the same text. This reader knows none of
+    the newer things, so it reads the Fallback, and a Choice only when there is no Fallback.
+    The walk keeps its own list instead of calling itself, so deep nesting costs no stack.
+    """
+    todo = [root]
+    while todo:
+        node = todo.pop()
+        if node.tag == f"{_MC}AlternateContent":
+            branch = node.find(f"{_MC}Fallback")
+            if branch is None:
+                branch = node.find(f"{_MC}Choice")
+            todo.extend(reversed(list(branch)) if branch is not None else ())
+            continue
+        if tag is None or node.tag == tag:
+            yield node
+        todo.extend(reversed(list(node)))
 
 
 def _targets(package: Package, part: str, limits: Limits) -> dict[str, tuple[str, str]]:
@@ -50,9 +76,9 @@ def _targets(package: Package, part: str, limits: Limits) -> dict[str, tuple[str
 
 def _paragraphs(body: Element) -> list[str]:
     lines: list[str] = []
-    for paragraph in body.iter(f"{_A}p"):
+    for paragraph in _walk(body, f"{_A}p"):
         parts: list[str] = []
-        for piece in paragraph.iter():
+        for piece in _walk(paragraph):
             if piece.tag == f"{_A}t":
                 parts.append(piece.text or "")
             elif piece.tag == f"{_A}br":
@@ -71,7 +97,7 @@ def _kind(shape: Element) -> str:
 def _slide_blocks(slide: Element) -> list[Block]:
     blocks: list[Block] = []
     titled = False
-    for shape in slide.iter():
+    for shape in _walk(slide):
         if shape.tag == f"{_P}sp":
             kind = _kind(shape)
             body = shape.find(f"{_P}txBody")
@@ -86,9 +112,9 @@ def _slide_blocks(slide: Element) -> list[Block]:
         elif shape.tag == f"{_A}tbl":
             rows = [
                 " | ".join(
-                    " ".join(" ".join(_paragraphs(cell)).split()) for cell in row.iter(f"{_A}tc")
+                    " ".join(" ".join(_paragraphs(cell)).split()) for cell in _walk(row, f"{_A}tc")
                 )
-                for row in shape.iter(f"{_A}tr")
+                for row in _walk(shape, f"{_A}tr")
             ]
             rows = [row.strip() for row in rows if row.strip("| ")]
             properties = shape.find(f"{_A}tblPr")
@@ -103,7 +129,7 @@ def _slide_blocks(slide: Element) -> list[Block]:
 
 def _notes(notes: Element) -> list[Block]:
     lines: list[str] = []
-    for shape in notes.iter(f"{_P}sp"):
+    for shape in _walk(notes, f"{_P}sp"):
         body = shape.find(f"{_P}txBody")
         if body is not None and _kind(shape) == "body":
             lines.extend(_paragraphs(body))

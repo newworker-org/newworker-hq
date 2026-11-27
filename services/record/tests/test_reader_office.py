@@ -158,6 +158,39 @@ def test_powerpoint_one_slide_is_one_page_with_marked_notes(tmp_path: Path) -> N
     ]
 
 
+def test_powerpoint_reads_one_branch_of_an_alternate_content(tmp_path: Path) -> None:
+    """PowerPoint writes newer shapes twice: a Choice, and a Fallback for older readers."""
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    p = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
+    def box(text: str) -> str:
+        return (
+            "<p:sp><p:nvSpPr><p:nvPr/></p:nvSpPr><p:txBody>"
+            f"<a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"
+        )
+
+    both = (
+        f'<mc:AlternateContent><mc:Choice Requires="p14">{box("Örnek yeni kutu.")}</mc:Choice>'
+        f"<mc:Fallback>{box('Örnek eski kutu.')}</mc:Fallback></mc:AlternateContent>"
+    )
+    only_choice = f'<mc:AlternateContent><mc:Choice Requires="p14">{box("Örnek tek seçenek.")}'
+    only_choice += "</mc:Choice></mc:AlternateContent>"
+    in_a_line = (
+        "<p:sp><p:nvSpPr><p:nvPr/></p:nvSpPr><p:txBody><a:p><a:r><a:t>Örnek satır </a:t></a:r>"
+        '<mc:AlternateContent><mc:Choice Requires="a14"><a:r><a:t>yeni</a:t></a:r></mc:Choice>'
+        "<mc:Fallback><a:r><a:t>eski</a:t></a:r></mc:Fallback></mc:AlternateContent>"
+        "</a:p></p:txBody></p:sp>"
+    )
+    slide = (
+        f'<p:sld xmlns:a="{a}" xmlns:p="{p}" xmlns:mc="{mc}"><p:cSld><p:spTree>'
+        f"{both}{only_choice}{in_a_line}</p:spTree></p:cSld></p:sld>"
+    )
+    deck = build_pptx([Slide("x")], parts={"ppt/slides/slide1.xml": slide})
+    found = read(tmp_path, "secenek.pptx", deck)
+    assert found.text == "Örnek eski kutu.\n\nÖrnek tek seçenek.\n\nÖrnek satır eski"
+
+
 def test_powerpoint_slides_follow_the_order_of_the_deck_not_of_the_file_names(
     tmp_path: Path,
 ) -> None:
