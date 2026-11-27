@@ -11,6 +11,8 @@ export const API_ERROR_CODES = [
   "not_found",
   "bad_request",
   "slug_taken",
+  "cross_site",
+  "server_error",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -56,12 +58,24 @@ export const brainReply = z.object({
   sections: z.array(sectionCount),
 });
 
-export const newBrain = z.object({
-  name: z.string().trim().min(1).max(120),
-  kind: z.enum(["company", "sector"]),
-  state: brain.shape.state.optional(),
-  sector: z.string().trim().min(1).max(80).optional(),
-});
+/** The states a new Brain may start in, by kind. "ours" is never one: the seed makes our own Brain. */
+export const NEW_BRAIN_STATES = {
+  company: ["target", "prospect", "customer", "archived"],
+  sector: ["sector", "archived"],
+} as const;
+
+export const newBrain = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    kind: z.enum(["company", "sector"]),
+    state: brain.shape.state.optional(),
+    sector: z.string().trim().min(1).max(80).optional(),
+  })
+  .refine(
+    (b) =>
+      b.state === undefined || (NEW_BRAIN_STATES[b.kind] as readonly string[]).includes(b.state),
+    { message: "this kind of Brain cannot start in that state", path: ["state"] },
+  );
 export const newBrainReply = z.object({ brain: brainCard });
 
 /**
