@@ -137,6 +137,10 @@ def _pack(units: Sequence[_Unit], page: int, text: str, limits: Limits) -> list[
     for unit in units:
         if unit.kind == "heading":
             close()
+            if head is not None and unit.end - head[0] > limits.cap_chars:
+                # Headings in a row, like a table of contents, wait as one span. Not past the cap.
+                spans.append((*head, False))
+                head = None
             head = (head[0] if head else unit.start, unit.end, unit.context)
         elif unit.kind == "solid":
             close()
@@ -198,7 +202,8 @@ def assemble(
             if position + len(body) > limits.max_chars:
                 raise Skip(f"too large: more than {limits.max_chars:,} characters of text")
             kind = block.kind
-            if kind == "heading" and len(body) > _HEADING_MAX:
+            if kind == "heading" and len(body) > min(_HEADING_MAX, limits.cap_chars):
+                # Too long to be a heading, or to fit one passage: it is cut like text.
                 kind = "text"
             if kind == "heading":
                 level = max(block.level, 1)
