@@ -87,7 +87,7 @@ export async function accessKeyPair() {
     return jwt.sign(options.key ?? ours.privateKey);
   }
 
-  return { keys, jwk, token, stranger: stranger.privateKey };
+  return { keys, jwk, token, stranger: stranger.privateKey, privateKey: ours.privateKey };
 }
 
 /** The parts of a signed token, without checking it. */

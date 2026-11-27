@@ -2,8 +2,11 @@
 // "Cf-Access-Jwt-Assertion". It is checked here: the signature against the team's public keys,
 // the issuer (the team's address), the audience (our Access application's tag) and the time.
 // Only RS256 is taken: Cloudflare signs with it, and "none" or any other kind is refused.
+// The header is read first, before jose checks anything. A token whose header says another
+// kind, or names "crit" extensions, is refused there. jose answers a "crit" it does not know
+// with JOSENotSupported, which is not one of the token errors below, so it would be a 500.
 
-import { errors, jwtVerify } from "jose";
+import { decodeProtectedHeader, errors, jwtVerify } from "jose";
 import type { AccessKeys } from "../platform/types.js";
 import type { AccessSettings } from "../settings.js";
 
@@ -34,6 +37,21 @@ export function isTokenError(cause: unknown): boolean {
 }
 
 /**
+ * True when the token's header says RS256 and names no "crit" extensions. The header is only
+ * read here, not trusted: jose still checks the signature. A header that cannot be read at all
+ * is refused too.
+ */
+export function plainHeader(token: string): boolean {
+  let header: ReturnType<typeof decodeProtectedHeader>;
+  try {
+    header = decodeProtectedHeader(token);
+  } catch {
+    return false;
+  }
+  return header.alg === "RS256" && !("crit" in header);
+}
+
+/**
  * The e-mail address in a good token, as the token gives it (src/email.ts puts it in its one
  * form for the lookup). Null for a token that is missing, badly signed, for another application
  * or team, out of its time, or without an e-mail. Why a token was refused is not told to the
@@ -45,7 +63,7 @@ export async function verifiedEmail(
   access: AccessSettings,
   now: Date,
 ): Promise<string | null> {
-  if (!token) return null;
+  if (!token || !plainHeader(token)) return null;
   try {
     const { payload } = await jwtVerify(token, keys, {
       algorithms: ["RS256"],

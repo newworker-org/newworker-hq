@@ -14,6 +14,19 @@ import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
+import { liveSteps } from "./live.js";
+import {
+  markUnrecorded,
+  moneyPlan,
+  type NewStep,
+  priceOn,
+  type Refusal,
+  type Reserved,
+  refuse,
+  reserve,
+  spentBetween,
+  writeStep,
+} from "./money.js";
 import {
   addPerson,
   endSession,
@@ -24,9 +37,22 @@ import {
 } from "./people.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import { asLogin, work } from "./tx.js";
+import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type { BrainPage } from "./brains.js";
+export type { LiveRow } from "./live.js";
+export type {
+  MoneyPlan,
+  MonthWindow,
+  NewStep,
+  Refusal,
+  Reserved,
+  ReserveView,
+  Spend,
+  WrittenStep,
+} from "./money.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
+export type { NewTask } from "./work.js";
 
 export type NewSession = {
   personId: string;
@@ -149,6 +175,41 @@ export function createData(pool: DbPool) {
     /** One audit line for a whole drop: counts and the batch, never a file name. */
     noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
       work(pool, (tx) => writeAudit(tx, null, "files.keep", `brain:${brainId}`, detail)),
+
+    // ---------- Live ----------
+    liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
+
+    // ---------- money: only the model wrapper (src/model/) calls these ----------
+    moneyPlan: (input: Parameters<typeof moneyPlan>[1]) => work(pool, (tx) => moneyPlan(tx, input)),
+    priceOn: (model: string, day: string) => work(pool, (tx) => priceOn(tx, model, day)),
+    /**
+     * Checks the caps under the month's lock and the task's row, and holds the worst case, or
+     * writes the refusal: in one piece of work, so two calls at once cannot both pass.
+     */
+    reserve: (
+      input: Parameters<typeof reserve>[1],
+      decide: Parameters<typeof reserve>[2],
+    ): Promise<Reserved> => work(pool, (tx) => reserve(tx, input, decide)),
+    /**
+     * One step, in its own short piece of work, so it is saved right after it got its number.
+     * "release" is what its call held, taken back as the real cost goes in.
+     */
+    writeStep: (step: NewStep, release?: string) =>
+      work(pool, (tx) => writeStep(tx, step, release)),
+    /** The refused step, the task stopped and the "spend" Queue item: all, or none. */
+    refuseCall: (refusal: Refusal) => work(pool, (tx) => refuse(tx, refusal)),
+    /** A billed call whose step could not be written: the task is failed, with a handover. */
+    markUnrecorded: (taskId: string, handover: string) =>
+      work(pool, (tx) => markUnrecorded(tx, taskId, handover)),
+    spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
+
+    // ---------- tasks and beats ----------
+    ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),
+    startTask: (task: NewTask) => work(pool, (tx) => startTask(tx, task)),
+    endTask: (taskId: string, state: "done" | "failed", handover: string | null) =>
+      work(pool, (tx) => endTask(tx, taskId, state, handover)),
+    writeBeat: (beat: Parameters<typeof writeBeat>[1]) => work(pool, (tx) => writeBeat(tx, beat)),
+    endBeat: (worker: string, taskId: string) => work(pool, (tx) => endBeat(tx, worker, taskId)),
   };
 }
 

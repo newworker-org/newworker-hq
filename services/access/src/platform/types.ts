@@ -57,6 +57,28 @@ export interface FileStore {
   put(key: string, body: ReadableStream<Uint8Array>, bytes: number): Promise<void>;
 }
 
+/**
+ * The model provider: only the money wrapper (src/model/) holds one and calls it. The shapes
+ * are in src/model/provider.ts, so the provider's SDK is named nowhere outside src/model/.
+ */
+export type { ModelProvider, ModelRequest } from "../model/provider.js";
+
+/** The parts of a worker's card (docs/contracts/worker.md) that the money wrapper reads. */
+export type WorkerCard = {
+  worker: string;
+  /** Version 1 is the file in workers/. */
+  version: number;
+  /** The worker's own cap per run, in dollars, as plain decimal text. Null: no cap of its own. */
+  budgetUsd: string | null;
+  /** Keep the request and the reply in run_step.message. */
+  keepMessages: boolean;
+};
+
+/** Where cards come from. On Node: the folder workers/. Null when a worker has no card. */
+export interface Cards {
+  get(worker: string): Promise<WorkerCard | null>;
+}
+
 export interface Platform {
   settings: Settings;
   /** The pool that signs in as hq_access (ACCESS_DATABASE_URL). Never the owner. */

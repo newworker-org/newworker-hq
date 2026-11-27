@@ -31,6 +31,9 @@ describe("an e-mail address in its one form", () => {
     "ornek\r@example.com",
     "ornek\f@example.com",
     "ornek\v@example.com",
+    // PostgreSQL cannot keep a zero byte in a text: looking it up would fail, not find nobody.
+    "ornek\u0000@example.com",
+    "ornek@example.com\u0000",
   ])("%j is refused, not cleaned", (given) => {
     expect(normalEmail(given)).toBeNull();
   });

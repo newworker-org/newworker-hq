@@ -119,7 +119,7 @@ Parts of it, when you want one:
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
 | `pnpm --filter @hq/app build && node apps/hq/scripts/shots.ts <folder>` | Real screenshots of the built HQ page, with invented answers, into a folder |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
-| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side |
+| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the money wrapper with a fake model, the beat, `model:try` |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 | `pnpm with-db bash -c "cd services/record && uv run pytest tests_db"` | The record service's tests that need a database: taking tasks, the lease, reading files into passages, the child's limits, the seal from the runner's side |
 
@@ -169,6 +169,25 @@ time, in a child process that is stopped after `HQ_READ_TIMEOUT_SECONDS` (150) a
 most `HQ_READ_MEMORY_MB` (1536). The memory cap works on Linux only; elsewhere the runner says
 so when it starts. A file that has no text yet waits as "needs text recognition"; one the reader
 does not read is skipped, with the reason. More runners can run at once: each task goes to one.
+
+### Model calls
+
+| Command | What it does |
+|---|---|
+| `pnpm model:try` | One real model call through the money wrapper (job `read`, a tiny fixed prompt), in a task for our own Brain with a cap of $0.01. The step shows on Live with its cost. It needs `ANTHROPIC_API_KEY` in `.env`; without one, or with the fake one from `.env.example`, it says so and calls nothing |
+
+Every model call goes through `services/access/src/model/`. It takes the model from
+`model_route` by job and the price from `model_price` for the day (UTC). Before a call it checks
+three caps: the worker's own (`budget.usd` on its card in `workers/`, per run), the run's
+(`task.budget_usd`) and the month's (`budget` row `month`, over the calendar month in UTC). Over a
+cap, or with no price, it makes no call: it writes the step as `skipped`, stops the task, and opens
+a `spend` item in the Queue. It signs in as `hq_access`, like the service.
+
+A call holds its worst case in `task.spent_usd` from just before it is sent until its step is
+written, so calls at the same time cannot pass a cap together. Each call is sent once and never
+again by itself: a failed call is a `failed` step, and whoever asked decides whether to ask again.
+If the step of a billed call cannot be written, the task is set to `failed` with a handover that
+says what was billed, and its hold stays counted.
 
 ### Read one file
 
