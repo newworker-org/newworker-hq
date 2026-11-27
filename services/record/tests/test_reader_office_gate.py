@@ -438,3 +438,40 @@ def test_in_excel_a_picture_with_a_dtd_still_refuses_the_file(tmp_path: Path) ->
         },
     )
     assert read(tmp_path, "resimli.xlsx", book).reason == DTD_REASON
+
+
+# --- one sheet part under many tabs -------------------------------------------------------
+
+SHARED_REASON = (
+    "refused: this Excel file lists one sheet part under more than one tab. "
+    "Excel never writes that, and each tab would be read again"
+)
+
+
+def one_sheet_under_four_tabs(same_id: bool) -> bytes:
+    """One sheet part, four tabs. Either all four tabs name one link, or four links go to it."""
+    ids = ["rId1"] * 4 if same_id else [f"rId{n}" for n in range(1, 5)]
+    tabs = "".join(
+        f'<sheet name="Örnek {n}" sheetId="{n}" r:id="{rid}"/>' for n, rid in enumerate(ids, 1)
+    )
+    book = (
+        f'<workbook xmlns="{S}" xmlns:r="{DOC}/relationships"><sheets>{tabs}</sheets></workbook>'
+    )
+    links = sorted(set(ids)) if same_id else ids
+    book_rels = rels(*((rid, "worksheet", "worksheets/sheet1.xml") for rid in links))
+    return build_xlsx(
+        [("Örnek", sheet_xml([["Örnek"]]))],
+        parts={"xl/workbook.xml": book, "xl/_rels/workbook.xml.rels": book_rels},
+    )
+
+
+@pytest.mark.parametrize("same_id", [True, False])
+def test_one_sheet_part_under_many_tabs_is_refused(tmp_path: Path, same_id: bool) -> None:
+    """Each tab is parsed again: 5.9 M tags took 5.5 s under one tab and 22.7 s under four."""
+    found = read(tmp_path, "dort.xlsx", one_sheet_under_four_tabs(same_id))
+    assert (found.state, found.reason) == ("skipped", SHARED_REASON)
+
+
+def test_one_sheet_part_under_one_tab_is_still_read(tmp_path: Path) -> None:
+    found = read(tmp_path, "bir.xlsx", build_xlsx([("Örnek", sheet_xml([["Örnek"]]))]))
+    assert found.state == "parsed" and found.text.endswith("Örnek")
