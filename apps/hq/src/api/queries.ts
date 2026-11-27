@@ -14,6 +14,8 @@ import { api, type FailureCode, failureCode } from "./client.js";
 
 export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
 export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.brains });
+/** The month's money for the top bar. Live asks it again when it sees a new step. */
+export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
 

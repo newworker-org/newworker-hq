@@ -16,6 +16,10 @@ export type Replies = Record<string, Reply>;
 
 export const signedIn: Replies = {
   "GET /api/me": [200, sample.me],
+  "GET /api/month": [200, sample.month],
+  // Live with nothing running: the first ask, and every ask after it.
+  "GET /api/live": [200, { steps: [], cursor: "0" }],
+  "GET /api/live?after=0": [200, { steps: [], cursor: "0" }],
   "GET /api/brains": [200, { brains: sample.brains }],
   "GET /api/brains/ornek-danismanlik": [200, sample.brain],
 };
