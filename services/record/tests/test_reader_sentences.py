@@ -117,3 +117,15 @@ def test_language_is_found_with_a_measure_of_how_sure() -> None:
 
 def test_language_test_reads_capital_turkish_letters() -> None:
     assert guess_lang("İLE VE İÇİN BİR ÖRNEK. BU DA ÇOK YENİ BİR ŞEY DEĞİL.")[0] == "tr"
+
+
+def test_short_text_gets_a_language_only_from_three_small_words() -> None:
+    assert guess_lang("Örnek Şirket yeni bir proje için toplantı yaptı.")[0] == "tr"
+    assert guess_lang("The Örnek team signed the offer for the project.")[0] == "en"
+    # Two small words, or none: a name or a quote could hold them, so nothing is said.
+    assert guess_lang("Örnek Ltd. signed the offer.") == ("unknown", 0.0)
+    assert guess_lang("Örnek Şirket bir toplantı yaptı.") == ("unknown", 0.0)
+    # Letters alone never decide.
+    assert guess_lang("Işığın Çağşı Örnek") == ("unknown", 0.0)
+    # Three words that split between the languages are still mixed.
+    assert guess_lang("Bu is the plan")[0] == "unknown"

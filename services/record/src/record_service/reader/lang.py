@@ -2,6 +2,11 @@
 
 It counts the most common small words of each language in the first part of the text.
 The letters ı, ğ and ş count for Turkish too, because English does not have them.
+
+Too short: fewer than three of those small words. One or two can sit in a name or a quote
+("Bank of the West" in a Turkish text), so they prove nothing. Three of one language and none
+of the other is the least that is still more than chance, and a one-line Word file reaches it.
+The letters alone never decide: a name such as "Işığın" is not a sentence.
 """
 
 import re
@@ -23,7 +28,7 @@ _EN = frozenset(
 )
 _WORD = re.compile(r"[^\W\d_]+")
 _SAMPLE_CHARS = 40_000
-_ENOUGH = 5
+_ENOUGH_WORDS = 3
 _CLEAR = 0.7
 
 
@@ -36,10 +41,10 @@ def guess_lang(text: str) -> tuple[Lang, float]:
             tr += 1
         elif word in _EN:
             en += 1
+    if tr + en < _ENOUGH_WORDS:
+        return "unknown", 0.0
     tr += sum(sample.count(letter) for letter in "ığş") / 4
     total = tr + en
-    if total < _ENOUGH:
-        return "unknown", 0.0
     share = max(tr, en) / total
     if share < _CLEAR:
         return "unknown", round(share, 2)
