@@ -429,6 +429,7 @@ WRITES = {
     "openat_truncate": "EPERM",
     "openat_append": "EPERM",
     "openat_tmpfile": "EPERM",
+    "openat_tmpfile_alone": "EPERM",
     "openat_read": "ok",
     "open": "EPERM",
     "creat": "EPERM",

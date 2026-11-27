@@ -165,6 +165,8 @@ def _writes(folder: Path) -> dict[str, str]:
         "openat_truncate": _call(257, _AT_FDCWD, there, os.O_RDONLY | os.O_TRUNC, 0),
         "openat_append": _call(257, _AT_FDCWD, there, os.O_RDONLY | os.O_APPEND, 0),
         "openat_tmpfile": _call(257, _AT_FDCWD, room, os.O_TMPFILE | os.O_WRONLY, 0o600),
+        # O_TMPFILE alone: the kernel would say EINVAL, so EPERM is the filter's own answer.
+        "openat_tmpfile_alone": _call(257, _AT_FDCWD, room, os.O_TMPFILE, 0o600),
         "openat_read": _call(257, _AT_FDCWD, there, os.O_RDONLY | os.O_CLOEXEC, 0),
         "open": _call(2, new, os.O_WRONLY | os.O_CREAT, 0o600),
         "creat": _call(85, new, 0o600),
