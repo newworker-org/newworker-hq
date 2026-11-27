@@ -214,6 +214,9 @@ The table of values, for 10a and 10b alike:
 | `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | variable | step 7.8 |
 
+The last two are not secret, so they are meant as **variables**, on the page's Variables part,
+not its Secrets part. Saved as secrets they work too: the workflow reads either.
+
 ### 10a. With Environments: an environment that only `main` can use
 
 Why: a repository secret reaches every branch. Anyone who can push a branch could change the
@@ -229,7 +232,8 @@ lock is only as good as `main`: it should change only through a reviewed pull re
    waits until you press **Approve** on the run. It is not shown on every plan.
 4. Under **Environment secrets**, choose **Add environment secret** once for each of the nine
    secrets in the table. The name exactly as written.
-5. Under **Environment variables**, choose **Add environment variable** for the two variables.
+5. Lower on the same page, under **Environment variables** (not Environment secrets), choose
+   **Add environment variable** for the two variables.
 6. Last, tell the workflow to use the environment: **Settings**, then **Secrets and
    variables**, then **Actions**, then the **Variables** tab, then **New repository variable**.
    Name: `DEPLOY_ENVIRONMENT`. Value: `production`. This one must be a repository variable,

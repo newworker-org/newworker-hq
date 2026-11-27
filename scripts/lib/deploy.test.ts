@@ -53,7 +53,9 @@ describe("the deploy's first step names each missing secret", () => {
     expect(run.status).toBe(1);
     for (const name of Object.keys(ALL)) expect(run.stdout).toContain(name);
     expect(run.stdout).toContain("Missing secret: CLOUDFLARE_API_TOKEN\n");
-    expect(run.stdout).toContain("Missing variable: CF_ACCESS_AUD\n");
+    expect(run.stdout).toContain(
+      "Missing variable: CF_ACCESS_AUD (a variable or a secret, either works)\n",
+    );
   });
 
   it("an empty value counts as missing, and no value is printed", () => {
@@ -70,9 +72,15 @@ describe("the deploy's first step names each missing secret", () => {
   it("the workflow hands the script every name it asks for, and runs it first", () => {
     const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
     for (const name of Object.keys(ALL)) {
-      const from = name.startsWith("CF_ACCESS_") ? "vars" : "secrets";
-      expect(workflow).toContain(`${name}: \${{ ${from}.${name} }}`);
+      // The two Access values are not secret, so they are variables, but one saved as a secret
+      // works too: people put them there (2026-11-27).
+      const from = name.startsWith("CF_ACCESS_")
+        ? `vars.${name} || secrets.${name}`
+        : `secrets.${name}`;
+      expect(workflow).toContain(`${name}: \${{ ${from} }}`);
     }
+    // No step reads them only one way.
+    expect(workflow).not.toMatch(/\$\{\{ (?:vars|secrets)\.CF_ACCESS_\w+ \}\}/);
     const job = workflow.slice(workflow.indexOf("\n  deploy:\n"));
     const steps = [...job.matchAll(/^\s+- (?:name|uses): (.+)$/gm)].map((m) => m[1]);
     expect(steps[0]).toMatch(/^actions\/checkout@[0-9a-f]{40} # v7/);
