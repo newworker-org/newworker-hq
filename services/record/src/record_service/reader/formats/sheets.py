@@ -179,12 +179,9 @@ def _read(path: Path, limits: Limits, clock: Clock) -> tuple[list[PageDraft], li
 
 
 def read_sheets(path: Path, package: Package, limits: Limits, clock: Clock) -> Draft:
-    # Excel keeps every repeated text once, in one part that is loaded whole. Keep it bounded.
-    if "xl/sharedStrings.xml" in package.names:
-        package.check_size("xl/sharedStrings.xml", limits.max_part_bytes)
-    # Sheets are read row by row. The workbook's own list and its styles are held whole.
-    for name in ("xl/workbook.xml", "xl/styles.xml"):
-        package.check_tags(package.tags(name), "one part of this file")
+    # The gate has already held every part to the part limit, whatever it is called, and every
+    # part openpyxl may hold whole to the tag limit. Sheets and the shared strings are read
+    # piece by piece, so only their size counts.
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # openpyxl's remarks on a file's quirks are not ours

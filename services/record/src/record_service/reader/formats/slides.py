@@ -116,10 +116,12 @@ def read_slides(package: Package, limits: Limits, clock: Clock) -> Draft:
     if _DECK not in package.names:
         raise Skip("damaged: this PowerPoint file has no presentation part")
     links = _targets(package, _DECK, limits)
+    # Only a link of the kind "slide" leads to a slide. A picture is never opened as one
+    # (the gate lets a picture through unchecked, because no reader opens it).
     order = [
         links[slide.get(f"{_R}id", "")][1]
         for slide in package.xml(_DECK, limits.max_part_bytes).iter(f"{_P}sldId")
-        if slide.get(f"{_R}id", "") in links
+        if links.get(slide.get(f"{_R}id", ""), ("", ""))[0] == "slide"
     ]
     order = [name for name in order if name in package.names]
     if not order:

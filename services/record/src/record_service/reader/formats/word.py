@@ -45,11 +45,8 @@ def _to_html(path: Path) -> str:
 
 
 def read_word(path: Path, package: Package, limits: Limits, clock: Clock) -> Draft:
-    for name in package.names:
-        if name.startswith("word/") and name.endswith(".xml"):
-            package.check_size(name, limits.max_part_bytes)
-    # mammoth holds the whole file as a tree. What that costs follows the count of tags.
-    package.check_tags(package.tags(), "this Word file")
+    # The gate has already held every part to the part limit, and all of mammoth's parts
+    # together to the tag limit, whatever they are called.
     clock.check()
     try:
         markup = _to_html(path)

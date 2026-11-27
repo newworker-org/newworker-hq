@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import detect as kinds
 from .formats.html import read_html
-from .formats.ooxml import Package
+from .formats.ooxml import Kind, Package
 from .formats.pdf import read_pdf
 from .formats.sheets import read_sheets
 from .formats.slides import read_slides
@@ -25,7 +25,7 @@ from .result import Clock, DateBasis, Limits, Page, Passage, ReadResult, Skip, S
 from .tidy import one_line
 
 _SNIFF = 8192
-_OFFICE = (kinds.DOCX, kinds.PPTX, kinds.XLSX)
+_OFFICE: dict[str, Kind] = {kinds.DOCX: "docx", kinds.PPTX: "pptx", kinds.XLSX: "xlsx"}
 _NOT_READ = {
     kinds.ZIP: "a zip file",
     kinds.OLD_OFFICE: "an old Office file (.doc, .xls, .ppt) or an Office file with a password",
@@ -142,7 +142,8 @@ def read_file(
             raise Skip(f"a kind we do not read: {_NOT_READ[kind]}")
 
         if kind in _OFFICE:
-            package = Package(path, limits, clock)  # the gate: zip bombs and DTDs stop here
+            # The gate: zip bombs, DTDs and parts too large for a library stop here.
+            package = Package(path, limits, clock, _OFFICE[kind])
             try:
                 if kind == kinds.DOCX:
                     draft = read_word(path, package, limits, clock)
