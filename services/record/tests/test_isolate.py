@@ -1,16 +1,23 @@
 """The child process that reads one file: the kill timer, the memory cap, a crash, a bad
-answer, the network and the environment it gets. No database."""
+answer, the network and the environment it gets, and that nothing it starts outlives the read.
+No database."""
 
 import ast
 import asyncio
 import os
+import signal
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import pytest
+from office_builder import build_docx, build_xlsx, sheet_xml, w_para
+from pdf_builder import Line, build_pdf
 
 from record_service.reader import read_file
+from record_service.reading import isolate
 from record_service.reading.isolate import CHILD, Failure, read_in_child
 from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits
@@ -166,3 +173,187 @@ def test_a_missing_file_is_the_reader_s_own_skip(tmp_path: Path) -> None:
     assert isinstance(found, Reading)
     assert found.state == "skipped"
     assert found.reason is not None
+
+
+# Nothing the child starts outlives the read.
+
+linux_only = pytest.mark.skipif(not LINUX, reason="the filter and the subreaper are Linux only")
+
+
+def alive(pid: int) -> bool:
+    """Running, not ended: an ended process waiting to be reaped (Z) counts as gone."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as file:
+            stat = file.read()
+    except OSError:
+        return False
+    return stat[stat.rfind(b")") + 2 :].split()[0] != b"Z"
+
+
+def wait_until_gone(pid: int, seconds: float = 5.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if not alive(pid):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def kill_quietly(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+@linux_only
+def test_the_child_cannot_start_a_process_or_a_program_or_open_a_socket(note: Path) -> None:
+    found = read(note, fake("tries"))
+    assert isinstance(found, Reading), found
+    assert found.title == ("fork=refused program=refused spawn=refused socket=refused thread=open")
+
+
+@linux_only
+@pytest.mark.parametrize("kind", ["pdf", "docx", "xlsx"])
+def test_the_real_reader_works_under_the_filter(tmp_path: Path, kind: str) -> None:
+    line = "Örnek A.Ş. 2026 yılında İzmir'de yeni bir depo açtı."
+    data = {
+        "pdf": lambda: build_pdf([[Line(line)]]),
+        "docx": lambda: build_docx(w_para(line)),
+        "xlsx": lambda: build_xlsx([("Sayfa1", sheet_xml([[line]]))]),
+    }[kind]()
+    path = tmp_path / f"örnek.{kind}"
+    path.write_bytes(data)
+    found = read(path)
+    direct = read_file(path, name=path.name)
+    assert isinstance(found, Reading), found
+    assert found.state == direct.state == "parsed"
+    assert found.text == direct.text
+    assert line in found.text
+
+
+@linux_only
+@pytest.mark.parametrize("which", ["escapes", "escapes_and_hangs"])
+def test_a_process_that_left_the_child_s_session_is_killed_after_the_read(
+    tmp_path: Path, note: Path, which: str
+) -> None:
+    """As on a system without the filter: the child starts a grandchild that calls setsid,
+    so the process group kill misses it. The runner, a subreaper, finds it and kills it."""
+    marker = tmp_path / "marker.txt"
+    limits = ReadLimits(timeout_seconds=3)
+    try:
+        found = read(note, fake(which), limits=limits, name=str(marker))
+        grandchild = int(marker.read_text())
+        assert not alive(grandchild)
+    finally:
+        if marker.exists() and marker.read_text():
+            kill_quietly(int(marker.read_text()))
+    if which == "escapes":
+        assert isinstance(found, Reading), found
+    else:
+        assert isinstance(found, Failure)
+        assert found.reason.startswith("reading took longer than 3 seconds")
+
+
+@linux_only
+def test_the_child_dies_with_the_runner(tmp_path: Path, note: Path) -> None:
+    """A runner killed by SIGKILL runs no clean-up of its own. The child still goes."""
+    marker = tmp_path / "pid.txt"
+    runner = (
+        "import asyncio, sys\n"
+        "from pathlib import Path\n"
+        "from record_service.reading.isolate import read_in_child\n"
+        "from record_service.settings import ReadLimits\n"
+        "asyncio.run(read_in_child(Path(sys.argv[1]), mime=None, name=sys.argv[2],"
+        " file_date=None, limits=ReadLimits(timeout_seconds=600),"
+        " command=(sys.executable, '-I', '-X', 'utf8', sys.argv[3], 'pid')))\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", runner, str(note), str(marker), str(FAKE)],
+        stdin=subprocess.DEVNULL,
+    )
+    child = 0
+    try:
+        for _ in range(400):
+            if marker.exists() and marker.read_text():
+                break
+            time.sleep(0.05)
+        child = int(marker.read_text())
+        assert alive(child)
+        process.kill()
+        process.wait()
+        assert wait_until_gone(child)
+    finally:
+        process.kill()
+        process.wait()
+        if child:
+            kill_quietly(child)
+
+
+@linux_only
+def test_the_sweep_leaves_a_read_that_is_still_going_alone(tmp_path: Path, note: Path) -> None:
+    marker = tmp_path / "pid.txt"
+
+    async def go() -> tuple[Reading | Failure, Reading | Failure]:
+        slow = asyncio.create_task(
+            read_in_child(
+                note,
+                mime=None,
+                name=str(marker),
+                file_date=None,
+                limits=ReadLimits(timeout_seconds=4),
+                command=fake("pid"),
+            )
+        )
+        for _ in range(400):
+            if marker.exists() and marker.read_text():
+                break
+            await asyncio.sleep(0.05)
+        quick = await read_in_child(
+            note, mime=None, name=note.name, file_date=None, limits=ReadLimits()
+        )
+        return await slow, quick
+
+    slow, quick = asyncio.run(go())
+    assert isinstance(quick, Reading)
+    assert isinstance(slow, Failure)
+    assert slow.reason.startswith("reading took longer than 4 seconds"), slow.reason
+
+
+def test_an_answer_larger_than_the_cap_is_refused_before_it_is_read(
+    note: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(isolate, "ANSWER_MAX", 500_000)
+    found = read(note, fake("huge"))
+    assert isinstance(found, Failure)
+    assert found.reason.startswith("the reader's answer is too large")
+
+
+@linux_only
+def test_the_child_cannot_write_an_answer_larger_than_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "örnek-uzun.txt"
+    path.write_text("Örnek satır, uzun bir metin.\n" * 2000, encoding="utf-8")
+    monkeypatch.setattr(isolate, "ANSWER_MAX", 20_000)
+    found = read(path)
+    assert isinstance(found, Failure)
+    assert found.reason.startswith("the reader's answer was larger than the cap")
+
+
+def test_folders_a_killed_runner_left_behind_are_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    old = tmp_path / "hq-read-eski"
+    new = tmp_path / "hq-read-yeni"
+    other = tmp_path / "baska-eski"
+    for folder in (old, new, other):
+        folder.mkdir()
+        (folder / "answer.json").write_text("{}", encoding="utf-8")
+    stale = time.time() - 3600
+    for folder in (old, other):
+        os.utime(folder, (stale, stale))
+    assert isolate.clear_stale_folders(older_than_seconds=600) == 1
+    assert not old.exists()
+    assert new.exists() and other.exists()

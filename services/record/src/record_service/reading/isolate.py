@@ -7,27 +7,51 @@ runner gets a plain reason instead.
 The child is a fresh interpreter (not a fork), so it shares no database connection, no open
 file and no memory with the runner. It gets an empty environment, so it holds no address and
 no password. It gets the file's path in a job file and leaves its answer in a file next to it.
+
+Nothing the child starts may outlive the read. On Linux the child cannot start a process at all
+(a seccomp filter, see confine.py) and dies with the runner (PR_SET_PDEATHSIG). As a second line
+the runner, after every read, kills the child's process group and then every process that came
+back to it as an orphan (it is a child subreaper). Elsewhere only the process group is killed:
+a process there that left the group by setsid could outlive the read.
 """
 
 import asyncio
+import contextlib
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from ..reader.result import Limits
 from ..settings import ReadLimits
-from .child import EXIT_BAD_JOB, EXIT_OUT_OF_MEMORY
+from .child import EXIT_BAD_JOB, EXIT_OUT_OF_MEMORY, EXIT_TOO_LARGE
+from .confine import LINUX, become_subreaper, orphans
 from .wire import BadAnswer, Reading, from_wire
 
 CHILD = (sys.executable, "-I", "-X", "utf8", "-m", "record_service.reading.child")
 """-I: no PYTHON* settings, no user packages, not the current folder on the path."""
 
 _STDERR_KEEP = 300
+
+ANSWER_MAX = 4 * Limits().max_chars + 64 * 1024 * 1024
+"""The most bytes an answer (or the child's stderr) may have. An honest answer is the text,
+at most max_chars characters of at most 4 bytes each, plus the passages' small numbers and
+headings. The child's RLIMIT_FSIZE stops a larger write, and the runner refuses a larger file
+before it reads one byte of it."""
+
+_FOLDER_PREFIX = "hq-read-"
+
+_LIVE: set[int] = set()
+"""The reading children that are running now. Never swept as orphans."""
+_spawning = 0
+_subreaper: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,16 +67,67 @@ def _megabytes(n: int) -> str:
     return f"{n / 1024**3:.1f} GB" if n >= 1024**3 else f"{n // 1024**2} MB"
 
 
+def _quiet() -> contextlib.suppress:
+    """Ignores a process that is already gone or not ours."""
+    return contextlib.suppress(ProcessLookupError, ChildProcessError, PermissionError)
+
+
 def _kill(process: asyncio.subprocess.Process) -> None:
-    if process.returncode is not None:
-        return
+    """Kills the child's process group: the child and anything it started that is still in
+    the group. Also after the child ended, since something it started may be left."""
     try:
         if hasattr(os, "killpg"):
-            os.killpg(process.pid, signal.SIGKILL)  # the child and anything it started
-        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        elif process.returncode is None:
             process.kill()
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
+
+
+async def sweep() -> int:
+    """Kills and reaps every process that came back to the runner as an orphan, until none is
+    left: what a child started and that left its group. Returns how many it found. Only on
+    Linux, and only when the runner is a subreaper; otherwise nothing can come back."""
+    if not LINUX or not _subreaper or _spawning:
+        return 0  # while a child is being started its pid is not yet in _LIVE
+    found = 0
+    for _ in range(100):
+        strays = [pid for pid in orphans(os.getpid()) if pid not in _LIVE]
+        if not strays:
+            break
+        found += len(strays)
+        for pid in strays:
+            with _quiet():
+                os.kill(pid, signal.SIGKILL)
+        await asyncio.sleep(0.01)
+        for pid in strays:
+            with _quiet():
+                os.waitpid(pid, os.WNOHANG)
+    return found
+
+
+def clear_stale_folders(older_than_seconds: float) -> int:
+    """Removes reading folders a runner left behind when it was killed mid-read: they hold a
+    copy of a file's text. Only folders older than any read may last. Returns how many."""
+    root = Path(tempfile.gettempdir())
+    cleared = 0
+    now = time.time()
+    try:
+        entries = list(root.glob(_FOLDER_PREFIX + "*"))
+    except OSError:
+        return 0
+    for folder in entries:
+        try:
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            info = folder.stat()
+            if info.st_uid != os.getuid() or now - info.st_mtime < older_than_seconds:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        cleared += 1
+    return cleared
 
 
 def _tail(path: Path) -> str:
@@ -74,6 +149,15 @@ def _signal_name(number: int) -> str:
         return f"signal {number}"
 
 
+async def _end(process: asyncio.subprocess.Process) -> None:
+    """After a read, whichever way it ended: nothing the child started is left running."""
+    _kill(process)
+    await process.wait()
+    _kill(process)
+    _LIVE.discard(process.pid)
+    await sweep()
+
+
 async def read_in_child(
     path: Path,
     *,
@@ -85,7 +169,10 @@ async def read_in_child(
 ) -> Reading | Failure:
     """Reads `path` in a child. Never raises for what the child does. When this coroutine is
     cancelled, the child is killed before the cancellation goes on."""
-    with tempfile.TemporaryDirectory(prefix="hq-read-") as folder:
+    global _spawning, _subreaper
+    if _subreaper is None:
+        _subreaper = become_subreaper()
+    with tempfile.TemporaryDirectory(prefix=_FOLDER_PREFIX) as folder:
         job = Path(folder) / "job.json"
         answer = Path(folder) / "answer.json"
         errors = Path(folder) / "stderr.txt"
@@ -97,27 +184,33 @@ async def read_in_child(
                     "name": name,
                     "file_date": file_date.isoformat() if file_date else None,
                     "memory_bytes": limits.memory_bytes,
+                    "file_bytes": ANSWER_MAX,
+                    "parent_pid": os.getpid(),
                 }
             ),
             encoding="utf-8",
         )
-        with errors.open("wb") as err:
-            process = await asyncio.create_subprocess_exec(
-                *command,
-                str(job),
-                str(answer),
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=err,
-                env={},
-                cwd=folder,
-                start_new_session=True,
-            )
+        _spawning += 1
+        try:
+            with errors.open("wb") as err:
+                process = await asyncio.create_subprocess_exec(
+                    *command,
+                    str(job),
+                    str(answer),
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=err,
+                    env={},
+                    cwd=folder,
+                    start_new_session=True,
+                )
+            _LIVE.add(process.pid)
+        finally:
+            _spawning -= 1
         try:
             code = await asyncio.wait_for(process.wait(), limits.timeout_seconds)
         except TimeoutError:
-            _kill(process)
-            await process.wait()
+            await _end(process)
             seconds = limits.timeout_seconds
             return Failure(
                 f"reading took longer than {seconds:g} second{'' if seconds == 1 else 's'}, "
@@ -125,15 +218,19 @@ async def read_in_child(
                 _tail(errors),
             )
         except BaseException:
-            _kill(process)
-            await asyncio.shield(process.wait())
+            await asyncio.shield(_end(process))
             raise
+        await _end(process)
 
         detail = _tail(errors)
         if code == EXIT_OUT_OF_MEMORY:
             return Failure(
                 f"reading needed more memory than the cap of {_megabytes(limits.memory_bytes)}",
                 detail,
+            )
+        if code == EXIT_TOO_LARGE:
+            return Failure(
+                f"the reader's answer was larger than the cap of {_megabytes(ANSWER_MAX)}", detail
             )
         if code == EXIT_BAD_JOB:
             return Failure("the reader could not start on this file", detail)
@@ -145,6 +242,12 @@ async def read_in_child(
             return Failure(f"the reader crashed ({_signal_name(-code)})", detail)
         if code != 0:
             return Failure(f"the reader stopped with an error (exit code {code})", detail)
+        try:
+            size = answer.stat().st_size
+        except OSError:
+            size = 0
+        if size > ANSWER_MAX:
+            return Failure(f"the reader's answer is too large ({_megabytes(size)})", detail)
         try:
             return from_wire(json.loads(answer.read_text(encoding="utf-8")))
         except (OSError, ValueError, RecursionError, BadAnswer) as error:
