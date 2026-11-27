@@ -156,10 +156,16 @@ there every request needs a good Access token, also with a session cookie.
 
 Every model call goes through `services/access/src/model/`. It takes the model from
 `model_route` by job and the price from `model_price` for the day (UTC). Before a call it checks
-three caps: the worker's own (`budget.usd` on its card in `workers/`), the run's
+three caps: the worker's own (`budget.usd` on its card in `workers/`, per run), the run's
 (`task.budget_usd`) and the month's (`budget` row `month`, over the calendar month in UTC). Over a
 cap, or with no price, it makes no call: it writes the step as `skipped`, stops the task, and opens
 a `spend` item in the Queue. It signs in as `hq_access`, like the service.
+
+A call holds its worst case in `task.spent_usd` from just before it is sent until its step is
+written, so calls at the same time cannot pass a cap together. Each call is sent once and never
+again by itself: a failed call is a `failed` step, and whoever asked decides whether to ask again.
+If the step of a billed call cannot be written, the task is set to `failed` with a handover that
+says what was billed, and its hold stays counted.
 
 ### Read one file
 
