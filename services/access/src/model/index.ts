@@ -24,10 +24,12 @@
 //
 // After a call: exactly one step, before this returns. The tokens exactly as the provider gave
 // them, the cost from the price row of the model that answered, how long it took. The step puts
-// the real cost in the place of the hold. A call that failed writes a step "failed" with a cost
-// of 0: a provider does not bill a request it refused or could not answer. A reply that cannot
-// be read (no usage, say) still writes its step, priced at the worst case that was held, and
-// then the fault is thrown. A step that cannot be written fails the task and keeps the hold.
+// the real cost in the place of the hold. A call that failed writes a step "failed" (events.md,
+// "Money", rule 4). When the provider answered with an error status (4xx or 5xx) and no reply,
+// it refused the request and the step costs 0. Anything else (a timeout after the request was
+// sent, a lost connection, a reply cut after a 2xx) may have been billed: the step costs the
+// whole hold, and says so. A reply that cannot be read (no usage, say) still writes its step,
+// priced at the worst case that was held, and then the fault is thrown. A step that cannot be written fails the task and keeps the hold.
 // Holds whose runner is gone are released by a sweep at the start of each call
 // (releaseDeadHolds in src/data/money.ts).
 //
@@ -227,6 +229,15 @@ export function errorText(cause: unknown): string {
     return `${head}: ${cause.message}`;
   }
   return String(cause);
+}
+
+/**
+ * Whether the provider refused a call: it answered with an error status (4xx or 5xx) and no
+ * reply, so it billed nothing. Any other failure may have been billed (events.md, "Money", 4).
+ */
+export function refusedByProvider(cause: unknown): boolean {
+  const status = (cause as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status <= 599;
 }
 
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
@@ -538,21 +549,29 @@ export function createModel(deps: ModelDeps) {
 
     async function failedCall(cause: unknown): Promise<Answer> {
       const ended = clock.now();
-      const reason = errorText(cause);
+      // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
+      const refused = refusedByProvider(cause);
+      const reason = refused
+        ? errorText(cause)
+        : `it may have been billed, so it costs its worst case: ${errorText(cause)}`;
+      if (!refused) log(`model call for task ${taskId} failed and may have been billed: $${held}`);
       const step = await record(
         {
           ...base,
           kind: "model",
           verb: "asked",
           state: "failed",
-          costUsd: "0",
+          costUsd: refused ? "0" : held,
           ms: ended.getTime() - started.getTime(),
           error: cut(reason),
           message: card?.keepMessages ? { request, error: reason } : null,
           at: ended,
         },
         held,
-        `it failed, so nothing should be billed: ${reason}`.slice(0, 300),
+        (refused
+          ? `it was refused, so nothing should be billed: ${reason}`
+          : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
+        ).slice(0, 300),
       );
       return { ok: false, why: "failed", reason, step };
     }

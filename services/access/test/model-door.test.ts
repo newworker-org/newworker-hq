@@ -24,6 +24,7 @@ import {
   dayOf,
   errorText,
   monthOf,
+  refusedByProvider,
   withMargin,
 } from "../src/model/index.js";
 import { folderCards } from "../src/platform/node.js";
@@ -308,7 +309,20 @@ describe("the real provider, against a fetch that stays in this process", () => 
     const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
     const failed = await provider.create(ask).catch((cause: unknown) => cause);
     expect(errorText(failed)).toMatch(/^529 /);
+    expect(refusedByProvider(failed)).toBe(true);
     expect(sent).toBe(1);
+  });
+
+  it("only an error status of 4xx or 5xx is a refusal that costs 0 (events.md, Money, 4)", () => {
+    for (const status of [400, 429, 500, 529, 599]) {
+      expect([status, refusedByProvider(providerError(status))]).toEqual([status, true]);
+    }
+    for (const status of [200, 204, 304, 600]) {
+      expect([status, refusedByProvider(providerError(status))]).toEqual([status, false]);
+    }
+    expect(refusedByProvider(new TypeError("terminated"))).toBe(false);
+    expect(refusedByProvider(Object.assign(new Error("x"), { status: null }))).toBe(false);
+    expect(refusedByProvider(null)).toBe(false);
   });
 
   it("a call that runs past its time is sent once, never again: it may still be billed", async () => {
@@ -326,7 +340,9 @@ describe("the real provider, against a fetch that stays in this process", () => 
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     };
     const provider = anthropicProvider({ apiKey: "ornek-key", fetch: slow, callTimeoutMs: 50 });
-    await expect(provider.create(ask)).rejects.toThrow();
+    const failed = await provider.create(ask).catch((cause: unknown) => cause);
+    expect(failed).toBeInstanceOf(Error);
+    expect(refusedByProvider(failed)).toBe(false);
     expect(sent).toBe(1);
   });
 

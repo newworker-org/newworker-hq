@@ -11,7 +11,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
 import type { Data } from "../../src/data/index.js";
 import { MONTH_LOCK } from "../../src/data/money.js";
-import { type Ask, createModel, MONTH_LOCK_WAIT_MS, monthOf } from "../../src/model/index.js";
+import { anthropicProvider } from "../../src/model/anthropic.js";
+import {
+  type Answer,
+  type Ask,
+  createModel,
+  MONTH_LOCK_WAIT_MS,
+  monthOf,
+} from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
@@ -458,13 +465,131 @@ describe("a call that fails", () => {
       tokens_in: null,
     });
     expect(steps[0]?.error).toMatch(/^529 OverloadedError/);
-    // The hold is taken back: a failed call is not billed.
+    // The hold is taken back: a call the provider refused with a status is not billed.
     expect(await taskRow(taskId)).toMatchObject({
       state: "running",
       spent_usd: "0",
       held_usd: "0",
     });
     expect(await queueOf(taskId)).toEqual([]);
+  });
+});
+
+// events.md, "Money", rule 4: only an error status with no reply costs 0. Through the real
+// provider, with a fetch that never leaves this process.
+describe("a call that may have been billed", () => {
+  const JSON_TYPE = { "content-type": "application/json" };
+
+  /** The real provider. Counting answers 100 tokens; "messages" answers the call itself. */
+  function realModel(messages: (request: Request) => Promise<Response>, callTimeoutMs?: number) {
+    const provider = anthropicProvider({
+      apiKey: "ornek-key-123",
+      ...(callTimeoutMs === undefined ? {} : { callTimeoutMs }),
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.url.endsWith("/count_tokens")) {
+          return new Response(JSON.stringify({ input_tokens: 100 }), {
+            status: 200,
+            headers: JSON_TYPE,
+          });
+        }
+        return messages(request);
+      },
+    });
+    return createModel({
+      data: h.data,
+      provider,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+  }
+
+  /** One failed step at the whole hold (110 x 2 + 10 x 10 per million), moved into spent_usd. */
+  async function expectWholeHold(taskId: string, answer: Answer, error: RegExp) {
+    expect(answer).toMatchObject({ ok: false, why: "failed" });
+    if (answer.ok) return;
+    expect(answer.reason).toMatch(/may have been billed/);
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({
+      kind: "model",
+      verb: "asked",
+      state: "failed",
+      cost_usd: "0.00032",
+      model: BASE,
+      tokens_in: null,
+    });
+    expect(steps[0]?.error).toMatch(error);
+    expect(steps[0]?.error).toMatch(/may have been billed/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0.00032",
+      held_usd: "0",
+    });
+    expect(await queueOf(taskId)).toEqual([]);
+  }
+
+  it("a timeout after the request was sent costs the whole hold", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(
+      (request) =>
+        new Promise<Response>((_, fail) => {
+          request.signal.addEventListener("abort", () =>
+            fail(new DOMException("The operation was aborted.", "AbortError")),
+          );
+        }),
+      100,
+    ).ask(ask(taskId));
+    await expectWholeHold(taskId, answer, /APIConnectionTimeoutError: /);
+  });
+
+  it("a lost connection costs the whole hold", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(async () => {
+      throw new TypeError("fetch failed");
+    }).ask(ask(taskId));
+    await expectWholeHold(taskId, answer, /APIConnectionError: /);
+  });
+
+  it("a reply cut after the provider said 200 costs the whole hold", async () => {
+    const taskId = await newTask();
+    const full = JSON.stringify(reply(BASE, { input_tokens: 100, output_tokens: 10 }));
+    const answer = await realModel(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode(full.slice(0, 60)));
+          setTimeout(() => stream.error(new TypeError("terminated")), 10);
+        },
+      });
+      return new Response(body, { status: 200, headers: JSON_TYPE });
+    }).ask(ask(taskId));
+    await expectWholeHold(taskId, answer, /terminated/);
+  });
+
+  it("an error status with no reply (529) costs 0, and the hold goes", async () => {
+    const taskId = await newTask();
+    const answer = await realModel(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: "error",
+            error: { type: "overloaded_error", message: "Overloaded" },
+          }),
+          { status: 529, headers: JSON_TYPE },
+        ),
+    ).ask(ask(taskId));
+    expect(answer).toMatchObject({ ok: false, why: "failed" });
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ state: "failed", cost_usd: "0" });
+    expect(steps[0]?.error).toMatch(/^529 /);
+    expect(steps[0]?.error).not.toMatch(/may have been billed/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0",
+      held_usd: "0",
+    });
   });
 });
 
@@ -1048,7 +1173,7 @@ describe("a hold is never left behind", () => {
     expect(fake.sent).toHaveLength(1);
     const steps = await stepsOf(taskId);
     expect(steps).toHaveLength(1);
-    // Billed, so not "failed" (a failed step costs 0): priced at what was held.
+    // Billed, so "ok", not "failed": priced at what was held.
     expect(steps[0]).toMatchObject({
       kind: "model",
       state: "ok",
