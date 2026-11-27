@@ -25,7 +25,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 | `GET /api/brains` | `200 { brains: BrainCard[] }`, our own Brain first, then by name in Turkish order. Archived Brains are listed too, with their state | `401` |
 | `GET /api/brains/:slug` | `200 { brain: BrainCard, summary, sections: SectionCount[] }` | `401`, `404 not_found` |
 | `POST /api/brains` with `{ name, kind, state?, sector? }` | `201 { brain: BrainCard }`. `kind` is `company` or `sector`. With no `state`, a company Brain starts as `target` and a sector Brain as `sector`. A company Brain takes `target`, `prospect`, `customer` or `archived`; a sector Brain takes `sector` or `archived`. Anything else, `ours` included, is `400 bad_request`: there is one own Brain, made by the seed. The slug is made from the name, with Turkish letters folded | `400 bad_request`, `401`, `409 slug_taken` |
-| `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor }`. The screen asks again every second with the cursor it got. See `events.md` | `401` |
+| `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor }`. The screen asks again every second with the cursor it got. With no cursor, the latest 50 steps. With a cursor, the steps after it and up to 500 numbers behind it. At most 1,000 steps in one answer, oldest first. A cursor above every step there is (a database made again) is answered like no cursor. See `events.md` | `400 bad_request`: a cursor that is not 1 to 18 digits, or `after` given twice. `401` |
 
 `person` is `{ id, name, email, role }`.
 
@@ -33,7 +33,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 `SectionCount` is `{ code, name, color, us_only, pos, claims }`.
 
-`LiveStep` is one `run_step` row without `message`, plus the Brain's `slug` and `name`. It carries `seq`, the step's number. `cursor` is the highest `seq` sent so far, as text. An answer may hold steps the screen already has, because the service reads a short way behind the cursor: the screen drops them by `seq`.
+`LiveStep` is one `run_step` row without `message`, plus the Brain's `slug` and `name`. Until task A1c it may leave out `tokens_cache_write_1h`; the screen takes a missing one as empty. It carries `seq`, the step's number. `cursor` is the highest `seq` sent so far, as text. An answer may hold steps the screen already has, because the service reads a short way behind the cursor: the screen drops them by `seq`.
 
 ## Later phases
 

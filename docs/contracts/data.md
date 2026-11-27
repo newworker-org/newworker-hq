@@ -35,8 +35,22 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 8. **Ids only in tasks.** `task.input` holds ids, never content.
 9. **Levels, and no default.** Every record, passage, thing, claim and summary has a level (`sensitivity`): 1 public, 2 internal, 3 personal data, 4 secret. The database refuses any other number. See "Levels" below for who sets what.
 10. **Share links are capped in the database.** A request that comes through a share link has its own account. Of our data it can reach only what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing, and so does a link to an archived Brain. What that account can still do to the server itself is listed there too.
-11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`). A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
+11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`): that is `record.file_date`, the file's original modification time, given at the Keep step (see `intake.md`). Never the day the copy was made. A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
 12. **One person per address.** `person.email` is kept with A to Z in small letters and no space, tab or line break anywhere. The database refuses any other form, and the address is unique. Code writes it in that form and looks it up the same way.
+
+## Money in a task
+
+Three columns of `task` hold money, all in dollars:
+
+| Column | What it means |
+|---|---|
+| `budget_usd` | The run's cap. A call that would take spent plus held plus its worst case above it is not made |
+| `spent_usd` | Money spent: the cost of the steps written for this task, nothing else |
+| `held_usd` | Money held: the worst case of each call on its way, from just before it is sent until its step is written. Then the hold goes and the real cost goes into `spent_usd`. Never below 0 |
+
+Every cap counts spent plus held, so calls at the same moment cannot pass a cap together.
+
+`held_usd` came with migration 0004. Until task A1c moves them, the access service still puts its holds into `spent_usd`, so today `spent_usd` means "spent plus held" and `held_usd` stays 0. From A1c on each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
 
 ## Levels
 
@@ -88,7 +102,7 @@ The seal is a second lock, kept in the database, behind the code.
 
 It stops three things. A query that forgot to name its Brain gets no rows, not every Brain's rows. That holds as long as the Brain is named for one piece of work only, as "For the developer" below says. A share link cannot reach outside what its link allows, whatever the request asks for. The record service cannot read or write a claim, a thing or a summary at all.
 
-It does not stop the access service from naming any Brain. That service works for founders who may see every Brain, so it can name each of them, one after the other. The record service can do the same, for records and passages only. If text from outside ever became part of a SQL statement inside the access service, that statement could name any Brain too. That is why SQL takes parameters only and is never built from text, and why this is checked in review. Tasks, steps and Queue items are not sealed yet: Live and the Queue show every Brain to a founder. Closing them further is task C3.
+It does not stop the access service from naming any Brain. That service works for founders who may see every Brain, so it can name each of them, one after the other. The record service can do the same, for records, passages, its own steps' numbers and the follow-up tasks it starts. If text from outside ever became part of a SQL statement inside the access service, that statement could name any Brain too. That is why SQL takes parameters only and is never built from text, and why this is checked in review. Tasks, steps and Queue items are not sealed yet: Live and the Queue show every Brain to a founder. Closing them further is task C3.
 
 The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names one thing that must be refused or must come out a certain way.
 
@@ -100,11 +114,24 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits) |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
-| `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot make a task or change a budget | everything |
-| `run_step` | adds steps for its own two workers, on their own tasks. Cannot read steps | adds and reads. Nobody changes a step |
+| `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
+| `run_step` | adds steps for its own two workers, on their own tasks. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step | adds and reads. Nobody changes a step |
 | `worker_beat` | writes the beats of its own two workers | everything |
+| `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | people, sessions, share links, budgets, prices, audit, all other tables | nothing | reads and writes |
+
+### Follow-up tasks from the record service
+
+When the record service ends a task, it may start the next one, the way a card's `starts_on` says (`worker.md`, step 7 of the loop). The database allows a new task only when all of this holds:
+
+- Its worker has a `current` card whose `starts_on` names `record.parsed`. That is the one event of the record service today.
+- Its `parent_id` is a task of `parser` or `fetcher`, in the same Brain.
+- Its Brain is the Brain the record service named for this piece of work.
+- It has no money: `budget_usd`, `spent_usd` and `held_usd` are 0. The record service cannot write them, and gives only `brain_id`, `worker`, `kind`, `trigger`, `input`, `parent_id` and `dedupe`. `trigger` is `event`.
+- Everything else is the default: `queued`, now, not a dry run, asked by nobody, no handover.
+
+It cannot read the task it made. For one task per event, give `dedupe` (for example `sort:<record id>`) and write `insert … on conflict do nothing` with no column named: naming `dedupe` there would need a right to read it. A task with budget 0 makes no model call: the access service gives it its budget before its worker runs.
 
 ## Accounts in the database
 

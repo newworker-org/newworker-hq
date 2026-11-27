@@ -28,12 +28,12 @@ Version 1 of a card is the file. An edit made on the Agents page is a new row in
 ## The loop
 
 1. Take the next due task (`for update skip locked`), set a lease.
-2. Load the card version that is `current`. If the worker is paused, put the task back and stop.
+2. Load the card version that is `current`. If the worker is paused (`worker_switch`), put the task back and stop. The record service may read the switch and the current card of its own two workers for this.
 3. Build the request: the card's instructions (cached), the task's ids turned into content, the tools the card allows.
 4. Call the model through the money wrapper. Each reply and each tool call is a `run_step`.
 5. Tools run in our code. A tool can only do what the card's `reads` and `writes` allow, inside the task's Brain.
 6. Claims come back as structured output and are checked against the data contract before they are written. A claim without its passage is refused and counted.
-7. End: write a short handover, set the state, create follow-up tasks from `starts_on` rules.
+7. End: write a short handover, set the state, create follow-up tasks from `starts_on` rules. The record service ends its own tasks and may start such tasks too, with limits the database holds (`data.md`, "Follow-up tasks from the record service").
 
 A `dry_run` task does all of this and writes no claims. That is the Test button.
 
