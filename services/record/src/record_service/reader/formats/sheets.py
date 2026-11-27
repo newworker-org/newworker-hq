@@ -16,6 +16,8 @@ Excel writes some signs in text as _x000D_ and the like. They are turned back in
 
 One odd cell (a number cell that holds text, a missing shared text, a broken cell address)
 does not cost the workbook: that cell keeps what it holds as plain text, or is left empty.
+A row number above 1,048,576 or a cell past column XFD does: Excel has no such row or
+column, and openpyxl would walk every empty row up to it.
 
 openpyxl reads rows one by one in read-only mode, so a large sheet does not sit in memory
 as a grid. Reading stops at the row and cell limits, and the result says what was left out.
@@ -30,6 +32,7 @@ from typing import Any
 import openpyxl
 from openpyxl.utils.cell import coordinate_to_tuple
 from openpyxl.worksheet import _reader as cells_reader
+from openpyxl.xml.constants import SHEET_MAIN_NS
 
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
@@ -39,6 +42,10 @@ from .ooxml import Package
 _NUMBER_LIKE = re.compile(r"^[\d\s.,%+\-/:₺$€]+$")
 _HEADER_WITHIN = 10
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
+_LAST_ROW = 1_048_576
+_LAST_COLUMN = 16_384  # XFD
+_TEXT_TAG = f"{{{SHEET_MAIN_NS}}}t"
+_RUN_TAG = f"{{{SHEET_MAIN_NS}}}r"
 
 # --- one odd cell -------------------------------------------------------------------------
 # openpyxl turns each cell into a value in one function. When that fails on one cell, the
@@ -48,32 +55,52 @@ _parse_cell = cells_reader.WorkSheetParser.parse_cell
 _parse_row = cells_reader.WorkSheetParser.parse_row
 
 
+def _inline_text(element: Any) -> str | None:
+    """The text of an inline string cell: its own text and the text of each of its runs."""
+    found = element.find(cells_reader.INLINE_STRING)
+    if found is None:
+        return None
+    pieces = [found.findtext(_TEXT_TAG) or ""]
+    pieces += [run.findtext(_TEXT_TAG) or "" for run in found.findall(_RUN_TAG)]
+    return "".join(pieces) or None
+
+
 def _parse_cell_or_keep_it(parser: Any, element: Any) -> dict[str, Any]:
+    # openpyxl may fail before it counted the cell (a bad look number) or after it: so the
+    # column is counted here, from where the row stood before this cell.
+    before = parser.col_counter
     try:
         return dict(_parse_cell(parser, element))
     except (ValueError, TypeError, IndexError, KeyError, OverflowError, AttributeError):
         pass
-    address = element.get("r")
-    if address:
+    row, column = parser.row_counter, before + 1
+    if address := element.get("r"):
         try:
             row, column = coordinate_to_tuple(address)
         except (ValueError, TypeError):
-            row, column = parser.row_counter, parser.col_counter + 1
-    else:
-        row, column = parser.row_counter, parser.col_counter  # openpyxl counted it already
+            pass  # a broken address: the cell is the next one in its row
     parser.col_counter = column
-    held = element.findtext(cells_reader.VALUE_TAG)
-    # A number into the list of shared texts says nothing when that text is not there.
-    kept = None if element.get("t") == "s" else held
+    kind = element.get("t")
+    if kind == "inlineStr":
+        kept = _inline_text(element)
+    elif kind == "s":
+        kept = None  # a number into the list of shared texts says nothing without that text
+    else:
+        kept = element.findtext(cells_reader.VALUE_TAG)
     return {"row": row, "column": column, "value": kept, "data_type": "s", "style_id": 0}
 
 
 def _parse_row_or_count_it(parser: Any, row: Any) -> Any:
     try:
-        return _parse_row(parser, row)
+        number, cells = _parse_row(parser, row)
     except ValueError:
         row.attrib.pop("r", None)  # a row number that is not one: the row is the next one
-        return _parse_row(parser, row)
+        number, cells = _parse_row(parser, row)
+    if number > _LAST_ROW:
+        raise Skip(f"damaged: a sheet has a row numbered {number:,}, Excel stops at {_LAST_ROW:,}")
+    if any(cell["column"] > _LAST_COLUMN for cell in cells):
+        raise Skip("damaged: a sheet has a cell past column XFD, the last column Excel has")
+    return number, cells
 
 
 cells_reader.WorkSheetParser.parse_cell = _parse_cell_or_keep_it

@@ -369,6 +369,11 @@ ODD_CELLS = {
     "a missing shared text": ('<c r="C3" t="s"><v>7</v></c>', "Örnek B | 200"),
     "a broken cell address": ('<c r="ZZZZ3"><v>1</v></c>', "Örnek B | 200 | 1"),
     "a broken row number": ("", "Örnek B | 200"),
+    "a bad look number, no address": ('<c s="x"><v>7</v></c>', "Örnek B | 200 | 7"),
+    "an inline text with a bad look number": (
+        '<c r="C3" t="inlineStr" s="x"><is><t>Örnek</t><r><t> metin</t></r></is></c>',
+        "Örnek B | 200 | Örnek metin",
+    ),
     "a shared formula copy without its text": (
         '<c r="C3"><f t="shared" si="0"/></c>',
         "Örnek B | 200",
