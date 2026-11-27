@@ -1,0 +1,76 @@
+// One test model call through the money wrapper, inside a task for our own Brain, so the step
+// shows on Live with its cost (phase 1's gate: "one test model call logged with its cost").
+// "pnpm model:try" runs it with the real provider (src/cli/model-try.ts). Tests run it with a
+// fake one.
+
+import type { Data } from "../data/index.js";
+import type { Cards, Clock, ModelProvider } from "../platform/types.js";
+import { startBeat } from "../work/beat.js";
+import { createModel } from "./index.js";
+
+/** The worker name the test call's task and step carry. It has no card. */
+export const TRY_WORKER = "model-try";
+/** The run's cap of the test task. The call itself costs a small fraction of a cent. */
+export const TRY_BUDGET_USD = "0.01";
+export const TRY_PROMPT = "Say hello in Turkish in three words.";
+export const TRY_MAX_TOKENS = 256;
+
+export async function tryModel(deps: {
+  data: Data;
+  provider: ModelProvider;
+  cards: Cards;
+  clock: Clock;
+  log: (line: string) => void;
+}): Promise<{ ok: boolean; lines: string[] }> {
+  const { data, log } = deps;
+  const brainId = await data.ownBrainId();
+  if (!brainId) {
+    return { ok: false, lines: ["There is no own Brain yet. Run pnpm db:seed first."] };
+  }
+  const taskId = await data.startTask({
+    brainId,
+    worker: TRY_WORKER,
+    kind: "test",
+    trigger: "hand",
+    askedBy: null,
+    budgetUsd: TRY_BUDGET_USD,
+    dryRun: true,
+  });
+  const beat = await startBeat({ data, worker: TRY_WORKER, taskId, target: "model:try", log });
+  const model = createModel(deps);
+  try {
+    const answer = await model.ask({
+      job: "read",
+      task: { id: taskId, brainId, worker: TRY_WORKER },
+      target: "model:try",
+      messages: [{ role: "user", content: TRY_PROMPT }],
+      maxTokens: TRY_MAX_TOKENS,
+      effort: "low",
+    });
+    if (answer.ok) {
+      await data.endTask(taskId, "done", null);
+      const text = answer.message.content
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join(" ")
+        .trim();
+      const u = answer.message.usage;
+      return {
+        ok: true,
+        lines: [
+          `${answer.message.model} answered: ${text || "(no text)"}`,
+          `tokens: ${u.input_tokens} in, ${u.output_tokens} out`,
+          `cost: $${answer.costUsd}, step ${answer.step.n} of task ${taskId}, seq ${answer.step.seq}`,
+          "It shows on Live: GET /api/live",
+        ],
+      };
+    }
+    await data.endTask(taskId, "failed", answer.reason.slice(0, 200));
+    const where = answer.step ? `, step seq ${answer.step.seq}` : "";
+    return { ok: false, lines: [`No answer (${answer.why}): ${answer.reason}${where}`] };
+  } catch (cause) {
+    await data.endTask(taskId, "failed", null);
+    throw cause;
+  } finally {
+    await beat.stop();
+  }
+}

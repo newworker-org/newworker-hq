@@ -52,7 +52,7 @@ async function signedWithHeader(header: Record<string, unknown>): Promise<string
   const input = `${b64url(header)}.${b64url(claims)}`;
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
-    pair.privateKey as CryptoKey,
+    pair.privateKey as Parameters<typeof crypto.subtle.sign>[1],
     new TextEncoder().encode(input),
   );
   return `${input}.${Buffer.from(signature).toString("base64url")}`;

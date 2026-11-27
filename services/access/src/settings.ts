@@ -127,3 +127,31 @@ export function readSettings(env: Env): Settings {
 
   return { env: hqEnv, access, devSignInEmail };
 }
+
+/** The fake key that .env.example holds. It is taken as no key, so a copied file calls nothing. */
+export const EXAMPLE_ANTHROPIC_KEY = "sk-ant-ornek-not-a-real-key";
+
+export type ModelSettings = {
+  /** The Claude API key. Null when it is not set, or is still the example's fake one. */
+  anthropicApiKey: string | null;
+  /** Why there is no key, in plain words, when there is none. */
+  missing: string | null;
+};
+
+/**
+ * The settings of the model wrapper (src/model/). Kept apart from Settings, so the key is
+ * never part of what the rest of the service is handed.
+ */
+export function readModelSettings(env: Env): ModelSettings {
+  const key = value(env, "ANTHROPIC_API_KEY");
+  if (key === null) {
+    return { anthropicApiKey: null, missing: "ANTHROPIC_API_KEY is not set." };
+  }
+  if (key === EXAMPLE_ANTHROPIC_KEY) {
+    return {
+      anthropicApiKey: null,
+      missing: "ANTHROPIC_API_KEY is still the fake value from .env.example.",
+    };
+  }
+  return { anthropicApiKey: key, missing: null };
+}

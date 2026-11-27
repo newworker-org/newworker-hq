@@ -1,7 +1,14 @@
 // The settings, and every reason the service refuses to start.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readSettings, SettingsError } from "../src/settings.js";
+import {
+  EXAMPLE_ANTHROPIC_KEY,
+  readModelSettings,
+  readSettings,
+  SettingsError,
+} from "../src/settings.js";
 
 const ACCESS = { CF_ACCESS_TEAM_DOMAIN: "ornek.cloudflareaccess.com", CF_ACCESS_AUD: "ornek-aud" };
 
@@ -100,5 +107,27 @@ describe("settings", () => {
   ])("refuses %o", (env, words) => {
     expect(() => readSettings(env)).toThrow(SettingsError);
     expect(() => readSettings(env)).toThrow(words);
+  });
+});
+
+describe("the model wrapper's settings", () => {
+  it("no key, an empty key, and the fake key from .env.example are all no key", () => {
+    expect(readModelSettings({}).anthropicApiKey).toBeNull();
+    expect(readModelSettings({ ANTHROPIC_API_KEY: "  " }).anthropicApiKey).toBeNull();
+    const fake = readModelSettings({ ANTHROPIC_API_KEY: EXAMPLE_ANTHROPIC_KEY });
+    expect(fake.anthropicApiKey).toBeNull();
+    expect(fake.missing).toMatch(/fake value from \.env\.example/);
+  });
+
+  it(".env.example holds that fake key", () => {
+    const example = readFileSync(join(import.meta.dirname, "..", "..", "..", ".env.example"));
+    expect(example.toString("utf8")).toContain(`ANTHROPIC_API_KEY=${EXAMPLE_ANTHROPIC_KEY}\n`);
+  });
+
+  it("a key is taken as it is, without its outer spaces", () => {
+    expect(readModelSettings({ ANTHROPIC_API_KEY: " ornek-key " })).toEqual({
+      anthropicApiKey: "ornek-key",
+      missing: null,
+    });
   });
 });

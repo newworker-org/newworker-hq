@@ -4,6 +4,7 @@
 //
 // Nothing in this file may import a Node module: src/app.ts imports it.
 
+import type Anthropic from "@anthropic-ai/sdk";
 import type { JWTVerifyGetKey } from "jose";
 import type { Settings } from "../settings.js";
 
@@ -46,6 +47,37 @@ export interface Assets {
  * kept for a while. In tests: a key pair made in the test. Never the network in tests.
  */
 export type AccessKeys = JWTVerifyGetKey;
+
+/** One request to the model provider, as the Messages API takes it, without streaming. */
+export type ModelRequest = Anthropic.MessageCreateParamsNonStreaming;
+
+/**
+ * The model provider. Only the money wrapper (src/model/) holds one and calls it. The real one
+ * is src/model/anthropic.ts, on the official SDK, which uses fetch only and so runs on a Worker
+ * too. Tests hand in a fake. Nothing else in the service may call a provider.
+ */
+export interface ModelProvider {
+  /** The input tokens of a request, counted by the provider. Costs nothing and writes no step. */
+  countTokens(request: ModelRequest): Promise<number>;
+  /** One call. A refusal or a fault of the provider is thrown. */
+  create(request: ModelRequest): Promise<Anthropic.Message>;
+}
+
+/** The parts of a worker's card (docs/contracts/worker.md) that the money wrapper reads. */
+export type WorkerCard = {
+  worker: string;
+  /** Version 1 is the file in workers/. */
+  version: number;
+  /** The worker's own cap per run, in dollars, as plain decimal text. Null: no cap of its own. */
+  budgetUsd: string | null;
+  /** Keep the request and the reply in run_step.message. */
+  keepMessages: boolean;
+};
+
+/** Where cards come from. On Node: the folder workers/. Null when a worker has no card. */
+export interface Cards {
+  get(worker: string): Promise<WorkerCard | null>;
+}
 
 export interface Platform {
   settings: Settings;

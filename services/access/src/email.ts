@@ -6,13 +6,13 @@
 // looking such an address up would fail in the database (a 500) instead of finding nobody.
 
 const SPACING = /[ \t\n\r\f\v]/;
-const ZERO_BYTE = /\u0000/;
+const ZERO_BYTE = String.fromCharCode(0);
 
 /**
  * The address in its one form, or null when it cannot be one: empty, with spacing in it, or
  * with a zero byte in it.
  */
 export function normalEmail(email: string): string | null {
-  if (email === "" || SPACING.test(email) || ZERO_BYTE.test(email)) return null;
+  if (email === "" || SPACING.test(email) || email.includes(ZERO_BYTE)) return null;
   return email.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32));
 }

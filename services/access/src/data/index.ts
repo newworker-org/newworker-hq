@@ -14,6 +14,8 @@ import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
+import { liveSteps } from "./live.js";
+import { moneyPlan, type NewStep, type Refusal, refuse, spentBetween, writeStep } from "./money.js";
 import {
   addPerson,
   endSession,
@@ -23,8 +25,12 @@ import {
   switchOffPerson,
 } from "./people.js";
 import { asLogin, work } from "./tx.js";
+import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type { BrainPage } from "./brains.js";
+export type { LiveRow } from "./live.js";
+export type { MoneyPlan, NewStep, Refusal, WrittenStep } from "./money.js";
+export type { NewTask } from "./work.js";
 
 export type NewSession = {
   personId: string;
@@ -136,6 +142,25 @@ export function createData(pool: DbPool) {
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+
+    // ---------- Live ----------
+    liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
+
+    // ---------- money: only the model wrapper (src/model/) calls these ----------
+    moneyPlan: (input: Parameters<typeof moneyPlan>[1]) => work(pool, (tx) => moneyPlan(tx, input)),
+    /** One step, in its own short piece of work, so it is saved right after it got its number. */
+    writeStep: (step: NewStep) => work(pool, (tx) => writeStep(tx, step)),
+    /** The refused step, the task stopped and the "spend" Queue item: all, or none. */
+    refuseCall: (refusal: Refusal) => work(pool, (tx) => refuse(tx, refusal)),
+    spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
+
+    // ---------- tasks and beats ----------
+    ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),
+    startTask: (task: NewTask) => work(pool, (tx) => startTask(tx, task)),
+    endTask: (taskId: string, state: "done" | "failed", handover: string | null) =>
+      work(pool, (tx) => endTask(tx, taskId, state, handover)),
+    writeBeat: (beat: Parameters<typeof writeBeat>[1]) => work(pool, (tx) => writeBeat(tx, beat)),
+    endBeat: (worker: string, taskId: string) => work(pool, (tx) => endBeat(tx, worker, taskId)),
   };
 }
 

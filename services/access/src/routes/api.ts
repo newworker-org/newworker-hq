@@ -1,10 +1,11 @@
-// The calls of docs/contracts/api.md, phase 1, except Live (task A1b).
+// The calls of docs/contracts/api.md, phase 1.
 // Shapes are in packages/contracts/src/api.ts. Every refusal is { error: code }.
 
 import {
   type BrainState,
   brainReply,
   brainsReply,
+  liveReply,
   meReply,
   newBrain,
   newBrainReply,
@@ -14,7 +15,7 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
-import type { Data } from "../data/index.js";
+import type { Data, LiveRow } from "../data/index.js";
 import type { Platform } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 
@@ -23,6 +24,37 @@ export const ACCESS_SIGN_OUT = "/cdn-cgi/access/logout";
 
 /** A JSON body larger than this is refused before it is read. */
 const BODY_LIMIT_BYTES = 16 * 1024;
+
+/** A cursor is a step's number as the service sent it: digits only, and it fits in a bigint. */
+const CURSOR = /^[0-9]{1,18}$/;
+
+/** One step for the screen: numbers as numbers, the moment as text. "message" is not in a row. */
+function liveStepOf(row: LiveRow) {
+  return {
+    seq: Number(row.seq),
+    task_id: row.task_id,
+    n: row.n,
+    brain_id: row.brain_id,
+    worker: row.worker,
+    worker_version: row.worker_version,
+    kind: row.kind,
+    verb: row.verb,
+    target: row.target,
+    state: row.state,
+    model: row.model,
+    tokens_in: row.tokens_in,
+    tokens_out: row.tokens_out,
+    tokens_cache_read: row.tokens_cache_read,
+    tokens_cache_write: row.tokens_cache_write,
+    cost_usd: Number(row.cost_usd),
+    ms: row.ms,
+    claims: row.claims,
+    error: row.error,
+    at: row.at.toISOString(),
+    brain_slug: row.brain_slug,
+    brain_name: row.brain_name,
+  };
+}
 
 export function apiRoutes(platform: Platform, data: Data) {
   const api = new Hono<SignedIn>();
@@ -76,6 +108,16 @@ export function apiRoutes(platform: Platform, data: Data) {
     });
     if (made === "slug_taken") return c.json({ error: "slug_taken" }, 409);
     return c.json(newBrainReply.parse({ brain: made }), 201);
+  });
+
+  // The steps since the cursor, and a short way behind it (src/data/live.ts says how far).
+  api.get("/live", async (c) => {
+    const given = c.req.queries("after");
+    if (given !== undefined && (given.length !== 1 || !CURSOR.test(given[0] ?? ""))) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const { rows, cursor } = await data.liveSteps(given?.[0] ?? null);
+    return c.json(liveReply.parse({ steps: rows.map(liveStepOf), cursor }));
   });
 
   api.all("*", (c) => c.json({ error: "not_found" }, 404));
