@@ -8,6 +8,7 @@
 import { liveReply } from "@hq/contracts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
+import type { Data } from "../../src/data/index.js";
 import { type Ask, createModel, monthOf } from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
 import type { Cards } from "../../src/platform/types.js";
@@ -329,8 +330,94 @@ describe("a call that fails", () => {
       tokens_in: null,
     });
     expect(steps[0]?.error).toMatch(/^529 OverloadedError/);
-    expect((await taskRow(taskId))?.state).toBe("running");
+    // The hold is taken back: a failed call is not billed.
+    expect(await taskRow(taskId)).toMatchObject({ state: "running", spent_usd: "0" });
     expect(await queueOf(taskId)).toEqual([]);
+  });
+});
+
+describe("counting fails", () => {
+  const image = {
+    role: "user" as const,
+    content: [
+      {
+        type: "image" as const,
+        source: { type: "url" as const, url: "https://ornek.example.com/a.png" },
+      },
+      { type: "text" as const, text: "Özetle." },
+    ],
+  };
+  const pdf = {
+    role: "user" as const,
+    content: [
+      {
+        type: "document" as const,
+        source: { type: "url" as const, url: "https://ornek.example.com/100-sayfa.pdf" },
+      },
+    ],
+  };
+  const tool = { name: "ornek_ara", input_schema: { type: "object" as const } };
+
+  it.each([
+    ["an image by its address", { messages: [image] }],
+    ["a PDF by its address", { messages: [pdf] }],
+    ["tools", { tools: [tool] }],
+  ])("with %s: its size is not known, so no call; the task keeps running", async (_, more) => {
+    fake.count = new Error("count down");
+    const taskId = await newTask();
+    const answer = await model().ask(ask(taskId, more));
+    expect(answer).toMatchObject({ ok: false, why: "not_counted" });
+    expect(fake.sent).toEqual([]);
+    const steps = await stepsOf(taskId);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({ kind: "note", state: "skipped", cost_usd: "0" });
+    expect(steps[0]?.error).toMatch(/counting tokens failed/);
+    expect(await taskRow(taskId)).toMatchObject({ state: "running", spent_usd: "0" });
+    expect(await queueOf(taskId)).toEqual([]);
+  });
+
+  it("with an image sent in the request itself: one token per byte holds, and the call goes", async () => {
+    fake.count = new Error("count down");
+    const taskId = await newTask();
+    const inline = {
+      role: "user" as const,
+      content: [
+        {
+          type: "image" as const,
+          source: { type: "base64" as const, media_type: "image/png" as const, data: "iVBORw0K" },
+        },
+      ],
+    };
+    expect((await model().ask(ask(taskId, { messages: [inline] }))).ok).toBe(true);
+  });
+});
+
+describe("the reply names another model than the one routed", () => {
+  it("with a price: the step is priced at the model that answered", async () => {
+    fake.answersAs = DATED; // 3 and 3 on 2026-11-27; the routed model is 2 and 10
+    fake.usage = { input_tokens: 1000, output_tokens: 1000 };
+    const taskId = await newTask();
+    const answer = await model().ask(ask(taskId));
+    expect(answer).toMatchObject({ ok: true, costUsd: "0.006" });
+    expect((await stepsOf(taskId))[0]).toMatchObject({
+      model: DATED,
+      cost_usd: "0.006",
+      error: null,
+    });
+  });
+
+  it("with no price: priced as the routed model, and the step says so", async () => {
+    fake.answersAs = "ornek-model-unpriced";
+    fake.usage = { input_tokens: 1000, output_tokens: 1000 };
+    const taskId = await newTask();
+    const answer = await model().ask(ask(taskId));
+    // 1,000 x 2 + 1,000 x 10 = 12,000 per million.
+    expect(answer).toMatchObject({ ok: true, costUsd: "0.012" });
+    const step = (await stepsOf(taskId))[0];
+    expect(step).toMatchObject({ model: "ornek-model-unpriced", cost_usd: "0.012" });
+    expect(step?.error).toMatch(
+      /ornek-model-unpriced answered and has no price on 2026-11-27; priced as ornek-model-a/,
+    );
   });
 });
 
@@ -392,13 +479,81 @@ describe("a call that is refused before it is made", () => {
     expect((await stepsOf(taskId)).map((s) => s.state)).toEqual(["ok", "ok", "skipped"]);
   });
 
-  it("a task with no budget makes no call at all", async () => {
+  it("a task with no budget makes no call at all, and its tokens are not even counted", async () => {
     const taskId = await newTask({ budget: "0" });
     expect(await model().ask(ask(taskId))).toMatchObject({ ok: false, why: "cap" });
     await expectRefused(taskId, "cap", /the run's cap of \$0 would be passed/);
+    expect(fake.counted).toEqual([]);
   });
 
-  it("the worker's own cap, from its card, counts only that worker's steps in the run", async () => {
+  it("over a cap at max_tokens alone: refused before counting, so nothing is sent at all", async () => {
+    // max_tokens 10 at $10 a million output tokens is $0.0001, with no input at all.
+    const taskId = await newTask({ budget: "0.000099" });
+    const answer = await model().ask(ask(taskId));
+    expect(answer).toMatchObject({ ok: false, why: "cap" });
+    const { item } = await expectRefused(taskId, "cap", /at least \$0\.0001 more/);
+    expect(item?.payload).toMatchObject({ cap: "run", worst_usd: "0.0001" });
+    expect(fake.counted).toEqual([]);
+  });
+
+  it("under the cap at max_tokens alone, over it with the counted input: counted, not sent", async () => {
+    // The worst case is $0.00032 (see above), the first check $0.0001. A count was sent: that
+    // is the price of knowing the request's size, and it costs nothing.
+    fake.count = 100;
+    const taskId = await newTask({ budget: "0.0002" });
+    expect(await model().ask(ask(taskId))).toMatchObject({ ok: false, why: "cap" });
+    await expectRefused(taskId, "cap", /up to \$0\.00032 more/);
+    expect(fake.counted).toHaveLength(1);
+  });
+
+  it("five calls at once in one task whose cap fits one worst case: one is sent", async () => {
+    fake.count = 100; // worst 110 x 2 + 10 x 10 = 320 per million
+    fake.usage = { input_tokens: 100, output_tokens: 10 }; // 300 per million
+    fake.waitsMs = 300; // a call takes time, so the five are on their way together
+    const taskId = await newTask({ budget: "0.00032" });
+    const answers = await Promise.all([1, 2, 3, 4, 5].map(() => model().ask(ask(taskId))));
+    expect(fake.sent).toHaveLength(1);
+    expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    // Each of the others is refused at the cap, or finds the task stopped by a refusal before it:
+    // which, depends on when each one read the task.
+    const whys = answers.flatMap((a) => (a.ok ? [] : [a.why]));
+    expect(whys.every((why) => why === "cap" || why === "task_not_running")).toBe(true);
+    const caps = whys.filter((why) => why === "cap").length;
+    expect(caps).toBeGreaterThanOrEqual(1);
+    const steps = await stepsOf(taskId);
+    expect(steps.filter((s) => s.state === "ok")).toHaveLength(1);
+    expect(steps.filter((s) => s.state === "skipped")).toHaveLength(caps);
+    expect((await taskRow(taskId))?.state).toBe("stopped");
+    // The hold is gone: spent_usd is the real cost again.
+    expect((await taskRow(taskId))?.spent_usd).toBe("0.0003");
+  });
+
+  it("five calls at once in five tasks, with room in the month for one worst case: one is sent", async () => {
+    const [from, to] = monthOf(h.clock.now());
+    const spent = await h.data.spentBetween(from, to);
+    const cap = await asOwner<{ usd: string }>("select ($1::numeric + 0.00032)::text as usd", [
+      spent,
+    ]);
+    fake.count = 100;
+    fake.usage = { input_tokens: 100, output_tokens: 10 };
+    fake.waitsMs = 300;
+    try {
+      await monthCap(cap[0]?.usd ?? "0");
+      const tasks = await Promise.all([1, 2, 3, 4, 5].map(() => newTask()));
+      const answers = await Promise.all(tasks.map((t) => model().ask(ask(t))));
+      expect(fake.sent).toHaveLength(1);
+      expect(answers.filter((a) => a.ok)).toHaveLength(1);
+      const refused = answers.filter((a) => !a.ok);
+      expect(refused.map((a) => (a.ok ? "" : a.why))).toEqual(["cap", "cap", "cap", "cap"]);
+      expect(refused.every((a) => !a.ok && /the month's cap/.test(a.reason))).toBe(true);
+      // What the month spent stays under its cap.
+      expect(Number(await h.data.spentBetween(from, to))).toBeLessThanOrEqual(Number(cap[0]?.usd));
+    } finally {
+      await monthCap("1000");
+    }
+  });
+
+  it("the worker's own cap, from its card, counts the run's money", async () => {
     const cards = fakeCards({ "ornek-reader": { budgetUsd: "0.0005" } });
     const taskId = await newTask({ budget: "1" });
     fake.count = 10; // worst 122 per million
@@ -443,9 +598,13 @@ describe("a call that is refused before it is made", () => {
       fake = new FakeModel(h.clock);
       fake.count = 10;
       // Exactly the worst case more: it fits.
-      await monthCap(String(Number(spent) + 0.000122));
+      const exact = await asOwner<{ usd: string }>("select ($1::numeric + 0.000122)::text as usd", [
+        spent,
+      ]);
+      await monthCap(exact[0]?.usd ?? "0");
       expect(await h.data.spentBetween(from, to)).toBe(spent);
-      expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+      const fits = await model().ask(ask(await newTask()));
+      expect(fits.ok ? "ok" : fits.reason).toBe("ok");
     } finally {
       await monthCap("1000");
     }
@@ -585,6 +744,21 @@ describe("the beat", () => {
     expect(await beatOf(taskId)).toBeUndefined();
     expect(logs).toEqual([]);
   });
+
+  it("writes nothing after it stopped, also when told a new state then", async () => {
+    const taskId = await newTask();
+    const beat = await startBeat({
+      data: h.data,
+      worker: "ornek-reader",
+      taskId,
+      target: null,
+      log: (l) => logs.push(l),
+      everyMs: 1_000_000,
+    });
+    await beat.stop();
+    await beat.set({ state: "waiting", target: "https://ornek.example.com/late" });
+    expect(await beatOf(taskId)).toBeUndefined();
+  });
 });
 
 describe("pnpm model:try", () => {
@@ -666,5 +840,86 @@ describe("pnpm model:try", () => {
     expect(keys).toEqual(["ornek-key"]);
     expect(fake.sent).toHaveLength(1);
     expect(said.join("\n")).toMatch(/answered: Merhaba/);
+  });
+
+  it("a beat that cannot be taken away does not hide the answer", async () => {
+    const broken = {
+      ...h.data,
+      endBeat: async () => {
+        throw new Error("ornek: the database went away");
+      },
+    } as Data;
+    const result = await tryModel({
+      data: broken,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+    expect(result.ok).toBe(true);
+    expect(logs.some((l) => /could not be taken away: .*went away/.test(l))).toBe(true);
+  });
+});
+
+// Last in the file: these leave a hold in a failed task, which the month's cap then counts.
+describe("a billed reply whose step cannot be written", () => {
+  it("is tried three times, logged first, and the task is failed with what was billed", async () => {
+    const taskId = await newTask();
+    fake.count = 100; // worst case $0.00032
+    fake.usage = { input_tokens: 100, output_tokens: 10 };
+    let tries = 0;
+    const broken = {
+      ...h.data,
+      writeStep: async () => {
+        tries += 1;
+        throw new Error("ornek: the database went away");
+      },
+    } as Data;
+    const wrapper = createModel({
+      data: broken,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs: [0, 0],
+    });
+    await expect(wrapper.ask(ask(taskId))).rejects.toThrow(/went away/);
+    expect(fake.sent).toHaveLength(1);
+    expect(tries).toBe(3);
+    // What was billed is in the log before the step was tried.
+    const billed = logs.findIndex((l) => /billed \(ornek-model-a: 100 in, 10 out/.test(l));
+    const failed = logs.findIndex((l) => /was not written/.test(l));
+    expect(billed).toBeGreaterThanOrEqual(0);
+    expect(billed).toBeLessThan(failed);
+    expect(logs.some((l) => /cost \$0\.0003$/.test(l))).toBe(true);
+    // The task is not taken up again blindly: it is failed, says why, and its hold stays.
+    const task = await taskRow(taskId);
+    expect(task).toMatchObject({ state: "failed", spent_usd: "0.00032" });
+    expect(task?.handover).toMatch(/step could not be written \(.*100 in, 10 out.*\$0\.0003\)/);
+    expect(await stepsOf(taskId)).toEqual([]);
+  });
+
+  it("a write that fails once and then works: one step, nothing marked", async () => {
+    const taskId = await newTask();
+    let tries = 0;
+    const flaky = {
+      ...h.data,
+      writeStep: (...args: Parameters<Data["writeStep"]>) => {
+        tries += 1;
+        if (tries === 1) return Promise.reject(new Error("ornek: a blip"));
+        return h.data.writeStep(...args);
+      },
+    } as Data;
+    const wrapper = createModel({
+      data: flaky,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs: [0, 0],
+    });
+    expect((await wrapper.ask(ask(taskId))).ok).toBe(true);
+    expect(await stepsOf(taskId)).toHaveLength(1);
+    expect((await taskRow(taskId))?.state).toBe("running");
   });
 });

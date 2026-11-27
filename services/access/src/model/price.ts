@@ -186,6 +186,18 @@ function guessPrice(row: PriceRow, kind: PriceKind, tier: Tier): bigint {
 export type CacheUse = { m5: boolean; h1: boolean };
 
 /**
+ * Less than any call with this max_tokens can be refused for: max_tokens at the cheaper output
+ * price of the two tiers, and no input at all. Rounded down. If even this passes a cap, the
+ * call is refused before its tokens are counted, so nothing at all is sent.
+ */
+export function leastWorstCase(row: PriceRow, maxTokens: number): bigint {
+  const base = attoPerMillion(row, "out", "base");
+  const long = present(row, "out", "long");
+  const out = long !== null && long < base ? long : base;
+  return (BigInt(maxTokens) * out) / PER_MILLION;
+}
+
+/**
  * The most a call can cost: every input token at the dearest input-side price it may pay (the
  * plain input price, or a cache write or read the request asks for), and every token up to
  * max_tokens at the output price.

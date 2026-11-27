@@ -20,7 +20,13 @@ export type NewTask = {
   dryRun: boolean;
 };
 
-/** A task that starts at once: it is written as running, with no lease. Answers its id. */
+/**
+ * A task that starts at once: it is written as running, with no lease. Answers its id.
+ *
+ * For the later worker loop: a task that is "running" with lease_until null was started here,
+ * by a runner that holds it (pnpm model:try, for one). It has not lapsed. The loop must not take
+ * it up as if its lease ran out; only a lease_until in the past means its runner is gone.
+ */
 export async function startTask(tx: Tx, task: NewTask): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `insert into task (brain_id, worker, kind, trigger, asked_by, budget_usd, dry_run, state)
