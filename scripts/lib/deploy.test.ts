@@ -441,7 +441,12 @@ describe("the file reader's secrets", () => {
     const wranglerLine = body.slice(body.indexOf("env -u"), body.indexOf("--secrets-file"));
     expect(body.indexOf("env -u")).toBeGreaterThan(body.indexOf("record-secrets"));
     expect(wranglerLine).toContain("wrangler deploy");
-    for (const name of ["DATABASE_URL", "HQ_RECORD_DB_PASSWORD", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]) {
+    for (const name of [
+      "DATABASE_URL",
+      "HQ_RECORD_DB_PASSWORD",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY",
+    ]) {
       expect(wranglerLine).toContain(`-u ${name}`);
     }
     const config = readFileSync(join(REPO_ROOT, "infra", "record", "wrangler.jsonc"), "utf8");
