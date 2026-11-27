@@ -1,6 +1,6 @@
 // What differs between a laptop (Node) and the later host (a Cloudflare Worker with Hyperdrive).
-// The app is built from these interfaces only. Node versions are in ./node.ts. A Worker version
-// comes with the deploy task (X1 on docs/board.md).
+// The app is built from these interfaces only. Node versions are in ./node.ts, Worker versions
+// in ./worker.ts.
 //
 // Nothing in this file may import a Node module: src/app.ts imports it.
 
@@ -17,7 +17,7 @@ export interface DbClient {
   release(destroy?: boolean): void;
 }
 
-/** The database pool. On a laptop a "pg" pool, on the host a "pg" pool through Hyperdrive. */
+/** The database pool. On a laptop a "pg" pool, on a Worker one "pg" client per piece of work through Hyperdrive. */
 export interface DbPool {
   connect(): Promise<DbClient>;
 }

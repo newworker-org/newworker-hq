@@ -101,7 +101,7 @@ pnpm check
 ```
 
 This is what a pull request must pass, and what CI runs. It needs the database server to be up.
-It does lint and format (Biome, ruff), types (tsc, mypy), tests (vitest, pytest), the HQ build,
+It does lint and format (Biome, ruff), types (tsc, mypy), tests (vitest, pytest), the HQ build, the Worker's build (`wrangler deploy --dry-run`),
 and on a fresh database: the migrations twice, the seed twice, the drift test between the
 tables and `packages/contracts`, the access service's own database tests (signed in as
 `hq_access`), the record service's own database tests (signed in as `hq_record`), the leak probes in `db/probes/seal.sql` (each one tries
@@ -135,6 +135,27 @@ Parts of it, when you want one:
 The access service signs in to the database as `hq_access` (`ACCESS_DATABASE_URL`) and refuses
 to start as the owner. It also serves the built HQ page from `apps/hq/dist`
 (`pnpm --filter @hq/app build`), at http://localhost:8787.
+
+### The access service as a Worker, on a laptop
+
+The same app runs on Cloudflare as a Worker (`services/access/src/worker.ts`, settings in
+`services/access/wrangler.jsonc`). To try the Worker itself, after `pnpm --filter @hq/app build`:
+
+```sh
+cd services/access
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://hq_access:hq_access@localhost:54329/hq \
+  pnpm exec wrangler dev --var HQ_ENV:development --var DEV_SIGN_IN_EMAIL:ornek@example.com
+```
+
+It answers on http://localhost:8787. Without `HQ_ENV:development` it is production, and then it
+refuses to serve without the two Cloudflare Access values, and with `DEV_SIGN_IN_EMAIL`: every
+request gets 503 and the reason is in its log. `pnpm exec wrangler deploy --dry-run` builds it
+without sending anything.
+
+### Going live
+
+`docs/deploy.md`: what to set up on Cloudflare, Neon, Anthropic and GitHub, click by click, and
+the manual workflow `deploy` that does the rest.
 
 ### People who may sign in
 

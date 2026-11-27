@@ -98,3 +98,29 @@ describe("src/app.ts runs on a Worker too", () => {
     expect([...new Set(contracts.outside.map((s) => s.name))]).toEqual(["zod"]);
   });
 });
+
+describe("src/worker.ts, the Worker's entry", () => {
+  const graph = walk(join(SRC, "worker.ts"));
+
+  it("builds the same app, and never the Node platform or the Node entry", () => {
+    expect(graph.files).toEqual(
+      expect.arrayContaining(["app.ts", "worker-start.ts", "platform/worker.ts"]),
+    );
+    expect(graph.files).not.toContain("platform/node.ts");
+    expect(graph.files).not.toContain("server.ts");
+  });
+
+  it("no Node module, not even as a type", () => {
+    expect(graph.outside.filter((s) => NODE.has(s.name))).toEqual([]);
+  });
+
+  it("the app's packages, and pg for Hyperdrive in platform/worker.ts only", () => {
+    const others = graph.outside
+      .filter((s) => !s.typeOnly)
+      .filter((s) => ![...ALLOWED_PACKAGES, "pg"].includes(packageOf(s.name)));
+    expect(others).toEqual([]);
+    expect(graph.outside.filter((s) => packageOf(s.name) === "pg").map((s) => s.from)).toEqual([
+      "platform/worker.ts",
+    ]);
+  });
+});

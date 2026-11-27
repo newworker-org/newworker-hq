@@ -1,0 +1,49 @@
+// The access service as a Cloudflare Worker. docs/deploy.md says how it goes live.
+//
+// No account id, no secret and no real Hyperdrive id in this file. The deploy workflow
+// (.github/workflows/deploy.yml) writes wrangler.deploy.jsonc next to it with the Hyperdrive id
+// and the two Cloudflare Access values filled in ("scripts/deploy.ts cloudflare", the code is in
+// scripts/lib/deploy.ts), and deploys that.
+// The account id comes from CLOUDFLARE_ACCOUNT_ID.
+//
+// On a laptop: pnpm --filter @hq/access exec wrangler dev, with the hq_access address of a
+// local database in CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE and HQ_ENV set to
+// development (README.md, "Run each service").
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hq-access",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-20",
+  // The "pg" driver needs it. It is on by default from 2026-08-04, and said out loud here.
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Only our own address. No workers.dev address and no preview addresses: every way in goes
+  // through Cloudflare Access on hq.newworker.site.
+  "routes": [{ "pattern": "hq.newworker.site", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // The built HQ page (pnpm --filter @hq/app build). Every request runs the Worker first, so
+  // src/routes/page.ts answers as it does on Node: the same headers, index.html for the page's
+  // own links, 404 for a missing file. The binding serves files only, nothing else.
+  "assets": {
+    "directory": "../../apps/hq/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+
+  // The database, as the hq_access login. The id is filled in at deploy.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+
+  // Production, always. The deploy fills in CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD.
+  // DEV_SIGN_IN_EMAIL is never set here: the Worker refuses to start with it in production.
+  "vars": {
+    "HQ_ENV": "production",
+    "CF_ACCESS_TEAM_DOMAIN": "",
+    "CF_ACCESS_AUD": ""
+  },
+
+  "observability": { "enabled": true }
+}

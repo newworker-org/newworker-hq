@@ -1,0 +1,163 @@
+# Puts the HQ online at hq.newworker.site. Run by hand only: Actions, "deploy", "Run workflow".
+# docs/deploy.md says what must be set up first, click by click.
+#
+# What it does, in order, and it stops at the first step that fails:
+#   1. stops at once, and names each one, when a secret or a variable is missing
+#   2. checks that DATABASE_URL is Neon's direct address, not the pooled one
+#   3. the migrations, the seed and the three service logins, on that direct address. Never
+#      through Hyperdrive: the migrations need one session of their own. Then, when the run was
+#      given one, a person who may sign in
+#   4. builds the HQ page, makes or puts right the Hyperdrive config, deploys the Worker
+#   5. checks that a visitor without a sign-in is sent to Cloudflare Access
+#   6. only when asked: one real test model call (pnpm model:try)
+#
+# It runs only from main: picked on any other branch, it stops with a plain message and gets no
+# secret. The secrets are in the environment "production" when the plan has environments, or
+# else in the repository's own secrets (docs/deploy.md, step 8). Each step gets only the secrets it needs. No step prints a secret: GitHub hides the
+# values, and our scripts print a database address by its host only. Every action is pinned to
+# a commit, with its version in a comment, because a tag can be moved and this job holds the
+# database owner's address and the Cloudflare token.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      person_email:
+        description: "Optional: the e-mail of one person who may sign in (also listed in Cloudflare Access)"
+        type: string
+        default: ""
+      person_name:
+        description: "Optional: that person's name, as the HQ shows it"
+        type: string
+        default: ""
+      model_try:
+        description: "After the deploy, make one real test model call (pnpm model:try, cap $0.01)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  # Another branch's migrations would run on the real database, and cannot be undone.
+  not-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The deploy runs only from main
+        run: |
+          echo "The deploy runs only from main. Nothing was changed."
+          echo "Choose Run workflow again, with the branch main."
+          exit 1
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    # Where the secrets and the two variables are (docs/deploy.md, step 8). With the repository
+    # variable DEPLOY_ENVIRONMENT set to "production": the environment production, which only
+    # main may use, so a branch that edits this file gets none of them. Anything else, or not
+    # set, means no environment: the repository's own secrets, for a plan without environments.
+    # Only these two outcomes: no other name can be chosen here.
+    environment: ${{ vars.DEPLOY_ENVIRONMENT == 'production' && 'production' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: "false"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: no GitHub token is left in .git/config for later steps.
+          persist-credentials: false
+
+      - name: Stop if a secret is missing
+        run: bash scripts/deploy-check.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          HQ_GUEST_DB_PASSWORD: ${{ secrets.HQ_GUEST_DB_PASSWORD }}
+          HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1. It takes the pnpm version from package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check the database address
+        run: pnpm exec tsx scripts/deploy.ts address
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Migrations, on the direct address
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Seed (safe to repeat; keeps routes and budgets as they are)
+        run: pnpm db:seed
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: The three service logins
+        run: pnpm db:logins
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          HQ_GUEST_DB_PASSWORD: ${{ secrets.HQ_GUEST_DB_PASSWORD }}
+          HQ_RECORD_DB_PASSWORD: ${{ secrets.HQ_RECORD_DB_PASSWORD }}
+
+      - name: Add a person who may sign in, when one was given
+        run: pnpm exec tsx scripts/deploy.ts person
+        env:
+          # Through the environment, never pasted into the command: a name is text, not code.
+          PERSON_EMAIL: ${{ inputs.person_email }}
+          PERSON_NAME: ${{ inputs.person_name }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Build the HQ page
+        run: pnpm --filter @hq/app build
+
+      - name: Hyperdrive and the Worker's settings
+        run: pnpm exec tsx scripts/deploy.ts cloudflare
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+
+      - name: Deploy the Worker
+        working-directory: services/access
+        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check that Cloudflare Access stands in front
+        run: pnpm exec tsx scripts/deploy.ts front
+        env:
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+
+      - name: One real test model call
+        if: ${{ inputs.model_try }}
+        run: pnpm exec tsx scripts/deploy.ts model-try
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.HQ_ACCESS_DB_PASSWORD }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

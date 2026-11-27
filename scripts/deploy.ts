@@ -1,0 +1,106 @@
+// pnpm exec tsx scripts/deploy.ts <step>  -  the steps of the deploy workflow that are code.
+// .github/workflows/deploy.yml runs them in this order, around the migrations and the logins:
+//
+//   address     DATABASE_URL is a direct address of a database that is not on this machine
+//   cloudflare  makes or puts right the Hyperdrive config "hq-access" (as hq_access, caching
+//               off), checks the Worker's settings the way the Worker does, and writes
+//               services/access/wrangler.deploy.jsonc for "wrangler deploy"
+//   person      adds one person who may sign in (pnpm people:add), from PERSON_EMAIL and
+//               PERSON_NAME, signed in as hq_access. Nothing to do when PERSON_EMAIL is empty
+//   front       after the deploy: a request without a sign-in goes to Cloudflare Access
+//   model-try   one real model call (pnpm model:try), signed in as hq_access
+//
+// Each step reads only the environment. None prints a secret.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { modelTry } from "../services/access/src/cli/model-try.js";
+import { people } from "../services/access/src/cli/people.js";
+import { REPO_ROOT } from "./lib/config.js";
+import {
+  checkAccessInFront,
+  checkWorkerSettings,
+  DeployError,
+  deployConfig,
+  directOrigin,
+  ensureHyperdrive,
+} from "./lib/deploy.js";
+import { loginUrl } from "./lib/logins.js";
+
+const say = (line: string) => console.log(line);
+
+function need(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new DeployError(`${name} is not set.`);
+  return value;
+}
+
+/** The environment with ACCESS_DATABASE_URL: the direct address, signed in as hq_access. */
+function asAccess(): NodeJS.ProcessEnv {
+  const owner = need("DATABASE_URL");
+  directOrigin(owner);
+  return {
+    ...process.env,
+    ACCESS_DATABASE_URL: loginUrl(owner, "hq_access", need("HQ_ACCESS_DB_PASSWORD")),
+  };
+}
+
+async function main(step: string | undefined): Promise<number> {
+  switch (step) {
+    case "address": {
+      const origin = directOrigin(need("DATABASE_URL"));
+      say(`address: the direct address of ${origin.host}, database ${origin.database}`);
+      return 0;
+    }
+    case "cloudflare": {
+      const access = checkWorkerSettings(process.env);
+      const id = await ensureHyperdrive({
+        fetcher: fetch,
+        token: need("CLOUDFLARE_API_TOKEN"),
+        accountId: need("CLOUDFLARE_ACCOUNT_ID"),
+        origin: directOrigin(need("DATABASE_URL")),
+        accessPassword: need("HQ_ACCESS_DB_PASSWORD"),
+        say,
+      });
+      const folder = join(REPO_ROOT, "services", "access");
+      const text = deployConfig(readFileSync(join(folder, "wrangler.jsonc"), "utf8"), {
+        hyperdriveId: id,
+        ...access,
+      });
+      writeFileSync(join(folder, "wrangler.deploy.jsonc"), text);
+      say(
+        `cloudflare: wrote services/access/wrangler.deploy.jsonc (Access team ${access.teamDomain})`,
+      );
+      return 0;
+    }
+    case "front": {
+      const { teamDomain } = checkWorkerSettings(process.env);
+      await checkAccessInFront({ fetcher: fetch, teamDomain, say });
+      return 0;
+    }
+    case "person": {
+      const email = process.env.PERSON_EMAIL?.trim() ?? "";
+      const name = process.env.PERSON_NAME?.trim() ?? "";
+      if (!email && !name) {
+        say("person: nobody to add this time");
+        return 0;
+      }
+      if (!email || !name)
+        throw new DeployError("Give both the person's e-mail and name, or neither.");
+      return people(["add", email, name, "founder"], asAccess(), say);
+    }
+    case "model-try":
+      return modelTry(asAccess(), say);
+    default:
+      console.error("usage: tsx scripts/deploy.ts address|cloudflare|person|front|model-try");
+      return 2;
+  }
+}
+
+main(process.argv[2]).then(
+  (status) => process.exit(status),
+  (cause: unknown) => {
+    console.error(cause instanceof DeployError ? cause.message : String(cause));
+    process.exit(1);
+  },
+);

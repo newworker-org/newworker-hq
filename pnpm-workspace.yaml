@@ -15,6 +15,8 @@ catalog:
 # Package hygiene (docs/decisions/0003-technical-book.md, change 7).
 # A new release waits 7 days (in minutes) before it can be installed here.
 minimumReleaseAge: 10080
-# No package runs its own install script. esbuild has one and works without it.
+# No package runs its own install script. esbuild and workerd (wrangler's local runtime) have
+# one and work without it: their binaries come in their own platform packages.
 ignoredBuiltDependencies:
   - esbuild
+  - workerd
