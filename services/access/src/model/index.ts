@@ -305,6 +305,7 @@ export function createModel(deps: ModelDeps) {
       tokensOut: null,
       tokensCacheRead: null,
       tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
       ms: null,
       message: null,
     };
@@ -596,7 +597,11 @@ export function createModel(deps: ModelDeps) {
           tokensIn: usage.input_tokens,
           tokensOut: usage.output_tokens,
           tokensCacheRead: usage.cache_read_input_tokens,
-          tokensCacheWrite: usage.cache_creation_input_tokens,
+          // Split by how long they last, as they are priced. Empty when the reply says nothing
+          // of cache writes at all.
+          ...(usage.cache_creation_input_tokens == null && usage.cache_creation == null
+            ? { tokensCacheWrite: null, tokensCacheWrite1h: null }
+            : { tokensCacheWrite: tokens.cacheWrite5m, tokensCacheWrite1h: tokens.cacheWrite1h }),
           costUsd,
           ms: ended.getTime() - started.getTime(),
           error: cut(flag),

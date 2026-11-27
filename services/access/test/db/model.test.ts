@@ -112,6 +112,7 @@ type StepRow = {
   tokens_out: number | null;
   tokens_cache_read: number | null;
   tokens_cache_write: number | null;
+  tokens_cache_write_1h: number | null;
   cost_usd: string;
   ms: number | null;
   error: string | null;
@@ -123,7 +124,8 @@ type StepRow = {
 const stepsOf = (taskId: string) =>
   asOwner<StepRow>(
     `select n, brain_id, worker, worker_version, kind, verb, state, model, tokens_in, tokens_out,
-            tokens_cache_read, tokens_cache_write, cost_usd::text, ms, error, message, target, at
+            tokens_cache_read, tokens_cache_write, tokens_cache_write_1h, cost_usd::text, ms,
+            error, message, target, at
        from run_step where task_id = $1 order by n`,
     [taskId],
   );
@@ -212,6 +214,7 @@ describe("a call that is made", () => {
       tokens_out: 50,
       tokens_cache_read: null,
       tokens_cache_write: null,
+      tokens_cache_write_1h: null,
       cost_usd: "0.0007",
       ms: 1234,
       error: null,
@@ -238,10 +241,71 @@ describe("a call that is made", () => {
     await model().ask(ask(taskId));
     // 101 x 4 + 50 x 20 + 200 x 0.4 + 300 x 5 + 400 x 8 = 6,184 per million. 1,001 tokens.
     const steps = await stepsOf(taskId);
-    expect(steps.map((s) => [s.cost_usd, s.tokens_cache_read, s.tokens_cache_write])).toEqual([
-      ["0.00309", 200, 700],
-      ["0.006184", 200, 700],
+    // The 5-minute writes in tokens_cache_write, the 1-hour ones in tokens_cache_write_1h.
+    expect(
+      steps.map((s) => [
+        s.cost_usd,
+        s.tokens_cache_read,
+        s.tokens_cache_write,
+        s.tokens_cache_write_1h,
+      ]),
+    ).toEqual([
+      ["0.00309", 200, 300, 400],
+      ["0.006184", 200, 300, 400],
     ]);
+  });
+
+  it("cache writes the provider did not split by time are stored as 1-hour ones, the dearer kind", async () => {
+    const taskId = await newTask();
+    const usages = [
+      { cache_creation_input_tokens: 700, cache_creation: null }, // not split at all
+      {
+        cache_creation_input_tokens: 700, // split in part: 300 + 100, and 300 not said
+        cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 100 },
+      },
+      { cache_creation_input_tokens: 0 }, // none written
+    ];
+    for (const usage of usages) {
+      fake.usage = { input_tokens: 10, output_tokens: 10, ...usage };
+      expect((await model().ask(ask(taskId))).ok).toBe(true);
+    }
+    const steps = await stepsOf(taskId);
+    expect(steps.map((s) => [s.tokens_cache_write, s.tokens_cache_write_1h])).toEqual([
+      [0, 700],
+      [300, 400],
+      [0, 0],
+    ]);
+    // 10 x 2 + 10 x 10 = 120 per million, plus 700 x 4, then 300 x 2.5 + 400 x 4, then nothing.
+    expect(steps.map((s) => s.cost_usd)).toEqual(["0.00292", "0.00247", "0.00012"]);
+  });
+
+  it("Live sends both kinds of cache write", async () => {
+    const taskId = await newTask();
+    fake.usage = {
+      input_tokens: 100,
+      output_tokens: 50,
+      cache_creation_input_tokens: 700,
+      cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 400 },
+    };
+    const answer = await model().ask(ask(taskId));
+    if (!answer.ok) throw new Error("the call was refused");
+    const reply = await h.call(`/api/live?after=${answer.step.seq - 1}`);
+    const raw = (reply.json as { steps: { seq: number }[] }).steps.find(
+      (s) => s.seq === answer.step.seq,
+    );
+    expect(raw).toMatchObject({ tokens_cache_write: 300, tokens_cache_write_1h: 400 });
+    expect(liveReply.parse(reply.json).steps.length).toBeGreaterThan(0);
+    // A step with no cache at all sends both as empty, never leaves one out.
+    const plain = await newTask();
+    fake.usage = { input_tokens: 1, output_tokens: 1 };
+    const second = await model().ask(ask(plain));
+    if (!second.ok) throw new Error("the call was refused");
+    const again = await h.call(`/api/live?after=${second.step.seq - 1}`);
+    const row = (again.json as { steps: Record<string, unknown>[] }).steps.find(
+      (s) => s.seq === second.step.seq,
+    );
+    expect(row).toHaveProperty("tokens_cache_write_1h", null);
+    expect(row).toHaveProperty("tokens_cache_write", null);
   });
 
   it("the price is the row valid on the day of the call", async () => {

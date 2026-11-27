@@ -267,7 +267,10 @@ export type NewStep = {
   tokensIn: number | null;
   tokensOut: number | null;
   tokensCacheRead: number | null;
+  /** Cache writes that last 5 minutes. */
   tokensCacheWrite: number | null;
+  /** Cache writes that last 1 hour, and those the provider did not split by time. */
+  tokensCacheWrite1h: number | null;
   costUsd: string;
   ms: number | null;
   error: string | null;
@@ -293,9 +296,9 @@ export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<W
   const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
     `insert into run_step (task_id, n, brain_id, worker, worker_version, kind, verb, target, state,
                            model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
-                           cost_usd, ms, error, message, at)
+                           tokens_cache_write_1h, cost_usd, ms, error, message, at)
      values ($1, (select coalesce(max(n), 0) + 1 from run_step where task_id = $1), $2, $3, $4,
-             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::numeric, $15, $16, $17::jsonb, $18)
+             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18::jsonb, $19)
      returning n, seq::text, brain_id`,
     [
       step.taskId,
@@ -311,6 +314,7 @@ export async function writeStep(tx: Tx, step: NewStep, release = "0"): Promise<W
       step.tokensOut,
       step.tokensCacheRead,
       step.tokensCacheWrite,
+      step.tokensCacheWrite1h,
       step.costUsd,
       step.ms,
       step.error,

@@ -38,6 +38,7 @@ export type LiveRow = {
   tokens_out: number | null;
   tokens_cache_read: number | null;
   tokens_cache_write: number | null;
+  tokens_cache_write_1h: number | null;
   cost_usd: string;
   ms: number | null;
   claims: number;
@@ -50,7 +51,8 @@ export type LiveRow = {
 // Every column but "message", by name. Never "s.*".
 const STEP_COLUMNS = `s.seq::text as seq, s.task_id, s.n, s.brain_id, s.worker, s.worker_version,
   s.kind, s.verb, left(s.target, ${TEXT_CUT}) as target, s.state, s.model, s.tokens_in,
-  s.tokens_out, s.tokens_cache_read, s.tokens_cache_write, s.cost_usd::text as cost_usd, s.ms,
+  s.tokens_out, s.tokens_cache_read, s.tokens_cache_write, s.tokens_cache_write_1h,
+  s.cost_usd::text as cost_usd, s.ms,
   s.claims, left(s.error, ${TEXT_CUT}) as error, s.at, b.slug as brain_slug, b.name as brain_name`;
 
 async function latest(tx: Tx): Promise<LiveRow[]> {
