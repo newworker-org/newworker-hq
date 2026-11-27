@@ -88,7 +88,7 @@ WriteOutcome = Literal["written", "already_read", "not_found"]
 
 
 def is_uuid(value: object) -> TypeGuard[str]:
-    return isinstance(value, str) and bool(_UUID.match(value))
+    return isinstance(value, str) and bool(_UUID.fullmatch(value))
 
 
 async def connect(url: str, *, max_size: int = 4) -> asyncpg.Pool:

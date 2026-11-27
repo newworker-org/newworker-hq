@@ -4,23 +4,32 @@ the reading child gets when the file came from R2. No database, no Cloudflare.""
 import ast
 import asyncio
 import contextlib
+import shutil
 import stat
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Iterator
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from fake_r2 import BUCKET, FakeR2, fake_r2
+from fake_r2 import BUCKET, KEY_ID, SECRET, FakeR2, fake_r2
 
 from record_service import runner
 from record_service.r2 import READ_FOLDER_PREFIX, R2Settings, R2Storage, sign
 from record_service.reading.isolate import clear_stale_folders, read_in_child
 from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits, RunnerSettings, SettingsError, read_settings
-from record_service.storage import LocalStorage, StorageError, raw_key, text_key
+from record_service.storage import (
+    LocalStorage,
+    StorageError,
+    StorageUnavailable,
+    raw_key,
+    text_key,
+)
 
 BRAIN = "00000000-0000-4000-8000-00000000000a"
 RECORD = "00000000-0000-4000-8000-0000000000b1"
@@ -31,8 +40,8 @@ EU = "https://" + "0" * 32 + ".eu.r2.cloudflarestorage.com"
 R2_ENV = {
     "R2_ENDPOINT": EU,
     "R2_BUCKET": "hq-files",
-    "R2_ACCESS_KEY_ID": "ornek-key-id",
-    "R2_SECRET_ACCESS_KEY": "ornek-secret-not-real",
+    "R2_ACCESS_KEY_ID": KEY_ID,
+    "R2_SECRET_ACCESS_KEY": SECRET,
 }
 
 
@@ -43,21 +52,40 @@ def r2() -> Iterator[FakeR2]:
 
 
 @pytest.fixture(autouse=True)
-def own_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Downloads go to a temporary folder of this test's own, so a test can see it is empty."""
-    folder = tmp_path / "temp"
-    folder.mkdir()
+def own_temp(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Downloads and reading folders go to a temporary folder of this test's own, so a test
+    can see it is empty. Under the system's own one, and enterable by others: a root runner's
+    child reads as another user, and must reach its reading folder (reading/isolate.py)."""
+    folder = Path(tempfile.mkdtemp(prefix="hq-test-"))
+    folder.chmod(0o711)
     monkeypatch.setattr(tempfile, "tempdir", str(folder))
-    return folder
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def left_in(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.iterdir())
 
 
-def test_the_signature_is_amazons_own_example() -> None:
-    # "Example: GET Object" on Amazon's page "Authenticating Requests: Using the Authorization
-    # Header (AWS Signature Version 4)". The key pair is Amazon's published example, not ours.
+def until(check: Callable[[], bool], seconds: float = 5.0) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.02)
+    return check()
+
+
+# ---------- the signature, pinned to Amazon's own examples ----------
+# Both are on Amazon's page "Authenticating Requests: Using the Authorization Header (AWS
+# Signature Version 4)", with Amazon's published example key pair, not ours.
+AMAZON_KEY = {
+    "access_key_id": "AKIAIOSFODNN7EXAMPLE",
+    "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+}
+
+
+def test_the_signature_is_amazons_own_get_example() -> None:
     signed = sign(
         method="GET",
         host="examplebucket.s3.amazonaws.com",
@@ -66,14 +94,46 @@ def test_the_signature_is_amazons_own_example() -> None:
         payload_sha256="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         when=datetime(2013, 5, 24, tzinfo=UTC),
         region="us-east-1",
-        access_key_id="AKIAIOSFODNN7EXAMPLE",
-        secret_access_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        **AMAZON_KEY,
     )
     assert signed["authorization"] == (
         "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
         "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
         "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
     )
+
+
+def test_the_signature_is_amazons_own_put_example_also_from_a_time_not_in_utc() -> None:
+    signed = sign(
+        method="PUT",
+        host="examplebucket.s3.amazonaws.com",
+        path="/test%24file.text",
+        headers={
+            "Date": "Fri, 24 May 2013 00:00:00 GMT",
+            "x-amz-storage-class": "REDUCED_REDUNDANCY",
+        },
+        payload_sha256="44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072",
+        # 03:00 in UTC+3 is 00:00 UTC: the date in the signature must be the UTC one.
+        when=datetime(2013, 5, 24, 3, tzinfo=timezone(timedelta(hours=3))),
+        region="us-east-1",
+        **AMAZON_KEY,
+    )
+    assert signed["x-amz-date"] == "20130524T000000Z"
+    assert signed["authorization"].endswith(
+        "SignedHeaders=date;host;x-amz-content-sha256;x-amz-date;x-amz-storage-class, "
+        "Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"
+    )
+
+
+def test_requests_are_signed_for_r2_s_own_region(r2: FakeR2) -> None:
+    # The stand-in takes only "auto", the region R2's S3 page names.
+    other = R2Settings(r2.endpoint, BUCKET, KEY_ID, SECRET, region="us-west-2")
+    with pytest.raises(StorageUnavailable, match="403"):
+        R2Storage(other).put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
+    R2Storage(r2.settings()).put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
+
+
+# ---------- reads and writes ----------
 
 
 def test_text_is_kept_and_read_back_and_the_copy_is_removed_after(
@@ -102,16 +162,20 @@ def test_a_file_is_copied_in_byte_for_byte(r2: FakeR2, tmp_path: Path) -> None:
         assert path.read_bytes() == source.read_bytes()
 
 
-def test_a_missing_copy_says_so_and_leaves_nothing(r2: FakeR2, own_temp: Path) -> None:
+def test_only_a_missing_copy_is_the_file_s_fault(r2: FakeR2, own_temp: Path) -> None:
     with (
         pytest.raises(StorageError, match="the stored copy is missing"),
         R2Storage(r2.settings()).local_copy(raw_key(BRAIN, SHA)),
     ):
         pass
+    assert not issubclass(StorageUnavailable, StorageError)
     assert left_in(own_temp) == []
 
 
-@pytest.mark.parametrize("key", ["", "/etc/passwd", "../x", "a/../../x", "a//b", "a b", "a?b"])
+@pytest.mark.parametrize(
+    "key",
+    ["", "/etc/passwd", "../x", "a/../../x", "a//b", "a b", "a?b", "a/b\n", "a\n/b", "ö/x"],
+)
 def test_a_key_that_is_not_plain_is_refused_before_any_call(r2: FakeR2, key: str) -> None:
     store = R2Storage(r2.settings())
     with pytest.raises(StorageError):
@@ -121,12 +185,39 @@ def test_a_key_that_is_not_plain_is_refused_before_any_call(r2: FakeR2, key: str
     assert r2.seen == []
 
 
-def test_a_wrong_key_writes_nothing(r2: FakeR2) -> None:
-    store = R2Storage(r2.settings(secret="ornek-wrong"))
-    with pytest.raises(StorageError, match="R2 answered 403 to a write"):
-        store.put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
-    with pytest.raises(StorageError, match="R2 answered 403 to a read"):
-        R2Storage(r2.settings(secret="ornek-wrong")).local_copy(raw_key(BRAIN, SHA)).__enter__()
+@pytest.mark.parametrize("status", [500, 503, 429, 403, 400, 301, 204, 206])
+def test_any_answer_but_200_or_404_to_a_read_is_tried_again_later(
+    r2: FakeR2, own_temp: Path, status: int
+) -> None:
+    r2.objects[raw_key(BRAIN, SHA)] = b"Ornek"
+    r2.statuses = [status]
+    with (
+        pytest.raises(StorageUnavailable, match=f"R2 answered {status} to a read"),
+        R2Storage(r2.settings()).local_copy(raw_key(BRAIN, SHA)),
+    ):
+        pass
+    assert left_in(own_temp) == []
+    with R2Storage(r2.settings()).local_copy(raw_key(BRAIN, SHA)) as path:  # the next goes
+        assert path.read_bytes() == b"Ornek"
+
+
+@pytest.mark.parametrize("status", [500, 503, 429, 403, 400, 301, 204])
+def test_any_answer_but_200_to_a_write_is_tried_again_later(r2: FakeR2, status: int) -> None:
+    r2.statuses = [status]
+    with pytest.raises(StorageUnavailable, match=f"R2 answered {status} to a write"):
+        R2Storage(r2.settings()).put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
+    assert r2.objects == {}
+
+
+def test_a_wrong_key_writes_nothing_and_is_tried_again_later(r2: FakeR2) -> None:
+    wrong = r2.settings(secret="0" * 64)
+    with pytest.raises(StorageUnavailable, match="R2 answered 403 to a write"):
+        R2Storage(wrong).put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
+    with (
+        pytest.raises(StorageUnavailable, match="R2 answered 403 to a read"),
+        R2Storage(wrong).local_copy(raw_key(BRAIN, SHA)),
+    ):
+        pass
     assert r2.objects == {}
 
 
@@ -134,22 +225,101 @@ def test_an_upload_cut_off_halfway_leaves_nothing_under_the_key(r2: FakeR2) -> N
     store = R2Storage(r2.settings())
     key = text_key(BRAIN, RECORD, SHA)
     r2.cut_next_put = True
-    with pytest.raises(StorageError, match="the call broke off|did not confirm the write"):
+    with pytest.raises(StorageUnavailable, match="the call broke off|did not confirm the write"):
         store.put_text(key, "Örnek " * 10_000)
     assert key not in r2.objects
     store.put_text(key, "Örnek")  # the next one goes through
     assert r2.objects[key] == "Örnek".encode()
 
 
-def test_r2_that_does_not_answer_is_a_storage_error(own_temp: Path) -> None:
-    gone = R2Settings(
-        endpoint="http://127.0.0.1:9", bucket=BUCKET, access_key_id="k", secret_access_key="s"
-    )
-    with pytest.raises(StorageError, match="R2 could not be reached"):
+def test_r2_that_does_not_answer_is_tried_again_later(own_temp: Path) -> None:
+    gone = R2Settings(endpoint="http://127.0.0.1:9", bucket=BUCKET, access_key_id=KEY_ID,
+                      secret_access_key=SECRET)  # fmt: skip
+    with pytest.raises(StorageUnavailable, match="R2 could not be reached"):
         R2Storage(gone).put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
-    with pytest.raises(StorageError, match="R2 could not be reached"):
-        R2Storage(gone).local_copy(raw_key(BRAIN, SHA)).__enter__()
+    with (
+        pytest.raises(StorageUnavailable, match="R2 could not be reached"),
+        R2Storage(gone).local_copy(raw_key(BRAIN, SHA)),
+    ):
+        pass
     assert left_in(own_temp) == []
+
+
+def in_time(call: Callable[[], object], seconds: float) -> BaseException | None:
+    """Runs `call` in a thread; fails the test if it has not ended after `seconds`."""
+    raised: list[BaseException] = []
+
+    def go() -> None:
+        try:
+            call()
+        except BaseException as error:  # noqa: B036 - handed back to the test
+            raised.append(error)
+
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    assert not thread.is_alive(), f"the call was still going after {seconds} s"
+    return raised[0] if raised else None
+
+
+def test_a_download_that_trickles_is_cut_off_at_the_call_s_time_limit(
+    r2: FakeR2, own_temp: Path
+) -> None:
+    r2.objects[raw_key(BRAIN, SHA)] = b"x" * 1000
+    r2.trickle_seconds = 0.05  # one byte every 50 ms: each read is quick, the whole is not
+    store = R2Storage(r2.settings(), call_seconds=1.0, socket_seconds=5.0)
+
+    def read() -> None:
+        with store.local_copy(raw_key(BRAIN, SHA)):
+            pass
+
+    started = time.monotonic()
+    error = in_time(read, 5.0)
+    assert isinstance(error, StorageUnavailable) and "took longer than 1 s" in str(error)
+    assert time.monotonic() - started < 3
+    assert left_in(own_temp) == []
+
+
+@pytest.mark.parametrize("what", ["read", "write"])
+def test_r2_that_never_answers_is_cut_off(r2: FakeR2, what: str) -> None:
+    r2.stall = True
+    store = R2Storage(r2.settings(), call_seconds=60.0, socket_seconds=0.5)
+
+    def call() -> None:
+        if what == "read":
+            with store.local_copy(raw_key(BRAIN, SHA)):
+                pass
+        else:
+            store.put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
+
+    error = in_time(call, 5.0)
+    assert isinstance(error, StorageUnavailable), error
+
+
+def test_no_error_holds_the_secret(r2: FakeR2) -> None:
+    store = R2Storage(r2.settings())
+    gone = R2Storage(R2Settings("http://127.0.0.1:9", BUCKET, KEY_ID, SECRET))
+
+    def read(on: R2Storage) -> None:
+        with on.local_copy(raw_key(BRAIN, SHA)):
+            pass
+
+    def write(on: R2Storage) -> None:
+        on.put_text(text_key(BRAIN, RECORD, SHA), "Örnek")
+
+    words: list[str] = []
+    for setup in ("403", "503", "cut", "gone"):
+        for call in (read, write):
+            if setup in ("403", "503"):
+                r2.statuses.append(int(setup))
+            r2.cut_next_put = setup == "cut"
+            try:
+                call(gone if setup == "gone" else store)
+            except (StorageUnavailable, StorageError) as error:
+                words.append(f"{error!r} {error.args} {error.__cause__!r}")
+    assert len(words) == 8
+    assert not any(SECRET in w for w in words)
+    assert SECRET not in repr(store.settings)
 
 
 # ---------- settings ----------
@@ -165,13 +335,11 @@ def test_no_r2_setting_means_the_folder_on_a_laptop() -> None:
 
 def test_all_four_settings_mean_r2_and_the_secret_is_never_printed() -> None:
     settings = read_settings({**URL, **R2_ENV, "HQ_ENV": "production"})
+    assert settings.production
     assert settings.r2 == R2Settings(
-        endpoint=EU,
-        bucket="hq-files",
-        access_key_id="ornek-key-id",
-        secret_access_key="ornek-secret-not-real",
+        endpoint=EU, bucket="hq-files", access_key_id=KEY_ID, secret_access_key=SECRET
     )
-    assert "ornek-secret-not-real" not in repr(settings)
+    assert SECRET not in repr(settings)
     store, where = runner.storage_for(settings)
     assert isinstance(store, R2Storage)
     assert where == "R2 bucket hq-files"
@@ -192,13 +360,19 @@ def test_production_keeps_files_only_in_r2() -> None:
         ({"R2_ENDPOINT": EU.replace("https://", "https://user:pw@")}, "EU"),
         ({"R2_BUCKET": "HQ_Files"}, "R2_BUCKET"),
         ({"R2_BUCKET": "-hq"}, "R2_BUCKET"),
+        ({"R2_BUCKET": "hq files"}, "R2_BUCKET"),
+        ({"R2_ACCESS_KEY_ID": "ornek-key-id"}, "R2_ACCESS_KEY_ID must be 32"),
+        ({"R2_ACCESS_KEY_ID": KEY_ID[:16] + "\n" + KEY_ID[17:]}, "R2_ACCESS_KEY_ID must be 32"),
+        ({"R2_ACCESS_KEY_ID": KEY_ID.upper()}, "R2_ACCESS_KEY_ID must be 32"),
+        ({"R2_SECRET_ACCESS_KEY": "ornek-secret"}, "R2_SECRET_ACCESS_KEY must be 64"),
     ],
 )
 def test_r2_settings_that_are_not_right_stop_the_runner_in_production(
     changed: dict[str, str], words: str
 ) -> None:
-    with pytest.raises(SettingsError, match=words):
+    with pytest.raises(SettingsError, match=words) as raised:
         read_settings({**URL, **R2_ENV, **changed, "HQ_ENV": "production"})
+    assert SECRET not in str(raised.value)
 
 
 def test_off_production_only_a_local_stand_in_may_be_plain_http() -> None:
@@ -208,7 +382,7 @@ def test_off_production_only_a_local_stand_in_may_be_plain_http() -> None:
         read_settings({**URL, **R2_ENV, "R2_ENDPOINT": "http://r2.example.com"})
 
 
-# ---------- the reading child ----------
+# ---------- the runner around the store ----------
 
 
 def test_the_child_reads_the_downloaded_copy_with_no_r2_setting_and_no_network(
@@ -233,6 +407,7 @@ def test_the_child_reads_the_downloaded_copy_with_no_r2_setting_and_no_network(
 
     found = asyncio.run(go())
     assert isinstance(found, Reading), found
+    assert found.state == "parsed", found.reason
     assert found.title is not None
     env_part, net_part = found.title.removeprefix("env=").split(" net=")
     names = set(ast.literal_eval(env_part))
@@ -240,57 +415,106 @@ def test_the_child_reads_the_downloaded_copy_with_no_r2_setting_and_no_network(
     assert names <= {"LC_CTYPE"}  # what Python itself may set: nothing of the runner's
     if sys.platform.startswith("linux"):
         assert net_part == "refused"
+    # The other processes the child could read: tests/test_secrets.py.
     assert left_in(own_temp) == []  # the copy and the reading folder are gone
 
 
-class SlowStore:
-    """A store whose download takes a while, to cancel a read while the copy is coming."""
+class Keeping:
+    """R2Storage, but every copy it hands out is also kept here. So nothing but the runner's
+    own clean-up can remove a copy: not the garbage collector closing a forgotten one."""
 
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
+    def __init__(self, inner: R2Storage) -> None:
+        self.inner = inner
+        self.handed: list[AbstractContextManager[Path]] = []
 
-    @contextlib.contextmanager
-    def local_copy(self, key: str) -> Iterator[Path]:
-        time.sleep(0.5)
-        path = self.folder / "raw"
-        path.write_bytes("Örnek".encode())
-        try:
-            yield path
-        finally:
-            path.unlink()
+    def local_copy(self, key: str) -> AbstractContextManager[Path]:
+        manager = self.inner.local_copy(key)
+        self.handed.append(manager)
+        return manager
 
     def put_text(self, key: str, text: str) -> None:
-        raise AssertionError("not used")
+        self.inner.put_text(key, text)
 
     def put_file(self, key: str, source: Path) -> None:
-        raise AssertionError("not used")
+        self.inner.put_file(key, source)
 
 
-def test_a_read_cancelled_while_the_copy_comes_leaves_no_copy(tmp_path: Path) -> None:
-    store = SlowStore(tmp_path)
+def test_a_read_cancelled_while_the_copy_comes_leaves_no_copy(r2: FakeR2, own_temp: Path) -> None:
+    key = raw_key(BRAIN, SHA)
+    r2.objects[key] = b"Ornek"
+    r2.delay_seconds = 0.5  # the download is under way when the read is cancelled
+    store = Keeping(R2Storage(r2.settings()))
 
     async def go() -> None:
         async def read() -> None:
-            async with runner._copy_of(store, "brains/x/raw/y"):
+            async with runner._copy_of(store, key):
                 raise AssertionError("cancelled before the copy was there")
 
         job = asyncio.create_task(read())
         await asyncio.sleep(0.1)
+        assert left_in(own_temp) != []  # the download's folder is there
         job.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await job
-        await asyncio.sleep(1.0)  # the download's thread finishes, then removes its copy
+        for _ in range(250):  # the download's thread ends, then removes its copy
+            if not left_in(own_temp):
+                return
+            await asyncio.sleep(0.02)
 
     asyncio.run(go())
-    assert not (tmp_path / "raw").exists()
+    assert store.handed  # still held: only the runner's clean-up could have removed it
+    assert left_in(own_temp) == []
+
+
+def ticks_during(work: Callable[[], object]) -> int:
+    """How often a 20 ms tick ran on the event loop while `work` (a coroutine) ran."""
+
+    async def go() -> int:
+        count = 0
+        done = False
+
+        async def tick() -> None:
+            nonlocal count
+            while not done:
+                await asyncio.sleep(0.02)
+                count += 1
+
+        ticker = asyncio.create_task(tick())
+        try:
+            await work()  # type: ignore[misc]
+        finally:
+            done = True
+            await ticker
+        return count
+
+    return asyncio.run(go())
+
+
+def test_the_beat_goes_on_while_r2_is_slow(r2: FakeR2) -> None:
+    # The beat is a task on the same loop: it only runs if the R2 call leaves the loop free.
+    key = raw_key(BRAIN, SHA)
+    r2.objects[key] = b"Ornek"
+    r2.delay_seconds = 0.6
+    store = R2Storage(r2.settings())
+
+    async def read() -> None:
+        async with runner._copy_of(store, key):
+            pass
+
+    async def write() -> None:
+        await runner.keep_text(store, text_key(BRAIN, RECORD, SHA), "Örnek")
+
+    assert ticks_during(read) >= 15
+    assert ticks_during(write) >= 15
 
 
 def test_a_copy_a_killed_runner_left_is_removed_at_the_next_start(own_temp: Path) -> None:
     left = Path(tempfile.mkdtemp(prefix=READ_FOLDER_PREFIX))
-    (left / "raw").write_bytes("Örnek".encode())
+    (left / "raw").write_bytes(b"Ornek")
     assert clear_stale_folders(older_than_seconds=0) == 1
     assert left_in(own_temp) == []
 
 
 def test_the_runner_settings_type_still_takes_a_folder() -> None:
-    assert RunnerSettings(database_url="x", storage_dir=Path("/srv")).r2 is None
+    plain = RunnerSettings(database_url="x", storage_dir=Path("/srv"))
+    assert plain.r2 is None and not plain.production

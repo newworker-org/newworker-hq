@@ -53,6 +53,8 @@ class RunnerSettings:
     None: no follow-up tasks are started."""
     r2: R2Settings | None = None
     """The R2 bucket, in production. None: the folder `storage_dir`."""
+    production: bool = False
+    """HQ_ENV=production."""
 
 
 def repository_root() -> Path | None:
@@ -125,11 +127,17 @@ def workers_dir(env: Mapping[str, str]) -> Path | None:
 
 
 R2_NAMES = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
-"""The record service's own way into R2. All four or none. The reading child gets none."""
+"""The record service's own way into R2. All four or none."""
 
-_BUCKET = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+SECRET_NAMES = ("RECORD_DATABASE_URL", *R2_NAMES)
+"""What the runner takes out of its environment once its settings are read (runner.main),
+and what no process above it may hold in production."""
+
+_BUCKET = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 _EU_HOST = re.compile(r"^[0-9a-f]{32}\.eu\.r2\.cloudflarestorage\.com$")
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_KEY_ID = re.compile(r"[0-9a-f]{32}")
+_SECRET = re.compile(r"[0-9a-f]{64}")
 
 
 def r2_settings(env: Mapping[str, str]) -> R2Settings | None:
@@ -162,7 +170,7 @@ def r2_settings(env: Mapping[str, str]) -> R2Settings | None:
     )
     if production:
         good = plain and parts.scheme == "https" and parts.port is None
-        if not good or not _EU_HOST.match(parts.hostname or ""):
+        if not good or not _EU_HOST.fullmatch(parts.hostname or ""):
             raise SettingsError(
                 "R2_ENDPOINT must be https://<account id>.eu.r2.cloudflarestorage.com in "
                 "production: the bucket is in the EU jurisdiction."
@@ -173,10 +181,19 @@ def r2_settings(env: Mapping[str, str]) -> R2Settings | None:
         raise SettingsError(
             "R2_ENDPOINT must be https://<host>, or http://127.0.0.1:<port> for a local stand-in."
         )
-    if not _BUCKET.match(given["R2_BUCKET"]):
+    if not _BUCKET.fullmatch(given["R2_BUCKET"]):
         raise SettingsError(
             "R2_BUCKET must be 3 to 63 small letters, digits and hyphens, not starting or "
             "ending with a hyphen."
+        )
+    # R2 makes the id from its token's id and the secret from a SHA-256 (R2's token page).
+    # Checked here, so neither can carry a line break into a header, and a wrong paste stops
+    # the start instead of failing every call.
+    if not _KEY_ID.fullmatch(given["R2_ACCESS_KEY_ID"]):
+        raise SettingsError("R2_ACCESS_KEY_ID must be 32 small hex letters (step 9 of deploy.md).")
+    if not _SECRET.fullmatch(given["R2_SECRET_ACCESS_KEY"]):
+        raise SettingsError(
+            "R2_SECRET_ACCESS_KEY must be 64 small hex letters (step 9 of deploy.md)."
         )
     return R2Settings(
         endpoint=f"{parts.scheme}://{parts.netloc}",
@@ -206,4 +223,5 @@ def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
         poll_seconds=_number(env, "HQ_RECORD_POLL_SECONDS", 2.0, 0.1, 300),
         workers_dir=workers_dir(env),
         r2=r2_settings(env),
+        production=env.get("HQ_ENV", "").strip() == "production",
     )

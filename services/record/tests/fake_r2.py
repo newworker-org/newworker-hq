@@ -2,18 +2,23 @@
 package and no licence to check: the standard library's http.server.
 
 It does what the record service relies on, the way R2 says it does: GET and PUT of one
-object, a request signed with the bucket's key (AWS Signature Version 4), a body whose
-SHA-256 and MD5 must match what the request said, and an object that appears only once its
-whole body has arrived. A test can cut the next upload off halfway.
+object, a request signed with the bucket's key (AWS Signature Version 4) for R2's own region
+"auto" and the service "s3", a body whose SHA-256 and MD5 must match what the request said,
+and an object that appears only once its whole body has arrived.
 
-The signature is checked with record_service.r2.sign itself, so this cannot catch a mistake
-in the signing. tests/test_r2.py checks sign against Amazon's own published example.
+A test can make it misbehave: answer the next requests with given statuses (503, 429, 403,
+a redirect), cut the next upload off halfway, wait before it answers, send a body one byte
+at a time, or never answer at all.
+
+The signature is checked with record_service.r2.sign itself, so a mistake shared by both
+sides cannot be seen here. tests/test_r2.py pins sign to Amazon's own published examples.
 """
 
 import base64
 import hashlib
 import hmac
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -23,8 +28,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from record_service.r2 import R2Settings, sign
 
 BUCKET = "ornek-hq-files"
-KEY_ID = "ornek-key-id"
-SECRET = "ornek-secret-not-real"
+KEY_ID = "0123456789abcdef0123456789abcdef"
+SECRET = "f" * 24 + "0123456789abcdef" * 2 + "e" * 8
+"""Fake, in the shape R2 gives: 32 and 64 small hex letters."""
 
 
 @dataclass
@@ -32,7 +38,15 @@ class FakeR2:
     endpoint: str = ""
     objects: dict[str, bytes] = field(default_factory=dict)
     seen: list[tuple[str, str]] = field(default_factory=list)
+    statuses: list[int] = field(default_factory=list)
+    """Answers for the next requests, in order, before any is served for real."""
     cut_next_put: bool = False
+    delay_seconds: float = 0.0
+    """How long each request waits before it is answered."""
+    trickle_seconds: float = 0.0
+    """With a value, a GET sends its body one byte at a time, this far apart."""
+    stall: bool = False
+    """Never answer: read the request and wait."""
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def settings(self, secret: str = SECRET) -> R2Settings:
@@ -51,12 +65,29 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
         def _answer(self, status: int, body: bytes = b"") -> None:
             self.send_response(status)
             self.send_header("content-length", str(len(body)))
+            if 300 <= status < 400:
+                self.send_header("location", "http://127.0.0.1:9/elsewhere")
             self.end_headers()
             self.wfile.write(body)
 
         def _key(self) -> str | None:
             prefix = f"/{BUCKET}/"
             return self.path.removeprefix(prefix) if self.path.startswith(prefix) else None
+
+        def _misbehave(self) -> bool:
+            """True when this request was answered (or left hanging) by a test's wish."""
+            if fake.stall:
+                time.sleep(30)
+                self.close_connection = True
+                return True
+            if fake.delay_seconds:
+                time.sleep(fake.delay_seconds)
+            with fake.lock:
+                status = fake.statuses.pop(0) if fake.statuses else None
+            if status is not None:
+                self._answer(status, b"<Error><Code>Ornek</Code></Error>")
+                return True
+            return False
 
         def _signed(self, payload_sha256: str) -> bool:
             auth = self.headers.get("authorization", "")
@@ -68,9 +99,9 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
                 when = datetime.strptime(self.headers["x-amz-date"], "%Y%m%dT%H%M%SZ")
             except (KeyError, ValueError):
                 return False
-            if head != "AWS4-HMAC-SHA256" or key_id != KEY_ID or service != "s3":
+            if head != "AWS4-HMAC-SHA256" or key_id != KEY_ID:
                 return False
-            if day != when.strftime("%Y%m%d"):
+            if region != "auto" or service != "s3" or day != when.strftime("%Y%m%d"):
                 return False
             fixed = {"host", "x-amz-date", "x-amz-content-sha256"}
             if not fixed <= set(names):
@@ -93,6 +124,8 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             key = self._key()
             fake.seen.append(("GET", self.path))
+            if self._misbehave():
+                return
             if key is None:
                 return self._answer(404)
             if not self._signed(hashlib.sha256(b"").hexdigest()):
@@ -101,7 +134,15 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
                 body = fake.objects.get(key)
             if body is None:
                 return self._answer(404, b"<Error><Code>NoSuchKey</Code></Error>")
-            self._answer(200, body)
+            if not fake.trickle_seconds:
+                return self._answer(200, body)
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            for byte in body:
+                self.wfile.write(bytes([byte]))
+                self.wfile.flush()
+                time.sleep(fake.trickle_seconds)
 
         def do_PUT(self) -> None:
             key = self._key()
@@ -114,6 +155,8 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
                 self.connection.close()
                 return
             body = self.rfile.read(size)
+            if self._misbehave():
+                return
             if key is None:
                 return self._answer(404)
             if len(body) != size or not self._signed(hashlib.sha256(body).hexdigest()):
@@ -128,10 +171,15 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
+
 @contextmanager
 def fake_r2() -> Iterator[FakeR2]:
     fake = FakeR2()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(fake))
+    server = _Server(("127.0.0.1", 0), _handler(fake))
     fake.endpoint = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

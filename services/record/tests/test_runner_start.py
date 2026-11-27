@@ -3,8 +3,11 @@ processes, and it will not start where the reading child cannot be closed off. E
 process of its own, so the test process keeps its own settings. No database."""
 
 import asyncio
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -37,13 +40,36 @@ print("dumpable", ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))
 
 
 def start(tmp_path: Path, *command: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-I", "-c", START, str(tmp_path), *command],
-        env={"TMPDIR": str(tmp_path)},
+    # TMPDIR must be enterable by others: as root, the check read is done by another user.
+    folder = Path(tempfile.mkdtemp(prefix="hq-test-"))
+    folder.chmod(0o711)
+    try:
+        return subprocess.run(
+            [sys.executable, "-I", "-c", START, str(tmp_path), *command],
+            env={"TMPDIR": str(folder)},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@pytest.mark.skipif(not LINUX or os.geteuid() != 0, reason="the child changes user only as root")
+def test_as_root_the_runner_will_not_start_when_its_child_cannot_reach_the_reading_folder(
+    tmp_path: Path,
+) -> None:
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0o700)
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", START, str(tmp_path)],
+        env={"TMPDIR": str(closed)},
         capture_output=True,
         text=True,
         timeout=60,
     )
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert "the child could not read the check file" in done.stdout
 
 
 @pytest.mark.skipif(not LINUX, reason="PR_SET_DUMPABLE is Linux only")

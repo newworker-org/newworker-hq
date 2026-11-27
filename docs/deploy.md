@@ -306,6 +306,8 @@ there, the logins are put right, and the Worker is replaced by the new version.
 - R2 itself. The Worker's writes were tested on the local R2 that `wrangler` runs, and the file
   reader's on a stand-in on the same machine, with the signing checked against Amazon's own
   examples. Neither has talked to the real bucket yet.
+- The file reader's child reading as its own user. It was shown on a Linux machine as root,
+  with the reviewer's attack. GitHub's checks run as a plain user, so they skip those tests.
 - The Brain seal through Hyperdrive. Every piece of work is one transaction, which is what
   Hyperdrive keeps together, but nobody has run the leak probes through it yet.
 - Live asked every second through Hyperdrive.

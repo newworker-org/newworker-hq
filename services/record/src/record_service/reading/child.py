@@ -31,12 +31,24 @@ What is closed off, said plainly (confine.py has the details):
     stderr file and its answer file. It holds no database connection and no other file of
     the runner's.
   - Network: Python's own socket calls refuse too. That is all there is on other systems.
-  - Reading files stays open. The child runs as the runner's own user and can read every
-    file that user can read. That includes the raw copies of other Brains' files in the
-    store, which a hostile file's reader could hand back as passages of this Brain. The
-    filter does not stop this. Running the reader as another user that sees only its one
-    file (X1, the reader container) does. The runner hides its own environment and memory
-    from the child (PR_SET_DUMPABLE 0).
+  - Its own user. When the runner runs as root (the production container), the child turns
+    itself into another user before anything else (uid and gid 65534, no extra groups, for
+    good), while it still holds the rights to: become_user in confine.py. As that user it
+    cannot read any other process's /proc/<pid>/environ or memory, so no setting of the
+    runner's, or of a process that started it, and it cannot read the runner's own files.
+    It reads the one file the runner copied for it into its reading folder (group-readable
+    for that user only). It still reads what every user may read: the code it runs, and the
+    system's own world-readable files. If it cannot change user, it does not read (exit 5).
+  - Said plainly, what still holds on a laptop, where the runner runs as a plain user: the
+    child is that same user. It can read every file that user can read, the store with other
+    Brains' raw copies included, and the environment of every process of that user that is
+    not hidden: the shell, `pnpm` and `uv run` that started the runner each keep their own
+    copy of RECORD_DATABASE_URL and the R2_* settings when those were exported there, and the
+    child can read them. The runner hides its own environment and memory (PR_SET_DUMPABLE 0,
+    first thing at start), takes the secrets out of its environment once read
+    (forget_environment), and says so in its log when a process above it holds them. In
+    production it refuses to start then: the container must start it with exec, as its first
+    process (docs/deploy.md, step 9).
   - Memory: RLIMIT_AS on Linux. On macOS the call is refused or not enforced, and on Windows
     there is no such call: there the child runs without a memory cap and says so on stderr.
   - What it writes: RLIMIT_FSIZE, the most an answer may be. A larger write fails, and the
@@ -47,9 +59,9 @@ What is closed off, said plainly (confine.py has the details):
     child reads anyway, and says so on stderr; the runner says so when it starts.
 
 Exit codes: 0 an answer was written, 2 the job could not be read, 3 out of memory,
-4 the answer was larger than the cap, 5 the child could not be closed off on Linux, so it did
-not read, 1 anything else (Python's own code for an error nobody
-caught).
+4 the answer was larger than the cap, 5 the child could not be closed off on Linux (or could
+not become its own user), so it did not read, 6 the child's user cannot load the reader's code,
+1 anything else (Python's own code for an error nobody caught).
 """
 
 import errno
@@ -62,13 +74,21 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .confine import LINUX, allow_only_reading, die_with_parent, drop_capabilities
+from .confine import (
+    LINUX,
+    allow_only_reading,
+    become_user,
+    die_with_parent,
+    drop_bounding_set,
+    drop_capabilities,
+)
 from .wire import to_wire
 
 EXIT_BAD_JOB = 2
 EXIT_OUT_OF_MEMORY = 3
 EXIT_TOO_LARGE = 4
 EXIT_NOT_CLOSED_OFF = 5
+EXIT_READER_UNREADABLE = 6
 
 Reader = Callable[..., Any]
 
@@ -129,9 +149,32 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
         mime = job.get("mime")
         name = job.get("name")
         file_date = date.fromisoformat(job["file_date"]) if job.get("file_date") else None
-    except (ValueError, KeyError, TypeError, OSError) as error:
+        given = job.get("user")
+        user = None if given is None else (int(given[0]), int(given[1]))
+    except (ValueError, KeyError, TypeError, OSError, IndexError) as error:
         print(f"the job could not be read: {type(error).__name__}", file=sys.stderr)
         return EXIT_BAD_JOB
+
+    if user is not None:
+        uid, gid = user
+        # First, while this process still holds the rights to: the bounding set, then the user.
+        # Changing user clears the tie to the runner's death, so that is set after.
+        drop_bounding_set()
+        if not become_user(uid, gid):
+            print("the child could not become its own user, so it did not read", file=sys.stderr)
+            return EXIT_NOT_CLOSED_OFF
+        if reader is None:
+            try:
+                from ..reader import read_file
+
+                reader = read_file
+            except (ImportError, OSError) as error:
+                print(
+                    f"user {uid} cannot load the reader's code ({type(error).__name__}): "
+                    "the code must be readable by that user",
+                    file=sys.stderr,
+                )
+                return EXIT_READER_UNREADABLE
 
     closed_off = die_with_parent(parent)
     if not cap_memory(memory):

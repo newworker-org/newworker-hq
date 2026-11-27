@@ -20,23 +20,34 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol
 
-_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_PART = re.compile(r"^[A-Za-z0-9._-]+$")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_PART = re.compile(r"[A-Za-z0-9._-]+")
 
 
 class StorageError(Exception):
-    """A key that is not plain, or a file that is not there. The message says which."""
+    """A key that is not plain, or a file that is not there. The message says which. The
+    record fails for good: asking again gives the same answer."""
+
+
+class StorageUnavailable(Exception):
+    """The store could not answer now: the network, a time limit, or an answer such as 503,
+    429 or 403. Not a StorageError on purpose: the runner gives the task back and tries again
+    later (Runner._after_error), and the record does not fail for it."""
 
 
 def raw_key(brain_id: str, sha256: str) -> str:
-    if not _UUID.match(brain_id) or not _SHA256.match(sha256):
+    if not _UUID.fullmatch(brain_id) or not _SHA256.fullmatch(sha256):
         raise StorageError("a raw key needs a Brain id and a SHA-256 in small hex letters")
     return f"brains/{brain_id}/raw/{sha256}"
 
 
 def text_key(brain_id: str, record_id: str, text_sha256: str) -> str:
-    if not _UUID.match(brain_id) or not _UUID.match(record_id) or not _SHA256.match(text_sha256):
+    if (
+        not _UUID.fullmatch(brain_id)
+        or not _UUID.fullmatch(record_id)
+        or not _SHA256.fullmatch(text_sha256)
+    ):
         raise StorageError("a text key needs a Brain id, a record id and the text's SHA-256")
     return f"brains/{brain_id}/text/{record_id}/{text_sha256}.txt"
 
@@ -47,7 +58,8 @@ def check_key(key: str) -> str:
     No part is "." or "..", so a key never climbs out of the store.
     """
     parts = key.split("/")
-    if not key or any(not _PART.match(p) or p in {".", ".."} for p in parts):
+    # fullmatch, not match: "$" in a pattern also matches before a final newline.
+    if not key or any(not _PART.fullmatch(p) or p in {".", ".."} for p in parts):
         raise StorageError("this storage key is not a plain relative path")
     return key
 

@@ -286,19 +286,47 @@ def die_with_parent(parent_pid: int, signal_number: int = 9) -> bool:
     return True
 
 
-def drop_capabilities() -> bool:
-    """Gives up every capability: the bounding set (while the right to do so is still held),
-    the ambient set, then the permitted, effective and inheritable sets. True when none is
-    held. A plain user holds none to start with, and cannot empty its bounding set."""
-    if not LINUX or machine() not in _CAPSET:
-        return False
+def drop_bounding_set() -> None:
+    """Empties the bounding set, while the right to do so (CAP_SETPCAP) is still held. Each
+    drop is refused without it: then there is nothing this process could pass on."""
+    if not LINUX:
+        return
     try:
         with open("/proc/sys/kernel/cap_last_cap", encoding="ascii") as file:
             last = int(file.read())
     except (OSError, ValueError):
         last = 63
     for cap in range(last + 1):
-        _prctl(_PR_CAPBSET_DROP, cap)  # refused without CAP_SETPCAP: then it holds none
+        _prctl(_PR_CAPBSET_DROP, cap)
+
+
+def become_user(uid: int, gid: int) -> bool:
+    """Turns this process, which runs as root, into `uid` and `gid` for good: no extra groups,
+    and the real, effective and saved ids all changed, so it can never come back. The kernel
+    then also drops every capability and makes the process undumpable. True when the ids are
+    exactly these afterwards. Needs CAP_SETUID and CAP_SETGID."""
+    if not LINUX:
+        return False
+    try:
+        os.setgroups([])
+        os.setresgid(gid, gid, gid)
+        os.setresuid(uid, uid, uid)
+    except (OSError, OverflowError, ValueError):
+        return False
+    return (
+        os.getresuid() == (uid, uid, uid)
+        and os.getresgid() == (gid, gid, gid)
+        and os.getgroups() in ([], [gid])
+    )
+
+
+def drop_capabilities() -> bool:
+    """Gives up every capability: the bounding set (while the right to do so is still held),
+    the ambient set, then the permitted, effective and inheritable sets. True when none is
+    held. A plain user holds none to start with, and cannot empty its bounding set."""
+    if not LINUX or machine() not in _CAPSET:
+        return False
+    drop_bounding_set()
     libc = _libc()
     libc.prctl(_PR_CAP_AMBIENT, _PR_CAP_AMBIENT_CLEAR_ALL, None, 0, 0)
     header = (ctypes.c_uint32 * 2)(_CAP_VERSION_3, 0)
@@ -342,6 +370,68 @@ def allow_only_reading() -> bool:
 
 def hide_from_same_user() -> bool:
     return _prctl(_PR_SET_DUMPABLE, 0)
+
+
+def forget_environment(names: tuple[str, ...]) -> int:
+    """Takes `names` out of this process's environment, and also wipes their bytes from the
+    block the kernel shows as /proc/<pid>/environ: unsetenv alone leaves that block as it was
+    at start. Returns how many entries were wiped there. The block is only written when it
+    reads back exactly as /proc/self/environ says it is; otherwise only os.environ changes."""
+    for name in names:
+        os.environ.pop(name, None)
+    if not LINUX:
+        return 0
+    try:
+        with open("/proc/self/stat", "rb") as file:
+            stat = file.read()
+        # Fields after "(name)": the 3rd field is first. env_start is field 50, env_end 51.
+        fields = stat[stat.rfind(b")") + 2 :].split()
+        start, end = int(fields[47]), int(fields[48])
+        with open("/proc/self/environ", "rb") as file:
+            shown = file.read()
+    except (OSError, ValueError, IndexError):
+        return 0
+    if start <= 0 or end - start != len(shown) or ctypes.string_at(start, len(shown)) != shown:
+        return 0
+    wiped = 0
+    offset = 0
+    for entry in shown.split(b"\0"):
+        name = entry.split(b"=", 1)[0].decode("utf-8", "replace")
+        if name in names and b"=" in entry:
+            ctypes.memset(start + offset, 0, len(entry))
+            wiped += 1
+        offset += len(entry) + 1
+    return wiped
+
+
+def _parent_of(pid: int) -> int:
+    with open(f"/proc/{pid}/stat", "rb") as file:
+        stat = file.read()
+    return int(stat[stat.rfind(b")") + 2 :].split()[1])
+
+
+def ancestors_holding(names: tuple[str, ...]) -> list[int]:
+    """The processes above this one, up to the first, whose environment this process can read
+    and that holds one of `names`. A reading child of the same user could read them too: a
+    shell, `uv run` or `pnpm` that started the runner keeps its own copy of the settings."""
+    found = []
+    wanted = tuple(name.encode() + b"=" for name in names)
+    try:
+        pid = os.getppid()
+        seen: set[int] = set()
+        while pid > 0 and pid not in seen:
+            seen.add(pid)
+            try:
+                with open(f"/proc/{pid}/environ", "rb") as file:
+                    entries = file.read().split(b"\0")
+                if any(entry.startswith(wanted) for entry in entries):
+                    found.append(pid)
+            except OSError:
+                pass
+            pid = _parent_of(pid) if pid != 1 else 0
+    except (OSError, ValueError, IndexError):
+        pass
+    return found
 
 
 def become_subreaper() -> bool:
