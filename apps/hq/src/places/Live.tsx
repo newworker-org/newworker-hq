@@ -25,24 +25,48 @@ export type LiveState = {
   failed: FailureCode | null;
 };
 
+/** What the page keeps: the steps, newest first, and the lowest seq it takes from now on. */
+export type LiveList = { steps: readonly LiveStep[]; floor: number };
+
+/** The steps of one answer, each once, newest first, at most "keep" of them. */
+function newestFirst(steps: readonly LiveStep[], keep: number): LiveStep[] {
+  const unique = new Map(steps.map((s) => [s.seq, s]));
+  return [...unique.values()].sort((a, b) => b.seq - a.seq).slice(0, keep);
+}
+
 /**
- * Adds the steps of one answer to the ones kept. A step already kept is dropped by its seq: the
- * service sends a short way behind the cursor again. Once the list is full, a step older than
- * every kept one is dropped too, so a step that fell off the end never comes back.
- * Answers the new list, newest first, and whether anything in it is new.
+ * Takes one answer of /api/live. "sent" is the cursor the page asked with, null the first time.
+ * Answers the new list, and whether it holds a step the page did not have before.
+ *
+ * - The first answer starts the list. It is not new: the top bar asked for the month on load.
+ * - An answer whose cursor is below the one sent comes from a database made again, or restored
+ *   from a backup: its steps replace the list, and that counts as new.
+ * - Any other answer adds the steps the page does not have, by seq. The service sends up to
+ *   500 numbers behind the cursor again, so only steps above the first answer's oldest are
+ *   taken: the list never fills in older steps under the ones it opened with. A step saved a
+ *   moment late still comes in, because it is never that far behind. Once the list is full, a
+ *   step older than every kept one is dropped too, so a step that fell off the end stays off.
  */
-export function addSteps(
-  kept: readonly LiveStep[],
-  got: readonly LiveStep[],
+export function takeAnswer(
+  list: LiveList | null,
+  sent: string | null,
+  reply: { steps: readonly LiveStep[]; cursor: string },
   keep = KEEP,
-): { steps: readonly LiveStep[]; fresh: boolean } {
-  const have = new Set(kept.map((s) => s.seq));
-  const oldest = kept.length >= keep ? (kept.at(-1)?.seq ?? 0) : 0;
-  const fresh = got.filter((s) => !have.has(s.seq) && s.seq > oldest);
-  if (fresh.length === 0) return { steps: kept, fresh: false };
-  const unique = new Map(fresh.map((s) => [s.seq, s]));
-  const steps = [...kept, ...unique.values()].sort((a, b) => b.seq - a.seq).slice(0, keep);
-  return { steps, fresh: true };
+): { list: LiveList; fresh: boolean } {
+  const reset = list !== null && sent !== null && BigInt(reply.cursor) < BigInt(sent);
+  if (list === null || reset) {
+    const steps = newestFirst(reply.steps, keep);
+    return { list: { steps, floor: steps.at(-1)?.seq ?? Number(reply.cursor) }, fresh: reset };
+  }
+  const have = new Set(list.steps.map((s) => s.seq));
+  const full = list.steps.length >= keep;
+  const lowest = Math.max(list.floor, full ? (list.steps.at(-1)?.seq ?? 0) : 0);
+  const fresh = reply.steps.filter((s) => !have.has(s.seq) && s.seq > lowest);
+  if (fresh.length === 0) return { list, fresh: false };
+  return {
+    list: { steps: newestFirst([...list.steps, ...fresh], keep), floor: list.floor },
+    fresh: true,
+  };
 }
 
 /**
@@ -56,7 +80,7 @@ export function useLive(): LiveState {
 
   useEffect(() => {
     let cursor: string | null = null;
-    let kept: readonly LiveStep[] = [];
+    let list: LiveList | null = null;
     let stopped = false;
     let asking = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,14 +93,15 @@ export function useLive(): LiveState {
       if (stopped || asking || document.hidden) return;
       asking = true;
       try {
-        const reply = await api.live(cursor);
+        const sent = cursor;
+        const reply = await api.live(sent);
         if (stopped) return;
         cursor = reply.cursor;
-        const added = addSteps(kept, reply.steps);
-        kept = added.steps;
+        const taken = takeAnswer(list, sent, reply);
+        list = taken.list;
         // A new step may have cost money: the top bar asks for the month again.
-        if (added.fresh) void queries.invalidateQueries({ queryKey: monthQuery.queryKey });
-        setState({ steps: kept, failed: null });
+        if (taken.fresh) void queries.invalidateQueries({ queryKey: monthQuery.queryKey });
+        setState({ steps: list.steps, failed: null });
       } catch (error) {
         if (stopped) return;
         const code = failureCode(error);

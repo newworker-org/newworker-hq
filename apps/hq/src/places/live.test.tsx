@@ -1,41 +1,77 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, type Replies, type Reply, signedIn } from "../test/open.js";
-import { addSteps, EVERY_MS, KEEP, type LiveStep } from "./Live.js";
+import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./Live.js";
 
 const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveStep);
+const range = (from: number, to: number) =>
+  steps(...Array.from({ length: to - from + 1 }, (_, i) => from + i));
 const seqs = (list: readonly LiveStep[]) => list.map((s) => s.seq);
+const answer = (list: LiveStep[], cursor?: number) => ({
+  steps: list,
+  cursor: String(cursor ?? list.at(-1)?.seq ?? 0),
+});
 
-describe("adding the steps of one answer", () => {
-  it("newest first, and a step already kept is dropped by its seq", () => {
-    const one = addSteps([], steps(1, 2, 3));
-    expect(seqs(one.steps)).toEqual([3, 2, 1]);
-    expect(one.fresh).toBe(true);
+describe("taking one answer of /api/live", () => {
+  it("the first answer starts the list, newest first, and is not new: the month was asked on load", () => {
+    const one = takeAnswer(null, null, answer(steps(1, 2, 3)));
+    expect(seqs(one.list.steps)).toEqual([3, 2, 1]);
+    expect(one.fresh).toBe(false);
+  });
+
+  it("a step already kept is dropped by its seq", () => {
+    const one = takeAnswer(null, null, answer(steps(1, 2, 3))).list;
     // The service reads a short way behind the cursor again: 2 and 3 come back.
-    const two = addSteps(one.steps, steps(2, 3, 4));
-    expect(seqs(two.steps)).toEqual([4, 3, 2, 1]);
+    const two = takeAnswer(one, "3", answer(steps(2, 3, 4)));
+    expect(seqs(two.list.steps)).toEqual([4, 3, 2, 1]);
     expect(two.fresh).toBe(true);
-    const same = addSteps(two.steps, steps(3, 4));
-    expect(same).toEqual({ steps: two.steps, fresh: false });
+    expect(takeAnswer(two.list, "4", answer(steps(3, 4)))).toEqual({
+      list: two.list,
+      fresh: false,
+    });
   });
 
   it("a step saved late, with a lower number, goes in its place", () => {
-    const got = addSteps(steps(5, 3), steps(4, 6));
-    expect(seqs(got.steps)).toEqual([6, 5, 4, 3]);
+    const one = takeAnswer(null, null, answer(steps(3, 5))).list;
+    expect(seqs(takeAnswer(one, "5", answer(steps(4, 6))).list.steps)).toEqual([6, 5, 4, 3]);
+  });
+
+  it("the overlap never fills in steps older than the first answer's oldest", () => {
+    // The first answer is the latest 50. The next sends up to 500 numbers behind the cursor.
+    const one = takeAnswer(null, null, answer(range(451, 500))).list;
+    const two = takeAnswer(one, "500", answer(range(1, 501)));
+    expect(seqs(two.list.steps)).toEqual(seqs(range(451, 501)).reverse());
+    expect(two.fresh).toBe(true);
+    expect(takeAnswer(two.list, "501", answer(range(1, 501))).fresh).toBe(false);
+  });
+
+  it("an empty first answer takes every step after its cursor", () => {
+    const one = takeAnswer(null, null, answer([], 7)).list;
+    expect(seqs(takeAnswer(one, "7", answer(steps(5, 8, 9))).list.steps)).toEqual([9, 8]);
   });
 
   it("keeps the newest only, and a step that fell off the end never comes back", () => {
-    const full = addSteps([], steps(1, 2, 3, 4, 5), 3);
+    const one = takeAnswer(null, null, answer(steps(1, 2, 3)), 3).list;
+    const full = takeAnswer(one, "3", answer(steps(4, 5)), 3).list;
     expect(seqs(full.steps)).toEqual([5, 4, 3]);
-    const again = addSteps(full.steps, steps(1, 2, 3, 4, 5), 3);
-    expect(again).toEqual({ steps: full.steps, fresh: false });
-    expect(seqs(addSteps(full.steps, steps(2, 6), 3).steps)).toEqual([6, 5, 4]);
-    expect(KEEP).toBeGreaterThan(50);
+    expect(takeAnswer(full, "5", answer(steps(1, 2, 3, 4, 5)), 3).fresh).toBe(false);
+    expect(seqs(takeAnswer(full, "5", answer(steps(2, 6)), 3).list.steps)).toEqual([6, 5, 4]);
+  });
+
+  it("a database made again: a cursor below the one sent replaces the list, and is new", () => {
+    const full = takeAnswer(null, null, answer(range(4801, 5000)), 200).list;
+    const again = takeAnswer(full, "5000", answer(range(1, 50)), 200);
+    expect(seqs(again.list.steps)).toEqual(seqs(range(1, 50)).reverse());
+    expect(again.fresh).toBe(true);
+    // An empty database: an empty list, and the next steps come in from 1.
+    const empty = takeAnswer(full, "5000", answer([], 0), 200);
+    expect(empty).toEqual({ list: { steps: [], floor: 0 }, fresh: true });
+    expect(seqs(takeAnswer(empty.list, "0", answer(steps(1, 2))).list.steps)).toEqual([2, 1]);
   });
 
   it("one answer that holds a step twice keeps it once", () => {
-    expect(seqs(addSteps([], steps(1, 1, 2)).steps)).toEqual([2, 1]);
+    expect(seqs(takeAnswer(null, null, answer(steps(1, 1, 2))).list.steps)).toEqual([2, 1]);
   });
 });
 
@@ -68,9 +104,18 @@ afterEach(() => {
   hidden = false;
 });
 
+/** Waits this long, in real time: long enough for two or three asks. */
+const pause = () => new Promise((done) => setTimeout(done, EVERY_MS * 2.5));
+
 describe("Live", () => {
-  it("shows the steps newest first: time, Brain, worker, step and cost", async () => {
+  // The sample steps are from 27 Nov 2026, 14:00, in the browser's own time. On any other day
+  // they would show "27 Nov" in place of the clock, so the day is fixed here. The time zone is
+  // fixed for every test of the app in vite.config.ts. setTimeout stays real.
+  beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });
+  });
+
+  it("shows the steps newest first: time, Brain, worker, step and cost", async () => {
     open("/live", { ...signedIn, "GET /api/live": [200, { steps: sample.steps, cursor: "3" }] });
     await headingIs("Live");
     await screen.findByRole("table");
@@ -120,7 +165,6 @@ describe("Live", () => {
     });
     const bar = within(await screen.findByRole("banner"));
     await waitFor(() => expect(bar.getByText("$37.59")).toBeTruthy());
-    expect(bar.getByText("$37.59").closest("p")?.textContent).toBe("$37.59 of $150 · Nov");
     await waitFor(() => expect(bar.getByText("$38.01")).toBeTruthy(), wait);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(2), wait);
     // Once on load, once for step 3. Answers with nothing new ask nothing.
@@ -136,14 +180,14 @@ describe("Live", () => {
     await screen.findByRole("table");
     showTab(false);
     const before = count("GET /api/live?after=3");
-    await new Promise((done) => setTimeout(done, EVERY_MS * 2.5));
+    await pause();
     expect(count("GET /api/live?after=3")).toBe(before);
     showTab(true);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBe(before + 1));
   });
 
-  it("not signed in: the sign-in screen", async () => {
-    open("/live", {
+  it("not signed in: the sign-in screen, and no more asks", async () => {
+    const { count } = open("/live", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3" }],
       "GET /api/live?after=3": [401, { error: "not_signed_in" }],
@@ -156,6 +200,9 @@ describe("Live", () => {
         ),
       wait,
     );
+    const asked = count("GET /api/live?after=3");
+    await pause();
+    expect(count("GET /api/live?after=3")).toBe(asked);
   });
 
   it("a failure keeps the last steps and says so, then the next answer clears it", async () => {
@@ -196,7 +243,73 @@ describe("Live", () => {
     await user.click(screen.getByRole("link", { name: "BRAINS" }));
     await headingIs("Brains");
     const after = count("GET /api/live?after=3");
-    await new Promise((done) => setTimeout(done, EVERY_MS * 2.5));
+    await pause();
     expect(count("GET /api/live?after=3")).toBe(after);
+  });
+
+  it("asks for the month once on load, also when the first answer brings steps", async () => {
+    const { count } = open("/live", {
+      ...signedIn,
+      "GET /api/live": [200, answer(steps(1, 2, 3))],
+      "GET /api/live?after=3": [200, answer(steps(2, 3))],
+    });
+    await screen.findByRole("table");
+    await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(2), wait);
+    expect(count("GET /api/month")).toBe(1);
+  });
+
+  it("the second answer adds the new step only, not the older ones it sends again", async () => {
+    open("/live", {
+      ...signedIn,
+      "GET /api/live": [200, answer(range(48, 50))],
+      "GET /api/live?after=50": [200, answer(range(1, 51))],
+      "GET /api/live?after=51": [200, answer(range(1, 51))],
+    });
+    await screen.findByRole("table");
+    await waitFor(() => expect(rows()).toHaveLength(4), wait);
+    await pause();
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("a database made again: the old steps go, the new ones show, the month is asked again", async () => {
+    const { count } = open("/live", {
+      ...signedIn,
+      "GET /api/month": inTurn(
+        [200, sample.month],
+        [200, { ...sample.month, spent_usd: 0 }],
+        [200, { ...sample.month, spent_usd: 0.42 }],
+      ),
+      "GET /api/live": [200, answer(range(4998, 5000))],
+      // The service answers a cursor above every step like no cursor: here, an empty database.
+      "GET /api/live?after=5000": [200, answer([], 0)],
+      "GET /api/live?after=0": inTurn([200, answer([], 0)], [200, answer(steps(1))]),
+      "GET /api/live?after=1": [200, answer(steps(1))],
+    });
+    await screen.findByRole("table");
+    expect(rows()).toHaveLength(3);
+    expect(await screen.findByText("Nothing is running.", {}, wait)).toBeTruthy();
+    const bar = within(screen.getByRole("banner"));
+    await waitFor(() => expect(bar.getByText("$0.00")).toBeTruthy());
+    await waitFor(() => expect(rows()).toHaveLength(1), wait);
+    await waitFor(() => expect(bar.getByText("$0.42")).toBeTruthy());
+    expect(count("GET /api/month")).toBe(3);
+  });
+
+  it("opened in a hidden tab: asks nothing until the tab is seen", async () => {
+    hidden = true;
+    const { count } = open("/live");
+    await headingIs("Live");
+    await pause();
+    expect(count("GET /api/live")).toBe(0);
+    showTab(true);
+    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(count("GET /api/live")).toBe(1);
+  });
+
+  it("keeps at most KEEP steps in memory, the newest", async () => {
+    open("/live", { ...signedIn, "GET /api/live": [200, answer(range(1, KEEP + 50))] });
+    await screen.findByRole("table");
+    expect(rows()).toHaveLength(KEEP);
+    expect(rows()[0]?.[1]).toBe("14:00:10"); // seq 250: 250 % 60 seconds
   });
 });

@@ -61,12 +61,19 @@ function MonthSpend() {
   const month = useQuery(monthQuery).data;
   if (!month) return null;
   return (
-    <p className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-quiet max-desk:hidden">
+    <p
+      title="Model and search cost this month across all Brains, against the month cap."
+      className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-quiet max-desk:hidden"
+    >
       {/* One box for the line: a flex box would drop the space after the figure. */}
       <span>
+        {/* Read out as "Spent this month: $37.59 of $150, Nov". The dot is only for the eye. */}
+        <span className="sr-only">Spent this month: </span>
         <b className="font-medium text-text">{spent(month.spent_usd)}</b>
         {month.cap_usd === null ? "" : ` of ${cap(month.cap_usd)}`}
-        {` · ${monthName(month.month)}`}
+        <span aria-hidden="true"> · </span>
+        <span className="sr-only">, </span>
+        {monthName(month.month)}
       </span>
     </p>
   );
