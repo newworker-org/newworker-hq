@@ -50,7 +50,7 @@ Three columns of `task` hold money, all in dollars:
 
 Every cap counts spent plus held, so calls at the same moment cannot pass a cap together.
 
-`held_usd` came with migration 0004. Until task A1c moves them, the access service still puts its holds into `spent_usd`, so today `spent_usd` means "spent plus held" and `held_usd` stays 0. From A1c on each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
+`held_usd` came with migration 0004, and task A1c moved the holds there. Each column means only what the table says. A screen that shows what a run or a month cost sums `run_step.cost_usd`, never `spent_usd` (`events.md`).
 
 ## Levels
 
