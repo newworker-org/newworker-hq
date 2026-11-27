@@ -1287,6 +1287,54 @@ describe("a hold is never left behind", () => {
       }
     });
 
+    // Tasks made a day ago, so the age rule alone does not keep their holds: only the guard does.
+    it("a day-old task with a billed call and no step keeps its hold", async () => {
+      const unrecorded = await holding("6", { old: true });
+      await h.data.markUnrecorded(unrecorded, "ornek: a step that could not be written");
+      try {
+        expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+        expect(await taskRow(unrecorded)).toMatchObject({ state: "failed", held_usd: "6" });
+        expect(await released(unrecorded)).toEqual([]);
+      } finally {
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
+    it("a day-old stopped task with a step just now keeps its hold; one with no step for long does not", async () => {
+      // Stopped by a refusal a moment ago, while another of its calls is still on its way.
+      const stoppedBusy = await holding("0.5", { state: "stopped", old: true });
+      await h.data.writeStep({
+        taskId: stoppedBusy,
+        worker: "ornek-sweep",
+        workerVersion: null,
+        kind: "note",
+        verb: "skipped",
+        target: null,
+        state: "skipped",
+        model: null,
+        tokensIn: null,
+        tokensOut: null,
+        tokensCacheRead: null,
+        tokensCacheWrite: null,
+        tokensCacheWrite1h: null,
+        costUsd: "0",
+        ms: null,
+        error: "ornek: refused a moment ago",
+        message: null,
+        at: new Date(),
+      });
+      // The same, with no step in the last 15 minutes: its runner is gone.
+      const stoppedQuiet = await holding("1", { state: "stopped", old: true });
+      try {
+        expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+        expect(await heldOf(stoppedBusy)).toBe("0.5");
+        expect(await released(stoppedBusy)).toEqual([]);
+        expect(await heldOf(stoppedQuiet)).toBe("0");
+      } finally {
+        await asOwner("update task set held_usd = 0 where worker = 'ornek-sweep'");
+      }
+    });
+
     it("a runner killed mid-call no longer blocks its task's next call with its own hold", async () => {
       // Probe G of the review: a cap of 1, and a stale hold of 5 left by a runner that died.
       const taskId = await holding("5", { beat: "-2 minutes", worker: "ornek-reader" });
