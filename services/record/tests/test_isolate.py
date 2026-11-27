@@ -451,6 +451,35 @@ WRITES = {
     "truncate": "EPERM",
     "mknod": "EPERM",
 }
+# fcntl: only the commands a read uses. Nothing that names an owner, a signal, a lock, a
+# lease or a watch.
+FCNTLS = {
+    "fcntl_dupfd": "ok",
+    "fcntl_getfd": "ok",
+    "fcntl_setfd": "ok",
+    "fcntl_getfl": "ok",
+    "fcntl_dupfd_cloexec": "ok",
+    "fcntl_setfl": "EPERM",
+    "fcntl_getlk": "EPERM",
+    "fcntl_setlk": "EPERM",
+    "fcntl_setlkw": "EPERM",
+    "fcntl_ofd_getlk": "EPERM",
+    "fcntl_ofd_setlk": "EPERM",
+    "fcntl_ofd_setlkw": "EPERM",
+    "fcntl_setown": "EPERM",
+    "fcntl_getown": "EPERM",
+    "fcntl_setown_ex": "EPERM",
+    "fcntl_getown_ex": "EPERM",
+    "fcntl_setsig": "EPERM",
+    "fcntl_getsig": "EPERM",
+    "fcntl_notify": "EPERM",
+    "fcntl_setlease": "EPERM",
+    "fcntl_getlease": "EPERM",
+    "fcntl_setpipe_sz": "EPERM",
+    "fcntl_getpipe_sz": "EPERM",
+    "fcntl_add_seals": "EPERM",
+    "fcntl_get_seals": "EPERM",
+}
 EXISTING = "Örnek: a file the child may read and must not change.\n"
 
 
@@ -484,6 +513,67 @@ def test_the_probes_aim_at_the_runner(probed: dict[str, Any]) -> None:
 @pytest.mark.parametrize("call", sorted(WRITES))
 def test_the_child_cannot_write_a_file(probed: dict[str, Any], call: str) -> None:
     assert probed["calls"][call] == WRITES[call]
+
+
+@x86_64_only
+@pytest.mark.parametrize("command", sorted(FCNTLS))
+def test_fcntl_takes_only_the_commands_a_read_uses(probed: dict[str, Any], command: str) -> None:
+    assert probed["calls"][command] == FCNTLS[command]
+
+
+@linux_only
+def test_the_child_cannot_have_the_kernel_kill_another_process(tmp_path: Path, note: Path) -> None:
+    """Round 4 of the review: F_SETOWN names another process, F_SETSIG picks SIGKILL, and
+    F_NOTIFY on a folder or F_SETLEASE on a file makes the kernel send it. The target is a
+    sleep of the test's own. The runner runs in a process of its own, so its sweep cannot
+    reap the sleep. While the child waits, the test makes files in the folder and opens the
+    file for writing."""
+    runner = (
+        "import asyncio, sys\n"
+        "from pathlib import Path\n"
+        "from record_service.reading.isolate import read_in_child\n"
+        "from record_service.settings import ReadLimits\n"
+        "found = asyncio.run(read_in_child(Path(sys.argv[1]), mime=None, name=sys.argv[2],"
+        " file_date=None, limits=ReadLimits(),"
+        " command=(sys.executable, '-I', '-X', 'utf8', sys.argv[3], 'signals')))\n"
+        "print(getattr(found, 'title', None) or found)\n"
+    )
+    target = subprocess.Popen(["sleep", "60"])
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", runner, str(note), str(target.pid), str(FAKE)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={"TMPDIR": str(tmp_path)},
+    )
+    try:
+        for _ in range(400):
+            if any("armed" in e.read_text() for e in tmp_path.glob("hq-read-*/stderr.txt")):
+                break
+            time.sleep(0.02)
+        n = 0
+        while process.poll() is None and n < 400:
+            (note.parent / f"örnek-{n}.txt").write_text("Örnek\n", encoding="utf-8")
+            with note.open("a", encoding="utf-8"):
+                pass
+            n += 1
+            time.sleep(0.05)
+        out, _ = process.communicate(timeout=30)
+        assert target.poll() is None, f"the sleep ended with {target.returncode}"
+    finally:
+        process.kill()
+        process.wait()
+        target.kill()
+        target.wait()
+    told = dict(pair.split("=") for pair in out.split())
+    assert told == {
+        "dnotify_setown": "EPERM",
+        "dnotify_setsig": "EPERM",
+        "dnotify_notify": "EPERM",
+        "lease_setown": "EPERM",
+        "lease_setsig": "EPERM",
+        "lease_setlease": "EPERM",
+    }
 
 
 @x86_64_only
@@ -574,7 +664,6 @@ PINNED: dict[str, tuple[int, int | None]] = {
     "exit_group": (231, 94),
     "faccessat": (269, 48),
     "faccessat2": (439, 439),
-    "fcntl": (72, 25),
     "fstat": (5, 80),
     "futex": (202, 98),
     "getcwd": (79, 17),
@@ -624,6 +713,7 @@ WITH_A_RULE = {
     "kill": (62, 129),
     "tgkill": (234, 131),
     "ioctl": (16, 29),
+    "fcntl": (72, 25),
     "openat": (257, 56),
 }
 NEVER = {
@@ -692,6 +782,13 @@ NEVER = {
     "pivot_root",
     "chroot",
     "capset",
+    "fcntl",
+    "fcntl64",
+    "flock",
+    "inotify_init1",
+    "fanotify_init",
+    "timer_create",
+    "setitimer",
 }
 
 
@@ -704,9 +801,12 @@ def test_the_allow_list_is_exactly_this() -> None:
         "kill": confine._KILL,
         "tgkill": confine._TGKILL,
         "ioctl": confine._IOCTL,
+        "fcntl": confine._FCNTL,
         "openat": confine._OPENAT,
     }
     assert rules == WITH_A_RULE
+    assert confine._FCNTL_COMMANDS == (0, 1, 2, 3, 1030)  # DUPFD GETFD SETFD GETFL DUPFD_CLOEXEC
+    assert confine._TCGETS == 0x5401
     assert confine._WRITE_FLAGS == (
         os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
     ) | (os.O_TMPFILE & ~os.O_DIRECTORY)

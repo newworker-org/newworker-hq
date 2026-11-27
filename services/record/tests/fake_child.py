@@ -204,6 +204,76 @@ def _status() -> dict[str, str]:
         return {k: v.strip() for k, _, v in rows if k.startswith(("Cap", "NoNew", "Seccomp"))}
 
 
+# fcntl commands, x86_64 and aarch64 alike.
+F_DUPFD, F_GETFD, F_SETFD, F_GETFL, F_SETFL = 0, 1, 2, 3, 4
+F_GETLK, F_SETLK, F_SETLKW, F_SETOWN, F_GETOWN, F_SETSIG, F_GETSIG = 5, 6, 7, 8, 9, 10, 11
+F_SETOWN_EX, F_GETOWN_EX, F_OFD_GETLK, F_OFD_SETLK, F_OFD_SETLKW = 15, 16, 36, 37, 38
+F_SETLEASE, F_GETLEASE, F_NOTIFY, F_DUPFD_CLOEXEC = 1024, 1025, 1026, 1030
+F_SETPIPE_SZ, F_GETPIPE_SZ, F_ADD_SEALS, F_GET_SEALS = 1031, 1032, 1033, 1034
+F_RDLCK = 0
+DN_MODIFY, DN_CREATE, DN_MULTISHOT = 0x2, 0x4, 0x80000000
+
+
+def _fcntls(folder: Path, file: Path) -> dict[str, str]:
+    """Each fcntl command, on a folder or a file the child opened to read. Owner and signal
+    name this process itself, so nothing here can reach another process."""
+    me = os.getpid()
+    room = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    there = os.open(file, os.O_RDONLY)
+    lock = ctypes.create_string_buffer(32)  # struct flock: F_RDLCK, whole file
+    seen = {
+        "fcntl_dupfd": _call(72, there, F_DUPFD, 10),
+        "fcntl_getfd": _call(72, there, F_GETFD, 0),
+        "fcntl_setfd": _call(72, there, F_SETFD, 1),
+        "fcntl_getfl": _call(72, there, F_GETFL, 0),
+        "fcntl_dupfd_cloexec": _call(72, there, F_DUPFD_CLOEXEC, 10),
+        "fcntl_setfl": _call(72, there, F_SETFL, os.O_NONBLOCK),
+        "fcntl_getlk": _call(72, there, F_GETLK, ctypes.addressof(lock)),
+        "fcntl_setlk": _call(72, there, F_SETLK, ctypes.addressof(lock)),
+        "fcntl_setlkw": _call(72, there, F_SETLKW, ctypes.addressof(lock)),
+        "fcntl_ofd_getlk": _call(72, there, F_OFD_GETLK, ctypes.addressof(lock)),
+        "fcntl_ofd_setlk": _call(72, there, F_OFD_SETLK, ctypes.addressof(lock)),
+        "fcntl_ofd_setlkw": _call(72, there, F_OFD_SETLKW, ctypes.addressof(lock)),
+        "fcntl_setown": _call(72, room, F_SETOWN, me),
+        "fcntl_getown": _call(72, room, F_GETOWN, 0),
+        "fcntl_setown_ex": _call(72, room, F_SETOWN_EX, 0),
+        "fcntl_getown_ex": _call(72, room, F_GETOWN_EX, 0),
+        "fcntl_setsig": _call(72, room, F_SETSIG, 0),
+        "fcntl_getsig": _call(72, room, F_GETSIG, 0),
+        "fcntl_notify": _call(72, room, F_NOTIFY, DN_CREATE),
+        "fcntl_setlease": _call(72, there, F_SETLEASE, F_RDLCK),
+        "fcntl_getlease": _call(72, there, F_GETLEASE, 0),
+        "fcntl_setpipe_sz": _call(72, there, F_SETPIPE_SZ, 4096),
+        "fcntl_getpipe_sz": _call(72, there, F_GETPIPE_SZ, 0),
+        "fcntl_add_seals": _call(72, there, F_ADD_SEALS, 1),
+        "fcntl_get_seals": _call(72, there, F_GET_SEALS, 0),
+    }
+    os.close(room)
+    os.close(there)
+    return seen
+
+
+def signals(path: Path, **hints: Any) -> Any:
+    """The round-4 review's attack: asks the kernel to send SIGKILL to the process named by
+    the name hint when something is made in the folder of `path` (dnotify), or when `path`
+    is opened for writing (a lease). Then waits two seconds, while the test does both."""
+    target = int(hints["name"])
+    room = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    there = os.open(path, os.O_RDONLY)
+    seen = {
+        "dnotify_setown": _call(72, room, F_SETOWN, target),
+        "dnotify_setsig": _call(72, room, F_SETSIG, 9),
+        "dnotify_notify": _call(72, room, F_NOTIFY, DN_CREATE | DN_MODIFY | DN_MULTISHOT),
+        "lease_setown": _call(72, there, F_SETOWN, target),
+        "lease_setsig": _call(72, there, F_SETSIG, 9),
+        "lease_setlease": _call(72, there, F_SETLEASE, F_RDLCK),
+    }
+    os.write(2, b"armed\n")
+    time.sleep(2)
+    found = read_file(path, name="örnek.txt")
+    return replace(found, title=" ".join(f"{k}={v}" for k, v in seen.items()))
+
+
 def probes(path: Path, **hints: Any) -> Any:
     """Tries each call the filter has a rule for, on x86_64, and writes what came back to the
     file named by the name hint. Then reads for real. Nothing here harms the runner when the
@@ -230,6 +300,7 @@ def probes(path: Path, **hints: Any) -> Any:
         "ioctl_other": _call(16, 0, 0x541B, 0),  # FIONREAD
         "memfd_create": _call(319, 0, 0),
         **_writes(path.parent),
+        **_fcntls(path.parent, path.parent / "örnek-var.txt"),
     }
     found = read_file(path, name="örnek.txt")
     told = {"runner": runner, "calls": seen, "status": _status()}
@@ -308,6 +379,7 @@ READERS = {
         tries,
         probes,
         plants,
+        signals,
         old_abi,
         x32,
         fds,

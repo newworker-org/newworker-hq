@@ -11,6 +11,9 @@ In the child, before the reader is loaded, in this order:
     So the child cannot start a process or a program, open a socket (also not through
     io_uring), look into or take from another process (ptrace, process_vm_*, pidfd_*),
     signal any process but itself, or undo PR_SET_PDEATHSIG (prctl is not on the list).
+    fcntl works only to copy a descriptor or to read and set its close-on-exec bit, so the
+    child cannot have the kernel signal another process for it (F_SETOWN with F_NOTIFY or
+    F_SETLEASE), and cannot lock a file. ioctl works only to ask "is this a terminal?".
     It cannot write, make, empty, move, link or remove a file: openat works only without
     any flag that writes (O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_TMPFILE), and the
     calls that rename, link, remove, make a folder, change modes or cut a file are not on the
@@ -68,6 +71,13 @@ _ENOSYS = 38
 _CLONE_THREAD = 0x00010000
 _TCGETS = 0x5401
 _X32_BIT = 0x40000000
+# The fcntl commands a read uses, the same on x86_64 and aarch64: F_DUPFD, F_GETFD, F_SETFD,
+# F_GETFL and F_DUPFD_CLOEXEC. They only copy a descriptor or read and set its close-on-exec
+# bit. Every other command is refused: F_SETOWN, F_SETOWN_EX and F_SETSIG, which with
+# F_NOTIFY or F_SETLEASE would have the kernel send a signal of the child's choice to another
+# process; the locks (F_SETLK*, F_OFD_SETLK*); and F_SETFL, which a trace of every format
+# never used, and which could only switch on O_ASYNC or O_NONBLOCK.
+_FCNTL_COMMANDS = (0, 1, 2, 3, 1030)
 # openat flags that write, make or empty a file (the same on x86_64 and aarch64): O_WRONLY,
 # O_RDWR, O_CREAT, O_TRUNC, O_APPEND and __O_TMPFILE (O_TMPFILE without O_DIRECTORY).
 _WRITE_FLAGS = 0o1 | 0o2 | 0o100 | 0o1000 | 0o2000 | 0o20000000
@@ -117,7 +127,6 @@ ALLOWED: dict[str, tuple[int, int | None]] = {
     "getpid": (39, 172),
     "exit": (60, 93),
     "uname": (63, 160),
-    "fcntl": (72, 25),
     "getcwd": (79, 17),
     "readlink": (89, None),
     "gettimeofday": (96, 169),
@@ -152,6 +161,7 @@ _CLONE3 = (435, 435)  # its flags are in memory a filter cannot read: "not there
 _KILL = (62, 129)  # only to this process itself
 _TGKILL = (234, 131)  # only within this process itself (abort() uses it)
 _IOCTL = (16, 29)  # only TCGETS, the question "is this a terminal?"
+_FCNTL = (72, 25)  # only the commands in _FCNTL_COMMANDS (no fcntl64: that is 32-bit only)
 _OPENAT = (257, 56)  # only to read: none of the flags in _WRITE_FLAGS
 
 _AUDIT_ARCH = {"x86_64": 0xC000003E, "aarch64": 0xC00000B7}
@@ -206,6 +216,7 @@ def _filter(machine: str, own_pid: int) -> bytes:
         _Op(_JEQ, _KILL[slot], yes="first_arg_is_us"),
         _Op(_JEQ, _TGKILL[slot], yes="first_arg_is_us"),
         _Op(_JEQ, _IOCTL[slot], yes="ioctl"),
+        _Op(_JEQ, _FCNTL[slot], yes="fcntl"),
         _Op(_JEQ, _OPENAT[slot], yes="openat"),
     ]
     program += [_Op(_JEQ, number, yes="allow") for number in allowed]
@@ -220,6 +231,10 @@ def _filter(machine: str, own_pid: int) -> bytes:
         "ioctl",
         _Op(_LD_ABS, _arg(1)),
         _Op(_JEQ, _TCGETS, yes="allow", no="refuse"),
+        "fcntl",
+        _Op(_LD_ABS, _arg(1)),
+        *(_Op(_JEQ, command, yes="allow") for command in _FCNTL_COMMANDS[:-1]),
+        _Op(_JEQ, _FCNTL_COMMANDS[-1], yes="allow", no="refuse"),
         "openat",
         _Op(_LD_ABS, _arg(2)),
         _Op(_JSET, _WRITE_FLAGS, yes="refuse", no="allow"),

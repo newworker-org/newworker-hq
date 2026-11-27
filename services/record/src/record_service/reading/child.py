@@ -16,7 +16,9 @@ What is closed off, said plainly (confine.py has the details):
   - System calls: on Linux x86_64 and aarch64 a seccomp allow-list. Only the calls a read
     needs work. So the child cannot start a process or a program, open a socket (C code and
     io_uring included), look into or take from another process (ptrace, process_vm_*,
-    pidfd_*), signal any process but itself, or undo the line above about the runner's death.
+    pidfd_*), signal any process but itself (also not through fcntl's F_SETOWN with F_NOTIFY
+    or F_SETLEASE: fcntl takes only the commands a read uses), or undo the line above about
+    the runner's death.
     This holds for a plain user and for root.
   - Writing files: on Linux the same filter lets openat open a file only to read it, and
     rename, link, remove, make a folder, change modes and cut a file are all refused. The
