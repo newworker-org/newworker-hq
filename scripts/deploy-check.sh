@@ -2,7 +2,26 @@
 # The first step of the deploy workflow (.github/workflows/deploy.yml). It stops at once when a
 # secret or a variable is missing, and names each one. It never prints a value: it only asks
 # whether each name is set and not empty. docs/deploy.md says where each one comes from.
+#
+# Its first line says which place this run reads from: the environment "production", or no
+# environment (only the repository's own secrets and variables). The workflow passes the
+# repository variable DEPLOY_ENVIRONMENT for that. It is not a secret. GitHub compares the
+# name without regard to case when it picks the environment, so this does the same.
 set -euo pipefail
+
+place="${DEPLOY_ENVIRONMENT:-}"
+if [[ "${place,,}" == "production" ]]; then
+  in_environment=1
+  echo "This run reads from the environment production (the repository variable DEPLOY_ENVIRONMENT is production)."
+else
+  in_environment=0
+  if [[ -z "$place" ]]; then
+    why="the repository variable DEPLOY_ENVIRONMENT is not set"
+  else
+    why="the repository variable DEPLOY_ENVIRONMENT is \"$place\", not production"
+  fi
+  echo "This run uses no environment, so it reads only the repository's own secrets and variables: $why."
+fi
 
 SECRETS=(
   CLOUDFLARE_API_TOKEN
@@ -41,7 +60,17 @@ done
 for name in "${missing_variables[@]}"; do
   echo "Missing variable: $name (a variable or a secret, either works)"
 done
-echo "Add each one in GitHub, the repository's Settings: in Environments, then production, when your"
-echo "plan has Environments; otherwise in Secrets and variables, then Actions."
+if ((in_environment == 1)); then
+  echo "Add each one in GitHub: Settings, Environments, production. Secrets under Environment"
+  echo "secrets, variables under Environment variables. The name exactly as written."
+else
+  echo "Do one of these:"
+  echo "  1. Set the repository variable DEPLOY_ENVIRONMENT to production: Settings, Secrets and"
+  echo "     variables, Actions, the Variables tab, Repository variables. Not inside the"
+  echo "     environment: the environment's own variables cannot be read while the workflow is"
+  echo "     choosing the environment. Then the secrets saved in the environment production are used."
+  echo "  2. Or add each missing name as a repository secret (Settings, Secrets and variables,"
+  echo "     Actions, the Secrets tab)."
+fi
 echo "docs/deploy.md, step 10, says which, and where each value comes from."
 exit 1

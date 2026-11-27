@@ -26,6 +26,11 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const ID = "fedcba9876543210fedcba9876543210";
 const PASSWORD = "ornek-access-password";
 
+const IN_ENV =
+  "This run reads from the environment production (the repository variable DEPLOY_ENVIRONMENT is production).";
+const NO_ENV_UNSET =
+  "This run uses no environment, so it reads only the repository's own secrets and variables: the repository variable DEPLOY_ENVIRONMENT is not set.";
+
 describe("the deploy's first step names each missing secret", () => {
   const ALL = {
     CLOUDFLARE_API_TOKEN: "x",
@@ -49,7 +54,59 @@ describe("the deploy's first step names each missing secret", () => {
   it("all there: it passes", () => {
     const run = check(ALL);
     expect(run.status).toBe(0);
-    expect(run.stdout).toBe("All 9 secrets and 2 variables are set.\n");
+    expect(run.stdout).toBe(`${NO_ENV_UNSET}\nAll 9 secrets and 2 variables are set.\n`);
+  });
+
+  it("the first line says which place it reads from, and why", () => {
+    const first = (env: Record<string, string>) => check({ ...ALL, ...env }).stdout.split("\n")[0];
+    expect(first({ DEPLOY_ENVIRONMENT: "production" })).toBe(IN_ENV);
+    expect(first({ DEPLOY_ENVIRONMENT: "Production" })).toBe(IN_ENV); // GitHub compares without case
+    expect(first({})).toBe(NO_ENV_UNSET);
+    expect(first({ DEPLOY_ENVIRONMENT: "" })).toBe(NO_ENV_UNSET);
+    expect(first({ DEPLOY_ENVIRONMENT: "staging" })).toBe(
+      'This run uses no environment, so it reads only the repository\'s own secrets and variables: the repository variable DEPLOY_ENVIRONMENT is "staging", not production.',
+    );
+  });
+
+  it("two secrets missing, no environment: it says how to get to the environment, or to repository secrets", () => {
+    const run = check({ ...ALL, R2_ACCESS_KEY_ID: "", R2_SECRET_ACCESS_KEY: "" });
+    expect(run.status).toBe(1);
+    expect(run.stdout.split("\n")[0]).toBe(NO_ENV_UNSET);
+    expect(run.stdout.match(/^Missing .*$/gm)).toEqual([
+      "Missing secret: R2_ACCESS_KEY_ID",
+      "Missing secret: R2_SECRET_ACCESS_KEY",
+    ]);
+    expect(run.stdout).toContain("Set the repository variable DEPLOY_ENVIRONMENT to production");
+    expect(run.stdout).toContain("Repository variables. Not inside the");
+    expect(run.stdout).toContain("add each missing name as a repository secret");
+    expect(run.stdout).not.toContain("Environments, production");
+  });
+
+  it("two secrets missing, environment in use: it says to add them under Environments, production", () => {
+    const run = check({
+      ...ALL,
+      DEPLOY_ENVIRONMENT: "production",
+      R2_ACCESS_KEY_ID: "",
+      R2_SECRET_ACCESS_KEY: "",
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout.split("\n")[0]).toBe(IN_ENV);
+    expect(run.stdout).toContain("Settings, Environments, production.");
+    expect(run.stdout).not.toContain("Set the repository variable DEPLOY_ENVIRONMENT");
+    expect(run.stdout).not.toContain("add each missing name as a repository secret");
+  });
+
+  it("never prints a value, a length or a part of one, in either place", () => {
+    for (const DEPLOY_ENVIRONMENT of ["production", "", "staging"]) {
+      const run = check({
+        ...ALL,
+        DEPLOY_ENVIRONMENT,
+        HQ_GUEST_DB_PASSWORD: "",
+        ANTHROPIC_API_KEY: "sk-ant-ornek-secret",
+        DATABASE_URL: "postgres://ornek:ornek-pass@host/db",
+      });
+      expect(run.stdout + run.stderr).not.toMatch(/sk-ant|ornek-pass|ornek-secret/);
+    }
   });
 
   it("none there: it stops and names all eleven", () => {
@@ -85,6 +142,9 @@ describe("the deploy's first step names each missing secret", () => {
     }
     // No step reads them only one way.
     expect(workflow).not.toMatch(/\$\{\{ (?:vars|secrets)\.CF_ACCESS_\w+ \}\}/);
+    // The place is not a secret: it comes from the variable the environment line reads.
+    expect(workflow).toContain(`DEPLOY_ENVIRONMENT: \${{ vars.DEPLOY_ENVIRONMENT }}`);
+    expect(workflow).not.toContain("secrets.DEPLOY_ENVIRONMENT");
     const job = workflow.slice(workflow.indexOf("\n  deploy:\n"));
     const steps = [...job.matchAll(/^\s+- (?:name|uses): (.+)$/gm)].map((m) => m[1]);
     expect(steps[0]).toMatch(/^actions\/checkout@[0-9a-f]{40} # v7/);

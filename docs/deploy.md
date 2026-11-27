@@ -216,6 +216,14 @@ GitHub's own pages (read 2026-11-27) say: environments, their secrets and their 
 work in a private repository on GitHub Pro, Team and Enterprise, not on Free. Required
 reviewers work in a private repository only on Enterprise.
 
+The workflow uses the environment `production` only when the repository variable
+`DEPLOY_ENVIRONMENT` is `production`. That variable goes under **Settings**, **Secrets and
+variables**, **Actions**, the **Variables** tab, **Repository variables**. Not inside the
+environment: the workflow reads it before it picks the environment. Without it, the run uses
+no environment and reads only the repository's own secrets and variables. Secrets saved in
+the environment are then not given to it, and the first step reports them missing. The first
+line of that step's log says which place the run reads from.
+
 The table of values, for 10a and 10b alike:
 
 | Name | Kind | From |
@@ -313,6 +321,15 @@ there, the logins are put right, and the Worker is replaced by the new version.
 - **The deploy stopped at "Stop if a secret is missing".** Add the names it lists, in the
   place step 10 chose: the environment `production` (10a) or the repository's secrets (10b). With
   10a, check that the repository variable `DEPLOY_ENVIRONMENT` is `production`.
+- **A secret is reported missing although you saved it in the environment.** Read the first
+  line of the log of "Stop if a secret is missing". If it says "no environment", the run did
+  not look in the environment `production`, so the secrets saved there were not given to it.
+  The cause is the repository variable `DEPLOY_ENVIRONMENT`: it is not set, or it is not
+  exactly `production`. The line says which. Set it as step 10a, point 6 says (Settings,
+  Secrets and variables, Actions, Variables tab, Repository variables; not inside the
+  environment), or add the missing names as repository secrets. If the line says the
+  environment `production` is in use, check the names under Environments, production: they
+  must be exactly as in the table, and a secret saved with an empty value counts as missing.
 - **The run fails before its first step, about the environment.** With 10b, make sure there is
   no repository variable `DEPLOY_ENVIRONMENT`. Then the job uses no environment. GitHub's pages
   do not say what an empty environment name does; the workflow relies on it meaning none.
