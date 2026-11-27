@@ -37,8 +37,6 @@ async function monthAt(at: string) {
   }
 }
 
-let cap: number | null;
-
 beforeAll(async () => {
   email = `${unique()}@example.com`;
   const h = harness(devSettings(email));
@@ -60,10 +58,6 @@ beforeAll(async () => {
   await step("2001-02-14T12:00:00.000Z", "0.000007");
   await step("2001-02-28T23:59:59.999Z", "0.5");
   await step("2001-03-01T00:00:00.000Z", "8");
-  const budget = await asOwner<{ usd: string }>(
-    "select usd::text from budget where scope = 'month'",
-  );
-  cap = budget[0] ? Number(budget[0].usd) : null;
 });
 
 describe("GET /api/month", () => {
@@ -114,10 +108,32 @@ describe("GET /api/month", () => {
     });
   });
 
-  it("the cap is the budget row 'month', as a number", async () => {
+  it("the reply's shape: the month, the spend, and the cap as a number or null", async () => {
     const got = await monthAt("2001-02-15T09:00:00.000Z");
-    expect(got.cap_usd).toBe(cap);
     expect(Object.keys(got)).toEqual(["month", "spent_usd", "cap_usd"]);
+    expect(got.cap_usd === null || typeof got.cap_usd === "number").toBe(true);
+  });
+
+  it("the cap is the budget row 'month', or null when there is none", async () => {
+    // model.test.ts changes that row while it runs, so the row is set here in a transaction
+    // that is rolled back: what this test reads is its own, and no other file sees it.
+    const client = new pg.Client({ connectionString: OWNER_URL });
+    await client.connect();
+    const tx: Tx = { query: async (sql, values) => (await client.query(sql, values)).rows };
+    const window = monthWindow(new Date("2001-02-15T09:00:00.000Z"));
+    try {
+      await client.query("begin");
+      await client.query(
+        `insert into budget (scope, usd) values ('month', 123.45)
+         on conflict (scope) do update set usd = excluded.usd`,
+      );
+      expect(await monthMoney(tx, window)).toEqual({ spentUsd: "1.750007", capUsd: "123.45" });
+      await client.query("delete from budget where scope = 'month'");
+      expect((await monthMoney(tx, window)).capUsd).toBeNull();
+    } finally {
+      await client.query("rollback");
+      await client.end();
+    }
   });
 
   it("never what tasks hold: a hold counts for the caps, and not on the bar", async () => {
