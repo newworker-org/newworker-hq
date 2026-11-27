@@ -21,11 +21,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream, createWriteStream, existsSync } from "node:fs";
 import { lstat, mkdtemp, open, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createData } from "../data/index.js";
-import { folderStore, nodePool } from "../platform/node.js";
+import { folderStore, nodePool, storageDir } from "../platform/node.js";
 import type { FileStore } from "../platform/types.js";
 import { rawKey } from "../storage-keys.js";
 
@@ -36,12 +36,6 @@ const USAGE = "usage: pnpm file:keep <brain-slug> <file-or-folder>";
 
 type Found = { full: string; path: string | null; name: string; bytes: number; mtime: Date };
 type Walk = { files: Found[]; hidden: number; links: number };
-
-/** STORAGE_DIR, or .storage. A relative path is taken from the repository's root. */
-export function storageDir(env: NodeJS.ProcessEnv): string {
-  const given = env.STORAGE_DIR?.trim() || "./.storage";
-  return isAbsolute(given) ? given : resolve(REPO, given);
-}
 
 const EARLIEST = Date.UTC(1980, 0, 1);
 const DAY_MS = 24 * 60 * 60 * 1000;

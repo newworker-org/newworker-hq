@@ -9,7 +9,7 @@ import { createData } from "../../src/data/index.js";
 import { nodeCrypto, nodePool } from "../../src/platform/node.js";
 import type { Platform } from "../../src/platform/types.js";
 import type { Settings } from "../../src/settings.js";
-import { noAssets, ORIGIN, TestClock } from "../support/platform.js";
+import { noAssets, noFiles, ORIGIN, TestClock } from "../support/platform.js";
 
 export const OWNER_URL = process.env.DATABASE_URL ?? "";
 export const ACCESS_URL = process.env.ACCESS_DATABASE_URL ?? "";
@@ -53,6 +53,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     crypto: nodeCrypto,
     accessKeys: null,
     assets: noAssets,
+    files: noFiles,
     log: (line) => logs.push(line),
     ...parts,
   };

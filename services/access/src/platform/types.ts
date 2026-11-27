@@ -48,12 +48,16 @@ export interface Assets {
 export type AccessKeys = JWTVerifyGetKey;
 
 /**
- * Where kept files go: a folder on a laptop (STORAGE_DIR), R2 on the host later. Keys follow
- * src/storage-keys.ts. Not part of Platform yet: only "pnpm file:keep" keeps files today. The
- * upload route will add it to Platform.
+ * Where kept files go: a folder on a laptop (STORAGE_DIR, folderStore in ./node.ts), the R2
+ * bucket on the Worker (the FILES binding, r2Store in ./worker.ts). Keys follow
+ * src/storage-keys.ts, and both refuse a key that is not plain before anything is written.
+ * "pnpm file:keep" keeps files today; the upload route will use Platform.files.
  */
 export interface FileStore {
-  /** Keeps `body`, which is `bytes` long, under `key`: whole or not at all. */
+  /**
+   * Keeps `body`, which is `bytes` long, under `key`: whole or not at all. A body of another
+   * length is refused and nothing is kept.
+   */
   put(key: string, body: ReadableStream<Uint8Array>, bytes: number): Promise<void>;
 }
 
@@ -88,6 +92,8 @@ export interface Platform {
   /** Null when Cloudflare Access is not configured. */
   accessKeys: AccessKeys | null;
   assets: Assets;
+  /** Kept files: the folder on Node, R2 on the Worker. */
+  files: FileStore;
   /** One line for the service's log. Never a token, a cookie or a password. */
   log: (line: string) => void;
 }

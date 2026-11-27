@@ -58,6 +58,7 @@ const PRODUCTION: WorkerEnv = {
   CF_ACCESS_AUD: AUD,
   HYPERDRIVE: { connectionString: "postgres://hq_access:x@hyperdrive.local:5432/hq" },
   ASSETS: assets,
+  FILES: { put: async () => ({}) },
 };
 
 function worker(login: Login | Error) {
@@ -93,6 +94,7 @@ describe("the Worker refuses to start", () => {
   it.each([
     ["HYPERDRIVE", /HYPERDRIVE binding is missing/],
     ["ASSETS", /ASSETS binding is missing/],
+    ["FILES", /FILES binding \(the R2 bucket\) is missing/],
   ])("without the %s binding", async (name, why) => {
     const w = worker(HQ_ACCESS);
     const env = { ...PRODUCTION, [name]: undefined };

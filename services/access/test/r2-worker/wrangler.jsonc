@@ -1,0 +1,9 @@
+// A Worker for test/r2-store.test.ts only: the real r2Store (src/platform/worker.ts) on the
+// local R2 that wrangler runs on this machine (workerd and miniflare). Nothing here is ever
+// deployed, and the bucket is never a real one: the test starts it with persistence off.
+{
+  "name": "hq-r2-store-test",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-20",
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "ornek-test-files", "jurisdiction": "eu" }]
+}

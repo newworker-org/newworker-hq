@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
@@ -128,6 +128,14 @@ async function isThere(path: string): Promise<boolean> {
   }
 }
 
+const REPO = join(import.meta.dirname, "..", "..", "..", "..");
+
+/** STORAGE_DIR, or .storage. A relative path is taken from the repository's root. */
+export function storageDir(env: NodeJS.ProcessEnv): string {
+  const given = env.STORAGE_DIR?.trim() || "./.storage";
+  return isAbsolute(given) ? given : resolve(REPO, given);
+}
+
 export function folderStore(folder: string): FileStore {
   const root = resolve(folder);
   return {
@@ -174,6 +182,8 @@ export function nodePlatform(options: {
   settings: Settings;
   databaseUrl: string;
   pageFolder: string;
+  /** The folder store (STORAGE_DIR). */
+  storageFolder: string;
   log?: (line: string) => void;
 }): Platform & { db: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -184,6 +194,7 @@ export function nodePlatform(options: {
     crypto: nodeCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
     assets: folderAssets(options.pageFolder),
+    files: folderStore(options.storageFolder),
     log,
   };
 }

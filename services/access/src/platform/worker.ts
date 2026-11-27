@@ -1,5 +1,5 @@
 // The platform on a Cloudflare Worker: the database through Hyperdrive, the built HQ page from
-// the Worker's static assets, Web Crypto. The Node versions are in ./node.ts.
+// the Worker's static assets, kept files in R2, Web Crypto. The Node versions are in ./node.ts.
 //
 // No "node:*" import here: test/import-graph.test.ts follows src/worker.ts and checks it.
 // "pg" runs on a Worker with the nodejs_compat flag (wrangler.jsonc). Hyperdrive asks for at
@@ -7,14 +7,65 @@
 
 import pg from "pg";
 import type { Settings } from "../settings.js";
+import { isPlainKey } from "../storage-keys.js";
 import { remoteAccessKeys } from "./access-keys.js";
-import type { Assets, Clock, Crypto, DbClient, DbPool, Platform } from "./types.js";
+import type { Assets, Clock, Crypto, DbClient, DbPool, FileStore, Platform } from "./types.js";
 
 /** The parts of the Hyperdrive binding we use. */
 export type HyperdriveBinding = { connectionString: string };
 
 /** The parts of the static assets binding we use. */
 export type AssetsBinding = { fetch(request: Request): Promise<Response> };
+
+/**
+ * The parts of the R2 binding we use (wrangler.jsonc, "r2_buckets"). R2 keeps an object only
+ * once its whole body has arrived, and writes are strongly consistent. With "sha256" it
+ * checks the body against that hash and keeps nothing when they differ.
+ */
+export type R2BucketBinding = {
+  put(
+    key: string,
+    value: ReadableStream<Uint8Array>,
+    options?: { sha256?: string },
+  ): Promise<unknown>;
+};
+
+/** A stream that lets exactly `bytes` bytes through: the Worker's own FixedLengthStream. */
+export type FixedLength = (bytes: number) => TransformStream<Uint8Array, Uint8Array>;
+
+const workerFixedLength: FixedLength = (bytes) => {
+  const Fixed = (
+    globalThis as {
+      FixedLengthStream?: new (bytes: number) => TransformStream<Uint8Array, Uint8Array>;
+    }
+  ).FixedLengthStream;
+  if (!Fixed) throw new Error("FixedLengthStream is missing: this is not a Worker.");
+  return new Fixed(bytes);
+};
+
+const RAW_KEY = /^brains\/[0-9a-f-]{36}\/raw\/([0-9a-f]{64})$/;
+
+/**
+ * Kept files in the R2 bucket. A key that is not plain is refused before R2 is asked. R2 needs
+ * a stream's length up front, so the body goes through a FixedLengthStream of `bytes`: a body
+ * that is shorter or longer makes the write fail, and nothing is kept. A raw copy's key ends in
+ * the file's SHA-256 (src/storage-keys.ts), so R2 is also asked to check the body against it.
+ */
+export function r2Store(
+  bucket: R2BucketBinding,
+  fixedLength: FixedLength = workerFixedLength,
+): FileStore {
+  return {
+    async put(key, body, bytes) {
+      if (!isPlainKey(key)) throw new Error("This storage key is not a plain relative path.");
+      if (!Number.isSafeInteger(bytes) || bytes < 0) {
+        throw new Error("The length of a kept file must be a whole number of bytes.");
+      }
+      const sha256 = RAW_KEY.exec(key)?.[1];
+      await bucket.put(key, body.pipeThrough(fixedLength(bytes)), sha256 ? { sha256 } : {});
+    },
+  };
+}
 
 export const workerClock: Clock = { now: () => new Date() };
 
@@ -99,6 +150,7 @@ export function workerPlatform(options: {
   settings: Settings;
   hyperdrive: HyperdriveBinding;
   assets: AssetsBinding;
+  files: R2BucketBinding;
   log?: (line: string) => void;
   pool?: DbPool;
 }): Platform {
@@ -110,6 +162,7 @@ export function workerPlatform(options: {
     crypto: webCrypto,
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
     assets: bindingAssets(options.assets),
+    files: r2Store(options.files),
     log,
   };
 }

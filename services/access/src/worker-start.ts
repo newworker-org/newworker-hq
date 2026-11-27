@@ -7,7 +7,7 @@
 // for it:
 //   - the settings are read (src/settings.ts). A setting that is not safe, such as
 //     DEV_SIGN_IN_EMAIL with HQ_ENV=production, means this copy never serves anything
-//   - the HYPERDRIVE and ASSETS bindings must be there
+//   - the HYPERDRIVE, ASSETS and FILES (R2) bindings must be there
 //   - the database login must be hq_access (checkLogin), never the owner. A database that
 //     does not answer is asked again on the next request
 // Until it has started, every request gets 503 and a plain line. Why is written to the log,
@@ -16,12 +16,18 @@
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
 import type { DbPool } from "./platform/types.js";
-import { type AssetsBinding, type HyperdriveBinding, workerPlatform } from "./platform/worker.js";
+import {
+  type AssetsBinding,
+  type HyperdriveBinding,
+  type R2BucketBinding,
+  workerPlatform,
+} from "./platform/worker.js";
 import { readSettings, SettingsError } from "./settings.js";
 
 export type WorkerEnv = {
   HYPERDRIVE?: HyperdriveBinding;
   ASSETS?: AssetsBinding;
+  FILES?: R2BucketBinding;
   [name: string]: unknown;
 };
 
@@ -69,10 +75,15 @@ async function start(
   if (!assets || typeof assets.fetch !== "function") {
     throw new NotStarted("The ASSETS binding is missing. See wrangler.jsonc.", true);
   }
+  const files = env.FILES;
+  if (!files || typeof files.put !== "function") {
+    throw new NotStarted("The FILES binding (the R2 bucket) is missing. See wrangler.jsonc.", true);
+  }
   const platform = workerPlatform({
     settings,
     hyperdrive,
     assets,
+    files,
     log,
     ...(pool ? { pool: pool(hyperdrive) } : {}),
   });
