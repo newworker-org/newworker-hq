@@ -41,5 +41,5 @@ for name in "${missing_variables[@]}"; do
 done
 echo "Add each one in GitHub, the repository's Settings: in Environments, then production, when your"
 echo "plan has Environments; otherwise in Secrets and variables, then Actions."
-echo "docs/deploy.md, step 8, says which, and where each value comes from."
+echo "docs/deploy.md, step 10, says which, and where each value comes from."
 exit 1

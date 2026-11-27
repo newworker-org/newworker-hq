@@ -37,6 +37,11 @@
   // The database, as the hq_access login. The id is filled in at deploy.
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
 
+  // Kept files: the R2 bucket hq-files in the EU jurisdiction (docs/deploy.md, step 8). Made
+  // once by hand; the deploy stops when it is not there. The keys are the ones in
+  // src/storage-keys.ts. On a laptop "wrangler dev" gives a local bucket under .wrangler/.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "hq-files", "jurisdiction": "eu" }],
+
   // Production, always. The deploy fills in CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD.
   // DEV_SIGN_IN_EMAIL is never set here: the Worker refuses to start with it in production.
   "vars": {

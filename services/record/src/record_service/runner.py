@@ -30,7 +30,7 @@ import signal
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 
 from .cards import followers
@@ -45,10 +45,17 @@ from .db import (
     is_uuid,
     lost_words,
 )
-from .reading.confine import hide_from_same_user
+from .r2 import R2Storage
+from .reading.confine import ancestors_holding, forget_environment, hide_from_same_user
 from .reading.isolate import CHILD, Failure, clear_stale_folders, read_in_child
 from .reading.wire import Reading
-from .settings import RunnerSettings, SettingsError, load_env_file, read_settings
+from .settings import (
+    SECRET_NAMES,
+    RunnerSettings,
+    SettingsError,
+    load_env_file,
+    read_settings,
+)
 from .storage import LocalStorage, Storage, StorageError, text_key
 
 Log = Callable[[str], None]
@@ -302,7 +309,7 @@ class Runner:
     async def _read(self, record: RecordToRead) -> Reading | Failure:
         assert record.storage_key is not None
         try:
-            with self.storage.local_copy(record.storage_key) as path:
+            async with _copy_of(self.storage, record.storage_key) as path:
                 name = record.meta.get("file_name")
                 return await read_in_child(
                     path,
@@ -358,7 +365,7 @@ class Runner:
             else None
         )
         if key is not None:
-            self.storage.put_text(key, outcome.text)
+            await keep_text(self.storage, key, outcome.text)
         written, started = await self.data.write_reading(
             task,
             record.id,
@@ -395,6 +402,43 @@ class Runner:
                 if written == "already_read"
                 else "the record is gone from this Brain",
             )
+
+
+@contextlib.asynccontextmanager
+async def _copy_of(storage: Storage, key: str) -> AsyncIterator[Path]:
+    """storage.local_copy in a thread: a download from R2 waits on the network, and the beat
+    must go on meanwhile. When the read is cancelled while the copy is still coming, the copy
+    is removed once its thread has finished: no raw copy is left on the disk."""
+    manager = storage.local_copy(key)
+    entering = asyncio.ensure_future(asyncio.to_thread(manager.__enter__))
+    try:
+        path = await asyncio.shield(entering)
+    except asyncio.CancelledError:
+
+        def clear(done: "asyncio.Future[Path]") -> None:
+            if not done.cancelled() and done.exception() is None:
+                manager.__exit__(None, None, None)
+
+        entering.add_done_callback(clear)
+        raise
+    try:
+        yield path
+    finally:
+        await asyncio.shield(asyncio.to_thread(manager.__exit__, None, None, None))
+
+
+async def keep_text(storage: Storage, key: str, text: str) -> None:
+    """storage.put_text in a thread: a write to R2 waits on the network, and the beat must go
+    on meanwhile."""
+    await asyncio.to_thread(storage.put_text, key, text)
+
+
+def storage_for(settings: RunnerSettings) -> tuple[Storage, str]:
+    """The store the settings name, and how the log names it. Never the key."""
+    if settings.r2 is not None:
+        where = f"R2 bucket {settings.r2.bucket}"
+        return R2Storage(settings.r2), where
+    return LocalStorage(settings.storage_dir), str(settings.storage_dir)
 
 
 async def _cancel(job: "asyncio.Task[object]") -> None:
@@ -436,6 +480,10 @@ async def prepare(
             limits=settings.read,
             command=child_command,
         )
+    if isinstance(found, Reading) and found.state != "parsed":
+        # The child ran but could not read its file: as another user it may not reach the
+        # reading folder (a TMPDIR that others cannot enter), or not read its copy.
+        found = Failure(f"the child could not read the check file: {found.reason}")
     if isinstance(found, Failure) and sys.platform.startswith("linux"):
         raise NotClosedOff(
             f"The record runner does not start: its check read failed ({found.reason}). "
@@ -445,14 +493,41 @@ async def prepare(
         log(f"record runner: the check read failed ({found.reason})")
 
 
+class HeldAbove(RuntimeError):
+    """In production, a process that started the runner holds its secrets."""
+
+
+def check_ancestors(settings: RunnerSettings, log: Log = _say) -> None:
+    """A shell, `uv run` or `pnpm` that started the runner keeps its own copy of the settings,
+    which a reading child of the same user could read from /proc. In production the runner
+    must be the container's first process, started with exec: it refuses to start otherwise.
+    Elsewhere it says so."""
+    holders = ancestors_holding(SECRET_NAMES)
+    if not holders:
+        return
+    words = (
+        f"process {', '.join(str(p) for p in holders)} above the runner holds its secrets "
+        "(RECORD_DATABASE_URL or R2_*) in its environment, where a reading child of the same "
+        "user could read them"
+    )
+    if settings.production:
+        raise HeldAbove(
+            f"The record runner does not start: {words}. Start it with exec as the container's "
+            "first process, with no shell, uv or pnpm around it (docs/deploy.md, step 9)."
+        )
+    log(f"record runner: note: {words}. On a laptop that is expected (reading/child.py).")
+
+
 async def serve(settings: RunnerSettings, log: Log = _say) -> None:
+    check_ancestors(settings, log)
     pool = await connect(settings.database_url)
     try:
         data = Data(pool)
         login = await data.check_login()
         await prepare(settings, log)
+        storage, where = storage_for(settings)
         log(
-            f"record runner: signed in as {login}, files in {settings.storage_dir}, "
+            f"record runner: signed in as {login}, files in {where}, "
             f"kill timer {settings.read.timeout_seconds:g} s, "
             f"memory cap {settings.read.memory_bytes // 1024**2} MB"
         )
@@ -461,7 +536,7 @@ async def serve(settings: RunnerSettings, log: Log = _say) -> None:
         for name in ("SIGINT", "SIGTERM"):
             with contextlib.suppress(NotImplementedError, AttributeError):
                 loop.add_signal_handler(getattr(signal, name), stop.set)
-        runner = Runner(data, LocalStorage(settings.storage_dir), settings, log=log)
+        runner = Runner(data, storage, settings, log=log)
         await runner.run_forever(stop)
         log("record runner: stopped")
     finally:
@@ -469,6 +544,10 @@ async def serve(settings: RunnerSettings, log: Log = _say) -> None:
 
 
 def main() -> int:
+    # Before anything else: no other process of this user may read this one's environment or
+    # memory under /proc (the reading child included).
+    if sys.platform.startswith("linux"):
+        hide_from_same_user()
     env = dict(os.environ)
     load_env_file(env)
     try:
@@ -476,6 +555,9 @@ def main() -> int:
     except SettingsError as error:
         print(error, file=sys.stderr)
         return 2
+    # The settings are read: the secrets leave the environment, and the kernel's copy of it.
+    forget_environment(SECRET_NAMES)
+    del env
     try:
         asyncio.run(serve(settings))
     except Exception as error:

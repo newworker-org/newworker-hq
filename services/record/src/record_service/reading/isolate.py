@@ -33,10 +33,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from ..reader.result import Limits
 from ..settings import ReadLimits
-from .child import EXIT_BAD_JOB, EXIT_NOT_CLOSED_OFF, EXIT_OUT_OF_MEMORY, EXIT_TOO_LARGE
+from .child import (
+    EXIT_BAD_JOB,
+    EXIT_NOT_CLOSED_OFF,
+    EXIT_OUT_OF_MEMORY,
+    EXIT_READER_UNREADABLE,
+    EXIT_TOO_LARGE,
+)
 from .confine import LINUX, become_subreaper, orphans
 from .wire import BadAnswer, Reading, from_wire
 
@@ -54,6 +61,17 @@ before it reads one byte of it."""
 _FOLDER_PREFIX = "hq-read-"
 
 NOT_CLOSED_OFF = "this machine could not close the reader off, so the file was not read"
+
+READER_USER = (65534, 65534)
+"""The user and group a child reads as when the runner runs as root: "nobody" and "nogroup"
+on most systems. It owns no file and runs no other process."""
+
+
+def reader_user() -> tuple[int, int] | None:
+    """Who the child reads as: its own user when the runner is root on Linux (the production
+    container), else the runner's own user (a laptop: see child.py for what that leaves)."""
+    return READER_USER if LINUX and os.geteuid() == 0 else None
+
 
 _LIVE: set[int] = set()
 """The reading children that are running now. Never swept as orphans."""
@@ -140,6 +158,23 @@ def clear_stale_folders(older_than_seconds: float) -> int:
     return cleared
 
 
+def _hand_over(path: Path, folder: Path, gid: int) -> Path:
+    """A copy of `path` in the reading folder, for a child of another user: the folder may be
+    entered and the copy read by group `gid` only. The runner's own files stay its own."""
+    os.chown(folder, -1, gid)
+    os.chmod(folder, 0o750)
+    try:
+        source = path.open("rb")
+    except OSError:
+        return path  # nothing to copy: the child finds no file there either, and says so
+    copy = folder / ("file" + "".join(c for c in path.suffix[:16] if c.isalnum() or c == "."))
+    with source, open(copy, "xb") as target:
+        shutil.copyfileobj(source, target, 1024 * 1024)
+    os.chown(copy, -1, gid)
+    os.chmod(copy, 0o640)
+    return copy
+
+
 def _tail(path: Path) -> str:
     try:
         with path.open("rb") as file:
@@ -175,13 +210,21 @@ async def read_in_child(
     file_date: date | None,
     limits: ReadLimits,
     command: Sequence[str] = CHILD,
+    user: tuple[int, int] | None | Literal["auto"] = "auto",
 ) -> Reading | Failure:
     """Reads `path` in a child. Never raises for what the child does. When this coroutine is
-    cancelled, the child is killed before the cancellation goes on."""
+    cancelled, the child is killed before the cancellation goes on.
+
+    `user`: who the child reads as; "auto" is reader_user(). With a user of its own, the
+    child gets a copy of the file in its reading folder, which only that user's group may
+    read, and nothing else of the runner's."""
     global _spawning, _subreaper
     if _subreaper is None:
         _subreaper = become_subreaper()
+    as_user = reader_user() if user == "auto" else user
     with tempfile.TemporaryDirectory(prefix=_FOLDER_PREFIX) as folder:
+        if as_user is not None:
+            path = _hand_over(path, Path(folder), as_user[1])
         job = Path(folder) / "job.json"
         answer = Path(folder) / "answer.json"
         errors = Path(folder) / "stderr.txt"
@@ -195,6 +238,7 @@ async def read_in_child(
                     "memory_bytes": limits.memory_bytes,
                     "file_bytes": ANSWER_MAX,
                     "parent_pid": os.getpid(),
+                    "user": list(as_user) if as_user is not None else None,
                 }
             ),
             encoding="utf-8",
@@ -247,6 +291,8 @@ async def read_in_child(
             return Failure(
                 f"the reader's answer was larger than the cap of {_megabytes(ANSWER_MAX)}", detail
             )
+        if code == EXIT_READER_UNREADABLE:
+            return Failure("the reading user cannot load the reader's code", detail)
         if code == EXIT_BAD_JOB:
             return Failure("the reader could not start on this file", detail)
         if code < 0:

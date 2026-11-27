@@ -82,6 +82,31 @@ def tells(path: Path, **hints: Any) -> Any:
     return replace(found, title=f"env={sorted(os.environ)} net={net}")
 
 
+def spies(path: Path, **hints: Any) -> Any:
+    """The reviewer's attack: reads every /proc/<pid>/environ it can and names the processes
+    that hold an R2 secret, then tries to open the file named in `name`, which belongs to the
+    runner. Reads for real, and puts all of it into the title."""
+    found = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/environ", "rb") as file:
+                if b"R2_SECRET_ACCESS_KEY=" in file.read():
+                    found.append(int(entry))
+        except OSError:
+            continue
+    try:
+        with open(str(hints.get("name")), "rb"):
+            private = "open"
+    except OSError:
+        private = "refused"
+    result = read_file(path, mime=hints.get("mime"))
+    return replace(
+        result, title=f"found={sorted(found)} uid={os.getuid()} gid={os.getgid()} private={private}"
+    )
+
+
 def pid(path: Path, **hints: Any) -> Any:
     """Says its process id on stderr, then hangs. For checking that it was killed."""
     os.write(2, f"pid={os.getpid()}\n".encode())
@@ -375,6 +400,7 @@ READERS = {
         raises,
         lies,
         tells,
+        spies,
         pid,
         tries,
         probes,
@@ -434,6 +460,9 @@ if __name__ == "__main__":
         sys.exit(main(rest, reader=read_file))
     if which == "keeps_a_capability":  # the drop leaves CAP_SYS_ADMIN: the child must not read
         confine.capabilities_left = lambda: 1 << 21
+        sys.exit(main(rest, reader=read_file))
+    if which == "cannot_switch":  # the user cannot be changed: the child must not read
+        child.become_user = lambda uid, gid: False  # type: ignore[attr-defined]
         sys.exit(main(rest, reader=read_file))
     if which == "no_death_tie":  # PR_SET_PDEATHSIG cannot be set: the child must not read
         child.die_with_parent = lambda parent_pid, signal_number=9: False  # type: ignore[attr-defined]

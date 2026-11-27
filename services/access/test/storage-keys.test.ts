@@ -33,14 +33,27 @@ describe("the key layout", () => {
     expect(() => rawKey(BRAIN, SHA.toUpperCase())).toThrow();
     expect(() => textKey(BRAIN, "örnek", SHA)).toThrow();
     expect(() => textKey(BRAIN, RECORD, "örnek")).toThrow();
+    expect(() => rawKey(`${BRAIN}\n`, SHA)).toThrow();
+    expect(() => rawKey(BRAIN, `${SHA}\n`)).toThrow();
   });
 
-  it.each(["", "/etc/passwd", "../x", "a/../../x", "a//b", "a/./b", "a\\b", "a/b\0", "ö/x", "a b"])(
-    "refuses a key that is not plain: %j",
-    (key) => {
-      expect(isPlainKey(key)).toBe(false);
-    },
-  );
+  it.each([
+    "",
+    "/etc/passwd",
+    "../x",
+    "a/../../x",
+    "a//b",
+    "a/./b",
+    "a\\b",
+    "a/b\0",
+    "ö/x",
+    "a b",
+    "a/b\n",
+    "a\n/b",
+    "\n",
+  ])("refuses a key that is not plain: %j", (key) => {
+    expect(isPlainKey(key)).toBe(false);
+  });
 });
 
 describe("the folder store", () => {

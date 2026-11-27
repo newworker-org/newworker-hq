@@ -21,7 +21,21 @@ def test_the_layout_is_the_one_the_access_service_writes() -> None:
 
 @pytest.mark.parametrize(
     "key",
-    ["", "/etc/passwd", "../x", "a/../../x", "a//b", "a/./b", "a\\b", "a/b\x00", "ö/x", "a b"],
+    [
+        "",
+        "/etc/passwd",
+        "../x",
+        "a/../../x",
+        "a//b",
+        "a/./b",
+        "a\\b",
+        "a/b\x00",
+        "ö/x",
+        "a b",
+        "a/b\n",
+        "a\n/b",
+        "\n",
+    ],
 )
 def test_a_key_that_is_not_plain_is_refused(key: str) -> None:
     with pytest.raises(StorageError):
@@ -35,6 +49,10 @@ def test_keys_take_only_ids() -> None:
         text_key(BRAIN, "örnek", SHA)
     with pytest.raises(StorageError):
         text_key(BRAIN, RECORD, "örnek")
+    with pytest.raises(StorageError):
+        raw_key(BRAIN + "\n", SHA)
+    with pytest.raises(StorageError):
+        raw_key(BRAIN, SHA + "\n")
 
 
 def test_text_is_kept_whole_and_read_back(tmp_path: Path) -> None:

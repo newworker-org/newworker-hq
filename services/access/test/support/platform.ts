@@ -10,7 +10,7 @@ import {
   SignJWT,
 } from "jose";
 import { nodeCrypto } from "../../src/platform/node.js";
-import type { AccessKeys, Assets, DbPool, Platform } from "../../src/platform/types.js";
+import type { AccessKeys, Assets, DbPool, FileStore, Platform } from "../../src/platform/types.js";
 import { readSettings, type Settings } from "../../src/settings.js";
 
 export const TEAM = "ornek.cloudflareaccess.com";
@@ -37,6 +37,11 @@ export const noDatabase: DbPool = {
 
 export const noAssets: Assets = { get: async () => null };
 
+/** A store that fails the test's call if anything keeps a file. */
+export const noFiles: FileStore = {
+  put: () => Promise.reject(new Error("this test keeps no files")),
+};
+
 export function testPlatform(parts: Partial<Platform> = {}): Platform {
   return {
     settings: readSettings({}),
@@ -45,6 +50,7 @@ export function testPlatform(parts: Partial<Platform> = {}): Platform {
     crypto: nodeCrypto,
     accessKeys: null,
     assets: noAssets,
+    files: noFiles,
     log: () => {},
     ...parts,
   };

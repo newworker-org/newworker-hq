@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
-import { nodePlatform } from "./platform/node.js";
+import { nodePlatform, storageDir } from "./platform/node.js";
 import { readSettings, SettingsError } from "./settings.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -37,6 +37,7 @@ const platform = nodePlatform({
   settings,
   databaseUrl,
   pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
+  storageFolder: storageDir(process.env),
 });
 
 try {

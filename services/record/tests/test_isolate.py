@@ -51,7 +51,11 @@ def read(
     command: tuple[str, ...] = CHILD,
     limits: ReadLimits | None = None,
     name: str | None = None,
+    user: tuple[int, int] | None = None,
 ) -> Reading | Failure:
+    """Most tests here are about the child's filter and limits, so the child reads as the
+    runner's own user, as on a laptop. Reading as another user: the tests at the end of this
+    file, and tests/test_secrets.py."""
     return asyncio.run(
         read_in_child(
             path,
@@ -60,6 +64,7 @@ def read(
             file_date=None,
             limits=limits or ReadLimits(),
             command=command,
+            user=user,
         )
     )
 
@@ -539,7 +544,7 @@ def test_the_child_cannot_have_the_kernel_kill_another_process(tmp_path: Path, n
         "from record_service.reading.isolate import read_in_child\n"
         "from record_service.settings import ReadLimits\n"
         "found = asyncio.run(read_in_child(Path(sys.argv[1]), mime=None, name=sys.argv[2],"
-        " file_date=None, limits=ReadLimits(),"
+        " file_date=None, limits=ReadLimits(), user=None,"
         " command=(sys.executable, '-I', '-X', 'utf8', sys.argv[3], 'signals')))\n"
         "print(getattr(found, 'title', None) or found)\n"
     )
@@ -849,3 +854,41 @@ def test_the_filter_checks_only_the_pinned_calls(machine: str) -> None:
     pinned = {pair[slot] for pair in PINNED.values() if pair[slot] is not None}
     ruled = {pair[slot] for pair in WITH_A_RULE.values()}
     assert _numbers_checked(confine._filter(machine, 4242)) == pinned | ruled
+
+
+ROOT = LINUX and os.geteuid() == 0
+
+
+@pytest.mark.skipif(not ROOT, reason="the child changes user only when the runner is root")
+@pytest.mark.parametrize("kind", ["txt", "pdf", "docx", "xlsx"])
+def test_as_root_the_real_reader_reads_as_its_own_user(tmp_path: Path, kind: str) -> None:
+    source = tmp_path / f"örnek.{kind}"
+    if kind == "txt":
+        source.write_text("Örnek Rapor. Örnek A.Ş. yeni bir depo açtı.\n", encoding="utf-8")
+    elif kind == "pdf":
+        source.write_bytes(build_pdf([[Line("Örnek Rapor: Örnek A.Ş. yeni bir depo açtı.")]]))
+    elif kind == "docx":
+        source.write_bytes(build_docx(w_para("Örnek Rapor: Örnek A.Ş. yeni bir depo açtı.")))
+    else:
+        source.write_bytes(
+            build_xlsx([("Sayfa1", sheet_xml([["Örnek", "Depo"], ["İzmir", "40"]]))])
+        )
+    os.chmod(tmp_path, 0o700)
+    os.chmod(source, 0o600)  # the runner's own file: the child gets a copy
+    found = read(source, user=isolate.READER_USER)
+    direct = read_file(source, name=source.name)
+    assert isinstance(found, Reading), found
+    assert found.text == direct.text and found.sha256 == direct.sha256
+
+
+@pytest.mark.skipif(not ROOT, reason="needs root to change user")
+def test_a_child_that_cannot_change_user_does_not_read(note: Path) -> None:
+    found = read(note, fake("cannot_switch"), user=isolate.READER_USER)
+    assert isinstance(found, Failure)
+    assert found.reason == isolate.NOT_CLOSED_OFF
+    assert "could not become its own user" in found.detail
+
+
+def test_by_default_a_root_runner_s_child_reads_as_its_own_user() -> None:
+    expected = isolate.READER_USER if ROOT else None
+    assert isolate.reader_user() == expected
