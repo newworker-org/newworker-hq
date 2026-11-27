@@ -1,4 +1,4 @@
-// One person per e-mail address, whatever the capitals (migration 0003).
+// One person per e-mail address, kept in small letters without spaces around it (migration 0003).
 // Needs a migrated database in DATABASE_URL. Everything is rolled back.
 
 import pg from "pg";
@@ -19,17 +19,31 @@ afterAll(async () => {
   await client.end();
 });
 
-it("refuses a second person whose address differs only in capitals", async () => {
+it.each([
+  ["capitals", "Ornek.Bir@Example.com"],
+  ["a space after", "ornek.bir@example.com "],
+  ["a space before", " ornek.bir@example.com"],
+  ["nothing", ""],
+])("refuses an address written with %s", async (_, email) => {
   await client.query("begin");
   try {
-    await client.query(
-      "insert into person (name, email, role) values ('Örnek Bir', 'ornek.bir@example.com', 'founder')",
-    );
     await expect(
-      client.query(
-        "insert into person (name, email, role) values ('Örnek Bir', 'Ornek.Bir@Example.com', 'founder')",
-      ),
-    ).rejects.toThrow(/person_email_lower/);
+      client.query("insert into person (name, email, role) values ('Örnek Bir', $1, 'founder')", [
+        email,
+      ]),
+    ).rejects.toThrow(/person_email_normal/);
+  } finally {
+    await client.query("rollback");
+  }
+});
+
+it("takes an address in small letters, once", async () => {
+  await client.query("begin");
+  try {
+    const add =
+      "insert into person (name, email, role) values ('Örnek Bir', 'ornek.bir@example.com', 'founder')";
+    await client.query(add);
+    await expect(client.query(add)).rejects.toThrow(/person_email_key/);
   } finally {
     await client.query("rollback");
   }

@@ -419,6 +419,52 @@ try {
     await old.drop();
   }
 
+  // 6b. e-mail addresses written in different ways, from before 0003. Twins stop it and change
+  // nothing. Without twins every address comes out in small letters with no spaces around it.
+  const mails = await createScratchDatabase(databaseUrl());
+  try {
+    const upTo0002 = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    for (const name of files.filter((f) => f < "0003")) {
+      cpSync(join(MIGRATIONS_DIR, name), join(upTo0002, name));
+    }
+    await migrate(mails.url, upTo0002);
+    await withClient(mails.url, (c) =>
+      c.query(`insert into person (name, email) values
+        ('Örnek Bir', 'Ornek.Bir@example.com'), ('Örnek Bir', 'ornek.bir@example.com '),
+        ('Örnek İki', ' Ornek.Iki@Example.com')`),
+    );
+    const refusal = await migrate(mails.url).then(
+      () => "",
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    assert.match(refusal, /0003_person_email_normal\.sql failed and was rolled back/);
+    assert.match(refusal, /'Ornek\.Bir@example\.com', 'ornek\.bir@example\.com '/);
+    assert.doesNotMatch(refusal, /Iki/);
+    const kept = await withClient(mails.url, (c) =>
+      c.query<{ email: string }>("select email from person order by email"),
+    );
+    assert.deepEqual(
+      kept.rows.map((r) => r.email),
+      [" Ornek.Iki@Example.com", "Ornek.Bir@example.com", "ornek.bir@example.com "],
+    );
+    await withClient(mails.url, (c) =>
+      c.query("delete from person where email = 'ornek.bir@example.com '"),
+    );
+    await migrate(mails.url);
+    const fixed = await withClient(mails.url, (c) =>
+      c.query<{ email: string }>("select email from person order by email"),
+    );
+    assert.deepEqual(
+      fixed.rows.map((r) => r.email),
+      ["ornek.bir@example.com", "ornek.iki@example.com"],
+    );
+    ok(
+      "e-mail addresses from before 0003: twins stop it and change nothing, the rest come out in small letters",
+    );
+  } finally {
+    await mails.drop();
+  }
+
   // 7. the three logins. Each signs in, holds nothing by itself, steps into its own role and
   // cannot step into any other: not by SET ROLE, not by set_config, not as the owner.
   const made = await ensureLogins(scratch.url);

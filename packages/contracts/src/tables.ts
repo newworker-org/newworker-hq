@@ -70,7 +70,10 @@ const level = int.min(1).max(4);
 // ---------- people ----------
 export const person = z.object({
   id: uuid,
-  email: text,
+  // mirrored by the check person_email_normal: small letters, no spaces around it, not empty
+  email: text.refine((e) => e !== "" && e === e.trim().toLowerCase(), {
+    message: "an e-mail address is kept in small letters, with no spaces around it",
+  }),
   name: text,
   role: z.enum(PERSON_ROLES),
   created_at: timestamp,
