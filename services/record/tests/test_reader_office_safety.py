@@ -778,6 +778,31 @@ def test_one_cell_in_the_last_row_of_a_sheet_is_read_quickly(tmp_path: Path) -> 
     assert time.monotonic() - started < 10
 
 
+def test_a_row_or_a_column_that_excel_cannot_have_refuses_the_sheet(tmp_path: Path) -> None:
+    """Row 200,000,000 once took a minute: openpyxl walks every empty row up to it."""
+
+    def sheet(rows: str) -> bytes:
+        first = '<row r="1"><c r="A1"><v>1</v></c></row>'
+        return build_xlsx(
+            [("Uzak", f'<worksheet xmlns="{S}"><sheetData>{first}{rows}</sheetData></worksheet>')]
+        )
+
+    far = "damaged: a sheet has a row numbered 1,048,577, Excel stops at 1,048,576"
+    wide = "damaged: a sheet has a cell past column XFD, the last column Excel has"
+    for name, rows, reason in [
+        ("satir.xlsx", '<row r="1048577"><c><v>2</v></c></row>', far),
+        ("sayisiz.xlsx", "<row/>" * 1_048_576 + "<row><c><v>2</v></c></row>", far),
+        ("sutun.xlsx", '<row r="2"><c r="XFE2"><v>2</v></c></row>', wide),
+        ("adressiz.xlsx", '<row r="2">' + "<c><v>2</v></c>" * 16_385 + "</row>", wide),
+    ]:
+        started = time.monotonic()
+        found = read(tmp_path, name, sheet(rows))
+        assert (found.state, found.reason) == ("skipped", reason), name
+        assert time.monotonic() - started < 10, name
+    edge = '<row r="2"><c r="XFD2"><v>2</v></c></row><row r="1048576"><c><v>3</v></c></row>'
+    assert read(tmp_path, "kenar.xlsx", sheet(edge)).text.split("\n") == ["1", "| 2", "3"]
+
+
 # --- limits and damage --------------------------------------------------------------------
 
 

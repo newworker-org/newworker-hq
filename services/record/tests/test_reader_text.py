@@ -74,6 +74,30 @@ def test_control_signs_in_the_file_name_never_reach_the_title(tmp_path: Path) ->
     assert read_file(path, name="\x00\x07").title == "(no name)"
 
 
+BIDI_CONTROLS = "".join(chr(sign) for sign in [*range(0x202A, 0x202F), *range(0x2066, 0x206A)])
+
+
+def test_signs_that_turn_text_around_on_screen_are_removed_and_the_marks_stay(
+    tmp_path: Path,
+) -> None:
+    """U+202E shows "fdp.exe" as "exe.pdf". A person would read what the stored text is not.
+
+    The left-to-right and right-to-left marks (U+200E, U+200F, U+061C) turn nothing around.
+    Hebrew and Arabic text needs them, so they stay everywhere.
+    """
+    marks = "\u200e\u200f\u061c"
+    text = f"# Örnek{BIDI_CONTROLS} başlık\n\nÖrnek \u202efdp.exe\u202c metin. שלום{marks} مرحبا.\n"
+    path = tmp_path / "yon.md"
+    path.write_bytes(text.encode())
+    found = read_file(path, name=f"Örnek\u202e{BIDI_CONTROLS}not.md")
+    check_result(found)
+    assert found.title == "Örnek başlık"
+    assert found.text == f"# Örnek başlık\n\nÖrnek fdp.exe metin. שלום{marks} مرحبا."
+    assert all(passage.context == "Örnek başlık" for passage in found.passages)
+    path.write_bytes(b"Bir not.")
+    assert read_file(path, name=f"Örnek\u202e{BIDI_CONTROLS}not.md").title == "Örneknot"
+
+
 def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
     found = read(tmp_path, "not.txt", NOTE.encode())
     assert found.title == "not" and found.author is None  # no title inside: the file name

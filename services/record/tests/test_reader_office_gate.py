@@ -282,6 +282,73 @@ def test_sheets_and_shared_strings_are_read_in_pieces_so_their_tags_do_not_count
     assert found.state == "parsed" and found.text.endswith("Örnek 2999 | 2999")
 
 
+def test_sheets_and_shared_strings_have_a_tag_limit_of_their_own_on_all_of_them_together(
+    tmp_path: Path,
+) -> None:
+    """openpyxl keeps every tag it does not know. 570 KB of them once took 900 MB."""
+    assert Limits().max_streamed_tags == 6_000_000  # a real 48 MB sheet has about 5,000,000
+    limits = Limits(max_xml_tags=10_000, max_streamed_tags=50_000)
+    junk = "<ornek>" + "<a/>" * 30_000 + "</ornek>"
+    cell = '<c r="A1" t="s"><v>0</v></c>'
+    plain_sheet = f'<worksheet xmlns="{S}"><sheetData><row r="1">{cell}</row></sheetData>'
+    sheet, strings = f"{plain_sheet}</worksheet>", f'<sst xmlns="{S}"><si><t>Örnek</t></si>'
+    for name, data in [
+        ("sayfa.xlsx", moved_workbook(f"{plain_sheet}{junk}</worksheet>", f"{strings}</sst>")),
+        ("metin.xlsx", moved_workbook(sheet, f"{strings}{junk}</sst>")),
+    ]:
+        assert read(tmp_path, name, data, limits).text == "Örnek", name
+    both = moved_workbook(f"{plain_sheet}{junk}</worksheet>", f"{strings}{junk}</sst>")
+    found = read(tmp_path, "ikisi.xlsx", both, limits)
+    reason = found.reason or ""
+    assert reason.startswith("too large: the sheets of this Excel file are built from 60,0")
+    assert reason.endswith(" pieces of markup, the limit is 50,000")
+
+
+def test_a_picture_or_a_video_may_be_larger_than_the_part_limit_but_not_the_total(
+    tmp_path: Path,
+) -> None:
+    """Only the gate unpacks one, in pieces. The total size limit still holds it."""
+    limits = Limits(max_part_bytes=1024 * 1024)
+    video = os.urandom(2_000_000)  # 2 MB that does not pack away
+    deck = build_pptx([], parts={**parts(picture_on_slide("")), "ppt/media/resim.svg": video})
+    word = build_docx(
+        w_para("Örnek videolu metin."),
+        parts={
+            "word/media/video.mp4": video,
+            "word/_rels/document.xml.rels": rels(
+                ("rId1", "styles", "styles.xml"), ("rId7", "video", "media/video.mp4")
+            ),
+        },
+    )
+    assert read(tmp_path, "videolu.pptx", deck, limits).text == "Örnek slayt\n\nResimli"
+    assert read(tmp_path, "videolu.docx", word, limits).text == "Örnek videolu metin."
+    total = Limits(max_part_bytes=1024 * 1024, max_unpacked_bytes=1024 * 1024)
+    found = read(tmp_path, "videolu.docx", word, total)
+    assert (found.reason or "").startswith("too large: 2 MB when unpacked, the limit is 1 MB")
+
+    # A part that is not a picture, or that is also linked as something else, keeps the limit.
+    reason = "too large: one part of this file is 2 MB when unpacked, the limit is 1 MB"
+    unlisted = build_docx(w_para("Örnek"), parts={"word/media/video.mp4": video})
+    two_faced = build_docx(
+        w_para("Örnek"),
+        parts={
+            "word/media/video.mp4": video,
+            "word/_rels/document.xml.rels": rels(
+                ("rId1", "styles", "media/video.mp4"), ("rId7", "video", "media/video.mp4")
+            ),
+        },
+    )
+    book = build_xlsx(
+        [("Örnek", sheet_xml([["Örnek"]]))],
+        parts={
+            "xl/media/resim.png": video,
+            "xl/drawings/_rels/drawing1.xml.rels": rels(("rId1", "image", "../media/resim.png")),
+        },
+    )
+    for name, data in [("tek.docx", unlisted), ("iki.docx", two_faced), ("resim.xlsx", book)]:
+        assert read(tmp_path, name, data, limits).reason == reason, name
+
+
 def parts(data: bytes) -> dict[str, bytes]:
     import io
     import zipfile

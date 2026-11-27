@@ -3,10 +3,11 @@
 mammoth turns the document into simple HTML: headings by their Word style, lists, tables,
 footnotes and endnotes, text in tracked insertions and in content controls. Our own HTML
 reader makes blocks from that. Page headers, page footers and comments are left out.
-Hidden text (w:vanish, set on the text itself or through its style) is left out too, as in
-the HTML reader: hidden text is a way to slip words past the person who reads the file.
-So is the text of a simple field (w:fldSimple, for example a date Word fills in): mammoth
-skips that element. Fields written the long way, as Word mostly does, are read.
+Hidden text (w:vanish, set on the text itself, through its style or through the document's
+defaults) is left out too, as in the HTML reader: hidden text is a way to slip words past
+the person who reads the file. So is the text of a simple field (w:fldSimple, for example a
+date Word fills in): mammoth skips that element. Fields written the long way, as Word mostly
+does, are read.
 
 A Word file has no fixed pages (they depend on the printer and the fonts), so the whole
 document is page 1. A person finds a passage by its headings and by searching.
@@ -41,8 +42,37 @@ def _no_picture(image: Any) -> dict[str, str]:
 # mammoth reads every part through office_xml.read and does not know w:vanish. We wrap that
 # one function: each part comes back without its hidden runs. The style part comes first
 # (mammoth reads it before any text), so the styles that hide text are known in time.
+#
+# Whether a run is hidden is the first of these that says so, nearest first:
+# the run's own properties, its character style, its paragraph's style (or the default
+# paragraph style when the paragraph names none), and the document's defaults
+# (w:docDefaults/w:rPrDefault). A style that says nothing is like the one it is based on.
 _STYLE_CHAIN = 50
-_hidden_styles: ContextVar[set[str] | None] = ContextVar("hidden_word_styles", default=None)
+
+
+class _Styles:
+    """What the style part says about hidden text."""
+
+    def __init__(self) -> None:
+        self.hides: dict[str, bool | None] = {}
+        """By style id: True hides, False shows, None says nothing, through its whole chain."""
+        self.default_paragraph: str | None = None
+        self.document: bool = False
+        """What the document's defaults say: hidden or not."""
+
+    def says(self, style: str | None) -> bool | None:
+        return None if style is None else self.hides.get(style)
+
+    def paragraph(self, style: str | None) -> bool:
+        """Is text in a paragraph of this style hidden, when its run and its character style
+        say nothing? A style id that is not there is the default paragraph style, as in Word."""
+        if style not in self.hides:
+            style = self.default_paragraph
+        found = self.says(style)
+        return self.document if found is None else found
+
+
+_styles: ContextVar[_Styles | None] = ContextVar("hidden_word_styles", default=None)
 _read_part = office_xml.read
 
 
@@ -63,33 +93,37 @@ def _vanishes(properties: Any) -> bool | None:
     return mark.attributes.get("w:val", "true") not in ("0", "false", "off")
 
 
-def _styles_that_hide(styles: Any) -> set[str]:
+def _learn_styles(root: Any, styles: _Styles) -> None:
+    defaults = _child(_child(root, "w:docDefaults"), "w:rPrDefault")
+    styles.document = bool(_vanishes(_child(defaults, "w:rPr")))
     own: dict[str, bool | None] = {}
     based: dict[str, str] = {}
-    for style in styles.find_children("w:style"):
+    for style in root.find_children("w:style"):
         name = style.attributes.get("w:styleId", "")
         own[name] = _vanishes(_child(style, "w:rPr"))
         based[name] = _value(style, "w:basedOn") or ""
-    hiding: set[str] = set()
+        is_default = style.attributes.get("w:default") in ("1", "true", "on")
+        if is_default and style.attributes.get("w:type") == "paragraph":
+            styles.default_paragraph = name
     for name in own:
+        found: bool | None = None
         at: str | None = name
         for _ in range(_STYLE_CHAIN):  # a style is like the one it is based on, unless it says
             if at is None or at not in own:
                 break
             if own[at] is not None:
-                if own[at]:
-                    hiding.add(name)
+                found = own[at]
                 break
             at = based.get(at) or None
-    return hiding
+        styles.hides[name] = found
 
 
-def _without_hidden_runs(root: Any, hiding: set[str]) -> None:
-    todo: list[tuple[Any, bool]] = [(root, False)]
+def _without_hidden_runs(root: Any, styles: _Styles) -> None:
+    todo: list[tuple[Any, bool]] = [(root, styles.paragraph(None))]
     while todo:
-        node, in_hidden_paragraph = todo.pop()
+        node, paragraph_hides = todo.pop()
         if node.name == "w:p":
-            in_hidden_paragraph = _value(_child(node, "w:pPr"), "w:pStyle") in hiding
+            paragraph_hides = styles.paragraph(_value(_child(node, "w:pPr"), "w:pStyle"))
         kept = []
         for child in node.children:
             if getattr(child, "name", None) is None:
@@ -97,26 +131,27 @@ def _without_hidden_runs(root: Any, hiding: set[str]) -> None:
                 continue
             if child.name == "w:r":
                 properties = _child(child, "w:rPr")
-                # The run's own setting first, then its character style, then its paragraph's.
                 hidden = _vanishes(properties)
                 if hidden is None:
-                    hidden = _value(properties, "w:rStyle") in hiding or in_hidden_paragraph
+                    hidden = styles.says(_value(properties, "w:rStyle"))
+                if hidden is None:
+                    hidden = paragraph_hides
                 if hidden:
                     continue
             kept.append(child)
-            todo.append((child, in_hidden_paragraph))
+            todo.append((child, paragraph_hides))
         node.children = kept
 
 
 def _read_part_without_hidden_text(fileobj: Any) -> Any:
     root = _read_part(fileobj)
-    hiding = _hidden_styles.get()
-    if hiding is None or getattr(root, "name", None) is None:
+    styles = _styles.get()
+    if styles is None or getattr(root, "name", None) is None:
         return root  # mammoth used outside this reader, or a part with no element
     if root.name == "w:styles":
-        hiding.update(_styles_that_hide(root))
+        _learn_styles(root, styles)
     else:
-        _without_hidden_runs(root, hiding)
+        _without_hidden_runs(root, styles)
     return root
 
 
@@ -124,7 +159,7 @@ office_xml.read = _read_part_without_hidden_text
 
 
 def _to_html(path: Path) -> str:
-    token = _hidden_styles.set(set())
+    token = _styles.set(_Styles())
     try:
         with path.open("rb") as file:
             result = mammoth.convert_to_html(
@@ -134,7 +169,7 @@ def _to_html(path: Path) -> str:
                 external_file_access=False,
             )
     finally:
-        _hidden_styles.reset(token)
+        _styles.reset(token)
     return str(result.value)
 
 

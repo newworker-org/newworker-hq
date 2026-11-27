@@ -91,6 +91,12 @@ class Limits:
     Memory follows the count of tags, not the bytes: Word files cost about 400 bytes a tag.
     A plain 4,000-page report has about 650,000.
     """
+    max_streamed_tags: int = 6_000_000
+    """Tags in all the sheets and shared strings of one Excel file, read piece by piece.
+
+    openpyxl keeps every tag it does not know until the part is read, and the shared strings
+    for as long as the workbook is open. A real 48 MB sheet has about 5,000,000 tags.
+    """
     max_blocks: int = 1_000_000
     """Paragraphs, headings and tables in one file. Each costs memory, however short it is."""
     max_rows: int = 200_000
