@@ -1631,4 +1631,69 @@ describe("a billed reply whose step cannot be written", () => {
     expect(await stepsOf(taskId)).toHaveLength(1);
     expect((await taskRow(taskId))?.state).toBe("running");
   });
+
+  it("a write whose COMMIT went through but whose answer was lost: the retry writes nothing and moves no other call's hold", async () => {
+    const taskId = await newTask();
+    // Call B of the same task is on its way, holding its worst case, while A answers.
+    fake.during = async () => {
+      await asOwner("update task set held_usd = held_usd + 0.01022 where id = $1", [taskId]);
+    };
+    let tries = 0;
+    const lost = {
+      ...h.data,
+      writeStep: async (...args: Parameters<Data["writeStep"]>) => {
+        tries += 1;
+        const written = await h.data.writeStep(...args);
+        if (tries === 1) throw new Error("ornek: the connection was reset after COMMIT");
+        return written;
+      },
+    } as Data;
+    const wrapper = createModel({
+      data: lost,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+      stepRetryMs: [0, 0],
+    });
+    const answer = await wrapper.ask(ask(taskId));
+    expect(tries).toBe(2);
+    expect(answer).toMatchObject({ ok: true, costUsd: "0.00014" });
+    // One step, at one call's cost. B's hold is still there, whole.
+    const steps = await asOwner<{
+      n: number;
+      seq: string;
+      call_id: string | null;
+      cost_usd: string;
+    }>("select n, seq::text, call_id::text, cost_usd::text from run_step where task_id = $1", [
+      taskId,
+    ]);
+    expect(steps).toHaveLength(1);
+    expect(steps[0]?.call_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/);
+    expect(await taskRow(taskId)).toMatchObject({
+      state: "running",
+      spent_usd: "0.00014",
+      held_usd: "0.01022",
+    });
+    // The retry answers with the step that was written.
+    expect(answer.step).toMatchObject({ n: steps[0]?.n, seq: Number(steps[0]?.seq) });
+    await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+  });
+
+  it("each model call has an id of its own; a step that is not a model call has none", async () => {
+    const taskId = await newTask();
+    await model().ask(ask(taskId));
+    await model().ask(ask(taskId));
+    const over = await newTask({ budget: "0" });
+    await model().ask(ask(over));
+    const ids = await asOwner<{ kind: string; call_id: string | null }>(
+      "select kind, call_id::text from run_step where task_id in ($1, $2) order by task_id = $2, n",
+      [taskId, over],
+    );
+    expect(ids.map((s) => s.kind)).toEqual(["model", "model", "note"]);
+    expect(ids[0]?.call_id).not.toBeNull();
+    expect(ids[1]?.call_id).not.toBeNull();
+    expect(ids[0]?.call_id).not.toBe(ids[1]?.call_id);
+    expect(ids[2]?.call_id).toBeNull();
+  });
 });

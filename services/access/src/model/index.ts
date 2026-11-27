@@ -37,6 +37,10 @@
 // One call is sent once. The provider does not try it again (src/model/anthropic.ts), and
 // neither does this wrapper: a failed call is a "failed" step, and the caller decides whether to
 // ask again. Asking again is a new call, with its own caps check and its own step.
+//
+// Each call that is sent has an id of its own (crypto.randomUUID), and its step carries it. A
+// task has one step per call id, so when a step's COMMIT went through and its answer was lost,
+// the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import type {
@@ -520,6 +524,9 @@ export function createModel(deps: ModelDeps) {
 
     // What this call holds, for its step to take back (unless the sweep took it already).
     const hold: Hold = { usd: held, sweptUpTo: reserved.sweptUpTo };
+    // This call's id. Its step carries it, so a step written again after a lost answer to its
+    // COMMIT is skipped, not written twice (writeStep).
+    const callId = crypto.randomUUID();
     // For the two functions below, which TypeScript reads before the checks above.
     const taskId: string = task.id;
     const routedPrice: PriceRow = price;
@@ -545,6 +552,7 @@ export function createModel(deps: ModelDeps) {
       await record(
         {
           ...base,
+          callId,
           kind: "model",
           verb: "asked",
           state: "ok",
@@ -571,6 +579,7 @@ export function createModel(deps: ModelDeps) {
       const step = await record(
         {
           ...base,
+          callId,
           kind: "model",
           verb: "asked",
           state: "failed",
@@ -626,6 +635,7 @@ export function createModel(deps: ModelDeps) {
       const step = await record(
         {
           ...base,
+          callId,
           kind: "model",
           verb: "asked",
           state: "ok",

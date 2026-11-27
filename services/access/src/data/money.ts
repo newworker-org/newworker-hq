@@ -327,6 +327,12 @@ export type NewStep = {
   error: string | null;
   message: unknown;
   at: Date;
+  /**
+   * The id of the model call this step belongs to, made once per call by the wrapper. A task
+   * has at most one step per call id: writing it again writes nothing (writeStep). Left out for
+   * a step that is not a model call.
+   */
+  callId?: string | null;
 };
 
 export type WrittenStep = { n: number; seq: number; brain_id: string | null };
@@ -337,6 +343,10 @@ export type WrittenStep = { n: number; seq: number; brain_id: string | null };
  * sweep released after it was added (releaseDeadHolds) is gone already: then nothing is taken
  * away, so the step does not take another call's hold. A hold never goes below 0. The task row
  * is locked first, so two steps of one task get the next numbers one after the other.
+ *
+ * A step with a call id is written once (data.md, "Money in a task"). When that call's step is
+ * there already, because a COMMIT went through and its answer was lost, this writes nothing,
+ * changes neither spent_usd nor held_usd, and returns the step that is there.
  */
 export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<WrittenStep> {
   const tasks = await tx.query<{ brain_id: string | null }>(
@@ -349,9 +359,11 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
   const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
     `insert into run_step (task_id, n, brain_id, worker, worker_version, kind, verb, target, state,
                            model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
-                           tokens_cache_write_1h, cost_usd, ms, error, message, at)
+                           tokens_cache_write_1h, cost_usd, ms, error, message, at, call_id)
      values ($1, (select coalesce(max(n), 0) + 1 from run_step where task_id = $1), $2, $3, $4,
-             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18::jsonb, $19)
+             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18::jsonb, $19,
+             $20::uuid)
+     on conflict (task_id, call_id) where call_id is not null do nothing
      returning n, seq::text, brain_id`,
     [
       step.taskId,
@@ -373,10 +385,22 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
       step.error,
       step.message === null || step.message === undefined ? null : JSON.stringify(step.message),
       step.at,
+      step.callId ?? null,
     ],
   );
   const row = rows[0];
-  if (!row) throw new Error("the step was not written");
+  if (!row) {
+    // Skipped only on a conflict, and only a step with a call id can have one.
+    const there = step.callId
+      ? await tx.query<{ n: number; seq: string; brain_id: string | null }>(
+          "select n, seq::text, brain_id from run_step where task_id = $1 and call_id = $2::uuid",
+          [step.taskId, step.callId],
+        )
+      : [];
+    const written = there[0];
+    if (!written) throw new Error("the step was not written");
+    return { n: written.n, seq: Number(written.seq), brain_id: written.brain_id };
+  }
   await tx.query(
     // trim_scale: no trailing zeros ("0.0007", not "0.000700"), and a hold taken back reads "0".
     `update task set spent_usd = trim_scale(spent_usd + $2::numeric),
