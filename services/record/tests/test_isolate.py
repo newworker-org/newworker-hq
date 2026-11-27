@@ -375,7 +375,7 @@ def test_a_stale_folder_of_another_user_is_left_alone(
     else:
         # A plain user (as on CI) cannot give a folder away, so the runner is another user here.
         mine = os.getuid()
-        monkeypatch.setattr(isolate.os, "getuid", lambda: mine + 1)
+        monkeypatch.setattr(os, "getuid", lambda: mine + 1)
     assert isolate.clear_stale_folders(older_than_seconds=600) == 0
     assert theirs.exists()
 
