@@ -1,0 +1,174 @@
+# Going live
+
+This puts the HQ on https://hq.newworker.site. You set up five accounts by hand, once. Then one
+workflow in GitHub does the rest, and you can run it again whenever you like.
+
+What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
+Frankfurt, reached through Cloudflare Hyperdrive. Cloudflare Access stands in front: only the two
+listed e-mail addresses get in, with a code sent by e-mail. The file reader (the record service)
+and file storage in R2 are not online yet; they come in the next tasks.
+
+Cost: Cloudflare Workers Paid is 5 dollars a month. Neon and Cloudflare Access are free at our
+size. Claude is paid per call.
+
+Never paste a key, a password or a database address into a chat, an issue or a file in the
+repository. They go only into GitHub's secrets, in step 8.
+
+Below, `person-one@example.com` and `person-two@example.com` stand for the two real addresses.
+
+Checked against Cloudflare's, Neon's and Anthropic's own pages on 2026-11-27. Their screens
+change. If a button has another name, look for the nearest match.
+
+## 1. Cloudflare Workers Paid
+
+1. Sign in at https://dash.cloudflare.com, in the account that holds `newworker.site`.
+2. Open **Workers & Pages**, then **Plans** (or **Compute**, then **Workers plans**).
+3. Choose **Workers Paid** and pay. 5 dollars a month.
+
+## 2. The account id
+
+1. On the Cloudflare dashboard home, open the menu next to the account name and choose
+   **Copy account ID**. Or open **Workers & Pages**: the **Account ID** is on the right.
+2. It is 32 letters and digits. Keep it for step 8 as `CLOUDFLARE_ACCOUNT_ID`.
+
+## 3. The API token
+
+1. Go to **Manage account**, then **Account API tokens**, then **Create Token**.
+2. Next to **Edit Cloudflare Workers**, choose **Use template**.
+3. Under **Permissions**, check that these lines are there, and add the ones that are not:
+   - Account, **Workers Scripts**, **Edit**
+   - Account, **Hyperdrive**, **Edit** (not in the template: add it)
+   - Zone, **Workers Routes**, **Edit**
+   If the screen shows Workers roles instead (Admin, Editor), choose **Admin** for the whole
+   Workers product: Cloudflare asks for Admin the first time a new Worker is made.
+4. Under **Account Resources**, choose this one account.
+5. Under **Zone Resources**, choose **Specific zone** and `newworker.site`.
+6. **Continue to summary**, then **Create Token**. Copy the token now: it is shown once. Keep it
+   for step 8 as `CLOUDFLARE_API_TOKEN`.
+7. In **DNS** for `newworker.site`, make sure there is no record named `hq`. Cloudflare makes it
+   itself, and it cannot when a CNAME record is already there.
+
+## 4. The database: Neon in Frankfurt
+
+1. Sign up at https://neon.com and choose **New Project**.
+2. Name: `newworker-hq`. Postgres version: **16** (the same as on our laptops and in CI).
+   Region: **AWS Europe Central 1 (Frankfurt)**.
+3. When the project is made, choose **Connect** at the top.
+4. Branch `main`, database `neondb`, role `neondb_owner`.
+5. Switch **Connection pooling** off. The address changes: the part after `@` no longer has
+   `-pooler` in it. That is the direct address. The deploy refuses the pooled one.
+6. Copy the whole address, starting with `postgresql://`. Keep it for step 8 as `DATABASE_URL`.
+
+`neondb_owner` owns the tables. Only the migrations, the seed and the logins use it. The HQ
+itself never signs in with it: it signs in as `hq_access`, which the workflow makes.
+
+## 5. The Claude key, with a spend limit
+
+1. Sign in at https://platform.claude.com.
+2. Open **API keys** and choose **Create key**. Name: `hq-production`. Copy it: it is shown
+   once. Keep it for step 8 as `ANTHROPIC_API_KEY`.
+3. Open **Billing** (https://platform.claude.com/settings/billing) and set a monthly spend
+   limit, for example 20 dollars. Claude then refuses calls above it, whatever the HQ does.
+4. The HQ has its own monthly cap too, in `config/budgets.yaml`. It stops a call before it is
+   sent. The Claude limit is the second lock.
+
+## 6. Three passwords for the HQ's own database logins
+
+Make three different passwords, each 32 letters and digits, for example in a password manager.
+They are for the three logins the HQ makes in the database: the access service, share links,
+and the file reader. Nobody types them. Keep them for step 8 as `HQ_ACCESS_DB_PASSWORD`,
+`HQ_GUEST_DB_PASSWORD` and `HQ_RECORD_DB_PASSWORD`.
+
+## 7. Cloudflare Access: who may come in
+
+Do this before the first deploy. The workflow checks at the end that Access is in front, and
+fails when it is not.
+
+1. On the Cloudflare dashboard, open **Zero Trust**. The first time, it asks for a team name and
+   a plan: choose a team name, for example `newworker`, and the **Free** plan. Your team domain
+   is then `newworker.cloudflareaccess.com`. Keep it for step 8 as `CF_ACCESS_TEAM_DOMAIN`.
+2. Turn on codes by e-mail: **Integrations**, then **Identity providers**, then **Add new
+   identity provider**, then **One-time PIN**.
+3. Make the application: **Access controls**, then **Applications**, then **Create new
+   application**, then **Self-hosted and private**.
+4. Name: `HQ`. Choose **Add public hostname**: subdomain `hq`, domain `newworker.site`, no path.
+5. Under **Access policies**, create a new policy. Name: `Founders`. Action: **Allow**. Add a
+   rule: **Include**, selector **Emails**, and the two addresses `person-one@example.com` and
+   `person-two@example.com`. Only these two can get a code.
+6. Under identity providers, choose **One-time PIN** only.
+7. Leave the session at 24 hours or less. Choose **Create**.
+8. Open the application again (edit). Under **Additional settings**, copy the **Application
+   Audience (AUD) Tag**. Keep it for step 8 as `CF_ACCESS_AUD`.
+
+The HQ checks the signed token from Access on every request, so a request that goes around
+Access is refused anyway. Access keeps strangers from even seeing the page.
+
+## 8. The secrets in GitHub
+
+1. Open the repository on GitHub, then **Settings**, then **Secrets and variables**, then
+   **Actions**.
+2. On the **Secrets** tab, choose **New repository secret** once for each of these seven. The
+   name exactly as written, the value from the step named:
+
+   | Name | From |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | step 3 |
+   | `CLOUDFLARE_ACCOUNT_ID` | step 2 |
+   | `DATABASE_URL` | step 4, the direct address |
+   | `ANTHROPIC_API_KEY` | step 5 |
+   | `HQ_ACCESS_DB_PASSWORD` | step 6, the first |
+   | `HQ_GUEST_DB_PASSWORD` | step 6, the second |
+   | `HQ_RECORD_DB_PASSWORD` | step 6, the third |
+
+3. On the **Variables** tab, choose **New repository variable** for these two. They are not
+   secret, so they are variables:
+
+   | Name | From |
+   |---|---|
+   | `CF_ACCESS_TEAM_DOMAIN` | step 7.1, like `newworker.cloudflareaccess.com` |
+   | `CF_ACCESS_AUD` | step 7.8 |
+
+## 9. Run the workflow
+
+1. On GitHub, open **Actions**, then **deploy** on the left, then **Run workflow**.
+2. Branch: `main`. Person's e-mail: `person-one@example.com`. Name: the name the HQ should show.
+   Leave the test call box empty the first time. Choose **Run workflow**.
+3. It takes about three minutes. Each step has a plain name. A red step says why it stopped. If
+   a secret or variable is missing, the first step names it and nothing is changed.
+4. Run it once more for the second person: `person-two@example.com` and that name.
+
+Running it again is safe. Migrations that already ran are skipped, the seed keeps what is
+there, the logins are put right, and the Worker is replaced by the new version.
+
+## 10. Sign in
+
+1. Open https://hq.newworker.site.
+2. Cloudflare asks for your e-mail. Type it and wait for the code. Type the code.
+3. You see the HQ.
+
+## 11. The first real model call
+
+1. Run the workflow again, as in step 9, and tick **After the deploy, make one real test model
+   call**. Leave the person empty.
+2. The last step makes one call to the read model with `effort: low`, inside a task for our own
+   Brain with a cap of one cent. Its log shows the answer, the tokens and the cost.
+3. Open the HQ: the call shows on Live with its cost.
+
+## If something goes wrong
+
+- **The deploy stopped at "Stop if a secret is missing".** Add the names it lists (step 8).
+- **"DATABASE_URL is Neon's pooled address".** Copy the address again with pooling off (step 4).
+- **"Cloudflare refused … (403)".** The token lacks a permission (step 3).
+- **"Cloudflare Access is not in front of it".** The page answered without a sign-in. Set up
+  step 7 now, then run the workflow again. Until then anyone with the address reaches the page,
+  but every call still needs a good Access token.
+- **The page says "The HQ is not running".** The reason is in the Worker's log: **Workers &
+  Pages**, then `hq-access`, then **Logs**.
+
+## What is not proven yet
+
+- The Brain seal through Hyperdrive. Every piece of work is one transaction, which is what
+  Hyperdrive keeps together, but nobody has run the leak probes through it yet.
+- Live asked every second through Hyperdrive.
+- That Neon takes the passwords the way `pnpm db:logins` sends them (as stored hashes). If the
+  logins step fails on Neon, that is the first place to look.
