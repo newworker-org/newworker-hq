@@ -195,6 +195,19 @@ describe("with Cloudflare Access", () => {
     expect(await sessionsOf(person.id)).toHaveLength(0);
   });
 
+  it("an address with a zero byte is nobody (403), not a fault in the database (500)", async () => {
+    const person = await addPerson(h.data);
+    const [local, domain] = person.email.split("@");
+    const logged = h.logs.length;
+    for (const email of [`${person.email}\u0000`, `${local}\u0000@${domain}`]) {
+      const reply = await h.call("/api/me", { token: await tokenFor(email) });
+      expect(reply.status, JSON.stringify(email)).toBe(403);
+      expect(errorOf(reply.json)).toBe("not_on_the_list");
+    }
+    expect(h.logs.slice(logged)).toEqual([]);
+    expect(await sessionsOf(person.id)).toHaveLength(0);
+  });
+
   it("only A to Z is put in small letters: Ö in the token is not ö in the HQ", async () => {
     const email = `örnek-${unique()}@example.com`;
     await addPerson(h.data, { email });

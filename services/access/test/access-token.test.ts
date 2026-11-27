@@ -10,11 +10,12 @@ import {
   errors,
   exportJWK,
   generateKeyPair,
+  jwtVerify,
   SignJWT,
 } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { verifiedEmail } from "../src/auth/access-token.js";
+import { plainHeader, verifiedEmail } from "../src/auth/access-token.js";
 import type { AccessKeys } from "../src/platform/types.js";
 import type { AccessSettings } from "../src/settings.js";
 import {
@@ -34,6 +35,28 @@ let pair: Awaited<ReturnType<typeof accessKeyPair>>;
 let access: AccessSettings;
 const check = (token: string | undefined, keys: AccessKeys = pair.keys) =>
   verifiedEmail(token, keys, access, NOW);
+
+/**
+ * A token signed with the team's own key under any header the test writes. jose's own signer
+ * refuses some of these headers, so it is signed here with Web Crypto (RS256 is RSASSA-PKCS1-v1_5
+ * with SHA-256), whatever the header says.
+ */
+async function signedWithHeader(header: Record<string, unknown>): Promise<string> {
+  const claims = {
+    email: "ornek@example.com",
+    iss: `https://${TEAM}`,
+    aud: [AUD],
+    iat: Math.floor(NOW.getTime() / 1000),
+    exp: Math.floor(NOW.getTime() / 1000) + 3600,
+  };
+  const input = `${b64url(header)}.${b64url(claims)}`;
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    pair.privateKey as CryptoKey,
+    new TextEncoder().encode(input),
+  );
+  return `${input}.${Buffer.from(signature).toString("base64url")}`;
+}
 
 beforeAll(async () => {
   pair = await accessKeyPair();
@@ -137,6 +160,50 @@ describe("a Cloudflare Access token", () => {
       .setExpirationTime(new Date(NOW.getTime() + HOUR))
       .sign(ec.privateKey);
     expect(await check(token, keys)).toBeNull();
+  });
+
+  it('a good signature under a header with "crit": refused before jose runs, not a fault', async () => {
+    const token = await signedWithHeader({ alg: "RS256", kid: "ornek-key-1", crit: ["ornek"] });
+    // jose on its own answers this with JOSENotSupported, which would have been a 500.
+    await expect(
+      jwtVerify(token, pair.keys, { algorithms: ["RS256"], currentDate: NOW }),
+    ).rejects.toThrow(errors.JOSENotSupported);
+    expect(plainHeader(token)).toBe(false);
+    expect(await check(token)).toBeNull();
+    // And through the app: 401, not 500.
+    const logs: string[] = [];
+    const app = buildApp(
+      testPlatform({
+        settings: accessSettings(),
+        accessKeys: pair.keys,
+        clock: { now: () => NOW },
+        log: (line) => logs.push(line),
+      }),
+    );
+    const response = await app.request("/api/me", {
+      headers: { "cf-access-jwt-assertion": token },
+    });
+    expect(response.status).toBe(401);
+    expect(apiError.parse(await response.json())).toEqual({ error: "not_signed_in" });
+    expect(logs).toEqual([]);
+  });
+
+  it.each([
+    { alg: "RS384", kid: "ornek-key-1" },
+    { alg: "PS256", kid: "ornek-key-1" },
+    { kid: "ornek-key-1" },
+    { alg: "rs256", kid: "ornek-key-1" },
+    { alg: "RS256", kid: "ornek-key-1", crit: [] },
+  ])("a header %j is refused before jose runs", async (header) => {
+    const token = await signedWithHeader(header);
+    expect(plainHeader(token)).toBe(false);
+    expect(await check(token)).toBeNull();
+  });
+
+  it("a header that is not readable is refused, and a plain one is read", async () => {
+    expect(plainHeader("not-a-token")).toBe(false);
+    expect(plainHeader(`${Buffer.from("{ornek").toString("base64url")}.e30.`)).toBe(false);
+    expect(plainHeader(await pair.token({}, NOW))).toBe(true);
   });
 
   it("a token without an expiry is refused", async () => {
