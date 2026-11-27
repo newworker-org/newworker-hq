@@ -31,8 +31,13 @@ export type KeptFile = {
   sha256: string;
   storageKey: string;
   batchId: string | null;
-  /** The file's own date where it came from, YYYY-MM-DD. The record has no column for it. */
-  fileDate: string | null;
+  /** The file's own modified time as it arrived: written to record.file_date (intake.md). */
+  fileDate: Date | null;
+  /**
+   * The same instant's UTC day, YYYY-MM-DD (the record service reads a day), still written to meta.file_date for now: the record
+   * service reads it from there until task P1c-follow moves it to the column. Then drop it.
+   */
+  fileDay?: string | null;
 };
 
 export type KeepResult =
@@ -58,11 +63,11 @@ export async function seenBefore(tx: Tx, brainId: string, sha256: string): Promi
 export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
   return inBrain(tx, file.brainId, async () => {
     const meta: Record<string, string> = { file_name: file.name };
-    if (file.fileDate) meta.file_date = file.fileDate;
+    if (file.fileDay) meta.file_date = file.fileDay;
     const rows = await tx.query<{ id: string }>(
       `insert into record (brain_id, kind, origin, title, path, bytes, sha256, storage_key,
-                           sensitivity, state, batch_id, meta)
-       values ($1, 'file', 'upload', $2, $3, $4, $5, $6, 3, 'received', $7, $8)
+                           sensitivity, state, batch_id, meta, file_date)
+       values ($1, 'file', 'upload', $2, $3, $4, $5, $6, 3, 'received', $7, $8, $9)
        on conflict (brain_id, sha256) do nothing
        returning id`,
       [
@@ -74,6 +79,7 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
         file.storageKey,
         file.batchId,
         JSON.stringify(meta),
+        file.fileDate,
       ],
     );
     const recordId = rows[0]?.id;
