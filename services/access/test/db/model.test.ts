@@ -1078,7 +1078,15 @@ describe("pnpm model:try", () => {
     expect(steps[0]).toMatchObject({ state: "ok", cost_usd: "0.000126", brain_id: own[0]?.id });
     const beats = await asOwner("select 1 from worker_beat where task_id = $1", [tasks[0]?.id]);
     expect(beats).toEqual([]);
-    const live = liveReply.parse((await h.call("/api/live")).json);
+    // Ask for the steps after this task's own step, so other test files writing steps at the
+    // same moment cannot push it out of the latest 50.
+    const ownSeq = await asOwner<{ seq: string }>(
+      "select seq::text from run_step where task_id = $1",
+      [tasks[0]?.id],
+    );
+    const live = liveReply.parse(
+      (await h.call(`/api/live?after=${BigInt(ownSeq[0]?.seq ?? "1") - 1n}`)).json,
+    );
     expect(live.steps.find((s) => s.task_id === tasks[0]?.id)).toMatchObject({
       brain_slug: own[0]?.slug,
       cost_usd: 0.000126,
