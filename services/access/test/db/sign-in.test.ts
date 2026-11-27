@@ -356,6 +356,15 @@ describe("in production", () => {
       // The development name means nothing in production.
       const plain = (cookie ?? "").replace("__Host-hq_session", "hq_session");
       expect((await prod.call("/api/me", { cookie: plain })).status).toBe(401);
+      // A made-up "__Host-" cookie is cleared with the same rules it was set with.
+      const madeUp = await prod.call("/api/me", { cookie: "__Host-hq_session=ornek" });
+      expect(madeUp.status).toBe(401);
+      expect(madeUp.setCookie).toMatch(/^__Host-hq_session=;.*Max-Age=0.*; Secure/);
+      // Sign-out ends the session and clears the cookie.
+      const out = await prod.call("/api/sign-out", { method: "POST", cookie });
+      expect(signOutReply.parse(out.json)).toEqual({ next: "/cdn-cgi/access/logout" });
+      expect(out.setCookie).toMatch(/^__Host-hq_session=;.*Max-Age=0.*; Secure/);
+      expect((await prod.call("/api/me", { cookie })).status).toBe(401);
     } finally {
       await prod.end();
     }
