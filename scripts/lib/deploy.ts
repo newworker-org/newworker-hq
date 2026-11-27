@@ -1,0 +1,296 @@
+// The parts of the deploy (.github/workflows/deploy.yml) that are code: which database address
+// may be used, the Hyperdrive config, the Worker's settings file, and whether Cloudflare Access
+// stands in front. docs/deploy.md is the same story for a person.
+//
+// Nothing here prints a secret. A database address is shown only by its host. Errors from
+// Cloudflare are shown by their code and message, which never hold the password we sent.
+
+import { readSettings, SettingsError } from "../../services/access/src/settings.js";
+import { isLocalDatabase } from "./logins.js";
+
+/** What the Hyperdrive config is called on Cloudflare. It signs in as hq_access. */
+export const HYPERDRIVE_NAME = "hq-access";
+/** The id in services/access/wrangler.jsonc that the deploy replaces. Not a real id. */
+export const PLACEHOLDER_ID = "00000000000000000000000000000000";
+/** The HQ's own address, also in services/access/wrangler.jsonc. */
+export const HQ_HOST = "hq.newworker.site";
+
+export class DeployError extends Error {
+  override name = "DeployError";
+}
+
+export type Origin = { host: string; port: number; database: string };
+
+/**
+ * The database's direct address, as the owner (DATABASE_URL). Migrations, the seed, the logins
+ * and Hyperdrive all start from it. Refused: an address that cannot be read, one on this
+ * machine, Neon's pooled address (its host has "-pooler" in it: the migrations need one
+ * session, and Hyperdrive asks for the direct one), and Hyperdrive's own address.
+ */
+export function directOrigin(databaseUrl: string): Origin {
+  let u: URL;
+  try {
+    u = new URL(databaseUrl);
+  } catch {
+    throw new DeployError("DATABASE_URL is not an address like postgres://user:password@host/db.");
+  }
+  if (u.protocol !== "postgres:" && u.protocol !== "postgresql:") {
+    throw new DeployError("DATABASE_URL must start with postgres:// or postgresql://.");
+  }
+  const host = u.hostname.toLowerCase();
+  if (!host || isLocalDatabase(databaseUrl)) {
+    throw new DeployError("DATABASE_URL points at this machine. It must be the Neon address.");
+  }
+  if (u.searchParams.has("host")) {
+    throw new DeployError(
+      "DATABASE_URL names its host twice (?host=). Use the plain Neon address.",
+    );
+  }
+  if (host.split(".")[0]?.endsWith("-pooler")) {
+    throw new DeployError(
+      `DATABASE_URL is Neon's pooled address (${host}). Use the direct one: in Neon's Connect ` +
+        `box, switch "Connection pooling" off and copy the address again.`,
+    );
+  }
+  if (host.endsWith(".hyperdrive.local")) {
+    throw new DeployError("DATABASE_URL is a Hyperdrive address. Use the database's own address.");
+  }
+  const database = decodeURIComponent(u.pathname.replace(/^\//, ""));
+  if (!database || database.includes("/")) {
+    throw new DeployError("DATABASE_URL names no database after the host (…/neondb).");
+  }
+  if (!u.username) throw new DeployError("DATABASE_URL names no user.");
+  return { host, port: u.port ? Number(u.port) : 5432, database };
+}
+
+type CloudflareAnswer<T> = {
+  success: boolean;
+  errors?: { code?: number; message?: string }[];
+  result?: T;
+};
+
+type HyperdriveConfig = {
+  id: string;
+  name: string;
+  origin?: { host?: string; port?: number; database?: string; user?: string };
+  caching?: { disabled?: boolean };
+};
+
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+async function cloudflare<T>(
+  fetcher: Fetch,
+  token: string,
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<T> {
+  const answer = await fetcher(url, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  let parsed: CloudflareAnswer<T>;
+  try {
+    parsed = (await answer.json()) as CloudflareAnswer<T>;
+  } catch {
+    throw new DeployError(`Cloudflare answered ${method} ${url} with ${answer.status}, not JSON.`);
+  }
+  if (!answer.ok || !parsed.success || parsed.result === undefined) {
+    const why = (parsed.errors ?? [])
+      .map((e) => `${e.code ?? "?"} ${e.message ?? ""}`.trim())
+      .join("; ");
+    const hint =
+      answer.status === 403 || answer.status === 401
+        ? " The API token may lack Hyperdrive Edit, or CLOUDFLARE_ACCOUNT_ID may be wrong."
+        : "";
+    throw new DeployError(
+      `Cloudflare refused ${method} ${url} (${answer.status}): ${why || "no reason given"}.${hint}`,
+    );
+  }
+  return parsed.result;
+}
+
+/**
+ * Makes the Hyperdrive config "hq-access", or puts it right: the direct database address,
+ * signed in as hq_access, caching off. Caching is off because Live asks every second and must
+ * see new steps, and because a cached answer is not a question the database's seal was asked.
+ * Read back afterwards, so a change Cloudflare ignored stops the deploy. Answers the id.
+ */
+export async function ensureHyperdrive(options: {
+  fetcher: Fetch;
+  token: string;
+  accountId: string;
+  origin: Origin;
+  accessPassword: string;
+  say: (line: string) => void;
+}): Promise<string> {
+  const { fetcher, token, accountId, origin, say } = options;
+  if (!/^[0-9a-f]{32}$/.test(accountId)) {
+    throw new DeployError(
+      "CLOUDFLARE_ACCOUNT_ID must be 32 small hex letters, as the dashboard shows it.",
+    );
+  }
+  const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/hyperdrive/configs`;
+  const body = {
+    name: HYPERDRIVE_NAME,
+    origin: {
+      scheme: "postgres",
+      host: origin.host,
+      port: origin.port,
+      database: origin.database,
+      user: "hq_access",
+      password: options.accessPassword,
+    },
+    caching: { disabled: true },
+  };
+  const all = await cloudflare<HyperdriveConfig[]>(fetcher, token, "GET", base);
+  const found = all.filter((c) => c.name === HYPERDRIVE_NAME);
+  if (found.length > 1) {
+    throw new DeployError(
+      `There are ${found.length} Hyperdrive configs named ${HYPERDRIVE_NAME}. Delete all but one.`,
+    );
+  }
+  let id: string;
+  if (found[0]) {
+    id = found[0].id;
+    await cloudflare(fetcher, token, "PUT", `${base}/${id}`, body);
+    say(`hyperdrive: ${HYPERDRIVE_NAME} (${id}) put right`);
+  } else {
+    id = (await cloudflare<HyperdriveConfig>(fetcher, token, "POST", base, body)).id;
+    say(`hyperdrive: ${HYPERDRIVE_NAME} (${id}) made`);
+  }
+  if (!/^[0-9a-f]{32}$/.test(id))
+    throw new DeployError(`Cloudflare gave a Hyperdrive id that is not plain: ${id}`);
+  const now = await cloudflare<HyperdriveConfig>(fetcher, token, "GET", `${base}/${id}`);
+  const wrong: string[] = [];
+  if (now.caching?.disabled !== true) wrong.push("caching is not off");
+  if (now.origin?.user !== "hq_access")
+    wrong.push(`it signs in as ${now.origin?.user ?? "nobody"}`);
+  if (now.origin?.host !== origin.host) wrong.push("it points at another host");
+  if (now.origin?.database !== origin.database) wrong.push("it names another database");
+  if (wrong.length > 0) {
+    throw new DeployError(
+      `The Hyperdrive config ${id} is not as it was asked to be: ${wrong.join(", ")}.`,
+    );
+  }
+  say(`hyperdrive: ${origin.host}/${origin.database} as hq_access, caching off`);
+  return id;
+}
+
+/**
+ * The Worker's settings as the deploy will hand them over, checked the way the Worker checks
+ * them (services/access/src/settings.ts). So a setting the Worker would refuse stops the deploy
+ * here, before anything is sent. Answers the two Access values in the form the Worker keeps.
+ */
+export function checkWorkerSettings(env: NodeJS.ProcessEnv): {
+  teamDomain: string;
+  audience: string;
+} {
+  try {
+    const settings = readSettings({
+      HQ_ENV: "production",
+      CF_ACCESS_TEAM_DOMAIN: env.CF_ACCESS_TEAM_DOMAIN,
+      CF_ACCESS_AUD: env.CF_ACCESS_AUD,
+    });
+    if (!settings.access) throw new DeployError("Cloudflare Access is not configured.");
+    return { teamDomain: settings.access.teamDomain, audience: settings.access.audience };
+  } catch (cause) {
+    if (cause instanceof SettingsError)
+      throw new DeployError(`The Worker would not start: ${cause.message}`);
+    throw cause;
+  }
+}
+
+/** Replaces `from` by `to` in `text`, and stops unless `from` is there exactly once. */
+function once(text: string, from: string, to: string): string {
+  const parts = text.split(from);
+  if (parts.length !== 2) {
+    throw new DeployError(
+      `services/access/wrangler.jsonc should hold ${from} once, not ${parts.length - 1} times.`,
+    );
+  }
+  return parts.join(to);
+}
+
+/**
+ * services/access/wrangler.jsonc with the Hyperdrive id and the two Access values filled in.
+ * The text is changed in three exact places, so the comments stay and nothing else moves.
+ */
+export function deployConfig(
+  template: string,
+  values: { hyperdriveId: string; teamDomain: string; audience: string },
+): string {
+  let text = once(
+    template,
+    `"id": "${PLACEHOLDER_ID}"`,
+    `"id": ${JSON.stringify(values.hyperdriveId)}`,
+  );
+  text = once(
+    text,
+    `"CF_ACCESS_TEAM_DOMAIN": ""`,
+    `"CF_ACCESS_TEAM_DOMAIN": ${JSON.stringify(values.teamDomain)}`,
+  );
+  text = once(text, `"CF_ACCESS_AUD": ""`, `"CF_ACCESS_AUD": ${JSON.stringify(values.audience)}`);
+  if (text.includes('DEV_SIGN_IN_EMAIL":')) {
+    throw new DeployError("services/access/wrangler.jsonc sets DEV_SIGN_IN_EMAIL. It must not.");
+  }
+  return text;
+}
+
+/**
+ * After the deploy: a request without a sign-in must be sent to Cloudflare Access, not answered
+ * by the HQ. A 200 means the HQ is open to anyone who knows the address, which stops the
+ * workflow with a red mark. A new address can take a minute to answer, so it asks a few times.
+ */
+export async function checkAccessInFront(options: {
+  fetcher: Fetch;
+  teamDomain: string;
+  say: (line: string) => void;
+  tries?: number;
+  waitMs?: number;
+}): Promise<void> {
+  const { fetcher, teamDomain, say } = options;
+  const tries = options.tries ?? 10;
+  let last = "no answer";
+  for (let n = 1; n <= tries; n++) {
+    try {
+      const answer = await fetcher(`https://${HQ_HOST}/`, {
+        redirect: "manual",
+        headers: { accept: "text/html" },
+      });
+      const to = answer.headers.get("location") ?? "";
+      if (answer.status === 200) {
+        throw new DeployError(
+          `https://${HQ_HOST} answered without a sign-in. Cloudflare Access is not in front of ` +
+            "it. Set up the Access application now (docs/deploy.md, step 9).",
+        );
+      }
+      if (answer.status >= 300 && answer.status < 400) {
+        let where: URL | null = null;
+        try {
+          where = new URL(to, `https://${HQ_HOST}`);
+        } catch {}
+        const toAccess =
+          where !== null &&
+          (where.hostname === teamDomain ||
+            (where.hostname === HQ_HOST && where.pathname.startsWith("/cdn-cgi/access/")));
+        if (toAccess) {
+          say(`access: https://${HQ_HOST} sends people without a sign-in to Cloudflare Access`);
+          return;
+        }
+      }
+      last = `${answer.status}${to ? ` to ${to.split("?")[0]}` : ""}`;
+    } catch (cause) {
+      if (cause instanceof DeployError) throw cause;
+      last = cause instanceof Error ? cause.message : String(cause);
+    }
+    if (n < tries) await new Promise((r) => setTimeout(r, options.waitMs ?? 15_000));
+  }
+  throw new DeployError(
+    `https://${HQ_HOST} did not send a request without a sign-in to Cloudflare Access (last: ${last}).`,
+  );
+}

@@ -1,0 +1,339 @@
+// The deploy's own code (scripts/lib/deploy.ts, scripts/deploy-check.sh), without Cloudflare:
+// Cloudflare's API is a fake made in the test. No database and no network.
+
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { REPO_ROOT } from "./config.js";
+import {
+  checkAccessInFront,
+  checkWorkerSettings,
+  DeployError,
+  deployConfig,
+  directOrigin,
+  ensureHyperdrive,
+  type Fetch,
+  HYPERDRIVE_NAME,
+  PLACEHOLDER_ID,
+} from "./deploy.js";
+
+const NEON =
+  "postgres://neondb_owner:ornek-pass@ep-ornek-123456.eu-central-1.aws.neon.tech/neondb?sslmode=require";
+const ACCOUNT = "0123456789abcdef0123456789abcdef";
+const ID = "fedcba9876543210fedcba9876543210";
+const PASSWORD = "ornek-access-password";
+
+describe("the deploy's first step names each missing secret", () => {
+  const ALL = {
+    CLOUDFLARE_API_TOKEN: "x",
+    CLOUDFLARE_ACCOUNT_ID: "x",
+    DATABASE_URL: "x",
+    ANTHROPIC_API_KEY: "x",
+    HQ_ACCESS_DB_PASSWORD: "x",
+    HQ_GUEST_DB_PASSWORD: "x",
+    HQ_RECORD_DB_PASSWORD: "x",
+    CF_ACCESS_TEAM_DOMAIN: "x",
+    CF_ACCESS_AUD: "x",
+  };
+  const check = (env: Record<string, string>) =>
+    spawnSync("bash", [join(REPO_ROOT, "scripts", "deploy-check.sh")], {
+      env: { PATH: process.env.PATH ?? "", ...env },
+      encoding: "utf8",
+    });
+
+  it("all there: it passes", () => {
+    const run = check(ALL);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe("All 7 secrets and 2 variables are set.\n");
+  });
+
+  it("none there: it stops and names all nine", () => {
+    const run = check({});
+    expect(run.status).toBe(1);
+    for (const name of Object.keys(ALL)) expect(run.stdout).toContain(name);
+    expect(run.stdout).toContain("Missing secret: CLOUDFLARE_API_TOKEN\n");
+    expect(run.stdout).toContain("Missing variable: CF_ACCESS_AUD\n");
+  });
+
+  it("an empty value counts as missing, and no value is printed", () => {
+    const run = check({
+      ...ALL,
+      HQ_GUEST_DB_PASSWORD: "",
+      ANTHROPIC_API_KEY: "sk-ant-ornek-secret",
+    });
+    expect(run.status).toBe(1);
+    expect(run.stdout.match(/^Missing .*$/gm)).toEqual(["Missing secret: HQ_GUEST_DB_PASSWORD"]);
+    expect(run.stdout).not.toContain("sk-ant-ornek-secret");
+  });
+
+  it("the workflow hands the script every name it asks for, and runs it first", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    for (const name of Object.keys(ALL)) {
+      const from = name.startsWith("CF_ACCESS_") ? "vars" : "secrets";
+      expect(workflow).toContain(`${name}: \${{ ${from}.${name} }}`);
+    }
+    const steps = [...workflow.matchAll(/^\s+- (?:name|uses): (.+)$/gm)].map((m) => m[1]);
+    expect(steps.slice(0, 2)).toEqual(["actions/checkout@v7", "Stop if a secret is missing"]);
+    expect(workflow).toMatch(/^on:\n {2}workflow_dispatch:/m);
+    expect(workflow).not.toMatch(/^\s+(push|pull_request|schedule):/m);
+  });
+});
+
+describe("directOrigin", () => {
+  it("takes Neon's direct address", () => {
+    expect(directOrigin(NEON)).toEqual({
+      host: "ep-ornek-123456.eu-central-1.aws.neon.tech",
+      port: 5432,
+      database: "neondb",
+    });
+  });
+
+  it.each([
+    ["not an address", "neondb", /not an address/],
+    ["another scheme", "mysql://a:b@db.example.com/hq", /postgres:\/\//],
+    ["this machine", "postgres://hq:hq@localhost:54329/hq", /this machine/],
+    ["a second host", "postgres://a:b@db.example.com/hq?host=elsewhere.example.com", /twice/],
+    [
+      "Neon's pooled address",
+      "postgres://a:b@ep-ornek-123456-pooler.eu-central-1.aws.neon.tech/neondb",
+      /pooled address/,
+    ],
+    ["Hyperdrive's address", "postgres://a:b@abc.hyperdrive.local:5432/hq", /Hyperdrive/],
+    ["no database", "postgres://a:b@db.example.com", /names no database/],
+    ["no user", "postgres://db.example.com/hq", /names no user/],
+  ])("refuses %s", (_, url, why) => {
+    expect(() => directOrigin(url)).toThrow(why);
+  });
+
+  it("never puts the password in its message", () => {
+    try {
+      directOrigin("postgres://a:ornek-pass@ep-x-pooler.eu-central-1.aws.neon.tech/neondb");
+    } catch (cause) {
+      expect(String(cause)).not.toContain("ornek-pass");
+    }
+  });
+});
+
+type Call = { method: string; url: string; body: unknown; auth: string | null };
+
+/** Cloudflare's Hyperdrive API, as far as the deploy uses it. */
+function fakeCloudflare(start: { id: string; name: string }[], keep?: (body: never) => object) {
+  const calls: Call[] = [];
+  let stored: Record<string, unknown> | null = null;
+  const reply = (result: unknown, status = 200) =>
+    new Response(JSON.stringify({ success: status < 300, errors: [], result }), { status });
+  const fetcher: Fetch = async (url, init) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const auth = new Headers(init?.headers).get("authorization");
+    calls.push({ method, url, body, auth });
+    if (method === "GET" && url.endsWith("/configs")) return reply(start);
+    if (method === "POST") {
+      stored = { id: ID, ...(keep ? keep(body as never) : body) };
+      return reply(stored);
+    }
+    if (method === "PUT") {
+      stored = { id: url.split("/").at(-1), ...(keep ? keep(body as never) : body) };
+      return reply(stored);
+    }
+    if (method === "GET") {
+      const { password: _, ...origin } = (stored?.origin ?? {}) as Record<string, unknown>;
+      return reply({ ...stored, origin });
+    }
+    return reply(null, 404);
+  };
+  return { fetcher, calls };
+}
+
+const ensure = (fetcher: Fetch, lines: string[] = []) =>
+  ensureHyperdrive({
+    fetcher,
+    token: "ornek-token",
+    accountId: ACCOUNT,
+    origin: directOrigin(NEON),
+    accessPassword: PASSWORD,
+    say: (line) => lines.push(line),
+  });
+
+describe("ensureHyperdrive", () => {
+  it("makes the config when there is none: hq_access, the direct address, caching off", async () => {
+    const cf = fakeCloudflare([{ id: "1".repeat(32), name: "another" }]);
+    const lines: string[] = [];
+    expect(await ensure(cf.fetcher, lines)).toBe(ID);
+    expect(cf.calls.map((c) => c.method)).toEqual(["GET", "POST", "GET"]);
+    expect(cf.calls.every((c) => c.auth === "Bearer ornek-token")).toBe(true);
+    expect(cf.calls[0]?.url).toBe(
+      `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/hyperdrive/configs`,
+    );
+    expect(cf.calls[1]?.body).toEqual({
+      name: HYPERDRIVE_NAME,
+      origin: {
+        scheme: "postgres",
+        host: "ep-ornek-123456.eu-central-1.aws.neon.tech",
+        port: 5432,
+        database: "neondb",
+        user: "hq_access",
+        password: PASSWORD,
+      },
+      caching: { disabled: true },
+    });
+    expect(lines.join("\n")).not.toContain(PASSWORD);
+  });
+
+  it("puts an existing config right, by its id, with the whole body", async () => {
+    const cf = fakeCloudflare([{ id: ID, name: HYPERDRIVE_NAME }]);
+    expect(await ensure(cf.fetcher)).toBe(ID);
+    expect(cf.calls.map((c) => `${c.method} ${c.url.split("/configs")[1]}`)).toEqual([
+      "GET ",
+      `PUT /${ID}`,
+      `GET /${ID}`,
+    ]);
+  });
+
+  it("stops when Cloudflare kept caching on", async () => {
+    const cf = fakeCloudflare([], (body: { caching: object }) => ({
+      ...(body as object),
+      caching: {},
+    }));
+    await expect(ensure(cf.fetcher)).rejects.toThrow(/caching is not off/);
+  });
+
+  it("stops when two configs carry the name", async () => {
+    const cf = fakeCloudflare([
+      { id: ID, name: HYPERDRIVE_NAME },
+      { id: "1".repeat(32), name: HYPERDRIVE_NAME },
+    ]);
+    await expect(ensure(cf.fetcher)).rejects.toThrow(/2 Hyperdrive configs/);
+  });
+
+  it("says what Cloudflare refused, without the password", async () => {
+    const fetcher: Fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: false,
+          errors: [{ code: 10000, message: "Authentication error" }],
+        }),
+        { status: 403 },
+      );
+    const error = await ensure(fetcher).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(DeployError);
+    expect(String(error)).toMatch(/10000 Authentication error.*Hyperdrive Edit/);
+    expect(String(error)).not.toContain(PASSWORD);
+    expect(String(error)).not.toContain("ornek-token");
+  });
+
+  it("refuses an account id that is not 32 hex letters, before it asks", async () => {
+    const cf = fakeCloudflare([]);
+    await expect(
+      ensureHyperdrive({
+        fetcher: cf.fetcher,
+        token: "t",
+        accountId: "my-account",
+        origin: directOrigin(NEON),
+        accessPassword: PASSWORD,
+        say: () => {},
+      }),
+    ).rejects.toThrow(/CLOUDFLARE_ACCOUNT_ID/);
+    expect(cf.calls).toEqual([]);
+  });
+});
+
+describe("the Worker's settings file", () => {
+  const template = readFileSync(join(REPO_ROOT, "services", "access", "wrangler.jsonc"), "utf8");
+
+  it("the file in the repository holds no account id, no real Hyperdrive id and no secret", () => {
+    expect(template).not.toMatch(/account_id/);
+    expect(template).toContain(`"id": "${PLACEHOLDER_ID}"`);
+    expect(template).not.toMatch(/DEV_SIGN_IN_EMAIL"\s*:/);
+    expect(template).toContain(`"HQ_ENV": "production"`);
+    expect(template).toContain(`"workers_dev": false`);
+  });
+
+  it("the deploy fills in the id and the two Access values, and changes nothing else", () => {
+    const text = deployConfig(template, {
+      hyperdriveId: ID,
+      teamDomain: "ornek.cloudflareaccess.com",
+      audience: "ornek-aud",
+    });
+    expect(text).toContain(`"id": "${ID}"`);
+    expect(text).toContain(`"CF_ACCESS_TEAM_DOMAIN": "ornek.cloudflareaccess.com"`);
+    expect(text).toContain(`"CF_ACCESS_AUD": "ornek-aud"`);
+    expect(text.split("\n").length).toBe(template.split("\n").length);
+  });
+
+  it("stops when a placeholder is missing", () => {
+    expect(() =>
+      deployConfig(template.replace(PLACEHOLDER_ID, "x"), {
+        hyperdriveId: ID,
+        teamDomain: "a.b",
+        audience: "c",
+      }),
+    ).toThrow(/once, not 0 times/);
+  });
+
+  it("an Access value cannot break out of its string", () => {
+    const text = deployConfig(template, {
+      hyperdriveId: ID,
+      teamDomain: "ornek.cloudflareaccess.com",
+      audience: 'x", "DEV_SIGN_IN_EMAIL": "ornek@example.com',
+    });
+    expect(text).toContain(
+      String.raw`"CF_ACCESS_AUD": "x\", \"DEV_SIGN_IN_EMAIL\": \"ornek@example.com"`,
+    );
+  });
+
+  it("checks the Access values the way the Worker does", () => {
+    expect(
+      checkWorkerSettings({
+        CF_ACCESS_TEAM_DOMAIN: "https://Ornek.cloudflareaccess.com/",
+        CF_ACCESS_AUD: "ornek-aud",
+      }),
+    ).toEqual({ teamDomain: "ornek.cloudflareaccess.com", audience: "ornek-aud" });
+    expect(() => checkWorkerSettings({ CF_ACCESS_TEAM_DOMAIN: "", CF_ACCESS_AUD: "" })).toThrow(
+      /Worker would not start: HQ_ENV is production and Cloudflare Access is not configured/,
+    );
+    expect(() =>
+      checkWorkerSettings({ CF_ACCESS_TEAM_DOMAIN: "not a host", CF_ACCESS_AUD: "a" }),
+    ).toThrow(/plain address/);
+  });
+});
+
+describe("checkAccessInFront", () => {
+  const TEAM = "ornek.cloudflareaccess.com";
+  const answering =
+    (...answers: (Response | Error)[]): Fetch =>
+    async () => {
+      const next = answers.length > 1 ? answers.shift() : answers[0];
+      if (next instanceof Error) throw next;
+      return (next as Response).clone();
+    };
+  const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+  const run = (fetcher: Fetch) =>
+    checkAccessInFront({ fetcher, teamDomain: TEAM, say: () => {}, tries: 3, waitMs: 1 });
+
+  it("passes when the HQ sends a visitor to the Access sign-in", async () => {
+    await expect(
+      run(answering(redirect(`https://${TEAM}/cdn-cgi/access/login/hq.newworker.site?x=1`))),
+    ).resolves.toBeUndefined();
+  });
+
+  it("stops at once when the HQ answers without a sign-in", async () => {
+    await expect(run(answering(new Response("ok")))).rejects.toThrow(/Access is not in front/);
+  });
+
+  it("asks again while the address is new, then stops", async () => {
+    await expect(run(answering(new Error("getaddrinfo ENOTFOUND")))).rejects.toThrow(
+      /did not send .* \(last: getaddrinfo ENOTFOUND\)/,
+    );
+    await expect(
+      run(answering(new Error("not yet"), redirect(`https://${TEAM}/cdn-cgi/access/login/x`))),
+    ).resolves.toBeUndefined();
+  });
+
+  it("a redirect elsewhere does not count", async () => {
+    await expect(run(answering(redirect("https://ornek.example.com/")))).rejects.toThrow(
+      /last: 302 to https:\/\/ornek.example.com\//,
+    );
+  });
+});
