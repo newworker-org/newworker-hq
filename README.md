@@ -131,6 +131,7 @@ Parts of it, when you want one:
 | `pnpm dev:hq` | The HQ page: http://localhost:5173 (it sends `/api` to the access service) |
 | `pnpm dev:record` | The record service: http://localhost:8788/health |
 | `pnpm record:run` | The record runner: takes the tasks of the workers `parser` and `fetcher`, and reads each kept file into text and passages. Ctrl-C stops it and gives its task back |
+| `docker build -f infra/record/Dockerfile -t hq-record .` | The record runner's container image, as production runs it (docs/deploy.md, "The file reader"). Settings go in with `docker run -e`, never into the image |
 
 The access service signs in to the database as `hq_access` (`ACCESS_DATABASE_URL`) and refuses
 to start as the owner. It also serves the built HQ page from `apps/hq/dist`
