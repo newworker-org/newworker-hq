@@ -6,17 +6,19 @@
 // steps with a cost, so its tests run one after the other and own the "month" budget row.
 
 import { liveReply } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
 import type { Data } from "../../src/data/index.js";
-import { type Ask, createModel, monthOf } from "../../src/model/index.js";
+import { MONTH_LOCK } from "../../src/data/money.js";
+import { type Ask, createModel, MONTH_LOCK_WAIT_MS, monthOf } from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
-import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const BASE = "ornek-model-a"; // routed for "read": every price, a long tier above 1,000 tokens
 const DATED = "ornek-model-dated"; // routed for "check": three prices with three dates
@@ -924,6 +926,52 @@ describe("pnpm model:try", () => {
     });
     expect(result.ok).toBe(true);
     expect(logs.some((l) => /could not be taken away: .*went away/.test(l))).toBe(true);
+  });
+});
+
+describe("the month's lock", () => {
+  it("is waited for a short time only: a call refused with a plain reason, no hold, no Queue item", async () => {
+    // Any account can take the lock's number (check-db.ts shows hq_guest doing it).
+    const other = new pg.Client({ connectionString: OWNER_URL });
+    await other.connect();
+    try {
+      await other.query("begin");
+      await other.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
+      const taskId = await newTask();
+      const wrapper = createModel({
+        data: h.data,
+        provider: fake,
+        cards: fakeCards({}),
+        clock: h.clock,
+        log: (l) => logs.push(l),
+        monthLockWaitMs: 200,
+      });
+      const before = Date.now();
+      const answer = await wrapper.ask(ask(taskId));
+      expect(Date.now() - before).toBeLessThan(5000);
+      expect(answer).toMatchObject({ ok: false, why: "busy" });
+      expect(answer.ok ? "" : answer.reason).toMatch(
+        /the month's money was in use by other work for more than 0\.2 seconds; no call was made/,
+      );
+      expect(fake.sent).toEqual([]);
+      const steps = await stepsOf(taskId);
+      expect(steps).toHaveLength(1);
+      expect(steps[0]).toMatchObject({
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        cost_usd: "0",
+      });
+      expect(await taskRow(taskId)).toMatchObject({ state: "running", held_usd: "0" });
+      expect(await queueOf(taskId)).toEqual([]);
+    } finally {
+      await other.query("rollback");
+      await other.end();
+    }
+  });
+
+  it("waits 10 seconds by default", () => {
+    expect(MONTH_LOCK_WAIT_MS).toBe(10_000);
   });
 });
 

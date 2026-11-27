@@ -16,6 +16,7 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { liveSteps } from "./live.js";
 import {
+  lockTimedOut,
   markUnrecorded,
   moneyPlan,
   type NewStep,
@@ -173,12 +174,20 @@ export function createData(pool: DbPool) {
     priceOn: (model: string, day: string) => work(pool, (tx) => priceOn(tx, model, day)),
     /**
      * Checks the caps under the month's lock and the task's row, and holds the worst case, or
-     * writes the refusal: in one piece of work, so two calls at once cannot both pass.
+     * writes the refusal: in one piece of work, so two calls at once cannot both pass. "busy"
+     * when a lock was not had within lockWaitMs: then nothing was held or written.
      */
-    reserve: (
+    reserve: async (
       input: Parameters<typeof reserve>[1],
       decide: Parameters<typeof reserve>[2],
-    ): Promise<Reserved> => work(pool, (tx) => reserve(tx, input, decide)),
+    ): Promise<Reserved> => {
+      try {
+        return await work(pool, (tx) => reserve(tx, input, decide));
+      } catch (cause) {
+        if (lockTimedOut(cause)) return { kind: "busy" };
+        throw cause;
+      }
+    },
     /**
      * One step, in its own short piece of work, so it is saved right after it got its number.
      * "release" is what its call held, taken back as the real cost goes in.

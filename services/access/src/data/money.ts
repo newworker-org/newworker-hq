@@ -120,11 +120,17 @@ export async function moneyPlan(
  */
 export const MONTH_LOCK = 4_242_001;
 
+/** Whether an error is PostgreSQL's "lock_not_available": a lock was not had within lock_timeout. */
+export function lockTimedOut(cause: unknown): boolean {
+  return (cause as { code?: unknown } | null)?.code === "55P03";
+}
+
 /** What a reservation sees, under its locks. */
 export type ReserveView = Spend & { state: string; budgetUsd: string };
 
 export type Reserved =
   | { kind: "held" }
+  | { kind: "busy" }
   | { kind: "not_running"; state: string }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
 
@@ -139,9 +145,16 @@ export type Reserved =
  */
 export async function reserve(
   tx: Tx,
-  input: { taskId: string; month: MonthWindow; worstUsd: string },
+  input: { taskId: string; month: MonthWindow; worstUsd: string; lockWaitMs: number },
   decide: (view: ReserveView) => Refusal | "not_running" | null,
 ): Promise<Reserved> {
+  // Any account can take the lock's number, and a piece of work that holds it can hang. So the
+  // wait has an end, for this transaction only: past it PostgreSQL stops the statement with
+  // "lock_not_available", the transaction rolls back, and the call is not made (lockTimedOut).
+  if (!Number.isInteger(input.lockWaitMs) || input.lockWaitMs < 1) {
+    throw new Error("the wait for the month's lock must be a whole number of milliseconds above 0");
+  }
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
   await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
   const rows = await tx.query<{ state: string; budget_usd: string }>(
     "select state, budget_usd::text from task where id = $1 for update",

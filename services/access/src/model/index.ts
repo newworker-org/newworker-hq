@@ -17,7 +17,8 @@
 //      task's row (reserve() in src/data/money.ts): when the money spent and held plus the worst
 //      case would pass a cap, no request is sent. Otherwise the worst case is held in the task
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
-//      together pass a cap.
+//      together pass a cap. The wait for the month's lock ends after MONTH_LOCK_WAIT_MS: then
+//      the call is not made ("busy"), with a step "skipped", no hold and no Queue item.
 // A refusal at 2, 3, 4 or 6 writes one step "skipped" with the reason, stops the task and opens a
 // "spend" item in the Queue, all in one piece of work.
 //
@@ -72,6 +73,12 @@ export const withMargin = (counted: number) =>
 const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
 export const STEP_RETRY_MS = [250, 1000];
+/**
+ * The longest a call waits for the month's lock (src/data/money.ts). A reservation holds it for
+ * a few short statements, so a wait this long means something hangs: the call is not made, and
+ * its answer says so ("busy"), the way the migration runner bounds its own wait.
+ */
+export const MONTH_LOCK_WAIT_MS = 10_000;
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -93,7 +100,7 @@ export type Refused = "cap" | "no_route" | "no_price";
 export type Answer =
   | { ok: true; message: ModelReply; costUsd: string; step: WrittenStep }
   | { ok: false; why: Refused; reason: string; step: WrittenStep }
-  | { ok: false; why: "failed" | "not_counted"; reason: string; step: WrittenStep }
+  | { ok: false; why: "failed" | "not_counted" | "busy"; reason: string; step: WrittenStep }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
 
 export type ModelDeps = {
@@ -104,6 +111,8 @@ export type ModelDeps = {
   log: (line: string) => void;
   /** The waits between tries to write a step. Tests pass [0, 0]. */
   stepRetryMs?: number[];
+  /** How long a call waits for the month's lock. MONTH_LOCK_WAIT_MS unless a test says less. */
+  monthLockWaitMs?: number;
 };
 
 /** The calendar month of a moment, in UTC: [first moment, first moment of the next]. */
@@ -224,6 +233,7 @@ type Cap = { cap: string; name: string; limit: bigint; spent: bigint };
 export function createModel(deps: ModelDeps) {
   const { data, provider, cards, clock, log } = deps;
   const retryMs = deps.stepRetryMs ?? STEP_RETRY_MS;
+  const lockWaitMs = deps.monthLockWaitMs ?? MONTH_LOCK_WAIT_MS;
 
   /**
    * Writes the step of a call that was sent, and takes its hold back. Tried three times. If it
@@ -443,7 +453,7 @@ export function createModel(deps: ModelDeps) {
     // The caps again, under the locks, with every hold in: and the worst case held if it fits.
     let capReason = "";
     const reserved = await data.reserve(
-      { taskId: task.id, month, worstUsd: held },
+      { taskId: task.id, month, worstUsd: held, lockWaitMs },
       (view: ReserveView) => {
         if (view.state !== "running") return "not_running";
         const caps = capsOf(view);
@@ -463,6 +473,22 @@ export function createModel(deps: ModelDeps) {
     if (reserved.kind === "not_running") return notRunning(reserved.state);
     if (reserved.kind === "refused") {
       return refused("cap", capReason, reserved.written);
+    }
+    if (reserved.kind === "busy") {
+      const reason = `the month's money was in use by other work for more than ${lockWaitMs / 1000} seconds; no call was made`;
+      log(`model call for task ${task.id} not made: ${reason}`);
+      // Not a matter of money: nothing is held, the task keeps running and no Queue item
+      // opens. The caller may ask again.
+      const step = await data.writeStep({
+        ...base,
+        kind: "note",
+        verb: "skipped",
+        state: "skipped",
+        costUsd: "0",
+        error: cut(reason),
+        at: now,
+      });
+      return { ok: false, why: "busy", reason, step };
     }
 
     // For the two functions below, which TypeScript reads before the checks above.
