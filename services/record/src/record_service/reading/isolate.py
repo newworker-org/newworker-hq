@@ -118,8 +118,10 @@ async def read_in_child(
         except TimeoutError:
             _kill(process)
             await process.wait()
+            seconds = limits.timeout_seconds
             return Failure(
-                f"reading took longer than {limits.timeout_seconds:g} seconds, so it was stopped",
+                f"reading took longer than {seconds:g} second{'' if seconds == 1 else 's'}, "
+                "so it was stopped",
                 _tail(errors),
             )
         except BaseException:
