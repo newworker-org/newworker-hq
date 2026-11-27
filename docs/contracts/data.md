@@ -36,7 +36,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 9. **Levels, and no default.** Every record, passage, thing, claim and summary has a level (`sensitivity`): 1 public, 2 internal, 3 personal data, 4 secret. The database refuses any other number. See "Levels" below for who sets what.
 10. **Share links are capped in the database.** A request that comes through a share link has its own account. Of our data it can reach only what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing, and so does a link to an archived Brain. What that account can still do to the server itself is listed there too.
 11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`). A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
-12. **One person per address.** `person.email` is kept in small letters with no spaces around it. The database refuses any other form, and the address is unique. Code writes it in that form and looks it up the same way.
+12. **One person per address.** `person.email` is kept with A to Z in small letters and no space, tab or line break anywhere. The database refuses any other form, and the address is unique. Code writes it in that form and looks it up the same way.
 
 ## Levels
 

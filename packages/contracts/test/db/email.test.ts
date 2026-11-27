@@ -24,6 +24,8 @@ it.each([
   ["a space after", "ornek.bir@example.com "],
   ["a space before", " ornek.bir@example.com"],
   ["nothing", ""],
+  ["a tab after", "ornek.bir@example.com\t"],
+  ["a space inside", "ornek bir@example.com"],
 ])("refuses an address written with %s", async (_, email) => {
   await client.query("begin");
   try {
