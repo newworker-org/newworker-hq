@@ -3,6 +3,7 @@ processes, and it will not start where the reading child cannot be closed off. E
 process of its own, so the test process keeps its own settings. No database."""
 
 import asyncio
+import contextlib
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from typing import Any
 import pytest
 
 from record_service import runner
+from record_service.reading.isolate import Failure
 from record_service.settings import RunnerSettings
 
 FAKE = Path(__file__).resolve().parent / "fake_child.py"
@@ -35,17 +37,23 @@ try:
 except NotClosedOff as error:
     print("refused:", error)
     sys.exit(3)
+with open("/proc/self/status", encoding="ascii") as status:
+    rows = [row.partition(":") for row in status]
+caps = {k: v.strip() for k, _, v in rows if k.startswith("Cap")}
+print("caps", " ".join(f"{k}={caps[k]}" for k in sorted(caps)))
 print("dumpable", ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))
 """
 
 
-def start(tmp_path: Path, *command: str) -> subprocess.CompletedProcess[str]:
+def start(
+    tmp_path: Path, *command: str, above: tuple[str, ...] = ()
+) -> subprocess.CompletedProcess[str]:
     # TMPDIR must be enterable by others: as root, the check read is done by another user.
     folder = Path(tempfile.mkdtemp(prefix="hq-test-"))
     folder.chmod(0o711)
     try:
         return subprocess.run(
-            [sys.executable, "-I", "-c", START, str(tmp_path), *command],
+            [*above, sys.executable, "-I", "-c", START, str(tmp_path), *command],
             env={"TMPDIR": str(folder)},
             capture_output=True,
             text=True,
@@ -77,6 +85,62 @@ def test_the_runner_hides_itself_and_checks_a_read_before_it_starts(tmp_path: Pa
     done = start(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.strip().splitlines()[-1] == "dumpable 0"
+
+
+ROOT = LINUX and os.geteuid() == 0
+KEPT = 0xE1
+"""CAP_CHOWN, CAP_KILL, CAP_SETGID and CAP_SETUID: bits 0, 5, 6 and 7."""
+
+
+@pytest.mark.skipif(not ROOT, reason="only a root runner holds capabilities to give up")
+def test_a_root_runner_keeps_only_the_four_rights_it_uses_and_still_reads(tmp_path: Path) -> None:
+    done = start(tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    caps = dict(
+        part.split("=") for part in done.stdout.split("caps ", 1)[1].splitlines()[0].split()
+    )
+    assert {k: int(v, 16) for k, v in caps.items()} == {
+        "CapAmb": 0,
+        "CapBnd": KEPT,
+        "CapEff": KEPT,
+        "CapInh": 0,
+        "CapPrm": KEPT,
+    }
+
+
+@pytest.mark.skipif(not ROOT or shutil.which("setpriv") is None, reason="needs root and setpriv")
+def test_a_root_runner_that_cannot_give_up_its_other_rights_does_not_start(
+    tmp_path: Path,
+) -> None:
+    # Without CAP_SETPCAP the runner cannot empty its bounding set of the rest.
+    done = start(tmp_path, above=("setpriv", "--bounding-set=-setpcap", "--inh-caps=-all"))
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert "could not give up the rights it does not use" in done.stdout
+
+
+@pytest.mark.parametrize("production", [True, False])
+def test_in_production_every_reading_folder_is_removed_at_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, production: bool
+) -> None:
+    """The container holds one runner, so at its start no read is under way: a folder from a
+    few seconds ago is a killed runner's too. Elsewhere another runner may be reading."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    fresh = tmp_path / "hq-read-31234"
+    fresh.mkdir()
+    (fresh / "file.txt").write_text("Örnek: a file's copy.", encoding="utf-8")
+    monkeypatch.setattr(runner, "hide_from_same_user", lambda: True)
+    monkeypatch.setattr(runner, "keep_only_capabilities", lambda keep: True)
+
+    async def not_read(*args: Any, **kwargs: Any) -> Failure:
+        return Failure("not read in this test")
+
+    monkeypatch.setattr(runner, "read_in_child", not_read)
+    settings = RunnerSettings(
+        database_url="postgres://ornek@localhost/hq", storage_dir=tmp_path, production=production
+    )
+    with contextlib.suppress(runner.NotClosedOff):  # the check read is not done here
+        asyncio.run(runner.prepare(settings, log=lambda line: None))
+    assert fresh.exists() is not production
 
 
 @pytest.mark.skipif(not LINUX, reason="the reading child is closed off on Linux only")

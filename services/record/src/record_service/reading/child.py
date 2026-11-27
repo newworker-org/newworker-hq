@@ -32,13 +32,16 @@ What is closed off, said plainly (confine.py has the details):
     the runner's.
   - Network: Python's own socket calls refuse too. That is all there is on other systems.
   - Its own user. When the runner runs as root (the production container), the child turns
-    itself into another user before anything else (uid and gid 65534, no extra groups, for
-    good), while it still holds the rights to: become_user in confine.py. As that user it
+    itself into another user before anything else, while it still holds the rights to:
+    become_user in confine.py. Each read has a user and group of its own, the number of its
+    reading folder (isolate.READER_IDS), with no extra groups, for good. As that user it
     cannot read any other process's /proc/<pid>/environ or memory, so no setting of the
     runner's, or of a process that started it, and it cannot read the runner's own files.
-    It reads the one file the runner copied for it into its reading folder (group-readable
-    for that user only). It still reads what every user may read: the code it runs, and the
-    system's own world-readable files. If it cannot change user, it does not read (exit 5).
+    It reads the one file the runner copied for it into its reading folder, which only its
+    own group may enter. So it cannot open another read's folder either: not one under way
+    in another runner, and not one a killed runner left behind. It still reads what every
+    user may read: the code it runs, and the system's own world-readable files. If it
+    cannot change user, it does not read (exit 5).
   - Said plainly, what still holds on a laptop, where the runner runs as a plain user: the
     child is that same user. It can read every file that user can read, the store with other
     Brains' raw copies included, and the environment of every process of that user that is

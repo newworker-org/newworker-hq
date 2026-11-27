@@ -1,0 +1,65 @@
+// The record service on Cloudflare: its runner as a container in the EU, and the small Worker
+// hq-record that keeps it running (host.ts, keep.ts). docs/deploy.md says how it goes live.
+//
+// No account id and no secret in this file. The deploy workflow (.github/workflows/deploy.yml)
+// passes the runner's four secrets with "wrangler deploy --secrets-file" (scripts/deploy.ts
+// record-secrets): RECORD_DATABASE_URL (the hq_record login), R2_ENDPOINT, R2_ACCESS_KEY_ID and
+// R2_SECRET_ACCESS_KEY. The Worker hands them to the container when it starts it.
+//
+// Checked against developers.cloudflare.com/containers/ on 2026-11-27 (scheduling-policy,
+// platform-details/placement, platform/limits, pricing, api/durable-object-container).
+{
+  "$schema": "../../services/access/node_modules/wrangler/config-schema.json",
+  "name": "hq-record",
+  "main": "host.ts",
+  "compatibility_date": "2026-11-20",
+
+  // No address at all: nothing calls this Worker or the runner. The Cron Trigger below is
+  // its only way in.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // How the runner stays up. Every 5 minutes the Worker tells the container's Durable Object
+  // to start the runner if it is not running, and to keep it up for RECORD_AWAKE_MINUTES
+  // without another call. 15 is three times the gap, so one or two missed calls change
+  // nothing. The file reader runs on weekdays from 8 AM to 8 PM Istanbul time (UTC+3), which is
+  // 05:00 to 16:59 UTC, Monday to Friday. A file dropped outside those hours is read the next
+  // working morning.
+  "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+
+  "containers": [
+    {
+      "class_name": "RecordRunner",
+      // The "default" policy: the only one with which Cloudflare's pages say plainly that a
+      // container can be kept in the EU (constraints.jurisdiction). Cloudflare calls it
+      // deprecated in favour of "durable_object" (beta), which takes the EU from the Durable
+      // Object's own jurisdiction instead. The policy cannot be changed later on the same
+      // application: moving means a new one.
+      "scheduling_policy": "default",
+      "image": "./Dockerfile",
+      "image_build_context": "../..",
+      // 1/4 vCPU, 1 GiB memory, 4 GB disk. HQ_READ_MEMORY_MB below fits the child in it.
+      "instance_type": "basic",
+      // One runner, one container: the runner clears every reading folder when it starts.
+      "max_instances": 1,
+      "constraints": { "jurisdiction": "eu" }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "RECORD_RUNNER", "class_name": "RecordRunner" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RecordRunner"] }],
+
+  // The runner's settings that are not secret (.env.example lists each one). The Worker
+  // passes only the names in keep.ts RUNNER_SETTINGS.
+  "vars": {
+    "HQ_ENV": "production",
+    "R2_BUCKET": "hq-files",
+    "HQ_WORKERS_DIR": "/app/workers",
+    // The reading child's memory cap: 768 MB, so the runner and the child fit in 1 GiB.
+    "HQ_READ_MEMORY_MB": "768",
+    "RECORD_AWAKE_MINUTES": "15"
+  },
+
+  "observability": { "enabled": true }
+}

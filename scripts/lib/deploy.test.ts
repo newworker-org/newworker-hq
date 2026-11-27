@@ -16,6 +16,8 @@ import {
   type Fetch,
   HYPERDRIVE_NAME,
   PLACEHOLDER_ID,
+  recordDatabaseUrl,
+  recordSecrets,
 } from "./deploy.js";
 
 const NEON =
@@ -33,6 +35,8 @@ describe("the deploy's first step names each missing secret", () => {
     HQ_ACCESS_DB_PASSWORD: "x",
     HQ_GUEST_DB_PASSWORD: "x",
     HQ_RECORD_DB_PASSWORD: "x",
+    R2_ACCESS_KEY_ID: "x",
+    R2_SECRET_ACCESS_KEY: "x",
     CF_ACCESS_TEAM_DOMAIN: "x",
     CF_ACCESS_AUD: "x",
   };
@@ -45,10 +49,10 @@ describe("the deploy's first step names each missing secret", () => {
   it("all there: it passes", () => {
     const run = check(ALL);
     expect(run.status).toBe(0);
-    expect(run.stdout).toBe("All 7 secrets and 2 variables are set.\n");
+    expect(run.stdout).toBe("All 9 secrets and 2 variables are set.\n");
   });
 
-  it("none there: it stops and names all nine", () => {
+  it("none there: it stops and names all eleven", () => {
     const run = check({});
     expect(run.status).toBe(1);
     for (const name of Object.keys(ALL)) expect(run.stdout).toContain(name);
@@ -357,5 +361,98 @@ describe("checkAccessInFront", () => {
     await expect(run(answering(redirect("https://ornek.example.com/")))).rejects.toThrow(
       /last: 302 to https:\/\/ornek.example.com\//,
     );
+  });
+});
+
+describe("the file reader's secrets", () => {
+  const KEY_ID = "0123456789abcdef0123456789abcdef";
+  const SECRET = "ab".repeat(32);
+  const ENV = {
+    DATABASE_URL: `${NEON}&channel_binding=require`,
+    HQ_RECORD_DB_PASSWORD: "ornek/record pass",
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+    R2_ACCESS_KEY_ID: KEY_ID,
+    R2_SECRET_ACCESS_KEY: SECRET,
+  };
+
+  it("are the four the runner needs: hq_record on the direct address, and R2 in the EU", () => {
+    expect(recordSecrets(ENV)).toEqual({
+      RECORD_DATABASE_URL:
+        "postgresql://hq_record:ornek%2Frecord%20pass@ep-ornek-123456.eu-central-1.aws.neon.tech/neondb" +
+        "?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fcerts%2Fca-certificates.crt",
+      R2_ENDPOINT: `https://${ACCOUNT}.eu.r2.cloudflarestorage.com`,
+      R2_ACCESS_KEY_ID: KEY_ID,
+      R2_SECRET_ACCESS_KEY: SECRET,
+    });
+  });
+
+  it("keep only the host, port and database of the owner's address", () => {
+    const url = new URL(
+      recordDatabaseUrl(
+        "postgresql://neondb_owner:owner-pass@ep-ornek.neon.tech:6543/neondb?options=x&channel_binding=require",
+        "p",
+      ),
+    );
+    expect(url.username).toBe("hq_record");
+    expect(url.host).toBe("ep-ornek.neon.tech:6543");
+    expect([...url.searchParams.keys()]).toEqual(["sslmode", "sslrootcert"]);
+    expect(url.toString()).not.toContain("owner-pass");
+  });
+
+  it("refuse the pooled address, as the rest of the deploy does", () => {
+    expect(() =>
+      recordSecrets({
+        ...ENV,
+        DATABASE_URL: NEON.replace("ep-ornek-123456", "ep-ornek-123456-pooler"),
+      }),
+    ).toThrow(/pooled/);
+  });
+
+  it("stop on a missing or wrong value, and never print one", () => {
+    for (const [name, value] of [
+      ["R2_ACCESS_KEY_ID", ""],
+      ["R2_ACCESS_KEY_ID", `${KEY_ID.slice(1)}g`],
+      ["R2_SECRET_ACCESS_KEY", SECRET.toUpperCase()],
+      ["CLOUDFLARE_ACCOUNT_ID", "my-account"],
+      ["HQ_RECORD_DB_PASSWORD", ""],
+    ] as const) {
+      let message = "";
+      try {
+        recordSecrets({ ...ENV, [name]: value });
+      } catch (cause) {
+        message = cause instanceof DeployError ? cause.message : "not a DeployError";
+      }
+      expect(message).toContain(name);
+      expect(message).not.toContain(SECRET.toUpperCase());
+    }
+  });
+
+  it("reach the Worker hq-record only through a file of the workflow's own, which it removes", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    const step = workflow.slice(workflow.indexOf("- name: Deploy the file reader"));
+    const body = step.slice(0, step.indexOf("\n      - ", 1));
+    expect(body).toContain("trap 'rm -rf \"$folder\"' EXIT");
+    expect(body).toContain("scripts/deploy.ts record-secrets");
+    expect(body).toContain("--config ../../infra/record/wrangler.jsonc --secrets-file");
+    for (const name of ["R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "HQ_RECORD_DB_PASSWORD"]) {
+      expect(body).toContain(`${name}: \${{ secrets.${name} }}`);
+    }
+    // wrangler and the docker build it starts never see the owner's address or the raw values.
+    const wranglerLine = body.slice(body.indexOf("env -u"), body.indexOf("--secrets-file"));
+    expect(body.indexOf("env -u")).toBeGreaterThan(body.indexOf("record-secrets"));
+    expect(wranglerLine).toContain("wrangler deploy");
+    for (const name of [
+      "DATABASE_URL",
+      "HQ_RECORD_DB_PASSWORD",
+      "R2_ACCESS_KEY_ID",
+      "R2_SECRET_ACCESS_KEY",
+    ]) {
+      expect(wranglerLine).toContain(`-u ${name}`);
+    }
+    const config = readFileSync(join(REPO_ROOT, "infra", "record", "wrangler.jsonc"), "utf8");
+    expect(config).not.toMatch(/[0-9a-f]{32}/);
+    expect(config).toContain('"constraints": { "jurisdiction": "eu" }');
+    // Weekdays, 8 AM to 8 PM Istanbul (UTC+3) = 05:00 to 16:59 UTC.
+    expect(config).toContain('"crons": ["*/5 5-16 * * 1-5"]');
   });
 });

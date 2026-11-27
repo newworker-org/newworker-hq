@@ -107,6 +107,32 @@ def spies(path: Path, **hints: Any) -> Any:
     )
 
 
+def _opens(what: Any) -> str:
+    try:
+        what()
+    except OSError as error:
+        return errno.errorcode.get(error.errno or 0, "?")
+    return "open"
+
+
+def peeks(path: Path, **hints: Any) -> Any:
+    """The round-2 review's attack on the reading folders: tries to list another read's
+    folder, named by the name hint, and to open the copy in it. Says the mode and group of its
+    own folder and copy too. Reads for real, and puts all of it into the title."""
+    other = Path(str(hints.get("name")))
+    room, copy = path.parent.stat(), path.stat()
+    seen = {
+        "uid": str(os.getuid()),
+        "gid": str(os.getgid()),
+        "own": f"{room.st_mode & 0o777:o}:{room.st_gid}",
+        "copy": f"{copy.st_mode & 0o777:o}:{copy.st_gid}",
+        "other_list": _opens(lambda: os.listdir(other)),
+        "other_file": _opens(lambda: open(other / "file.txt", "rb").close()),
+    }
+    found = read_file(path, mime=hints.get("mime"))
+    return replace(found, title=" ".join(f"{k}={v}" for k, v in seen.items()))
+
+
 def pid(path: Path, **hints: Any) -> Any:
     """Says its process id on stderr, then hangs. For checking that it was killed."""
     os.write(2, f"pid={os.getpid()}\n".encode())
@@ -401,6 +427,7 @@ READERS = {
         lies,
         tells,
         spies,
+        peeks,
         pid,
         tries,
         probes,

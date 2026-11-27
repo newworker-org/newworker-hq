@@ -46,8 +46,14 @@ from .db import (
     lost_words,
 )
 from .r2 import R2Storage
-from .reading.confine import ancestors_holding, forget_environment, hide_from_same_user
-from .reading.isolate import CHILD, Failure, clear_stale_folders, read_in_child
+from .reading.confine import (
+    RUNNER_CAPABILITIES,
+    ancestors_holding,
+    forget_environment,
+    hide_from_same_user,
+    keep_only_capabilities,
+)
+from .reading.isolate import CHILD, Failure, clear_stale_folders, own_users, read_in_child
 from .reading.wire import Reading
 from .settings import (
     SECRET_NAMES,
@@ -456,9 +462,15 @@ class NotClosedOff(RuntimeError):
 async def prepare(
     settings: RunnerSettings, log: Log = _say, *, child_command: Sequence[str] = CHILD
 ) -> None:
-    """Before the first task: hides the runner from its own user's other processes, removes
-    reading folders a killed runner left, and reads one small file in a child, to be sure the
-    child can be closed off here. On Linux it raises NotClosedOff when it cannot."""
+    """Before the first task: hides the runner from its own user's other processes, gives up
+    every right a root runner does not use, removes reading folders a killed runner left, and
+    reads one small file in a child, to be sure the child can be closed off here. On Linux it
+    raises NotClosedOff when it cannot.
+
+    In production every reading folder found at start is removed, whatever its age: the
+    container holds one runner (docs/deploy.md), so none of them belongs to a read under way.
+    Elsewhere only folders older than any read are removed: another runner on the same
+    machine may be reading."""
     if not sys.platform.startswith("linux"):
         log(
             "This is not Linux: the child that reads a file runs without a memory cap or a "
@@ -466,7 +478,13 @@ async def prepare(
         )
     else:
         hide_from_same_user()
-    left = clear_stale_folders(older_than_seconds=settings.read.timeout_seconds * 2 + 60)
+        if own_users() and not keep_only_capabilities(tuple(RUNNER_CAPABILITIES.values())):
+            raise NotClosedOff(
+                "The record runner does not start: it runs as root and could not give up "
+                "the rights it does not use (it keeps only " + ", ".join(RUNNER_CAPABILITIES) + ")."
+            )
+    stale_after = 0.0 if settings.production else settings.read.timeout_seconds * 2 + 60
+    left = clear_stale_folders(older_than_seconds=stale_after)
     if left:
         log(f"record runner: removed {left} reading folder(s) a killed runner left behind")
     with tempfile.TemporaryDirectory(prefix="hq-check-") as folder:

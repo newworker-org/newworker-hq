@@ -7,6 +7,8 @@ import asyncio
 import json
 import os
 import platform
+import secrets
+import shutil
 import signal
 import socket
 import struct
@@ -15,7 +17,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from office_builder import build_docx, build_xlsx, sheet_xml, w_para
@@ -51,7 +53,7 @@ def read(
     command: tuple[str, ...] = CHILD,
     limits: ReadLimits | None = None,
     name: str | None = None,
-    user: tuple[int, int] | None = None,
+    user: tuple[int, int] | None | Literal["auto"] = None,
 ) -> Reading | Failure:
     """Most tests here are about the child's filter and limits, so the child reads as the
     runner's own user, as on a laptop. Reading as another user: the tests at the end of this
@@ -875,7 +877,7 @@ def test_as_root_the_real_reader_reads_as_its_own_user(tmp_path: Path, kind: str
         )
     os.chmod(tmp_path, 0o700)
     os.chmod(source, 0o600)  # the runner's own file: the child gets a copy
-    found = read(source, user=isolate.READER_USER)
+    found = read(source, user="auto")
     direct = read_file(source, name=source.name)
     assert isinstance(found, Reading), found
     assert found.text == direct.text and found.sha256 == direct.sha256
@@ -883,12 +885,118 @@ def test_as_root_the_real_reader_reads_as_its_own_user(tmp_path: Path, kind: str
 
 @pytest.mark.skipif(not ROOT, reason="needs root to change user")
 def test_a_child_that_cannot_change_user_does_not_read(note: Path) -> None:
-    found = read(note, fake("cannot_switch"), user=isolate.READER_USER)
+    found = read(note, fake("cannot_switch"), user="auto")
     assert isinstance(found, Failure)
     assert found.reason == isolate.NOT_CLOSED_OFF
     assert "could not become its own user" in found.detail
 
 
 def test_by_default_a_root_runner_s_child_reads_as_its_own_user() -> None:
-    expected = isolate.READER_USER if ROOT else None
-    assert isolate.reader_user() == expected
+    assert isolate.own_users() == ROOT
+
+
+# The reading folders (review of PR 22, round 2): each read's folder is its own.
+
+
+def test_each_read_gets_a_folder_and_a_number_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    first = isolate.READER_IDS[0]
+    # A folder that is there already (a read under way, or one a killed runner left) keeps
+    # its number: the next read is given another one, never the same.
+    (tmp_path / f"hq-read-{first}").mkdir()
+    picks = iter([0, 0, 1])
+    monkeypatch.setattr(secrets, "randbelow", lambda n: next(picks))
+    folder, number = isolate.claim_folder()
+    assert number == isolate.READER_IDS[1] != first
+    assert folder == tmp_path / f"hq-read-{number}"
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert 65534 not in isolate.READER_IDS and 0 not in isolate.READER_IDS
+
+
+def test_a_read_removes_its_folder_after(note: Path) -> None:
+    before = set(Path(tempfile.gettempdir()).glob("hq-read-*"))
+    found = read(note, user="auto")
+    assert isinstance(found, Reading)
+    assert set(Path(tempfile.gettempdir()).glob("hq-read-*")) <= before
+
+
+def held_by_another_read(text: str) -> Path:
+    """A reading folder as another read leaves it while its child reads, or after its runner
+    was killed: its own number, its group only, and a copy of that read's file."""
+    folder, number = isolate.claim_folder()
+    source = folder / "source.txt"
+    source.write_text(text, encoding="utf-8")
+    isolate._hand_over(source, folder, number)
+    source.unlink()
+    return folder
+
+
+@pytest.mark.skipif(not ROOT, reason="each read has a user of its own only when the runner is root")
+def test_as_root_a_child_cannot_open_another_read_s_folder(tmp_path: Path) -> None:
+    other = held_by_another_read("Örnek B: another Brain's file.\n")
+    try:
+        number = int(other.name.removeprefix("hq-read-"))
+        assert other.stat().st_mode & 0o777 == 0o750 and other.stat().st_gid == number
+        note = tmp_path / "örnek.txt"
+        note.write_text("Örnek A: this read's own file.\n", encoding="utf-8")
+        os.chmod(tmp_path, 0o700)
+        found = read(note, fake("peeks"), name=str(other), user="auto")
+        assert isinstance(found, Reading), found
+        seen = dict(part.split("=", 1) for part in (found.title or "").split())
+        uid = int(seen["uid"])
+        assert uid in isolate.READER_IDS and uid != number
+        assert seen["gid"] == str(uid)
+        # Its own folder and copy: its own group only (the review's N2).
+        assert seen["own"] == f"750:{uid}" and seen["copy"] == f"640:{uid}"
+        assert seen["other_list"] == "EACCES" and seen["other_file"] == "EACCES"
+        assert found.text.startswith("Örnek A")
+    finally:
+        shutil.rmtree(other, ignore_errors=True)
+
+
+@pytest.mark.skipif(not ROOT, reason="each read has a user of its own only when the runner is root")
+def test_as_root_two_reads_at_once_cannot_see_each_other(tmp_path: Path) -> None:
+    """Two runners on one machine, each reading at the same moment."""
+    notes = []
+    for letter in "AB":
+        note = tmp_path / f"örnek-{letter}.txt"
+        note.write_text(f"Örnek {letter}: a file.\n", encoding="utf-8")
+        notes.append(note)
+    os.chmod(tmp_path, 0o700)
+
+    def folders() -> set[Path]:
+        return {f for f in Path(tempfile.gettempdir()).glob("hq-read-*") if f.is_dir()}
+
+    async def both() -> list[Reading | Failure]:
+        before = folders()
+        first = asyncio.ensure_future(
+            read_in_child(
+                notes[0],
+                mime=None,
+                name="a",
+                file_date=None,
+                limits=ReadLimits(),
+                command=fake("slow"),
+            )
+        )
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if folders() - before:
+                break
+        (theirs,) = folders() - before
+        second = await read_in_child(
+            notes[1],
+            mime=None,
+            name=str(theirs),
+            file_date=None,
+            limits=ReadLimits(),
+            command=fake("peeks"),
+        )
+        return [await first, second]
+
+    first, second = asyncio.run(both())
+    assert isinstance(first, Reading) and isinstance(second, Reading), (first, second)
+    assert "other_list=EACCES" in (second.title or "")
+    assert "other_file=EACCES" in (second.title or "")

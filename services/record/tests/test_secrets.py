@@ -10,7 +10,7 @@ The layers:
   2. the runner wipes the secrets from its own environment once read;
   3. nothing above the runner holds them: the container starts it with exec, and in
      production the runner refuses to start otherwise;
-  4. when the runner is root (the container), the child reads as its own user (65534).
+  4. when the runner is root (the container), the child reads as a user of its own.
 1 to 3 are shown as a plain user: when these tests run as root, the runner is started as
 uid 65533 with no capabilities. 4 needs root. No database, no network.
 """

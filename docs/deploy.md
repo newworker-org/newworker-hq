@@ -6,12 +6,15 @@ workflow in GitHub does the rest, and you can run it again whenever you like.
 What runs where: the HQ page and its API run as one Cloudflare Worker. The database is Neon in
 Frankfurt, reached through Cloudflare Hyperdrive. Cloudflare Access stands in front: only the two
 listed e-mail addresses get in, with a code sent by e-mail. Kept files go into one R2 bucket in
-the EU. The file reader (the record service) is not online yet; it comes in the next task, and
-will use the R2 key you make in step 9.
+the EU. The file reader (the record service) runs in a Cloudflare container in the EU, with the
+R2 key you make in step 9. A second, small Worker, `hq-record`, keeps that container running.
+It has no address: nobody can call it, and it never calls the HQ.
 
 Cost: Cloudflare Workers Paid is 5 dollars a month. Cloudflare Access is free for up to 50
 people. R2 has a free monthly allowance, and we are far below it for now. Claude is paid per
-call. Neon's Free plan has a limit to watch: see step 4.
+call. Neon's Free plan has a limit to watch: see step 4. The file reader costs about 7 to 8
+dollars a month more on Cloudflare, and it keeps the database awake: see "What the file
+reader costs" below.
 
 Never paste a key, a password or a database address into a chat, an issue or a file in the
 repository. They go only into GitHub's secrets, in step 10.
@@ -38,20 +41,29 @@ change. If a button has another name, look for the nearest match.
 1. Go to **Manage account**, then **Account API tokens**, then **Create Token**.
 2. Choose **Create Custom Token**, not a template. The template "Edit Cloudflare Workers" also
    gives rights we do not use (KV, R2 writes, Pages, logs).
-3. Token name: `hq-deploy`. Under **Permissions**, add exactly these four lines, and nothing else:
+3. Token name: `hq-deploy`. Under **Permissions**, add exactly these five lines, and nothing else:
 
    | Kind | What | Level |
    |---|---|---|
    | Account | **Workers Scripts** | **Edit** |
    | Account | **Hyperdrive** | **Edit** |
    | Zone | **Workers Routes** | **Edit** |
-   | Account | **Workers R2 Storage** | **Read** |
+   | Account | **Workers R2 Storage** | **Edit** |
+   | Account | **Containers** | **Edit** |
 
-   R2 Read is only for the workflow's first check, that the bucket of step 8 is there. Binding
+   Containers Edit lets the workflow send the file reader's image to Cloudflare and start it
+   (developers.cloudflare.com/fundamentals/api/reference/permissions/, read 2026-11-27). Not
+   proven yet: that these five are enough for the first deploy of a container. If the step
+   "Deploy the file reader" stops with "Authentication error" or a 403, add **Containers**,
+   **Edit** again, check it is there, and run it once more.
+
+   R2 Edit is for the workflow's first check, that the bucket of step 8 is there. Binding
    the bucket to the Worker needs no R2 right of its own (developers.cloudflare.com/workers/
-   authorization/, read 2026-11-27). Not proven yet: that Read is enough for that check. If the
-   step "Check that the R2 bucket is there" stops although the bucket is there, change this
-   line to **Edit**.
+   authorization/, read 2026-11-27). What we know, from runs on 2026-11-27: that check failed
+   with "Authentication error [code: 10000]", and after the line was set to **Edit** the same
+   step reached the bucket lookup. We do not know whether the token had **Read** or no R2 line
+   before, so we do not know whether Read would have been enough. Edit is the value that was
+   tested.
 
    Some screens say **Write** where this says **Edit**. They are the same. If the screen offers
    Workers roles instead (Admin, Editor), choose **Admin** for the whole Workers product:
@@ -87,8 +99,8 @@ until you move to a paid plan. No data is lost, but the HQ is down. The database
 idle minutes, and every question wakes it. An open HQ tab asks for new steps every second, so it
 keeps the database awake as long as the tab is open. The smallest size is 0.25 compute, so a
 database that never sleeps uses about 180 compute hours a month: more than the Free plan gives.
-So close HQ tabs you are not using. When the file reader goes online (it looks for work all
-day), plan for Neon's paid Launch plan, which bills about 11 cents per compute hour.
+So close HQ tabs you are not using. When the file reader goes online, it keeps the database awake in its hours (12 hours a day on weekdays,
+about 65 compute hours a month at the smallest size). Add the open HQ tabs, and watch the 100 hours. Plan for Neon's paid Launch plan (about 11 cents per compute hour) if they run out.
 
 ## 5. The Claude key, with a spend limit
 
@@ -172,17 +184,23 @@ for a key that must write. R2 cannot limit a key to one folder of a bucket.
    file reader uses the EU address: `https://<account id>.eu.r2.cloudflarestorage.com`, with the
    account id from step 2. A bucket in the EU cannot be reached through the plain address.
 
-How the file reader must be started, for the task that puts it online (X1c). The key must never
-sit where the reading child could see it:
+How the file reader is started (infra/record/). The key must never sit where the reading child
+could see it:
 - The container starts the runner itself as its first process, in exec form, with no shell, no
-  `uv run`, no `pnpm` and no init wrapper around it, for example
-  `CMD ["/app/.venv/bin/python", "-I", "-m", "record_service.runner"]`. A wrapper keeps its own
-  copy of the settings, and the child could read it. In production the runner refuses to start
-  when a process above it holds `R2_*` or `RECORD_DATABASE_URL`.
-- It runs as root in the container, so that each file is read by a child under its own user
-  (65534) that can read no other process and no file of the runner's. Root here needs the
-  container's usual rights to change user (CAP_SETUID and CAP_SETGID). Without them the runner
-  does not start, and says why.
+  `uv run`, no `pnpm` and no init wrapper around it:
+  `ENTRYPOINT ["/app/.venv/bin/python", "-I", "-m", "record_service.runner"]`. A wrapper keeps
+  its own copy of the settings, and the child could read it. In production the runner refuses
+  to start when a process above it holds `R2_*` or `RECORD_DATABASE_URL`.
+- It runs as root in the container, so that each file is read by a child under a user of its
+  own, a new one for each read, that can read no other process, no file of the runner's, and no
+  other read's folder. At start the runner gives up every right of root except the four it
+  uses: to give a folder to a read's group (CAP_CHOWN), to stop a child (CAP_KILL), and to let
+  the child change user (CAP_SETUID and CAP_SETGID). When it cannot, it does not start, and
+  says why.
+- One runner per container. At start it removes every reading folder it finds: a runner that
+  was stopped in the middle of a read leaves one.
+- The key, the database address and the rest come from the Worker `hq-record` when it starts
+  the container. The image holds none of them.
 
 ## 10. The secrets in GitHub
 
@@ -209,7 +227,7 @@ The table of values, for 10a and 10b alike:
 | `HQ_ACCESS_DB_PASSWORD` | secret | step 6, the first |
 | `HQ_GUEST_DB_PASSWORD` | secret | step 6, the second |
 | `HQ_RECORD_DB_PASSWORD` | secret | step 6, the third |
-| `R2_ACCESS_KEY_ID` | secret | step 9, the Access Key ID. For the file reader; the workflow does not use it yet |
+| `R2_ACCESS_KEY_ID` | secret | step 9, the Access Key ID. For the file reader |
 | `R2_SECRET_ACCESS_KEY` | secret | step 9, the Secret Access Key. Also for the file reader |
 | `CF_ACCESS_TEAM_DOMAIN` | variable | step 7.1, like `newworker.cloudflareaccess.com` |
 | `CF_ACCESS_AUD` | variable | step 7.8 |
@@ -265,7 +283,7 @@ repository secrets.
    says so, and changes nothing: another branch's migrations would run on the real database.
    Person's e-mail: `person-one@example.com`. Name: the name the HQ should show. Leave the test
    call box empty the first time. Choose **Run workflow**.
-3. It takes about three minutes. Each step has a plain name. A red step says why it stopped. If
+3. It takes about five minutes: the file reader's image is built each time. Each step has a plain name. A red step says why it stopped. If
    a secret or variable is missing, the first step names it and nothing is changed.
 4. Run it once more for the second person: `person-two@example.com` and that name.
 
@@ -303,11 +321,67 @@ there, the logins are put right, and the Worker is replaced by the new version.
 - **"Cloudflare Access is not in front of it".** The page answered without a sign-in. Set up
   step 7 now, then run the workflow again. Until then anyone with the address reaches the page,
   but every call still needs a good Access token.
+- **"R2_ACCESS_KEY_ID must be 32 small hex letters"** (or the secret, 64). Copy the key again
+  from step 9: the Access Key ID and the Secret Access Key, not the token value.
+- **The step "Deploy the file reader" stops at "Building image".** The image is built on
+  GitHub's machine with docker. Its log says which line of `infra/record/Dockerfile` failed.
+- **Files stay "received" and are never read.** Open the log of `hq-record` (see "The file
+  reader" above). "could not become its own user" or "could not give up the rights": the
+  container lacks the rights the runner needs, so it does not read, on purpose. Anything about
+  `RECORD_DATABASE_URL` or `R2_`: run the workflow again, which sets them.
 - **The page says "The HQ is not running".** The reason is in the Worker's log: **Workers &
   Pages**, then `hq-access`, then **Logs**.
 
+## The file reader
+
+You do nothing extra for it: the token line in step 3, the key in step 9 and the secrets in
+step 10 are all it needs. The workflow builds its image, sends it to Cloudflare and starts it
+in the EU, in the step "Deploy the file reader". From then on:
+
+- Cloudflare starts a container only when someone asks it to, and stops it a while after the
+  last call. Nobody calls the file reader: it looks in the database for work on its own. So
+  the Worker `hq-record` calls it every 5 minutes with a timer (a Cron Trigger), and starts it
+  again if it has stopped. Each call keeps it up for 15 more minutes. The timer runs only on
+  weekdays from 8 AM to 8 PM Istanbul time, so in those hours it never sleeps.
+- To see it: **Workers & Pages**, then `hq-record`, then **Logs**, and on the dashboard under
+  **Containers**. Each start writes "record runner: signed in as hq_record". A runner that does
+  not start writes why, and the next call 5 minutes later tries again.
+- Both numbers are in `infra/record/wrangler.jsonc`, not in the code: the timer
+  (`triggers.crons`) and the 15 minutes (`RECORD_AWAKE_MINUTES`). The timer is
+  `*/5 5-16 * * 1-5`: every 5 minutes from 05:00 to 16:59 UTC, which is 8 AM to 8 PM in
+  Istanbul, Monday to Friday. Muhammed chose these hours. A file dropped at night or at the
+  weekend is read the next working morning, within about 5 minutes of 8 AM (the runner may
+  stay up for up to 15 minutes after the last call, so it can also finish late work).
+  Run the workflow again after a change.
+
+### What the file reader costs
+
+Read on Cloudflare's and Neon's pages on 2026-11-27 (developers.cloudflare.com/containers/
+pricing/, developers.cloudflare.com/durable-objects/platform/pricing/, neon.com/pricing).
+Running all month, about 720 hours, on the size it uses ("basic": a quarter of a processor,
+1 GB of memory, 4 GB of disk):
+
+| What | Monthly | Why |
+|---|---|---|
+| Memory | about 6.30 dollars | 720 GB-hours, of which Workers Paid includes 25 |
+| Disk | about 0.70 dollars | 2,880 GB-hours, of which 200 are included |
+| Processor | under 1 dollar | billed only while it works. 375 minutes are included; looking for work every 2 seconds uses most of them |
+| The Worker and its timer | 0 | about 8,640 calls a month, far below the 1 million included |
+| Cloudflare in all | **about 7 to 8 dollars**, on top of the 5 dollars for Workers Paid | |
+| Neon | **about 20 dollars**, on the Launch plan | the file reader asks the database for work every 2 seconds, so the database never sleeps: about 180 compute hours a month at 0.106 dollars each, more than the Free plan's 100 (step 4) |
+
+The prices above are for a runner that never sleeps. With the working-hours timer (12 hours a day, 5 days a week, about 260 hours a month) both cost about a third of that.
+
 ## What is not proven yet
 
+- The file reader on Cloudflare. Its image was built and run on a Linux machine against a
+  local database: as its first process, as root, with only its four rights left, reading a
+  kept file into passages. It has not run on Cloudflare yet. Not proven there: that a container
+  started this way gets the rights to change user (if not, its log says "could not become its
+  own user"), that the EU setting holds, and that the timer keeps it up as Cloudflare's pages
+  say. Cloudflare calls the setting that keeps a container in the EU part of its older
+  "default" way of placing containers. If Cloudflare ends it, the file reader must move to the
+  newer way, as a new container application.
 - R2 itself. The Worker's writes were tested on the local R2 that `wrangler` runs, and the file
   reader's on a stand-in on the same machine, with the signing checked against Amazon's own
   examples. Neither has talked to the real bucket yet.
