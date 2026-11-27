@@ -111,7 +111,7 @@ Parts of it, when you want one:
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
 | `pnpm --filter @hq/app build && node apps/hq/scripts/shots.ts <folder>` | Real screenshots of the built HQ page, with invented answers, into a folder |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
-| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side |
+| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the money wrapper with a fake model, the beat, `model:try` |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 
 ### Run each service
@@ -139,3 +139,16 @@ every request in as that person, who must have been added first. With `HQ_ENV=pr
 `CF_ACCESS_TEAM_DOMAIN` set, the service refuses to start when `DEV_SIGN_IN_EMAIL` is set.
 Cloudflare Access (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`) is only for `HQ_ENV=production`;
 there every request needs a good Access token, also with a session cookie.
+
+### Model calls
+
+| Command | What it does |
+|---|---|
+| `pnpm model:try` | One real model call through the money wrapper (job `read`, a tiny fixed prompt), in a task for our own Brain with a cap of $0.01. The step shows on Live with its cost. It needs `ANTHROPIC_API_KEY` in `.env`; without one, or with the fake one from `.env.example`, it says so and calls nothing |
+
+Every model call goes through `services/access/src/model/`. It takes the model from
+`model_route` by job and the price from `model_price` for the day (UTC). Before a call it checks
+three caps: the worker's own (`budget.usd` on its card in `workers/`), the run's
+(`task.budget_usd`) and the month's (`budget` row `month`, over the calendar month in UTC). Over a
+cap, or with no price, it makes no call: it writes the step as `skipped`, stops the task, and opens
+a `spend` item in the Queue. It signs in as `hq_access`, like the service.
