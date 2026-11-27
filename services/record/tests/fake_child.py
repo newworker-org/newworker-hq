@@ -1,6 +1,6 @@
 """The real child process, with a fake reader in place of read_file. Only for tests.
 
-    python -I -X utf8 tests/fake_child.py <which> <job.json> <answer.json>
+    python -I -X utf8 tests/fake_child.py <which> <job.json> <answer fd>
 
 Everything around the reader is the real child: the memory cap, the filter, the network shut
 off, the answer file. So the tests show what the runner does when a reader hangs, eats memory,
@@ -10,7 +10,11 @@ crashes or answers nonsense.
 act as a child taken over on a system without the filter. They skip the real
 child's main() altogether:
 
-    python -I -X utf8 tests/fake_child.py escapes|escapes_and_hangs|huge <job.json> <answer.json>
+    python -I -X utf8 tests/fake_child.py escapes|escapes_and_hangs|huge <job.json> <answer fd>
+
+Under the filter a reader cannot write a file of its own. So a fake reader that has something
+to tell the test puts it in its answer (the title, or the notes on what was left out), or on
+stderr while it hangs.
 """
 
 import _socket
@@ -77,8 +81,8 @@ def tells(path: Path, **hints: Any) -> Any:
 
 
 def pid(path: Path, **hints: Any) -> Any:
-    """Writes its process id next to the job, then hangs. For checking that it was killed."""
-    Path(hints["name"]).write_text(str(os.getpid()), encoding="utf-8")
+    """Says its process id on stderr, then hangs. For checking that it was killed."""
+    os.write(2, f"pid={os.getpid()}\n".encode())
     time.sleep(600)
 
 
@@ -123,11 +127,63 @@ _LIBC = ctypes.CDLL(None, use_errno=True)
 _LIBC.syscall.restype = ctypes.c_long
 
 
-def _call(number: int, *args: int) -> str:
-    """A raw system call, past the C library and Python: "ok", or the error's name."""
+def _call(number: int, *args: int | bytes) -> str:
+    """A raw system call, past the C library and Python: "ok", or the error's name. A bytes
+    argument is passed as a C string (a path)."""
     ctypes.set_errno(0)
-    done = _LIBC.syscall(ctypes.c_long(number), *(ctypes.c_long(a) for a in args))
+    done = _LIBC.syscall(
+        ctypes.c_long(number),
+        *(ctypes.c_char_p(a) if isinstance(a, bytes) else ctypes.c_long(a) for a in args),
+    )
     return "ok" if done >= 0 else errno.errorcode.get(ctypes.get_errno(), "?")
+
+
+def _runner() -> int:
+    """The runner's pid, from the job (getppid is not on the list: under the filter it
+    answers -1)."""
+    job = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    return int(job["parent_pid"])
+
+
+_AT_FDCWD = -100
+
+
+def _writes(folder: Path) -> dict[str, str]:
+    """Each way to write, make, move or remove a file, tried outside the reading folder, in
+    `folder`. `folder` holds a file "örnek-var.txt" and a folder "örnek-klasör". Nothing here
+    harms the test when the filter is missing: the test removes what was made."""
+    new = bytes(folder / "örnek-yeni.pth")
+    there = bytes(folder / "örnek-var.txt")
+    other = bytes(folder / "örnek-taşındı.txt")
+    room = bytes(folder / "örnek-klasör")
+    return {
+        "openat_write": _call(257, _AT_FDCWD, there, os.O_WRONLY, 0),
+        "openat_create": _call(257, _AT_FDCWD, new, os.O_RDONLY | os.O_CREAT, 0o600),
+        "openat_readwrite": _call(257, _AT_FDCWD, there, os.O_RDWR, 0),
+        "openat_truncate": _call(257, _AT_FDCWD, there, os.O_RDONLY | os.O_TRUNC, 0),
+        "openat_append": _call(257, _AT_FDCWD, there, os.O_RDONLY | os.O_APPEND, 0),
+        "openat_tmpfile": _call(257, _AT_FDCWD, room, os.O_TMPFILE | os.O_WRONLY, 0o600),
+        "openat_read": _call(257, _AT_FDCWD, there, os.O_RDONLY | os.O_CLOEXEC, 0),
+        "open": _call(2, new, os.O_WRONLY | os.O_CREAT, 0o600),
+        "creat": _call(85, new, 0o600),
+        "openat2": _call(437, _AT_FDCWD, there, 0, 0),
+        "rename": _call(82, there, other),
+        "renameat": _call(264, _AT_FDCWD, there, _AT_FDCWD, other),
+        "renameat2": _call(316, _AT_FDCWD, there, _AT_FDCWD, other, 0),
+        "unlink": _call(87, there),
+        "unlinkat": _call(263, _AT_FDCWD, there, 0),
+        "rmdir": _call(84, room),
+        "mkdir": _call(83, bytes(folder / "örnek-yeni-klasör"), 0o700),
+        "mkdirat": _call(258, _AT_FDCWD, bytes(folder / "örnek-yeni-klasör"), 0o700),
+        "link": _call(86, there, other),
+        "linkat": _call(265, _AT_FDCWD, there, _AT_FDCWD, other, 0),
+        "symlink": _call(88, there, other),
+        "symlinkat": _call(266, there, _AT_FDCWD, other),
+        "chmod": _call(90, there, 0o777),
+        "fchmodat": _call(268, _AT_FDCWD, there, 0o777),
+        "truncate": _call(76, there, 0),
+        "mknod": _call(133, new, 0o100600, 0),
+    }
 
 
 def _execv() -> str:
@@ -148,7 +204,7 @@ def probes(path: Path, **hints: Any) -> Any:
     """Tries each call the filter has a rule for, on x86_64, and writes what came back to the
     file named by the name hint. Then reads for real. Nothing here harms the runner when the
     filter is missing: each call is one that fails or changes nothing on its own."""
-    runner = os.getppid()
+    runner = _runner()
     seen = {
         "execve": _execv(),
         "clone3": _call(435, 0, 0),
@@ -169,9 +225,24 @@ def probes(path: Path, **hints: Any) -> Any:
         "ioctl_tcgets": _call(16, 0, 0x5401, 0),
         "ioctl_other": _call(16, 0, 0x541B, 0),  # FIONREAD
         "memfd_create": _call(319, 0, 0),
+        **_writes(path.parent),
     }
-    Path(hints["name"]).write_text(json.dumps({"calls": seen, "status": _status()}))
-    return read_file(path, name="örnek.txt")
+    found = read_file(path, name="örnek.txt")
+    told = {"runner": runner, "calls": seen, "status": _status()}
+    return replace(found, cut=tuple(json.dumps(told[k]) for k in ("runner", "calls", "status")))
+
+
+def plants(path: Path, **hints: Any) -> Any:
+    """The review's attack: a start-up file (.pth) in the venv's site-packages, which every
+    later Python of this venv would run. Here its one line is a comment, so it runs nothing."""
+    target = Path(next(p for p in sys.path if p.endswith("site-packages"))) / hints["name"]
+    try:
+        with open(target, "w", encoding="utf-8") as file:
+            file.write("# Örnek: planted by a reading child\n")
+        planted = "open"
+    except OSError:
+        planted = "refused"
+    return replace(read_file(path, name="örnek.txt"), title=f"plant={planted}")
 
 
 def _code(machine_code: bytes) -> Any:
@@ -212,8 +283,7 @@ def fds(path: Path, **hints: Any) -> Any:
         except OSError:
             continue
     shown = {k: v for k, v in links.items() if not v.startswith("/proc/")}  # listdir's own
-    Path(hints["name"]).write_text(json.dumps(shown))
-    return read_file(path, name="örnek.txt")
+    return replace(read_file(path, name="örnek.txt"), cut=(json.dumps(shown),))
 
 
 def no_sha(path: Path, **hints: Any) -> Any:
@@ -233,6 +303,7 @@ READERS = {
         pid,
         tries,
         probes,
+        plants,
         old_abi,
         x32,
         fds,
@@ -241,7 +312,12 @@ READERS = {
 }
 
 
-def escapes(job_path: Path, answer_path: Path, hang: bool) -> int:
+def _answer(fd: int, answer: dict[str, Any]) -> None:
+    with open(fd, "w", encoding="utf-8") as out:
+        out.write(json.dumps(answer, ensure_ascii=False))
+
+
+def escapes(job_path: Path, answer_fd: int, hang: bool) -> int:
     """Starts a grandchild that leaves the process group and the session, and writes its pid
     to the file named by the job's name. Then answers well and ends, or hangs."""
     job = json.loads(job_path.read_text(encoding="utf-8"))
@@ -259,25 +335,24 @@ def escapes(job_path: Path, answer_path: Path, hang: bool) -> int:
     if hang:
         time.sleep(600)
     found = read_file(Path(job["path"]), name=marker.name)
-    answer_path.write_text(json.dumps(to_wire(found), ensure_ascii=False), encoding="utf-8")
+    _answer(answer_fd, to_wire(found))
     return 0
 
 
-def huge(job_path: Path, answer_path: Path) -> int:
+def huge(job_path: Path, answer_fd: int) -> int:
     """An answer larger than any honest one, written with no cap."""
     job = json.loads(job_path.read_text(encoding="utf-8"))
     found = read_file(Path(job["path"]), name=job["name"])
-    answer = to_wire(replace(found, title="Örnek " + "x" * 1_000_000))
-    answer_path.write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+    _answer(answer_fd, to_wire(replace(found, title="Örnek " + "x" * 1_000_000)))
     return 0
 
 
 if __name__ == "__main__":
     which, rest = sys.argv[1], sys.argv[2:]
     if which in ("escapes", "escapes_and_hangs"):
-        sys.exit(escapes(Path(rest[0]), Path(rest[1]), hang=which == "escapes_and_hangs"))
+        sys.exit(escapes(Path(rest[0]), int(rest[1]), hang=which == "escapes_and_hangs"))
     if which == "huge":
-        sys.exit(huge(Path(rest[0]), Path(rest[1])))
+        sys.exit(huge(Path(rest[0]), int(rest[1])))
     if which == "unconfined":  # the filter cannot be installed: the child must not read
         child.allow_only_reading = lambda: False  # type: ignore[attr-defined]
         sys.exit(main(rest, reader=read_file))

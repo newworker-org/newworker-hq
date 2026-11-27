@@ -1,12 +1,13 @@
 """The child process that reads one file. The runner starts it; nobody else does.
 
-    python -I -X utf8 -m record_service.reading.child <job.json> <answer.json>
+    python -I -X utf8 -m record_service.reading.child <job.json> <answer fd>
 
 The job names the file and the limits. The child ties its life to the runner's, caps its
 memory and the size of what it writes, shuts itself off from processes and the network, and
-only then loads the reader and reads. It writes its answer to a file and exits. It gets no
-settings from the runner's environment, so it holds no database address and no password, and
-it opens no database connection.
+only then loads the reader and reads. It writes its answer to the file descriptor the runner
+opened for it, and exits. It opens no file for writing. It gets no settings from the
+runner's environment, so it holds no database address and no password, and it opens no
+database connection.
 
 What is closed off, said plainly (confine.py has the details):
   - The runner's death: on Linux the child is killed with it (PR_SET_PDEATHSIG).
@@ -16,14 +17,24 @@ What is closed off, said plainly (confine.py has the details):
     needs work. So the child cannot start a process or a program, open a socket (C code and
     io_uring included), look into or take from another process (ptrace, process_vm_*,
     pidfd_*), signal any process but itself, or undo the line above about the runner's death.
-    This holds for a plain user and for root. Nothing the child does can outlive the read.
+    This holds for a plain user and for root.
+  - Writing files: on Linux the same filter lets openat open a file only to read it, and
+    rename, link, remove, make a folder, change modes and cut a file are all refused. The
+    child writes only to the two files the runner opened for it, its stderr and its answer.
+    So it cannot plant a file (a .pth start-up file, a changed module) that a later child
+    or the runner would run. Elsewhere than Linux there is no such limit.
   - Fail closed: on Linux, when any of the three above cannot be set, the child does not read
     the file. It exits with its own code and the record says why.
-  - Its runner's open files: the child is a new program, started with only /dev/null and its
-    stderr file. It holds no database connection and no other file of the runner's.
+  - Its runner's open files: the child is a new program, started with only /dev/null, its
+    stderr file and its answer file. It holds no database connection and no other file of
+    the runner's.
   - Network: Python's own socket calls refuse too. That is all there is on other systems.
-  - Files: the child still runs as the runner's own user and can read what that user can.
-    The runner hides its own environment and memory from it (PR_SET_DUMPABLE 0).
+  - Reading files stays open. The child runs as the runner's own user and can read every
+    file that user can read. That includes the raw copies of other Brains' files in the
+    store, which a hostile file's reader could hand back as passages of this Brain. The
+    filter does not stop this. Running the reader as another user that sees only its one
+    file (X1, the reader container) does. The runner hides its own environment and memory
+    from the child (PR_SET_DUMPABLE 0).
   - Memory: RLIMIT_AS on Linux. On macOS the call is refused or not enforced, and on Windows
     there is no such call: there the child runs without a memory cap and says so on stderr.
   - What it writes: RLIMIT_FSIZE, the most an answer may be. A larger write fails, and the
@@ -105,8 +116,10 @@ def shut_network() -> None:
 def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     try:
-        job_path, answer_path = (Path(a) for a in args)
-        job = json.loads(job_path.read_text(encoding="utf-8"))
+        job_arg, answer_arg = args
+        job = json.loads(Path(job_arg).read_text(encoding="utf-8"))
+        answer_fd = int(answer_arg)
+        os.fstat(answer_fd)  # it must be open
         path = Path(job["path"])
         memory = int(job["memory_bytes"])
         file_bytes = int(job["file_bytes"])
@@ -137,9 +150,8 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
             reader = read_file
         result = reader(path, mime=mime, name=name, file_date=file_date)
         answer = json.dumps(to_wire(result), ensure_ascii=False)
-        part = answer_path.with_name(answer_path.name + ".part")
-        part.write_text(answer, encoding="utf-8")
-        os.replace(part, answer_path)
+        with open(answer_fd, "w", encoding="utf-8") as out:  # an fd: no file is opened
+            out.write(answer)
     except MemoryError:
         # Nothing more is allocated here: the message is a constant.
         os.write(2, b"out of memory\n")

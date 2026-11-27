@@ -11,6 +11,14 @@ In the child, before the reader is loaded, in this order:
     So the child cannot start a process or a program, open a socket (also not through
     io_uring), look into or take from another process (ptrace, process_vm_*, pidfd_*),
     signal any process but itself, or undo PR_SET_PDEATHSIG (prctl is not on the list).
+    It cannot write, make, empty, move, link or remove a file: openat works only without
+    any flag that writes (O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_TMPFILE), and the
+    calls that rename, link, remove, make a folder, change modes or cut a file are not on the
+    list. It writes only to the two files the runner opened for it: its stderr and its
+    answer. So nothing it plants can run in a later child or in the runner.
+    It can still read every file its user can read. That includes other Brains' raw copies
+    in the store, which a hostile file's reader could return as passages of this Brain.
+    Running the reader as another user that sees only its one file closes that (X1).
     Threads still work. A call made through another ABI (32-bit int 0x80, x32 numbers)
     kills the child. The call needs no rights: it works for a plain user and for root.
 
@@ -60,6 +68,9 @@ _ENOSYS = 38
 _CLONE_THREAD = 0x00010000
 _TCGETS = 0x5401
 _X32_BIT = 0x40000000
+# openat flags that write, make or empty a file (the same on x86_64 and aarch64): O_WRONLY,
+# O_RDWR, O_CREAT, O_TRUNC, O_APPEND and __O_TMPFILE (O_TMPFILE without O_DIRECTORY).
+_WRITE_FLAGS = 0o1 | 0o2 | 0o100 | 0o1000 | 0o2000 | 0o20000000
 
 # BPF: load a word, jump if equal, jump if any bit set, jump if greater or equal, return.
 # A jump only goes forward.
@@ -108,7 +119,6 @@ ALLOWED: dict[str, tuple[int, int | None]] = {
     "uname": (63, 160),
     "fcntl": (72, 25),
     "getcwd": (79, 17),
-    "rename": (82, None),
     "readlink": (89, None),
     "gettimeofday": (96, 169),
     "getrusage": (98, 165),
@@ -126,13 +136,10 @@ ALLOWED: dict[str, tuple[int, int | None]] = {
     "clock_getres": (229, 114),
     "clock_nanosleep": (230, 115),
     "exit_group": (231, 94),
-    "openat": (257, 56),
     "newfstatat": (262, 79),
-    "renameat": (264, None),
     "readlinkat": (267, 78),
     "faccessat": (269, 48),
     "set_robust_list": (273, 99),
-    "renameat2": (316, 276),
     "getrandom": (318, 278),
     "statx": (332, 291),
     "rseq": (334, 293),
@@ -145,6 +152,7 @@ _CLONE3 = (435, 435)  # its flags are in memory a filter cannot read: "not there
 _KILL = (62, 129)  # only to this process itself
 _TGKILL = (234, 131)  # only within this process itself (abort() uses it)
 _IOCTL = (16, 29)  # only TCGETS, the question "is this a terminal?"
+_OPENAT = (257, 56)  # only to read: none of the flags in _WRITE_FLAGS
 
 _AUDIT_ARCH = {"x86_64": 0xC000003E, "aarch64": 0xC00000B7}
 _CAPSET = {"x86_64": 126, "aarch64": 91}
@@ -198,6 +206,7 @@ def _filter(machine: str, own_pid: int) -> bytes:
         _Op(_JEQ, _KILL[slot], yes="first_arg_is_us"),
         _Op(_JEQ, _TGKILL[slot], yes="first_arg_is_us"),
         _Op(_JEQ, _IOCTL[slot], yes="ioctl"),
+        _Op(_JEQ, _OPENAT[slot], yes="openat"),
     ]
     program += [_Op(_JEQ, number, yes="allow") for number in allowed]
     program += [
@@ -211,6 +220,9 @@ def _filter(machine: str, own_pid: int) -> bytes:
         "ioctl",
         _Op(_LD_ABS, _arg(1)),
         _Op(_JEQ, _TCGETS, yes="allow", no="refuse"),
+        "openat",
+        _Op(_LD_ABS, _arg(2)),
+        _Op(_JSET, _WRITE_FLAGS, yes="refuse", no="allow"),
         "enosys",
         _Op(_RET, _RET_ERRNO | _ENOSYS),
         "refuse",

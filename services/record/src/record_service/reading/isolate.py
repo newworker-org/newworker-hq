@@ -6,9 +6,10 @@ runner gets a plain reason instead.
 
 The child is a fresh interpreter (not a fork), so it shares no database connection, no open
 file and no memory with the runner. It gets an empty environment, so it holds no address and
-no password. It is started with only /dev/null and its stderr file open (close_fds), so it
-holds none of the runner's files: no database connection. It gets the file's path in a job file
-and leaves its answer in a file next to it.
+no password. It is started with only /dev/null, its stderr file and its answer file open
+(close_fds), so it holds none of the runner's other files: no database connection. It gets the
+file's path in a job file. The runner opens the answer file itself and hands the child the open
+file descriptor, so the child never has to open a file for writing (on Linux it cannot).
 
 Nothing the child starts may outlive the read. On Linux the child cannot start a process at all
 (a seccomp allow-list, see confine.py), and it dies with the runner (PR_SET_PDEATHSIG). When it
@@ -198,13 +199,14 @@ async def read_in_child(
             ),
             encoding="utf-8",
         )
+        out = os.open(answer, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
         _spawning += 1
         try:
             with errors.open("wb") as err:
                 process = await asyncio.create_subprocess_exec(
                     *command,
                     str(job),
-                    str(answer),
+                    str(out),
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=err,
@@ -212,11 +214,12 @@ async def read_in_child(
                     cwd=folder,
                     start_new_session=True,
                     close_fds=True,
-                    pass_fds=(),
+                    pass_fds=(out,),
                 )
             _LIVE.add(process.pid)
         finally:
             _spawning -= 1
+            os.close(out)
         try:
             code = await asyncio.wait_for(process.wait(), limits.timeout_seconds)
         except TimeoutError:

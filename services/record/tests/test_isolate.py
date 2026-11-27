@@ -9,6 +9,7 @@ import os
 import platform
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from office_builder import build_docx, build_xlsx, sheet_xml, w_para
 from pdf_builder import Line, build_pdf
 
 from record_service.reader import read_file
-from record_service.reading import isolate
+from record_service.reading import confine, isolate
 from record_service.reading.isolate import CHILD, Failure, read_in_child
 from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits
@@ -144,28 +145,45 @@ def test_the_child_gets_no_environment_and_no_network(
     assert set(ast.literal_eval(env_part)) <= {"LC_CTYPE"}
 
 
-def test_cancelling_the_read_kills_the_child(tmp_path: Path, note: Path) -> None:
-    marker = tmp_path / "pid.txt"
+def said_pid(folder: Path) -> int:
+    """The pid the "pid" reader said on stderr, in a reading folder under `folder`. 0 when
+    none has said it yet."""
+    for errors in folder.glob("hq-read-*/stderr.txt"):
+        for row in errors.read_text(encoding="utf-8", errors="replace").splitlines():
+            if row.startswith("pid="):
+                return int(row.removeprefix("pid="))
+    return 0
+
+
+async def wait_for_pid(folder: Path) -> int:
+    for _ in range(400):
+        if found := said_pid(folder):
+            return found
+        await asyncio.sleep(0.05)
+    raise AssertionError("the reader never said its pid")
+
+
+def test_cancelling_the_read_kills_the_child(
+    tmp_path: Path, note: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
     async def go() -> int:
         job = asyncio.create_task(
             read_in_child(
                 note,
                 mime=None,
-                name=str(marker),
+                name=note.name,
                 file_date=None,
                 limits=ReadLimits(),
                 command=fake("pid"),
             )
         )
-        for _ in range(400):
-            if marker.exists() and marker.read_text():
-                break
-            await asyncio.sleep(0.05)
+        found = await wait_for_pid(tmp_path)
         job.cancel()
         with pytest.raises(asyncio.CancelledError):
             await job
-        return int(marker.read_text())
+        return found
 
     child = asyncio.run(go())
     with pytest.raises(ProcessLookupError):
@@ -262,7 +280,6 @@ def test_a_process_that_left_the_child_s_session_is_killed_after_the_read(
 @linux_only
 def test_the_child_dies_with_the_runner(tmp_path: Path, note: Path) -> None:
     """A runner killed by SIGKILL runs no clean-up of its own. The child still goes."""
-    marker = tmp_path / "pid.txt"
     runner = (
         "import asyncio, sys\n"
         "from pathlib import Path\n"
@@ -273,18 +290,17 @@ def test_the_child_dies_with_the_runner(tmp_path: Path, note: Path) -> None:
         " command=(sys.executable, '-I', '-X', 'utf8', sys.argv[3], 'pid')))\n"
     )
     process = subprocess.Popen(
-        [sys.executable, "-I", "-c", runner, str(note), str(marker), str(FAKE)],
+        [sys.executable, "-I", "-c", runner, str(note), note.name, str(FAKE)],
         stdin=subprocess.DEVNULL,
         env={"TMPDIR": str(tmp_path)},  # the killed runner's reading folder is left in here
     )
     child = 0
     try:
         for _ in range(400):
-            if marker.exists() and marker.read_text():
+            if child := said_pid(tmp_path):
                 break
             time.sleep(0.05)
-        child = int(marker.read_text())
-        assert alive(child)
+        assert child and alive(child)
         process.kill()
         process.wait()
         assert wait_until_gone(child)
@@ -296,24 +312,23 @@ def test_the_child_dies_with_the_runner(tmp_path: Path, note: Path) -> None:
 
 
 @linux_only
-def test_the_sweep_leaves_a_read_that_is_still_going_alone(tmp_path: Path, note: Path) -> None:
-    marker = tmp_path / "pid.txt"
+def test_the_sweep_leaves_a_read_that_is_still_going_alone(
+    tmp_path: Path, note: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
     async def go() -> tuple[Reading | Failure, Reading | Failure]:
         slow = asyncio.create_task(
             read_in_child(
                 note,
                 mime=None,
-                name=str(marker),
+                name=note.name,
                 file_date=None,
                 limits=ReadLimits(timeout_seconds=4),
                 command=fake("pid"),
             )
         )
-        for _ in range(400):
-            if marker.exists() and marker.read_text():
-                break
-            await asyncio.sleep(0.05)
+        await wait_for_pid(tmp_path)
         quick = await read_in_child(
             note, mime=None, name=note.name, file_date=None, limits=ReadLimits()
         )
@@ -406,24 +421,90 @@ REFUSED = {
     "memfd_create": "EPERM",
 }
 
+# Writing, making, moving or removing a file outside the reading folder: each one refused.
+WRITES = {
+    "openat_write": "EPERM",
+    "openat_create": "EPERM",
+    "openat_readwrite": "EPERM",
+    "openat_truncate": "EPERM",
+    "openat_append": "EPERM",
+    "openat_tmpfile": "EPERM",
+    "openat_read": "ok",
+    "open": "EPERM",
+    "creat": "EPERM",
+    "openat2": "EPERM",
+    "rename": "EPERM",
+    "renameat": "EPERM",
+    "renameat2": "EPERM",
+    "unlink": "EPERM",
+    "unlinkat": "EPERM",
+    "rmdir": "EPERM",
+    "mkdir": "EPERM",
+    "mkdirat": "EPERM",
+    "link": "EPERM",
+    "linkat": "EPERM",
+    "symlink": "EPERM",
+    "symlinkat": "EPERM",
+    "chmod": "EPERM",
+    "fchmodat": "EPERM",
+    "truncate": "EPERM",
+    "mknod": "EPERM",
+}
+EXISTING = "Örnek: a file the child may read and must not change.\n"
+
 
 @pytest.fixture(scope="module")
 def probed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     folder = tmp_path_factory.mktemp("probes")
     path = folder / "örnek.txt"
     path.write_text("Örnek A.Ş. yeni bir depo açtı.\n", encoding="utf-8")
-    marker = folder / "seen.json"
-    found = read(path, fake("probes"), name=str(marker))
+    (folder / "örnek-var.txt").write_text(EXISTING, encoding="utf-8")
+    (folder / "örnek-klasör").mkdir()
+    found = read(path, fake("probes"))
     assert isinstance(found, Reading), found
     assert found.state == "parsed"
-    seen: dict[str, Any] = json.loads(marker.read_text(encoding="utf-8"))
-    return seen
+    runner, calls, status = (json.loads(note) for note in found.cut)
+    after = sorted(p.name for p in folder.iterdir())
+    return {"runner": runner, "calls": calls, "status": status, "folder": after}
 
 
 @x86_64_only
 @pytest.mark.parametrize("call", sorted(REFUSED))
 def test_each_rule_of_the_filter_holds(probed: dict[str, Any], call: str) -> None:
     assert probed["calls"][call] == REFUSED[call]
+
+
+@x86_64_only
+def test_the_probes_aim_at_the_runner(probed: dict[str, Any]) -> None:
+    assert probed["runner"] == os.getpid()
+
+
+@x86_64_only
+@pytest.mark.parametrize("call", sorted(WRITES))
+def test_the_child_cannot_write_a_file(probed: dict[str, Any], call: str) -> None:
+    assert probed["calls"][call] == WRITES[call]
+
+
+@x86_64_only
+def test_the_child_changed_nothing_in_the_folder_it_could_read(probed: dict[str, Any]) -> None:
+    assert probed["folder"] == ["örnek-klasör", "örnek-var.txt", "örnek.txt"]
+
+
+@linux_only
+def test_the_child_cannot_plant_a_start_up_file_for_the_next_python(note: Path) -> None:
+    """Round 3 of the review: a .pth file in site-packages runs at every later Python start,
+    before the next child's filter is in place. The child must not be able to write one."""
+    name = f"zz_hq_test_plant_{os.getpid()}.pth"
+    site = Path(next(p for p in sys.path if p.endswith("site-packages")))
+    target = site / name
+    try:
+        found = read(note, fake("plants"), name=name)
+        assert isinstance(found, Reading), found
+        assert found.title == "plant=refused"
+        assert not target.exists()
+        assert isinstance(read(note), Reading)
+    finally:
+        target.unlink(missing_ok=True)
 
 
 @x86_64_only
@@ -453,20 +534,197 @@ def test_a_child_that_cannot_be_closed_off_does_not_read(note: Path) -> None:
 
 @linux_only
 def test_the_child_holds_none_of_the_runner_s_files(tmp_path: Path, note: Path) -> None:
-    """Even a file the runner left open to be passed on, and a connection it holds."""
-    marker = tmp_path / "fds.json"
+    """Even a file the runner left open to be passed on, and a connection it holds. It holds
+    /dev/null, its stderr file and the answer file the runner opened for it."""
     left, right = socket.socketpair()
     keep_open = os.open(note, os.O_RDONLY)
     os.set_inheritable(keep_open, True)
     left.set_inheritable(True)
     try:
-        found = read(note, fake("fds"), name=str(marker))
+        found = read(note, fake("fds"))
     finally:
         os.close(keep_open)
         left.close()
         right.close()
     assert isinstance(found, Reading), found
-    seen = json.loads(marker.read_text(encoding="utf-8"))
-    assert sorted(seen) == ["0", "1", "2"]
-    assert seen["0"] == seen["1"] == "/dev/null"
-    assert seen["2"].endswith("/stderr.txt")
+    seen = json.loads(found.cut[0])
+    assert len(seen) == 4, seen
+    assert seen.pop("0") == seen.pop("1") == "/dev/null"
+    assert seen.pop("2").endswith("/stderr.txt")
+    ((number, answer),) = seen.items()
+    assert int(number) > 2
+    assert answer.endswith("/answer.json")
+
+
+# The allow-list itself, pinned. A call added to it, by name or number, fails here first:
+# then it needs a probe above and a reason in confine.py.
+
+PINNED: dict[str, tuple[int, int | None]] = {
+    "access": (21, None),
+    "brk": (12, 214),
+    "clock_getres": (229, 114),
+    "clock_gettime": (228, 113),
+    "clock_nanosleep": (230, 115),
+    "close": (3, 57),
+    "exit": (60, 93),
+    "exit_group": (231, 94),
+    "faccessat": (269, 48),
+    "faccessat2": (439, 439),
+    "fcntl": (72, 25),
+    "fstat": (5, 80),
+    "futex": (202, 98),
+    "getcwd": (79, 17),
+    "getdents64": (217, 61),
+    "getegid": (108, 177),
+    "geteuid": (107, 175),
+    "getgid": (104, 176),
+    "getpid": (39, 172),
+    "getrandom": (318, 278),
+    "getrusage": (98, 165),
+    "gettid": (186, 178),
+    "gettimeofday": (96, 169),
+    "getuid": (102, 174),
+    "lseek": (8, 62),
+    "lstat": (6, None),
+    "madvise": (28, 233),
+    "mmap": (9, 222),
+    "mprotect": (10, 226),
+    "mremap": (25, 216),
+    "munmap": (11, 215),
+    "nanosleep": (35, 101),
+    "newfstatat": (262, 79),
+    "pread64": (17, 67),
+    "read": (0, 63),
+    "readlink": (89, None),
+    "readlinkat": (267, 78),
+    "readv": (19, 65),
+    "rseq": (334, 293),
+    "rt_sigaction": (13, 134),
+    "rt_sigprocmask": (14, 135),
+    "rt_sigreturn": (15, 139),
+    "sched_getaffinity": (204, 123),
+    "sched_yield": (24, 124),
+    "set_robust_list": (273, 99),
+    "sigaltstack": (131, 132),
+    "stat": (4, None),
+    "statx": (332, 291),
+    "sysinfo": (99, 179),
+    "uname": (63, 160),
+    "write": (1, 64),
+    "writev": (20, 66),
+}
+# Calls with a rule on their arguments, each with its own probe above.
+WITH_A_RULE = {
+    "clone": (56, 220),
+    "clone3": (435, 435),
+    "kill": (62, 129),
+    "tgkill": (234, 131),
+    "ioctl": (16, 29),
+    "openat": (257, 56),
+}
+NEVER = {
+    "open",
+    "creat",
+    "openat2",
+    "rename",
+    "renameat",
+    "renameat2",
+    "unlink",
+    "unlinkat",
+    "rmdir",
+    "mkdir",
+    "mkdirat",
+    "link",
+    "linkat",
+    "symlink",
+    "symlinkat",
+    "chmod",
+    "fchmod",
+    "fchmodat",
+    "chown",
+    "fchown",
+    "fchownat",
+    "truncate",
+    "ftruncate",
+    "fallocate",
+    "mknod",
+    "mknodat",
+    "fork",
+    "vfork",
+    "execve",
+    "execveat",
+    "socket",
+    "socketpair",
+    "connect",
+    "accept",
+    "accept4",
+    "bind",
+    "listen",
+    "sendto",
+    "sendmsg",
+    "recvfrom",
+    "recvmsg",
+    "ptrace",
+    "process_vm_readv",
+    "process_vm_writev",
+    "pidfd_open",
+    "pidfd_getfd",
+    "pidfd_send_signal",
+    "unshare",
+    "setns",
+    "prctl",
+    "seccomp",
+    "bpf",
+    "io_uring_setup",
+    "io_uring_enter",
+    "io_uring_register",
+    "memfd_create",
+    "userfaultfd",
+    "perf_event_open",
+    "getppid",
+    "rt_sigqueueinfo",
+    "tkill",
+    "mount",
+    "pivot_root",
+    "chroot",
+    "capset",
+}
+
+
+def test_the_allow_list_is_exactly_this() -> None:
+    assert confine.ALLOWED == PINNED
+    assert not NEVER & set(confine.ALLOWED)
+    rules = {
+        "clone": confine._CLONE,
+        "clone3": confine._CLONE3,
+        "kill": confine._KILL,
+        "tgkill": confine._TGKILL,
+        "ioctl": confine._IOCTL,
+        "openat": confine._OPENAT,
+    }
+    assert rules == WITH_A_RULE
+    assert confine._WRITE_FLAGS == (
+        os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+    ) | (os.O_TMPFILE & ~os.O_DIRECTORY)
+
+
+def _numbers_checked(program: bytes) -> set[int]:
+    """The call numbers the filter compares with, read back from its BPF: each "jump if
+    equal" between the load of the number and the first return."""
+    ops = [struct.unpack("=HBBI", program[i : i + 8]) for i in range(0, len(program), 8)]
+    start = next(i for i, (code, _, _, k) in enumerate(ops) if code == 0x20 and k == 0) + 1
+    found = set()
+    for code, _, _, k in ops[start:]:
+        if code == 0x06:
+            break
+        if code == 0x15:
+            found.add(k)
+    return found
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_the_filter_checks_only_the_pinned_calls(machine: str) -> None:
+    slot = 0 if machine == "x86_64" else 1
+    pinned = {pair[slot] for pair in PINNED.values() if pair[slot] is not None}
+    ruled = {pair[slot] for pair in WITH_A_RULE.values()}
+    assert _numbers_checked(confine._filter(machine, 4242)) == pinned | ruled
