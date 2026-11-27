@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from record_service.settings import SettingsError, read_settings, repository_root
+from record_service.settings import SettingsError, load_env_file, read_settings, repository_root
 from record_service.storage import LocalStorage, StorageError, check_key, raw_key, text_key
 
 BRAIN = "00000000-0000-4000-8000-00000000000a"
@@ -98,3 +98,20 @@ def test_settings_that_cannot_be_read_stop_the_runner() -> None:
     assert read_settings({**url, "STORAGE_DIR": "/srv/hq-files"}).storage_dir == Path(
         "/srv/hq-files"
     )
+
+
+def test_the_env_file_fills_in_what_is_not_set(tmp_path: Path) -> None:
+    file = tmp_path / ".env"
+    file.write_text(
+        "# Örnek\nRECORD_DATABASE_URL=postgres://hq_record:hq_record@localhost:54329/hq\n"
+        'STORAGE_DIR="./örnek dosyalar"\nHQ_READ_MEMORY_MB=512 # less\nHQ_ENV=production\n',
+        encoding="utf-8",
+    )
+    env = {"HQ_ENV": "development"}
+    load_env_file(env, file)
+    assert env == {
+        "HQ_ENV": "development",
+        "RECORD_DATABASE_URL": "postgres://hq_record:hq_record@localhost:54329/hq",
+        "STORAGE_DIR": "./örnek dosyalar",
+        "HQ_READ_MEMORY_MB": "512",
+    }

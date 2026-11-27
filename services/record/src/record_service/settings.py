@@ -53,13 +53,14 @@ def repository_root() -> Path | None:
     return None
 
 
-def load_env_file(env: dict[str, str]) -> None:
+def load_env_file(env: dict[str, str], path: Path | None = None) -> None:
     """Fills in names from the checkout's .env that are not set yet. A value already set wins.
 
-    Only plain NAME=value lines are read. Quotes around a value are taken off.
+    Only plain NAME=value lines are read. Quotes around a value are taken off. Without quotes,
+    " #" starts a comment.
     """
     root = repository_root()
-    path = root / ".env" if root else None
+    path = path or (root / ".env" if root else None)
     if path is None or not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -67,9 +68,11 @@ def load_env_file(env: dict[str, str]) -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         name, value = line.split("=", 1)
-        name, value = name.strip(), value.strip()
+        name, value = name.removeprefix("export ").strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].strip()
         if name and name not in env:
             env[name] = value
 

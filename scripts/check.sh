@@ -32,7 +32,7 @@ step "6/8 tests: Python (pytest)"
 step "7/8 build: the HQ page"
 pnpm --filter @hq/app build
 
-step "8/8 database: migrations, seed, drift test, access service tests, leak probes, old rows, the three logins"
+step "8/8 database: migrations, seed, drift test, access and record service tests, leak probes, old rows, the three logins"
 pnpm exec tsx scripts/check-db.ts
 
 printf '\ncheck: all 8 steps passed\n'

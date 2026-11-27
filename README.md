@@ -104,7 +104,7 @@ This is what a pull request must pass, and what CI runs. It needs the database s
 It does lint and format (Biome, ruff), types (tsc, mypy), tests (vitest, pytest), the HQ build,
 and on a fresh database: the migrations twice, the seed twice, the drift test between the
 tables and `packages/contracts`, the access service's own database tests (signed in as
-`hq_access`), the leak probes in `db/probes/seal.sql` (each one tries
+`hq_access`), the record service's own database tests (signed in as `hq_record`), the leak probes in `db/probes/seal.sql` (each one tries
 something the Brain seal must refuse), a database that held rows before migration 0002, and the
 three accounts above, signed in for real. It fails when `DATABASE_URL` logs in as a superuser.
 
@@ -121,6 +121,7 @@ Parts of it, when you want one:
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
 | `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
+| `pnpm with-db bash -c "cd services/record && uv run pytest tests_db"` | The record service's tests that need a database: taking tasks, the lease, reading files into passages, the child's limits, the seal from the runner's side |
 
 ### Run each service
 
@@ -129,6 +130,7 @@ Parts of it, when you want one:
 | `pnpm dev:access` | The access service: http://localhost:8787/api/health |
 | `pnpm dev:hq` | The HQ page: http://localhost:5173 (it sends `/api` to the access service) |
 | `pnpm dev:record` | The record service: http://localhost:8788/health |
+| `pnpm record:run` | The record runner: takes the tasks of the workers `parser` and `fetcher`, and reads each kept file into text and passages. Ctrl-C stops it and gives its task back |
 
 The access service signs in to the database as `hq_access` (`ACCESS_DATABASE_URL`) and refuses
 to start as the owner. It also serves the built HQ page from `apps/hq/dist`
@@ -147,6 +149,26 @@ every request in as that person, who must have been added first. With `HQ_ENV=pr
 `CF_ACCESS_TEAM_DOMAIN` set, the service refuses to start when `DEV_SIGN_IN_EMAIL` is set.
 Cloudflare Access (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`) is only for `HQ_ENV=production`;
 there every request needs a good Access token, also with a session cookie.
+
+### Drop files from a laptop
+
+```sh
+pnpm file:keep <brain-slug> <file-or-folder>   # keep them: step 1 of a file drop
+pnpm record:run                                # read them: step 2. Leave it running
+```
+
+`file:keep` signs in as `hq_access`. It copies each file, exactly as it is, into `STORAGE_DIR`
+(`.storage/` in the repository root by default), and writes a record for it: dropped, level 3,
+waiting to be read. A folder is one batch, and each file keeps its folder path. A file already
+in that Brain is skipped and said so. Hidden files and links are left out. A file over 50 MB is
+not kept, and a drop of more than 500 files is refused. Our own Brain's slug is `newworker`.
+Sorting is not built yet.
+
+The runner signs in as `hq_record` and refuses to start as the owner. It reads one file at a
+time, in a child process that is stopped after `HQ_READ_TIMEOUT_SECONDS` (150) and may use at
+most `HQ_READ_MEMORY_MB` (1536). The memory cap works on Linux only; elsewhere the runner says
+so when it starts. A file that has no text yet waits as "needs text recognition"; one the reader
+does not read is skipped, with the reason. More runners can run at once: each task goes to one.
 
 ### Read one file
 

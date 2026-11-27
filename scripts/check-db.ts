@@ -3,7 +3,8 @@
 //   2. a migration that fails leaves nothing behind, and an edited old migration is refused
 //   3. the seed loads, and a second run changes nothing
 //   4. the schemas in packages/contracts match the tables (the drift test), and the access
-//      service's own tests that need a database pass, signed in as hq_access
+//      service's own tests that need a database pass, signed in as hq_access, and so do the
+//      record service's, signed in as hq_record
 //   5. the Brain seal holds: every leak probe in db/probes/seal.sql answers "ok"
 //   6. a database that already held rows comes out of migration 0002 closed
 //   7. the three logins of the services cannot leave their own role
@@ -259,6 +260,28 @@ try {
     await forAccess.drop();
   }
   ok("the access service's database tests pass, signed in as hq_access");
+
+  // The record service's tests that need a database: the runner, on one of its own.
+  const forRecord = await createScratchDatabase(databaseUrl());
+  try {
+    await migrate(forRecord.url);
+    await seed(forRecord.url);
+    await ensureLogins(forRecord.url);
+    const record = await run(
+      "uv",
+      ["run", "--locked", "pytest", "-q", "tests_db"],
+      {
+        ...outerEnv,
+        DATABASE_URL: forRecord.url,
+        ...loginUrls(forRecord.url),
+      },
+      join(REPO_ROOT, "services", "record"),
+    );
+    assert.equal(record, 0, "the record service's database tests failed");
+  } finally {
+    await forRecord.drop();
+  }
+  ok("the record service's database tests pass, signed in as hq_record");
 
   // 5. leak probes. One file of plain SQL, run in one go. It rolls itself back.
   const probeSql = readFileSync(join(REPO_ROOT, "db", "probes", "seal.sql"), "utf8");

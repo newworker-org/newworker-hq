@@ -166,12 +166,18 @@ export async function createScratchDatabase(baseUrl: string) {
 }
 
 /**
- * Runs a command and waits for it, with the given environment. Returns its exit status.
- * Unlike spawnSync it leaves this process able to hear a stop signal and clean up.
+ * Runs a command and waits for it, with the given environment, in `cwd` when one is given.
+ * Returns its exit status. Unlike spawnSync it leaves this process able to hear a stop signal
+ * and clean up.
  */
-export function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
+export function run(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  cwd?: string,
+): Promise<number> {
   return new Promise((resolve) => {
-    const started = spawn(command, args, { stdio: "inherit", env });
+    const started = spawn(command, args, { stdio: "inherit", env, cwd });
     child = started;
     started.once("error", (cause) => {
       console.error(`Could not run ${command}: ${cause.message}`);
