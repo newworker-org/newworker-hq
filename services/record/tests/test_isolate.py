@@ -598,11 +598,23 @@ def test_the_child_cannot_plant_a_start_up_file_for_the_next_python(note: Path) 
         target.unlink(missing_ok=True)
 
 
+def _we_hold_setpcap() -> bool:
+    with open("/proc/self/status", encoding="ascii") as file:
+        for row in file:
+            if row.startswith("CapEff:"):
+                return bool(int(row.split(":")[1].strip(), 16) & (1 << 8))
+    return False
+
+
 @x86_64_only
 def test_the_child_holds_no_capability_and_cannot_gain_one(probed: dict[str, Any]) -> None:
     status = probed["status"]
-    for name in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"):
+    for name in ("CapInh", "CapPrm", "CapEff", "CapAmb"):
         assert int(status[name], 16) == 0, name
+    # The bounding set can be emptied only while CAP_SETPCAP is held. A plain user (as on CI)
+    # cannot, and does not need to: no new privileges and no execve rule out gaining one.
+    if _we_hold_setpcap():
+        assert int(status["CapBnd"], 16) == 0, "CapBnd"
     assert status["NoNewPrivs"] == "1"
     assert status["Seccomp"] == "2"
 
