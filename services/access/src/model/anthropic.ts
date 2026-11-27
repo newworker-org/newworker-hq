@@ -15,7 +15,8 @@
 //     ownHeaders on purpose, with a test.
 //   - One attempt per call. The SDK would try a call again after a timeout, and a call the
 //     provider was still working on can be billed twice. The wrapper writes one step per call.
-// Errors come out with the key taken out of their text and no "cause" kept.
+// Errors come out with the key taken out of their text and no "cause" kept. They keep their
+// status and the type in the provider's own error body, when the body was the provider's.
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { ModelProvider, ModelRequest } from "./provider.js";
@@ -79,16 +80,36 @@ export type AnthropicOptions = {
   betas?: readonly string[];
 };
 
-/** A provider error as the wrapper sees it: a name, a status when there is one, and words. */
+/**
+ * A provider error as the wrapper sees it: a name, a status when there is one, words, and the
+ * type in the provider's own error body ("overloaded_error", say). That type is null when the
+ * body was not the provider's own: a gateway's error page, or no answer at all.
+ */
 export class ProviderError extends Error {
   constructor(
     name: string,
     message: string,
     readonly status: number | null,
+    readonly errorType: string | null = null,
   ) {
     super(message);
     this.name = name;
   }
+}
+
+/**
+ * The type of the provider's own error body, {"type":"error","error":{"type":"…"}}, which the
+ * SDK keeps parsed in an API error's "error". Null for any other body: an HTML page or plain
+ * text from a gateway or an edge server in between.
+ */
+export function providerErrorType(cause: unknown): string | null {
+  const body = (cause as { error?: unknown } | null)?.error;
+  if (body === null || typeof body !== "object") return null;
+  if ((body as { type?: unknown }).type !== "error") return null;
+  const inner = (body as { error?: unknown }).error;
+  if (inner === null || typeof inner !== "object") return null;
+  const type = (inner as { type?: unknown }).type;
+  return typeof type === "string" && type.length > 0 ? type : null;
 }
 
 /** The text with the key taken out, also in its JSON-escaped form. */
@@ -104,10 +125,12 @@ function clean(cause: unknown, key: string): ProviderError {
   const status = (cause as { status?: unknown } | null)?.status;
   const name = cause instanceof Error ? cause.name : "Error";
   const message = cause instanceof Error ? cause.message : String(cause);
+  const errorType = providerErrorType(cause);
   return new ProviderError(
     withoutKey(name, key),
     withoutKey(message, key),
     typeof status === "number" ? status : null,
+    errorType === null ? null : withoutKey(errorType, key),
   );
 }
 

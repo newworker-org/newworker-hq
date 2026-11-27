@@ -309,8 +309,25 @@ describe("the real provider, against a fetch that stays in this process", () => 
     const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
     const failed = await provider.create(ask).catch((cause: unknown) => cause);
     expect(errorText(failed)).toMatch(/^529 /);
+    expect(failed).toMatchObject({ status: 529, errorType: "overloaded_error" });
     expect(refusedByProvider(failed)).toBe(true);
     expect(sent).toBe(1);
+  });
+
+  it("an error page from a gateway keeps its status, but has no provider error type", async () => {
+    for (const [status, body, type] of [
+      [502, "<html><body>502 Bad Gateway</body></html>", "text/html"],
+      [504, "<html><body>504 Gateway Time-out</body></html>", "text/html"],
+      [524, "error code: 524", "text/plain"],
+      [503, JSON.stringify({ message: "no healthy upstream" }), "application/json"],
+    ] as const) {
+      const page: typeof fetch = async () =>
+        new Response(body, { status, headers: { "content-type": type } });
+      const provider = anthropicProvider({ apiKey: "ornek-key", fetch: page });
+      const failed = await provider.create(ask).catch((cause: unknown) => cause);
+      expect([status, failed]).toMatchObject([status, { status, errorType: null }]);
+      expect([status, refusedByProvider(failed)]).toEqual([status, false]);
+    }
   });
 
   it("only an error status of 4xx or 5xx is a refusal that costs 0 (events.md, Money, 4)", () => {
@@ -319,6 +336,13 @@ describe("the real provider, against a fetch that stays in this process", () => 
     }
     for (const status of [200, 204, 304, 600]) {
       expect([status, refusedByProvider(providerError(status))]).toEqual([status, false]);
+    }
+    // A status with a body that is not the provider's own: a gateway's error page.
+    for (const status of [502, 504, 524]) {
+      expect([status, refusedByProvider(providerError(status, "<html>", null))]).toEqual([
+        status,
+        false,
+      ]);
     }
     expect(refusedByProvider(new TypeError("terminated"))).toBe(false);
     expect(refusedByProvider(Object.assign(new Error("x"), { status: null }))).toBe(false);

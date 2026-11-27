@@ -25,10 +25,10 @@
 // After a call: exactly one step, before this returns. The tokens exactly as the provider gave
 // them, the cost from the price row of the model that answered, how long it took. The step puts
 // the real cost in the place of the hold. A call that failed writes a step "failed" (events.md,
-// "Money", rule 4). When the provider answered with an error status (4xx or 5xx) and no reply,
-// it refused the request and the step costs 0. Anything else (a timeout after the request was
-// sent, a lost connection, a reply cut after a 2xx) may have been billed: the step costs the
-// whole hold, and says so. A reply that cannot be read (no usage, say) still writes its step,
+// "Money", rule 4). When the provider itself answered with an error status (4xx or 5xx) and its
+// own error body, it refused the request and the step costs 0. Anything else (a gateway's error
+// page, a timeout after the request was sent, a lost connection, a reply cut after a 2xx) may
+// have been billed: the step costs the whole hold, and says so. A reply that cannot be read (no usage, say) still writes its step,
 // priced at the worst case that was held, and then the fault is thrown. A step that cannot be
 // written fails the task and keeps the hold. Holds whose runner is gone are released by a sweep
 // at the start of each call (releaseDeadHolds in src/data/money.ts). A step that comes after the
@@ -235,12 +235,20 @@ export function errorText(cause: unknown): string {
 }
 
 /**
- * Whether the provider refused a call: it answered with an error status (4xx or 5xx) and no
- * reply, so it billed nothing. Any other failure may have been billed (events.md, "Money", 4).
+ * Whether the provider refused a call: it answered itself, with an error status (4xx or 5xx)
+ * and its own error body (ProviderError.errorType in ./anthropic.ts), so it billed nothing. An
+ * error page from a gateway in between is not a refusal: the call may have reached the model.
+ * Any other failure may have been billed (events.md, "Money", rule 4).
  */
 export function refusedByProvider(cause: unknown): boolean {
-  const status = (cause as { status?: unknown } | null)?.status;
-  return typeof status === "number" && status >= 400 && status <= 599;
+  const { status, errorType } = (cause ?? {}) as { status?: unknown; errorType?: unknown };
+  return (
+    typeof status === "number" &&
+    status >= 400 &&
+    status <= 599 &&
+    typeof errorType === "string" &&
+    errorType.length > 0
+  );
 }
 
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;

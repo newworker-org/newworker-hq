@@ -569,7 +569,23 @@ describe("a call that may have been billed", () => {
     await expectWholeHold(taskId, answer, /terminated/);
   });
 
-  it("an error status with no reply (529) costs 0, and the hold goes", async () => {
+  // Not the provider's own error body: a gateway in between gave up, and the call may have
+  // reached the model (events.md, "Money", rule 4, "Refused").
+  for (const [status, body, type] of [
+    [502, "<html><body>502 Bad Gateway</body></html>", "text/html"],
+    [504, "<html><body>504 Gateway Time-out</body></html>", "text/html"],
+    [524, "error code: 524", "text/plain"],
+  ] as const) {
+    it(`an error page from a gateway (${status}, ${type}) costs the whole hold`, async () => {
+      const taskId = await newTask();
+      const answer = await realModel(
+        async () => new Response(body, { status, headers: { "content-type": type } }),
+      ).ask(ask(taskId));
+      await expectWholeHold(taskId, answer, new RegExp(`${status} `));
+    });
+  }
+
+  it("an error status with the provider's own error body (529) costs 0, and the hold goes", async () => {
     const taskId = await newTask();
     const answer = await realModel(
       async () =>

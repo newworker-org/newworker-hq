@@ -74,11 +74,19 @@ export function reply(model: string, usage: FakeUsage, text = "Merhaba, nasÄ±lsÄ
   } as unknown as ModelReply;
 }
 
-/** An error as the SDK throws one for an answer with a status. */
-export function providerError(status: number, message = "Overloaded"): Error {
-  const error = new Error(message) as Error & { status: number };
+/**
+ * An error as ./anthropic.ts throws one for an answer with a status. "errorType" is the type in
+ * the provider's own error body; null for a body that was not the provider's (a gateway's page).
+ */
+export function providerError(
+  status: number,
+  message = "Overloaded",
+  errorType: string | null = "overloaded_error",
+): Error {
+  const error = new Error(message) as Error & { status: number; errorType: string | null };
   error.name = "OverloadedError";
   error.status = status;
+  error.errorType = errorType;
   return error;
 }
 
