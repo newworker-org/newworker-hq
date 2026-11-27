@@ -96,6 +96,19 @@ export function scramVerifier(password: string, salt: Buffer = randomBytes(16)):
   return `SCRAM-SHA-256$${rounds}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
 }
 
+/**
+ * The text that goes after "password" in "create role" and "alter role", before quoting.
+ * On this machine: the SCRAM-SHA-256 verifier, so the password never reaches the server's log.
+ * Anywhere else: the password itself. Neon, the hosted database, refuses a hashed password
+ * ("Passwords must be supplied in plain text but are encrypted when stored. Hashed passwords
+ * are not supported", neon.com/docs/manage/roles, read 2026-11-27). The server hashes it with
+ * SCRAM before it keeps it. Either way it goes through the driver's own quoting (escapeLiteral):
+ * a statement that sets a password takes no parameters (CLAUDE.md rule 5).
+ */
+export function passwordToSend(ownerUrl: string, password: string): string {
+  return isLocalDatabase(ownerUrl) ? scramVerifier(password) : password;
+}
+
 // Another database on the same server may make or change the same account at the same moment.
 // These are the errors that say so. The work is then simply done again.
 const AT_THE_SAME_MOMENT = new Set(["42710", "23505", "XX000", "40001", "40P01"]);
@@ -139,7 +152,7 @@ async function ensureOne(
   const { password, isDefault } = loginPassword(ownerUrl, login, env);
   const name = client.escapeIdentifier(login.login);
   const group = client.escapeIdentifier(login.group);
-  const stored = () => client.escapeLiteral(scramVerifier(password));
+  const stored = () => client.escapeLiteral(passwordToSend(ownerUrl, password));
 
   const groupThere = await client.query("select 1 from pg_roles where rolname = $1", [login.group]);
   if (groupThere.rowCount === 0) {

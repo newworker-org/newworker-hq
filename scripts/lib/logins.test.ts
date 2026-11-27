@@ -1,7 +1,15 @@
 // Which database counts as "on this machine", and what follows from it. No database needed.
 
+import pg from "pg";
 import { describe, expect, it } from "vitest";
-import { databaseHost, isLocalDatabase, LOGINS, loginPassword, loginUrl } from "./logins.js";
+import {
+  databaseHost,
+  isLocalDatabase,
+  LOGINS,
+  loginPassword,
+  loginUrl,
+  passwordToSend,
+} from "./logins.js";
 
 const guest = LOGINS[1];
 
@@ -59,5 +67,28 @@ describe("loginPassword", () => {
 
   it("a login's address goes to the same host as the owner's", () => {
     expect(databaseHost(loginUrl(fooling, "hq_guest", "ornek-parola"))).toBe("db.example.com");
+  });
+});
+
+describe("passwordToSend", () => {
+  const NEON = "postgres://neondb_owner:x@ep-ornek-123456.eu-central-1.aws.neon.tech/neondb";
+
+  it("on this machine: the SCRAM verifier, never the password", () => {
+    const sent = passwordToSend("postgres://hq:hq@localhost:54329/hq", "ornek-pass");
+    expect(sent).toMatch(/^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
+    expect(sent).not.toContain("ornek-pass");
+  });
+
+  it("on Neon or any other host: the password itself, which Neon hashes when it keeps it", () => {
+    expect(passwordToSend(NEON, "ornek-pass")).toBe("ornek-pass");
+    expect(passwordToSend("postgres://hq:hq@localhost:54329/hq?host=db.example.com", "p")).toBe(
+      "p",
+    );
+  });
+
+  it("goes through the driver's own quoting, so a quote cannot end the statement", () => {
+    const quoted = new pg.Client().escapeLiteral(passwordToSend(NEON, "a'b\\c"));
+    // A backslash makes it an E'' string, with a space before it; the quote is doubled.
+    expect(quoted.trim()).toBe("E'a''b\\\\c'");
   });
 });
