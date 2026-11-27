@@ -4,7 +4,7 @@
 -- on a freshly migrated database, as the owner of the tables. Everything is rolled back at the end.
 -- scripts/check-db.ts holds the list of probe numbers. A probe that is removed here fails the check there.
 -- A probe keeps its number for good. Probes 82 to 93 were added later and stand next to the probes they belong with.
--- Probes 94 to 107 came with migration 0004 and stand together in part 5b.
+-- Probes 94 to 108 came with migration 0004 and stand together in part 5b.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -518,6 +518,7 @@ select pg_temp.all_fail('p64 the record service cannot write into another Brain,
 -- As the owner: a parser task in Brain B, a fetcher task with no Brain, one step on each task,
 -- switches and cards. "sorter" starts on record.parsed, "planner" on a schedule, "ornek-bekleyen"
 -- only in a card that waits, "ornek-dizgi" names the event as a plain text, not as a list.
+-- The record service's own "fetcher" has a current card that starts on record.parsed (p108).
 insert into task (id, brain_id, worker, kind, trigger) values
   ('00000000-0000-0000-0000-000000000073', '00000000-0000-0000-0000-00000000000b', 'parser', 'intake', 'event'),
   ('00000000-0000-0000-0000-000000000074', null, 'fetcher', 'intake', 'event');
@@ -531,6 +532,7 @@ insert into worker_card (worker, n, card, status) values
   ('parser',         1, '{"starts_on": ["hand"]}',          'current'),
   ('parser',         2, '{"starts_on": ["record.parsed"]}', 'waiting'),
   ('fetcher',        1, '{"starts_on": ["hand"]}',          'retired'),
+  ('fetcher',        2, '{"starts_on": ["record.parsed"]}', 'current'),
   ('sorter',         1, '{"starts_on": ["record.parsed"]}', 'current'),
   ('planner',        1, '{"starts_on": ["schedule"]}',      'current'),
   ('ornek-bekleyen', 1, '{"starts_on": ["record.parsed"]}', 'waiting'),
@@ -540,7 +542,7 @@ set local role hq_ingest;
 select pg_temp.same('p94 the record service reads the switches and only the current cards of its own two workers',
   (select string_agg(worker || '=' || paused, ', ' order by worker) from worker_switch) || ' | '
   || (select string_agg(worker || ' ' || n, ', ' order by worker, n) from worker_card),
-  'fetcher=false, parser=true | parser 1');
+  'fetcher=false, parser=true | fetcher 2, parser 1');
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
 select set_config('probe.in_a', (select coalesce(string_agg(task_id || '/' || n, ', ' order by task_id, n), 'none') from run_step), true) as _;
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
@@ -616,7 +618,7 @@ select pg_temp.all_fail('p102 a share link cannot read the file''s date, a card 
   'select follow_up_allowed(null, null)'], 'good-token');
 set local role hq_app;
 select pg_temp.same('p103 the access service still reads every card and switch',
-  (select count(*) from worker_switch) || ' ' || (select count(*) from worker_card), '3 7');
+  (select count(*) from worker_switch) || ' ' || (select count(*) from worker_card), '3 8');
 reset role;
 select pg_temp.all_fail('p104 one follow-up per parent task and worker, also in one statement', '23505', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
   $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071'); insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071')$q$,
@@ -632,6 +634,9 @@ select pg_temp.same('p106 the record service may write only these columns of a n
 select pg_temp.all_fail('p107 the record service cannot write a file''s own date', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
   $q$update record set file_date = '1999-01-01' where title = 'dropped file'$q$,
   $q$insert into record (brain_id, kind, origin, title, sensitivity, file_date) values (current_brain(), 'web', 'crawl', 'x', 1, now())$q$]);
+select pg_temp.all_fail('p108 no follow-up for the record service''s own workers, also when a current card of theirs starts on record.parsed', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'fetcher', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071')$q$]);
 
 -- ---------- 6. when a level changes, what rests on it follows ----------
 -- The record service sorts the dropped file down to level 2. It cannot touch a claim: the database moves them.

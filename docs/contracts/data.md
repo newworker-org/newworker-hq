@@ -110,7 +110,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 
 | Table | Record service (Python) | Access service (TypeScript) |
 |---|---|---|
-| `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting). Reads `record.file_date` and may not write it: that column decides the dates of claims, and the record service reads files from outside | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
+| `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting). Reads `record.file_date` and may not write it: the file's own date comes from the sender, at the Keep step, not from the file it reads. What the file says of its own date goes into `doc_date`, which it writes | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits) |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
@@ -126,6 +126,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 When the record service ends a task, it may start the next one, the way a card's `starts_on` says (`worker.md`, step 7 of the loop). The database allows a new task only when all of this holds:
 
 - Its worker has a `current` card whose `starts_on` is a list that names `record.parsed`. That is the one event of the record service today.
+- Its worker is not `parser` or `fetcher`. The record service may queue and take their tasks itself, so a follow-up for them would skip the worker loop below and could start a chain with no end.
 - Its `parent_id` is a task of `parser` or `fetcher` in the Brain the record service named, and the new task is in that Brain too.
 - Its `kind` is `intake`: a record event starts intake work.
 - Its `input` is `{ "record_id": "<id>" }` and nothing else, and that record is in the same Brain. The id is written the way the database writes it, in small letters.
@@ -136,7 +137,7 @@ When the record service ends a task, it may start the next one, the way a card's
 
 It cannot read the task it made. Write it with `insert … on conflict do nothing` and no conflict target: a second one for the same parent and worker is then skipped. A conflict target (`on conflict (…)`) makes PostgreSQL check the new row against the read rules, and the record service may not read a task of another worker, so that form is refused. The same holds for `on conflict (task_id, n)` on a step: it works only with the step's Brain named.
 
-**Where its money comes from.** A follow-up task starts with budget 0 and state `waiting`, so nothing runs it yet. The access service's worker loop must give it its money and start it: the `budget` on the worker's current card, inside the month's cap, then state `queued`. That loop is not built yet (task A2 on the board). Until then follow-up tasks wait and cost nothing.
+**Where its money comes from.** A follow-up task starts with budget 0 and state `waiting`, so nothing runs it yet. The access service's worker loop must give it its money and start it: the `budget` on the worker's current card, inside the month's cap, then state `queued`. The loop takes exactly the tasks with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null` and `budget_usd = 0`, and no other task that waits. That loop is not built yet (task A2 on the board). Until then follow-up tasks wait and cost nothing.
 
 ## Accounts in the database
 

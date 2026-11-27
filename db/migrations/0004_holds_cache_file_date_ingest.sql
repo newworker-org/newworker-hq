@@ -27,8 +27,10 @@ alter table run_step add column tokens_cache_write_1h int;
 -- The original modification time of a dropped file, given at the Keep step. It is the date a
 -- document with no date of its own takes (doc_date_basis 'file', data.md rule 11). Never the
 -- date of the copy on disk. The access service writes it (it may insert and update every column
--- of "record"). The record service reads it and may not write it: it reads hostile files, and this
--- column decides the dates of claims. So its rights on "record" become lists of columns: every
+-- of "record"). The record service reads it and may not write it: the file's own date comes from
+-- the sender, at the Keep step, not from the file the record service reads (what the file says of
+-- itself goes into doc_date, which the record service does write). So its rights on "record" become
+-- lists of columns: every
 -- column it had before, but not this one. A share link cannot read it.
 alter table record add column file_date timestamptz;
 revoke insert, update on record from hq_ingest;
@@ -65,7 +67,8 @@ grant select (task_id, n) on run_step to hq_ingest;
 
 -- 4c. Start a follow-up task, the way a card's starts_on says (worker.md, loop step 7):
 --   * for a worker whose current card has a starts_on list that names an event of the record
---     service: 'record.parsed'
+--     service: 'record.parsed'. Never for "parser" or "fetcher": the record service may queue and
+--     take their tasks itself, so a follow-up for them would skip A2 and could chain without end
 --   * after a task of its own workers ("parent_id") in the Brain it named, and the new task is in
 --     that Brain too
 --   * of kind 'intake': a record event starts intake work
@@ -80,7 +83,8 @@ grant select (task_id, n) on run_step to hq_ingest;
 create function follow_up_allowed(of_parent uuid, of_worker text) returns boolean
   language sql stable security definer
   set search_path = pg_catalog, public, pg_temp as $$
-  select exists (select 1 from public.task p
+  select of_worker not in ('parser', 'fetcher')
+     and exists (select 1 from public.task p
                   where p.id = of_parent and p.brain_id = public.current_brain() and p.worker in ('parser', 'fetcher'))
      and exists (select 1 from public.worker_card w
                   where w.worker = of_worker and w.status = 'current'
@@ -90,15 +94,18 @@ $$;
 grant execute on function follow_up_allowed(uuid, text) to hq_ingest;
 
 -- The record is looked for as the record service, so its own rule on "record" holds the Brain too.
--- A record_id that is not a uuid matches nothing: it is never cast, so it cannot raise an error.
+-- A record_id that is not a uuid in small letters matches nothing: it is cast only after the pattern
+-- said yes, so it cannot raise an error, and the lookup uses the record's key.
 create policy task_ingest_follow_up on task for insert to hq_ingest
   with check (brain_id = (select public.current_brain())
               and public.follow_up_allowed(parent_id, worker)
+              and worker not in ('parser', 'fetcher')
               and kind = 'intake'
               and jsonb_typeof(input) = 'object' and (input - 'record_id') = '{}'::jsonb
               and jsonb_typeof(input -> 'record_id') = 'string'
               and exists (select 1 from public.record r
-                           where r.brain_id = task.brain_id and r.id::text = (task.input ->> 'record_id'))
+                           where r.brain_id = task.brain_id and r.id = case when (task.input ->> 'record_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                                    then (task.input ->> 'record_id')::uuid end)
               and budget_usd = 0 and spent_usd = 0 and held_usd = 0
               and trigger = 'event' and state = 'waiting' and asked_by is null and not dry_run
               and attempts = 0 and lease_until is null and handover is null and dedupe is null);
@@ -106,6 +113,8 @@ create policy task_ingest_follow_up on task for insert to hq_ingest
 -- that list is shared by every task, and the record service could take a text another task needs.
 grant insert (brain_id, worker, kind, trigger, state, input, parent_id) on task to hq_ingest;
 
+-- A database that already holds two such tasks for one parent and worker stops here. No code
+-- wrote such rows before 0004.
 -- One follow-up per parent task and worker, for every writer. A second one is refused
 -- (or skipped with "on conflict do nothing"), so a loop cannot fill the Queue.
 create unique index task_one_follow_up on task (parent_id, worker) where trigger = 'event' and parent_id is not null;

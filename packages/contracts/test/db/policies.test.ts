@@ -91,6 +91,7 @@ describe("what the row rules say, against values.ts", () => {
     for (const part of [
       "(brain_id = ( SELECT current_brain() AS current_brain))",
       "follow_up_allowed(parent_id, worker)",
+      "(worker <> ALL (ARRAY['parser'::text, 'fetcher'::text]))",
       "(kind = 'intake'::text)",
       "(dedupe IS NULL)",
       "(budget_usd = (0)::numeric)",
@@ -104,6 +105,11 @@ describe("what the row rules say, against values.ts", () => {
       "select prosrc from pg_proc where proname = 'follow_up_allowed' and pronamespace = 'public'::regnamespace",
     );
     const source = body.rows[0]?.prosrc ?? "";
+    // Never for the record service's own workers: it could queue and take their tasks itself.
+    const own = /of_worker not in \(([^)]*)\)/.exec(source)?.[1] ?? "";
+    expect([...own.matchAll(/'([\w.]+)'/g)].map((m) => m[1]).sort()).toEqual(
+      [...RECORD_SERVICE_WORKERS].sort(),
+    );
     const parents = /p\.worker in \(([^)]*)\)/.exec(source)?.[1] ?? "";
     expect([...parents.matchAll(/'([\w.]+)'/g)].map((m) => m[1]).sort()).toEqual(
       [...RECORD_SERVICE_WORKERS].sort(),
