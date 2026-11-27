@@ -1337,6 +1337,61 @@ describe("a hold is never left behind", () => {
       }
     });
 
+    it("a kept hold from last month hides no other call of its task that is on its way now", async () => {
+      // Probe Q2 of the round-2 review: call B is on its way, and call A of the same task lost
+      // its step just before midnight, in the month before.
+      const at = (await asOwner<{ now: Date }>("select now() as now"))[0]?.now ?? new Date();
+      const thisMonth = monthWindow(at);
+      const lastMonth = monthWindow(new Date(thisMonth.from.getTime() - 86_400_000));
+      // Sums as exact decimal text with no trailing zeros, so "502.0" and "502" compare equal.
+      const plus = async (usd: string, more: string) =>
+        (
+          await asOwner<{ v: string }>("select trim_scale($1::numeric + $2::numeric)::text as v", [
+            usd,
+            more,
+          ])
+        )[0]?.v ?? "";
+      const monthOfPlan = async (taskId: string, month: MonthWindow) =>
+        plus(
+          (await h.data.moneyPlan({ taskId, job: "read", day: dayOf(month.from), month })).spend
+            .month,
+          "0",
+        );
+      const taskId = await newTask({ worker: "ornek-sweep", budget: "100" });
+      const before = {
+        now: await monthOfPlan(taskId, thisMonth),
+        last: await monthOfPlan(taskId, lastMonth),
+      };
+      const hold = async (usd: string) => {
+        const held = await h.data.reserve(
+          { taskId, month: thisMonth, worstUsd: usd, lockWaitMs: 1000 },
+          () => null,
+        );
+        if (held.kind !== "held") throw new Error("not held");
+        return { usd, sweptUpTo: held.sweptUpTo };
+      };
+      const a = await hold("2");
+      const b = await hold("0.5");
+      await h.data.markUnrecorded(taskId, "ornek: A's step could not be written", a);
+      await asOwner(
+        "update audit set at = $2::timestamptz - interval '1 second' where action = 'task.unrecorded' and object = $1",
+        [`task:${taskId}`, thisMonth.from],
+      );
+      try {
+        expect(await heldOf(taskId)).toBe("2.5");
+        // This month: B, on its way. Not A, lost last month.
+        expect(await monthOfPlan(taskId, thisMonth)).toBe(await plus(before.now, "0.5"));
+        // Last month: A, and B as well, since a hold on its way counts in any month.
+        expect(await monthOfPlan(taskId, lastMonth)).toBe(await plus(before.last, "2.5"));
+        // Then B's step is lost too, this month: each kept hold counts in its own month only.
+        await h.data.markUnrecorded(taskId, "ornek: B's step could not be written", b);
+        expect(await monthOfPlan(taskId, thisMonth)).toBe(await plus(before.now, "0.5"));
+        expect(await monthOfPlan(taskId, lastMonth)).toBe(await plus(before.last, "2"));
+      } finally {
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+
     // Tasks made a day ago, so the age rule alone does not keep their holds: only the guard does.
     it("a day-old task with a billed call and no step keeps its hold", async () => {
       const unrecorded = await holding("6", { old: true });

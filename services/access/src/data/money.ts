@@ -48,8 +48,9 @@ export type MoneyPlan = {
  * their way have no window: what every task holds now counts, however long ago the task was
  * made. A task may wait for a long time (state "waiting", wake_at), and a hold is money on its
  * way now. A hold kept for a billed call with no step (markUnrecorded) is money spent in the
- * month its step was lost: it counts in that month only, by the time of its audit line. Its run
- * counts it for good.
+ * month its step was lost: it counts in that month only, by the time of its audit line, and by
+ * the amount that line keeps ("kept_usd"), so other calls of the task on their way still count.
+ * Its run counts it for good (events.md, "A hold with no step").
  */
 export type MonthWindow = { from: Date; to: Date };
 
@@ -87,13 +88,12 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
                + t.held_usd
           from task t where t.id = $1)::text as task,
        ((select coalesce(sum(cost_usd), 0) from run_step where at >= $2 and at < $3)
-        + (select coalesce(sum(t.held_usd), 0) from task t
-            where t.held_usd > 0
-              and (   not exists (select 1 from audit a
-                                   where a.action = $4 and a.object = 'task:' || t.id::text)
-                   or exists (select 1 from audit a
-                               where a.action = $4 and a.object = 'task:' || t.id::text
-                                 and a.at >= $2 and a.at < $3))))::text as month,
+        + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                    (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                       from audit a
+                      where a.action = $4 and a.object = 'task:' || t.id::text
+                        and not (a.at >= $2 and a.at < $3)), 0), 0)), 0)
+             from task t where t.held_usd > 0))::text as month,
        (select usd::text from budget where scope = 'month') as cap`,
     [taskId, month.from, month.to, UNRECORDED],
   );
@@ -233,8 +233,14 @@ export async function markUnrecorded(
      returning held_usd::text as held`,
     [taskId, handover, back],
   );
-  // The sweep below reads this line and leaves the hold alone.
-  await writeAudit(tx, null, UNRECORDED, `task:${taskId}`, { held_usd: rows[0]?.held ?? null });
+  const held = rows[0]?.held ?? null;
+  // The sweep below reads this line and leaves the hold alone. "kept_usd" is this call's own
+  // hold (the whole of held_usd when no call is named): the month counts it in this month only
+  // (spendOf), and the rest of held_usd as calls on their way.
+  await writeAudit(tx, null, UNRECORDED, `task:${taskId}`, {
+    held_usd: held,
+    kept_usd: hold?.usd ?? held,
+  });
 }
 
 /** The audit line of a billed call with no step. Its task's hold is kept on purpose. */
