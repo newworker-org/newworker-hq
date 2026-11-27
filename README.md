@@ -24,6 +24,14 @@ Adding a package: `pnpm add <name> --filter @hq/access` or `cd services/record &
 A release must be 7 days old before it installs here, and no package runs its own install
 script. Both are set in `pnpm-workspace.yaml` and `services/record/pyproject.toml`.
 
+Python packages install from ready-made wheels only, so installing one never runs its code.
+`services/record/pyproject.toml` names every outside package in `no-build-package`. The plain
+switch `no-build = true` would do the same, but it also refuses to install our own `src/`
+folder as a link, which the reader command needs. So after `uv add <name>`, run
+`uv lock --no-build`: the lock is then made without building anything, and a package that
+ships no wheel makes it fail. Then add the new names to the list.
+`tests/test_packaging.py` fails when `uv.lock` holds a name that is missing from it.
+
 ### The database
 
 ```sh
@@ -139,3 +147,12 @@ every request in as that person, who must have been added first. With `HQ_ENV=pr
 `CF_ACCESS_TEAM_DOMAIN` set, the service refuses to start when `DEV_SIGN_IN_EMAIL` is set.
 Cloudflare Access (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`) is only for `HQ_ENV=production`;
 there every request needs a good Access token, also with a session cookie.
+
+### Read one file
+
+```sh
+uv run --project services/record python -m record_service.reader <file>
+```
+
+It prints what the reader found: the state, the kind, the title, the language, the pages, and
+the first passages (`--passages 10` for more). It changes nothing and opens no network.

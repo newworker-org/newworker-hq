@@ -4,7 +4,11 @@ version = "0.0.0"
 description = "newworker HQ record service: intake, reading files into text, passages"
 requires-python = ">=3.13"
 dependencies = [
+    "cryptography>=50.0.2",
     "fastapi>=0.165.0",
+    "mammoth>=1.13.0",
+    "openpyxl>=3.1.5",
+    "pypdf>=7.1.1",
     "uvicorn>=0.54.0",
 ]
 
@@ -16,14 +20,29 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+[build-system]
+requires = ["uv_build>=0.11.32,<0.14"]
+build-backend = "uv_build"
+
 [tool.uv]
-# The service runs from src/. It is not built into a package.
-package = false
+# The service is installed into its own environment as a link to src/ (an editable install),
+# so "python -m record_service.reader" runs from any folder. No wheel of it is published.
+package = true
 # Package hygiene (docs/decisions/0003-technical-book.md, change 7).
 # A new release waits 7 days before it can be installed here.
 exclude-newer = "7 days"
 # Ready-made wheels only: installing a package never runs that package's own code.
-no-build = true
+# The plain switch "no-build = true" would also refuse to link our own src/ folder, so every
+# package from outside is named here instead. tests/test_packaging.py fails when uv.lock holds
+# a package that is missing from this list or that ships no wheel. After "uv add", add the name.
+no-build-package = [
+    "annotated-doc", "annotated-types", "anyio", "ast-serialize", "cffi", "click", "cobble",
+    "colorama", "cryptography", "et-xmlfile", "fastapi", "h11", "httpcore2", "httpx2",
+    "httpx2-jsfetch", "idna", "iniconfig", "librt", "mammoth", "mypy", "mypy-extensions",
+    "openpyxl", "opentelemetry-api", "packaging", "pathspec", "pluggy", "pycparser", "pydantic",
+    "pydantic-core", "pygments", "pypdf", "pytest", "ruff", "starlette", "truststore",
+    "typing-extensions", "typing-inspection", "uvicorn",
+]
 
 [tool.ruff]
 line-length = 100
@@ -32,10 +51,19 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# This file writes Office XML by hand. A tag is easier to check on one long line.
+"tests/office_builder.py" = ["E501"]
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+
+# These two ship no type notes. Our code states the types of what it takes from them.
+[[tool.mypy.overrides]]
+module = ["mammoth", "mammoth.*", "openpyxl", "openpyxl.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,246 @@
+"""PDF files, written by hand in pdf_builder.py so the page numbers are known for sure."""
+
+import io
+import re
+from datetime import date
+from pathlib import Path
+
+import pytest
+from pdf_builder import Item, Line, Picture, build_pdf
+from pypdf import PdfReader, PdfWriter
+from pypdf.errors import DependencyError
+from reader_checks import check_result
+
+from record_service.reader import ReadResult, read_file
+
+pytestmark = pytest.mark.usefixtures("no_network")
+
+BODY_1 = (
+    "Bu rapor Örnek Yapı A.Ş. için hazırlandı. Dr. Örnek Yılmaz ığşİĞŞçÇöÖüÜ harflerini denedi."
+)
+BODY_2 = "İkinci satır devam ediyor ve 1.250,75 TL tutarı 12.03.2025 tarihinde ödendi."
+REPORT: list[list[Item]] = [
+    [
+        Line("Örnek Rapor 2024", size=20),
+        Line("1. Giriş", size=15),
+        Line(BODY_1),
+        Line(BODY_2),
+    ],
+    [
+        Line("2. Bütçe", size=15),
+        Line("Kalemler aşağıdadır."),
+        Line(cells=((72, "Proje"), (250, "Tutar"), (400, "Tarih"))),
+        Line(cells=((72, "Örnek Köprü"), (250, "1.250,75"), (400, "12.03.2025"))),
+        Line(cells=((72, "Örnek Yol"), (250, "980,00"), (400, "01.04.2025"))),
+    ],
+    [
+        Line("3. Bulgular", size=15),
+        Line("3.2 Gecikmeler", bold=True),
+        Line("Gecikmeler yılın 3. çeyreğinde azaldı. Ayrıntı için bkz. Tablo 2."),
+    ],
+]
+
+
+def read(tmp_path: Path, data: bytes, name: str = "rapor.pdf") -> ReadResult:
+    path = tmp_path / name
+    path.write_bytes(data)
+    found = read_file(path)
+    check_result(found)
+    return found
+
+
+def test_three_pages_keep_their_numbers_headings_and_facts(tmp_path: Path) -> None:
+    data = build_pdf(
+        REPORT, title="Örnek Rapor 2024", author="Örnek Yazar", created="D:20250312101500+03'00'"
+    )
+    found = read(tmp_path, data)
+    assert found.state == "parsed" and found.mime == "application/pdf"
+    assert found.pages_count == 3 and [page.number for page in found.pages] == [1, 2, 3]
+    assert found.pages[0].text == f"Örnek Rapor 2024\n\n1. Giriş\n\n{BODY_1}\n{BODY_2}"
+    assert found.pages[1].text.startswith("2. Bütçe\n\nKalemler aşağıdadır.\nProje Tutar Tarih\n")
+    assert (found.title, found.author, found.lang) == ("Örnek Rapor 2024", "Örnek Yazar", "tr")
+    assert (found.doc_date, found.doc_date_basis) == (date(2025, 3, 12), "stated")
+    assert [(p.page, p.context) for p in found.passages] == [
+        (1, "Örnek Rapor 2024 > 1. Giriş"),
+        (2, "Örnek Rapor 2024 > 2. Bütçe"),
+        (3, "Örnek Rapor 2024 > 3. Bulgular > 3.2 Gecikmeler"),
+    ]
+    # A table row in a PDF stays on its own line. It is not found as a table (see pdf.py).
+    assert "Örnek Köprü 1.250,75 12.03.2025\nÖrnek Yol 980,00 01.04.2025" in found.passages[1].body
+    assert found.passages[2].body.endswith("Ayrıntı için bkz. Tablo 2.")
+
+
+def test_a_passage_never_crosses_a_page(tmp_path: Path) -> None:
+    line = "Örnek cümle sayfa sonunda bitmiyor ve bir sonraki sayfada devam"
+    found = read(tmp_path, build_pdf([[Line(line)], [Line("ediyor. Yeni cümle.")]]))
+    assert [(p.page, p.body) for p in found.passages] == [(1, line), (2, "ediyor. Yeni cümle.")]
+
+
+def test_a_page_with_only_a_picture_is_listed_for_text_recognition(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line("Örnek metin sayfası. " * 3)], [Picture()], []]))
+    assert found.state == "parsed"  # what could be read is read
+    assert found.slow_pages == (2,)  # page 3 is blank, not a scan
+    assert found.pages_count == 3
+    assert (found.pages[1].text, found.pages[2].text) == ("", "")
+    assert {passage.page for passage in found.passages} == {1}
+
+
+def test_a_pdf_of_pictures_only_gives_no_text_and_asks_for_text_recognition(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Picture()], [Picture(), Line("3")]]))
+    assert found.state == "needs_ocr" and found.slow_pages == (1, 2)
+    assert found.pages_count == 2
+    assert found.text.strip() == "3"
+
+
+def test_a_pdf_with_blank_pages_only_is_skipped_as_empty(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[], []]))
+    assert (found.state, found.reason) == ("skipped", "empty: the file has no text")
+
+
+def test_the_file_name_does_not_decide_the_kind(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf(REPORT), name="rapor.txt")
+    assert found.mime == "application/pdf" and found.pages_count == 3
+    assert read(tmp_path, "Örnek düz metin.".encode(), name="sahte.pdf").mime == "text/plain"
+
+
+LOCKS = ["RC4-128", "AES-128", "AES-256"]
+
+
+def locked(data: bytes, user_password: str, lock: str = "AES-256") -> bytes:
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(data)))
+    writer.encrypt(user_password, owner_password="örnek-sahip", algorithm=lock)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("lock", LOCKS)
+def test_a_pdf_that_needs_a_password_is_skipped(tmp_path: Path, lock: str) -> None:
+    found = read(tmp_path, locked(build_pdf(REPORT), "gizli", lock))
+    assert found.state == "skipped"
+    assert found.reason == "password-protected: this PDF does not open without a password"
+    assert found.sha256 is not None and found.mime == "application/pdf"
+
+
+@pytest.mark.parametrize("lock", LOCKS)
+def test_a_pdf_locked_only_against_editing_is_read(tmp_path: Path, lock: str) -> None:
+    found = read(tmp_path, locked(build_pdf(REPORT), "", lock))
+    assert found.state == "parsed" and found.pages_count == 3
+    assert BODY_1 in found.text
+
+
+@pytest.mark.parametrize(
+    "junk", ["Microsoft Word - ornek rapor.docx", "taslak_son2.pdf", "Untitled", "RAPOR", "  "]
+)
+def test_a_junk_title_gives_way_to_the_first_heading(tmp_path: Path, junk: str) -> None:
+    found = read(tmp_path, build_pdf(REPORT, title=junk))
+    assert found.title == "Örnek Rapor 2024"
+    assert found.passages[0].context == "Örnek Rapor 2024 > 1. Giriş"
+
+
+def test_without_a_good_title_or_a_heading_the_file_name_is_the_title(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line(BODY_1)]], title="untitled"), name="örnek tutanak.pdf")
+    assert found.title == "örnek tutanak"
+    assert found.passages[0].context == "örnek tutanak"
+
+
+def test_a_word_split_at_a_line_end_is_put_back_together(tmp_path: Path) -> None:
+    lines = [
+        "Gecikmeler yılın üçüncü çeyreğinde belir-",
+        "gin biçimde azaldı, ancak long-",
+        "term plan değişmedi. Bu long-term hedef aynı kaldı. Ankara-",
+        "İstanbul hattı açıldı ve 2024-",
+        "2025 dönemi kapandı.",
+    ]
+    found = read(tmp_path, build_pdf([[Line(line) for line in lines]]))
+    assert found.text == (
+        "Gecikmeler yılın üçüncü çeyreğinde belirgin\n"
+        "biçimde azaldı, ancak long-term\n"  # written with a hyphen elsewhere, so it keeps it
+        "plan değişmedi. Bu long-term hedef aynı kaldı. Ankara-\n"  # a capital follows: not a split
+        "İstanbul hattı açıldı ve 2024-\n"  # numbers are never joined
+        "2025 dönemi kapandı."
+    )
+
+
+def test_a_word_split_across_two_pages_is_left_alone(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line("Örnek gecik-")], [Line("meler azaldı.")]]))
+    assert [page.text for page in found.pages] == ["Örnek gecik-", "meler azaldı."]
+
+
+def test_a_lock_this_reader_cannot_open_counts_as_password_protected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def needs_more(self: PdfReader, password: str) -> None:
+        raise DependencyError("cryptography>=3.1 is required for AES algorithm")
+
+    monkeypatch.setattr(PdfReader, "decrypt", needs_more)
+    found = read(tmp_path, locked(build_pdf(REPORT), ""))
+    assert found.state == "skipped" and (found.reason or "").startswith("password-protected")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"%PDF-1.4\n" + b"this is not a pdf at all " * 40,
+        build_pdf(REPORT)[:700],
+        build_pdf(REPORT).replace(b"/Type /Pages", b"/Type /Xages").replace(b"/Kids", b"/Kidz"),
+    ],
+)
+def test_a_damaged_pdf_is_skipped_with_a_reason(tmp_path: Path, data: bytes) -> None:
+    found = read(tmp_path, data)
+    assert found.state == "skipped"
+    assert (found.reason or "").startswith(("damaged:", "empty:"))
+
+
+def test_a_pdf_cannot_start_a_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """pypdf can pass picture data to a jbig2dec program. The reader switches that off.
+
+    A program is set up first, as if the machine had one. So the test fails on any machine
+    when the reader stops switching it off, not only on one where jbig2dec is installed.
+    """
+    import subprocess
+
+    from pypdf import apply_configuration, get_configuration
+    from pypdf.filters import JBIG2Decode
+
+    from record_service.reader.formats import pdf
+
+    program = tmp_path / "jbig2dec"
+    program.write_text("#!/bin/sh\nexit 1\n")
+    seen: list[str | None] = []
+    real = pdf._read
+
+    def spy(*args: object) -> object:
+        seen.append(get_configuration().jbig2dec_binary)
+        with pytest.raises(DependencyError, match="jbig2dec binary is not available"):
+            JBIG2Decode.decode(b"\x00")
+        return real(*args)  # type: ignore[arg-type]
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the reader tried to start a program")
+
+    monkeypatch.setattr(pdf, "_read", spy)
+    monkeypatch.setattr(subprocess, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    with apply_configuration(jbig2dec_binary=str(program)):
+        assert get_configuration().jbig2dec_binary == str(program)
+        assert read(tmp_path, build_pdf([[Picture(), Line("Örnek sayfa metni burada.")]])).text
+    assert seen == [None]
+
+
+CONTROL = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+
+
+def test_control_signs_from_a_pdf_never_reach_text_title_or_author(tmp_path: Path) -> None:
+    """A font may map a letter to NUL, BEL or ESC. The database refuses NUL in text."""
+    pdf = build_pdf(
+        [[Line("Örnek\x00rapor\x07metni\x1b[31m burada duruyor ve okunuyor.", size=15)]],
+        title="Örnek\x00Baş\x1b[2Jlık",
+        author="Örnek\x00Yazar\x07",
+    )
+    found = read(tmp_path, pdf)
+    assert found.state == "parsed"
+    assert found.text == "Örnekrapormetni[31m burada duruyor ve okunuyor."
+    for passage in found.passages:
+        assert not CONTROL.search(passage.body + passage.context)
+    assert (found.title, found.author) == ("ÖrnekBaş[2Jlık", "ÖrnekYazar")

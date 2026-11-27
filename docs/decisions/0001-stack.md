@@ -62,5 +62,8 @@ A package that reads files people drop is held to more: no network use, no runni
 Lines for anything else:
 
 - **Office file readers under the "frozen format" exception** are listed here by task P1 with the day each was checked.
+- **cryptography 50.0.2** (Apache-2.0 OR BSD-3-Clause), so pypdf can open PDFs locked with AES against editing only. It brings **cffi 2.1.1** (MIT-0) and **pycparser 3.12** (BSD-3-Clause). MIT-0 is MIT without the duty to keep the notice, so it is more permissive than MIT, but it is not named above. Allowed. Decided 2026-11-27.
+- **mammoth 1.13.0** (BSD-2-Clause), for Word files. It brings **cobble 0.1.4** (BSD), last released 2024-06-01: under the "frozen format" exception. Decided 2026-11-27.
+- **openpyxl 3.1.5** (MIT), last released 2024-06-28, for Excel files. It brings **et-xmlfile 2.0.0** (MIT), last released 2024-10-25. Both under the "frozen format" exception. Decided 2026-11-27.
 - **Chivo and Chivo Mono** (`@fontsource/chivo`, `@fontsource/chivo-mono`), SIL Open Font License 1.1. Allowed: the licence lets us ship the font files with the HQ, and it does not reach our code. Decided 2026-11-26. This covers font files under OFL 1.1 in general, not other kinds of package.
 - **jose** 6.2.18 (`jose`), MIT, released 2026-11-18. The access service checks the signed Cloudflare Access token and fetches the team's keys with it. It uses only Web Crypto and `fetch`, so it runs on Node and on a Worker. Added by task A1a on 2026-11-27.
