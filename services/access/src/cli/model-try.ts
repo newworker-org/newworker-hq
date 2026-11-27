@@ -8,7 +8,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
-import { anthropicProvider } from "../model/anthropic.js";
 import { tryModel } from "../model/try.js";
 import { folderCards, nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
@@ -18,7 +17,7 @@ const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
 /**
  * Runs the command. Returns the exit status; "say" gets each line to print. "provider" is for
- * tests: without it the real provider is made from the key.
+ * tests: without it src/model/try.ts makes the real provider from the key.
  */
 export async function modelTry(
   env: NodeJS.ProcessEnv,
@@ -42,13 +41,15 @@ export async function modelTry(
     const data = createData(pool);
     await data.checkLogin();
     const key = settings.anthropicApiKey;
-    const result = await tryModel({
+    const rest = {
       data,
-      provider: provider ? provider(key) : anthropicProvider({ apiKey: key }),
       cards: folderCards(join(REPO_ROOT, "workers")),
       clock: nodeClock,
       log: say,
-    });
+    };
+    const result = await tryModel(
+      provider ? { ...rest, provider: provider(key) } : { ...rest, apiKey: key },
+    );
     for (const line of result.lines) say(line);
     return result.ok ? 0 : 1;
   } finally {

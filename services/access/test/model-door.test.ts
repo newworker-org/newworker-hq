@@ -5,9 +5,9 @@
 
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { anthropicProvider } from "../src/model/anthropic.js";
+import { dirname, join, relative } from "node:path";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { anthropicProvider, CALL_TIMEOUT_MS, withoutKey } from "../src/model/anthropic.js";
 import { readCard } from "../src/model/cards.js";
 import {
   billedTokens,
@@ -31,14 +31,80 @@ function files(dir: string, pattern: RegExp): string[] {
   });
 }
 
+/**
+ * Every module a file loads: "import … from", a bare "import '…'", "export … from", "import(…)"
+ * and "require(…)". "type" says whether it is for types only, which loads no code.
+ */
+function loads(source: string): { spec: string; type: boolean }[] {
+  // Comments first out, so "import" in a sentence starts no match.
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const found: { spec: string; type: boolean }[] = [];
+  const forms = [
+    /\b(import|export)\b(\s+type\b)?[^;'"`]*?\bfrom\s*(["'`])([^"'`]+)\3/g,
+    /\bimport\s*(["'`])([^"'`]+)\1/g,
+    /\bimport\s*\(\s*(["'`])([^"'`]+)\1/g,
+    /\brequire\s*\(\s*(["'`])([^"'`]+)\1/g,
+  ];
+  for (const [i, form] of forms.entries()) {
+    for (const m of text.matchAll(form)) {
+      if (i === 0) found.push({ spec: m[4] ?? "", type: Boolean(m[2]) });
+      else found.push({ spec: m[2] ?? "", type: false });
+    }
+  }
+  return found;
+}
+
 describe("one door", () => {
   const sources = files(join(ROOT, "src"), /\.ts$/);
+  const rel = (p: string) => relative(ROOT, p);
+  const inModel = (p: string) => rel(p).startsWith("src/model/");
 
-  it("the provider's SDK is imported for its code only in src/model/", () => {
-    const found = sources.filter((path) =>
-      /^\s*import\s+(?!type\b)[^;]*["']@anthropic-ai\/sdk/m.test(readFileSync(path, "utf8")),
+  it("the scan finds every way of loading a module", () => {
+    const sample = [
+      'import A from "a";',
+      'import type { B } from "b";',
+      'export { C } from "c";',
+      'export * from "d";',
+      'export type { E } from "e";',
+      'const f = await import("f");',
+      "const g = require('g');",
+      'import "h";',
+      "import {\n  I,\n  J,\n} from 'i';",
+    ].join("\n");
+    expect(loads(sample)).toEqual([
+      { spec: "a", type: false },
+      { spec: "b", type: true },
+      { spec: "c", type: false },
+      { spec: "d", type: false },
+      { spec: "e", type: true },
+      { spec: "i", type: false },
+      { spec: "h", type: false },
+      { spec: "f", type: false },
+      { spec: "g", type: false },
+    ]);
+  });
+
+  it("the provider's SDK is named only in src/model/, and its code is loaded only by anthropic.ts", () => {
+    const named = sources.filter(
+      (p) => !inModel(p) && /anthropic-ai/i.test(readFileSync(p, "utf8")),
     );
-    expect(found.map((p) => relative(ROOT, p))).toEqual(["src/model/anthropic.ts"]);
+    expect(named.map(rel)).toEqual([]);
+    const loaded = sources.filter((p) =>
+      loads(readFileSync(p, "utf8")).some((l) => !l.type && l.spec.startsWith("@anthropic-ai/")),
+    );
+    expect(loaded.map(rel)).toEqual(["src/model/anthropic.ts"]);
+  });
+
+  it("only the test call's runner makes the real provider: src/model/anthropic.ts is loaded by it alone", () => {
+    const target = join(ROOT, "src/model/anthropic.ts");
+    const loaders = sources.filter((p) =>
+      loads(readFileSync(p, "utf8")).some(
+        (l) =>
+          l.spec.startsWith(".") && join(dirname(p), l.spec.replace(/\.js$/, ".ts")) === target,
+      ),
+    );
+    // A later worker loop in src/model/ joins this list, by review.
+    expect(loaders.map(rel)).toEqual(["src/model/try.ts"]);
   });
 
   it("no source file names the provider's address but the real provider", () => {
@@ -56,8 +122,24 @@ describe("one door", () => {
 });
 
 describe("the real provider, against a fetch that stays in this process", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
   it("sends the key, to the provider's own address, and reads the answer as given", async () => {
-    const seen: { url: string; key: string | null; body: unknown }[] = [];
+    // What the environment could say to the SDK, and must not change: where calls go, what is
+    // logged, and which headers are sent.
+    vi.stubEnv("ANTHROPIC_BASE_URL", "http://127.0.0.1:9");
+    vi.stubEnv("ANTHROPIC_LOG", "debug");
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "anthropic-beta: ornek-beta\nx-ornek: 1");
+    const printed: unknown[] = [];
+    for (const name of ["log", "info", "debug", "warn", "error"] as const) {
+      vi.spyOn(console, name).mockImplementation((...args: unknown[]) => {
+        printed.push(args);
+      });
+    }
+    const seen: { url: string; key: string | null; body: unknown; headers: string[] }[] = [];
     const fake: typeof fetch = async (input, init) => {
       const request = new Request(input, init);
       const url = request.url;
@@ -66,6 +148,7 @@ describe("the real provider, against a fetch that stays in this process", () => 
         // SDK 1.x sends the key as a bearer token.
         key: request.headers.get("authorization"),
         body: JSON.parse(await request.text()),
+        headers: [...request.headers.keys()],
       });
       const body = url.endsWith("/count_tokens")
         ? { input_tokens: 17 }
@@ -75,7 +158,7 @@ describe("the real provider, against a fetch that stays in this process", () => 
         headers: { "content-type": "application/json", "request-id": "req_ornek" },
       });
     };
-    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake, maxRetries: 0 });
+    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
     const request = {
       model: "ornek-model",
       max_tokens: 8,
@@ -92,19 +175,86 @@ describe("the real provider, against a fetch that stays in this process", () => 
     expect(seen[1]?.body).toEqual(request);
     // Counting sends no max_tokens: it is not a call.
     expect(seen[0]?.body).toEqual({ model: "ornek-model", messages: request.messages });
+    for (const s of seen) {
+      expect(s.headers).not.toContain("anthropic-beta");
+      expect(s.headers).not.toContain("x-ornek");
+    }
+    expect(printed).toEqual([]);
   });
 
-  it("an error answer is thrown with its status, for the wrapper's failed step", async () => {
-    const fake: typeof fetch = async () =>
-      new Response(JSON.stringify({ type: "error", error: { type: "overloaded_error" } }), {
+  const ask = {
+    model: "ornek-model",
+    max_tokens: 16_000,
+    messages: [{ role: "user" as const, content: "x" }],
+  };
+
+  it("an error answer is thrown with its status, for the wrapper's failed step, and sent once", async () => {
+    let sent = 0;
+    const fake: typeof fetch = async () => {
+      sent += 1;
+      return new Response(JSON.stringify({ type: "error", error: { type: "overloaded_error" } }), {
         status: 529,
         headers: { "content-type": "application/json" },
       });
-    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake, maxRetries: 0 });
-    const failed = await provider
-      .create({ model: "ornek-model", max_tokens: 8, messages: [{ role: "user", content: "x" }] })
-      .catch((cause: unknown) => cause);
+    };
+    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: fake });
+    const failed = await provider.create(ask).catch((cause: unknown) => cause);
     expect(errorText(failed)).toMatch(/^529 /);
+    expect(sent).toBe(1);
+  });
+
+  it("a call that runs past its time is sent once, never again: it may still be billed", async () => {
+    let sent = 0;
+    const slow: typeof fetch = async (input, init) => {
+      sent += 1;
+      const signal = new Request(input, init).signal;
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, 500);
+        signal.addEventListener("abort", () => {
+          clearTimeout(t);
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const provider = anthropicProvider({ apiKey: "ornek-key", fetch: slow, callTimeoutMs: 50 });
+    await expect(provider.create(ask)).rejects.toThrow();
+    expect(sent).toBe(1);
+  });
+
+  it("a call may take 10 minutes: a 16,000-token answer from a slow model", () => {
+    expect(CALL_TIMEOUT_MS).toBe(600_000);
+  });
+
+  it("refuses a key with a line break, a space or a sign that is not printable ASCII", () => {
+    for (const key of ["sk-ant-ORNEKSECRET\rabc", " sk-ant-ornek", "sk-ant-örnek", "sk ant"]) {
+      let thrown: unknown;
+      try {
+        anthropicProvider({ apiKey: key });
+      } catch (cause) {
+        thrown = cause;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(errorText(thrown)).not.toContain("ORNEKSECRET");
+    }
+  });
+
+  it("takes the key out of an error's text, also in its escaped form, and keeps no cause", async () => {
+    // A backslash is printable ASCII, and JSON writes it twice.
+    const key = "sk-ant-ORNEKSECRET\\abc";
+    const leaky: typeof fetch = async () => {
+      const error = new TypeError(`bad header "Bearer ${key}" ${JSON.stringify({ key })}`);
+      (error as Error & { cause?: unknown }).cause = new Error(key);
+      throw error;
+    };
+    const provider = anthropicProvider({ apiKey: key, fetch: leaky });
+    for (const call of [() => provider.countTokens(ask), () => provider.create(ask)]) {
+      const failed = await call().catch((cause: unknown) => cause);
+      const text = errorText(failed);
+      expect(text).not.toContain("ORNEKSECRET");
+      expect(String((failed as { cause?: unknown }).cause ?? "")).not.toContain("ORNEKSECRET");
+    }
+    expect(withoutKey(`a ${key} b ${JSON.stringify(key)}`, key)).toBe('a [key] b "[key]"');
   });
 });
 

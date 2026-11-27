@@ -124,6 +124,16 @@ describe("the model wrapper's settings", () => {
     expect(example.toString("utf8")).toContain(`ANTHROPIC_API_KEY=${EXAMPLE_ANTHROPIC_KEY}\n`);
   });
 
+  it("a key with a line break, a space or a sign that is not printable ASCII inside is no key", () => {
+    for (const key of ["sk-ant-ORNEKSECRET\rabc", "sk-ant\nornek", "sk ant", "sk-ant-örnek"]) {
+      const settings = readModelSettings({ ANTHROPIC_API_KEY: key });
+      expect(settings.anthropicApiKey).toBeNull();
+      expect(settings.missing).toMatch(/not printable ASCII/);
+      // The reason never repeats the key.
+      expect(settings.missing).not.toContain("ORNEKSECRET");
+    }
+  });
+
   it("a key is taken as it is, without its outer spaces", () => {
     expect(readModelSettings({ ANTHROPIC_API_KEY: " ornek-key " })).toEqual({
       anthropicApiKey: "ornek-key",

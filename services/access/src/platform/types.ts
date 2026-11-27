@@ -4,7 +4,6 @@
 //
 // Nothing in this file may import a Node module: src/app.ts imports it.
 
-import type Anthropic from "@anthropic-ai/sdk";
 import type { JWTVerifyGetKey } from "jose";
 import type { Settings } from "../settings.js";
 
@@ -48,20 +47,11 @@ export interface Assets {
  */
 export type AccessKeys = JWTVerifyGetKey;
 
-/** One request to the model provider, as the Messages API takes it, without streaming. */
-export type ModelRequest = Anthropic.MessageCreateParamsNonStreaming;
-
 /**
- * The model provider. Only the money wrapper (src/model/) holds one and calls it. The real one
- * is src/model/anthropic.ts, on the official SDK, which uses fetch only and so runs on a Worker
- * too. Tests hand in a fake. Nothing else in the service may call a provider.
+ * The model provider: only the money wrapper (src/model/) holds one and calls it. The shapes
+ * are in src/model/provider.ts, so the provider's SDK is named nowhere outside src/model/.
  */
-export interface ModelProvider {
-  /** The input tokens of a request, counted by the provider. Costs nothing and writes no step. */
-  countTokens(request: ModelRequest): Promise<number>;
-  /** One call. A refusal or a fault of the provider is thrown. */
-  create(request: ModelRequest): Promise<Anthropic.Message>;
-}
+export type { ModelProvider, ModelRequest } from "../model/provider.js";
 
 /** The parts of a worker's card (docs/contracts/worker.md) that the money wrapper reads. */
 export type WorkerCard = {

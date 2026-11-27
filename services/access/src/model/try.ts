@@ -6,6 +6,7 @@
 import type { Data } from "../data/index.js";
 import type { Cards, Clock, ModelProvider } from "../platform/types.js";
 import { startBeat } from "../work/beat.js";
+import { anthropicProvider } from "./anthropic.js";
 import { createModel } from "./index.js";
 
 /** The worker name the test call's task and step carry. It has no card. */
@@ -15,14 +16,20 @@ export const TRY_BUDGET_USD = "0.01";
 export const TRY_PROMPT = "Say hello in Turkish in three words.";
 export const TRY_MAX_TOKENS = 256;
 
-export async function tryModel(deps: {
-  data: Data;
-  provider: ModelProvider;
-  cards: Cards;
-  clock: Clock;
-  log: (line: string) => void;
-}): Promise<{ ok: boolean; lines: string[] }> {
-  const { data, log } = deps;
+/**
+ * The test call. The real provider is made here, from the key, so the command line never holds
+ * one: it only hands in the key. Tests hand in a fake provider instead.
+ */
+export async function tryModel(
+  deps: {
+    data: Data;
+    cards: Cards;
+    clock: Clock;
+    log: (line: string) => void;
+  } & ({ apiKey: string } | { provider: ModelProvider }),
+): Promise<{ ok: boolean; lines: string[] }> {
+  const { data, cards, clock, log } = deps;
+  const provider = "provider" in deps ? deps.provider : anthropicProvider({ apiKey: deps.apiKey });
   const brainId = await data.ownBrainId();
   if (!brainId) {
     return { ok: false, lines: ["There is no own Brain yet. Run pnpm db:seed first."] };
@@ -37,7 +44,7 @@ export async function tryModel(deps: {
     dryRun: true,
   });
   const beat = await startBeat({ data, worker: TRY_WORKER, taskId, target: "model:try", log });
-  const model = createModel(deps);
+  const model = createModel({ data, provider, cards, clock, log });
   try {
     const answer = await model.ask({
       job: "read",
@@ -68,9 +75,19 @@ export async function tryModel(deps: {
     const where = answer.step ? `, step seq ${answer.step.seq}` : "";
     return { ok: false, lines: [`No answer (${answer.why}): ${answer.reason}${where}`] };
   } catch (cause) {
-    await data.endTask(taskId, "failed", null);
+    try {
+      await data.endTask(taskId, "failed", null);
+    } catch (also) {
+      log(`task ${taskId} could not be ended: ${String(also)}`);
+    }
     throw cause;
   } finally {
-    await beat.stop();
+    // A beat that cannot be taken away must not hide the answer, or the error, above. The
+    // row then ages out: no beat for 60 seconds reads as stuck, which it is not, but it is said.
+    try {
+      await beat.stop();
+    } catch (cause) {
+      log(`the beat of ${TRY_WORKER} for task ${taskId} could not be taken away: ${String(cause)}`);
+    }
   }
 }

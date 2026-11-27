@@ -147,6 +147,15 @@ export function readModelSettings(env: Env): ModelSettings {
   if (key === null) {
     return { anthropicApiKey: null, missing: "ANTHROPIC_API_KEY is not set." };
   }
+  // Printable ASCII and no space, as every real key is. Anything else could break a header, and
+  // an error about a broken header may carry the key into a log or a step.
+  if (!/^[!-~]+$/.test(key)) {
+    return {
+      anthropicApiKey: null,
+      missing:
+        "ANTHROPIC_API_KEY holds a space, a line break or a sign that is not printable ASCII.",
+    };
+  }
   if (key === EXAMPLE_ANTHROPIC_KEY) {
     return {
       anthropicApiKey: null,

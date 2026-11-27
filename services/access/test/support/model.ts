@@ -1,11 +1,11 @@
 // A fake model provider for tests. It never reaches the network. It keeps every request it was
 // sent, answers with the usage the test sets, and can move the test's clock as if it took time.
 
-import type Anthropic from "@anthropic-ai/sdk";
+import type { ModelReply, ModelUsage } from "../../src/model/provider.js";
 import type { ModelProvider, ModelRequest, WorkerCard } from "../../src/platform/types.js";
 import type { TestClock } from "./platform.js";
 
-export type FakeUsage = Partial<Anthropic.Usage>;
+export type FakeUsage = Partial<ModelUsage>;
 
 export class FakeModel implements ModelProvider {
   /** Every request sent with create(): one per provider request. */
@@ -20,6 +20,10 @@ export class FakeModel implements ModelProvider {
   fail: Error | null = null;
   /** How long a call takes, on the test clock. */
   takesMs = 0;
+  /** How long a call takes in real time, so calls sent together are on their way together. */
+  waitsMs = 0;
+  /** The model the reply names. Null: the model that was asked. */
+  answersAs: string | null = null;
 
   constructor(private readonly clock?: TestClock) {}
 
@@ -29,16 +33,17 @@ export class FakeModel implements ModelProvider {
     return this.count;
   }
 
-  async create(request: ModelRequest): Promise<Anthropic.Message> {
+  async create(request: ModelRequest): Promise<ModelReply> {
     this.sent.push(request);
+    if (this.waitsMs > 0) await new Promise((done) => setTimeout(done, this.waitsMs));
     this.clock?.move(this.takesMs);
     if (this.fail) throw this.fail;
-    return reply(request.model, this.usage);
+    return reply(this.answersAs ?? request.model, this.usage);
   }
 }
 
 export function reply(model: string, usage: FakeUsage, text = "Merhaba, nasılsın, dostum?") {
-  const full: Anthropic.Usage = {
+  const full: ModelUsage = {
     cache_creation: null,
     cache_creation_input_tokens: null,
     cache_read_input_tokens: null,
@@ -60,7 +65,7 @@ export function reply(model: string, usage: FakeUsage, text = "Merhaba, nasıls�
     stop_reason: "end_turn",
     stop_sequence: null,
     usage: full,
-  } as unknown as Anthropic.Message;
+  } as unknown as ModelReply;
 }
 
 /** An error as the SDK throws one for an answer with a status. */
