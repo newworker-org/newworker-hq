@@ -11,6 +11,8 @@ export const API_ERROR_CODES = [
   "not_found",
   "bad_request",
   "slug_taken",
+  "cross_site",
+  "server_error",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
