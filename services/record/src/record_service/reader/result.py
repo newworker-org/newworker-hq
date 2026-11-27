@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-State = Literal["parsed", "needs_slow_reader", "skipped"]
+State = Literal["parsed", "needs_ocr", "skipped"]
+"""`needs_ocr` is the file drop contract's word: no text to read yet, it waits for text
+recognition (OCR)."""
 Lang = Literal["tr", "en", "unknown"]
 DateBasis = Literal["stated", "file", "none"]
 
@@ -35,14 +37,14 @@ class Passage:
 class ReadResult:
     state: State
     reason: str | None
-    """Why the file was skipped or needs the slow reader, in plain words. None when parsed."""
+    """Why the file was skipped or needs text recognition, in plain words. None when parsed."""
     pages: tuple[Page, ...]
     text: str
     """The pages joined by a blank line. All offsets point into this."""
     passages: tuple[Passage, ...]
     slow_pages: tuple[int, ...]
-    """Page numbers that have a picture but no text. The slow reader takes them later.
-    The state stays `parsed` when other pages were read. It is `needs_slow_reader` when none was."""
+    """Page numbers that have a picture but no text. Text recognition (OCR) takes them later.
+    The state stays `parsed` when other pages were read. It is `needs_ocr` when none was."""
     title: str | None
     """What the file states, unless that is junk. Else its first heading, else its file name."""
     author: str | None

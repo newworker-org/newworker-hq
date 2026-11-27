@@ -137,7 +137,7 @@ def read_file(
         if kind.startswith("image/"):
             slow, count = (1,), 1
             return result(
-                "needs_slow_reader", "a picture: its text needs the slow reader (text recognition)"
+                "needs_ocr", "a picture: its text needs text recognition (OCR)"
             )
         if kind in _NOT_READ:
             raise Skip(f"a kind we do not read: {_NOT_READ[kind]}")
@@ -169,8 +169,8 @@ def read_file(
 
         if slow and len(slow) == count:
             return result(
-                "needs_slow_reader",
-                "a scan: no page has text of its own, all need the slow reader (text recognition)",
+                "needs_ocr",
+                "a scan: no page has text of its own, all need text recognition (OCR)",
             )
         if not built[0].strip():
             built = ("", (), ())

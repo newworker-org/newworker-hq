@@ -12,7 +12,7 @@ from .result import ReadResult
 
 _STATES = {
     "parsed": "read",
-    "needs_slow_reader": "needs the slow reader",
+    "needs_ocr": "needs text recognition (OCR)",
     "skipped": "skipped",
 }
 _LANGS = {"tr": "Turkish", "en": "English", "unknown": "unknown"}

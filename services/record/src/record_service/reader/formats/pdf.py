@@ -2,7 +2,7 @@
 
 Headings come from letter size: a short line in letters clearly larger than the body text,
 or a short bold line when the body is not bold. A page that has a picture and almost no text
-is a scan. It is listed for the slow reader and the other pages are still read.
+is a scan. It is listed for text recognition (OCR) and the other pages are still read.
 
 A word split by a hyphen at a line end is put back together ("gecik-" + "meler" becomes
 "gecikmeler"), so it can be found by searching. This happens before the text is laid down,
@@ -10,7 +10,7 @@ so the text and every offset into it stay one thing. The hyphen is kept when the
 compound is written with a hyphen elsewhere in the file ("long-term").
 
 Not here: tables are not found as tables (a row stays on its line), and two columns may
-come out mixed. Layout is the slow reader's.
+come out mixed. Layout is left to the reader that does text recognition.
 """
 
 import math

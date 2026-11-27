@@ -2,6 +2,7 @@
 
 import socket
 import time
+import typing
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,8 @@ from pdf_builder import Line, build_many_pages_pdf, build_pdf
 from reader_checks import check_result
 
 from record_service.reader import Limits, ReadResult, read_file
-from record_service.reader.__main__ import main
+from record_service.reader.__main__ import _STATES, main
+from record_service.reader.result import State
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -26,6 +28,12 @@ def read(
     found = read_file(path, limits=limits, mime=mime)
     check_result(found, limits)
     return found
+
+
+def test_the_states_are_the_words_of_the_file_drop_contract() -> None:
+    """`needs_ocr` is the contract's word for a file that waits for text recognition."""
+    assert typing.get_args(State) == ("parsed", "needs_ocr", "skipped")
+    assert set(_STATES) == set(typing.get_args(State))
 
 
 def test_the_guard_itself_catches_a_socket(no_network: list[str]) -> None:
@@ -146,11 +154,11 @@ def test_kinds_we_do_not_read_are_skipped(
         ("tarama.tif", b"II*\x00" + b"\x00" * 40, "image/tiff"),
     ],
 )
-def test_a_picture_needs_the_slow_reader(tmp_path: Path, name: str, data: bytes, kind: str) -> None:
+def test_a_picture_needs_text_recognition(tmp_path: Path, name: str, data: bytes, kind: str) -> None:
     found = read(tmp_path, name, data)
-    assert found.state == "needs_slow_reader" and found.mime == kind
+    assert found.state == "needs_ocr" and found.mime == kind
     assert found.slow_pages == (1,) and found.pages_count == 1
-    assert found.reason == "a picture: its text needs the slow reader (text recognition)"
+    assert found.reason == "a picture: its text needs text recognition (OCR)"
 
 
 def test_damaged_text_is_skipped(tmp_path: Path) -> None:

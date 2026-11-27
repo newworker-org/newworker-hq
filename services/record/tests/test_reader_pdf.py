@@ -75,7 +75,7 @@ def test_a_passage_never_crosses_a_page(tmp_path: Path) -> None:
     assert [(p.page, p.body) for p in found.passages] == [(1, line), (2, "ediyor. Yeni cümle.")]
 
 
-def test_a_page_with_only_a_picture_is_listed_for_the_slow_reader(tmp_path: Path) -> None:
+def test_a_page_with_only_a_picture_is_listed_for_text_recognition(tmp_path: Path) -> None:
     found = read(tmp_path, build_pdf([[Line("Örnek metin sayfası. " * 3)], [Picture()], []]))
     assert found.state == "parsed"  # what could be read is read
     assert found.slow_pages == (2,)  # page 3 is blank, not a scan
@@ -84,9 +84,9 @@ def test_a_page_with_only_a_picture_is_listed_for_the_slow_reader(tmp_path: Path
     assert {passage.page for passage in found.passages} == {1}
 
 
-def test_a_pdf_of_pictures_only_gives_no_text_and_asks_for_the_slow_reader(tmp_path: Path) -> None:
+def test_a_pdf_of_pictures_only_gives_no_text_and_asks_for_text_recognition(tmp_path: Path) -> None:
     found = read(tmp_path, build_pdf([[Picture()], [Picture(), Line("3")]]))
-    assert found.state == "needs_slow_reader" and found.slow_pages == (1, 2)
+    assert found.state == "needs_ocr" and found.slow_pages == (1, 2)
     assert found.pages_count == 2
     assert found.text.strip() == "3"
 
