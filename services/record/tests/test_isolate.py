@@ -525,8 +525,11 @@ def test_a_call_through_another_abi_kills_the_child(note: Path, which: str) -> N
 
 
 @linux_only
-def test_a_child_that_cannot_be_closed_off_does_not_read(note: Path) -> None:
-    found = read(note, fake("unconfined"))
+@pytest.mark.parametrize("which", ["unconfined", "keeps_a_capability", "no_death_tie"])
+def test_a_child_that_cannot_be_closed_off_does_not_read(note: Path, which: str) -> None:
+    """The filter, the capability drop and the tie to the runner's death: when any one of
+    them fails, the child does not read."""
+    found = read(note, fake(which))
     assert isinstance(found, Failure)
     assert found.reason == isolate.NOT_CLOSED_OFF
     assert "could not be closed off" in found.detail

@@ -6,7 +6,9 @@ Everything around the reader is the real child: the memory cap, the filter, the 
 off, the answer file. So the tests show what the runner does when a reader hangs, eats memory,
 crashes or answers nonsense.
 
-"unconfined" is the real child on a machine where the filter cannot be installed. Three more
+"unconfined" is the real child on a machine where the filter cannot be installed,
+"keeps_a_capability" one where the capability drop leaves one, and "no_death_tie" one where
+the child cannot be tied to the runner's death. Three more
 act as a child taken over on a system without the filter. They skip the real
 child's main() altogether:
 
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from record_service.reader import read_file
-from record_service.reading import child
+from record_service.reading import child, confine
 from record_service.reading.child import main
 from record_service.reading.wire import to_wire
 
@@ -355,5 +357,11 @@ if __name__ == "__main__":
         sys.exit(huge(Path(rest[0]), int(rest[1])))
     if which == "unconfined":  # the filter cannot be installed: the child must not read
         child.allow_only_reading = lambda: False  # type: ignore[attr-defined]
+        sys.exit(main(rest, reader=read_file))
+    if which == "keeps_a_capability":  # the drop leaves CAP_SYS_ADMIN: the child must not read
+        confine.capabilities_left = lambda: 1 << 21
+        sys.exit(main(rest, reader=read_file))
+    if which == "no_death_tie":  # PR_SET_PDEATHSIG cannot be set: the child must not read
+        child.die_with_parent = lambda parent_pid: False  # type: ignore[attr-defined]
         sys.exit(main(rest, reader=read_file))
     sys.exit(main(rest, reader=READERS[which]))

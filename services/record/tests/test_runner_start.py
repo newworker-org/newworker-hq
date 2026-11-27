@@ -2,11 +2,16 @@
 processes, and it will not start where the reading child cannot be closed off. Each runs in a
 process of its own, so the test process keeps its own settings. No database."""
 
+import asyncio
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from record_service import runner
+from record_service.settings import RunnerSettings
 
 FAKE = Path(__file__).resolve().parent / "fake_child.py"
 LINUX = sys.platform.startswith("linux")
@@ -54,3 +59,43 @@ def test_the_runner_does_not_start_where_the_child_cannot_be_closed_off(tmp_path
     assert done.returncode == 3, done.stdout + done.stderr
     assert "refused: The record runner does not start: its check read failed" in done.stdout
     assert "could not close the reader off" in done.stdout
+
+
+def test_serve_prepares_before_its_first_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without prepare() the runner would stay dumpable, would not check the child and would
+    not clear stale folders. serve() must call it before it takes a task."""
+    done: list[str] = []
+
+    class Pool:
+        async def close(self) -> None:
+            done.append("close")
+
+    async def connect(url: str) -> Pool:
+        return Pool()
+
+    class Data:
+        def __init__(self, pool: Pool) -> None:
+            pass
+
+        async def check_login(self) -> str:
+            return "hq_record"
+
+    async def prepare(settings: RunnerSettings, log: Any = None, **kw: Any) -> None:
+        done.append("prepare")
+
+    class Runner:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def run_forever(self, stop: asyncio.Event) -> None:
+            done.append("take")
+
+    monkeypatch.setattr(runner, "connect", connect)
+    monkeypatch.setattr(runner, "Data", Data)
+    monkeypatch.setattr(runner, "prepare", prepare)
+    monkeypatch.setattr(runner, "Runner", Runner)
+    settings = RunnerSettings(database_url="postgres://ornek@localhost/hq", storage_dir=tmp_path)
+    asyncio.run(runner.serve(settings, log=lambda line: None))
+    assert done == ["prepare", "take", "close"]
