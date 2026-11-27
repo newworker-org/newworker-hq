@@ -1,0 +1,89 @@
+// The platform on Node: a laptop, a test, or a container later.
+
+import { createHash, randomBytes } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import pg from "pg";
+import type { Settings } from "../settings.js";
+import { remoteAccessKeys } from "./access-keys.js";
+import type { Assets, Clock, Crypto, DbPool, Platform } from "./types.js";
+
+export const nodeClock: Clock = { now: () => new Date() };
+
+export const nodeCrypto: Crypto = {
+  randomToken: () => randomBytes(32).toString("base64url"),
+  sha256Hex: async (text) => createHash("sha256").update(text, "utf8").digest("hex"),
+};
+
+/** A "pg" pool. Errors on idle connections are logged, not thrown: the pool replaces them. */
+export function nodePool(url: string, log: (line: string) => void): DbPool & pg.Pool {
+  const pool = new pg.Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30_000 });
+  pool.on("error", (cause) => log(`database connection lost: ${cause.message}`));
+  return pool;
+}
+
+const TYPES: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+/**
+ * Files from one folder. A path that is not plain (it climbs with "..", holds a backslash or a
+ * zero byte, or cannot be read as an address) finds nothing, and so does a file outside the
+ * folder or of a kind not listed above.
+ */
+export function folderAssets(folder: string): Assets {
+  const root = resolve(folder);
+  return {
+    async get(path) {
+      let plain: string;
+      try {
+        plain = decodeURIComponent(path);
+      } catch {
+        return null;
+      }
+      if (!plain.startsWith("/") || /\\|\0/.test(plain)) return null;
+      if (plain.split("/").some((part) => part === ".." || part === ".")) return null;
+      const full = resolve(root, `.${plain}`);
+      if (!full.startsWith(root + sep)) return null;
+      const type = TYPES[extname(full).toLowerCase()];
+      if (!type) return null;
+      try {
+        if (!(await stat(full)).isFile()) return null;
+        return new Response(await readFile(full), { headers: { "content-type": type } });
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+export function nodePlatform(options: {
+  settings: Settings;
+  databaseUrl: string;
+  pageFolder: string;
+  log?: (line: string) => void;
+}): Platform & { db: pg.Pool } {
+  const log = options.log ?? ((line: string) => console.log(line));
+  return {
+    settings: options.settings,
+    db: nodePool(options.databaseUrl, log),
+    clock: nodeClock,
+    crypto: nodeCrypto,
+    accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
+    assets: folderAssets(options.pageFolder),
+    log,
+  };
+}

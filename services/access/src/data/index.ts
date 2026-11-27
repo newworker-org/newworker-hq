@@ -1,0 +1,115 @@
+// The access service's one data module. It is the only place with SQL in the service.
+//
+//   - It signs in as hq_access (ACCESS_DATABASE_URL), never as the owner of the tables.
+//   - Each function below is one piece of work: one transaction, which steps into hq_app with
+//     "set local role" and, for knowledge, names each Brain with set_config(…, true) (see tx.ts).
+//   - SQL takes parameters only.
+//
+// Not here yet: share links. A request through a share link signs in as hq_guest
+// (GUEST_DATABASE_URL), steps into hq_share and names the link with
+// set_config('hq.share_token_sha256', $1, true). That is a second pool and a second "work"
+// function of its own, beside this one, and comes with the Share task (SH1 on docs/board.md).
+
+import type { BrainState, Person, PersonRole } from "@hq/contracts";
+import type { DbPool } from "../platform/types.js";
+import { writeAudit } from "./audit.js";
+import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
+import {
+  addPerson,
+  endSession,
+  personByEmail,
+  sessionPerson,
+  startSession,
+  switchOffPerson,
+} from "./people.js";
+import { work } from "./tx.js";
+
+export type { BrainPage } from "./brains.js";
+
+export type NewSession = {
+  personId: string;
+  tokenSha256: string;
+  now: Date;
+  expiresAt: Date;
+  ip: string | null;
+  agent: string | null;
+};
+
+export type NewBrainRow = {
+  slug: string;
+  name: string;
+  kind: "company" | "sector";
+  state: BrainState;
+  sector: string | null;
+  madeBy: string;
+};
+
+export function createData(pool: DbPool) {
+  return {
+    /**
+     * Refuses a database login that could skip the seal: a superuser, one that skips row rules,
+     * or the owner of the tables. The service runs this before it takes requests.
+     */
+    checkLogin: () =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ login: string; superuser: boolean; owner: boolean }>(
+          `select session_user::text as login, (r.rolsuper or r.rolbypassrls) as superuser,
+                  exists (select 1 from pg_catalog.pg_class c
+                           where c.oid = 'public.claim'::regclass and c.relowner = r.oid) as owner
+             from pg_catalog.pg_roles r where r.rolname = session_user`,
+        );
+        const me = rows[0];
+        if (!me) throw new Error("The database did not say who this login is.");
+        if (me.superuser || me.owner) {
+          throw new Error(
+            `The access service signs in to the database as "${me.login}", which can skip the ` +
+              "Brain seal (a superuser, or the owner of the tables). Use the hq_access login " +
+              "made by pnpm db:logins (ACCESS_DATABASE_URL).",
+          );
+        }
+        return me.login;
+      }),
+
+    personByEmail: (email: string): Promise<Person | null> =>
+      work(pool, (tx) => personByEmail(tx, email)),
+
+    addPerson: (input: { email: string; name: string; role: PersonRole | null }) =>
+      work(pool, async (tx) => {
+        const result = await addPerson(tx, input);
+        await writeAudit(
+          tx,
+          null,
+          result.added ? "person.add" : "person.on",
+          `person:${result.person.id}`,
+        );
+        return result;
+      }),
+
+    switchOffPerson: (email: string, now: Date) =>
+      work(pool, async (tx) => {
+        const result = await switchOffPerson(tx, email, now);
+        if (result) {
+          await writeAudit(tx, null, "person.off", `person:${result.person.id}`, {
+            sessions_ended: result.sessionsEnded,
+          });
+        }
+        return result;
+      }),
+
+    startSession: (input: NewSession) => work(pool, (tx) => startSession(tx, input)),
+
+    sessionPerson: (tokenSha256: string, now: Date) =>
+      work(pool, (tx) => sessionPerson(tx, tokenSha256, now)),
+
+    endSession: (tokenSha256: string, now: Date) =>
+      work(pool, (tx) => endSession(tx, tokenSha256, now)),
+
+    brainCards: () => work(pool, (tx) => brainCards(tx)),
+
+    brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
+
+    makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+  };
+}
+
+export type Data = ReturnType<typeof createData>;

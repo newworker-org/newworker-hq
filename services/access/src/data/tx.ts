@@ -1,0 +1,62 @@
+// One piece of work is one transaction (docs/contracts/data.md, "For the developer").
+// It begins at "read committed", steps into hq_app for this transaction only, and names a Brain
+// for this transaction only when it reads or writes knowledge. Nothing here lasts longer than
+// the transaction: the connection goes back to a pool and the next request may get it.
+
+import type { DbPool } from "../platform/types.js";
+
+/** A query inside one piece of work. Values go as parameters, never into the text. */
+export interface Tx {
+  query<R = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<R[]>;
+}
+
+/**
+ * Runs "work" in one transaction as hq_app. Commits when it returns, rolls back when it throws.
+ * The isolation level is said out loud, so a default changed on the server cannot raise it.
+ * Never a higher level: data.md says why, and test/sql-forms.test.ts checks it.
+ */
+export async function work<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken = false;
+  try {
+    await client.query("begin isolation level read committed");
+    await client.query("set local role hq_app");
+    const tx: Tx = {
+      query: async <R>(sql: string, values?: unknown[]) =>
+        (await client.query<R>(sql, values)).rows,
+    };
+    const result = await run(tx);
+    await client.query("commit");
+    return result;
+  } catch (cause) {
+    try {
+      await client.query("rollback");
+    } catch {
+      broken = true; // the connection is in an unknown state: close it rather than reuse it
+    }
+    throw cause;
+  } finally {
+    client.release(broken);
+  }
+}
+
+/**
+ * Names the Brain for the rest of this transaction. The seal in the database lets hq_app see
+ * only this Brain's knowledge rows. Naming another Brain later in the same transaction replaces
+ * it: the rules ask for the Brain again in every statement.
+ */
+export async function nameBrain(tx: Tx, brainId: string): Promise<void> {
+  await tx.query("select set_config('hq.brain', $1, true)", [brainId]);
+}
+
+/**
+ * Runs "read" with this Brain named, then names no Brain again. So a later statement in the same
+ * transaction that forgets its Brain reads nothing, not the last Brain's rows.
+ * Every knowledge read in this module goes through here.
+ */
+export async function inBrain<T>(tx: Tx, brainId: string, read: () => Promise<T>): Promise<T> {
+  await nameBrain(tx, brainId);
+  const result = await read();
+  await tx.query("select set_config('hq.brain', '', true)");
+  return result;
+}
