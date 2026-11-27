@@ -36,6 +36,27 @@ def read(tmp_path: Path, name: str, data: bytes, limits: Limits | None = None) -
     return found
 
 
+ODD = "\x9b﻿\x80"  # allowed in XML, but not writing: the C1 signs and a stray byte order mark
+
+
+def test_control_signs_never_reach_the_text_the_title_the_author_or_a_sheet_name(
+    tmp_path: Path,
+) -> None:
+    facts = {"title": f"Örnek{ODD} başlık", "author": f"Örnek{ODD} Yazar"}
+    for name, data in [
+        ("isaret.docx", build_docx(w_para(f"Örnek{ODD} metin."), **facts)),
+        ("isaret.pptx", build_pptx([Slide(lines=(f"Örnek{ODD} metin.",))], **facts)),
+        ("isaret.xlsx", build_xlsx([(f"Sayfa{ODD}", sheet_xml([[f"Örnek{ODD} metin."]]))], **facts)),
+    ]:
+        found = read(tmp_path, name, data)
+        assert (found.title, found.author) == ("Örnek başlık", "Örnek Yazar"), name
+        assert found.text == "Örnek metin.", name
+        assert all(ODD[0] not in passage.context for passage in found.passages), name
+    page = f"<html><head><title>Örnek{ODD} başlık</title><meta name='author' content='Örnek{ODD} Yazar'>"
+    found = read(tmp_path, "isaret.html", (page + f"<body><p>Örnek{ODD} metin.</p>").encode())
+    assert (found.title, found.author, found.text) == ("Örnek başlık", "Örnek Yazar", "Örnek metin.")
+
+
 # --- Word ---------------------------------------------------------------------------------
 
 REPORT = (

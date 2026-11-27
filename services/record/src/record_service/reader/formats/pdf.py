@@ -27,6 +27,7 @@ from pypdf.generic import DictionaryObject
 
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
+from ..tidy import tidy
 
 _SCAN_MAX_LETTERS = 25
 _HEADING_RATIO = 1.12
@@ -53,7 +54,8 @@ def _lines(page: PageObject) -> list[_Line]:
 
     def end_line() -> None:
         nonlocal bold
-        text = "".join(chars).strip()
+        # A font can map a letter to a control sign, NUL included. They go, as in every format.
+        text = tidy("".join(chars)).replace("\n", " ").strip()
         if text:
             size = sizes.most_common(1)[0][0] if sizes else 0.0
             lines.append(_Line(text, size, bold * 2 > sum(sizes.values())))

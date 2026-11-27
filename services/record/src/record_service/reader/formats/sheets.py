@@ -25,6 +25,7 @@ import openpyxl
 
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
+from ..tidy import one_line
 from .ooxml import Package
 
 _NUMBER_LIKE = re.compile(r"^[\d\s.,%+\-/:₺$€]+$")
@@ -151,7 +152,7 @@ def _read(path: Path, limits: Limits, clock: Clock) -> tuple[list[PageDraft], li
         if len(sheets) > limits.max_pages:
             raise Skip(f"too large: {len(sheets):,} sheets, the limit is {limits.max_pages:,}")
         for index, sheet in enumerate(sheets):
-            name = " ".join(str(sheet.title).split())
+            name = one_line(str(sheet.title))
             names.append(name)
             if budget.spent():
                 cut.append(f"sheet {index + 1} ({name}) was not read: {budget.spent()} was reached")

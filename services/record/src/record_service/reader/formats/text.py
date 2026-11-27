@@ -10,9 +10,9 @@ from datetime import date
 
 from ..passages import Block, Draft, PageDraft
 from ..result import Limits, Skip, check_blocks
+from ..tidy import tidy
 
 _C1 = re.compile(rb"[\x80-\x9f]")
-_JUNK = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f﻿]")
 
 
 def decode(data: bytes) -> tuple[str, str]:
@@ -39,12 +39,6 @@ def decode(data: bytes) -> tuple[str, str]:
         except UnicodeDecodeError:
             pass
     return data.decode("iso-8859-9"), "iso-8859-9"
-
-
-def tidy(text: str) -> str:
-    """One kind of line break and no control signs."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n\n").replace("\v", "\n")
-    return _JUNK.sub("", text)
 
 
 def clean(text: str, limits: Limits) -> str:

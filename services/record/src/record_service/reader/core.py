@@ -22,6 +22,7 @@ from .formats.word import read_word
 from .lang import guess_lang
 from .passages import Draft, assemble
 from .result import Clock, DateBasis, Limits, Page, Passage, ReadResult, Skip, State
+from .tidy import one_line
 
 _SNIFF = 8192
 _OFFICE = (kinds.DOCX, kinds.PPTX, kinds.XLSX)
@@ -44,12 +45,12 @@ _JUNK_TITLE = re.compile(
 def _title(draft: Draft, file_name: str) -> str:
     """The title the file states, unless it is junk. Then the first heading, then the name."""
     stem = Path(file_name).stem or file_name
-    stated = " ".join((draft.title or "").split())
+    stated = one_line(draft.title or "")
     if stated and not _JUNK_TITLE.search(stated) and stated.lower() != stem.lower():
         return stated
     for page in draft.pages:
         for block in page.blocks:
-            heading = " ".join((block.title or block.text).split())
+            heading = one_line(block.title or block.text)
             if block.kind == "heading" and 0 < len(heading) <= 200:
                 return heading
     return stem
@@ -93,7 +94,7 @@ def read_file(
             passages=passages,
             slow_pages=slow,
             title=title,
-            author=draft.author if draft else None,
+            author=(one_line(draft.author or "") or None) if draft else None,
             lang=lang,
             lang_sure=sure,
             doc_date=stated or day,

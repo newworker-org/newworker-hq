@@ -17,7 +17,8 @@ from html.parser import HTMLParser
 
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, check_blocks
-from .text import decode, parse_day, tidy
+from ..tidy import one_line, tidy
+from .text import decode, parse_day
 
 _NEVER = frozenset({"script", "style", "template", "noscript", "svg", "math", "iframe", "object"})
 _CLUTTER = frozenset({"nav", "footer", "aside", "form", "button", "select", "dialog", "menu"})
@@ -257,8 +258,8 @@ def read_html(data: bytes, limits: Limits, clock: Clock) -> Draft:
     found = html_blocks(tidy(raw), limits, clock)
     return Draft(
         pages=(PageDraft(1, tuple(found.blocks)),),
-        title=" ".join(found.title.split()) or None,
-        author=found.author or None,
+        title=one_line(found.title) or None,
+        author=one_line(found.author) or None,
         doc_date=found.day,
         encoding=encoding,
     )

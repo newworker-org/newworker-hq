@@ -50,6 +50,21 @@ def test_turkish_letters_survive_every_encoding(tmp_path: Path, data: bytes, enc
     assert found.bytes == len(data)
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("not.txt", "Örnek metin[31m burada,\tsekme kalır.\nYeni, satır."),
+        ("not.md", "Örnek metin[31m burada,\tsekme kalır.\nYeni, satır."),
+        ("not.csv", "Örnek metin[31m burada | sekme kalır.\nYeni | satır."),
+    ],
+)
+def test_control_signs_are_removed_from_text_files(tmp_path: Path, name: str, text: str) -> None:
+    """BEL, ESC, DEL and the C1 signs are not writing. Tabs and line breaks stay."""
+    data = "Örnek\x07 metin\x1b[31m burada\x7f,\tsekme\x9b kalır﻿.\r\nYeni, satır.".encode()
+    found = read(tmp_path, name, data)
+    assert (found.state, found.text) == ("parsed", text)
+
+
 def test_facts_of_a_plain_text_file(tmp_path: Path) -> None:
     found = read(tmp_path, "not.txt", NOTE.encode())
     assert found.title == "not" and found.author is None  # no title inside: the file name

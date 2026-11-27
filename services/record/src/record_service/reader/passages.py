@@ -18,6 +18,7 @@ from typing import Literal
 
 from .result import Clock, Limits, Page, Passage, Skip, check_blocks
 from .sentences import add_span, cut_long, sentence_spans
+from .tidy import one_line, tidy
 
 BLOCK_GAP = "\n\n"
 PAGE_GAP = "\n\n"
@@ -188,7 +189,7 @@ def assemble(
         units: list[_Unit] = []
         for block in draft.blocks:
             clock.check()
-            body = unicodedata.normalize("NFC", block.text).strip()
+            body = unicodedata.normalize("NFC", tidy(block.text)).strip()
             if not body:
                 continue
             if position > page_start:
@@ -203,7 +204,7 @@ def assemble(
                 level = max(block.level, 1)
                 while heads and heads[-1][0] >= level:
                     heads.pop()
-                heads.append((level, block.title or body))
+                heads.append((level, one_line(block.title) or body))
                 units.append(
                     _Unit(
                         "heading",
