@@ -9,7 +9,7 @@ import { liveReply } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { modelTry } from "../../src/cli/model-try.js";
-import type { Data, MonthWindow } from "../../src/data/index.js";
+import type { Data, MonthWindow, ReleasedHold } from "../../src/data/index.js";
 import { MONTH_LOCK } from "../../src/data/money.js";
 import { anthropicProvider } from "../../src/model/anthropic.js";
 import {
@@ -1452,6 +1452,30 @@ describe("a hold is never left behind", () => {
         expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0006", held_usd: "0" });
       } finally {
         await asOwner("delete from worker_beat where task_id = $1", [taskId]);
+        await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
+      }
+    });
+
+    it("the sweep releasing another task's hold mid-call does not keep this call's hold", async () => {
+      const taskId = await newTask({ budget: "100" });
+      fake.count = 100; // worst case $0.00032
+      fake.usage = { input_tokens: 100, output_tokens: 10 }; // $0.0003
+      let other = "";
+      let released: ReleasedHold[] = [];
+      fake.during = async () => {
+        // While this call is on its way: another task, whose runner is gone (no beat for two
+        // minutes), and the sweep that releases its hold.
+        other = await holding("2", { beat: "-2 minutes" });
+        released = await h.data.releaseDeadHolds();
+      };
+      try {
+        expect((await model().ask(ask(taskId))).ok).toBe(true);
+        expect(released.map((r) => r.task)).toContain(other);
+        expect(await heldOf(other)).toBe("0");
+        // Only the other task's hold was released: this call's step takes its own back.
+        expect(await taskRow(taskId)).toMatchObject({ spent_usd: "0.0003", held_usd: "0" });
+      } finally {
+        await asOwner("delete from worker_beat where worker = 'ornek-sweep'");
         await asOwner("update task set held_usd = 0 where id = $1", [taskId]);
       }
     });
