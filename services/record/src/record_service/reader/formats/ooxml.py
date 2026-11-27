@@ -43,6 +43,7 @@ from urllib.parse import unquote
 from xml.etree import ElementTree
 
 from ..result import Clock, Limits, Skip
+from ..tidy import one_line
 
 Kind = Literal["docx", "pptx", "xlsx"]
 
@@ -403,7 +404,7 @@ class Package:
         try:
             return ElementTree.fromstring(self.read(name, most))
         except ElementTree.ParseError as error:
-            raise Skip(f"damaged: the part {name} is not valid XML") from error
+            raise Skip(f"damaged: the part {one_line(name)[:200]} is not valid XML") from error
 
     def facts(self) -> tuple[str | None, str | None, date | None]:
         """Title, author and the day it was made, from the file's own properties part."""

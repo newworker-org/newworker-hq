@@ -217,6 +217,18 @@ def test_the_libraries_really_follow_the_lists(tmp_path: Path) -> None:
     assert read(tmp_path, "tasi.pptx", moved_slide(slide)).text == "Örnek taşınmış slayt"
 
 
+def test_a_part_name_in_a_reason_has_no_control_signs(tmp_path: Path) -> None:
+    deck = build_pptx(
+        [Slide("yem")],
+        parts={
+            "ppt/s\x9b2J.xml": "<p:sld",
+            "ppt/_rels/presentation.xml.rels": rels(("rId1", "slide", "s\x9b2J.xml")),
+        },
+    )
+    found = read(tmp_path, "ad.pptx", deck)
+    assert found.reason == "damaged: the part ppt/s2J.xml is not valid XML"
+
+
 def test_every_member_is_held_to_the_part_limit_whatever_it_is_called(tmp_path: Path) -> None:
     limits = Limits(max_part_bytes=1024 * 1024)
     reason = "too large: one part of this file is 2 MB when unpacked, the limit is 1 MB"
