@@ -53,6 +53,9 @@ function api(method: string, path: string): [number, unknown?] {
     return [201, { brain: sample.created }];
   }
   if (call === "POST /api/sign-out") return [200, { next: null }];
+  if (call === "GET /api/month") return [200, sample.month];
+  // Live asks again every second with its cursor: the same steps come back, and are shown once.
+  if (call === "GET /api/live") return [200, { steps: sample.steps, cursor: "3" }];
   return [404, { error: "not_found" }];
 }
 

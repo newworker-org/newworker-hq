@@ -1,7 +1,7 @@
 // Invented answers of the access service, in the shapes of @hq/contracts.
 // The tests and the screenshot script (scripts/shots.ts) both use them. Nothing here is real.
 
-import type { BrainCard, brainReply, meReply } from "@hq/contracts";
+import type { BrainCard, brainReply, liveStep, meReply, monthReply } from "@hq/contracts";
 import type { z } from "zod";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -84,3 +84,67 @@ export const brain: z.input<typeof brainReply> = {
 };
 
 export const created = card(17, "ornek-sigorta", "Örnek Sigorta", { sector: "Insurance" });
+
+/** The month for the top bar, as the preview has it. */
+export const month: z.input<typeof monthReply> = {
+  month: "2026-11",
+  spent_usd: 37.59,
+  cap_usd: 150,
+};
+
+type Step = z.input<typeof liveStep>;
+
+/** One step as /api/live sends it. "at" is a moment in the browser's own time, 27 Nov 2026. */
+export function step(seq: number, rest: Partial<Step> = {}): Step {
+  return {
+    seq,
+    task_id: uuid(100),
+    n: seq,
+    brain_id: own.id,
+    worker: "model-try",
+    worker_version: null,
+    kind: "tool",
+    verb: "fetched",
+    target: "https://ornek.example.com/",
+    state: "ok",
+    model: null,
+    tokens_in: null,
+    tokens_out: null,
+    tokens_cache_read: null,
+    tokens_cache_write: null,
+    tokens_cache_write_1h: null,
+    cost_usd: 0,
+    ms: 300,
+    claims: 0,
+    error: null,
+    at: new Date(2026, 10, 27, 14, 0, seq % 60).toISOString(),
+    brain_slug: own.slug,
+    brain_name: own.name,
+    ...rest,
+  };
+}
+
+/** A few steps of one run, oldest first, as the service sends them. The model call costs $0.000007. */
+export const steps: Step[] = [
+  step(1, { kind: "note", verb: "queued", target: null }),
+  step(2, {
+    kind: "model",
+    verb: "read",
+    target: null,
+    model: "ornek-model",
+    tokens_in: 20,
+    tokens_out: 10,
+    cost_usd: 0.000007,
+  }),
+  step(3, {
+    brain_id: brains[2]?.id ?? null,
+    brain_slug: "ornek-danismanlik",
+    brain_name: "Örnek Danışmanlık",
+    worker: "analyst",
+    kind: "action",
+    verb: "wrote",
+    target: "Annual report 2025",
+    claims: 2,
+    cost_usd: 0.42,
+  }),
+];

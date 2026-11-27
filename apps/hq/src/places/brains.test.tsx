@@ -127,7 +127,8 @@ describe("one Brain", () => {
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
     await headingIs("Not found");
-    expect(calls.map((c) => c.call)).toEqual(["GET /api/me"]);
+    // Only what the frame asks on every page: who is there, and the month for the top bar.
+    expect(calls.map((c) => c.call).sort()).toEqual(["GET /api/me", "GET /api/month"]);
   });
 
   it("a reply that does not fit the contract is not drawn, and Try again asks again", async () => {
