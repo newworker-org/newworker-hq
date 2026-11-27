@@ -25,6 +25,8 @@
     "dev:record": "cd services/record && uv run uvicorn --app-dir src record_service.app:app --reload --port 8788",
     "people:add": "tsx services/access/src/cli/people.ts add",
     "people:off": "tsx services/access/src/cli/people.ts off",
+    "file:keep": "tsx services/access/src/cli/files.ts keep",
+    "record:run": "uv run --project services/record python -m record_service.runner",
     "model:try": "tsx services/access/src/cli/model-try.ts"
   },
   "devDependencies": {

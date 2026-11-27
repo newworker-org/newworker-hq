@@ -92,6 +92,45 @@ async function dropStale(admin: string): Promise<void> {
   });
 }
 
+type Query = (text: string, values?: unknown[]) => Promise<{ rows: { n: number }[] }>;
+
+/** Errors a drop can give while a session on the database is still closing. */
+const BUSY_CODES = new Set(["42501", "55006"]);
+
+/**
+ * Drops one scratch database. A login the owner does not inherit (hq_record, for one) can
+ * still be closing its session when its tests end, and "with (force)" may not end such a
+ * session: it answers "permission denied to terminate process" (42501). So this waits until
+ * no session is on the database, then drops it, and tries again while the answer is that one
+ * or "in use" (55006), until `withinMs` has passed.
+ */
+export async function dropWhenFree(
+  query: Query,
+  name: string,
+  withinMs = 15_000,
+  pause: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<void> {
+  const until = Date.now() + withinMs;
+  for (;;) {
+    const open = await query(
+      "select count(*)::int as n from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
+      [name],
+    );
+    if ((open.rows[0]?.n ?? 0) > 0 && Date.now() < until) {
+      await pause(100);
+      continue;
+    }
+    try {
+      await query(`drop database if exists ${name} with (force)`);
+      return;
+    } catch (cause) {
+      const code = (cause as { code?: unknown } | null)?.code;
+      if (typeof code !== "string" || !BUSY_CODES.has(code) || Date.now() >= until) throw cause;
+      await pause(250);
+    }
+  }
+}
+
 function closed(running: ChildProcess, withinMs: number): Promise<boolean> {
   if (running.exitCode !== null || running.signalCode !== null) return Promise.resolve(true);
   return new Promise((resolve) => {
@@ -159,19 +198,25 @@ export async function createScratchDatabase(baseUrl: string) {
     drop: async (): Promise<void> => {
       // After a stop signal the handler above drops everything and ends the process.
       if (stopping) return never();
-      await withClient(admin, (c) => c.query(`drop database if exists ${name} with (force)`));
+      await withClient(admin, (c) => dropWhenFree((text, values) => c.query(text, values), name));
       live.delete(name);
     },
   };
 }
 
 /**
- * Runs a command and waits for it, with the given environment. Returns its exit status.
- * Unlike spawnSync it leaves this process able to hear a stop signal and clean up.
+ * Runs a command and waits for it, with the given environment, in `cwd` when one is given.
+ * Returns its exit status. Unlike spawnSync it leaves this process able to hear a stop signal
+ * and clean up.
  */
-export function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
+export function run(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  cwd?: string,
+): Promise<number> {
   return new Promise((resolve) => {
-    const started = spawn(command, args, { stdio: "inherit", env });
+    const started = spawn(command, args, { stdio: "inherit", env, cwd });
     child = started;
     started.once("error", (cause) => {
       console.error(`Could not run ${command}: ${cause.message}`);

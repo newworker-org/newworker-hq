@@ -48,6 +48,16 @@ export interface Assets {
 export type AccessKeys = JWTVerifyGetKey;
 
 /**
+ * Where kept files go: a folder on a laptop (STORAGE_DIR), R2 on the host later. Keys follow
+ * src/storage-keys.ts. Not part of Platform yet: only "pnpm file:keep" keeps files today. The
+ * upload route will add it to Platform.
+ */
+export interface FileStore {
+  /** Keeps `body`, which is `bytes` long, under `key`: whole or not at all. */
+  put(key: string, body: ReadableStream<Uint8Array>, bytes: number): Promise<void>;
+}
+
+/**
  * The model provider: only the money wrapper (src/model/) holds one and calls it. The shapes
  * are in src/model/provider.ts, so the provider's SDK is named nowhere outside src/model/.
  */

@@ -39,6 +39,7 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
+import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import { asLogin, POOL_WAIT_MS, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
@@ -57,6 +58,7 @@ export type {
   Spend,
   WrittenStep,
 } from "./money.js";
+export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export { POOL_WAIT_MS, PoolWaitEnded } from "./tx.js";
 export type { NewTask } from "./work.js";
 
@@ -175,6 +177,17 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+
+    brainBySlug: (slug: string) => work(pool, (tx) => brainBySlug(tx, slug)),
+
+    seenBefore: (brainId: string, sha256: string) =>
+      work(pool, (tx) => seenBefore(tx, brainId, sha256)),
+
+    keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
+
+    /** One audit line for a whole drop: counts and the batch, never a file name. */
+    noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
+      work(pool, (tx) => writeAudit(tx, null, "files.keep", `brain:${brainId}`, detail)),
 
     // ---------- Live ----------
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),

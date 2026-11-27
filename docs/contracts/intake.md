@@ -30,7 +30,7 @@ The database keeps a key, never a full path: `record.storage_key` for the raw co
 | Key | What it holds | Written by |
 |---|---|---|
 | `brains/<brain id>/raw/<sha256>` | the file exactly as it arrived. One copy per file and Brain: the same file dropped twice in one Brain is one copy. A key always sits under its own record's Brain, never under another Brain's folder, so erasing a Brain can remove its folder whole | the access service, at Keep, and when it moves a file from Home |
-| `brains/<brain id>/text/<record id>.txt` | the reader's text, UTF-8. A passage's `start_char` and `end_char` count characters (Unicode code points) of this text, not bytes and not UTF-16 units | the record service, at Read |
+| `brains/<brain id>/text/<record id>/<text sha256>.txt` | the reader's text, UTF-8. `<text sha256>` is the hash of the text itself, so a text once written never changes under its key: a second read writes a new key, and `record.text_key` points at the one that counts. A passage's `start_char` and `end_char` count characters (Unicode code points) of this text, not bytes and not UTF-16 units | the record service, at Read |
 
 - `<brain id>` and `<record id>` are uuids, `<sha256>` is 64 small hex letters.
 - A key is parts of letters, digits, `.`, `_` and `-`, joined by `/`. No part is `.` or `..`, and no key starts with `/`. Both sides refuse any other key, and a key that leads out of the store through a link.
