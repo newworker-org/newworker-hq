@@ -1,0 +1,11 @@
+# What a "docker build" from the repository's root may see: only what infra/record/Dockerfile
+# copies. So .env, .storage/, node_modules/ and every other file stay on this machine.
+# It is here, at the root, because wrangler hands the Dockerfile to docker on its standard
+# input, and then docker reads only this file.
+*
+!services/record/pyproject.toml
+!services/record/uv.lock
+!services/record/src
+!workers
+**/__pycache__
+**/*.pyc

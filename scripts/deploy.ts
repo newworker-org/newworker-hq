@@ -7,13 +7,16 @@
 //               services/access/wrangler.deploy.jsonc for "wrangler deploy"
 //   person      adds one person who may sign in (pnpm people:add), from PERSON_EMAIL and
 //               PERSON_NAME, signed in as hq_access. Nothing to do when PERSON_EMAIL is empty
+//   record-secrets <file>
+//               writes the four secrets of the Worker hq-record (the file reader's container)
+//               to <file>, readable by this user only, for "wrangler deploy --secrets-file"
 //   front       after the deploy: a request without a sign-in goes to Cloudflare Access
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
 //
 // Each step reads only the environment. None prints a secret.
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { modelTry } from "../services/access/src/cli/model-try.js";
 import { people } from "../services/access/src/cli/people.js";
 import { REPO_ROOT } from "./lib/config.js";
@@ -24,6 +27,7 @@ import {
   deployConfig,
   directOrigin,
   ensureHyperdrive,
+  recordSecrets,
 } from "./lib/deploy.js";
 import { loginUrl } from "./lib/logins.js";
 
@@ -45,7 +49,7 @@ function asAccess(): NodeJS.ProcessEnv {
   };
 }
 
-async function main(step: string | undefined): Promise<number> {
+async function main(step: string | undefined, file: string | undefined): Promise<number> {
   switch (step) {
     case "address": {
       const origin = directOrigin(need("DATABASE_URL"));
@@ -73,6 +77,14 @@ async function main(step: string | undefined): Promise<number> {
       );
       return 0;
     }
+    case "record-secrets": {
+      if (!file || !isAbsolute(file))
+        throw new DeployError("record-secrets needs a full file path.");
+      // "wx": a new file only, never one that is there already, and 0600 from the start.
+      writeFileSync(file, JSON.stringify(recordSecrets(process.env)), { mode: 0o600, flag: "wx" });
+      say("record-secrets: the file reader's 4 secrets are ready for the deploy");
+      return 0;
+    }
     case "front": {
       const { teamDomain } = checkWorkerSettings(process.env);
       await checkAccessInFront({ fetcher: fetch, teamDomain, say });
@@ -92,12 +104,14 @@ async function main(step: string | undefined): Promise<number> {
     case "model-try":
       return modelTry(asAccess(), say);
     default:
-      console.error("usage: tsx scripts/deploy.ts address|cloudflare|person|front|model-try");
+      console.error(
+        "usage: tsx scripts/deploy.ts address|cloudflare|person|record-secrets <file>|front|model-try",
+      );
       return 2;
   }
 }
 
-main(process.argv[2]).then(
+main(process.argv[2], process.argv[3]).then(
   (status) => process.exit(status),
   (cause: unknown) => {
     console.error(cause instanceof DeployError ? cause.message : String(cause));

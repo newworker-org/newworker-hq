@@ -294,3 +294,59 @@ export async function checkAccessInFront(options: {
     `https://${HQ_HOST} did not send a request without a sign-in to Cloudflare Access (last: ${last}).`,
   );
 }
+
+/** The R2 bucket of kept files, in the EU jurisdiction (docs/deploy.md, step 8). */
+export const R2_BUCKET = "hq-files";
+/** Where the container finds the system's CA certificates (Debian, infra/record/Dockerfile). */
+export const CONTAINER_CA_FILE = "/etc/ssl/certs/ca-certificates.crt";
+
+/**
+ * The record service's database address: the direct address, signed in as hq_record. Only
+ * the host, port and database are kept from DATABASE_URL. Its other settings are dropped:
+ * Neon's "channel_binding" is one the runner's driver (asyncpg) does not know, and would send
+ * to the database as a server setting, which refuses it. TLS is set here instead, with the
+ * server's name and certificate checked against the container's CA certificates.
+ */
+export function recordDatabaseUrl(ownerUrl: string, password: string): string {
+  const origin = directOrigin(ownerUrl);
+  const u = new URL(`postgresql://${origin.host}`);
+  u.port = origin.port === 5432 ? "" : String(origin.port);
+  u.pathname = `/${encodeURIComponent(origin.database)}`;
+  u.username = "hq_record";
+  u.password = encodeURIComponent(password);
+  u.searchParams.set("sslmode", "verify-full");
+  u.searchParams.set("sslrootcert", CONTAINER_CA_FILE);
+  return u.toString();
+}
+
+/**
+ * The four secrets of the Worker hq-record, which it hands to the runner when it starts the
+ * container (infra/record/keep.ts). Checked here the way the runner checks them
+ * (services/record/src/record_service/settings.py), so a wrong paste stops the deploy instead
+ * of a runner that never starts.
+ */
+export function recordSecrets(env: NodeJS.ProcessEnv): Record<string, string> {
+  const need = (name: string) => {
+    const value = env[name]?.trim();
+    if (!value) throw new DeployError(`${name} is not set.`);
+    return value;
+  };
+  const account = need("CLOUDFLARE_ACCOUNT_ID");
+  if (!/^[0-9a-f]{32}$/.test(account)) {
+    throw new DeployError("CLOUDFLARE_ACCOUNT_ID must be 32 small hex letters (step 2).");
+  }
+  const keyId = need("R2_ACCESS_KEY_ID");
+  if (!/^[0-9a-f]{32}$/.test(keyId)) {
+    throw new DeployError("R2_ACCESS_KEY_ID must be 32 small hex letters (step 9).");
+  }
+  const secret = need("R2_SECRET_ACCESS_KEY");
+  if (!/^[0-9a-f]{64}$/.test(secret)) {
+    throw new DeployError("R2_SECRET_ACCESS_KEY must be 64 small hex letters (step 9).");
+  }
+  return {
+    RECORD_DATABASE_URL: recordDatabaseUrl(need("DATABASE_URL"), need("HQ_RECORD_DB_PASSWORD")),
+    R2_ENDPOINT: `https://${account}.eu.r2.cloudflarestorage.com`,
+    R2_ACCESS_KEY_ID: keyId,
+    R2_SECRET_ACCESS_KEY: secret,
+  };
+}

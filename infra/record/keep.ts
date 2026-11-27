@@ -1,0 +1,106 @@
+// How the Worker hq-record keeps the record service's container running. The Worker's entry is
+// host.ts, which may export only its handler and its Durable Object class; the rest is here.
+//
+// Cloudflare starts a container only through a Durable Object, and stops it a while after
+// that Durable Object last heard from anyone (developers.cloudflare.com/containers/api/
+// durable-object-container/, read 2026-11-27). The runner inside takes its work from the
+// database, so nobody ever calls it. Instead a Cron Trigger calls the one Durable Object every
+// few minutes (the schedule is in wrangler.jsonc). The Durable Object starts the container when
+// it is not running, and sets how long it may stay up without a call (RECORD_AWAKE_MINUTES).
+// As long as that is longer than the time between two calls, the runner never stops.
+//
+// This Worker has no address: no route, no workers.dev name, and no fetch handler of its own.
+// It never talks to the access service, and the runner never talks to it (CLAUDE.md, rule 1).
+// The runner's settings reach the container as its environment when it starts: the secrets
+// from this Worker's own secrets, set by the deploy, the rest from wrangler.jsonc. Nothing
+// is baked into the image.
+
+/** What the runner is given, and nothing else of this Worker's environment. */
+export const RUNNER_SETTINGS = [
+  "RECORD_DATABASE_URL",
+  "R2_ENDPOINT",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "R2_BUCKET",
+  "HQ_ENV",
+  "HQ_WORKERS_DIR",
+  "HQ_READ_TIMEOUT_SECONDS",
+  "HQ_READ_MEMORY_MB",
+  "HQ_RECORD_LEASE_SECONDS",
+  "HQ_RECORD_MAX_ATTEMPTS",
+  "HQ_RECORD_POLL_SECONDS",
+] as const;
+
+/** Of these, the runner does not start without the first six (settings.py). */
+const NEEDED = RUNNER_SETTINGS.slice(0, 6);
+
+/** The longest Cloudflare allows: 6 hours. */
+const MOST_AWAKE_MINUTES = 360;
+
+/** The parts of the container API this Worker uses (ctx.container). */
+export type ContainerLike = {
+  readonly running: boolean;
+  start(options: { env: Record<string, string>; enableInternet: boolean }): void;
+  setInactivityTimeout(durationMs: number): Promise<void>;
+};
+
+export type StateLike = { readonly container?: ContainerLike };
+
+export type HostEnv = {
+  RECORD_RUNNER: {
+    idFromName(name: string): unknown;
+    get(id: unknown): { fetch(url: string): Promise<Response> };
+  };
+  [name: string]: unknown;
+};
+
+/** The runner's environment, from this Worker's. Stops when a needed one is missing. */
+export function runnerEnv(env: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of RUNNER_SETTINGS) {
+    const value = env[name];
+    if (typeof value === "string" && value.trim() !== "") out[name] = value;
+  }
+  const missing = NEEDED.filter((name) => !(name in out));
+  if (missing.length > 0) {
+    throw new Error(
+      `The file reader was not started: ${missing.join(", ")} not set on the Worker hq-record ` +
+        "(the deploy sets them, docs/deploy.md).",
+    );
+  }
+  return out;
+}
+
+/** RECORD_AWAKE_MINUTES as milliseconds. */
+export function awakeMs(env: Record<string, unknown>): number {
+  const raw = env.RECORD_AWAKE_MINUTES;
+  const minutes = typeof raw === "string" ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > MOST_AWAKE_MINUTES) {
+    throw new Error(
+      `RECORD_AWAKE_MINUTES must be a whole number of minutes from 1 to ${MOST_AWAKE_MINUTES}.`,
+    );
+  }
+  return minutes * 60_000;
+}
+
+/** Starts the runner when it is not running, and keeps it up for the next while. */
+export async function keepRunning(
+  state: StateLike,
+  env: Record<string, unknown>,
+): Promise<"started" | "running"> {
+  const container = state.container;
+  if (!container) throw new Error("This Durable Object has no container (wrangler.jsonc).");
+  const awake = awakeMs(env);
+  let did: "started" | "running" = "running";
+  if (!container.running) {
+    // The runner needs the Internet: the database (Neon) and R2 are reached by address.
+    container.start({ env: runnerEnv(env), enableInternet: true });
+    did = "started";
+  }
+  // Set on every call: a new copy of this Durable Object (after a deploy) starts without it.
+  await container.setInactivityTimeout(awake);
+  return did;
+}
+
+/** The name of the one Durable Object. One runner in the container (docs/deploy.md). */
+export const RUNNER_NAME = "runner";
