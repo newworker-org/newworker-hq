@@ -1,0 +1,407 @@
+"""The parser end to end: a kept file becomes text, passages and a record state. Each reader
+state, the offsets exactly, the dates, the levels, no passages twice, a lost lease, the kill
+timer, the memory cap, a crash, the beat and one step per parse. Signed in as hq_record."""
+
+import asyncio
+import io
+import json
+import sys
+import zipfile
+from datetime import date
+from pathlib import Path
+
+import pytest
+from db_support import (
+    Harness,
+    beat_of,
+    fake,
+    in_db,
+    one,
+    owner,
+    passages_of,
+    record_row,
+    steps_of,
+    task_row,
+)
+from pdf_builder import Line, Picture, build_pdf
+
+from record_service.db import LeaseLost
+from record_service.reader import read_file
+from record_service.settings import ReadLimits
+from record_service.storage import text_key
+
+NOTE = (
+    "Örnek Rapor\n\n"
+    "Örnek A.Ş. 2026 yılında İzmir'de yeni bir depo açtı. Depo kırk kişiye iş verdi. "
+    "Şirketin satışları ilk yarıda yüzde on iki arttı ve ihracat payı büyüdü.\n\n"
+    "İkinci bölüm: Örnek Lojistik ile yeni bir anlaşma imzalandı. Anlaşma üç yıl sürecek "
+    "ve iki şehirde dağıtımı kapsıyor. 🙂 Yönetim yeni yatırımlar planlıyor.\n"
+) * 6
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def zip_bytes() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("örnek.txt", "Örnek içerik")
+    return buffer.getvalue()
+
+
+@in_db
+async def test_a_text_file_is_read_into_exact_passages_and_stored_text(h: Harness) -> None:
+    brain = await h.brain()
+    content = NOTE.encode()
+    record = await h.drop(brain, "örnek-rapor.txt", content, path="Örnek/Raporlar")
+    task_id = await h.task(brain, record)
+    assert await h.runner().run_once()
+
+    source = h.store.root.parent / "örnek-rapor.txt"
+    source.write_bytes(content)
+    direct = read_file(source)
+
+    row = await record_row(record)
+    assert row["state"] == "parsed"
+    assert row["title"] == direct.title
+    assert row["lang"] == "tr"
+    assert row["pages"] == 1
+    # No date from the file where it came from, and the copy's date on disk is never used.
+    assert (row["doc_date"], row["doc_date_basis"]) == (None, "none")
+    assert row["text_key"] == text_key(brain, record)
+    assert row["mime"] == "text/plain"
+    assert row["sensitivity"] == 3  # untouched: a dropped file stays 3 until it is sorted
+    meta = json.loads(row["meta"])
+    assert meta == {"file_name": "örnek-rapor.txt"}
+
+    with h.store.local_copy(row["text_key"]) as path:
+        text = path.read_text(encoding="utf-8")
+    assert text == direct.text
+    stored = await passages_of(record)
+    assert len(stored) == len(direct.passages) > 1
+    for got, want in zip(stored, direct.passages, strict=True):
+        assert (got["page"], got["start_char"], got["end_char"]) == (
+            want.page,
+            want.start_char,
+            want.end_char,
+        )
+        assert got["body"] == want.body == text[want.start_char : want.end_char]
+        assert got["context"] == want.context
+        assert got["sensitivity"] == 3  # the database gives each passage its record's level
+        assert got["brain_id"] == brain
+    # The database counts the same characters: the offsets agree in SQL too.
+    check = await one(
+        """select bool_and(char_length(body) = end_char - start_char) as lengths
+             from passage where record_id = $1""",
+        record,
+    )
+    assert check["lengths"] is True
+
+    task = await task_row(task_id)
+    assert task["state"] == "done"
+    assert task["handover"] == f"Read 1 page into {len(direct.passages)} passages."
+    assert task["lease_until"] is None
+    steps = await steps_of(task_id)
+    assert len(steps) == 1
+    step = steps[0]
+    assert (step["kind"], step["verb"], step["target"], step["state"]) == (
+        "tool",
+        "read",
+        "örnek-rapor.txt",
+        "ok",
+    )
+    assert (step["cost_usd"], step["claims"], step["error"], step["brain_id"]) == (
+        0,
+        0,
+        None,
+        brain,
+    )
+    assert step["ms"] is not None and step["ms"] >= 0
+    assert await beat_of(task_id) is None
+
+
+@in_db
+async def test_a_pdf_keeps_its_page_numbers_dates_and_the_pages_still_to_recognise(
+    h: Harness,
+) -> None:
+    brain = await h.brain()
+    pdf = build_pdf(
+        [
+            [Line("Örnek Teklif"), Line("Birinci sayfa metni. " * 30)],
+            [Picture()],
+            [Line("Üçüncü sayfa metni. " * 30)],
+        ],
+        created="D:20250312101500+03'00'",
+    )
+    record = await h.drop(brain, "teklif.pdf", pdf, file_date="2024-01-05")
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    row = await record_row(record)
+    assert row["state"] == "parsed"
+    assert row["pages"] == 3
+    assert (row["doc_date"], row["doc_date_basis"]) == (date(2025, 3, 12), "stated")
+    assert json.loads(row["meta"])["ocr_pages"] == [2]
+    assert {p["page"] for p in await passages_of(record)} == {1, 3}
+
+
+@in_db
+async def test_the_file_s_own_date_is_used_when_the_file_states_none(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "not.txt", NOTE.encode(), file_date="2024-01-05")
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    row = await record_row(record)
+    assert (row["doc_date"], row["doc_date_basis"]) == (date(2024, 1, 5), "file")
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "state", "reason", "handover"),
+    [
+        (
+            "tarama.png",
+            PNG,
+            "needs_ocr",
+            "a picture: its text needs text recognition (OCR)",
+            "No text to read yet: a picture: its text needs text recognition (OCR). "
+            "It waits for text recognition.",
+        ),
+        (
+            "arşiv.zip",
+            zip_bytes(),
+            "skipped",
+            "a kind we do not read: a zip file",
+            "Not read: a kind we do not read: a zip file.",
+        ),
+    ],
+    ids=["needs_ocr", "skipped"],
+)
+def test_each_reader_state_maps_to_the_record(
+    tmp_path: Path, name: str, content: bytes, state: str, reason: str, handover: str
+) -> None:
+    @in_db
+    async def go(h: Harness) -> None:
+        brain = await h.brain()
+        record = await h.drop(brain, name, content)
+        task_id = await h.task(brain, record)
+        assert await h.runner().run_once()
+        row = await record_row(record)
+        assert row["state"] == state
+        assert json.loads(row["meta"])["reason"] == reason
+        assert row["text_key"] is None
+        assert await passages_of(record) == []
+        task = await task_row(task_id)
+        assert (task["state"], task["handover"]) == ("done", handover)
+        steps = await steps_of(task_id)
+        assert [(s["verb"], s["state"], s["error"]) for s in steps] == [("read", "skipped", reason)]
+
+    go(tmp_path)
+
+
+@in_db
+async def test_a_record_read_twice_does_not_get_its_passages_twice(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    first = await passages_of(record)
+    again = await h.task(brain, record)
+    assert await h.runner().run_once()
+    assert await passages_of(record) == first
+    assert (await task_row(again))[
+        "handover"
+    ] == "Already read (the record is parsed). Nothing changed."
+    assert [s["verb"] for s in await steps_of(again)] == ["skipped"]
+
+
+@in_db
+async def test_a_runner_whose_lease_was_taken_over_writes_nothing(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    task_id = await h.task(brain, record)
+    stale = await h.data.take_task(30)
+    assert stale is not None
+    await owner("update task set lease_until = now() - interval '1 second' where id = $1", task_id)
+    assert await h.runner().run_once()  # the next runner takes it and reads it
+    count = len(await passages_of(record))
+
+    source = h.store.root.parent / "again.txt"
+    source.write_bytes(NOTE.encode())
+    from record_service.reading.wire import from_wire, to_wire
+
+    reading = from_wire(to_wire(read_file(source)))
+    with pytest.raises(LeaseLost):
+        await h.data.write_reading(stale, record, reading, text_key=None, handover="Örnek")
+    with pytest.raises(LeaseLost):
+        await h.data.write_failure(stale, record, "Örnek", "Örnek")
+    assert len(await passages_of(record)) == count
+    assert (await record_row(record))["state"] == "parsed"
+    assert (await task_row(task_id))["state"] == "done"
+
+
+@in_db
+async def test_a_lost_lease_kills_the_child_and_leaves_the_record_alone(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    task_id = await h.task(brain, record)
+    runner = h.runner(child=fake("sleeps"), beat_seconds=0.2)
+    work = asyncio.create_task(runner.run_once())
+    for _ in range(100):
+        if await beat_of(task_id):
+            break
+        await asyncio.sleep(0.05)
+    # Another runner took the task: its take counts one more attempt.
+    await owner("update task set attempts = attempts + 1 where id = $1", task_id)
+    assert await asyncio.wait_for(work, 10)
+    row = await record_row(record)
+    assert row["state"] == "received"
+    assert await passages_of(record) == []
+    assert [(s["verb"], s["state"]) for s in await steps_of(task_id)] == [("stopped", "failed")]
+    assert (await task_row(task_id))["state"] == "running"  # it is the other runner's now
+    assert any("another runner took it over" in line for line in h.logs)
+
+
+@pytest.mark.parametrize(
+    ("which", "limits", "reason"),
+    [
+        (
+            "sleeps",
+            ReadLimits(timeout_seconds=1),
+            "reading took longer than 1 second, so it was stopped",
+        ),
+        ("aborts", ReadLimits(), "the reader crashed (SIGABRT)"),
+        pytest.param(
+            "eats_memory",
+            ReadLimits(memory_bytes=300 * 1024**2),
+            "reading needed more memory than the cap of 300 MB",
+            marks=pytest.mark.skipif(
+                not sys.platform.startswith("linux"), reason="RLIMIT_AS is Linux only"
+            ),
+        ),
+    ],
+    ids=["kill timer", "crash", "memory cap"],
+)
+def test_a_child_that_dies_fails_the_record_with_a_plain_reason(
+    tmp_path: Path, which: str, limits: ReadLimits, reason: str
+) -> None:
+    @in_db
+    async def go(h: Harness) -> None:
+        brain = await h.brain()
+        record = await h.drop(brain, "örnek.txt", NOTE.encode())
+        task_id = await h.task(brain, record)
+        assert await h.runner(child=fake(which), read=limits).run_once()
+        row = await record_row(record)
+        assert row["state"] == "failed"
+        assert json.loads(row["meta"]) == {"file_name": "örnek.txt", "reason": reason}
+        assert await passages_of(record) == []
+        task = await task_row(task_id)
+        assert (task["state"], task["handover"]) == (
+            "failed",
+            f"Could not read the file: {reason}.",
+        )
+        steps = await steps_of(task_id)
+        assert [(s["kind"], s["verb"], s["state"], s["error"]) for s in steps] == [
+            ("tool", "read", "failed", reason)
+        ]
+        assert await beat_of(task_id) is None
+
+    go(tmp_path)
+
+
+@in_db
+async def test_the_beat_is_written_while_reading_renews_the_lease_and_goes_after(
+    h: Harness,
+) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    task_id = await h.task(brain, record)
+    work = asyncio.create_task(h.runner(child=fake("slow"), beat_seconds=0.2).run_once())
+    seen = []
+    leases = set()
+    while not work.done():
+        beat = await beat_of(task_id)
+        if beat is not None:
+            seen.append((beat["worker"], beat["state"], beat["target"]))
+            leases.add((await task_row(task_id))["lease_until"])
+        await asyncio.sleep(0.1)
+    assert await work
+    assert seen and set(seen) == {("parser", "working", "örnek.txt")}
+    assert len(leases) > 2  # renewed with each beat
+    assert await beat_of(task_id) is None
+    assert (await record_row(record))["state"] == "parsed"
+
+
+@in_db
+async def test_a_stored_copy_that_is_not_the_kept_file_fails(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    row = await one("select storage_key from record where id = $1", record)
+    other = h.store.root.parent / "başka.txt"
+    other.write_bytes("Örnek başka içerik.".encode())
+    h.store.put_file(row["storage_key"], other)
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    meta = json.loads((await record_row(record))["meta"])
+    assert meta["reason"] == "the stored copy is not the file that was kept (its SHA-256 differs)"
+    assert await passages_of(record) == []
+
+
+@in_db
+async def test_a_missing_stored_copy_fails_with_a_plain_reason(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode(), keep_copy=False)
+    task_id = await h.task(brain, record)
+    assert await h.runner().run_once()
+    row = await record_row(record)
+    assert (row["state"], json.loads(row["meta"])["reason"]) == (
+        "failed",
+        "the stored copy is missing",
+    )
+    assert (await task_row(task_id))["state"] == "failed"
+
+
+@in_db
+async def test_a_record_that_was_sorted_already_is_not_read_again(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode(), state="sorted")
+    task_id = await h.task(brain, record)
+    assert await h.runner().run_once()
+    assert (await record_row(record))["state"] == "sorted"
+    assert await passages_of(record) == []
+    task = await task_row(task_id)
+    assert (task["state"], task["handover"]) == (
+        "done",
+        "Already read (the record is sorted). Nothing changed.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "reason"),
+    [({}, "this task names no record"), ({"record_id": "örnek"}, "this task names no record")],
+)
+def test_a_task_that_names_no_record_fails(
+    tmp_path: Path, given: dict[str, str], reason: str
+) -> None:
+    @in_db
+    async def go(h: Harness) -> None:
+        brain = await h.brain()
+        task_id = await h.task(brain, None, input=given)
+        assert await h.runner().run_once()
+        task = await task_row(task_id)
+        assert (task["state"], task["handover"]) == (
+            "failed",
+            f"Could not read the file: {reason}.",
+        )
+
+    go(tmp_path)
+
+
+@in_db
+async def test_a_task_that_names_no_brain_fails(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.txt", NOTE.encode())
+    task_id = await h.task(None, record)
+    assert await h.runner().run_once()
+    task = await task_row(task_id)
+    assert (task["state"], task["handover"]) == (
+        "failed",
+        "Could not read the file: this task names no Brain.",
+    )
+    assert (await record_row(record))["state"] == "received"
