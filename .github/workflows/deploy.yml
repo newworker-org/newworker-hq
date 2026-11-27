@@ -79,6 +79,8 @@ jobs:
       - name: Stop if a secret is missing
         run: bash scripts/deploy-check.sh
         env:
+          # Not a secret: the script says which place this run reads from.
+          DEPLOY_ENVIRONMENT: ${{ vars.DEPLOY_ENVIRONMENT }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
