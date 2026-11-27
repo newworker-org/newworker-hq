@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from db_support import (
     RECORD_URL,
@@ -20,7 +21,7 @@ from db_support import (
     unique,
 )
 
-from record_service.db import Data, Task, connect
+from record_service.db import Data, Task, _start_follow_up, connect
 
 NOTE = "Örnek Rapor\n\nÖrnek A.Ş. yeni bir depo açtı. Depo kırk kişiye iş verdi.\n".encode()
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -222,6 +223,76 @@ async def test_a_card_retired_after_the_runner_started_starts_nothing(h: Harness
     assert await follow_ups_of(parent) == []
 
 
+class Recording:
+    """A connection that notes each statement it sends, and can run a step of its own just
+    before a statement that starts with a given text."""
+
+    def __init__(self, conn: Any, before: str = "", then: Any = None) -> None:
+        self.conn, self.before, self.then = conn, before, then
+        self.sent: list[str] = []
+
+    async def fetchval(self, sql: str, *args: Any) -> Any:
+        self.sent.append(" ".join(sql.split()))
+        return await self.conn.fetchval(sql, *args)
+
+    async def execute(self, sql: str, *args: Any) -> Any:
+        flat = " ".join(sql.split())
+        self.sent.append(flat)
+        if self.then is not None and self.before and flat.startswith(self.before):
+            await self.then()
+        return await self.conn.execute(sql, *args)
+
+    def transaction(self) -> Any:
+        return self.conn.transaction()
+
+
+async def parent_task(h: Harness) -> tuple[str, str, Task]:
+    brain = await h.brain()
+    record = await h.drop(brain, f"{unique()}.txt", NOTE)
+    task_id = await h.task(brain, record)
+    # Set aside, so that no other test's runner takes it: these tests call the helper only.
+    await owner("update task set state = 'done' where id = $1", task_id)
+    task = Task(id=task_id, brain_id=brain, worker="parser", input={}, attempts=0)
+    return brain, record, task
+
+
+@in_db
+async def test_a_worker_the_database_does_not_allow_is_not_even_tried(h: Harness) -> None:
+    """follow_up_allowed is asked first: no insert is sent for a worker whose current card does
+    not start on record.parsed, so no refusal has to be caught."""
+    other = unique("ornek-diger")
+    await card_row(other, ["hand"])
+    brain, record, task = await parent_task(h)
+    async with h.data._work(brain) as conn:
+        seen = Recording(conn)
+        assert not await _start_follow_up(seen, task, brain, record, other)
+    assert [s for s in seen.sent if s.startswith("insert")] == []
+    assert len(seen.sent) == 1
+    assert await follow_ups_of(task.id) == []
+
+
+@in_db
+async def test_a_card_retired_between_the_question_and_the_insert_undoes_only_that_insert(
+    h: Harness,
+) -> None:
+    """The insert runs in a savepoint. When the card is retired after follow_up_allowed said
+    yes, the row rule refuses the insert, and the rest of the piece of work goes on."""
+    sorter = unique("ornek-sirala")
+    await card_row(sorter, ["record.parsed"])
+    brain, record, task = await parent_task(h)
+
+    async def retire() -> None:
+        await owner("update worker_card set status = 'retired' where worker = $1", sorter)
+
+    async with h.data._work(brain) as conn:
+        seen = Recording(conn, before="insert into public.task", then=retire)
+        assert not await _start_follow_up(seen, task, brain, record, sorter)
+        assert any(s.startswith("insert into public.task") for s in seen.sent)
+        # The piece of work is still usable: only the savepoint was undone.
+        assert await conn.fetchval("select 1") == 1
+    assert await follow_ups_of(task.id) == []
+
+
 # ---------- step numbers ----------
 
 
@@ -275,6 +346,13 @@ async def test_two_runners_never_write_the_same_step_number(h: Harness) -> None:
             await pool.close()
     assert sorted(written) == list(range(1, 31))
     assert [s["n"] for s in await steps_of(task.id)] == list(range(1, 31))
+    # Every insert that is tried uses up a value of run_step.seq, also one that is skipped
+    # because its number was taken. With the task's row locked, each writer reads the highest
+    # number after the other one wrote it: no insert is tried twice, so no seq is lost.
+    span = await one(
+        "select max(seq) - min(seq) + 1 as span from run_step where task_id = $1", task.id
+    )
+    assert span["span"] == 30
     assert await h.data.end_task(task, "done", "Örnek")
 
 

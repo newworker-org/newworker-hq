@@ -164,7 +164,10 @@ class Data:
         Due means queued with `wake_at` passed, or running with a lease that ran out (its
         runner stopped). A task another runner is taking at this moment is passed over. A
         worker whose switch is off (`worker_switch.paused`) takes no task: its tasks wait,
-        untouched, until it is switched on again (worker.md, loop step 2).
+        untouched, until it is switched on again (worker.md, loop step 2). That holds for a
+        task whose runner died while the switch was off, too: it stays `running`, with its
+        lease run out and no beat, so Live shows it as stuck until the switch goes on and
+        the next runner takes it again.
         """
         async with self._work() as conn:
             row = await conn.fetchrow(

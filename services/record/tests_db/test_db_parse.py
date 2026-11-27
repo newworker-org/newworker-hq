@@ -8,11 +8,14 @@ import io
 import json
 import sys
 import zipfile
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+import asyncpg
 import pytest
 from db_support import (
+    RECORD_URL,
     Harness,
     beat_of,
     fake,
@@ -26,7 +29,7 @@ from db_support import (
 )
 from pdf_builder import Line, Picture, build_pdf
 
-from record_service.db import LeaseLost
+from record_service.db import Data, LeaseLost
 from record_service.reader import read_file
 from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits
@@ -159,15 +162,23 @@ async def test_the_file_s_own_date_is_used_when_the_file_states_none(h: Harness)
 @in_db
 async def test_the_file_s_own_date_is_its_day_in_utc(h: Harness) -> None:
     """record.file_date is a moment. The document's date is the day of that moment in UTC,
-    whatever the time zone it was given in."""
+    whatever the time zone it was given in, and whatever the session's own time zone is: the
+    runner here signs in with UTC+14, where both moments fall on 6 January."""
     brain = await h.brain()
     late = await h.drop(brain, "geç.txt", NOTE.encode(), file_date="2024-01-05T23:30:00-05:00")
     early = await h.drop(
         brain, "erken.txt", NOTE.encode() + b"2", file_date="2024-01-06T01:30:00+03:00"
     )
-    for record in (late, early):
-        await h.task(brain, record)
-        assert await h.runner().run_once()
+    pool = await asyncpg.create_pool(
+        RECORD_URL, min_size=1, max_size=4, server_settings={"timezone": "Pacific/Kiritimati"}
+    )
+    try:
+        far_east = replace(h, data=Data(pool), logs=[])
+        for record in (late, early):
+            await h.task(brain, record)
+            assert await far_east.runner().run_once()
+    finally:
+        await pool.close()
     assert (await record_row(late))["doc_date"] == date(2024, 1, 6)
     assert (await record_row(early))["doc_date"] == date(2024, 1, 5)
 
