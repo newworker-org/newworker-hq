@@ -1,0 +1,439 @@
+"""The record service's one data module. It is the only place with SQL in the service.
+
+  - It signs in as hq_record (RECORD_DATABASE_URL), never as the owner of the tables.
+  - Every function below is one piece of work: one transaction at "read committed" that steps
+    into hq_ingest with "set local role". When it touches a record or a passage it also names
+    the task's Brain with set_config('hq.brain', id, true), and says brain_id in every
+    statement as well. Both last only until the transaction ends.
+  - SQL takes parameters only. Every statement is a fixed text in this file.
+
+The task is ours while `attempts` is still the number we took it with and its state is
+"running". Every write that ends a task checks both, in the same statement, so a runner whose
+lease ran out and was taken over can write nothing: neither the task, nor the record, nor its
+passages.
+"""
+
+import json
+import re
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any, Literal, TypeGuard
+
+import asyncpg
+
+from .reading.wire import Reading
+
+WORKERS = ("parser", "fetcher")
+"""The record service's two workers. The database lets it take only their tasks."""
+
+READABLE = ("received", "failed")
+"""A record in one of these states waits to be read. Any later state means it was read, or
+sorted, or moved: reading it again would set it back."""
+
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_CHUNK = 2000
+"""Passages per insert statement."""
+
+
+class LoginError(Exception):
+    """The login could do more than the record service may, or cannot step into hq_ingest."""
+
+
+class LeaseLost(Exception):
+    """Another runner took the task after our lease ran out. Nothing was written."""
+
+
+@dataclass(frozen=True, slots=True)
+class Task:
+    id: str
+    brain_id: str | None
+    worker: str
+    input: dict[str, Any]
+    attempts: int
+    """The number this runner took the task with. It is the lease's token."""
+
+
+@dataclass(frozen=True, slots=True)
+class RecordToRead:
+    id: str
+    brain_id: str
+    title: str
+    state: str
+    storage_key: str | None
+    mime: str | None
+    sha256: str | None
+    meta: dict[str, Any]
+
+
+StepState = Literal["ok", "failed", "skipped", "blocked"]
+StepKind = Literal["tool", "action", "note"]
+WriteOutcome = Literal["written", "already_read", "not_found"]
+
+
+def is_uuid(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and bool(_UUID.match(value))
+
+
+async def connect(url: str, *, max_size: int = 4) -> asyncpg.Pool:
+    """A small pool: one connection for the work, one for the beat, and a spare."""
+    return await asyncpg.create_pool(url, min_size=1, max_size=max_size, command_timeout=60)
+
+
+class Data:
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        self.pool = pool
+
+    @asynccontextmanager
+    async def _work(self, brain_id: str | None = None) -> AsyncIterator[Any]:
+        """One transaction as hq_ingest. With a Brain, that Brain is named for it alone."""
+        async with self.pool.acquire() as conn, conn.transaction(isolation="read_committed"):
+            await conn.execute("set local role hq_ingest")
+            if brain_id is not None:
+                if not is_uuid(brain_id):
+                    raise ValueError("a Brain id must be a uuid")
+                await conn.execute("select set_config('hq.brain', $1, true)", brain_id)
+            yield conn
+
+    # ---------- the login ----------
+
+    async def check_login(self) -> str:
+        """Refuses a login that could skip the seal or step into another set of rights.
+
+        A superuser, one that skips row rules, the owner of the tables or a member of its
+        role, or one that can step into hq_app, hq_share or hq_maint is refused. It must be
+        able to step into hq_ingest. The runner calls this before it takes a task.
+        """
+        async with self.pool.acquire() as conn, conn.transaction(readonly=True):
+            row = await conn.fetchrow(
+                """select session_user::text as login, (r.rolsuper or r.rolbypassrls) as superuser,
+                          pg_catalog.pg_has_role(session_user, c.relowner, 'MEMBER') as owner,
+                          array(select g from unnest(array['hq_app', 'hq_share', 'hq_maint']) as g
+                                 where pg_catalog.pg_has_role(session_user, g, 'MEMBER')) as others,
+                          pg_catalog.pg_has_role(session_user, 'hq_ingest', 'SET') as ingest
+                     from pg_catalog.pg_roles r, pg_catalog.pg_class c
+                    where r.rolname = session_user and c.oid = 'public.record'::regclass"""
+            )
+        if row is None:
+            raise LoginError("The database did not say who this login is.")
+        use = "Use the hq_record login made by pnpm db:logins (RECORD_DATABASE_URL)."
+        login = row["login"]
+        if row["superuser"] or row["owner"]:
+            raise LoginError(
+                f'The record service signs in to the database as "{login}", which can skip the '
+                f"Brain seal (a superuser, or the owner of the tables or a member of its role). "
+                f"{use}"
+            )
+        if row["others"]:
+            raise LoginError(
+                f'The record service signs in to the database as "{login}", which can step '
+                f"into {', '.join(row['others'])}. It may step into hq_ingest only. {use}"
+            )
+        if not row["ingest"]:
+            raise LoginError(
+                f'The record service signs in to the database as "{login}", which cannot step '
+                f"into hq_ingest. {use}"
+            )
+        async with self._work() as conn:
+            await conn.execute("select 1")
+        return str(login)
+
+    # ---------- tasks ----------
+
+    async def take_task(
+        self, lease_seconds: float, workers: Sequence[str] = WORKERS
+    ) -> Task | None:
+        """The next due task of our workers, with a lease. None when nothing is due.
+
+        Due means queued with `wake_at` passed, or running with a lease that ran out (its
+        runner stopped). A task another runner is taking at this moment is passed over.
+        """
+        async with self._work() as conn:
+            row = await conn.fetchrow(
+                """with next as (
+                     select id from public.task
+                      where worker = any($1::text[])
+                        and ((state = 'queued' and wake_at <= now())
+                          or (state = 'running' and (lease_until is null or lease_until < now())))
+                      order by wake_at, created_at
+                      limit 1
+                      for update skip locked
+                   )
+                   update public.task t
+                      set state = 'running', attempts = t.attempts + 1,
+                          lease_until = now() + make_interval(secs => $2)
+                     from next where t.id = next.id
+                   returning t.id::text as id, t.brain_id::text as brain_id, t.worker,
+                             t.input::text as input, t.attempts""",
+                list(workers),
+                float(lease_seconds),
+            )
+        if row is None:
+            return None
+        try:
+            given = json.loads(row["input"])
+        except ValueError:
+            given = {}
+        return Task(
+            id=row["id"],
+            brain_id=row["brain_id"],
+            worker=row["worker"],
+            input=given if isinstance(given, dict) else {},
+            attempts=row["attempts"],
+        )
+
+    async def beat(self, task: Task, target: str, lease_seconds: float) -> bool:
+        """Renews the lease and rewrites the beat. False when the task is no longer ours."""
+        async with self._work() as conn:
+            renewed = await conn.execute(
+                """update public.task set lease_until = now() + make_interval(secs => $3)
+                    where id = $1 and attempts = $2 and state = 'running'""",
+                task.id,
+                task.attempts,
+                float(lease_seconds),
+            )
+            if renewed != "UPDATE 1":
+                return False
+            await conn.execute(
+                """insert into public.worker_beat (worker, task_id, state, target, at)
+                   values ($1, $2, 'working', $3, now())
+                   on conflict (worker, task_id) do update
+                      set state = excluded.state, target = excluded.target, at = excluded.at""",
+                task.worker,
+                task.id,
+                target,
+            )
+        return True
+
+    async def end_beat(self, task: Task) -> None:
+        async with self._work() as conn:
+            await conn.execute(
+                "delete from public.worker_beat where worker = $1 and task_id = $2",
+                task.worker,
+                task.id,
+            )
+
+    async def end_task(self, task: Task, state: Literal["done", "failed"], handover: str) -> bool:
+        """Ends a task that touched no knowledge. False when it is no longer ours."""
+        async with self._work() as conn:
+            done = await conn.execute(
+                """update public.task set state = $3, handover = $4, lease_until = null
+                    where id = $1 and attempts = $2 and state = 'running'""",
+                task.id,
+                task.attempts,
+                state,
+                handover,
+            )
+        return bool(done == "UPDATE 1")
+
+    async def give_back(
+        self, task: Task, wait_seconds: float, handover: str, *, count_attempt: bool = True
+    ) -> bool:
+        """Puts the task back in the queue, due again after `wait_seconds`. Without
+        `count_attempt` (the runner is stopping), the take is not counted."""
+        async with self._work() as conn:
+            done = await conn.execute(
+                """update public.task
+                      set state = 'queued', wake_at = now() + make_interval(secs => $3),
+                          lease_until = null, handover = $4,
+                          attempts = attempts - case when $5 then 0 else 1 end
+                    where id = $1 and attempts = $2 and state = 'running'""",
+                task.id,
+                task.attempts,
+                float(wait_seconds),
+                handover,
+                count_attempt,
+            )
+        return bool(done == "UPDATE 1")
+
+    # ---------- steps ----------
+
+    async def add_step(
+        self,
+        task: Task,
+        *,
+        kind: StepKind,
+        verb: str,
+        target: str | None,
+        state: StepState,
+        ms: int | None = None,
+        error: str | None = None,
+    ) -> int:
+        """Writes one step, in a short piece of work of its own (events.md). Returns its n.
+
+        hq_ingest may add steps but not read them, so it cannot ask for the highest n. It
+        starts at the task's attempt and moves up past any number already taken.
+        """
+        async with self._work() as conn:
+            for n in range(max(1, task.attempts), max(1, task.attempts) + 1000):
+                added = await conn.execute(
+                    """insert into public.run_step
+                         (task_id, n, brain_id, worker, kind, verb, target, state, cost_usd,
+                          ms, error)
+                       values ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10)
+                       on conflict do nothing""",
+                    task.id,
+                    n,
+                    task.brain_id,
+                    task.worker,
+                    kind,
+                    verb,
+                    target,
+                    state,
+                    ms,
+                    error,
+                )
+                if added == "INSERT 0 1":
+                    return n
+        raise RuntimeError("no free step number in a thousand tries")
+
+    # ---------- records and passages, in the task's Brain ----------
+
+    async def record_to_read(self, task: Task, record_id: str) -> RecordToRead | None:
+        """The record this task names, in the task's Brain. None when the Brain has no such
+        record: also when the record is in another Brain, because the seal hides it."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            row = await conn.fetchrow(
+                """select id::text as id, brain_id::text as brain_id, title, state, storage_key,
+                          mime, sha256, meta::text as meta
+                     from public.record where id = $1 and brain_id = $2""",
+                record_id,
+                brain,
+            )
+        if row is None:
+            return None
+        meta = json.loads(row["meta"])
+        return RecordToRead(
+            id=row["id"],
+            brain_id=row["brain_id"],
+            title=row["title"],
+            state=row["state"],
+            storage_key=row["storage_key"],
+            mime=row["mime"],
+            sha256=row["sha256"],
+            meta=meta if isinstance(meta, dict) else {},
+        )
+
+    async def write_reading(
+        self,
+        task: Task,
+        record_id: str,
+        reading: Reading,
+        *,
+        text_key: str | None,
+        handover: str,
+    ) -> WriteOutcome:
+        """Writes what the reader found and ends the task as done, in one transaction.
+
+        The passages are written only when the record waits to be read and has none yet. So
+        a record read twice never has its passages twice. The record's level is not touched:
+        each passage takes its record's level from the database.
+        Raises LeaseLost, and writes nothing, when the task is no longer ours.
+        """
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            found = await conn.fetchrow(
+                """select r.state,
+                          exists (select 1 from public.passage p
+                                   where p.record_id = r.id and p.brain_id = $2) as has_passages
+                     from public.record r where r.id = $1 and r.brain_id = $2
+                      for update""",
+                record_id,
+                brain,
+            )
+            outcome: WriteOutcome
+            if found is None:
+                outcome = "not_found"
+            elif found["state"] not in READABLE or found["has_passages"]:
+                outcome = "already_read"
+                handover = f"Already read (the record is {found['state']}). Nothing written again."
+            else:
+                outcome = "written"
+            await _end_ours(conn, task, "done" if outcome != "not_found" else "failed", handover)
+            if outcome != "written":
+                return outcome
+
+            if reading.state == "parsed":
+                for at in range(0, len(reading.passages), _CHUNK):
+                    chunk = reading.passages[at : at + _CHUNK]
+                    await conn.execute(
+                        """insert into public.passage
+                             (record_id, page, start_char, end_char, body, context)
+                           select $1, page, start_char, end_char, body, context
+                             from unnest($2::int[], $3::int[], $4::int[], $5::text[], $6::text[])
+                                  as p (page, start_char, end_char, body, context)""",
+                        record_id,
+                        [p.page for p in chunk],
+                        [p.start_char for p in chunk],
+                        [p.end_char for p in chunk],
+                        [reading.body(p) for p in chunk],
+                        [p.context or None for p in chunk],
+                    )
+            meta: dict[str, Any] = {}
+            if reading.reason:
+                meta["reason"] = reading.reason
+            if reading.state == "parsed" and reading.slow_pages:
+                meta["ocr_pages"] = list(reading.slow_pages)
+            if reading.cut:
+                meta["cut"] = list(reading.cut)
+            if reading.author:
+                meta["author"] = reading.author
+            await conn.execute(
+                """update public.record
+                      set state = $3, title = coalesce($4, title), lang = $5, pages = $6,
+                          doc_date = $7, doc_date_basis = $8, text_key = $9,
+                          mime = coalesce($10, mime),
+                          meta = (meta - 'reason' - 'ocr_pages' - 'cut' - 'author') || $11::jsonb
+                    where id = $1 and brain_id = $2""",
+                record_id,
+                brain,
+                reading.state,
+                reading.title,
+                None if reading.lang == "unknown" else reading.lang,
+                reading.pages_count,
+                reading.doc_date,
+                reading.doc_date_basis,
+                text_key,
+                reading.mime,
+                json.dumps(meta, ensure_ascii=False),
+            )
+        return outcome
+
+    async def write_failure(
+        self, task: Task, record_id: str | None, reason: str, handover: str
+    ) -> None:
+        """Ends the task as failed. A record that waits to be read becomes "failed", with the
+        reason in its meta. Raises LeaseLost, and writes nothing, when the task is not ours."""
+        async with self._work(_brain_of(task)) as conn:
+            await _end_ours(conn, task, "failed", handover)
+            if record_id is not None:
+                await conn.execute(
+                    """update public.record
+                          set state = 'failed',
+                              meta = meta || jsonb_build_object('reason', $3::text)
+                        where id = $1 and brain_id = $2 and state = any($4::text[])""",
+                    record_id,
+                    task.brain_id,
+                    reason,
+                    list(READABLE),
+                )
+
+
+def _brain_of(task: Task) -> str:
+    if task.brain_id is None:
+        raise ValueError("this task names no Brain")
+    return task.brain_id
+
+
+async def _end_ours(conn: Any, task: Task, state: str, handover: str) -> None:
+    done = await conn.execute(
+        """update public.task set state = $3, handover = $4, lease_until = null
+            where id = $1 and attempts = $2 and state = 'running'""",
+        task.id,
+        task.attempts,
+        state,
+        handover,
+    )
+    if done != "UPDATE 1":
+        raise LeaseLost(task.id)
