@@ -11,6 +11,10 @@
 // left out and counted. The limits of the contract hold: 50 MB a file, 500 files a drop.
 // Each file is read once: copied to a private folder while it is hashed, so the copy that is
 // stored is the file its SHA-256 names, even if the file changes while it is kept.
+// The file's own date (record.file_date) is the modified time of the very file that is copied,
+// read from the open handle, so it belongs to the bytes the SHA-256 names. The stored copy has
+// no such date: writing it makes a new file with the time of the copy, which nothing reads.
+// A date before 1980 or more than a day ahead is not kept (trustedDate): the column stays empty.
 // Sorting, and moving a file dropped on Home to another Brain, are not done here.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -37,6 +41,19 @@ type Walk = { files: Found[]; hidden: number; links: number };
 export function storageDir(env: NodeJS.ProcessEnv): string {
   const given = env.STORAGE_DIR?.trim() || "./.storage";
   return isAbsolute(given) ? given : resolve(REPO, given);
+}
+
+const EARLIEST = Date.UTC(1980, 0, 1);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The file's own date, or null when it cannot be one: before 1980 (an epoch or zero time from
+ * unzipping or copying) or more than a day after now (a wrong clock). A null date tells the
+ * reader the file has none, so it never starts a claim in 1970 or 2100.
+ */
+export function trustedDate(at: Date, now: Date): Date | null {
+  const t = at.getTime();
+  return Number.isNaN(t) || t < EARLIEST || t > now.getTime() + DAY_MS ? null : at;
 }
 
 async function walk(target: string): Promise<Walk> {
@@ -77,7 +94,9 @@ async function walk(target: string): Promise<Walk> {
 
 class TooLarge extends Error {}
 
-export type Copy = { copy: string; sha256: string; bytes: number } | { tooLarge: number };
+export type Copy =
+  | { copy: string; sha256: string; bytes: number; mtime: Date }
+  | { tooLarge: number };
 
 /** Reads the file once: into a copy in `folder`, hashing what it copies. A link put in the
  * file's place after the walk is not followed. Stops past the size limit. */
@@ -86,7 +105,9 @@ export async function copyAndHash(full: string, folder: string): Promise<Copy> {
   const hash = createHash("sha256");
   let bytes = 0;
   const source = await open(full, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  let mtime: Date;
   try {
+    mtime = (await source.stat()).mtime;
     await pipeline(
       source.createReadStream(),
       async function* (chunks: AsyncIterable<Buffer>) {
@@ -106,7 +127,7 @@ export async function copyAndHash(full: string, folder: string): Promise<Copy> {
   } finally {
     await source.close().catch(() => undefined);
   }
-  return { copy, sha256: hash.digest("hex"), bytes };
+  return { copy, sha256: hash.digest("hex"), bytes, mtime };
 }
 
 const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
@@ -182,6 +203,10 @@ export async function fileKeep(
             say(`seen before, skipped: ${shown} (the same file as "${printable(sameAs)}")`);
             continue;
           }
+          const fileDate = trustedDate(got.mtime, new Date());
+          if (!fileDate) {
+            say(`no usable date, left empty: ${shown} (modified ${got.mtime.toISOString()})`);
+          }
           const storageKey = rawKey(brain.id, got.sha256);
           const body = Readable.toWeb(createReadStream(got.copy)) as ReadableStream<Uint8Array>;
           await store.put(storageKey, body, got.bytes);
@@ -193,7 +218,7 @@ export async function fileKeep(
             sha256: got.sha256,
             storageKey,
             batchId,
-            fileDate: file.mtime,
+            fileDate,
           });
           if (result.kept) {
             kept += 1;

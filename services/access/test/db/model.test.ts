@@ -5,6 +5,7 @@
 // The month's cap counts every step of the month, and this is the only test file that writes
 // steps with a cost, so its tests run one after the other and own the "month" budget row.
 
+import { join } from "node:path";
 import { liveReply } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -28,13 +29,15 @@ import {
   monthWindow,
 } from "../../src/model/index.js";
 import { TRY_WORKER, tryModel } from "../../src/model/try.js";
-import { nodePool } from "../../src/platform/node.js";
+import { folderCards, nodePool } from "../../src/platform/node.js";
 import type { Cards } from "../../src/platform/types.js";
 import { EXAMPLE_ANTHROPIC_KEY } from "../../src/settings.js";
 import { startBeat } from "../../src/work/beat.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
+
+const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 
 const BASE = "ornek-model-a"; // routed for "read": every price, a long tier above 1,000 tokens
 const DATED = "ornek-model-dated"; // routed for "check": three prices with three dates
@@ -1052,7 +1055,7 @@ describe("pnpm model:try", () => {
     const result = await tryModel({
       data: h.data,
       provider: fake,
-      cards: fakeCards({}),
+      cards: folderCards(join(REPO, "workers")),
       clock: h.clock,
       log: (l) => logs.push(l),
     });
@@ -1081,6 +1084,56 @@ describe("pnpm model:try", () => {
       cost_usd: 0.000126,
     });
     expect(result.lines.join("\n")).toMatch(/cost: \$0\.000126/);
+  });
+
+  it("the card in workers/ gives the step a worker_version and the call a cap of its own", async () => {
+    const cards = folderCards(join(REPO, "workers"));
+    expect(await cards.get(TRY_WORKER)).toEqual({
+      worker: TRY_WORKER,
+      version: 1,
+      budgetUsd: "0.01",
+      keepMessages: false,
+    });
+    const result = await tryModel({
+      data: h.data,
+      provider: fake,
+      cards,
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+    expect(result.ok).toBe(true);
+    const tasks = await asOwner<{ id: string }>(
+      "select id from task where worker = $1 order by created_at desc limit 1",
+      [TRY_WORKER],
+    );
+    expect((await stepsOf(tasks[0]?.id ?? ""))[0]?.worker_version).toBe(1);
+  });
+
+  it("the card's cap refuses a call over its budget, and nothing is sent", async () => {
+    const real = await folderCards(join(REPO, "workers")).get(TRY_WORKER);
+    const cards = fakeCards({ [TRY_WORKER]: { ...real, budgetUsd: "0.00001" } });
+    const before = fake.sent.length;
+    const result = await tryModel({
+      data: h.data,
+      provider: fake,
+      cards,
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+    expect(result.ok).toBe(false);
+    expect(fake.sent).toHaveLength(before);
+  });
+
+  it("without a card there is no call", async () => {
+    const result = await tryModel({
+      data: h.data,
+      provider: fake,
+      cards: fakeCards({}),
+      clock: h.clock,
+      log: (l) => logs.push(l),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.lines.join(" ")).toMatch(/no card/);
   });
 
   it("without a key, or with the fake one from .env.example: a plain message, no call", async () => {
@@ -1134,7 +1187,7 @@ describe("pnpm model:try", () => {
     const result = await tryModel({
       data: broken,
       provider: fake,
-      cards: fakeCards({}),
+      cards: folderCards(join(REPO, "workers")),
       clock: h.clock,
       log: (l) => logs.push(l),
     });

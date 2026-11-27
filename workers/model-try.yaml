@@ -1,0 +1,17 @@
+# The card for the test call of "pnpm model:try" (services/access/src/model/try.ts).
+# Format: docs/contracts/worker.md. It is not part of the worker table of the plan: it only
+# gives that one task a card version and a small cap of its own.
+worker: model-try
+team: intake
+name: Model try
+job: read
+does: Says hello in Turkish in three words, so a person can see one real model call and its cost.
+starts_on: [hand]
+reads: []
+writes: []
+write_mode: direct
+tools: []
+budget: {usd: 0.01, tool_calls: 0, seconds: 30}
+keep_messages: false
+instructions: |
+  Answer the one short request in the task. Write nothing to the Brain.

@@ -31,10 +31,7 @@ export type KeptFile = {
   sha256: string;
   storageKey: string;
   batchId: string | null;
-  /**
-   * The file's own modification time where it came from: record.file_date (intake.md, "The
-   * file's own date"). Never the time the copy was made.
-   */
+  /** The file's own modified time as it arrived: written to record.file_date (intake.md). */
   fileDate: Date | null;
 };
 

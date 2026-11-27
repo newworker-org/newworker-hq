@@ -57,13 +57,15 @@ type RecordRow = {
   storage_key: string;
   batch_id: string | null;
   meta: Record<string, string>;
-  file_date: Date | null;
+  file_date: string | null;
 };
 
 const recordsOf = (brainId: string) =>
   asOwner<RecordRow>(
     `select id, title, path, origin, kind, sensitivity, state, sha256, bytes, storage_key,
-            batch_id, meta, file_date from record where brain_id = $1 order by title`,
+            batch_id, meta,
+            to_char(file_date at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as file_date
+       from record where brain_id = $1 order by title`,
     [brainId],
     true,
   );
@@ -92,12 +94,46 @@ function folder() {
   writeFileSync(join(top, ".gizli.txt"), "gizli");
   writeFileSync(join(top, ".git", "config"), "x");
   symlinkSync(join(top, "not.md"), join(top, "bağlantı.md"));
-  const day = new Date(2024, 0, 5, 12, 0);
+  const day = new Date("2024-01-05T00:00:00.250Z");
   utimesSync(join(top, "Teklifler", "2026", "teklif.txt"), day, day);
+  const other = new Date("2023-06-01T08:30:15.000Z");
+  utimesSync(join(top, "not.md"), other, other);
   return { root, top };
 }
 
 describe("pnpm file:keep", () => {
+  it("a date that cannot be right is left empty and said", async () => {
+    const brain = await newBrain();
+    const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const dir = mkdtempSync(join(tmpdir(), "hq-bad-"));
+    const epoch = join(dir, "sifir.txt");
+    const future = join(dir, "gelecek.txt");
+    writeFileSync(epoch, "Örnek sıfır tarih");
+    writeFileSync(future, "Örnek gelecek tarih");
+    utimesSync(epoch, new Date(0), new Date(0));
+    utimesSync(future, new Date("2100-01-01T00:00:00Z"), new Date("2100-01-01T00:00:00Z"));
+    const done = await keep(brain.slug, dir, store);
+    expect(done.status).toBe(0);
+    expect(done.lines.filter((l) => l.startsWith("no usable date, left empty:"))).toHaveLength(2);
+    for (const r of await recordsOf(brain.id)) {
+      expect(r.file_date).toBeNull();
+      expect(r.meta.file_date).toBeUndefined();
+    }
+  });
+
+  it("a single file: record.file_date is the file's own modified time, not today", async () => {
+    const brain = await newBrain();
+    const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const dir = mkdtempSync(join(tmpdir(), "hq-one-"));
+    const file = join(dir, "eski.txt");
+    writeFileSync(file, "Örnek eski dosya.");
+    const old = new Date("2019-03-04T10:20:30.000Z");
+    utimesSync(file, old, old);
+    expect((await keep(brain.slug, file, store)).status).toBe(0);
+    const [row] = await recordsOf(brain.id);
+    expect(row?.file_date).toBe("2019-03-04T10:20:30.000Z");
+  });
+
   it("keeps a folder as one batch: copies, records at level 3 and a parser task each", async () => {
     const brain = await newBrain();
     const other = await newBrain();
@@ -136,10 +172,11 @@ describe("pnpm file:keep", () => {
       expect(Number(r.bytes)).toBe(Buffer.byteLength(copy));
       expect(r.meta.file_name).toBe(r.title);
     }
-    // The file's own modification time goes into record.file_date, not into meta.
-    expect(records[1]?.file_date?.getTime()).toBe(new Date(2024, 0, 5, 12, 0).getTime());
+    // The record service reads the column. Nothing goes into meta.file_date any more.
     for (const r of records) expect(r.meta.file_date).toBeUndefined();
-    expect(records[0]?.file_date).toBeInstanceOf(Date);
+    // The column holds each file's own modified time, to the second, never today.
+    expect(records[0]?.file_date).toBe("2023-06-01T08:30:15.000Z");
+    expect(records[1]?.file_date).toBe("2024-01-05T00:00:00.250Z");
 
     const tasks = await tasksOf(brain.id);
     const byDedupe = (a: { dedupe: string }, b: { dedupe: string }) =>
