@@ -4,6 +4,7 @@
 -- on a freshly migrated database, as the owner of the tables. Everything is rolled back at the end.
 -- scripts/check-db.ts holds the list of probe numbers. A probe that is removed here fails the check there.
 -- A probe keeps its number for good. Probes 82 to 93 were added later and stand next to the probes they belong with.
+-- Probes 94 to 103 came with migration 0004 and stand together in part 5b.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -464,11 +465,13 @@ select set_config('hq.brain', '', true) as _;
 select pg_temp.same('p52 the record service with no Brain named reads no record',
   ((select count(*) from record) + (select count(*) from passage))::text, '0');
 reset role;
-select pg_temp.all_fail('p53 the record service reads no claim, thing, summary, tie, person, session, link, budget, step, Queue item or audit line', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+-- Since 0004 the record service reads the step numbers, the switches and the current cards of its own two
+-- workers. Probes 94 to 97 hold it to exactly those, in place of the three reads that p53 named here before.
+select pg_temp.all_fail('p53 the record service reads no claim, thing, summary, tie, person, session, link, budget, Queue item or audit line', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
   'select count(*) from claim', 'select count(*) from thing', 'select count(*) from section_summary', 'select count(*) from claim_tie',
   'select count(*) from person', 'select count(*) from session', 'select count(*) from share_link', 'select count(*) from share_open',
-  'select count(*) from budget', 'select count(*) from audit', 'select count(*) from run_step', 'select count(*) from queue_item',
-  'select count(*) from model_route', 'select count(*) from model_price', 'select count(*) from worker_card', 'select count(*) from worker_switch',
+  'select count(*) from budget', 'select count(*) from audit', 'select count(*) from queue_item',
+  'select count(*) from model_route', 'select count(*) from model_price',
   'select summary from brain', 'select next_meeting from brain']);
 select pg_temp.must_work('p54 the record service may take and finish a task of its own', 'hq_ingest', '',
   $q$update task set state = 'done', attempts = attempts + 1, lease_until = null, handover = 'read 3 pages' where id = '00000000-0000-0000-0000-000000000071'$q$);
@@ -477,7 +480,7 @@ select pg_temp.must_work('p55 the record service may lock the next task of its o
 select pg_temp.must_work('p56 the record service cannot touch a task of the access service: no row is changed', 'hq_ingest', '',
   $q$update task set state = 'failed' where id = '00000000-0000-0000-0000-000000000072'$q$, 0);
 select pg_temp.all_fail('p57 the record service cannot change a task''s budget, input, worker or Brain, nor make or delete a task', '42501', 'hq_ingest', '', array[
-  'update task set budget_usd = 100', 'update task set spent_usd = 0', $q$update task set input = '{}'$q$, $q$update task set worker = 'parser'$q$,
+  'update task set budget_usd = 100', 'update task set spent_usd = 0', 'update task set held_usd = 0', $q$update task set input = '{}'$q$, $q$update task set worker = 'parser'$q$,
   'update task set brain_id = null', 'update task set dry_run = true', $q$insert into task (worker, trigger) values ('parser', 'event')$q$, 'delete from task']);
 select pg_temp.must_work('p58 the record service may write a step of its own worker on its own task', 'hq_ingest', '',
   $q$insert into run_step (task_id, n, brain_id, worker, kind, verb) values ('00000000-0000-0000-0000-000000000071', 1, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'read')$q$);
@@ -510,6 +513,86 @@ select pg_temp.all_fail('p64 the record service cannot write into another Brain,
   $q$insert into passage (brain_id, record_id, body) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1', 'x')$q$,
   'delete from record', 'delete from passage', $q$update brain set name = 'x'$q$,
   $q$insert into claim (brain_id, kind, section_code, short, body, origin) values (current_brain(), 'guess', 'B', 'x', 'x', 'hand')$q$]);
+
+-- ---------- 5b. what the record service may do since 0004 ----------
+-- As the owner: a parser task in Brain B, one step on each of the three tasks, switches and cards.
+-- "sorter" starts on record.parsed, "planner" on a schedule, "ornek-bekleyen" only in a card that waits.
+insert into task (id, brain_id, worker, kind, trigger) values
+  ('00000000-0000-0000-0000-000000000073', '00000000-0000-0000-0000-00000000000b', 'parser', 'intake', 'event');
+insert into run_step (task_id, n, brain_id, worker, kind, verb, message) values
+  ('00000000-0000-0000-0000-000000000071', 1, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'read', '{"x": "Örnek A"}'),
+  ('00000000-0000-0000-0000-000000000072', 1, '00000000-0000-0000-0000-00000000000a', 'reader', 'model', 'read', '{"x": "Örnek A"}'),
+  ('00000000-0000-0000-0000-000000000073', 1, '00000000-0000-0000-0000-00000000000b', 'parser', 'tool', 'read', '{"x": "Örnek B"}');
+insert into worker_switch (worker, paused) values ('parser', true), ('fetcher', false), ('reader', true);
+insert into worker_card (worker, n, card, status) values
+  ('parser',         1, '{"starts_on": ["hand"]}',          'current'),
+  ('parser',         2, '{"starts_on": ["record.parsed"]}', 'waiting'),
+  ('fetcher',        1, '{"starts_on": ["hand"]}',          'retired'),
+  ('sorter',         1, '{"starts_on": ["record.parsed"]}', 'current'),
+  ('planner',        1, '{"starts_on": ["schedule"]}',      'current'),
+  ('ornek-bekleyen', 1, '{"starts_on": ["record.parsed"]}', 'waiting');
+
+set local role hq_ingest;
+select pg_temp.same('p94 the record service reads the switches and only the current cards of its own two workers',
+  (select string_agg(worker || '=' || paused, ', ' order by worker) from worker_switch) || ' | '
+  || (select string_agg(worker || ' ' || n, ', ' order by worker, n) from worker_card),
+  'fetcher=false, parser=true | parser 1');
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select set_config('probe.in_a', (select coalesce(string_agg(task_id || '/' || n, ', ' order by task_id, n), 'none') from run_step), true) as _;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+select set_config('probe.in_b', (select coalesce(string_agg(task_id || '/' || n, ', ' order by task_id, n), 'none') from run_step), true) as _;
+select set_config('hq.brain', '', true) as _;
+select pg_temp.same('p95 the record service reads the step numbers of its own workers'' tasks in the Brain it named, and no other',
+  current_setting('probe.in_a') || ' | ' || current_setting('probe.in_b') || ' | ' || (select count(*) from run_step),
+  '00000000-0000-0000-0000-000000000071/1 | 00000000-0000-0000-0000-000000000073/1 | 0');
+reset role;
+select pg_temp.all_fail('p96 the record service reads nothing of a step but its task and number, and cannot change a step', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  'select * from run_step', 'select verb from run_step', 'select message from run_step', 'select cost_usd from run_step',
+  'select target from run_step', 'select error from run_step', 'select worker from run_step', 'select brain_id from run_step',
+  'select tokens_in from run_step', 'select seq from run_step', 'update run_step set n = 9', 'delete from run_step']);
+select pg_temp.all_fail('p97 the record service cannot read who wrote a card, nor change a card or a switch', '42501', 'hq_ingest', '', array[
+  'select created_by from worker_card', 'select * from worker_card', $q$update worker_card set status = 'current'$q$,
+  $q$insert into worker_card (worker, n, card, status) values ('parser', 9, '{}', 'current')$q$, 'delete from worker_card',
+  'update worker_switch set paused = false', $q$insert into worker_switch (worker) values ('ornek')$q$, 'delete from worker_switch']);
+select pg_temp.must_work('p98 the record service may skip a step number that is taken', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into run_step (task_id, n, brain_id, worker, kind, verb) values ('00000000-0000-0000-0000-000000000071', 1, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'read')
+     on conflict (task_id, n) do nothing$q$, 0);
+select pg_temp.must_work('p99 the record service may start a follow-up task for a worker whose current card starts on record.parsed', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, input, parent_id, dedupe) values (current_brain(), 'sorter', 'intake', 'event',
+     '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071', 'sort:00000000-0000-0000-0000-0000000000a2')$q$);
+select pg_temp.all_fail('p100 a follow-up task is for a worker that starts on record.parsed, after a task of its own, in the Brain it named, with no money', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into task (brain_id, worker, trigger, parent_id) values ('00000000-0000-0000-0000-00000000000b', 'sorter', 'event', '00000000-0000-0000-0000-000000000073')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (null, 'sorter', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'planner', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'ornek-bekleyen', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'ornek-kartsiz', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'parser', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'sorter', 'event', null)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000072')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000073')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'sorter', 'hand', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, budget_usd) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', 1)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, spent_usd) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', 0)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, held_usd) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', 0)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, state) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', 'running')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, asked_by) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', null)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, dry_run) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', false)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, wake_at) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', now())$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, attempts) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', 0)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, lease_until) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', null)$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id, handover) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071', null)$q$,
+  $q$insert into task (id, brain_id, worker, trigger, parent_id) values (gen_random_uuid(), current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071') returning id$q$]);
+select pg_temp.all_fail('p101 a follow-up task cannot cross Brains, whichever Brain is named', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000b', array[
+  $q$insert into task (brain_id, worker, trigger, parent_id) values (current_brain(), 'sorter', 'event', '00000000-0000-0000-0000-000000000071')$q$,
+  $q$insert into task (brain_id, worker, trigger, parent_id) values ('00000000-0000-0000-0000-00000000000a', 'sorter', 'event', '00000000-0000-0000-0000-000000000071')$q$]);
+select pg_temp.all_fail('p102 a share link cannot read the file''s date, a card or a switch, nor ask whether a follow-up is allowed', '42501', 'hq_share', '', array[
+  'select file_date from record', 'select count(*) from worker_card', 'select count(*) from worker_switch',
+  'select follow_up_allowed(null, null, null)'], 'good-token');
+set local role hq_app;
+select pg_temp.same('p103 the access service still reads every card and switch',
+  (select count(*) from worker_switch) || ' ' || (select count(*) from worker_card), '3 6');
+reset role;
 
 -- ---------- 6. when a level changes, what rests on it follows ----------
 -- The record service sorts the dropped file down to level 2. It cannot touch a claim: the database moves them.

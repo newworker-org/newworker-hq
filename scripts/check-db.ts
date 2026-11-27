@@ -19,7 +19,7 @@ import { CONFIG_DIR, loadConfig, REPO_ROOT } from "./lib/config.js";
 import { createScratchDatabase, databaseUrl, run, withClient } from "./lib/db.js";
 import { ensureLogins, LOGINS, loginUrls } from "./lib/logins.js";
 import { MIGRATIONS_DIR, migrate, migrationFiles } from "./lib/migrate.js";
-import { isProbeLine, probePassed } from "./lib/probes.js";
+import { isProbeLine, probeId, probePassed } from "./lib/probes.js";
 import { seed } from "./lib/seed.js";
 
 const ok = (line: string) => console.log(`  ok  ${line}`);
@@ -46,8 +46,11 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 93;
-const PROBE_IDS = Array.from({ length: PROBES }, (_, i) => `p${String(i + 1).padStart(2, "0")}`);
+const PROBES = 103;
+const PROBE_IDS = Array.from(
+  { length: PROBES },
+  (_, i) => `p${String(i + 1).padStart(2, "0")}`,
+).sort();
 
 const scratch = await createScratchDatabase(databaseUrl());
 try {
@@ -270,7 +273,7 @@ try {
       .filter((v): v is string => typeof v === "string" && isProbeLine(v));
   });
   assert.deepEqual(
-    answers.map((a) => a.slice(0, 3)).sort(),
+    answers.map(probeId).sort(),
     PROBE_IDS,
     "the leak probes that answered are not p01 to the last one, each once",
   );

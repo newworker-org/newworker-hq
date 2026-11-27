@@ -45,6 +45,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   section: ["CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))"],
   // mirrored by runStep.cost_usd: never below zero, and a real number (not NaN, not infinite)
   run_step: ["CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))"],
+  // mirrored by task.held_usd: never below zero, and a real number (not NaN, not infinite)
+  task: ["CHECK (((held_usd >= (0)::numeric) AND (held_usd < 'Infinity'::numeric)))"],
   // mirrored by shareOpen.seconds: between no time and one day
   share_open: ["CHECK (((seconds IS NULL) OR ((seconds >= 0) AND (seconds <= 86400))))"],
   section_summary: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],

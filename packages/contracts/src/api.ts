@@ -92,6 +92,9 @@ export const liveStep = runStep
     cost_usd: z.number().nonnegative(),
     brain_slug: z.string().nullable(),
     brain_name: z.string().nullable(),
+    // The 1-hour cache writes. The access service sends it from task A1c on; until then it may
+    // be left out, and the screen takes a missing one as empty.
+    tokens_cache_write_1h: z.number().int().nullable().optional(),
   });
 /** The cursor is the highest seq sent, as text. The screen sends back the last one it got. */
 export const liveReply = z.object({ steps: z.array(liveStep), cursor: z.string() });
