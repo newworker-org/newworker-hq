@@ -24,7 +24,8 @@
     "dev:hq": "pnpm --filter @hq/app dev",
     "dev:record": "cd services/record && uv run uvicorn --app-dir src record_service.app:app --reload --port 8788",
     "people:add": "tsx services/access/src/cli/people.ts add",
-    "people:off": "tsx services/access/src/cli/people.ts off"
+    "people:off": "tsx services/access/src/cli/people.ts off",
+    "model:try": "tsx services/access/src/cli/model-try.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

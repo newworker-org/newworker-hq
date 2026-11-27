@@ -2,13 +2,36 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { extname, resolve, sep } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
+import { CORE_SCHEMA, load } from "js-yaml";
 import pg from "pg";
+import { readCard, WORKER_NAME } from "../model/cards.js";
 import type { Settings } from "../settings.js";
 import { remoteAccessKeys } from "./access-keys.js";
-import type { Assets, Clock, Crypto, DbPool, Platform } from "./types.js";
+import type { Assets, Cards, Clock, Crypto, DbPool, Platform } from "./types.js";
 
 export const nodeClock: Clock = { now: () => new Date() };
+
+/**
+ * Worker cards from a folder (workers/ in the repository): <worker>.yaml, read each time it is
+ * asked for, so an edited card counts at once. No file: no card. A file that cannot be read as
+ * a card throws. A name that is not a plain worker name is never looked up as a file.
+ */
+export function folderCards(folder: string): Cards {
+  return {
+    async get(worker) {
+      if (!WORKER_NAME.test(worker)) throw new Error(`"${worker}" is not a worker's name`);
+      let text: string;
+      try {
+        text = await readFile(join(folder, `${worker}.yaml`), "utf8");
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw cause;
+      }
+      return readCard(worker, load(text, { schema: CORE_SCHEMA }));
+    },
+  };
+}
 
 export const nodeCrypto: Crypto = {
   randomToken: () => randomBytes(32).toString("base64url"),
