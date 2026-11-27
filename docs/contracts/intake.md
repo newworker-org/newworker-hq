@@ -17,7 +17,7 @@ Drag files or folders onto a Brain, or onto Home. The Brain keeps them, reads th
 { "record_id": "<uuid>" }
 ```
 
-**The file's own date.** The Keep step writes the file's original modification time into `record.file_date`, as it was on the sender's side. Never the time the copy was made. The reader uses it when the document states no date of its own (`doc_date_basis = 'file'`, data.md rule 11). `pnpm file:keep` in pull request 9 came before this column and puts the file's local day into `meta.file_date` instead. Task A1c moves it here, and task P1c-follow reads it from here.
+**The file's own date.** The Keep step writes the file's original modification time into `record.file_date`, as it was on the sender's side. Never the time the copy was made. The reader uses it when the document states no date of its own (`doc_date_basis = 'file'`, data.md rule 11). The time is read from the opened file, so it belongs to the bytes that were kept. A time before 1980, or more than a day ahead of the clock, is not believed: `file_date` stays empty and the Keep step says why. The reader takes the UTC day of that moment. Older rows may still carry `meta.file_date`; nothing reads it any more.
 
 Step 2, when a file has no text to read: a scan or a picture waits as `needs_ocr` until text recognition is built; a PDF with some readable pages is `parsed` and lists the pages still to recognise.
 
