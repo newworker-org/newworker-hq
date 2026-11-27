@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
+import { Live } from "./places/Live.js";
 import { Gate } from "./shell/Gate.js";
 import { Note, Page } from "./ui/bits.js";
 
@@ -38,7 +39,7 @@ const routeTree = root.addChildren([
     view("report", "No report yet."),
     view("sources", "No sources yet."),
   ]),
-  at("live", says("Nothing is running.", "Live")),
+  at("live", Live),
   at("agents", says("No workers yet.", "Agents")),
   at("queue", says("Nothing needs you.", "Queue")),
   at("rules", says("No rules yet.", "Rules")),

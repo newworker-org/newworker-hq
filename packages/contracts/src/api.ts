@@ -99,3 +99,15 @@ export const liveStep = runStep
   });
 /** The cursor is the highest seq sent, as text. The screen sends back the last one it got. */
 export const liveReply = z.object({ steps: z.array(liveStep), cursor: z.string() });
+
+/**
+ * The month's money for the top bar. "month" is the month the caps count, as YYYY-MM.
+ * "spent_usd" is the sum of run_step.cost_usd of the steps written in it, never task.spent_usd
+ * or task.held_usd (events.md, "Money", rule 7). "cap_usd" is the budget row "month", or null.
+ */
+export const monthReply = z.object({
+  month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/),
+  spent_usd: z.number().nonnegative(),
+  cap_usd: z.number().nonnegative().nullable(),
+});
+export type MonthReply = z.infer<typeof monthReply>;

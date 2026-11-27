@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { copyAndHash, printable, trustedDate, utcDay } from "../src/cli/files.js";
+import { copyAndHash, printable, trustedDate } from "../src/cli/files.js";
 import { folderStore } from "../src/platform/node.js";
 import { isPlainKey, rawKey, textKey } from "../src/storage-keys.js";
 
@@ -126,11 +126,6 @@ describe("how pnpm file:keep reads a file", () => {
 describe("what pnpm file:keep prints and dates", () => {
   it("shows a file name without its control signs", () => {
     expect(printable("örnek\u001b[31m.txt\n")).toBe("örnek?[31m.txt?");
-  });
-
-  it("names the day in UTC, whatever zone the command runs in", () => {
-    expect(utcDay(new Date("2024-01-04T21:30:00Z"))).toBe("2024-01-04");
-    expect(utcDay(new Date("2024-01-05T00:00:00Z"))).toBe("2024-01-05");
   });
 
   it("keeps no date before 1980 or more than a day ahead", () => {

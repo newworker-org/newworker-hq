@@ -79,6 +79,23 @@ export async function spentBetween(tx: Tx, from: Date, to: Date): Promise<string
   return rows[0]?.usd ?? "0";
 }
 
+/**
+ * The month's money as the top bar shows it (api.md, GET /api/month): the cost of the steps
+ * written in the month's window, and the month's cap. Only run_step.cost_usd: never what tasks
+ * hold or have put in task.spent_usd (events.md, "Money", rule 7). Exact decimal text.
+ */
+export async function monthMoney(
+  tx: Tx,
+  month: MonthWindow,
+): Promise<{ spentUsd: string; capUsd: string | null }> {
+  // spentBetween, not a copy of its SQL: the model tests hold it to the caps' own count.
+  const spentUsd = await spentBetween(tx, month.from, month.to);
+  const rows = await tx.query<{ cap: string | null }>(
+    "select usd::text as cap from budget where scope = 'month'",
+  );
+  return { spentUsd, capUsd: rows[0]?.cap ?? null };
+}
+
 /** What the task and the month have spent and hold now. */
 export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(

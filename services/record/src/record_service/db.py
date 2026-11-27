@@ -18,6 +18,7 @@ import re
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal, TypeGuard
 
 import asyncpg
@@ -76,6 +77,9 @@ class RecordToRead:
     mime: str | None
     sha256: str | None
     meta: dict[str, Any]
+    file_day: date | None = None
+    """The day of `record.file_date`, the file's own modification time as the Keep step gave
+    it, taken in UTC. None when the Keep step gave none."""
 
 
 StepState = Literal["ok", "failed", "skipped", "blocked"]
@@ -158,16 +162,24 @@ class Data:
         """The next due task of our workers, with a lease. None when nothing is due.
 
         Due means queued with `wake_at` passed, or running with a lease that ran out (its
-        runner stopped). A task another runner is taking at this moment is passed over.
+        runner stopped). A task another runner is taking at this moment is passed over. A
+        worker whose switch is off (`worker_switch.paused`) takes no task: its tasks wait,
+        untouched, until it is switched on again (worker.md, loop step 2). That holds for a
+        task whose runner died while the switch was off, too: it stays `running`, with its
+        lease run out and no beat, so Live shows it as stuck until the switch goes on and
+        the next runner takes it again.
         """
         async with self._work() as conn:
             row = await conn.fetchrow(
                 """with next as (
-                     select id from public.task
-                      where worker = any($1::text[])
-                        and ((state = 'queued' and wake_at <= now())
-                          or (state = 'running' and (lease_until is null or lease_until < now())))
-                      order by wake_at, created_at
+                     select q.id from public.task q
+                      where q.worker = any($1::text[])
+                        and ((q.state = 'queued' and q.wake_at <= now())
+                          or (q.state = 'running'
+                              and (q.lease_until is null or q.lease_until < now())))
+                        and not exists (select 1 from public.worker_switch s
+                                         where s.worker = q.worker and s.paused)
+                      order by q.wake_at, q.created_at
                       limit 1
                       for update skip locked
                    )
@@ -278,11 +290,21 @@ class Data:
     ) -> int:
         """Writes one step, in a short piece of work of its own (events.md). Returns its n.
 
-        hq_ingest may add steps but not read them, so it cannot ask for the highest n. It
-        starts at the task's attempt and moves up past any number already taken.
+        The next number is one past the task's highest, read in the task's Brain: hq_ingest
+        may read `task_id` and `n` of its own workers' steps there. The task's row is locked
+        first, so two runners that write a step of one task at the same moment take turns:
+        neither writes a number the other just took, and no number is skipped. A task that
+        names no Brain shows no steps; its numbers start at 1 and move up past any taken.
         """
-        async with self._work() as conn:
-            for n in range(max(1, task.attempts), max(1, task.attempts) + 1000):
+        brain = task.brain_id if is_uuid(task.brain_id) else None
+        async with self._work(brain) as conn:
+            await conn.execute("select 1 from public.task where id = $1 for update", task.id)
+            # Only task_id and n may be read, and only in the Brain named: the database's rule
+            # holds the Brain, so the statement cannot name the column.
+            start = await conn.fetchval(
+                "select coalesce(max(n), 0) + 1 from public.run_step where task_id = $1", task.id
+            )
+            for n in range(int(start), int(start) + 1000):
                 added = await conn.execute(
                     """insert into public.run_step
                          (task_id, n, brain_id, worker, kind, verb, target, state, cost_usd,
@@ -313,7 +335,8 @@ class Data:
         async with self._work(brain) as conn:
             row = await conn.fetchrow(
                 """select id::text as id, brain_id::text as brain_id, title, state, storage_key,
-                          mime, sha256, meta::text as meta
+                          mime, sha256, meta::text as meta,
+                          (file_date at time zone 'UTC')::date as file_day
                      from public.record where id = $1 and brain_id = $2""",
                 record_id,
                 brain,
@@ -330,6 +353,7 @@ class Data:
             mime=row["mime"],
             sha256=row["sha256"],
             meta=meta if isinstance(meta, dict) else {},
+            file_day=row["file_day"],
         )
 
     async def write_reading(
@@ -340,12 +364,17 @@ class Data:
         *,
         text_key: str | None,
         handover: str,
-    ) -> WriteOutcome:
+        follow_ups: Sequence[str] = (),
+    ) -> tuple[WriteOutcome, list[str]]:
         """Writes what the reader found and ends the task as done, in one transaction.
 
         The passages are written only when the record waits to be read and has none yet. So
         a record read twice never has its passages twice. The record's level is not touched:
         each passage takes its record's level from the database.
+
+        When the record is now `parsed`, the same transaction starts a task for each worker in
+        `follow_ups` that the database allows (`_start_follow_up`). Returns the outcome and the
+        workers whose task was started.
         Raises LeaseLost, and writes nothing, when the task is no longer ours.
         """
         brain = _brain_of(task)
@@ -371,7 +400,7 @@ class Data:
                 handover = "Could not read the file: the record is not in this task's Brain."
             await _end_ours(conn, task, "done" if outcome != "not_found" else "failed", handover)
             if outcome != "written":
-                return outcome
+                return outcome, []
 
             if reading.state == "parsed":
                 for at in range(0, len(reading.passages), _CHUNK):
@@ -417,7 +446,12 @@ class Data:
                 reading.mime,
                 json.dumps(meta, ensure_ascii=False),
             )
-        return outcome
+            started: list[str] = []
+            if reading.state == "parsed":
+                for worker in follow_ups:
+                    if await _start_follow_up(conn, task, brain, record_id, worker):
+                        started.append(worker)
+        return outcome, started
 
     async def write_failure(
         self, task: Task, record_id: str | None, reason: str, handover: str
@@ -437,6 +471,39 @@ class Data:
                     reason,
                     list(READABLE),
                 )
+
+
+async def _start_follow_up(
+    conn: Any, parent: Task, brain: str, record_id: str, worker: str
+) -> bool:
+    """Starts the next worker's task after `parent`, the way data.md ("Follow-up tasks from the
+    record service") allows: waiting, kind intake, by an event, the record's id and nothing
+    else, no money. True when it was written. False when the database does not allow it for
+    this worker (its current card does not start on record.parsed, or it has none), or when
+    this parent already has one for this worker.
+
+    The database is asked first (`follow_up_allowed`), and the insert runs in a savepoint: a
+    card that changes between the two refuses the insert, and only that insert is undone.
+    "on conflict do nothing" has no target: a target would need a right to read the new task.
+    """
+    if not await conn.fetchval("select public.follow_up_allowed($1, $2)", parent.id, worker):
+        return False
+    try:
+        async with conn.transaction():
+            done = await conn.execute(
+                """insert into public.task
+                     (brain_id, worker, kind, trigger, state, input, parent_id)
+                   values ($1, $2, 'intake', 'event', 'waiting',
+                           jsonb_build_object('record_id', $3::text), $4)
+                   on conflict do nothing""",
+                brain,
+                worker,
+                record_id,
+                parent.id,
+            )
+    except asyncpg.InsufficientPrivilegeError:
+        return False
+    return bool(done == "INSERT 0 1")
 
 
 def _brain_of(task: Task) -> str:

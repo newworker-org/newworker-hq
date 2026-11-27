@@ -119,7 +119,7 @@ Parts of it, when you want one:
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
 | `pnpm --filter @hq/app build && node apps/hq/scripts/shots.ts <folder>` | Real screenshots of the built HQ page, with invented answers, into a folder |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
-| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the money wrapper with a fake model, the beat, `model:try` |
+| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the month's money, the money wrapper with a fake model, the beat, `model:try` |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 | `pnpm with-db bash -c "cd services/record && uv run pytest tests_db"` | The record service's tests that need a database: taking tasks, the lease, reading files into passages, the child's limits, the seal from the runner's side |
 
@@ -169,6 +169,13 @@ time, in a child process that is stopped after `HQ_READ_TIMEOUT_SECONDS` (150) a
 most `HQ_READ_MEMORY_MB` (1536). The memory cap works on Linux only; elsewhere the runner says
 so when it starts. A file that has no text yet waits as "needs text recognition"; one the reader
 does not read is skipped, with the reason. More runners can run at once: each task goes to one.
+
+A worker whose switch is off (`worker_switch`) takes no task until it is on again. When a file
+is read into text, the runner starts a waiting task for each worker whose card in `workers/`
+(`HQ_WORKERS_DIR`) has `record.parsed` in its `starts_on`, if that worker's current card in the
+database says so too. Such a task has no money and nobody takes it yet: the access service's
+worker loop gives it its budget (task A2). A document that states no date of its own takes
+the day of `record.file_date` in UTC: the file's modification time, which `file:keep` writes.
 
 ### Model calls
 

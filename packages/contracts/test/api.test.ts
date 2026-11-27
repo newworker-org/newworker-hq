@@ -4,6 +4,7 @@ import {
   brainsReply,
   liveReply,
   meReply,
+  monthReply,
   newBrain,
   signOutReply,
   slug,
@@ -102,5 +103,17 @@ describe("the shapes under /api", () => {
       liveReply.safeParse({ steps: [{ ...step, tokens_cache_write_1h: -1.5 }], cursor: "7" })
         .success,
     ).toBe(false);
+  });
+
+  it("the month's money: a month as YYYY-MM, money as numbers, the cap may be missing", () => {
+    const month = { month: "2026-11", spent_usd: 37.59, cap_usd: 150 };
+    expect(monthReply.parse(month)).toEqual(month);
+    expect(monthReply.parse({ ...month, cap_usd: null }).cap_usd).toBeNull();
+    for (const bad of ["2026-13", "2026-1", "26-11", "2026-11-01", ""]) {
+      expect(monthReply.safeParse({ ...month, month: bad }).success).toBe(false);
+    }
+    expect(monthReply.safeParse({ ...month, spent_usd: -1 }).success).toBe(false);
+    expect(monthReply.safeParse({ ...month, spent_usd: "37.59" }).success).toBe(false);
+    expect(monthReply.safeParse({ month: "2026-11", spent_usd: 0 }).success).toBe(false);
   });
 });

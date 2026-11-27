@@ -10,3 +10,23 @@ export function shortDay(day: string, today = new Date()): string {
   const tail = year === today.getFullYear() ? "" : ` ${year}`;
   return `${weekday} ${date} ${MONTHS[month - 1]}${tail}`;
 }
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * When a step happened, in the browser's own time: "14:02:07" today, "26 Nov" on another day
+ * this year, "26 Nov 2025" in another year.
+ */
+export function stepTime(moment: string, now = new Date()): string {
+  const at = new Date(moment);
+  if (at.toDateString() === now.toDateString()) {
+    return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
+  }
+  const tail = at.getFullYear() === now.getFullYear() ? "" : ` ${at.getFullYear()}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]}${tail}`;
+}
+
+/** "2026-11" becomes "Nov". The months the caps count are calendar months in UTC. */
+export function monthName(month: string): string {
+  return MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
+}

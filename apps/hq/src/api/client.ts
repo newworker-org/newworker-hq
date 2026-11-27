@@ -6,7 +6,9 @@ import {
   apiError,
   brainReply,
   brainsReply,
+  liveReply,
   meReply,
+  monthReply,
   type newBrain,
   newBrainReply,
   signOutReply,
@@ -93,4 +95,11 @@ export const api = {
     return ask(brainReply, `/brains/${slug}`);
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
+  // The cursor is only ever one the service sent: digits. Anything else asks with none.
+  live: (after: string | null) =>
+    ask(
+      liveReply,
+      after !== null && /^[0-9]{1,18}$/.test(after) ? `/live?after=${after}` : "/live",
+    ),
+  month: () => ask(monthReply, "/month"),
 };

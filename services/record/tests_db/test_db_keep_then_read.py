@@ -4,6 +4,7 @@ service, as hq_access) keeps a folder, and the runner (as hq_record) reads every
 import json
 import os
 import subprocess
+from datetime import UTC, date, datetime
 
 import pytest
 from db_support import ACCESS_URL, REPO, Harness, in_db, one, owner, passages_of, steps_of
@@ -21,6 +22,9 @@ async def test_a_folder_kept_by_the_access_service_is_read_by_the_runner(h: Harn
         encoding="utf-8",
     )
     (drop / "resim.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    # The file's own modification time on the sender's side.
+    sent = datetime(2024, 1, 5, 12, 30, tzinfo=UTC)
+    os.utime(drop / "Raporlar" / "rapor.md", (sent.timestamp(), sent.timestamp()))
     done = subprocess.run(
         ["pnpm", "--silent", "file:keep", slug, str(drop)],
         cwd=REPO,
@@ -51,5 +55,12 @@ async def test_a_folder_kept_by_the_access_service_is_read_by_the_runner(h: Harn
         ("Örnek", "needs_ocr"),
     ]
     assert len(await passages_of(rows[0]["id"])) == 1
-    assert "file_date" in json.loads(rows[0]["meta"])
+    # The file's own modification time is in record.file_date, not in meta. The markdown file
+    # states no date of its own, so its document date is the day of that time, in UTC.
+    assert "file_date" not in json.loads(rows[0]["meta"])
+    kept = await one(
+        "select file_date, doc_date, doc_date_basis from record where id = $1", rows[0]["id"]
+    )
+    assert kept["file_date"] == sent
+    assert (kept["doc_date"], kept["doc_date_basis"]) == (date(2024, 1, 5), "file")
     assert [s["target"] for s in await steps_of(rows[0]["task"])] == ["rapor.md"]

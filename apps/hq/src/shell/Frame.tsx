@@ -2,10 +2,14 @@
 
 import { Menu } from "@base-ui/react/menu";
 import type { apiPerson } from "@hq/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
+import { monthQuery } from "../api/queries.js";
 import { Mark, Moved, placeLink } from "../ui/bits.js";
+import { monthName } from "../ui/dates.js";
+import { cap, spent } from "../ui/money.js";
 import { Strip } from "./Strip.js";
 import { useSignOut } from "./signOut.js";
 
@@ -43,6 +47,35 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/**
+ * This month's spend against the month's cap, as the preview has it: "$37.59 of $150 · Nov".
+ * With no cap, the spend alone. Asked when the page loads, and again when Live sees a new step.
+ * Until the first answer, nothing: the bar never shows a figure it was not sent. When a later
+ * ask fails, the last figure stays.
+ * The preview opens Rules from it. Rules holds nothing yet, so here it is plain text.
+ */
+function MonthSpend() {
+  const month = useQuery(monthQuery).data;
+  if (!month) return null;
+  return (
+    <p
+      title="Model and search cost this month across all Brains, against the month cap."
+      className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-quiet max-desk:hidden"
+    >
+      {/* One box for the line: a flex box would drop the space after the figure. */}
+      <span>
+        {/* Read out as "Spent this month: $37.59 of $150, Nov". The dot is only for the eye. */}
+        <span className="sr-only">Spent this month: </span>
+        <b className="font-medium text-text">{spent(month.spent_usd)}</b>
+        {month.cap_usd === null ? "" : ` of ${cap(month.cap_usd)}`}
+        <span aria-hidden="true"> · </span>
+        <span className="sr-only">, </span>
+        {monthName(month.month)}
+      </span>
+    </p>
   );
 }
 
@@ -91,7 +124,10 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
               ))}
             </nav>
           </div>
-          <PersonMenu person={person} out={out} />
+          <div className="flex flex-none items-center gap-2">
+            <MonthSpend />
+            <PersonMenu person={person} out={out} />
+          </div>
         </header>
         {out.isError && (
           <p

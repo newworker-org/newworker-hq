@@ -172,7 +172,8 @@ describe("pnpm file:keep", () => {
       expect(Number(r.bytes)).toBe(Buffer.byteLength(copy));
       expect(r.meta.file_name).toBe(r.title);
     }
-    expect(records[1]?.meta.file_date).toBe("2024-01-05"); // the UTC day of the same instant
+    // The record service reads the column. Nothing goes into meta.file_date any more.
+    for (const r of records) expect(r.meta.file_date).toBeUndefined();
     // The column holds each file's own modified time, to the second, never today.
     expect(records[0]?.file_date).toBe("2023-06-01T08:30:15.000Z");
     expect(records[1]?.file_date).toBe("2024-01-05T00:00:00.250Z");

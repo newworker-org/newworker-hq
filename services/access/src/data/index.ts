@@ -19,8 +19,10 @@ import {
   busyLock,
   type Hold,
   lockTimedOut,
+  type MonthWindow,
   markUnrecorded,
   moneyPlan,
+  monthMoney,
   type NewStep,
   priceOn,
   type Refusal,
@@ -191,6 +193,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- Live ----------
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
+
+    // ---------- the month's money, for the top bar ----------
+    /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */
+    monthMoney: (month: MonthWindow) => work(pool, (tx) => monthMoney(tx, month)),
 
     // ---------- money: only the model wrapper (src/model/) calls these ----------
     // Work before a call is sent may give up: its wait for a connection ends after poolWaitMs

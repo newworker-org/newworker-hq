@@ -7,6 +7,7 @@ import {
   brainsReply,
   liveReply,
   meReply,
+  monthReply,
   newBrain,
   newBrainReply,
   signOutReply,
@@ -16,6 +17,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import type { Data, LiveRow } from "../data/index.js";
+import { monthWindow } from "../model/index.js";
 import type { Platform } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 
@@ -119,6 +121,19 @@ export function apiRoutes(platform: Platform, data: Data) {
     }
     const { rows, cursor } = await data.liveSteps(given?.[0] ?? null);
     return c.json(liveReply.parse({ steps: rows.map(liveStepOf), cursor }));
+  });
+
+  // The month's money for the top bar, in the window the money wrapper counts its caps in.
+  api.get("/month", async (c) => {
+    const window = monthWindow(platform.clock.now());
+    const { spentUsd, capUsd } = await data.monthMoney(window);
+    return c.json(
+      monthReply.parse({
+        month: window.from.toISOString().slice(0, 7),
+        spent_usd: Number(spentUsd),
+        cap_usd: capUsd === null ? null : Number(capUsd),
+      }),
+    );
   });
 
   api.all("*", (c) => c.json({ error: "not_found" }, 404));

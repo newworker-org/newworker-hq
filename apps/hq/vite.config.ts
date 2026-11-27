@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // One time zone for every test, whatever the machine says: times on screen are local.
+    env: { TZ: "Europe/Istanbul" },
     setupFiles: ["src/test/setup.ts"],
     css: false,
   },
