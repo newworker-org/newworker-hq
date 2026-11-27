@@ -215,7 +215,8 @@ The table of values, for 10a and 10b alike:
 | `CF_ACCESS_AUD` | variable | step 7.8 |
 
 The last two are not secret, so they are meant as **variables**, on the page's Variables part,
-not its Secrets part. Saved as secrets they work too: the workflow reads either.
+not its Secrets part. Saved as secrets they work too: the workflow reads either. When a name is
+saved both ways, the variable wins, so delete the one you no longer want.
 
 ### 10a. With Environments: an environment that only `main` can use
 
