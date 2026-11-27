@@ -62,9 +62,12 @@ function MonthSpend() {
   if (!month) return null;
   return (
     <p className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-quiet max-desk:hidden">
-      <b className="font-medium text-text">{spent(month.spent_usd)}</b>
-      {month.cap_usd === null ? "" : ` of ${cap(month.cap_usd)}`}
-      {` · ${monthName(month.month)}`}
+      {/* One box for the line: a flex box would drop the space after the figure. */}
+      <span>
+        <b className="font-medium text-text">{spent(month.spent_usd)}</b>
+        {month.cap_usd === null ? "" : ` of ${cap(month.cap_usd)}`}
+        {` · ${monthName(month.month)}`}
+      </span>
     </p>
   );
 }

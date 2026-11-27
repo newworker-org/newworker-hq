@@ -120,7 +120,7 @@ describe("Live", () => {
     });
     const bar = within(await screen.findByRole("banner"));
     await waitFor(() => expect(bar.getByText("$37.59")).toBeTruthy());
-    expect(bar.getByText("$37.59").parentElement?.textContent).toBe("$37.59 of $150 · Nov");
+    expect(bar.getByText("$37.59").closest("p")?.textContent).toBe("$37.59 of $150 · Nov");
     await waitFor(() => expect(bar.getByText("$38.01")).toBeTruthy(), wait);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(2), wait);
     // Once on load, once for step 3. Answers with nothing new ask nothing.

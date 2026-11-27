@@ -5,7 +5,10 @@ import { hang, headingIs, open, signedIn } from "../test/open.js";
 
 const bar = () => within(screen.getByRole("banner"));
 /** The month figure: the line in the bar that holds the spend in bold. */
-const figure = () => bar().queryByText(/^\$|^<\$/, { selector: "b" })?.parentElement ?? null;
+const figure = () =>
+  bar()
+    .queryByText(/^\$|^<\$/, { selector: "b" })
+    ?.closest("p") ?? null;
 
 describe("the month figure in the top bar", () => {
   it("this month's spend against the cap, as the preview has it, asked once on load", async () => {
