@@ -1,7 +1,7 @@
 // The platform on Node: a laptop, a test, or a container later.
 
 import { createHash, randomBytes } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import pg from "pg";
 import type { Settings } from "../settings.js";
@@ -42,7 +42,7 @@ const TYPES: Readonly<Record<string, string>> = {
 /**
  * Files from one folder. A path that is not plain (it climbs with "..", holds a backslash or a
  * zero byte, or cannot be read as an address) finds nothing, and so does a file outside the
- * folder or of a kind not listed above.
+ * folder (also through a link), or of a kind not listed above.
  */
 export function folderAssets(folder: string): Assets {
   const root = resolve(folder);
@@ -61,8 +61,11 @@ export function folderAssets(folder: string): Assets {
       const type = TYPES[extname(full).toLowerCase()];
       if (!type) return null;
       try {
-        if (!(await stat(full)).isFile()) return null;
-        return new Response(await readFile(full), { headers: { "content-type": type } });
+        // A link inside the folder may point outside it: the real place must be inside too.
+        const real = await realpath(full);
+        if (!real.startsWith((await realpath(root)) + sep)) return null;
+        if (!(await stat(real)).isFile()) return null;
+        return new Response(await readFile(real), { headers: { "content-type": type } });
       } catch {
         return null;
       }

@@ -22,7 +22,7 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
-import { work } from "./tx.js";
+import { asLogin, work } from "./tx.js";
 
 export type { BrainPage } from "./brains.js";
 
@@ -47,28 +47,55 @@ export type NewBrainRow = {
 export function createData(pool: DbPool) {
   return {
     /**
-     * Refuses a database login that could skip the seal: a superuser, one that skips row rules,
-     * or the owner of the tables. The service runs this before it takes requests.
+     * Refuses a database login that could do more than the access service may: a superuser, one
+     * that skips row rules, the owner of the tables or a member of the owner's role, or one that
+     * can step into hq_maint, hq_share or hq_ingest. It must be able to step into hq_app.
+     * The service runs this before it takes requests.
      */
-    checkLogin: () =>
-      work(pool, async (tx) => {
-        const rows = await tx.query<{ login: string; superuser: boolean; owner: boolean }>(
+    checkLogin: async () => {
+      const me = await asLogin(pool, async (tx) => {
+        const rows = await tx.query<{
+          login: string;
+          superuser: boolean;
+          owner: boolean;
+          others: string[];
+          app: boolean;
+        }>(
           `select session_user::text as login, (r.rolsuper or r.rolbypassrls) as superuser,
-                  exists (select 1 from pg_catalog.pg_class c
-                           where c.oid = 'public.claim'::regclass and c.relowner = r.oid) as owner
-             from pg_catalog.pg_roles r where r.rolname = session_user`,
+                  pg_catalog.pg_has_role(session_user, c.relowner, 'MEMBER') as owner,
+                  array(select g from unnest(array['hq_maint', 'hq_share', 'hq_ingest']) as g
+                         where pg_catalog.pg_has_role(session_user, g, 'MEMBER')) as others,
+                  pg_catalog.pg_has_role(session_user, 'hq_app', 'SET') as app
+             from pg_catalog.pg_roles r, pg_catalog.pg_class c
+            where r.rolname = session_user and c.oid = 'public.claim'::regclass`,
         );
-        const me = rows[0];
-        if (!me) throw new Error("The database did not say who this login is.");
-        if (me.superuser || me.owner) {
-          throw new Error(
-            `The access service signs in to the database as "${me.login}", which can skip the ` +
-              "Brain seal (a superuser, or the owner of the tables). Use the hq_access login " +
-              "made by pnpm db:logins (ACCESS_DATABASE_URL).",
-          );
-        }
-        return me.login;
-      }),
+        const row = rows[0];
+        if (!row) throw new Error("The database did not say who this login is.");
+        return row;
+      });
+      const use = "Use the hq_access login made by pnpm db:logins (ACCESS_DATABASE_URL).";
+      if (me.superuser || me.owner) {
+        throw new Error(
+          `The access service signs in to the database as "${me.login}", which can skip the ` +
+            `Brain seal (a superuser, or the owner of the tables or a member of its role). ${use}`,
+        );
+      }
+      if (me.others.length > 0) {
+        throw new Error(
+          `The access service signs in to the database as "${me.login}", which can step into ` +
+            `${me.others.join(", ")}. It may step into hq_app only. ${use}`,
+        );
+      }
+      if (!me.app) {
+        throw new Error(
+          `The access service signs in to the database as "${me.login}", which cannot step ` +
+            `into hq_app. ${use}`,
+        );
+      }
+      // And once for real, the way every piece of work does.
+      await work(pool, (tx) => tx.query("select 1"));
+      return me.login;
+    },
 
     personByEmail: (email: string): Promise<Person | null> =>
       work(pool, (tx) => personByEmail(tx, email)),

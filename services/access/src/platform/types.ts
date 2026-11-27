@@ -12,7 +12,7 @@ export interface DbClient {
   query<R = Record<string, unknown>>(
     sql: string,
     values?: unknown[],
-  ): Promise<{ rows: R[]; rowCount: number | null }>;
+  ): Promise<{ rows: R[]; rowCount: number | null; command: string }>;
   /** Hand the connection back. "true" closes it instead, when it may be in a bad state. */
   release(destroy?: boolean): void;
 }

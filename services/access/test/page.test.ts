@@ -1,6 +1,6 @@
 // The built HQ page, served from a folder made here.
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +21,12 @@ beforeAll(() => {
   writeFileSync(join(dist, "assets", "app-1a2b.css"), "body{}");
   writeFileSync(join(dist, "assets", "secret.env"), "NOT=SERVED");
   writeFileSync(join(outer, "outside.txt"), "outside the folder");
+  mkdirSync(join(outer, "elsewhere"));
+  writeFileSync(join(outer, "elsewhere", "far.js"), "outside the folder");
+  // Links inside the folder: one to a file outside, one to a folder outside, one that stays in.
+  symlinkSync(join(outer, "outside.txt"), join(dist, "assets", "link.txt"));
+  symlinkSync(join(outer, "elsewhere"), join(dist, "assets", "away"));
+  symlinkSync(join(dist, "assets", "app-1a2b.js"), join(dist, "assets", "inside.js"));
   app = buildApp(testPlatform({ assets: folderAssets(dist) }));
 });
 
@@ -95,6 +101,16 @@ describe("the folder never gives a file outside itself", () => {
     `/${"x".repeat(5000)}.js`,
   ])("%s finds nothing", async (path) => {
     expect(await folderAssets(dist).get(path)).toBeNull();
+  });
+
+  it("a link out of the folder answers 404; a link that stays inside is served", async () => {
+    for (const path of ["/assets/link.txt", "/assets/away/far.js"]) {
+      expect(await folderAssets(dist).get(path)).toBeNull();
+      const response = await app.request(path);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain("outside the folder");
+    }
+    expect((await app.request("/assets/inside.js")).status).toBe(200);
   });
 
   it("through the app, a climbing address gets the page or 404, never the file", async () => {

@@ -63,3 +63,4 @@ Lines for anything else:
 
 - **Office file readers under the "frozen format" exception** are listed here by task P1 with the day each was checked.
 - **Chivo and Chivo Mono** (`@fontsource/chivo`, `@fontsource/chivo-mono`), SIL Open Font License 1.1. Allowed: the licence lets us ship the font files with the HQ, and it does not reach our code. Decided 2026-11-26. This covers font files under OFL 1.1 in general, not other kinds of package.
+- **jose** 6.2.18 (`jose`), MIT, released 2026-11-18. The access service checks the signed Cloudflare Access token and fetches the team's keys with it. It uses only Web Crypto and `fetch`, so it runs on Node and on a Worker. Added by task A1a on 2026-11-27.

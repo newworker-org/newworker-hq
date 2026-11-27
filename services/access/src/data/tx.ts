@@ -26,7 +26,12 @@ export async function work<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Promis
         (await client.query<R>(sql, values)).rows,
     };
     const result = await run(tx);
-    await client.query("commit");
+    // A transaction in which a statement failed cannot commit: PostgreSQL answers "commit" with
+    // ROLLBACK and no error. That happens when a failure was caught and not passed on.
+    const done = await client.query("commit");
+    if (done.command !== "COMMIT") {
+      throw new Error(`The transaction was not committed: the database answered ${done.command}.`);
+    }
     return result;
   } catch (cause) {
     try {
@@ -36,6 +41,30 @@ export async function work<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Promis
     }
     throw cause;
   } finally {
+    client.release(broken);
+  }
+}
+
+/**
+ * Reads the server's catalog about the login itself, in a read-only transaction that steps into
+ * no role: the question is what the login could do, before it picks hq_app. It touches no table
+ * of ours. Only checkLogin uses it.
+ */
+export async function asLogin<T>(pool: DbPool, run: (tx: Tx) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken = false;
+  try {
+    await client.query("begin isolation level read committed read only");
+    return await run({
+      query: async <R>(sql: string, values?: unknown[]) =>
+        (await client.query<R>(sql, values)).rows,
+    });
+  } finally {
+    try {
+      await client.query("rollback");
+    } catch {
+      broken = true;
+    }
     client.release(broken);
   }
 }

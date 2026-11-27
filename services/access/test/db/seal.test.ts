@@ -122,6 +122,20 @@ describe("the seal, from the service's side", () => {
     ).rejects.toMatchObject({ code: "42501" });
   });
 
+  it("a failure caught inside a piece of work still fails it: COMMIT came back as ROLLBACK", async () => {
+    const mark = unique("ornek-audit");
+    await expect(
+      work(pool, async (tx) => {
+        await tx.query("insert into audit (action, object) values ('ornek.test', $1)", [mark]);
+        await tx.query("select no_such_function()").catch(() => undefined);
+        return "looks fine";
+      }),
+    ).rejects.toThrow(/not committed: the database answered ROLLBACK/);
+    expect(await asOwner("select 1 from audit where object = $1", [mark])).toHaveLength(0);
+    const n = await work(pool, (tx) => tx.query<{ n: number }>("select 1 as n"));
+    expect(n).toEqual([{ n: 1 }]);
+  });
+
   it("a piece of work that fails is rolled back, and the connection is fine after", async () => {
     await expect(
       work(pool, async (tx) => {
