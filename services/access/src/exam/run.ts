@@ -273,7 +273,9 @@ export async function runExam(
     } catch (cause) {
       result = { state: "error", why: cause instanceof Error ? cause.message : String(cause) };
     }
-    const answer = await parts.exam.answerOfTask(brain.id, taskId);
+    const row = await parts.exam.answerOfTask(brain.id, taskId);
+    // The row is made with the task; ms_total stays null until the Answer worker is done.
+    const answer = row && row.ms_total !== null ? row : null;
     const ids = [...new Set(answer?.facts.map((f) => f.claim_id) ?? [])];
     const facts = new Map(
       (ids.length > 0 ? await parts.exam.factsByIds(brain.id, ids) : []).map((f) => [f.id, f]),

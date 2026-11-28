@@ -6,6 +6,7 @@
 // Every function names its Brain (inBrain) and runs in one transaction as hq_app. SQL takes
 // parameters only.
 
+import { randomUUID } from "node:crypto";
 import type { DbPool } from "../platform/types.js";
 import { inBrain, type Tx, work } from "./tx.js";
 
@@ -188,7 +189,12 @@ export function createExamData(pool: DbPool) {
         }),
       ),
 
-    /** A hand task for the Answer worker, in the shape task E5 reads. Answers its id. */
+    /**
+     * A hand task for the Answer worker, in the shape task E5 reads (ids only in the input): an
+     * answer id made here, the task with {answer_id, asked_by, asked_as}, and in the same
+     * transaction the `answer` row with that id (the question, found false, known empty, ms_total
+     * null). The handler fills the row; ms_total null means not finished. Answers the task's id.
+     */
     queueAsk: (
       brainId: string,
       input: {
@@ -200,6 +206,7 @@ export function createExamData(pool: DbPool) {
       },
     ) =>
       work(pool, async (tx) => {
+        const answerId = randomUUID();
         const rows = await tx.query<{ id: string }>(
           `insert into task (brain_id, worker, kind, trigger, asked_by, input, budget_usd, state)
            values ($1, 'answerer', 'ask', 'hand', $2, $3::jsonb, $4::numeric, 'queued')
@@ -208,7 +215,7 @@ export function createExamData(pool: DbPool) {
             brainId,
             input.askedBy,
             JSON.stringify({
-              question: input.question,
+              answer_id: answerId,
               asked_by: input.askedBy,
               asked_as: { level: input.level, sections: input.sections },
             }),
@@ -217,6 +224,13 @@ export function createExamData(pool: DbPool) {
         );
         const id = rows[0]?.id;
         if (!id) throw new Error("the task was not written");
+        await inBrain(tx, brainId, () =>
+          tx.query(
+            `insert into answer (id, brain_id, task_id, question, asked_by, known, found, ms_total, sensitivity)
+             values ($1, $2, $3, $4, $5, '[]'::jsonb, false, null, 1)`,
+            [answerId, brainId, id, input.question, input.askedBy],
+          ),
+        );
         return id;
       }),
 

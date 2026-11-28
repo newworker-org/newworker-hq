@@ -42,31 +42,28 @@ export type Plan = { claims: string[]; thinking?: string };
 export function standInAnswerer(plans: Map<string, Plan>, seen: unknown[] = []): Handler {
   return async (task) => {
     const input = task.input as {
-      question: string;
+      answer_id: string;
       asked_by: string | null;
       asked_as: { level: number; sections: string[] };
     };
     seen.push(input);
-    const plan = plans.get(input.question);
+    const row = await asOwner<{ question: string }>(
+      "select question from answer where id = $1 and task_id = $2 and ms_total is null",
+      [input.answer_id, task.id],
+      true,
+    );
+    const question = row[0]?.question ?? "";
+    const plan = plans.get(question);
     const known = (plan?.claims ?? []).map((id, i) => ({
       text: `Örnek cümle ${i + 1}.`,
       facts: [id],
     }));
-    const rows = await asOwner<{ id: string }>(
-      `insert into answer (brain_id, task_id, question, asked_by, known, thinking, found, ms_total, sensitivity)
-       values ($1, $2, $3, $4, $5::jsonb, $6, $7, 120, 1) returning id::text`,
-      [
-        task.brainId,
-        task.id,
-        input.question,
-        input.asked_by,
-        JSON.stringify(known),
-        plan?.thinking ?? null,
-        known.length > 0,
-      ],
+    await asOwner(
+      `update answer set known = $2::jsonb, thinking = $3, found = $4, ms_total = 120 where id = $1`,
+      [input.answer_id, JSON.stringify(known), plan?.thinking ?? null, known.length > 0],
       true,
     );
-    const answer = rows[0]?.id ?? "";
+    const answer = input.answer_id;
     for (const [i, id] of (plan?.claims ?? []).entries()) {
       for (const [use, sentence] of [
         ["seen", null],
@@ -377,7 +374,7 @@ export function examTests() {
         // The seam's input, exactly.
         expect(seen).toHaveLength(2);
         expect(seen[0]).toEqual({
-          question: a?.body,
+          answer_id: expect.any(String),
           asked_by: expect.any(String),
           asked_as: { level: 2, sections: ["B", "D"] },
         });
