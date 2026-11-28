@@ -11,6 +11,7 @@ import {
   findAll,
   headingDate,
   isTableRow,
+  type Lang,
   missingFrom,
   normal,
 } from "../src/work/reader-text.js";
@@ -362,6 +363,31 @@ describe("reader text checks", () => {
       expect(missingFrom("1.250 kg", "weighed 1,250 kg")).toEqual(["1250"]);
       expect(missingFrom("1,250 kg", "weighed 1.250 kg")).toEqual(["1,250"]);
     });
+    it("the month of a written date is no loose number: not a count, not a day", () => {
+      const cases: [string, string, Lang][] = [
+        ["3 kişi işe aldı", "On 12 March 2031 Örnek hired 5 people", "en"],
+        ["3 kişi", "12 Mart 2031 ... 5 kişi", "tr"],
+        ["3 kişi", "hired 5 people on 2031-03-12", "en"],
+        ["3 Mart 2031", "12 March 2031", "en"],
+        ["3 Mart 2031", "12 Mart 2031", "tr"],
+        ["3 Mart'ta", "12 March 2031", "en"],
+        ["05.05.2031", "12.05.2031", "tr"],
+        ["1 Ocak'ta", "2031-01-20", "en"],
+      ];
+      for (const [statement, evidence, lang] of cases) {
+        expect(missingFrom(statement, evidence, lang), `${statement} | ${evidence}`).not.toEqual(
+          [],
+        );
+      }
+      const p = passage("On 12 March 2031 Örnek hired 5 people for the new office.");
+      expect(
+        checkFact(
+          { quote: "Örnek hired 5 people for the new office", statement: "3 kişi işe aldı." },
+          [p],
+          "en",
+        ),
+      ).toEqual({ ok: false, why: "number_or_date_not_in_quote" });
+    });
     it("a date made of the quote's day and month and the heading's year still passes", () => {
       expect(missingFrom("3 Mart 2031 kararı", "karar 3 Mart\nToplantı 2031")).toEqual([]);
       expect(missingFrom("3 Mart 2032 kararı", "karar 3 Mart\nToplantı 2031")).not.toEqual([]);
@@ -404,11 +430,11 @@ describe("reader text checks", () => {
   describe("the name test (G5)", () => {
     const p = passage("Bu belge yeni bir ofis açmayı planlıyor.", "Örnek belge > Plan");
     it("a thing named only in the record's title passes", () => {
-      expect(nameIsInText("Zeytinci Ltd.", p)).toBe(false);
-      expect(nameIsInText("Zeytinci Ltd.", p, "Zeytinci Ltd. yıllık plan")).toBe(true);
+      expect(nameIsInText("Örnek Zeytinci Ltd.", p)).toBe(false);
+      expect(nameIsInText("Örnek Zeytinci Ltd.", p, "Örnek Zeytinci Ltd. yıllık plan")).toBe(true);
     });
     it("a thing named in no passage, heading or title is refused, a made-up label too", () => {
-      expect(nameIsInText("Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
+      expect(nameIsInText("Örnek Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
       expect(nameIsInText("Genel Kurallar", p, "Örnek plan")).toBe(false);
     });
   });

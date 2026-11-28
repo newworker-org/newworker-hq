@@ -47,6 +47,8 @@ instructions: |
     a limit or a rule.
   - "statement" is one sentence in Turkish. Keep every hedge of the source: "proposed", "if",
     "plans to", a denial, "not". A statement that is surer than the source is wrong.
+    When the text says something is proposed, planned, not decided or waiting, the statement
+    says so too; never write it as settled.
   - Every number and every date in the statement must be in the quote or in the heading above
     it. Write numbers as the source does.
   - "quote" is the source's own words, copied letter for letter, in the source's language.

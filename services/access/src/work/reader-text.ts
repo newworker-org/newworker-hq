@@ -295,12 +295,9 @@ export function missingFrom(statement: string, evidence: string, lang: Lang = "u
   const haveWritten = new Set(writtenNumbers(evRest));
   const haveMonths = new Set(monthsOf(evRest));
   const haveIso = new Set(evDates.map((d) => d.iso));
-  // The parts of a date in the evidence are numbers and a month of it, as before.
+  // The day and the year of a date are loose numbers; its month is only a month, never a number.
   for (const d of evDates) {
-    haveNumbers
-      .add(d.day)
-      .add(d.year)
-      .add(String(Number(d.month)));
+    haveNumbers.add(d.day).add(d.year);
     haveWritten.add(d.day).add(d.year);
     haveMonths.add(d.month);
   }
