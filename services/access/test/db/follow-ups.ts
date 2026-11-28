@@ -6,7 +6,8 @@
 // its end, and these run after its other tests, in the same order.
 //
 // A follow-up task is written the way the record service writes it: signed in as hq_record, as
-// hq_ingest, with its Brain named. Everything else is written as the owner. Made-up names only.
+// hq_ingest, with its Brain named. Everything else is written as the owner, except the one task
+// the access service writes itself (as hq_app). Made-up names only.
 
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -65,13 +66,14 @@ export function followUpTests() {
       return rows[0]?.usd ?? "0";
     }
 
-    /** A worker with a current card that starts on a read file. */
+    /** A worker with a current card that starts on a read file. Its job is "read" unless null. */
     async function newWorker(
-      options: { usd?: unknown; startsOn?: unknown; paused?: boolean } = {},
+      options: { usd?: unknown; startsOn?: unknown; paused?: boolean; job?: string | null } = {},
     ): Promise<string> {
       const worker = unique("ornek-reader");
       const card = {
         worker,
+        ...(options.job === null ? {} : { job: options.job ?? "read" }),
         starts_on: options.startsOn ?? ["record.parsed"],
         ...(options.usd === undefined ? {} : { budget: { usd: options.usd } }),
       };
@@ -251,8 +253,8 @@ export function followUpTests() {
         [`${unique()}@example.com`],
       );
       const { parent: handParent } = await parentTask("ornek-planner");
-      // Each differs from what the record service writes in one way. Written as the owner, the
-      // way the access service could.
+      // Each is written by the record service and then differs from what it writes in one way,
+      // changed as the owner. An update keeps made_by, so each one fails on its shape alone.
       const shapes: [string, string, unknown[]][] = [
         ["no parent", "parent_id = null", []],
         ["by hand", "trigger = 'hand'", []],
@@ -272,13 +274,7 @@ export function followUpTests() {
       const ids: [string, string][] = [];
       for (const [name, change, values] of shapes) {
         // The record service's shape first, with a parent of its own (one per parent and worker).
-        const fresh = await parentTask();
-        const made = await asOwner<{ id: string }>(
-          `insert into task (brain_id, worker, kind, trigger, state, input, parent_id)
-           values ($1, $2, 'intake', 'event', 'waiting', $3::jsonb, $4) returning id::text`,
-          [brain, worker, JSON.stringify({ record_id: fresh.record }), fresh.parent],
-        );
-        const id = made[0]?.id ?? "";
+        const id = await followUp(worker);
         await asOwner(`update task set ${change} where id = $1`, [id, ...values]);
         ids.push([name, id]);
       }
@@ -291,6 +287,75 @@ export function followUpTests() {
           lines: 0,
         });
       }
+    });
+
+    it("the same shape written by the access service gets no money and stays as it was (C8)", async () => {
+      const worker = await newWorker({ usd: 0.05 });
+      const { parent, record } = await parentTask();
+      // Exactly the follow-up shape: waiting, by an event, a parent, budget 0. Written as hq_app.
+      const made = await work(pool, (tx) =>
+        tx.query<{ id: string }>(
+          `insert into task (brain_id, worker, kind, trigger, state, input, parent_id)
+           values ($1, $2, 'intake', 'event', 'waiting', jsonb_build_object('record_id', $3::text), $4)
+           returning id::text as id`,
+          [brain, worker, record, parent],
+        ),
+      );
+      const fromApp = made[0]?.id ?? "";
+      const before = await asOwner(
+        "select t.*, (t.input = $2::jsonb) as same_input from task t where id = $1",
+        [fromApp, JSON.stringify({ record_id: record })],
+      );
+      expect(before[0]).toMatchObject({ made_by: "hq_app", same_input: true, ...waitingUntouched });
+      // The same worker's task from the record service is funded in the same round.
+      const fromRecord = await followUp(worker);
+      const got = await round();
+      expect(got.kind === "done" ? got.funded.map((f) => f.task) : []).toEqual([fromRecord]);
+      const after = await asOwner(
+        "select t.*, (t.input = $2::jsonb) as same_input from task t where id = $1",
+        [fromApp, JSON.stringify({ record_id: record })],
+      );
+      expect(after).toEqual(before);
+      expect(await fundedLines(fromApp)).toEqual([]);
+    });
+
+    it("a card with no job: queued with budget 0, whatever its budget, and no room asked (C8)", async () => {
+      const zero = await followUp(await newWorker({ job: null, usd: 0 }));
+      const some = await followUp(await newWorker({ job: null, usd: "0.5" }));
+      const none = await followUp(await newWorker({ job: null }));
+      // Less than no room in the month: a task with a job already holds more than is left. A
+      // task with no job asks for no room at all, not even for 0 dollars.
+      const holder = await followUp(await newWorker({ usd: "0.4" }));
+      await asOwner("update task set state = 'queued', budget_usd = 0.4 where id = $1", [holder]);
+      await setCap(await monthPlus("0.1"));
+      const got = await round();
+      expect(got).toMatchObject({ kind: "done", waiting: [] });
+      for (const id of [zero, some, none]) {
+        expect(await taskRow(id)).toEqual({ ...waitingUntouched, state: "queued" });
+        expect((await fundedLines(id)).map((l) => l.detail.budget_usd)).toEqual(["0"]);
+      }
+      // And with no cap for the month at all. A task with a job comes first in the round: it
+      // stays waiting, and the round goes on to the task with no job behind it.
+      const withJob = await followUp(await newWorker({ usd: "0.05" }));
+      const noCap = await followUp(await newWorker({ job: null, usd: 0 }));
+      await setCap(null);
+      const later = await round();
+      expect(later.kind === "done" ? later.funded.map((f) => f.task) : []).toEqual([noCap]);
+      expect(await taskRow(withJob)).toEqual(waitingUntouched);
+      expect(await fundedLines(withJob)).toEqual([]);
+      expect(await taskRow(noCap)).toEqual({ ...waitingUntouched, state: "queued" });
+      // With a cap again, only the task with a job is left to fund. Then nothing more.
+      await setCap("1000");
+      const capped = await round();
+      expect(capped.kind === "done" ? capped.funded.map((f) => f.task) : []).toEqual([withJob]);
+      expect(await round()).toEqual({ kind: "done", funded: [], waiting: [] });
+    });
+
+    it("a card with a job and budget 0 is still not funded (C8)", async () => {
+      const id = await followUp(await newWorker({ job: "read", usd: 0 }));
+      await round();
+      expect(await taskRow(id)).toEqual(waitingUntouched);
+      expect(await fundedLines(id)).toEqual([]);
     });
 
     it("the month's cap: a task is queued only when its budget fits in the month's room", async () => {

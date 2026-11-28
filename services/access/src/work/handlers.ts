@@ -3,13 +3,14 @@
 // The Reader and the Matcher are here. The Checker is here too.
 
 import type { Data } from "../data/index.js";
+import { answerer } from "./answerer.js";
 import { checker } from "./checker.js";
 import { readSharedLocalParts } from "./match-config.js";
 import { matcherHandler } from "./matcher.js";
 import { reader } from "./reader.js";
 import type { Handler } from "./run.js";
 
-export const HANDLERS: Record<string, Handler> = { reader, checker };
+export const HANDLERS: Record<string, Handler> = { reader, checker, answerer };
 
 /** The handlers that need the data module. "shared" is the list in config/shared-addresses.yaml. */
 export function createHandlers(

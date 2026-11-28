@@ -35,7 +35,8 @@
     "engine:match": "tsx services/access/src/cli/engine-match.ts",
     "engine:exam": "tsx services/access/src/cli/engine-exam.ts",
     "engine:samples": "tsx services/access/src/cli/engine-samples.ts",
-    "engine:results": "tsx services/access/src/cli/engine-results.ts"
+    "engine:results": "tsx services/access/src/cli/engine-results.ts",
+    "engine:ask": "tsx services/access/src/cli/engine-ask.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
