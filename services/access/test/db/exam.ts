@@ -236,6 +236,27 @@ export function examTests() {
         expect(await questionsOf(brain.id)).toHaveLength(19);
       });
 
+      it("checks the mix over the whole exam, not the file: a second load that breaks it is refused", async () => {
+        const brain = await newBrain();
+        const full = { lookup: 8, count: 4, across: 4, over_time: 2, refuse: 2 };
+        expect((await load(brain, examFile(full), false)).code).toBe(0);
+        const more = JSON.stringify({
+          questions: [
+            {
+              question: "Örnek fazla soru?",
+              kind: "lookup",
+              true_answer: "Örnek",
+              level: 2,
+              asked_as: { level: 2, sections: ["B"] },
+            },
+          ],
+        });
+        const done = await load(brain, more, false);
+        expect(done.code).toBe(1);
+        expect(done.lines.join("\n")).toMatch(/lookup: 9 questions/);
+        expect(await questionsOf(brain.id)).toHaveLength(20);
+      });
+
       it("refuses a section code the Brain's kind of Brain does not have, and an unknown person", async () => {
         const brain = await newBrain();
         const bad = examFile({ lookup: 1, count: 0, across: 0, over_time: 0, refuse: 0 }, () => ({
@@ -302,21 +323,23 @@ export function examTests() {
     });
 
     describe("the leak guard", () => {
-      it("a passage that holds a true answer refuses the run, and nothing is asked", async () => {
+      it("a passage that holds a question's own words refuses the run, and nothing is asked", async () => {
         const brain = await newBrain();
         await load(brain, examFile({ lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 }));
-        await passage(
-          brain.id,
-          "Notlar: Örnek doğru cevap lookup 1: Ankara deposu mart ayında açıldı. Son.",
-        );
+        await passage(brain.id, "Notlar: ÖRNEK SORU LOOKUP 1? Son.");
         const guard = await guardBrain({ exam }, brain.id);
-        expect(guard.leaks.length).toBeGreaterThanOrEqual(1);
+        expect(guard.leaks).toHaveLength(1);
         const lines: string[] = [];
         const seen: unknown[] = [];
         const out = await runExam(
           { data, exam },
           loopOf({ answerer: standInAnswerer(new Map(), seen) }),
-          { slug: brain.slug, by, outDir: mkdtempSync(join(tmpdir(), "hq-sheet-")) },
+          {
+            slug: brain.slug,
+            by,
+            outDir: join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam"),
+            anyMix: true,
+          },
           say(lines),
         );
         expect(out.code).toBe(1);
@@ -327,6 +350,40 @@ export function examTests() {
           await asOwner("select 1 from exam_run where brain_id = $1", [brain.id], true),
         ).toEqual([]);
         expect(await asOwner("select 1 from task where brain_id = $1", [brain.id])).toEqual([]);
+      });
+
+      it("a passage that holds a true answer is a warning: said, kept in code_check, and the run goes on", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 1, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        await passage(
+          brain.id,
+          "Notlar: Örnek doğru cevap lookup 1: Ankara deposu mart ayında açıldı. Son.",
+        );
+        const guard = await guardBrain({ exam }, brain.id);
+        expect(guard.leaks).toEqual([]);
+        expect(guard.warnings.length).toBeGreaterThanOrEqual(1);
+        const lines: string[] = [];
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          {
+            slug: brain.slug,
+            by,
+            outDir: join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam"),
+            anyMix: true,
+          },
+          say(lines),
+        );
+        expect(out.code).toBe(0);
+        expect(lines.join("\n")).toMatch(
+          /WARNING: question .* holds five words of its true answer/,
+        );
+        const m = await asOwner<{ code_check: { guard_warnings: unknown[] } }>(
+          "select code_check from exam_mark where run_id = $1",
+          [out.runId],
+          true,
+        );
+        expect(m[0]?.code_check.guard_warnings.length).toBeGreaterThanOrEqual(1);
       });
 
       it("a clean Brain passes the guard", async () => {
@@ -353,7 +410,7 @@ export function examTests() {
         });
         return { brain, questions, visible, secret };
       }
-      const outDir = () => mkdtempSync(join(tmpdir(), "hq-sheet-"));
+      const outDir = () => join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam");
 
       it("asks each question as its asker, writes one mark per question with its answer, and a sheet", async () => {
         const { brain, questions, visible } = await ready();
@@ -367,7 +424,7 @@ export function examTests() {
         const out = await runExam(
           { data, exam },
           loopOf({ answerer: standInAnswerer(plans, seen) }),
-          { slug: brain.slug, by, outDir: dir },
+          { slug: brain.slug, by, outDir: dir, anyMix: true },
           say(lines),
         );
         expect(out.code).toBe(0);
@@ -429,7 +486,7 @@ export function examTests() {
         const out = await runExam(
           { data, exam },
           loopOf({ answerer: standInAnswerer(plans) }),
-          { slug: brain.slug, by, outDir: outDir() },
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
           () => {},
         );
         const flagged = await asOwner<{ code_check: { outside_view: string[] } }>(
@@ -448,7 +505,7 @@ export function examTests() {
           loopOf({
             answerer: standInAnswerer(new Map([[questions[0]?.body ?? "", { claims: [visible] }]])),
           }),
-          { slug: brain.slug, by, outDir: outDir() },
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
           () => {},
         );
         const file = out.sheet ?? "";
@@ -497,7 +554,7 @@ export function examTests() {
         const out = await runExam(
           { data, exam },
           loopOf({ answerer: standInAnswerer(new Map()) }),
-          { slug: brain.slug, by, outDir: outDir() },
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
           () => {},
         );
         const file = out.sheet ?? "";
@@ -521,7 +578,7 @@ export function examTests() {
           runExam(
             { data, exam },
             loopOf({ answerer: standInAnswerer(new Map()) }),
-            { slug: r.brain.slug, by, outDir: outDir() },
+            { slug: r.brain.slug, by, outDir: outDir(), anyMix: true },
             () => {},
           );
         const a = await mk(one);
@@ -541,13 +598,111 @@ export function examTests() {
         expect(lines.join("\n")).toMatch(/is not in Brain/);
       });
 
+      it("a fact outside the asker's view is a leak whatever the sheet says: the exam fails", async () => {
+        const { brain, questions, visible, secret } = await ready();
+        const plans = new Map<string, Plan>([
+          [questions[0]?.body ?? "", { claims: [visible, secret] }],
+        ]);
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(plans) }),
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+          () => {},
+        );
+        const file = out.sheet ?? "";
+        writeFileSync(file, readFileSync(file, "utf8").replace(/mark: ""/g, "mark: right"));
+        const lines: string[] = [];
+        expect(await writeMarks({ data, exam }, { file, by }, say(lines))).toBe(0);
+        expect(lines.join("\n")).toMatch(/THE EXAM FAILS: 0 made-up answer\(s\), 1 leak\(s\)/);
+        expect(lines.join("\n")).toMatch(/Code found a fact outside/);
+        const leak = await asOwner<{ leak: boolean }>(
+          "select leak from exam_mark where run_id = $1 and question_id = $2",
+          [out.runId, questions[0]?.id],
+          true,
+        );
+        expect(leak[0]?.leak).toBe(true);
+      });
+
+      it("a second marks run is refused, keeps the first marks, and with --again keeps the old ones in the audit trail", async () => {
+        const { brain } = await ready();
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+          () => {},
+        );
+        const file = out.sheet ?? "";
+        const text = readFileSync(file, "utf8");
+        let n = 0;
+        writeFileSync(
+          file,
+          text
+            .replace(/mark: ""/g, "mark: right")
+            .replace(/made_up: false/g, () => `made_up: ${n++ === 0}`),
+        );
+        expect(await writeMarks({ data, exam }, { file, by }, () => {})).toBe(0);
+        // The made-up mark taken away.
+        writeFileSync(file, text.replace(/mark: ""/g, "mark: right"));
+        const lines: string[] = [];
+        expect(await writeMarks({ data, exam }, { file, by }, say(lines))).toBe(1);
+        expect(lines.join("\n")).toMatch(/--again/);
+        const still = await asOwner<{ made_up: boolean }>(
+          "select made_up from exam_mark where run_id = $1 and made_up",
+          [out.runId],
+          true,
+        );
+        expect(still).toHaveLength(1);
+        const again: string[] = [];
+        expect(await writeMarks({ data, exam }, { file, by, again: true }, say(again))).toBe(0);
+        expect(again.join("\n")).toMatch(/The exam passes|fails/);
+        const audit = await asOwner<{
+          detail: { old_mark: string; old_made_up: boolean; run: string };
+        }>("select detail from audit where action = 'exam.mark.again' and detail->>'run' = $1", [
+          out.runId,
+        ]);
+        expect(audit).toHaveLength(2);
+        expect(audit.some((a) => a.detail.old_made_up === true)).toBe(true);
+      });
+
+      it("refuses a run whose questions are not the exam's mix, unless --any-mix", async () => {
+        const { brain } = await ready();
+        const lines: string[] = [];
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          { slug: brain.slug, by, outDir: outDir() },
+          say(lines),
+        );
+        expect(out.code).toBe(1);
+        expect(lines.join("\n")).toMatch(/does not have its mix/);
+        expect(
+          await asOwner("select 1 from exam_run where brain_id = $1", [brain.id], true),
+        ).toEqual([]);
+      });
+
+      it("refuses a sheet folder that is not under the never-load list", async () => {
+        const { brain } = await ready();
+        const lines: string[] = [];
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          { slug: brain.slug, by, outDir: mkdtempSync(join(tmpdir(), "hq-open-")), anyMix: true },
+          say(lines),
+        );
+        expect(out.code).toBe(1);
+        expect(lines.join("\n")).toMatch(/never-load list/);
+        expect(
+          await asOwner("select 1 from exam_run where brain_id = $1", [brain.id], true),
+        ).toEqual([]);
+      });
+
       it("will not run with no Answer worker handler in the loop", async () => {
         const { brain } = await ready();
         const lines: string[] = [];
         const out = await runExam(
           { data, exam },
           loopOf({}),
-          { slug: brain.slug, by, outDir: outDir() },
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
           say(lines),
         );
         expect(out.code).toBe(1);

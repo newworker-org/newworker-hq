@@ -1,7 +1,7 @@
 // pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--any-mix]
 // pnpm engine:exam guard --brain <slug>
-// pnpm engine:exam run --brain <slug> [--by <person e-mail>] [--out <folder>]
-// pnpm engine:exam marks <sheet file> --by <person e-mail>
+// pnpm engine:exam run --brain <slug> [--by <person e-mail>] [--out <folder>] [--any-mix]
+// pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]
 //
 // The exam (task E6, spec sections 6 and 7). "load" writes the questions, frozen. "guard" checks
 // that no passage of the Brain holds a true answer word for word. "run" does the guard, then asks
@@ -26,8 +26,8 @@ const USAGE = [
   "Use:",
   "  pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--any-mix]",
   "  pnpm engine:exam guard --brain <slug>",
-  "  pnpm engine:exam run --brain <slug> [--by <person e-mail>] [--out <folder>]",
-  "  pnpm engine:exam marks <sheet file> --by <person e-mail>",
+  "  pnpm engine:exam run --brain <slug> [--by <person e-mail>] [--out <folder>] [--any-mix]",
+  "  pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]",
 ];
 
 /** "--name value" pairs and flags; what is left is the plain words. */
@@ -56,7 +56,7 @@ export async function engineExam(
   provider?: (apiKey: string) => ModelProvider,
 ): Promise<number> {
   const [command, ...tail] = args;
-  const p = parse(tail, ["--brain", "--by", "--out"], ["--any-mix"]);
+  const p = parse(tail, ["--brain", "--by", "--out"], ["--any-mix", "--again"]);
   const brain = p?.values.get("--brain");
   const by = p?.values.get("--by");
   const usage = () => {
@@ -102,7 +102,9 @@ export async function engineExam(
       );
     }
     if (command === "guard" && brain) return await guardCommand(parts, { slug: brain }, say);
-    if (command === "marks" && file && by) return await writeMarks(parts, { file, by }, say);
+    if (command === "marks" && file && by) {
+      return await writeMarks(parts, { file, by, again: p.on.has("--again") }, say);
+    }
     if (command === "run" && brain && key !== null) {
       const result = await runExam(
         parts,

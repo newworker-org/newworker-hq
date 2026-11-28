@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createData } from "../src/data/index.js";
 import { readNeverLoad, underNeverLoad } from "../src/exam/folders.js";
-import { findLeaks, prepare, windowsOf } from "../src/exam/guard.js";
+import { findLeaks, findQuestionCopies, prepare, windowsOf } from "../src/exam/guard.js";
 import { EXAM_MIX, mixProblems, readQuestionFile } from "../src/exam/questions.js";
 import { aimFor, scoreExam } from "../src/exam/score.js";
 import { readSheet, renderSheet } from "../src/exam/sheet.js";
@@ -87,6 +87,22 @@ describe("the leak guard", () => {
 
   it("an answer of fewer than five words cannot be tested, and the guard says so by having no window", () => {
     expect(windowsOf("Örnek A.Ş. iki")).toEqual([]);
+  });
+
+  it("folds I, İ, ı and i, and accents, to one letter", () => {
+    const a = "Örnek şirketin İzmir deposu kapandı geçen yıl";
+    expect(leaks("ORNEK SIRKETIN IZMIR DEPOSU KAPANDI GECEN YIL", a)).toHaveLength(1);
+    expect(leaks("ÖRNEK ŞIRKETIN IZMIR DEPOSU KAPANDI GEÇEN YIL", a)).toHaveLength(1);
+  });
+
+  it("a passage that holds a question's own words is a copy of the exam", () => {
+    const q = [{ id: "q1", body: "Örnek Yapı A.Ş. kaç depo açtı?" }];
+    expect(
+      findQuestionCopies(q, [{ id: "p1", body: "Not: ÖRNEK YAPI A.Ş. KAÇ DEPO AÇTI? Sonra." }]),
+    ).toHaveLength(1);
+    expect(findQuestionCopies(q, [{ id: "p1", body: "Örnek Yapı A.Ş. iki depo açtı." }])).toEqual(
+      [],
+    );
   });
 
   it("names the question and the passage", () => {

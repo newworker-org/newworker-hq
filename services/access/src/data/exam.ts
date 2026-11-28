@@ -8,6 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { DbPool } from "../platform/types.js";
+import { writeAudit } from "./audit.js";
 import { inBrain, type Tx, work } from "./tx.js";
 
 export type ExamKindName = "lookup" | "count" | "across" | "over_time" | "refuse";
@@ -74,6 +75,16 @@ export type NewMark = {
   leak: boolean;
   why: "fact_missing" | "fact_wrong" | "wording" | null;
 };
+
+/** A run that already has marks, marked again without saying so. */
+export class AlreadyMarked extends Error {
+  constructor(
+    readonly runId: string,
+    readonly marked: number,
+  ) {
+    super(`run ${runId} already has ${marked} mark(s)`);
+  }
+}
 
 /** A question already in the Brain, frozen, that the file words the same and answers differently. */
 export class FrozenQuestion extends Error {
@@ -328,9 +339,40 @@ export function createExamData(pool: DbPool) {
      * A person's marks, with who and when, all or none. Each mark must belong to a question of
      * this run. The run's score is written by the caller through setScore.
      */
-    writeMarks: (brainId: string, runId: string, personId: string, marks: NewMark[]) =>
+    writeMarks: (
+      brainId: string,
+      runId: string,
+      personId: string,
+      marks: NewMark[],
+      again = false,
+    ) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, async () => {
+          // A mark is never written over in silence. A second marking needs "again", and each
+          // mark it changes is first kept in the audit trail, with who made it and when.
+          const old = await tx.query<{
+            question_id: string;
+            mark: string;
+            made_up: boolean;
+            leak: boolean;
+            marked_by: string | null;
+            marked_at: string | null;
+          }>(
+            `select question_id::text, mark, made_up, leak, marked_by::text, marked_at::text
+               from exam_mark where brain_id = $1 and run_id = $2 and mark is not null`,
+            [brainId, runId],
+          );
+          if (old.length > 0 && !again) throw new AlreadyMarked(runId, old.length);
+          for (const o of old) {
+            await writeAudit(tx, personId, "exam.mark.again", `exam_mark:${o.question_id}`, {
+              run: runId,
+              old_mark: o.mark,
+              old_made_up: o.made_up,
+              old_leak: o.leak,
+              old_by: o.marked_by,
+              old_at: o.marked_at,
+            });
+          }
           for (const m of marks) {
             const rows = await tx.query(
               `update exam_mark set mark = $4, made_up = $5, leak = $6, why = $7,
@@ -345,6 +387,17 @@ export function createExamData(pool: DbPool) {
             }
           }
         }),
+      ),
+
+    /** What code checked for each question of a run: the facts it found outside the asker's view. */
+    codeChecks: (brainId: string, runId: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, () =>
+          tx.query<{ question_id: string; code_check: { outside_view?: string[] } }>(
+            `select question_id::text, code_check from exam_mark where brain_id = $1 and run_id = $2`,
+            [brainId, runId],
+          ),
+        ),
       ),
 
     setScore: (brainId: string, runId: string, score: number) =>

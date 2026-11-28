@@ -246,7 +246,12 @@ export function chainTests() {
       const out = await runExam(
         { data, exam },
         { ...deps, handlers: { ...deps.handlers, answerer: standInAnswerer(plans) } },
-        { slug: brain.slug, by: email, outDir: mkdtempSync(join(tmpdir(), "hq-chain-")) },
+        {
+          slug: brain.slug,
+          by: email,
+          outDir: join(mkdtempSync(join(tmpdir(), "hq-chain-")), "exam"),
+          anyMix: true,
+        },
         say,
       );
       expect(out.code).toBe(0);

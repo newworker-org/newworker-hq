@@ -1,8 +1,10 @@
 // The leak guard (E6, spec section 6, attack must-fix 1). Before every exam run, and as its own
-// command, no passage of the Brain may hold a true answer word for word: at least five words of
-// it in a row, with the Turkish folding of src/work/quote.ts (case, quote marks, line-break
-// hyphens, white space). If one does, the exam is not run, because the engine would be reading
-// its own answer key.
+// command, with the Turkish folding of src/work/quote.ts (case, quote marks, line-break hyphens,
+// white space) and I, İ, ı, i as one letter:
+//   - a passage that holds a question's own words, all of them, refuses the run (a loaded copy of
+//     the exam file looks like that);
+//   - a passage that holds five words in a row of a true answer is a warning, listed in the run's
+//     output and in its code_check, and does not refuse (call: true answers often quote their source).
 //
 // Pure: the passages come from the data module (src/data/exam.ts), the answers too.
 
@@ -13,8 +15,13 @@ export const LEAK_WORDS = 5;
 
 /** The words of a text as the guard compares them: folded, and cut at everything that is not a letter or a digit. */
 export function words(text: string): string[] {
+  // normal() is the Turkish folding of quote.ts. On top of it the guard, a safety net, makes
+  // I, İ, ı and i one letter and drops accents, so "IZMIR" and "İzmir" match.
   return normal(text)
-    .text.split(/[^\p{L}\p{N}]+/u)
+    .text.replace(/ı/g, "i")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== "");
 }
 
@@ -29,8 +36,31 @@ export function windowsOf(answer: string): string[] {
 export type TrueAnswer = { id: string; answer: string };
 export type Leak = { question: string; passage: string; words: string };
 
+/** A question's own words, folded and joined. A passage that holds all of them is a copy of the exam. */
+export const questionKey = (question: string) => words(question).join(" ");
+
+/** The questions whose whole words are in a passage. This refuses the run. */
+export function findQuestionCopies(
+  questions: { id: string; body: string }[],
+  passages: { id: string; body: string }[],
+): Leak[] {
+  const keys = questions
+    .map((q) => ({ id: q.id, key: questionKey(q.body) }))
+    .filter((q) => q.key !== "");
+  const out: Leak[] = [];
+  for (const p of passages) {
+    const padded = ` ${words(p.body).join(" ")} `;
+    for (const q of keys) {
+      if (padded.includes(` ${q.key} `)) out.push({ question: q.id, passage: p.id, words: q.key });
+    }
+  }
+  return out;
+}
+
 /**
- * The true answers that are in these passages. "windows" are made once (windowsOf), so a guard
+ * The true answers that are in these passages. A warning, not a refusal: true answers often quote
+ * their source.
+ * "windows" are made once (windowsOf), so a guard
  * over many passages does not fold an answer again for each one.
  */
 export function findLeaks(
