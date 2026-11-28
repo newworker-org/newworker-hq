@@ -13,7 +13,7 @@
 import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
-import { answerOfTask, findFacts, queueAnswer, writeAnswer } from "./answer.js";
+import { answerOfTask, findFacts, questionOf, queueAnswer, writeAnswer } from "./answer.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
@@ -361,7 +361,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,
-      by: { taskId: string; worker: string; version: number; attempts: number },
+      by: { taskId: string; worker: string; version: number; attempts: number; answerId: string },
       answer: Parameters<typeof writeAnswer>[3],
       packet: Parameters<typeof writeAnswer>[4],
       step: NewStep,
@@ -374,6 +374,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!done.already) await writeStep(tx, { ...step, claims: packet.gap ? 1 : 0 });
         return done;
       }),
+    questionOf: (brainId: string, taskId: string, answerId: string) =>
+      work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
     queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>
       work(pool, (tx) => queueAnswer(tx, brainId, input, budgetUsd)),
     answerOfTask: (brainId: string, taskId: string) =>

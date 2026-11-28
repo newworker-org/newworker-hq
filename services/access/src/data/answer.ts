@@ -135,8 +135,6 @@ export async function findFacts(
 }
 
 export type AnswerWrite = {
-  question: string;
-  askedBy: string | null;
   /** The Known sentences, as the worker keeps them (src/work/answerer.ts, KnownSentence). */
   known: unknown[];
   thinking: string;
@@ -154,33 +152,45 @@ export type AnswerPacket = {
   gap: { section: string; short: string; body: string } | null;
 };
 
+/** The question of an answer row the task's maker wrote. Null: no such row in this Brain. */
+export async function questionOf(
+  tx: Tx,
+  brainId: string,
+  taskId: string,
+  answerId: string,
+): Promise<string | null> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ question: string }>(
+      "select question from answer where brain_id = $1 and id = $2 and task_id = $3",
+      [brainId, answerId, taskId],
+    );
+    return rows[0]?.question ?? null;
+  });
+}
+
 /**
- * The answer, one row per fact seen and per fact a Known sentence names, and the gap, all in one
- * piece of work. Once per task: a second call answers the first answer's id and writes nothing.
- * The answer's level is the database's to work out.
+ * Fills the answer row the task's maker wrote (found false, known empty, ms_total null): the Known
+ * sentences, Thinking, one row per fact seen and per fact a Known sentence names, and the gap, all
+ * in one piece of work. Once: a row with ms_total set is finished, and a second call writes
+ * nothing. The answer's level is the database's to work out.
  */
 export async function writeAnswer(
   tx: Tx,
   brainId: string,
-  by: { taskId: string; worker: string; version: number },
+  by: { taskId: string; worker: string; version: number; answerId: string },
   answer: AnswerWrite,
   packet: AnswerPacket,
 ): Promise<{ id: string; already: boolean }> {
   return inBrain(tx, brainId, async () => {
-    const old = await tx.query<{ id: string }>(
-      "select id::text from answer where brain_id = $1 and task_id = $2",
-      [brainId, by.taskId],
-    );
-    if (old[0]) return { id: old[0].id, already: true };
     const rows = await tx.query<{ id: string }>(
-      `insert into answer (brain_id, task_id, question, asked_by, known, thinking, found, ms_total,
-                           oldest_fact, sensitivity)
-       values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::date, 2) returning id::text`,
+      `update answer set known = $4::jsonb, thinking = $5, found = $6, ms_total = $7,
+                         oldest_fact = $8::date
+        where brain_id = $1 and id = $2 and task_id = $3 and ms_total is null
+        returning id::text`,
       [
         brainId,
+        by.answerId,
         by.taskId,
-        answer.question,
-        answer.askedBy,
         JSON.stringify(answer.known),
         answer.thinking,
         answer.found,
@@ -189,7 +199,14 @@ export async function writeAnswer(
       ],
     );
     const id = rows[0]?.id;
-    if (!id) throw new Error("the answer was not written");
+    if (!id) {
+      const done = await tx.query<{ id: string }>(
+        "select id::text from answer where brain_id = $1 and id = $2 and task_id = $3",
+        [brainId, by.answerId, by.taskId],
+      );
+      if (done[0]) return { id: done[0].id, already: true };
+      throw new Error("the task's answer row is not there");
+    }
     for (const claimId of new Set(packet.seen)) {
       await tx.query(
         "insert into answer_fact (brain_id, answer_id, claim_id, use) values ($1, $2, $3, 'seen')",
@@ -223,7 +240,11 @@ export async function writeAnswer(
   });
 }
 
-/** An Answerer task that waits to be taken, for pnpm engine:ask. Answers its id. */
+/**
+ * An Answerer task that waits to be taken, and its answer row, in one piece of work. The task's
+ * input holds ids and codes only (rule 8): the question sits in the answer row, which is not
+ * finished until ms_total is set. Answers the task's id and the answer's id.
+ */
 export async function queueAnswer(
   tx: Tx,
   brainId: string,
@@ -233,15 +254,28 @@ export async function queueAnswer(
     asked_as: { level: number; sections: string[] };
   },
   budgetUsd: string,
-): Promise<string> {
+): Promise<{ task: string; answer: string }> {
+  const answer = crypto.randomUUID();
   const rows = await tx.query<{ id: string }>(
     `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state, asked_by)
      values ($1, 'answerer', 'ask', 'hand', $2::jsonb, $3::numeric, 'queued', $4) returning id::text`,
-    [brainId, JSON.stringify(input), budgetUsd, input.asked_by],
+    [
+      brainId,
+      JSON.stringify({ answer_id: answer, asked_by: input.asked_by, asked_as: input.asked_as }),
+      budgetUsd,
+      input.asked_by,
+    ],
   );
-  const id = rows[0]?.id;
-  if (!id) throw new Error("the task was not written");
-  return id;
+  const task = rows[0]?.id;
+  if (!task) throw new Error("the task was not written");
+  await inBrain(tx, brainId, () =>
+    tx.query(
+      `insert into answer (id, brain_id, task_id, question, asked_by, known, found, ms_total, sensitivity)
+       values ($1, $2, $3, $4, $5, '[]'::jsonb, false, null, 2)`,
+      [answer, brainId, task, input.question, input.asked_by],
+    ),
+  );
+  return { task, answer };
 }
 
 export type AnswerView = {

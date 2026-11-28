@@ -126,19 +126,15 @@ export function answerTests() {
     type Asked = { level?: number; sections?: string[]; by?: string | null; question?: string };
     /** One question, run as a task of the real card. Answers the task and its answer row. */
     async function ask(o: Asked = {}) {
-      const input = {
-        question: o.question ?? "Örnek Yapı A.Ş. ne yaptı?",
-        asked_by: o.by ?? null,
-        asked_as: { level: o.level ?? 2, sections: o.sections ?? ["B"] },
-      };
-      const task =
-        (
-          await asOwner<{ id: string }>(
-            `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
-             values ($1, 'answerer', 'ask', 'hand', $2::jsonb, 0.5, 'queued') returning id::text`,
-            [brain, JSON.stringify(input)],
-          )
-        )[0]?.id ?? "";
+      const { task } = await data.queueAnswer(
+        brain,
+        {
+          question: o.question ?? "Örnek Yapı A.Ş. ne yaptı?",
+          asked_by: o.by ?? null,
+          asked_as: { level: o.level ?? 2, sections: o.sections ?? ["B"] },
+        },
+        "0.5",
+      );
       const ran = await tick(deps, task);
       const answer = (
         await asOwner<{
@@ -595,6 +591,34 @@ export function answerTests() {
       expect(r.steps.some((s) => /45 facts found, the best 40 kept/.test(s.error ?? ""))).toBe(
         true,
       );
+    });
+
+    it("the task's input holds ids and codes, never the question", async () => {
+      await reset();
+      const question = "Örnek Gizli A.Ş. SORUMARKER ne yaptı?";
+      const { task, answer } = await data.queueAnswer(
+        brain,
+        { question, asked_by: null, asked_as: { level: 2, sections: ["B"] } },
+        "0.5",
+      );
+      const row = (
+        await asOwner<{ input: Record<string, unknown> }>("select input from task where id = $1", [
+          task,
+        ])
+      )[0];
+      expect(row?.input).toEqual({
+        answer_id: answer,
+        asked_by: null,
+        asked_as: { level: 2, sections: ["B"] },
+      });
+      expect(JSON.stringify(row?.input)).not.toContain("SORUMARKER");
+      // The row waits, unfinished: ms_total is null until the handler fills it.
+      const wait = await asOwner<{ question: string; found: boolean; ms_total: number | null }>(
+        "select question, found, ms_total from answer where id = $1",
+        [answer],
+        true,
+      );
+      expect(wait).toEqual([{ question, found: false, ms_total: null }]);
     });
 
     it("an answer is written once per task: a second write answers the first", async () => {

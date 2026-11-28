@@ -15,9 +15,9 @@ export const NOT_FOUND = "Bu Beyin'de henüz yok";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** The task's input. E6 builds it: do not change its shape. */
+/** The task's input: ids and codes only (rule 8). The question is in the answer row. E6 builds it. */
 export const AnswerInput = z.object({
-  question: z.string().trim().min(1).max(2000),
+  answer_id: z.string().regex(UUID),
   asked_by: z.string().regex(UUID).nullable(),
   asked_as: z.object({
     level: z.number().int().min(1).max(4),
@@ -171,7 +171,8 @@ export const answerer: Handler = async (task, card, tools) => {
   const started = Date.now();
   const input = AnswerInput.safeParse(task.input);
   if (!input.success) throw new Error(`the task's input is not a question: ${input.error.message}`);
-  const { question, asked_by: askedBy, asked_as: view } = input.data;
+  const { answer_id: answerId, asked_as: view } = input.data;
+  const question = await tools.brain.answers.question(answerId);
   const ask = (
     job: "sort" | "answer" | "check",
     target: string,
@@ -335,9 +336,8 @@ export const answerer: Handler = async (task, card, tools) => {
               : `Soru Beyin'de cevaplanamadı, bulunan kayıtlar kontrolden geçmedi: ${question}`,
         };
   const done = await tools.brain.answers.write(
+    answerId,
     {
-      question,
-      askedBy,
       known,
       thinking: found ? thinking : `${NOT_FOUND}.${thinking ? `\n${thinking}` : ""}`,
       found,

@@ -81,11 +81,12 @@ export async function engineAsk(
           .map((s) => s.trim())
           .filter(Boolean)
       : (await data.sectionsOfBrain(brain)).map((s) => s.code);
-    const task = await data.queueAnswer(
+    const queued = await data.queueAnswer(
       brain,
       { question, asked_by: null, asked_as: { level, sections } },
       String(card.budgetUsd ?? "0"),
     );
+    const task = queued.task;
     const key = settings.anthropicApiKey;
     const done = await tick(
       {

@@ -75,8 +75,14 @@ export type ClaimsWritten = {
 export type AnswerTools = {
   /** The checked facts of the asker's view for these names and words. Nothing above it is read. */
   find(view: AskerView, search: { names: string[]; words: string[] }): Promise<FoundFacts>;
-  /** The answer, its packet and, when nothing is known, the gap: all or none. Once per task. */
-  write(answer: AnswerWrite, packet: AnswerPacket): Promise<{ id: string; already: boolean }>;
+  /** The question in the answer row the task's maker wrote. */
+  question(answerId: string): Promise<string>;
+  /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
+  write(
+    answerId: string,
+    answer: AnswerWrite,
+    packet: AnswerPacket,
+  ): Promise<{ id: string; already: boolean }>;
 };
 
 /** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
@@ -414,7 +420,14 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.findFacts(brainId(), view, search);
         },
-        async write(answer, packet) {
+        async question(answerId) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          const q = await data.questionOf(brainId(), taskId, answerId);
+          if (q === null) throw new Error("the task's answer row is not there");
+          return q;
+        },
+        async write(answerId, answer, packet) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           const gap = packet.gap !== null;
@@ -424,7 +437,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           const done = await track(
             data.writeAnswer(
               brainId(),
-              { taskId, worker, version, attempts: own.attempts },
+              { taskId, worker, version, attempts: own.attempts, answerId },
               answer,
               task.dryRun ? { ...packet, gap: null } : packet,
               stepOf({

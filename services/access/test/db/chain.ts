@@ -231,21 +231,17 @@ export function chainTests() {
         }
         return JSON.stringify({ results: [{ n: 0, says: true }] });
       };
-      const asked =
-        (
-          await asOwner<{ id: string }>(
-            `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
-             values ($1, 'answerer', 'ask', 'hand', $2::jsonb, 0.5, 'queued') returning id::text`,
-            [
-              brain,
-              JSON.stringify({
-                question: "Örnek Yapı A.Ş. ne yaptı?",
-                asked_by: null,
-                asked_as: { level: 2, sections: ["B"] },
-              }),
-            ],
-          )
-        )[0]?.id ?? "";
+      const asked = (
+        await data.queueAnswer(
+          brain,
+          {
+            question: "Örnek Yapı A.Ş. ne yaptı?",
+            asked_by: null,
+            asked_as: { level: 2, sections: ["B"] },
+          },
+          "0.5",
+        )
+      ).task;
       const answered = await tick(deps, asked);
       fake.script = null;
       expect(answered).toMatchObject({ kind: "ran", state: "done" });
