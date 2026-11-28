@@ -44,6 +44,18 @@ describe("the folders the load never takes", () => {
     },
   );
 
+  it("follows a link higher up even when the folder asked for does not exist yet", () => {
+    const root = mkdtempSync(join(tmpdir(), "hq-never-"));
+    mkdirSync(join(root, "notlar"));
+    symlinkSync(join(root, "notlar"), join(root, "exam"));
+    // <root>/exam is a link to <root>/notlar, which is not a never-load folder.
+    expect(underNeverLoad(join(root, "exam", "runs"), NEVER)).toBeNull();
+    // And a link into the exam folder is seen as the exam folder.
+    mkdirSync(join(root, "gercek", "exam"), { recursive: true });
+    symlinkSync(join(root, "gercek", "exam"), join(root, "kisa"));
+    expect(underNeverLoad(join(root, "kisa", "runs"), NEVER)).toBe("exam");
+  });
+
   it("follows a link before it looks at the names", () => {
     const root = mkdtempSync(join(tmpdir(), "hq-never-"));
     mkdirSync(join(root, "exam"));
@@ -105,6 +117,20 @@ describe("the leak guard", () => {
     expect(findQuestionCopies(q, [{ id: "p1", body: "Örnek Yapı A.Ş. iki depo açtı." }])).toEqual(
       [],
     );
+  });
+
+  it("a question of fewer than 5 words only warns; one of 5 or more is a copy", () => {
+    const text = "Depo nerede açılacak, henüz belli değil.";
+    const short = findQuestionCopies(
+      [{ id: "q1", body: "Depo nerede?" }],
+      [{ id: "p1", body: text }],
+    );
+    expect(short).toMatchObject([{ short: true }]);
+    const long = findQuestionCopies(
+      [{ id: "q2", body: "Depo nerede açılacak, henüz belli mi?" }],
+      [{ id: "p1", body: "Depo nerede açılacak, henüz belli mi? Evet." }],
+    );
+    expect(long).toMatchObject([{ short: false }]);
   });
 
   it("names the question and the passage", () => {

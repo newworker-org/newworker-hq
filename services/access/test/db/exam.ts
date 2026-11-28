@@ -5,7 +5,14 @@
 // {question, asked_by, asked_as} and writes one `answer` row with its task_id and its answer_fact
 // rows, as the real one will.
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -325,8 +332,13 @@ export function examTests() {
     describe("the leak guard", () => {
       it("a passage that holds a question's own words refuses the run, and nothing is asked", async () => {
         const brain = await newBrain();
-        await load(brain, examFile({ lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 }));
-        await passage(brain.id, "Notlar: ÖRNEK SORU LOOKUP 1? Son.");
+        await load(
+          brain,
+          examFile({ lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 }, (k, i) => ({
+            question: `Örnek soru ${k} ${i + 1} için depo kaç tane açıldı?`,
+          })),
+        );
+        await passage(brain.id, "Notlar: ÖRNEK SORU LOOKUP 1 İÇİN DEPO KAÇ TANE AÇILDI? Son.");
         const guard = await guardBrain({ exam }, brain.id);
         expect(guard.leaks).toHaveLength(1);
         const lines: string[] = [];
@@ -350,6 +362,32 @@ export function examTests() {
           await asOwner("select 1 from exam_run where brain_id = $1", [brain.id], true),
         ).toEqual([]);
         expect(await asOwner("select 1 from task where brain_id = $1", [brain.id])).toEqual([]);
+      });
+
+      it("a short question found in ordinary text only warns, and the run goes on", async () => {
+        const brain = await newBrain();
+        await load(
+          brain,
+          examFile({ lookup: 1, count: 0, across: 0, over_time: 0, refuse: 0 }, () => ({
+            question: "Depo nerede?",
+          })),
+        );
+        await passage(brain.id, "Depo nerede açılacak, henüz belli değil.");
+        const guard = await guardBrain({ exam }, brain.id);
+        expect(guard.leaks).toEqual([]);
+        expect(guard.warnings).toHaveLength(1);
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          {
+            slug: brain.slug,
+            by,
+            outDir: join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam"),
+            anyMix: true,
+          },
+          () => {},
+        );
+        expect(out.code).toBe(0);
       });
 
       it("a passage that holds a true answer is a warning: said, kept in code_check, and the run goes on", async () => {
@@ -678,6 +716,23 @@ export function examTests() {
         expect(
           await asOwner("select 1 from exam_run where brain_id = $1", [brain.id], true),
         ).toEqual([]);
+      });
+
+      it("refuses a sheet folder that leaves the never-load folders through a link, and makes nothing there", async () => {
+        const { brain } = await ready();
+        const root = mkdtempSync(join(tmpdir(), "hq-link-"));
+        mkdirSync(join(root, "notlar"));
+        symlinkSync(join(root, "notlar"), join(root, "exam"));
+        const lines: string[] = [];
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          { slug: brain.slug, by, outDir: join(root, "exam", "runs"), anyMix: true },
+          say(lines),
+        );
+        expect(out.code).toBe(1);
+        expect(lines.join("\n")).toMatch(/never-load list/);
+        expect(existsSync(join(root, "notlar", "runs"))).toBe(false);
       });
 
       it("refuses a sheet folder that is not under the never-load list", async () => {

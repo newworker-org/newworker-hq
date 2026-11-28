@@ -1,7 +1,7 @@
 // The folders the load never takes (config/exam-folders.yaml). Node code: never part of src/app.ts.
 
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
@@ -19,13 +19,22 @@ export function readNeverLoad(file = join(REPO_ROOT, "config", "exam-folders.yam
   );
 }
 
-/** The path with links followed. A path that does not exist yet is made absolute as it is. */
+/**
+ * The path with links followed. A part of the path that does not exist yet is joined to the real
+ * path of the nearest folder that does, so a link higher up is followed too.
+ */
 export function realPath(path: string): string {
-  const full = resolve(path);
-  try {
-    return realpathSync(full);
-  } catch {
-    return full;
+  let here = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync(here), ...rest);
+    } catch {
+      const up = dirname(here);
+      if (up === here) return resolve(path);
+      rest.unshift(basename(here));
+      here = up;
+    }
   }
 }
 
