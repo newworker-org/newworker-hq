@@ -51,9 +51,17 @@ const AnswerReply = z.object({
   known: z.array(z.unknown()).default([]),
   thinking: z.string().default(""),
 });
+// One answer per sentence and one per fact it names: "does this fact say this sentence?".
 const CheckReply = z.object({
   results: z.array(
-    z.object({ n: z.number().int(), says: z.boolean(), reason: z.string().optional() }),
+    z.object({
+      n: z.number().int(),
+      says: z.boolean(),
+      reason: z.string().optional(),
+      facts: z
+        .array(z.object({ ref: z.string(), says: z.boolean(), reason: z.string().optional() }))
+        .default([]),
+    }),
   ),
 });
 
@@ -91,6 +99,7 @@ const day = (f: PacketFact) => f.trueFrom ?? f.learned;
 const asText = (f: PacketFact): FactText => ({
   statement: f.statement,
   quote: f.quote,
+  thing: f.thing,
   trueFrom: f.trueFrom,
   trueTo: f.trueTo,
   dateBasis: f.dateBasis,
@@ -111,6 +120,8 @@ type Draft = {
   cited: PacketFact[];
   reply: z.infer<typeof KnownReply>;
   older: PacketFact[];
+  /** Older refs the code dropped, with why. */
+  dropped: string[];
 };
 
 /** The sentences code lets through, and why it refused each other one. Pure. */
@@ -155,11 +166,19 @@ export function codeChecks(
       refused.push({ sentence: r.sentence, why });
       continue;
     }
-    const newest = cited.map(day).sort()[0] as string;
-    const older = (r.older ?? [])
-      .map((ref) => byRef.get(ref))
-      .filter((f): f is PacketFact => !!f && !cited.includes(f) && day(f) < newest);
-    kept.push({ sentence: r.sentence.trim(), cited, reply: r, older });
+    // An older fact is older than the newest fact the sentence names. One that is not is dropped,
+    // and the handler writes a step for it.
+    const latest = cited.map(day).sort().at(-1) as string;
+    const older: PacketFact[] = [];
+    const dropped: string[] = [];
+    for (const ref of r.older ?? []) {
+      const f = byRef.get(ref);
+      if (!f) dropped.push(`${ref} is no fact of the packet`);
+      else if (cited.includes(f)) dropped.push(`${ref} is a fact the sentence names`);
+      else if (day(f) >= latest) dropped.push(`${ref} (${day(f)}) is not older than ${latest}`);
+      else older.push(f);
+    }
+    kept.push({ sentence: r.sentence.trim(), cited, reply: r, older, dropped });
   }
   return { kept, refused };
 }
@@ -279,14 +298,21 @@ export const answerer: Handler = async (task, card, tools) => {
             return;
           }
           const mine = says.data.results.filter((r) => r.n === n);
-          if (mine.length === 1 && mine[0]?.says === true) drafts.push(d);
-          else {
-            const why = mine[0]?.reason?.slice(0, 200);
-            failed.push({
-              sentence: d.sentence,
-              why: `the check call said no${why ? `: ${why}` : mine.length === 1 ? "" : " (no clear answer)"}`,
-            });
+          const one = mine.length === 1 ? mine[0] : undefined;
+          // Every fact the sentence names needs its own yes.
+          const refs = d.cited.map(refOf);
+          const per = refs.map((ref) => one?.facts.filter((f) => f.ref === ref) ?? []);
+          const clear = one !== undefined && per.every((p) => p.length === 1);
+          const no = per.flat().find((f) => !f.says);
+          if (clear && one?.says === true && !no) {
+            drafts.push(d);
+            return;
           }
+          const why = (no?.reason ?? one?.reason)?.slice(0, 200);
+          failed.push({
+            sentence: d.sentence,
+            why: `the check call said no${why ? `: ${why}` : clear ? "" : " (no clear answer for each fact)"}`,
+          });
         });
       }
     } else {
@@ -294,6 +320,9 @@ export const answerer: Handler = async (task, card, tools) => {
     }
   }
 
+  for (const d of drafts) {
+    for (const why of d.dropped) await note(tools, "older", `an older fact was left out: ${why}`);
+  }
   for (const f of failed) {
     await note(tools, "sentence", `moved to Thinking: ${f.why}`);
     thinking += `${thinking ? "\n" : ""}Doğrulanamadı: ${f.sentence}`;
@@ -318,6 +347,9 @@ export const answerer: Handler = async (task, card, tools) => {
     ...(d.older.length > 0 ? { older: d.older.map((f) => ({ fact: f.id, date: day(f) })) } : {}),
   }));
   const found = known.length > 0;
+  if (!found && view.sections[0] === undefined) {
+    await note(tools, "gap", "no gap was written: the asker may see no area to put it in");
+  }
   const used = drafts.flatMap((d, n) =>
     [...d.cited, ...d.older].map((f) => ({ claimId: f.id, sentence: n })),
   );
@@ -328,6 +360,7 @@ export const answerer: Handler = async (task, card, tools) => {
     : view.sections[0] === undefined
       ? null
       : {
+          level: view.level,
           section: view.sections[0],
           short: `Cevap yok: ${question}`.slice(0, 48),
           body:

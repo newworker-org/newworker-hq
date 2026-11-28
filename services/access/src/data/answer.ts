@@ -109,6 +109,7 @@ export async function findFacts(
                       (c.about_id = any($5::uuid[]) or c.to_id = any($5::uuid[])) as linked,
                       c.created_at
                  from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+                        and t.sensitivity <= $2 and t.section_code = any($3::text[])
                 where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
                   and ${READABLE}) x
         where named or worded or linked
@@ -149,7 +150,7 @@ export type AnswerPacket = {
   /** The facts each Known sentence names, with the sentence's number from 0. */
   used: { claimId: string; sentence: number }[];
   /** The hole to log when nothing is Known. Null: none. */
-  gap: { section: string; short: string; body: string } | null;
+  gap: { section: string; short: string; body: string; level: number } | null;
 };
 
 /** The question of an answer row the task's maker wrote. Null: no such row in this Brain. */
@@ -223,8 +224,8 @@ export async function writeAnswer(
     if (packet.gap) {
       await tx.query(
         `insert into claim (brain_id, kind, section_code, short, body, origin, task_id, worker,
-                            worker_version)
-         values ($1, 'gap', $2, $3, $4, 'worker', $5, $6, $7)`,
+                            worker_version, sensitivity_stated)
+         values ($1, 'gap', $2, $3, $4, 'worker', $5, $6, $7, $8)`,
         [
           brainId,
           packet.gap.section,
@@ -233,6 +234,7 @@ export async function writeAnswer(
           by.taskId,
           by.worker,
           by.version,
+          packet.gap.level,
         ],
       );
     }

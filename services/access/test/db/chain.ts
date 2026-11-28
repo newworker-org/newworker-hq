@@ -229,7 +229,11 @@ export function chainTests() {
           )?.ref;
           return JSON.stringify({ known: [{ sentence: wanted, facts: [ref] }], thinking: "" });
         }
-        return JSON.stringify({ results: [{ n: 0, says: true }] });
+        const refs = (data().items[0].facts as { ref: string }[]).map((f) => ({
+          ref: f.ref,
+          says: true,
+        }));
+        return JSON.stringify({ results: [{ n: 0, says: true, facts: refs }] });
       };
       const asked = (
         await data.queueAnswer(

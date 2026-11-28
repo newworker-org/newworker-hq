@@ -75,9 +75,11 @@ describe("a Known sentence against its fact", () => {
       );
     });
     it("cannot see a denial with no marker it knows (the check call must)", () => {
-      // "olmaz" and "-siz" are not in code's list: this passes code. The report says so.
-      expect(one("Örnek Holding ortaklık olur.", fact("Örnek Holding ortaklık olmaz."))).toBeNull();
+      // "-siz", "hariç" and "dışında" are not in code's list: these pass code. The report says so.
       expect(one("Örnek Holding ortaklık yapar.", fact("Örnek Holding ortaklıksız."))).toBeNull();
+      expect(
+        one("Örnek Holding her şeyi aldı.", fact("Örnek Holding her şey hariç aldı.")),
+      ).toBeNull();
     });
   });
 
@@ -109,7 +111,7 @@ describe("a Known sentence against its fact", () => {
     });
     it("refuses a scale word the fact does not have: 5 milyon for 5 bin", () => {
       expect(one("Örnek A.Ş. 5 milyon TL ödedi.", fact("Örnek A.Ş. 5 bin TL ödedi."))).toMatch(
-        /"milyon"/,
+        /amount 5 milyon/,
       );
     });
     it("takes a number from the quote too", () => {
@@ -148,7 +150,7 @@ describe("a Known sentence against its fact", () => {
     it("reads a month and a year, a day and a month, a bare month and a year", () => {
       expect(one("Örnek Kaya Ltd. Şti. Şubat 2027'de imzaladı.", iso)).toBeNull();
       expect(one("Örnek Kaya Ltd. Şti. 1 Şubat'ta imzaladı.", iso)).toBeNull();
-      expect(one("Örnek Kaya Ltd. Şti. Şubat'ta imzaladı.", iso)).toBeNull();
+      expect(one("Örnek Kaya Ltd. Şti. şubat'ta imzaladı.", iso)).toBeNull();
       expect(one("Örnek Kaya Ltd. Şti. 2027 yılında imzaladı.", iso)).toBeNull();
       expect(one("Örnek Kaya Ltd. Şti. Mart 2027'de imzaladı.", iso)).toMatch(/month/);
       expect(one("Örnek Kaya Ltd. Şti. Mart'ta imzaladı.", iso)).toMatch(/month/);
@@ -435,5 +437,225 @@ describe("more_jobs on a card", () => {
   });
   it("is refused with a job that is not one of the routing jobs", () => {
     expect(() => readLoopCard("ornek", { ...base, job: "answer", more_jobs: ["sing"] })).toThrow();
+  });
+});
+
+describe("round 1 of the review: the attacks that passed", () => {
+  const pair = (fact: string, sentence: string) => one(sentence, fact_(fact));
+  const fact_ = (statement: string) => fact(statement);
+
+  describe("denial endings and where the denial sits", () => {
+    const cases: [string, string][] = [
+      ["Örnek A.Ş. ofis açmıyor.", "Örnek A.Ş. ofis açıyor."],
+      ["Örnek A.Ş. temettü vermiyor.", "Örnek A.Ş. temettü veriyor."],
+      ["Örnek A.Ş. payı korumuyor.", "Örnek A.Ş. payı koruyor."],
+      ["Örnek A.Ş. kâr dağıtmamaktadır.", "Örnek A.Ş. kâr dağıtmaktadır."],
+      ["Örnek A.Ş. teklifi kabul etmemektedir.", "Örnek A.Ş. teklifi kabul etmektedir."],
+      ["Örnek A.Ş. ödeme yapmamış.", "Örnek A.Ş. ödeme yapmış."],
+      ["Örnek A.Ş. teklifi kabul etmez.", "Örnek A.Ş. teklifi kabul eder."],
+      ["Örnek A.Ş. ödenmeyen faturası var.", "Örnek A.Ş. ödenen faturası var."],
+      ["Örnek A.Ş. ofisi kapatmadığını söyledi.", "Örnek A.Ş. ofisi kapattığını söyledi."],
+      ["Örnek A.Ş. borcu yokmuş.", "Örnek A.Ş. borcu varmış."],
+      ["Örnek A.Ş. borcu yoksa ödeme yapar.", "Örnek A.Ş. borcu varsa ödeme yapar."],
+      ["Örnek A.Ş. ofisi kapatmayan şirket.", "Örnek A.Ş. ofisi kapatan şirket."],
+      ["Örnek A.Ş. ofisi kapatmadan taşındı.", "Örnek A.Ş. ofisi kapatarak taşındı."],
+    ];
+    it.each(cases)("%s -> a dropped denial is refused", (f, sentence) => {
+      expect(pair(f, sentence)).not.toBeNull();
+      expect(pair(f, f)).toBeNull();
+    });
+    it("a denial added is refused too", () => {
+      for (const [f, sentence] of cases) expect(pair(sentence, f)).not.toBeNull();
+    });
+    it("a denial moved to another verb is refused", () => {
+      expect(
+        pair(
+          "Örnek A.Ş. ofisi kapattı ve personel almadı.",
+          "Örnek A.Ş. ofisi kapatmadı ve personel aldı.",
+        ),
+      ).toMatch(/denied verbs differ/);
+    });
+    it("neither ... nor: two 'ne' words in one and not the other", () => {
+      const f = "Örnek A.Ş. ne İzmir'de ne Ankara'da ofis açtı.";
+      expect(pair(f, "Örnek A.Ş. İzmir'de ve Ankara'da ofis açtı.")).toMatch(/ne \.\.\. ne/);
+      expect(pair(f, f)).toBeNull();
+    });
+    it("yoksul is not a denial", () => {
+      expect(
+        pair("Örnek A.Ş. yoksul köyde okul açtı.", "Örnek A.Ş. yoksul köyde okul açtı."),
+      ).toBeNull();
+    });
+  });
+
+  describe("amounts with a scale and a currency", () => {
+    const sum = (facts: string[], parts: string[], total: string, sentence: string) =>
+      sentenceProblem({
+        sentence,
+        facts: facts.map(fact_),
+        sum: { total, parts: parts.map((amount, i) => ({ fact: i, amount })) },
+      });
+    it("refuses 5 milyon + 300 bin read as 305 bin", () => {
+      expect(
+        sum(
+          ["Örnek A.Ş. 5 milyon TL ödedi.", "Örnek A.Ş. 300 bin TL ödedi."],
+          ["5", "300"],
+          "305",
+          "Örnek A.Ş. toplam 305 bin TL ödedi.",
+        ),
+      ).not.toBeNull();
+      // Read with its scale it adds: 5.300.000.
+      expect(
+        sum(
+          ["Örnek A.Ş. 5 milyon TL ödedi.", "Örnek A.Ş. 300 bin TL ödedi."],
+          ["5 milyon TL", "300 bin TL"],
+          "5.300.000 TL",
+          "Örnek A.Ş. toplam 5.300.000 TL ödedi.",
+        ),
+      ).toBeNull();
+    });
+    it("refuses two currencies in one sum", () => {
+      expect(
+        sum(
+          ["Örnek A.Ş. 5 milyon TL ödedi.", "Örnek A.Ş. 3 milyon dolar ödedi."],
+          ["5 milyon TL", "3 milyon dolar"],
+          "8 milyon",
+          "Örnek A.Ş. toplam 8 milyon TL ödedi.",
+        ),
+      ).toMatch(/two currencies/);
+    });
+    it("refuses a year as a part", () => {
+      expect(
+        sum(
+          ["Örnek A.Ş. 2026'da 5 TL ödedi.", "Örnek A.Ş. 2027'de 3 TL ödedi."],
+          ["2026", "2027"],
+          "4053",
+          "Örnek A.Ş. toplam 4053 TL ödedi.",
+        ),
+      ).toMatch(/year|not in its fact/);
+      expect(
+        sum(
+          ["Örnek A.Ş. 2026'da 5 TL ödedi.", "Örnek A.Ş. 2027'de 3 TL ödedi."],
+          ["5 TL", "3 TL"],
+          "8 TL",
+          "Örnek A.Ş. toplam 8 TL ödedi.",
+        ),
+      ).toBeNull();
+    });
+    it("refuses a part from a fact that denies something", () => {
+      expect(
+        sum(
+          ["Örnek A.Ş. 5 milyon TL ödemedi.", "Örnek A.Ş. 3 milyon TL ödedi."],
+          ["5 milyon TL", "3 milyon TL"],
+          "8 milyon TL",
+          "Örnek A.Ş. toplam 8 milyon TL ödemedi.",
+        ),
+      ).toMatch(/denies/);
+    });
+    it("adds a negative amount: the minus sign counts", () => {
+      const facts = ["Örnek A.Ş. -500 TL zarar etti.", "Örnek A.Ş. 200 TL kâr etti."];
+      expect(
+        sum(facts, ["-500 TL", "200 TL"], "-300 TL", "Örnek A.Ş. toplam -300 TL etti."),
+      ).toBeNull();
+      expect(sum(facts, ["500 TL", "200 TL"], "700 TL", "Örnek A.Ş. toplam 700 TL etti.")).toMatch(
+        /not in its fact/,
+      );
+    });
+    it("a plain sentence keeps the scale of its own number", () => {
+      const f = "Örnek A.Ş. 1,5 milyon TL kâr etti, 2 milyar TL ciro yaptı.";
+      expect(pair(f, "Örnek A.Ş. 1,5 milyar TL kâr etti.")).toMatch(/amount/);
+      expect(pair(f, "Örnek A.Ş. 1,5 milyon TL kâr etti.")).toBeNull();
+      expect(pair(f, "Örnek A.Ş. 2 milyar TL ciro yaptı.")).toBeNull();
+      expect(pair("Örnek A.Ş. 5 milyon TL ödedi.", "Örnek A.Ş. 5 TL ödedi.")).toMatch(/amount/);
+      expect(pair("Örnek A.Ş. 5 TL ödedi.", "Örnek A.Ş. 5 dolar ödedi.")).toMatch(/word|amount/);
+    });
+  });
+
+  describe("a count does not open a back door", () => {
+    it("refuses a stitched sentence with a count of 2", () => {
+      expect(
+        sentenceProblem({
+          sentence: "Örnek Kaya, 2 ürün satan Örnek Beta Ltd.'nin kurucusudur.",
+          facts: [
+            fact_("Örnek Kaya, Örnek A.Ş.'nin kurucusudur."),
+            fact_("Örnek Beta Ltd. 2 ürün satıyor."),
+          ],
+          count: 2,
+        }),
+      ).toMatch(/in fact/);
+      expect(
+        sentenceProblem({
+          sentence: "2 ofisini kapatmadı: Ankara ve İzmir",
+          facts: [fact_("Ankara ofisini kapatmadı."), fact_("İzmir ofisini kapattı.")],
+          count: 2,
+        }),
+      ).not.toBeNull();
+    });
+    it("a count still passes when every fact holds the sentence", () => {
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. 2 ofis açtı.",
+          facts: [
+            fact_("Örnek A.Ş. Ankara'da ofis açtı."),
+            fact_("Örnek A.Ş. İzmir'de ofis açtı."),
+          ],
+          count: 2,
+        }),
+      ).toBeNull();
+    });
+  });
+
+  describe("names", () => {
+    it("a common word is not a name the fact has", () => {
+      expect(
+        pair(
+          "Örnek Holding'in enerji yatırımını Örnek Kişi'ye verdi.",
+          "Örnek Enerji yatırımı Örnek Kişi'ye verdi.",
+        ),
+      ).toMatch(/name "Enerji"/);
+      expect(pair("Örnek Holding yeni yapı projesini aldı.", "Örnek Yapı projeyi aldı.")).toMatch(
+        /name "Yapı"/,
+      );
+    });
+    it("a month-like name is a name: Nisan, Eylül, Kasım, Martin", () => {
+      const f = "Örnek Eylül, Nisan 2027'de Örnek A.Ş.'ye katıldı.";
+      expect(pair(f, "Örnek Nisan, Örnek A.Ş.'ye katıldı.")).toMatch(/name "Nisan"/);
+      expect(
+        pair("Örnek A.Ş. Mart'ta Örnek Kasım'ı işe aldı.", "Örnek A.Ş. Örnek Martin'i işe aldı."),
+      ).toMatch(/Martin/);
+      expect(pair(f, "Örnek Eylül, Nisan 2027'de Örnek A.Ş.'ye katıldı.")).toBeNull();
+    });
+  });
+
+  describe("number words", () => {
+    it("refuses a number word the fact does not have, takes the same one", () => {
+      expect(pair("Örnek A.Ş. üç ofis açtı.", "Örnek A.Ş. iki ofis açtı.")).toMatch(
+        /number word "iki"/,
+      );
+      expect(pair("Örnek A.Ş. üç ofis açtı.", "Örnek A.Ş. üç ofis açtı.")).toBeNull();
+      expect(pair("Örnek A.Ş. ikinci ofisi açtı.", "Örnek A.Ş. üçüncü ofisi açtı.")).toMatch(
+        /number word/,
+      );
+    });
+  });
+
+  describe("dates, year first", () => {
+    it("reads 2027 Şubat and 2027 yılı Şubat ayında as a month and a year", () => {
+      const f = "Örnek A.Ş. Şubat 2026'da kuruldu, Mart 2027'de taşındı.";
+      expect(pair(f, "Örnek A.Ş. 2027 Şubat ayında kuruldu.")).toMatch(/month 2027-02/);
+      expect(pair(f, "Örnek A.Ş. 2027 yılı Şubat ayında kuruldu.")).toMatch(/month 2027-02/);
+      expect(pair(f, "Örnek A.Ş. 2026 Şubat ayında kuruldu.")).toBeNull();
+      expect(pair(f, "Örnek A.Ş. 2027 yılı Mart ayında taşındı.")).toBeNull();
+    });
+  });
+
+  describe("a date worked out from the source", () => {
+    it("a relative date gives its month and year, never its day", () => {
+      const f = fact("Örnek A.Ş. geçen ay taşındı.", {
+        trueFrom: "2027-01-01",
+        dateBasis: "relative",
+      });
+      expect(one("Örnek A.Ş. 1 Ocak 2027'de taşındı.", f)).toMatch(/date 2027-01-01/);
+      expect(one("Örnek A.Ş. Ocak 2027'de taşındı.", f)).toBeNull();
+    });
   });
 });

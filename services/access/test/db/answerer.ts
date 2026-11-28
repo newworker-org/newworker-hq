@@ -14,7 +14,11 @@ import { FakeModel } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
-type Reply = { sort?: unknown; answer?: unknown; check?: (n: number) => unknown };
+type Reply = {
+  sort?: unknown;
+  answer?: unknown;
+  check?: (items: { n: number; facts: { ref: string }[] }[]) => unknown;
+};
 
 export function answerTests() {
   describe("the Answerer on the real card (E5)", () => {
@@ -74,6 +78,9 @@ export function answerTests() {
       record?: string;
       trueFrom?: string | null;
       basis?: string | null;
+      kind?: string;
+      to?: string;
+      relation?: string;
     };
     /** A fact with a passage and a quote. Checked by a made-up checker unless told otherwise. */
     async function fact(statement: string, o: Add = {}) {
@@ -97,9 +104,9 @@ export function answerTests() {
             `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id,
                                 passage_id, worker, worker_version, quote, trust, state, true_from,
                                 date_basis, check_verdict, checked_by_worker, checked_by_version, checked_at,
-                                confirmed_by, confirmed_at)
-             values ($1, 'fact', $2, $3, $4, $5, 'worker', $6, $7, 'ornek-reader', 1, $8, $9, $10, $11::date,
-                     $12, $13, $14, 1, case when $14::text is null then null else now() end, null, null)
+                                confirmed_by, confirmed_at, to_id, relation)
+             values ($1, $15, $2, $3, $4, $5, 'worker', $6, $7, 'ornek-reader', 1, $8, $9, $10, $11::date,
+                     $12, $13, $14, 1, case when $14::text is null then null else now() end, null, null, $16, $17)
              returning id::text`,
             [
               brain,
@@ -116,6 +123,9 @@ export function answerTests() {
               o.basis ?? null,
               trust === "draft" ? null : "holds",
               checked,
+              o.kind ?? "fact",
+              o.to ?? null,
+              o.relation ?? null,
             ],
             true,
           )
@@ -198,11 +208,17 @@ export function answerTests() {
           return JSON.stringify(said.sort ?? { names: [], words: [], kind: "lookup" });
         if (t.startsWith("ANSWER:"))
           return JSON.stringify(said.answer ?? { known: [], thinking: "" });
-        const n = (
-          JSON.parse(t.slice(t.indexOf("<data>") + 6, t.indexOf("</data>"))) as { items: unknown[] }
-        ).items.length;
-        const results = Array.from({ length: n }, (_, i) => ({ n: i, says: true }));
-        return JSON.stringify(said.check ? said.check(n) : { results });
+        const items = (
+          JSON.parse(t.slice(t.indexOf("<data>") + 6, t.indexOf("</data>"))) as {
+            items: { n: number; facts: { ref: string }[] }[];
+          }
+        ).items;
+        const results = items.map((i) => ({
+          n: i.n,
+          says: true,
+          facts: i.facts.map((f) => ({ ref: f.ref, says: true })),
+        }));
+        return JSON.stringify(said.check ? said.check(items) : { results });
       };
     });
     afterAll(() => pool.end());
@@ -619,6 +635,177 @@ export function answerTests() {
         true,
       );
       expect(wait).toEqual([{ question, found: false, ms_total: null }]);
+    });
+
+    it("a thing in an area the asker may not see: its name never reaches the model, the answer or Thinking", async () => {
+      await reset();
+      const hidden = await thing("Örnek ALANDISIMARKER Ltd.", "D");
+      const f = await fact("Örnek Başka A.Ş. KELIMEBUL diye yazdı, Adana'da depo açtı.", {
+        thing: hidden,
+        section: "B",
+      });
+      said = {
+        sort: { names: [], words: ["KELIMEBUL"], kind: "lookup" },
+        answer: {
+          known: [
+            {
+              sentence: "Örnek Başka A.Ş. KELIMEBUL diye yazdı, Adana'da depo açtı.",
+              facts: ["f1"],
+            },
+          ],
+          thinking: "Başka şey yok.",
+        },
+      };
+      const r = await ask({ question: "KELIMEBUL kim?", level: 4, sections: ["B"] });
+      expect(seen(r).map((x) => x.claim_id)).toEqual([f]);
+      expect(allText(r)).not.toContain("ALANDISIMARKER");
+      // The control: asked by one who may see area D, the name is there.
+      fake.sent.length = 0;
+      said = { ...said, answer: { known: [], thinking: "" } };
+      await ask({ question: "KELIMEBUL kim?", level: 4, sections: ["B", "D"] });
+      expect(JSON.stringify(fake.sent)).toContain("ALANDISIMARKER");
+    });
+
+    it("the names road finds no thing of an area the asker may not see, and no fact through it", async () => {
+      await reset();
+      const hidden = await thing("Örnek Gizli Ad Ltd.", "D");
+      const f = await fact("Örnek Gizli Ad Ltd. Bolu'da depo açtı.", {
+        thing: hidden,
+        section: "B",
+      });
+      said = { sort: { names: ["Örnek Gizli Ad Ltd."], words: [], kind: "lookup" } };
+      const r = await ask({ sections: ["B"] });
+      expect(seen(r)).toEqual([]);
+      fake.sent.length = 0;
+      said = { sort: { names: ["Örnek Gizli Ad Ltd."], words: [], kind: "lookup" } };
+      const wide = await ask({ sections: ["B", "D"] });
+      expect(seen(wide).map((x) => x.claim_id)).toEqual([f]);
+    });
+
+    it("a link above the asker's level pulls in no fact: the relation filter", async () => {
+      await reset();
+      const hub = await thing("Örnek Merkez A.Ş.");
+      const far = await thing("Örnek Uzak A.Ş.");
+      const own = await fact("Örnek Merkez A.Ş. Sivas'ta depo açtı.", { thing: hub });
+      const behind = await fact("Örnek Uzak A.Ş. Van'da depo açtı.", { thing: far });
+      const rec4 = await newRecord(4);
+      const link = await fact("Örnek Merkez A.Ş. Örnek Uzak A.Ş.'ye ortak.", {
+        thing: hub,
+        kind: "relation",
+        to: far,
+        relation: "bids_with",
+        record: rec4,
+      });
+      said = { sort: { names: ["Örnek Merkez A.Ş."], words: [], kind: "lookup" } };
+      const low = await ask({ level: 2 });
+      expect(seen(low).map((x) => x.claim_id)).toEqual([own]);
+      fake.sent.length = 0;
+      said = { sort: { names: ["Örnek Merkez A.Ş."], words: [], kind: "lookup" } };
+      const high = await ask({ level: 4 });
+      expect(
+        seen(high)
+          .map((x) => x.claim_id)
+          .sort(),
+      ).toEqual([own, behind, link].sort());
+    });
+
+    it("the gap of a question is as high as its asker's level", async () => {
+      await reset();
+      said = { sort: { names: ["Örnek Hiç Yok A.Ş."], words: [], kind: "lookup" } };
+      const r = await ask({ level: 4 });
+      const gap = await asOwner<{ sensitivity: number }>(
+        "select sensitivity::int from claim where task_id = $1",
+        [r.task],
+        true,
+      );
+      expect(gap).toEqual([{ sensitivity: 4 }]);
+    });
+
+    it("no area, no gap: a step says why", async () => {
+      await reset();
+      said = { sort: { names: ["Örnek Hiç Yok A.Ş."], words: [], kind: "lookup" } };
+      const r = await ask({ sections: [] });
+      expect(await asOwner("select 1 from claim where task_id = $1", [r.task], true)).toEqual([]);
+      expect(r.steps.some((s) => /no gap was written/.test(s.error ?? ""))).toBe(true);
+    });
+
+    it("the check call answers for each fact: a no for one fact, or a missing one, moves the sentence", async () => {
+      await reset();
+      const t = await thing("Örnek Fakt A.Ş.");
+      await fact("Örnek Fakt A.Ş. Rize'de depo açtı.", {
+        thing: t,
+        trueFrom: "2027-03-02",
+        basis: "stated",
+      });
+      await fact("Örnek Fakt A.Ş. Rize'de ofis açtı.", {
+        thing: t,
+        trueFrom: "2027-03-01",
+        basis: "stated",
+      });
+      const known = {
+        known: [
+          { sentence: "Örnek Fakt A.Ş. 2 yerde Rize'de açtı.", facts: ["f1", "f2"], count: 2 },
+        ],
+        thinking: "",
+      };
+      for (const [reply, wanted] of [
+        [
+          (i: { n: number; facts: { ref: string }[] }[]) => ({
+            results: [
+              {
+                n: 0,
+                says: true,
+                facts: [
+                  { ref: "f1", says: true },
+                  { ref: "f2", says: false, reason: "f2 says ofis" },
+                ],
+              },
+            ],
+          }),
+          /f2 says ofis/,
+        ],
+        [
+          () => ({ results: [{ n: 0, says: true, facts: [{ ref: "f1", says: true }] }] }),
+          /no clear answer for each fact/,
+        ],
+      ] as const) {
+        fake.sent.length = 0;
+        said = {
+          sort: { names: ["Örnek Fakt A.Ş."], words: [], kind: "count" },
+          answer: known,
+          check: reply,
+        };
+        const r = await ask({ question: "Örnek Fakt A.Ş. nerede?" });
+        expect(r.answer).toMatchObject({ found: false, known: [] });
+        expect(r.steps.some((s) => wanted.test(s.error ?? ""))).toBe(true);
+      }
+    });
+
+    it("an older fact that is not older is left out, with a step", async () => {
+      await reset();
+      const t = await thing("Örnek Eski A.Ş.");
+      await fact("Örnek Eski A.Ş. Kars'ta depo işletiyor.", {
+        thing: t,
+        trueFrom: "2027-03-01",
+        basis: "stated",
+      });
+      await fact("Örnek Eski A.Ş. Van'da depo işletiyor.", {
+        thing: t,
+        trueFrom: "2027-05-01",
+        basis: "stated",
+      });
+      said = {
+        sort: { names: ["Örnek Eski A.Ş."], words: [], kind: "over_time" },
+        answer: {
+          known: [
+            { sentence: "Örnek Eski A.Ş. Kars'ta depo işletiyor.", facts: ["f2"], older: ["f1"] },
+          ],
+          thinking: "",
+        },
+      };
+      const r = await ask({ question: "Örnek Eski A.Ş. depoyu nerede işletiyor?" });
+      expect(r.answer?.known[0]?.older).toBeUndefined();
+      expect(r.steps.some((s) => /is not older than/.test(s.error ?? ""))).toBe(true);
     });
 
     it("an answer is written once per task: a second write answers the first", async () => {

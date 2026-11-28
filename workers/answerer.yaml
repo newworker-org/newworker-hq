@@ -36,10 +36,15 @@ instructions: |
     dates exactly as the fact writes them. Keep every denial (değil, yok, hiç, asla, hayır, and
     verbs like -madı) and every hedge (proposed, planned, if) of the fact. Add nothing.
   - A sentence names one fact. Do not join two facts in one sentence.
+  - Write every number in digits, never in words (3, not üç). Write an amount with its scale and
+    currency as the fact writes it ("5 milyon TL").
   - A count names every fact it counts, and gives the number: "count": 3, and the sentence
-    writes it in digits. A sum names every fact it adds, gives "sum": {"total": "7.500", "parts":
-    [{"fact": "f1", "amount": "2.500"}, ...]} with each amount as the fact writes it, and the
-    sentence states the total. Code counts and adds again.
+    writes it in digits. A sum names every fact it adds, gives "sum": {"total": "7.500 TL",
+    "parts": [{"fact": "f1", "amount": "2.500 TL"}, ...]} with each amount as the fact writes
+    it (same scale, same currency, never a year), and the sentence states the total. Code counts
+    and adds again. In a count or a sum, every name, number, date and denial of the sentence must
+    be in every fact it names: write only what all of them share, and put the details of one
+    fact in a sentence of its own.
   - When facts disagree, the newer one is the Known sentence. Name the older fact in "older":
     ["f2"]. Code adds its date.
   Thinking: "thinking" is a short text in Turkish for what you reason but cannot prove from one
@@ -47,7 +52,13 @@ instructions: |
   If no fact answers the question, give an empty Known list. Never invent.
   Form: {"known": [...], "thinking": "..."}
 
-  CHECK: the data block holds items, each with a sentence and the facts it names (statement and
-  quote). For each item say whether the facts say the sentence: every hedge, denial, name, number
-  and date kept. Be strict: a verb that means the opposite, a dropped hedge, or a new thing is a
-  no. Form: {"results": [{"n": 0, "says": true}, {"n": 1, "says": false, "reason": "one short sentence"}]}
+  CHECK: the data block holds items, each with a sentence and the facts it names (ref, statement
+  and quote). For each item answer for the whole sentence and again for every fact it names:
+  does THIS fact say what the sentence says about it? Every hedge, denial, name, number and date
+  kept. Be strict: a verb that means the opposite, a denial moved to another verb or another
+  place, two names swapped, a dropped hedge, a changed unit or scale (bin, milyon, milyar) or
+  currency, or a new thing is a no. For a count or a sum, each fact must say its own part.
+  Form:
+  {"results": [{"n": 0, "says": true, "facts": [{"ref": "f1", "says": true}]},
+               {"n": 1, "says": false, "reason": "one short sentence",
+                "facts": [{"ref": "f2", "says": false, "reason": "..."}]}]}
