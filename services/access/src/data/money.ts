@@ -96,6 +96,34 @@ export async function monthMoney(
   return { spentUsd, capUsd: rows[0]?.cap ?? null };
 }
 
+/**
+ * The month's money as the caps count it (MonthWindow), as one SQL expression. The arguments
+ * are the numbers of the statement's parameters that hold the window's start and end and the
+ * action UNRECORDED. Only parameter numbers go into the text, never a value.
+ */
+function monthMoneySql(from: number, to: number, unrecorded: number): string {
+  return `((select coalesce(sum(cost_usd), 0) from run_step where at >= $${from} and at < $${to})
+        + (select coalesce(sum(greatest(t.held_usd - coalesce(
+                    (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
+                       from audit a
+                      where a.action = $${unrecorded} and a.object = 'task:' || t.id::text
+                        and not (a.at >= $${from} and a.at < $${to})), 0), 0)), 0)
+             from task t where t.held_usd > 0))`;
+}
+
+/** What the month has spent and holds now, as the caps count it, and the month's cap. */
+export async function monthSpend(
+  tx: Tx,
+  month: MonthWindow,
+): Promise<{ month: string; monthCapUsd: string | null }> {
+  const rows = await tx.query<{ month: string; cap: string | null }>(
+    `select ${monthMoneySql(1, 2, 3)}::text as month,
+            (select usd::text from budget where scope = 'month') as cap`,
+    [month.from, month.to, UNRECORDED],
+  );
+  return { month: rows[0]?.month ?? "0", monthCapUsd: rows[0]?.cap ?? null };
+}
+
 /** What the task and the month have spent and hold now. */
 export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(
@@ -104,13 +132,7 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
                         (select coalesce(sum(s.cost_usd), 0) from run_step s where s.task_id = t.id))
                + t.held_usd
           from task t where t.id = $1)::text as task,
-       ((select coalesce(sum(cost_usd), 0) from run_step where at >= $2 and at < $3)
-        + (select coalesce(sum(greatest(t.held_usd - coalesce(
-                    (select sum(coalesce(a.detail->>'kept_usd', a.detail->>'held_usd')::numeric)
-                       from audit a
-                      where a.action = $4 and a.object = 'task:' || t.id::text
-                        and not (a.at >= $2 and a.at < $3)), 0), 0)), 0)
-             from task t where t.held_usd > 0))::text as month,
+       ${monthMoneySql(2, 3, 4)}::text as month,
        (select usd::text from budget where scope = 'month') as cap`,
     [taskId, month.from, month.to, UNRECORDED],
   );
