@@ -1,0 +1,93 @@
+// pnpm work:run                runs the worker loop (src/work/run.ts) until it is stopped
+// pnpm work:run --once         one tick
+// pnpm work:run --until-idle   ticks until nothing is due
+//
+// It needs ANTHROPIC_API_KEY: a worker's model calls go through the money wrapper with the real
+// provider. It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the
+// owner. Only workers with a handler in src/work/handlers.ts are run; every other task waits.
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { createData } from "../data/index.js";
+import { realProvider } from "../model/real.js";
+import { nodeClock, nodePool } from "../platform/node.js";
+import type { ModelProvider } from "../platform/types.js";
+import { readModelSettings } from "../settings.js";
+import { HANDLERS } from "../work/handlers.js";
+import { type Handler, tick } from "../work/run.js";
+
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
+/** How long the loop sleeps when nothing is due. */
+export const IDLE_MS = 5_000;
+
+export async function workRun(
+  env: NodeJS.ProcessEnv,
+  args: string[],
+  say: (line: string) => void,
+  options: {
+    provider?: (apiKey: string) => ModelProvider;
+    handlers?: Record<string, Handler>;
+    stopped?: () => boolean;
+  } = {},
+): Promise<number> {
+  const once = args.includes("--once");
+  const untilIdle = args.includes("--until-idle");
+  const settings = readModelSettings(env);
+  if (settings.anthropicApiKey === null) {
+    say(`${settings.missing} The loop did not start. Put your Claude API key in .env.`);
+    return 2;
+  }
+  const url = env.ACCESS_DATABASE_URL?.trim();
+  if (!url) {
+    say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
+    return 2;
+  }
+  const key = settings.anthropicApiKey;
+  const provider = options.provider ? options.provider(key) : realProvider(key);
+  const pool = nodePool(url, say);
+  let stop = false;
+  const onSignal = () => {
+    stop = true;
+    say("Stopping after this tick.");
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  try {
+    const data = createData(pool);
+    await data.checkLogin();
+    const deps = {
+      data,
+      provider,
+      clock: nodeClock,
+      log: say,
+      handlers: options.handlers ?? HANDLERS,
+    };
+    let ticks = 0;
+    while (!stop && !(options.stopped?.() ?? false)) {
+      const done = await tick(deps);
+      ticks += 1;
+      if (done.kind === "ran") say(`task ${done.task}: ${done.state}: ${done.why}`.slice(0, 300));
+      if (once || (untilIdle && done.kind === "idle")) break;
+      if (done.kind === "idle") await new Promise((r) => setTimeout(r, IDLE_MS));
+    }
+    say(`${ticks} tick(s).`);
+    return 0;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    await pool.end();
+  }
+}
+
+// Run as a script: pnpm work:run
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  const envFile = join(REPO_ROOT, ".env");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  workRun(process.env, process.argv.slice(2), (line) => console.log(line)).then(
+    (status) => process.exit(status),
+    (cause: unknown) => {
+      console.error(cause instanceof Error ? cause.message : String(cause));
+      process.exit(1);
+    },
+  );
+}

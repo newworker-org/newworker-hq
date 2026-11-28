@@ -16,7 +16,17 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
+import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { liveSteps } from "./live.js";
+import {
+  endRun,
+  type FollowUpRound,
+  keepLease,
+  startFollowUps,
+  stepsOfTask,
+  stillOurs,
+  takeTask,
+} from "./loop.js";
 import {
   busyLock,
   type Hold,
@@ -50,7 +60,9 @@ import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
 export type { Funded, FundRound } from "./follow-ups.js";
+export type { PassageRow, WorkerClaim } from "./knowledge.js";
 export type { LiveRow } from "./live.js";
+export type { FollowUpRound, StartedFollowUp, TakenTask } from "./loop.js";
 export type {
   BusyLock,
   Hold,
@@ -266,6 +278,45 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** Writes the cards of workers/ (pnpm workers:sync), all in one piece of work. */
     syncCards: (cards: Parameters<typeof syncCards>[1]) => work(pool, (tx) => syncCards(tx, cards)),
     currentCard: (worker: string) => work(pool, (tx) => currentCard(tx, worker)),
+
+    // ---------- the worker loop: steps 1, 2 and 7 (src/work/run.ts) ----------
+    takeTask: (input: Parameters<typeof takeTask>[1]) => work(pool, (tx) => takeTask(tx, input)),
+    keepLease: (task: { id: string; attempts: number }, seconds: number) =>
+      work(pool, (tx) => keepLease(tx, task, seconds)),
+    stillOurs: (task: { id: string; attempts: number }) => work(pool, (tx) => stillOurs(tx, task)),
+    endRun: (
+      task: { id: string; attempts: number },
+      state: "done" | "failed" | "stopped",
+      handover: string,
+    ) => work(pool, (tx) => endRun(tx, task, state, handover)),
+    stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
+    /** Follow-up tasks for an event, given their budget under the month's lock. "busy": none. */
+    startFollowUps: async (
+      input: Parameters<typeof startFollowUps>[1],
+    ): Promise<FollowUpRound | { kind: "busy" }> => {
+      try {
+        return await work(pool, (tx) => startFollowUps(tx, input));
+      } catch (cause) {
+        if (lockTimedOut(cause)) return { kind: "busy" };
+        throw cause;
+      }
+    },
+
+    // ---------- knowledge, always in one named Brain ----------
+    passagesOf: (brainId: string, recordId: string) =>
+      work(pool, (tx) => passagesOf(tx, brainId, recordId)),
+    /** The claims and the step that says so, all or none. */
+    writeClaims: (
+      brainId: string,
+      by: { taskId: string; worker: string; version: number },
+      claims: WorkerClaim[],
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        const ids = await writeClaims(tx, brainId, by, claims);
+        const written = await writeStep(tx, { ...step, claims: ids.length });
+        return { ids, step: written };
+      }),
 
     // ---------- tasks and beats ----------
     ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),

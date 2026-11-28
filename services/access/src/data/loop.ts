@@ -1,0 +1,233 @@
+// What the worker loop (src/work/run.ts) reads and writes about its tasks: taking one with a
+// lease, keeping it, ending it, and the follow-up tasks it starts (docs/contracts/worker.md,
+// "The loop", steps 1, 2 and 7). Tasks are not sealed per Brain yet: no Brain is named here.
+//
+// The lease's token is "attempts": each take adds one. Every write below names the attempt it
+// took the task with, so a runner whose lease ran out and was taken over writes nothing more.
+
+import { writeAudit } from "./audit.js";
+import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
+import type { Tx } from "./tx.js";
+
+export type TakenTask = {
+  id: string;
+  brainId: string | null;
+  worker: string;
+  kind: string;
+  input: Record<string, unknown>;
+  dryRun: boolean;
+  attempts: number;
+  parentId: string | null;
+  card: { n: number; card: unknown };
+};
+
+/**
+ * The next due task of one of "workers", with a short lease. Null when none is due.
+ *
+ * Due: queued with wake_at passed, or running with a lease that ran out. A running task with no
+ * lease is held by a runner that started it itself (startTask, pnpm model:try): never taken.
+ * Step 2 is in the same statement: a task whose worker is switched off, or has no current card,
+ * is not taken and stays exactly as it was (call: "put back" without first taking it, so a
+ * paused worker's task never moves). Rows another runner is taking are passed over.
+ */
+export async function takeTask(
+  tx: Tx,
+  input: { workers: string[]; leaseSeconds: number; only?: string },
+): Promise<TakenTask | null> {
+  const rows = await tx.query<{
+    id: string;
+    brain_id: string | null;
+    worker: string;
+    kind: string;
+    input: Record<string, unknown>;
+    dry_run: boolean;
+    attempts: number;
+    parent_id: string | null;
+    card_n: number;
+    card: unknown;
+  }>(
+    `with next as (
+       select t.id from task t
+        where t.worker = any($1::text[])
+          and ($3::uuid is null or t.id = $3::uuid)
+          and ((t.state = 'queued' and t.wake_at <= now())
+            or (t.state = 'running' and t.lease_until < now()))
+          and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
+          and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+        order by t.wake_at, t.created_at
+        limit 1
+        for update of t skip locked)
+     update task t set state = 'running', attempts = t.attempts + 1,
+                       lease_until = now() + make_interval(secs => $2)
+       from next where t.id = next.id
+     returning t.id::text, t.brain_id::text, t.worker, t.kind, t.input, t.dry_run, t.attempts,
+               t.parent_id::text,
+               (select w.n from worker_card w where w.worker = t.worker and w.status = 'current') as card_n,
+               (select w.card from worker_card w where w.worker = t.worker and w.status = 'current') as card`,
+    [input.workers, input.leaseSeconds, input.only ?? null],
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    brainId: r.brain_id,
+    worker: r.worker,
+    kind: r.kind,
+    input: r.input,
+    dryRun: r.dry_run,
+    attempts: r.attempts,
+    parentId: r.parent_id,
+    card: { n: r.card_n, card: r.card },
+  };
+}
+
+/** Sets the lease to "seconds" from now. False when the task is no longer this runner's. */
+export async function keepLease(
+  tx: Tx,
+  task: { id: string; attempts: number },
+  seconds: number,
+): Promise<boolean> {
+  const rows = await tx.query(
+    `update task set lease_until = now() + make_interval(secs => $3)
+      where id = $1 and attempts = $2 and state = 'running' returning id`,
+    [task.id, task.attempts, seconds],
+  );
+  return rows.length === 1;
+}
+
+/** Whether the task is still running and this runner's. Nothing is written. */
+export async function stillOurs(tx: Tx, task: { id: string; attempts: number }): Promise<boolean> {
+  const rows = await tx.query(
+    "select 1 from task where id = $1 and attempts = $2 and state = 'running'",
+    [task.id, task.attempts],
+  );
+  return rows.length === 1;
+}
+
+/**
+ * Ends a run: its state and handover, and no lease. A task the money wrapper already stopped (a
+ * cap) is ended too, and stays stopped. False when the task is no longer this runner's.
+ */
+export async function endRun(
+  tx: Tx,
+  task: { id: string; attempts: number },
+  state: "done" | "failed" | "stopped",
+  handover: string,
+): Promise<boolean> {
+  const rows = await tx.query(
+    `update task set state = case when state = 'stopped' then 'stopped' else $3 end,
+                     handover = $4, lease_until = null
+      where id = $1 and attempts = $2 and state in ('running', 'stopped') returning id`,
+    [task.id, task.attempts, state, handover.slice(0, 1000)],
+  );
+  return rows.length === 1;
+}
+
+/** The steps a task has already, oldest first: a run taken again sees what was done. */
+export async function stepsOfTask(tx: Tx, taskId: string) {
+  return tx.query<{
+    n: number;
+    kind: string;
+    verb: string;
+    target: string | null;
+    state: string;
+    cost_usd: string;
+  }>(
+    "select n, kind, verb, target, state, cost_usd::text from run_step where task_id = $1 order by n",
+    [taskId],
+  );
+}
+
+export type StartedFollowUp = { task: string; worker: string; budgetUsd: string };
+export type FollowUpRound = {
+  started: StartedFollowUp[];
+  notStarted: { worker: string; why: "month" | "no_budget" | "there_already" }[];
+};
+
+/**
+ * Follow-up tasks for an event the run raised (step 7): one for each other worker whose current
+ * card names the event in starts_on and is not switched off. Each starts "queued" with its
+ * card's budget, given here, under the month's lock and inside the month's room as A2 counts it
+ * (src/data/follow-ups.ts). So it is never in the record service's shape (waiting, budget 0),
+ * and A2's step never gives it money again. No room: it is not started, and the answer says so.
+ * At most one per parent and worker (the database's index task_one_follow_up).
+ */
+export async function startFollowUps(
+  tx: Tx,
+  input: {
+    parent: { id: string; brainId: string | null; worker: string; kind: string };
+    event: string;
+    taskInput: Record<string, string>;
+    month: MonthWindow;
+    lockWaitMs: number;
+  },
+): Promise<FollowUpRound> {
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
+  try {
+    await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
+  } catch (cause) {
+    if (lockTimedOut(cause)) throw new LockWaitEnded("month", { cause });
+    throw cause;
+  }
+  const cards = await tx.query<{ worker: string; usd: string | null }>(
+    `select w.worker, w.card -> 'budget' ->> 'usd' as usd
+       from worker_card w
+      where w.status = 'current' and w.worker <> $1
+        and jsonb_typeof(w.card -> 'starts_on') = 'array' and (w.card -> 'starts_on') ? $2
+        and not exists (select 1 from worker_switch s where s.worker = w.worker and s.paused)
+      order by w.worker`,
+    [input.parent.worker, input.event],
+  );
+  const round: FollowUpRound = { started: [], notStarted: [] };
+  for (const c of cards) {
+    if (c.usd === null || !/^\d+(\.\d+)?$/.test(c.usd) || /^[0.]+$/.test(c.usd)) {
+      round.notStarted.push({ worker: c.worker, why: "no_budget" });
+      continue;
+    }
+    const { month, monthCapUsd } = await monthSpend(tx, input.month);
+    if (monthCapUsd === null) {
+      round.notStarted.push({ worker: c.worker, why: "month" });
+      continue;
+    }
+    const room = await tx.query<{ fits: boolean }>(
+      `select $1::numeric
+              + (select coalesce(sum(greatest(f.budget_usd - f.spent_usd - f.held_usd, 0)), 0)
+                   from task f
+                  where f.trigger = 'event' and f.parent_id is not null
+                    and f.state in ('queued', 'running'))
+              + $2::numeric <= $3::numeric as fits`,
+      [month, c.usd, monthCapUsd],
+    );
+    if (!room[0]?.fits) {
+      round.notStarted.push({ worker: c.worker, why: "month" });
+      continue;
+    }
+    const rows = await tx.query<{ id: string }>(
+      `insert into task (brain_id, worker, kind, trigger, input, parent_id, state, budget_usd)
+       values ($1, $2, $3, 'event', $4::jsonb, $5, 'queued', $6::numeric)
+       on conflict (parent_id, worker) where trigger = 'event' and parent_id is not null do nothing
+       returning id::text`,
+      [
+        input.parent.brainId,
+        c.worker,
+        input.parent.kind,
+        JSON.stringify(input.taskInput),
+        input.parent.id,
+        c.usd,
+      ],
+    );
+    const id = rows[0]?.id;
+    if (!id) {
+      round.notStarted.push({ worker: c.worker, why: "there_already" });
+      continue;
+    }
+    await writeAudit(tx, null, "task.follow_up", `task:${id}`, {
+      parent: input.parent.id,
+      event: input.event,
+      worker: c.worker,
+      budget_usd: c.usd,
+    });
+    round.started.push({ task: id, worker: c.worker, budgetUsd: c.usd });
+  }
+  return round;
+}

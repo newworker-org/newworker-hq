@@ -1,0 +1,432 @@
+// Task E0: the worker loop (src/work/run.ts), with the fake model and a made-up worker
+// "ornek-echo" that lives in these tests only.
+//
+// The loop's model calls write steps with a cost, and the month's cap is owned by model.test.ts:
+// so, like follow-ups.ts, this is not a test file of its own. model.test.ts calls loopTests() at
+// its end, and these run after its other tests, one after the other. Made-up names only.
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createData, type Data } from "../../src/data/index.js";
+import { createModel } from "../../src/model/index.js";
+import { nodePool } from "../../src/platform/node.js";
+import { queueFollowUps } from "../../src/work/loop.js";
+import { type Handler, type HandlerResult, type LoopDeps, tick } from "../../src/work/run.js";
+import { FakeModel, providerError } from "../support/model.js";
+import { TestClock } from "../support/platform.js";
+import { ACCESS_URL, asOwner, unique } from "./support.js";
+
+const LOOP_MODEL = "ornek-model-loop";
+const JOB = "score";
+
+export function loopTests() {
+  describe("the worker loop (E0)", () => {
+    let pool: ReturnType<typeof nodePool>;
+    let data: Data;
+    let fake: FakeModel;
+    let logs: string[];
+    const clock = new TestClock();
+    let brainA: string;
+    let brainB: string;
+
+    async function newBrain() {
+      const rows = await asOwner<{ id: string }>(
+        "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Şirket') returning id",
+        [unique("ornek-loop")],
+      );
+      return rows[0]?.id ?? "";
+    }
+
+    /** A current card row for a new made-up worker. Answers the worker's name. */
+    async function newWorker(card: Record<string, unknown> = {}, name = unique("ornek-echo")) {
+      const full = {
+        worker: name,
+        job: JOB,
+        budget: { usd: "0.5", seconds: 10 },
+        writes: ["gap"],
+        starts_on: ["hand"],
+        keep_messages: false,
+        instructions: "Örnek: answer in one word.",
+        ...card,
+      };
+      await asOwner(
+        "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+        [name, JSON.stringify(full)],
+      );
+      return name;
+    }
+
+    async function newTask(
+      worker: string,
+      options: { budget?: string; dryRun?: boolean; brainId?: string } = {},
+    ) {
+      const rows = await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, dry_run, state)
+         values ($1, $2, 'research', 'hand', $3::numeric, $4, 'queued') returning id`,
+        [options.brainId ?? brainA, worker, options.budget ?? "1", options.dryRun ?? false],
+      );
+      return rows[0]?.id ?? "";
+    }
+
+    const taskRow = async (id: string) =>
+      (
+        await asOwner<{
+          state: string;
+          handover: string | null;
+          attempts: number;
+          spent_usd: string;
+          held_usd: string;
+          budget_usd: string;
+          lease_until: Date | null;
+        }>(
+          `select state, handover, attempts, spent_usd::text, held_usd::text, budget_usd::text,
+                  lease_until from task where id = $1`,
+          [id],
+        )
+      )[0];
+
+    const stepsOf = (id: string) =>
+      asOwner<{
+        n: number;
+        kind: string;
+        verb: string;
+        state: string;
+        target: string | null;
+        cost_usd: string;
+        call_id: string | null;
+        claims: number;
+        error: string | null;
+      }>(
+        `select n, kind, verb, state, target, cost_usd::text, call_id::text, claims, error
+           from run_step where task_id = $1 order by n`,
+        [id],
+      );
+
+    const claimsOf = (taskId: string) =>
+      asOwner<{ id: string }>("select id from claim where task_id = $1", [taskId], true);
+
+    const deps = (handlers: Record<string, Handler>): LoopDeps => ({
+      data,
+      provider: fake,
+      clock,
+      log: (l) => logs.push(l),
+      handlers,
+      settleMs: 2_000,
+      stepRetryMs: [0, 0],
+    });
+
+    /** The test handler: one model call, one step by code, a short handover. */
+    const echo: Handler = async (_task, card, tools) => {
+      const answer = await tools.ask({
+        target: "ornek:echo",
+        system: card.instructions,
+        messages: [{ role: "user", content: "Örnek." }],
+        maxTokens: 10,
+      });
+      await tools.step({ verb: "checked", target: "ornek:echo" });
+      return { handover: answer.ok ? "Örnek: echoed once." : `no answer: ${answer.why}` };
+    };
+
+    beforeAll(async () => {
+      pool = nodePool(ACCESS_URL, () => {});
+      data = createData(pool);
+      brainA = await newBrain();
+      brainB = await newBrain();
+      await asOwner(
+        "insert into model_route (job, model) values ($1, $2) on conflict (job) do update set model = excluded.model",
+        [JOB, LOOP_MODEL],
+      );
+      await asOwner(
+        `insert into model_price (model, valid_from, source, usd_in, usd_out)
+         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1)`,
+        [LOOP_MODEL],
+      );
+      await asOwner(
+        "insert into budget (scope, usd) values ('month', '1000') on conflict (scope) do update set usd = excluded.usd",
+      );
+    });
+    afterAll(() => pool.end());
+    beforeEach(() => {
+      fake = new FakeModel(clock);
+      logs = [];
+    });
+
+    it("runs a queued task: one model step with its call id, one step by code, done", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      const done = await tick(deps({ [w]: echo }), id);
+      expect(done).toMatchObject({ kind: "ran", state: "done", task: id });
+      const row = await taskRow(id);
+      expect(row).toMatchObject({ state: "done", handover: "Örnek: echoed once.", attempts: 1 });
+      expect(row?.lease_until).toBeNull();
+      const steps = await stepsOf(id);
+      expect(steps.map((s) => [s.kind, s.verb, s.state])).toEqual([
+        ["model", "asked", "ok"],
+        ["tool", "checked", "ok"],
+      ]);
+      expect(steps[0]?.call_id).toMatch(/^[0-9a-f-]{36}$/);
+      // 20 in and 10 out at 1 dollar per million each.
+      expect(steps[0]?.cost_usd).toBe("0.00003");
+      expect(row?.spent_usd).toBe("0.00003");
+      expect(row?.held_usd).toBe("0");
+      expect(fake.sent[0]?.system).toBe("Örnek: answer in one word.");
+      expect(await asOwner("select 1 from worker_beat where task_id = $1", [id])).toEqual([]);
+    });
+
+    it("a task runs once when two loops tick at the same moment", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      let runs = 0;
+      const slow: Handler = async (task, card, tools) => {
+        runs += 1;
+        await new Promise((r) => setTimeout(r, 200));
+        return echo(task, card, tools);
+      };
+      const [a, b] = await Promise.all([tick(deps({ [w]: slow })), tick(deps({ [w]: slow }))]);
+      expect(runs).toBe(1);
+      expect([a.kind, b.kind].sort()).toEqual(["idle", "ran"]);
+      expect(await taskRow(id)).toMatchObject({ state: "done", attempts: 1 });
+      expect(fake.sent).toHaveLength(1);
+    });
+
+    it("stops at the run's budget: nothing is sent, the reason is written", async () => {
+      const w = await newWorker();
+      const id = await newTask(w, { budget: "0.000000001" });
+      const done = await tick(deps({ [w]: echo }), id);
+      expect(done).toMatchObject({ state: "stopped" });
+      expect(fake.sent).toHaveLength(0);
+      const row = await taskRow(id);
+      expect(row?.state).toBe("stopped");
+      expect(row?.handover).toMatch(/^Stopped: the run's cap/);
+      const steps = await stepsOf(id);
+      expect(steps.map((s) => [s.verb, s.state])).toEqual([
+        ["skipped", "skipped"],
+        ["stopped", "skipped"],
+      ]);
+      const items = await asOwner(
+        "select 1 from queue_item where task_id = $1 and kind = 'spend'",
+        [id],
+      );
+      expect(items).toHaveLength(1);
+    });
+
+    it("stops at the card's seconds, also when the handler does not listen", async () => {
+      const w = await newWorker({ budget: { usd: "0.5", seconds: 0.3 } });
+      const id = await newTask(w);
+      const stuck: Handler = () => new Promise<HandlerResult>(() => {});
+      const started = Date.now();
+      const done = await tick(deps({ [w]: stuck }), id);
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(done).toMatchObject({ state: "stopped" });
+      expect((await taskRow(id))?.handover).toBe("Stopped: the card's 0.3 seconds ran out.");
+      expect((await stepsOf(id)).map((s) => s.verb)).toEqual(["stopped"]);
+    });
+
+    it("stops after three errors in a row", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      fake.fail = providerError(500, "Overloaded", "overloaded_error"); // refused: cost 0
+      const stubborn: Handler = async (_t, _c, tools) => {
+        for (let i = 0; i < 6; i++) {
+          await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 10 });
+        }
+        return { handover: "never" };
+      };
+      const done = await tick(deps({ [w]: stubborn }), id);
+      expect(done).toMatchObject({ state: "stopped" });
+      expect(fake.sent).toHaveLength(3);
+      expect((await taskRow(id))?.handover).toBe("Stopped: 3 errors in a row.");
+      expect((await taskRow(id))?.held_usd).toBe("0");
+    });
+
+    it("a switched-off worker's task is not taken and stays as it was", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      await asOwner("insert into worker_switch (worker, paused) values ($1, true)", [w]);
+      let runs = 0;
+      const counting: Handler = async () => {
+        runs += 1;
+        return { handover: "x" };
+      };
+      expect(await tick(deps({ [w]: counting }), id)).toEqual({ kind: "idle" });
+      expect(await taskRow(id)).toMatchObject({ state: "queued", attempts: 0 });
+      await asOwner("update worker_switch set paused = false where worker = $1", [w]);
+      expect(await tick(deps({ [w]: counting }), id)).toMatchObject({ state: "done" });
+      expect(runs).toBe(1);
+    });
+
+    it("a lease that ran out is taken again, and the step already written is not paid twice", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      // The first runner takes the task, makes one call, and dies before it ends the task.
+      const first = await data.takeTask({ workers: [w], leaseSeconds: 60, only: id });
+      expect(first?.attempts).toBe(1);
+      const cards = {
+        get: async () => ({ worker: w, version: 1, budgetUsd: "0.5", keepMessages: false }),
+      };
+      const model = createModel({ data, provider: fake, cards, clock, log: () => {} });
+      const a = await model.ask({
+        job: JOB,
+        task: { id, brainId: brainA, worker: w },
+        target: "ornek:part-1",
+        messages: [{ role: "user", content: "Örnek." }],
+        maxTokens: 10,
+      });
+      expect(a.ok).toBe(true);
+      await asOwner("update task set lease_until = now() - interval '1 second' where id = $1", [
+        id,
+      ]);
+
+      // The next runner takes it again. Its handler skips the part that has its step.
+      const resumable: Handler = async (_t, _c, tools) => {
+        const before = await tools.stepsBefore();
+        for (const part of ["ornek:part-1", "ornek:part-2"]) {
+          if (before.some((s) => s.kind === "model" && s.state === "ok" && s.target === part))
+            continue;
+          await tools.ask({
+            target: part,
+            messages: [{ role: "user", content: "Örnek." }],
+            maxTokens: 10,
+          });
+        }
+        return { handover: "two parts" };
+      };
+      const done = await tick(deps({ [w]: resumable }), id);
+      expect(done).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(2);
+      const steps = await stepsOf(id);
+      expect(steps.map((s) => s.target)).toEqual(["ornek:part-1", "ornek:part-2"]);
+      expect(new Set(steps.map((s) => s.call_id)).size).toBe(2);
+      const row = await taskRow(id);
+      expect(row).toMatchObject({ attempts: 2, spent_usd: "0.00006", held_usd: "0" });
+      // The first runner, if it wakes up, can no longer end the task.
+      expect(await data.endRun({ id, attempts: 1 }, "failed", "late")).toBe(false);
+      expect((await taskRow(id))?.state).toBe("done");
+    });
+
+    it("a handler that throws: the task is failed with a clear handover, and its hold is settled", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      const throws: Handler = async (_t, _c, tools) => {
+        await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 10 });
+        throw new Error("ornek: the handler broke");
+      };
+      const done = await tick(deps({ [w]: throws }), id);
+      expect(done).toMatchObject({ state: "failed" });
+      const row = await taskRow(id);
+      expect(row).toMatchObject({
+        state: "failed",
+        handover: "The worker's code failed: Error: ornek: the handler broke",
+        spent_usd: "0.00003",
+        held_usd: "0",
+      });
+      expect((await stepsOf(id)).map((s) => [s.verb, s.state])).toEqual([
+        ["asked", "ok"],
+        ["failed", "failed"],
+      ]);
+    });
+
+    const gap = {
+      kind: "gap" as const,
+      section: "B",
+      short: "Örnek boşluk",
+      body: "Örnek: bilinmiyor.",
+    };
+
+    it("a dry run runs the handler and writes no claims; a real run writes them", async () => {
+      const w = await newWorker();
+      const writer: Handler = async (_t, _c, tools) => {
+        const r = await tools.brain.writeClaims([gap, { ...gap, kind: "fact" }]);
+        return {
+          handover: `passed ${r.passed}, written ${r.ids.length}, refused ${r.refused.length}`,
+        };
+      };
+      const dry = await newTask(w, { dryRun: true });
+      expect(await tick(deps({ [w]: writer }), dry)).toMatchObject({
+        state: "done",
+        why: "passed 1, written 0, refused 1",
+      });
+      expect(await claimsOf(dry)).toEqual([]);
+      expect((await stepsOf(dry))[0]).toMatchObject({ verb: "wrote", state: "skipped", claims: 0 });
+
+      const real = await newTask(w);
+      expect(await tick(deps({ [w]: writer }), real)).toMatchObject({
+        why: "passed 1, written 1, refused 1",
+      });
+      expect(await claimsOf(real)).toHaveLength(1);
+      expect((await stepsOf(real))[0]).toMatchObject({ verb: "wrote", state: "ok", claims: 1 });
+    });
+
+    it("a handler cannot reach another Brain", async () => {
+      const w = await newWorker({ writes: ["fact"] });
+      const rec = await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity)
+         values ($1, 'note', 'typed', 'Örnek not', 1) returning id`,
+        [brainB],
+        true,
+      );
+      const recordB = rec[0]?.id ?? "";
+      const pas = await asOwner<{ id: string }>(
+        "insert into passage (record_id, brain_id, body, sensitivity) values ($1, $2, 'Örnek metin.', 1) returning id",
+        [recordB, brainB],
+        true,
+      );
+      let seen = -1;
+      const reach: Handler = async (_t, _c, tools) => {
+        seen = (await tools.brain.passages(recordB)).length;
+        await tools.brain.writeClaims([
+          {
+            kind: "fact",
+            section: "B",
+            short: "Örnek",
+            body: "Örnek.",
+            recordId: recordB,
+            passageId: pas[0]?.id ?? "",
+          },
+        ]);
+        return { handover: "reached" };
+      };
+      const id = await newTask(w, { brainId: brainA });
+      const done = await tick(deps({ [w]: reach }), id);
+      expect(seen).toBe(0);
+      expect(done).toMatchObject({ state: "failed" });
+      expect(await claimsOf(id)).toEqual([]);
+    });
+
+    it("a follow-up the loop starts is queued with its card's budget, and A2's step leaves it alone", async () => {
+      const event = `ornek.${unique("e").replace("-", "_")}`;
+      const parent = await newWorker();
+      const child = await newWorker({ starts_on: [event], budget: { usd: "0.07", seconds: 10 } });
+      const rec = await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity)
+         values ($1, 'note', 'typed', 'Örnek not', 1) returning id`,
+        [brainA],
+        true,
+      );
+      const raiser: Handler = async () => ({
+        handover: "raised",
+        raise: [{ event, input: { record_id: rec[0]?.id ?? "" } }],
+      });
+      const id = await newTask(parent);
+      const done = await tick(deps({ [parent]: raiser }), id);
+      expect(done).toMatchObject({ state: "done" });
+      const kids = await asOwner<{
+        id: string;
+        state: string;
+        budget_usd: string;
+        trigger: string;
+      }>("select id, state, budget_usd::text, trigger from task where parent_id = $1", [id]);
+      expect(kids).toHaveLength(1);
+      expect(kids[0]).toMatchObject({ state: "queued", budget_usd: "0.07", trigger: "event" });
+      expect(done.kind === "ran" && done.followUps).toEqual([kids[0]?.id]);
+      const round = await queueFollowUps({ data, clock, log: () => {} });
+      expect(round.kind === "done" && round.funded.map((f) => f.task)).not.toContain(kids[0]?.id);
+      expect((await taskRow(kids[0]?.id ?? ""))?.budget_usd).toBe("0.07");
+      const funded = await asOwner(
+        "select 1 from audit where action = 'task.funded' and object = $1",
+        [`task:${kids[0]?.id}`],
+      );
+      expect(funded).toEqual([]);
+      expect(child).toMatch(/^ornek-echo-/);
+    });
+  });
+}

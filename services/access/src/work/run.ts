@@ -1,0 +1,470 @@
+// The worker loop: one loop runs every card (docs/contracts/worker.md, "The loop").
+//
+// One tick:
+//   0. A2's round: waiting follow-up tasks of the record service get their card's budget.
+//   1. Take the next due task of a worker with a handler, with a lease (for update skip locked).
+//   2. In the same statement: its worker's current card. A switched-off worker's task, or one
+//      whose worker has no current card, is not taken and stays as it was.
+//   4, 6. Run the worker's handler with three narrow tools: the model, through the money
+//      wrapper, for the card's job; a step done by code; and the knowledge of the task's Brain.
+//      It stops at the first of: the money caps (the wrapper), the card's seconds, three errors
+//      in a row. The reason is written as a step "stopped" and in the handover.
+//   7. End: the handover, the state, and follow-up tasks for the events the handler raised.
+//
+// Not built (call, by order of the brief): steps 3 and 5, a model that calls tools in a loop.
+// The seam is the handler: today it builds its own request and calls tools.ask itself.
+
+import { CLAIM_KINDS_WITHOUT_PASSAGE, claimProblems } from "@hq/contracts";
+import type {
+  Data,
+  NewStep,
+  PassageRow,
+  TakenTask,
+  WorkerClaim,
+  WrittenStep,
+} from "../data/index.js";
+import {
+  type Answer,
+  type Ask,
+  createModel,
+  MONTH_LOCK_WAIT_MS,
+  monthWindow,
+} from "../model/index.js";
+import type { Cards, Clock, ModelProvider } from "../platform/types.js";
+import { startBeat } from "./beat.js";
+import { type LoopCard, readLoopCard } from "./card.js";
+import { queueFollowUps } from "./loop.js";
+
+/** The lease a take starts with, before the card says how long the run may take. */
+export const TAKE_LEASE_SECONDS = 60;
+/** The lease is the card's seconds plus this, so a run that is stopped on time keeps it. */
+export const LEASE_MARGIN_SECONDS = 60;
+/** After a stop, how long the loop waits for calls on their way, so their steps are written. */
+export const SETTLE_MS = 30_000;
+/** Three errors in a row stop a run (worker.md, "Rules for every worker"). */
+export const ERRORS_IN_A_ROW = 3;
+
+export type LoopTask = Omit<TakenTask, "card">;
+
+export type StepInput = {
+  verb: string;
+  target?: string | null;
+  kind?: "tool" | "action" | "note";
+  state?: "ok" | "failed" | "skipped" | "blocked";
+  error?: string | null;
+  costUsd?: string;
+};
+
+export type ClaimsWritten = {
+  /** Ids of the claims written. Empty in a dry run. */
+  ids: string[];
+  /** Claims that passed the checks: in a dry run, the ones that would have been written. */
+  passed: number;
+  refused: { index: number; why: string }[];
+  step: WrittenStep;
+};
+
+/** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
+export type Tools = {
+  /** One model call for the card's job, through the money wrapper: one step, with its call id. */
+  ask(input: Omit<Ask, "job" | "task">): Promise<Answer>;
+  /** One step done by code. */
+  step(input: StepInput): Promise<WrittenStep>;
+  /** The task's Brain, and no other. */
+  brain: {
+    passages(recordId: string): Promise<PassageRow[]>;
+    /** Checked against the card and the data contract first. A dry run writes none. */
+    writeClaims(claims: WorkerClaim[]): Promise<ClaimsWritten>;
+  };
+  /** The steps the task has already: a run taken again after its lease ran out sees them. */
+  stepsBefore(): Promise<Awaited<ReturnType<Data["stepsOfTask"]>>>;
+  /** Aborted when the run is stopped. */
+  signal: AbortSignal;
+};
+
+export type HandlerResult = {
+  handover: string;
+  /** Events this run raised: each starts a task for every card whose starts_on names it. */
+  raise?: { event: string; input: Record<string, string> }[];
+};
+
+/** A worker's code. Registered under the worker's name. */
+export type Handler = (task: LoopTask, card: LoopCard, tools: Tools) => Promise<HandlerResult>;
+
+export type LoopDeps = {
+  data: Data;
+  provider: ModelProvider;
+  clock: Clock;
+  log: (line: string) => void;
+  handlers: Record<string, Handler>;
+  /** Tests make these short. */
+  settleMs?: number;
+  lockWaitMs?: number;
+  stepRetryMs?: number[];
+};
+
+export type RunEnd =
+  | { state: "done" | "failed" | "stopped"; why: string; task: string; followUps: string[] }
+  | { state: "lost"; why: string; task: string; followUps: [] };
+
+export type TickResult = { kind: "idle" } | ({ kind: "ran" } & RunEnd);
+
+/** A stop: the run ends, and says why. */
+export class StopRun extends Error {
+  constructor(
+    readonly why: "budget" | "seconds" | "errors" | "refused" | "ended" | "lost",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const EVENT_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Events that are not the loop's to raise: the record service's, and the two that are no event. */
+const NOT_RAISED_HERE = new Set(["record.parsed", "schedule", "hand"]);
+
+/** One tick of the loop. "only" takes that one task, or none (pnpm model:try, tests). */
+export async function tick(deps: LoopDeps, only?: string): Promise<TickResult> {
+  await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
+  const taken = await deps.data.takeTask({
+    workers: Object.keys(deps.handlers),
+    leaseSeconds: TAKE_LEASE_SECONDS,
+    ...(only ? { only } : {}),
+  });
+  if (!taken) return { kind: "idle" };
+  return { kind: "ran", ...(await runTaken(deps, taken)) };
+}
+
+async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
+  const { data, clock, log } = deps;
+  const { card: row, ...task } = taken;
+  const own = { id: task.id, attempts: task.attempts };
+  const cut = (text: string) => text.slice(0, 500);
+
+  const note = (
+    verb: string,
+    state: NewStep["state"],
+    error: string | null,
+    version: number | null,
+  ) =>
+    data.writeStep({
+      taskId: task.id,
+      worker: task.worker,
+      workerVersion: version,
+      kind: "note",
+      verb,
+      target: null,
+      state,
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      tokensCacheRead: null,
+      tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
+      costUsd: "0",
+      ms: null,
+      error: error === null ? null : cut(error),
+      message: null,
+      at: clock.now(),
+    });
+
+  // The card the run uses is the row, not the file: the record service and A2 read the row too.
+  let card: LoopCard;
+  try {
+    card = readLoopCard(task.worker, row.card, row.n);
+    if (card.seconds === null) throw new Error("it has no budget.seconds, so a run has no end");
+  } catch (cause) {
+    const why = `card ${row.n} of ${task.worker} cannot be run: ${String((cause as Error).message ?? cause)}`;
+    await note("failed", "failed", why, row.n);
+    await data.endRun(own, "failed", why);
+    return { state: "failed", why, task: task.id, followUps: [] };
+  }
+  const handler = deps.handlers[task.worker] as Handler;
+  const seconds = card.seconds as number;
+  if (!(await data.keepLease(own, seconds + LEASE_MARGIN_SECONDS))) {
+    return {
+      state: "lost",
+      why: "the task was taken by another runner",
+      task: task.id,
+      followUps: [],
+    };
+  }
+
+  let stop: StopRun | null = null;
+  const abort = new AbortController();
+  let stopped: (s: StopRun) => void = () => {};
+  const stopping = new Promise<StopRun>((done) => {
+    stopped = done;
+  });
+  const stopWith = (s: StopRun): StopRun => {
+    if (!stop) {
+      stop = s;
+      abort.abort(s);
+      stopped(s);
+    }
+    return stop;
+  };
+  const timer = setTimeout(
+    () => stopWith(new StopRun("seconds", `the card's ${seconds} seconds ran out`)),
+    seconds * 1000,
+  );
+
+  const onWay = new Set<Promise<unknown>>();
+  const track = <T>(p: Promise<T>): Promise<T> => {
+    onWay.add(p);
+    p.then(
+      () => onWay.delete(p),
+      () => onWay.delete(p),
+    );
+    return p;
+  };
+  let errors = 0;
+  const counted = (failed: boolean) => {
+    errors = failed ? errors + 1 : 0;
+    if (errors >= ERRORS_IN_A_ROW) {
+      throw stopWith(new StopRun("errors", `${ERRORS_IN_A_ROW} errors in a row`));
+    }
+  };
+  /** Before each tool: not stopped, and still this runner's task. */
+  const ready = async () => {
+    if (stop) throw stop;
+    if (!(await data.stillOurs(own))) {
+      throw stopWith(new StopRun("lost", "the task is no longer this runner's"));
+    }
+  };
+
+  const cards: Cards = {
+    get: async (w) =>
+      w === task.worker
+        ? {
+            worker: w,
+            version: card.version,
+            budgetUsd: card.budgetUsd,
+            keepMessages: card.keepMessages,
+          }
+        : null,
+  };
+  const model = createModel({
+    data,
+    provider: deps.provider,
+    cards,
+    clock,
+    log,
+    ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
+  });
+  const stepOf = (input: StepInput, more: Partial<NewStep> = {}): NewStep => ({
+    taskId: task.id,
+    worker: task.worker,
+    workerVersion: card.version,
+    kind: input.kind ?? "tool",
+    verb: input.verb,
+    target: input.target ?? null,
+    state: (input.state ?? "ok") as NewStep["state"],
+    model: null,
+    tokensIn: null,
+    tokensOut: null,
+    tokensCacheRead: null,
+    tokensCacheWrite: null,
+    tokensCacheWrite1h: null,
+    costUsd: input.costUsd ?? "0",
+    ms: null,
+    error: input.error ? cut(input.error) : null,
+    message: null,
+    at: clock.now(),
+    ...more,
+  });
+  const brainId = (): string => {
+    if (!task.brainId) throw new Error("this task has no Brain");
+    return task.brainId;
+  };
+
+  const tools: Tools = {
+    signal: abort.signal,
+    async ask(input) {
+      await ready();
+      if (card.job === null)
+        throw new Error(`the card of ${task.worker} names no job: it calls no model`);
+      const answer = await track(
+        model.ask({
+          ...input,
+          job: card.job,
+          task: { id: task.id, brainId: task.brainId, worker: task.worker },
+        }),
+      );
+      if (!answer.ok) {
+        if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason));
+        if (answer.why === "no_route" || answer.why === "no_price") {
+          throw stopWith(new StopRun("refused", answer.reason));
+        }
+        if (answer.why === "task_not_running") throw stopWith(new StopRun("ended", answer.reason));
+      }
+      counted(!answer.ok);
+      return answer;
+    },
+    async step(input) {
+      await ready();
+      const written = await track(data.writeStep(stepOf(input)));
+      counted(input.state === "failed");
+      return written;
+    },
+    brain: {
+      async passages(recordId) {
+        await ready();
+        return data.passagesOf(brainId(), recordId);
+      },
+      async writeClaims(claims) {
+        await ready();
+        const free: readonly string[] = CLAIM_KINDS_WITHOUT_PASSAGE;
+        const refused: { index: number; why: string }[] = [];
+        const passing: WorkerClaim[] = [];
+        claims.forEach((c, index) => {
+          const problems = claimProblems({
+            kind: c.kind,
+            origin: "worker",
+            about_id: c.aboutId ?? null,
+            to_id: null,
+            relation: null,
+            passage_id: c.passageId ?? null,
+            record_id: c.recordId ?? null,
+            true_from: c.trueFrom ?? null,
+            true_to: null,
+            seen_by: "us",
+          });
+          if (!card.writes.includes(c.kind))
+            problems.unshift(`the card does not write a ${c.kind}`);
+          if (!free.includes(c.kind) && !c.passageId) problems.push("no passage");
+          if (problems.length > 0) refused.push({ index, why: problems.join(" ") });
+          else passing.push(c);
+        });
+        const said = refused.length > 0 ? `${refused.length} refused` : null;
+        if (task.dryRun) {
+          const step = await track(
+            data.writeStep(
+              stepOf({
+                kind: "action",
+                verb: "wrote",
+                state: "skipped",
+                error: `dry run: ${passing.length} claims passed the checks and were not written${said ? `; ${said}` : ""}`,
+              }),
+            ),
+          );
+          return { ids: [], passed: passing.length, refused, step };
+        }
+        const done = await track(
+          data.writeClaims(
+            brainId(),
+            { taskId: task.id, worker: task.worker, version: card.version },
+            passing,
+            stepOf({ kind: "action", verb: "wrote", error: said }),
+          ),
+        );
+        return { ids: done.ids, passed: passing.length, refused, step: done.step };
+      },
+    },
+    stepsBefore: () => data.stepsOfTask(task.id),
+  };
+
+  const beat = await startBeat({ data, worker: task.worker, taskId: task.id, target: null, log });
+  let result: HandlerResult | null = null;
+  let thrown: unknown = null;
+  try {
+    const ran = handler(task, card, tools);
+    ran.catch(() => {}); // a handler that throws after a stop is not an unhandled rejection
+    const first = await Promise.race([ran.then((r) => ({ r })), stopping.then((s) => ({ s }))]);
+    if ("r" in first) result = first.r;
+  } catch (cause) {
+    thrown = cause;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  try {
+    // Calls on their way write their steps before the run ends, so their holds go the usual way.
+    if (onWay.size > 0) {
+      let late: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...onWay]),
+        new Promise((done) => {
+          late = setTimeout(done, deps.settleMs ?? SETTLE_MS);
+        }),
+      ]);
+      clearTimeout(late);
+    }
+    const s = stop as StopRun | null;
+    if (s?.why === "lost" || (thrown instanceof StopRun && thrown.why === "lost")) {
+      log(`task ${task.id}: ${s?.message ?? "lost"}; nothing more is written`);
+      return { state: "lost", why: s?.message ?? "lost", task: task.id, followUps: [] };
+    }
+    if (s) {
+      const why = `Stopped: ${s.message}.`;
+      await note("stopped", "skipped", s.message, card.version);
+      const ended = await data.endRun(own, "stopped", why);
+      if (!ended)
+        return {
+          state: "lost",
+          why: "the task is no longer this runner's",
+          task: task.id,
+          followUps: [],
+        };
+      return { state: "stopped", why, task: task.id, followUps: [] };
+    }
+    if (thrown !== null || result === null) {
+      const text = thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
+      const why = `The worker's code failed: ${text}`;
+      await note("failed", "failed", why, card.version);
+      await data.endRun(own, "failed", why);
+      return { state: "failed", why, task: task.id, followUps: [] };
+    }
+    const followUps = task.dryRun ? [] : await raise(deps, task, result.raise ?? []);
+    const handover = result.handover;
+    if (!(await data.endRun(own, "done", handover))) {
+      return {
+        state: "lost",
+        why: "the task is no longer this runner's",
+        task: task.id,
+        followUps: [],
+      };
+    }
+    return { state: "done", why: handover, task: task.id, followUps };
+  } finally {
+    try {
+      await beat.stop();
+    } catch (cause) {
+      log(
+        `the beat of ${task.worker} for task ${task.id} could not be taken away: ${String(cause)}`,
+      );
+    }
+  }
+}
+
+/** Step 7's follow-up tasks. A dry run raises none (call). Answers the new tasks' ids. */
+async function raise(deps: LoopDeps, task: LoopTask, events: NonNullable<HandlerResult["raise"]>) {
+  const ids: string[] = [];
+  for (const e of events) {
+    if (!EVENT_NAME.test(e.event) || NOT_RAISED_HERE.has(e.event)) {
+      deps.log(`task ${task.id}: "${e.event}" is not an event this loop raises; no task started`);
+      continue;
+    }
+    if (!Object.values(e.input).every((v) => typeof v === "string" && ID.test(v))) {
+      deps.log(`task ${task.id}: a follow-up's input holds ids only; no task started`);
+      continue;
+    }
+    const round = await deps.data.startFollowUps({
+      parent: { id: task.id, brainId: task.brainId, worker: task.worker, kind: task.kind },
+      event: e.event,
+      taskInput: e.input,
+      month: monthWindow(deps.clock.now()),
+      lockWaitMs: deps.lockWaitMs ?? MONTH_LOCK_WAIT_MS,
+    });
+    if ("kind" in round) {
+      deps.log(`task ${task.id}: the month's lock was busy; no follow-up for ${e.event}`);
+      continue;
+    }
+    for (const s of round.started) ids.push(s.task);
+    for (const n of round.notStarted) {
+      deps.log(`task ${task.id}: no follow-up for ${n.worker} (${n.why})`);
+    }
+  }
+  return ids;
+}
