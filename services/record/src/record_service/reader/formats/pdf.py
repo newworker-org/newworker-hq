@@ -25,9 +25,11 @@ from pypdf import PageObject, PdfReader, apply_configuration
 from pypdf.errors import DependencyError, LimitReachedError, PyPdfError
 from pypdf.generic import DictionaryObject
 
+from ..notices import left_out_note, split_notices
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
 from ..tidy import tidy
+from .pdf_glyphs import FontFacts
 
 _SCAN_MAX_LETTERS = 25
 _HEADING_RATIO = 1.12
@@ -36,6 +38,15 @@ _BOLD = re.compile(r"bold|black|heavy|semibold|demi", re.IGNORECASE)
 _PDF_DAY = re.compile(r"D:(\d{4})(\d{2})(\d{2})")
 _BROKEN_WORD = re.compile(r"([^\W\d_]{2,})[-\u2010\u00ad]$")
 _COMPOUND = re.compile(r"[^\W\d_]+-[^\W\d_]+")
+_TURKISH = frozenset("çÇğĞıİöÖşŞüÜ")
+_PRIVATE_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\ue000-\uf8ff](?=\d)")
+# Pieces of one line "touch" when the next starts at the exact end of the one before, to within
+# this many letter heights. Letter spacing the piece shows itself is added to the upper bound.
+# A word gap with no space glyph is about a third of a letter height: it is kept as a space.
+_TOUCH_GAP = 0.1
+_TOUCH_OVERLAP = -0.1
+_SHOWING = frozenset({b"Tj", b"TJ", b"'", b'"'})
+_LEAD_BYTES = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,15 +56,86 @@ class _Line:
     bold: bool
 
 
+@dataclass(slots=True)
+class _Begin:
+    """What the operators showed for one piece: its text object, its first bytes, last two shows."""
+
+    object: int
+    lead: bytes
+    shows: list[tuple[float, bytes]]
+
+
+@dataclass(slots=True)
+class _Piece:
+    """The piece of text before this one on the same line."""
+
+    text: str
+    facts: FontFacts | None
+    end: float
+    spacing: float
+    """Letter spacing the piece shows itself, in letter heights. Zero when it shows none."""
+    object: int
+
+
+def _raw(operator: Any, operands: Any) -> bytes | None:
+    """The bytes a showing operator draws (the first string of a TJ array)."""
+    try:
+        item = operands[-1] if operator in (b"'", b'"') else operands[0]
+        if operator == b"TJ":
+            item = next((part for part in item if isinstance(part, (str, bytes))), None)
+        if isinstance(item, str):
+            return item.encode("latin-1", "replace")
+        return bytes(item) if isinstance(item, bytes) else None
+    except (TypeError, IndexError, ValueError):
+        return None
+
+
+def _text_of(raw: bytes, facts: FontFacts) -> str | None:
+    chars = [facts.char_of(code) for code in raw]
+    return None if None in chars else "".join(c for c in chars if c is not None)
+
+
+def _is_turkish_piece(text: str) -> bool:
+    letters = text.strip()
+    return 0 < len(letters) <= 3 and all(char in _TURKISH for char in letters)
+
+
 def _lines(page: PageObject) -> list[_Line]:
-    """The lines of one page, each with the letter size and weight most of it is set in."""
+    """The lines of one page, each with the letter size and weight most of it is set in.
+
+    Two things in the text pypdf hands over are put right here, both for Chrome's PDFs, where
+    the text of a line comes in pieces (one per font):
+    - pypdf puts a space before a piece that starts a new text object, and a Turkish letter
+      from a second font always does. The space goes when the piece began a new text object
+      (a space inside one object is a glyph of the file and stays), both pieces are drawn from
+      Type 3 fonts, one of them is only Turkish letters, and the positions say they touch.
+    - a dash between two digits can be a glyph the font has no letter for (a private-use sign
+      in the table). If it is drawn as a flat bar it is written as a dash, else as a space,
+      so the two numbers are never glued into one.
+    """
     lines: list[_Line] = []
+    facts_of: dict[int, FontFacts | None] = {}
+    last: _Piece | None = None
+    # pypdf makes up a space only where a new text object (BT) began. A space inside one text
+    # object is a glyph of the file. So each piece remembers which text object it began in.
+    objects = 0
+    opened: list[_Begin] = []  # each piece that has begun and not yet ended
+    began = False
+
     chars: list[str] = []
     sizes: Counter[float] = Counter()
     bold = 0
 
+    def facts(font: Any) -> FontFacts | None:
+        if font is None:
+            return None
+        if id(font) not in facts_of:
+            facts_of[id(font)] = FontFacts(font)
+        return facts_of[id(font)]
+
     def end_line() -> None:
-        nonlocal bold
+        nonlocal bold, last
+        last = None
         # A font can map a letter to a control sign, NUL included. They go, as in every format.
         text = tidy("".join(chars)).replace("\n", " ").strip()
         if text:
@@ -63,28 +145,121 @@ def _lines(page: PageObject) -> list[_Line]:
         sizes.clear()
         bold = 0
 
+    def before(operator: Any, operands: Any, cm: Any, tm: Any) -> None:
+        nonlocal objects, began
+        if operator == b"BT":
+            objects += 1
+        elif operator in _SHOWING:
+            raw = _raw(operator, operands)
+            if raw is None:
+                return
+            if not began:
+                began = True
+                opened.append(_Begin(objects, raw[:_LEAD_BYTES], []))
+            try:
+                x = float(tm[4]) * float(cm[0]) + float(tm[5]) * float(cm[2]) + float(cm[4])
+            except (TypeError, ValueError, IndexError):
+                return
+            opened[-1].shows = [*opened[-1].shows[-1:], (x, raw)]
+
     def visit(text: Any, cm: Any, tm: Any, font: Any, size: Any) -> None:
-        nonlocal bold
+        nonlocal bold, last, began
         if not isinstance(text, str) or not text:
             return
+        began = False
+        begin = opened.pop(0) if opened else None
+        place: tuple[float, float, float] | None = None
         try:
             scale = math.hypot(float(tm[0]), float(tm[1])) * math.hypot(float(cm[0]), float(cm[1]))
             height = round(float(size) * scale * 2) / 2
             name = str(font.get("/BaseFont", "")) if font is not None else ""
+            if abs(float(tm[1])) < 1e-6 and abs(float(cm[1])) < 1e-6 and scale > 0:
+                x = float(tm[4]) * float(cm[0]) + float(tm[5]) * float(cm[2]) + float(cm[4])
+                y = float(tm[4]) * float(cm[1]) + float(tm[5]) * float(cm[3]) + float(cm[5])
+                place = (x, y, float(size) * scale)
         except (TypeError, ValueError, IndexError, AttributeError):
             height, name = 0.0, ""
         is_bold = bool(_BOLD.search(name))
         for index, piece in enumerate(text.split("\n")):
             if index:
                 end_line()
+            if index == 0:
+                piece, last = _mend(piece, place, font, facts(font), last, begin)
+            else:
+                last = None
             chars.append(piece)
             letters = len(piece) - piece.count(" ")
             sizes[height] += letters
             bold += letters if is_bold else 0
 
-    page.extract_text(visitor_text=visit)
+    page.extract_text(visitor_text=visit, visitor_operand_before=before)
     end_line()
     return lines
+
+
+def _extent(begin: _Begin | None, facts: FontFacts, height: float) -> tuple[float, float] | None:
+    """Where the piece really ended (from where its last glyph was drawn) and its letter spacing."""
+    if begin is None or not begin.shows:
+        return None
+    x, raw = begin.shows[-1]
+    text = _text_of(raw, facts)
+    width = facts.width(text) if text is not None else None
+    if width is None:
+        return None
+    spacing = 0.0
+    if len(begin.shows) == 2:
+        before_x, before_raw = begin.shows[0]
+        before_text = _text_of(before_raw, facts)
+        before_width = facts.width(before_text) if before_text is not None else None
+        if before_width is not None and height > 0:
+            spacing = max(0.0, (x - before_x) / height - before_width)
+    return x + width * height, spacing
+
+
+def _lead_spaces(begin: _Begin, facts: FontFacts) -> int:
+    count = 0
+    for code in begin.lead:
+        if facts.char_of(code) != " ":
+            break
+        count += 1
+    return count
+
+
+def _mend(
+    piece: str,
+    place: tuple[float, float, float] | None,
+    font: Any,
+    facts: FontFacts | None,
+    last: _Piece | None,
+    begin: _Begin | None,
+) -> tuple[str, _Piece | None]:
+    """Put right the space pypdf made up before a touching piece, and the dash lost between digits.
+
+    When in doubt the space stays: a space that is a glyph of the file is never taken out.
+    """
+    if _PRIVATE_BETWEEN_DIGITS.search(piece):
+        bar = facts.is_bar if facts is not None else (lambda _: False)
+        piece = _PRIVATE_BETWEEN_DIGITS.sub(lambda m: "–" if bar(m[0]) else " ", piece)
+    if place is None or facts is None or begin is None:
+        return piece, None
+    x, _, height = place
+    leading = len(piece) - len(piece.lstrip(" "))
+    if (
+        last is not None
+        and begin.object != last.object
+        and leading > _lead_spaces(begin, facts)  # a space no glyph of the piece draws
+        and not last.text.endswith(" ")
+        and last.facts is not None
+        and facts.type3
+        and last.facts.type3
+        and (_is_turkish_piece(piece) or _is_turkish_piece(last.text))
+        and _TOUCH_OVERLAP * height < x - last.end < (_TOUCH_GAP + last.spacing) * height
+    ):
+        piece = piece[1:]
+    found = _extent(begin, facts, height)
+    if found is None:
+        return piece, None
+    return piece, _Piece(piece, facts, found[0], found[1], begin.object)
 
 
 def _has_picture(page: PageObject) -> bool:
@@ -272,8 +447,17 @@ def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
         found for lines in pages for line in lines for found in _COMPOUND.findall(line.text.lower())
     )
     title, author, day = _facts(reader)
-    drafts = tuple(
-        PageDraft(number, tuple(_blocks(lines, body, levels, bold_level, compounds)))
-        for number, lines in enumerate(pages, start=1)
+    drafts: list[PageDraft] = []
+    notices = 0
+    for number, lines in enumerate(pages, start=1):
+        kept, left_out = split_notices(_blocks(lines, body, levels, bold_level, compounds))
+        notices += left_out
+        drafts.append(PageDraft(number, tuple(kept)))
+    return Draft(
+        pages=tuple(drafts),
+        title=title,
+        author=author,
+        doc_date=day,
+        slow_pages=tuple(slow),
+        cut=left_out_note(notices),
     )
-    return Draft(pages=drafts, title=title, author=author, doc_date=day, slow_pages=tuple(slow))

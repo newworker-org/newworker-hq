@@ -4,7 +4,7 @@ No PDF library is used to write, so the reader is tested against bytes it did no
 Text is drawn in Helvetica with the Turkish code page, so ı İ ş Ş ğ Ğ survive.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 
@@ -174,3 +174,157 @@ def build_many_pages_pdf(count: int, stated: int | None = None) -> bytes:
     out += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
     out += f"trailer\n<< /Size {total} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     return bytes(out)
+
+
+# --- A page drawn the way Chrome writes it -------------------------------------------------
+#
+# Chrome (Skia) draws each font as "Type 3": every letter is a small drawing and the file keeps
+# only a table from code to letter. A letter the main font lacks comes from a second font, and
+# every run in one font is its own text object: Tf, Tm, then one Td and one Tj for each glyph.
+# A glyph the font has a drawing for but no letter (a contextual dash between digits) is
+# written in the table as a private-use sign, here U+E089 for a flat bar and U+E081 for a dot.
+
+_MAIN_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:'-()\ue089\ue081"
+_FALLBACK_CHARS = "çÇğĞıİöÖşŞüÜQ "  # Q and a space too, so a piece can be drawn from it
+_FONTS = {"m": _MAIN_CHARS, "t": _FALLBACK_CHARS}
+_ADVANCE = {" ": 300, "\ue089": 500, "\ue081": 300}
+_JUMPS = {"\t": 6.0, "\x0b": 1.5, "\x0e": 0.3, "\x0c": -0.3}  # in letter heights
+_PAGE_FLIP = "1 0 0 -1 0 842 cm"
+
+
+def _chrome_glyph(char: str) -> bytes:
+    width = _ADVANCE.get(char, 600)
+    head = f"{width} 0 0 -700 {width} 0 d1\n"
+    if char == "\ue089":  # a flat bar, five times wider than high
+        path = "500 -400 m\n0 -400 l\n0 -300 l\n500 -300 l\n500 -400 l\nh\nf\n"
+    elif char == "\ue081":  # a small square
+        path = "100 -100 m\n0 -100 l\n0 0 l\n100 0 l\n100 -100 l\nh\nf\n"
+    else:
+        path = f"0 -700 {width * 0.8:g} 700 re\nf\n"
+    return (head + path).encode("ascii")
+
+
+def _chrome_font(add: Callable[[bytes], int], chars: str) -> int:
+    def stream(data: bytes) -> bytes:
+        return f"<< /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream"
+
+    procs = {f"g{code}": add(stream(_chrome_glyph(char))) for code, char in enumerate(chars, 1)}
+    rows = "\n".join(f"<{code:02X}> <{ord(char):04X}>" for code, char in enumerate(chars, 1))
+    to_unicode = add(
+        stream(
+            (
+                "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+                "/CMapName /OrnekChrome def /CMapType 2 def\n"
+                "1 begincodespacerange <00> <FF> endcodespacerange\n"
+                f"{len(chars)} beginbfchar\n{rows}\nendbfchar\n"
+                "endcmap CMapName currentdict /CMap defineresource pop end end"
+            ).encode("ascii")
+        )
+    )
+    names = " ".join(f"/g{code}" for code in range(1, len(chars) + 1))
+    widths = " ".join(str(_ADVANCE.get(char, 600)) for char in chars)
+    refs = " ".join(f"/{name} {number} 0 R" for name, number in procs.items())
+    return add(
+        (
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 -700 1000 0] "
+            "/FontMatrix [0.001 0 0 -0.001 0 0] "
+            f"/CharProcs << {refs} >> "
+            f"/Encoding << /Type /Encoding /Differences [1 {names}] >> "
+            f"/FirstChar 1 /LastChar {len(chars)} /Widths [{widths}] "
+            f"/ToUnicode {to_unicode} 0 R /Resources << >> >>"
+        ).encode("ascii")
+    )
+
+
+def chrome_runs(text: str) -> list[tuple[str, str]]:
+    """Cuts a line into runs the way Chrome does: Turkish letters from the second font."""
+    runs: list[tuple[str, str]] = []
+    for char in text:
+        if char == "\x10":  # a space that is a text object of its own
+            runs += [("m", " "), ("b", "")]
+            continue
+        if char in _JUMPS:  # a jump to the right with nothing drawn, like the start of a column
+            runs.append(("j", char))
+            continue
+        if char == "\x0f":  # a space drawn from the second font
+            char = " "
+            key = "t"
+        else:
+            key = "t" if char in _FALLBACK_CHARS and char != " " else "m"
+        if runs and runs[-1][0] == key:
+            runs[-1] = (key, runs[-1][1] + char)
+        else:
+            runs.append((key, char))
+    return runs
+
+
+def build_chrome_pdf(
+    lines: Sequence[str],
+    *,
+    size: float = 22,
+    one_object: bool = False,
+    letter_spacing: float = 0.0,
+) -> bytes:
+    """One page, one line of text for each string, drawn the way Chrome writes it.
+
+    By default every run in one font is its own text object (BT ... ET). With `one_object`
+    the whole line is one text object and the font is switched inside it (Tf), which is how
+    Chrome writes other files: there the spaces between words are glyphs of the file.
+    """
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    catalog = add(b"")
+    tree = add(b"")
+    fonts = {key: _chrome_font(add, chars) for key, chars in _FONTS.items()}
+    out: list[str] = [_PAGE_FLIP]
+    for number, line in enumerate(lines):
+        y = 60 + number * size * 1.6
+        x = 64.0
+        at = 64.0
+        if one_object:
+            out.append(f"BT 1 0 0 -1 64 {y:g} Tm")
+        for key, run in chrome_runs(line):
+            if key == "b":
+                continue
+            if key == "j":
+                x += _JUMPS[run] * size
+                continue
+            if one_object:
+                out.append(f"/F{key} {size:g} Tf")
+            else:
+                out.append(f"BT /F{key} {size:g} Tf 1 0 0 -1 64 {y:g} Tm")
+                at = 64.0
+            for char in run:
+                out.append(f"{x - at:.6f} 0 Td <{_FONTS[key].index(char) + 1:02X}> Tj")
+                at = x
+                x += (_ADVANCE.get(char, 600) / 1000 + letter_spacing) * size
+            if not one_object:
+                out.append("ET")
+        if one_object:
+            out.append("ET")
+    data = "\n".join(out).encode("ascii")
+    content = add(f"<< /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream")
+    page = add(
+        (
+            f"<< /Type /Page /Parent {tree} 0 R /MediaBox [0 0 595 842] /Contents {content} 0 R "
+            f"/Resources << /Font << /Fm {fonts['m']} 0 R /Ft {fonts['t']} 0 R >> >> >>"
+        ).encode()
+    )
+    objects[tree - 1] = f"<< /Type /Pages /Count 1 /Kids [{page} 0 R] >>".encode()
+    objects[catalog - 1] = f"<< /Type /Catalog /Pages {tree} 0 R >>".encode()
+    file = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(file))
+        file += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(file)
+    file += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    file += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    file += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root {catalog} 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    ).encode()
+    return bytes(file)

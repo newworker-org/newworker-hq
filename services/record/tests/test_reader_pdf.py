@@ -4,9 +4,10 @@ import io
 import re
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
-from pdf_builder import Item, Line, Picture, build_pdf
+from pdf_builder import Item, Line, Picture, build_chrome_pdf, build_pdf
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import DependencyError
 from reader_checks import check_result
@@ -244,3 +245,230 @@ def test_control_signs_from_a_pdf_never_reach_text_title_or_author(tmp_path: Pat
     for passage in found.passages:
         assert not CONTROL.search(passage.body + passage.context)
     assert (found.title, found.author) == ("ÖrnekBaş[2Jlık", "ÖrnekYazar")
+
+
+# --- Chrome's PDFs: split Turkish letters, a lost dash, the cookie banner -------------------
+
+
+def test_turkish_letters_from_a_second_font_stay_in_their_words(tmp_path: Path) -> None:
+    lines = [
+        "ÖRNEK İSTANBUL",
+        "Örnek şifreleme",
+        "ağaç",
+        "ağaç ve şifre",
+        "Örnek Ağaç ile Örnek Şifre",
+    ]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert found.text.splitlines() == lines
+    # Two words with a real space between them stay two words, one space wide.
+    assert "ağaç ve şifre" in found.text and "ağaçve" not in found.text
+
+
+def test_a_font_switch_inside_one_text_object_never_glues_real_words(tmp_path: Path) -> None:
+    # Here the space between words is a glyph of the file, often right after a Turkish letter.
+    lines = ["Örnek maaş ve gider", "Son üç yılda", "10 iş günü", "Biz İkimiz", "Örnek Şifre"]
+    found = read(tmp_path, build_chrome_pdf(lines, one_object=True))
+    assert found.text.splitlines() == lines
+
+
+def test_a_word_split_by_a_font_switch_inside_one_text_object_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    # No space is made up inside one text object, so there is none to take out.
+    found = read(tmp_path, build_chrome_pdf(["ağaç ve şifre"], one_object=True))
+    assert found.text == "ağaç ve şifre"
+
+
+def test_letter_spacing_the_piece_shows_itself_still_joins(tmp_path: Path) -> None:
+    # The piece before spaces its letters by 0.12 letter heights, so 0.12 after it is no gap.
+    found = read(tmp_path, build_chrome_pdf(["aaağ"], letter_spacing=0.12))
+    assert found.text == "aaağ"
+
+
+def test_a_word_gap_without_a_space_glyph_is_kept_as_a_space(tmp_path: Path) -> None:
+    lines = ["173\x0eçalışan", "Örnek Tek, Biz\x0eİkimiz", "Örnek 4\x0eşirket"]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert found.text.splitlines() == ["173 çalışan", "Örnek Tek, Biz İkimiz", "Örnek 4 şirket"]
+
+
+def test_a_text_object_that_is_a_real_space_glyph_keeps_it(tmp_path: Path) -> None:
+    # The space is the first and only glyph of its own text object, after a Turkish letter.
+    found = read(tmp_path, build_chrome_pdf(["Örnek Elazığ\x10(Örnek)"]))
+    assert found.text == "Örnek Elazığ (Örnek)"
+
+
+def test_a_gap_after_a_long_piece_is_kept(tmp_path: Path) -> None:
+    # A gap of one and a half letter heights is a column, however long the piece before is.
+    found = read(tmp_path, build_chrome_pdf(["Toplam tutar\x0bŞubat"]))
+    assert found.text == "Toplam tutar Şubat"
+    found = read(tmp_path, build_chrome_pdf(["Örnek\x0bşifre"]))
+    assert found.text == "Örnek şifre"
+
+
+def test_a_page_without_type_3_fonts_keeps_every_space(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line("Örnek şifre ve ağaç İş Üç")]]))
+    assert found.text == "Örnek şifre ve ağaç İş Üç"
+
+
+def test_a_piece_that_is_not_only_turkish_letters_keeps_its_space(tmp_path: Path) -> None:
+    found = read(tmp_path, build_chrome_pdf(["ab\x0eQ\x0ecd"]))
+    assert found.text == "ab Q cd"
+
+
+def test_a_real_space_after_a_space_is_not_taken_out(tmp_path: Path) -> None:
+    # "Örnek" and "ş" are two words with two spaces between them, the second drawn from the
+    # second font. pypdf made up nothing here, so nothing is taken out.
+    found = read(tmp_path, build_chrome_pdf(["Örnek \x0fşifre"]))
+    assert found.text == "Örnek  şifre"
+
+
+def test_pieces_of_an_ordinary_font_keep_their_spaces(tmp_path: Path) -> None:
+    # Two table cells 0.3 letter heights apart, the second one only a Turkish letter.
+    cells = ((72.0, "Örnek"), (105.25, "ş"))
+    found = read(tmp_path, build_pdf([[Line(cells=cells)]]))
+    assert found.text == "Örnek ş"
+
+
+def test_a_gap_between_turkish_letter_pieces_is_not_closed(tmp_path: Path) -> None:
+    # Pieces far apart on the line (two table cells) are not one word.
+    found = read(tmp_path, build_chrome_pdf(["Örnek\tşifre"]))
+    assert found.text == "Örnek şifre"
+
+
+def test_a_dash_between_digits_without_a_letter_in_the_font_comes_back(tmp_path: Path) -> None:
+    lines = ["Kucuk 1\ue0892 ajan", "Standart 3\ue0894 hafta"]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert "1–2 ajan" in found.text and "3–4 hafta" in found.text
+    assert "12 ajan" not in found.text and "34 hafta" not in found.text
+    assert not any("\ue000" <= char <= "\uf8ff" for char in found.text)
+
+
+def test_an_unknown_glyph_between_digits_never_glues_the_numbers(tmp_path: Path) -> None:
+    # This glyph is a dot, not a bar: it cannot be known to be a dash, so it is a space.
+    found = read(tmp_path, build_chrome_pdf(["Toplam 7\ue0818 kalem"]))
+    assert "7 8 kalem" in found.text
+    assert "78" not in found.text
+
+
+COOKIE_PAGE: list[Item] = [
+    Line("Örnek Site çerez kullanır. Kabul et"),
+    Line("Örnek Başlık", size=20),
+    Line("Bu sayfa Örnek Yapı A.Ş. için hazırlandı."),
+    Line("Bir sonraki satır da gövde metnidir."),
+]
+
+
+def test_a_cookie_banner_is_left_out_and_counted(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([COOKIE_PAGE]))
+    assert "çerez" not in found.text and "Kabul et" not in found.text
+    assert "Bu sayfa Örnek Yapı A.Ş. için hazırlandı." in found.text
+    assert all("çerez" not in passage.body for passage in found.passages)
+    assert found.cut == (
+        "left out 1 block taken to be a cookie or consent notice "
+        "(short, with a cookie word and an accept or settings word)",
+    )
+
+
+def test_a_short_paragraph_with_a_consent_word_inside_a_longer_word_stays(tmp_path: Path) -> None:
+    page: list[Item] = [
+        Line("Örnek Başlık", size=20),
+        Line("Örnek Site çerez kullanır; analitik çerezler yalnızca onayınızla çalışır."),
+        Line("Örnek Alt Başlık", size=15),
+        Line("Ayarları değiştirmek için ÇEREZ AYARLARI"),
+    ]
+    found = read(tmp_path, build_pdf([page]))
+    assert "onayınızla" in found.text
+    assert "ÇEREZ AYARLARI" not in found.text  # a settings line is a notice
+    assert len(found.cut) == 1 and found.cut[0].startswith("left out 1 block ")
+
+
+def test_notice_words_in_capitals_and_a_table_are_judged_right() -> None:
+    from record_service.reader.notices import is_notice
+    from record_service.reader.passages import Block
+
+    assert is_notice(Block("text", "ÇEREZ TERCİHLERİ: KABUL ET"))
+    assert is_notice(Block("heading", "Çerez tercihi"))
+    assert is_notice(Block("text", "ÇEREZ TERCİHİ"))
+    assert not is_notice(Block("table", "Çerez | Kabul et"))
+
+
+def test_a_body_paragraph_that_mentions_cookies_stays(tmp_path: Path) -> None:
+    long = (
+        "Örnek Yapı A.Ş. internet sitesinde çerez kullanımına ilişkin bir bölüm yer alır; "
+        "bu bölüm hangi verilerin neden saklandığını, ne kadar süre tutulduğunu ve kullanıcının "
+        "bunları nasıl silebileceğini ayrıntılı biçimde anlatır, kabul ve onay konularını da "
+        "ele alır, ayar sayfasına nasıl gidileceğini gösterir."
+    )
+    short = "Çerez politikası ayrı bir belgedir."
+    page: list[Item] = [Line("Örnek Başlık", size=20), Line(long[:90]), Line(long[90:])]
+    page += [Line("Örnek Alt Başlık", size=15), Line(short)]
+    found = read(tmp_path, build_pdf([page]))
+    assert "çerez kullanımına" in found.text and short in found.text
+    assert found.cut == ()
+
+
+def test_a_cookie_banner_in_a_saved_html_page_is_left_out_and_counted(tmp_path: Path) -> None:
+    page = (
+        "<html><head><title>Örnek Site</title></head><body>"
+        "<h1>Örnek Başlık</h1><p>Bu sayfa Örnek Yapı A.Ş. için hazırlandı.</p>"
+        '<div role="region" style="position: fixed; bottom: 14px"><div>Çerez tercihi</div>'
+        "<p>Örnek Site çerez kullanır. Kabul et</p><button>Reddet</button></div>"
+        "</body></html>"
+    )
+    path = tmp_path / "sayfa.html"
+    path.write_text(page, encoding="utf-8")
+    found = read_file(path)
+    check_result(found)
+    assert "Bu sayfa Örnek Yapı A.Ş. için hazırlandı." in found.text
+    assert "çerez" not in found.text.lower() and "Çerez" not in found.text
+    assert len(found.cut) == 1 and found.cut[0].startswith("left out 2 blocks")
+
+
+# --- the guards of the space rule, one by one ----------------------------------------------
+
+
+def _mend_case(*, begin_given: bool = True, gap: float = 0.0, real_space: bool = False) -> str:
+    """Runs the space rule on ' ş' after a Turkish-letter piece, `gap` letter heights apart."""
+    from pypdf import PdfReader as Reader
+
+    from record_service.reader.formats.pdf import _Begin, _mend, _Piece
+    from record_service.reader.formats.pdf_glyphs import FontFacts
+
+    page = Reader(io.BytesIO(build_chrome_pdf(["aş"]))).pages[0]
+    fonts: Any = page["/Resources"]["/Font"]  # type: ignore[index]
+    main, second = FontFacts(fonts["/Fm"].get_object()), FontFacts(fonts["/Ft"].get_object())
+    height = 22.0
+    code = next(c for c in range(1, 40) if second.char_of(c) == "ş")
+    before = _Piece("ğ", main, 100.0, 0.0, object=1)
+    lead = bytes([next(c for c in range(1, 40) if second.char_of(c) == " "), code])
+    begin = (
+        _Begin(2, lead if real_space else bytes([code]), [(100.0 + gap * height, bytes([code]))])
+        if begin_given
+        else None
+    )
+    place = (100.0 + gap * height, 0.0, height)
+    text, _ = _mend(" ş", place, fonts["/Ft"], second, before, begin)
+    return text
+
+
+def test_a_space_that_is_the_first_glyph_of_the_piece_stays() -> None:
+    assert _mend_case(real_space=True) == " ş"
+
+
+def test_the_space_rule_needs_what_the_operators_showed() -> None:
+    assert _mend_case() == "ş"
+    assert _mend_case(begin_given=False) == " ş"
+
+
+def test_a_piece_that_starts_before_the_end_of_the_one_before_keeps_its_space() -> None:
+    assert _mend_case(gap=-0.05) == "ş"
+    assert _mend_case(gap=-0.3) == " ş"
+    assert _mend_case(gap=0.3) == " ş"
+
+
+def test_lower_case_consent_words_with_a_dotless_i_are_found() -> None:
+    from record_service.reader.notices import is_notice
+    from record_service.reader.passages import Block
+
+    assert is_notice(Block("text", "çerez ayarları"))
+    assert is_notice(Block("text", "ÇEREZ AYARLARI"))

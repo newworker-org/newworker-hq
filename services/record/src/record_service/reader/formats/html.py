@@ -15,6 +15,7 @@ import re
 from datetime import date
 from html.parser import HTMLParser
 
+from ..notices import left_out_note, split_notices
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, check_blocks
 from ..tidy import one_line, tidy
@@ -258,10 +259,12 @@ def decode_html(data: bytes) -> tuple[str, str]:
 def read_html(data: bytes, limits: Limits, clock: Clock) -> Draft:
     raw, encoding = decode_html(data)
     found = html_blocks(tidy(raw), limits, clock)
+    kept, notices = split_notices(found.blocks)
     return Draft(
-        pages=(PageDraft(1, tuple(found.blocks)),),
+        pages=(PageDraft(1, tuple(kept)),),
         title=one_line(found.title) or None,
         author=one_line(found.author) or None,
         doc_date=found.day,
         encoding=encoding,
+        cut=left_out_note(notices),
     )
