@@ -1,5 +1,5 @@
 // Invented answers of the access service, in the shapes of @hq/contracts.
-// The tests and the screenshot script (scripts/shots.ts) both use them. Nothing here is real.
+// The tests use them. Nothing here is real.
 
 import type { BrainCard, brainReply, liveStep, meReply, monthReply } from "@hq/contracts";
 import type { z } from "zod";

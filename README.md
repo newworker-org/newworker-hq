@@ -1,10 +1,10 @@
 # newworker HQ
 
-newworker's own intelligence HQ. Start with `docs/plan.md`, then the pages in `docs/contracts/`.
+newworker's own intelligence HQ. Start with the pages in `docs/contracts/`. The plan is outside this repository: `newworker-hq/product/master-plan.md` and `backlog.md` in the project's files.
 
-- The plan and phases: `docs/plan.md`
+- The plan: `docs/plan.md` points to it
 - The shared rules: `docs/contracts/`
-- What is being worked on: `docs/board.md`
+- What is being worked on: the board (`docs/board.md` points to it)
 - Rules for working here: `CLAUDE.md`
 - The approved look: `design/`
 
@@ -117,7 +117,6 @@ Parts of it, when you want one:
 | `pnpm typecheck` | `tsc` in every package |
 | `pnpm test` | vitest in every package |
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
-| `pnpm --filter @hq/app build && node apps/hq/scripts/shots.ts <folder>` | Real screenshots of the built HQ page, with invented answers, into a folder |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
 | `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the month's money, the money wrapper with a fake model, the beat, `model:try`, the worker loop, `workers:sync` |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |

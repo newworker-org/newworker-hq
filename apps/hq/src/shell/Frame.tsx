@@ -16,9 +16,6 @@ import { useSignOut } from "./signOut.js";
 const PLACES = [
   { to: "/brains", label: "BRAINS" },
   { to: "/live", label: "LIVE" },
-  { to: "/agents", label: "AGENTS" },
-  { to: "/queue", label: "QUEUE" },
-  { to: "/rules", label: "RULES" },
 ] as const;
 
 type Person = z.infer<typeof apiPerson>;
@@ -55,7 +52,7 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
  * With no cap, the spend alone. Asked when the page loads, and again when Live sees a new step.
  * Until the first answer, nothing: the bar never shows a figure it was not sent. When a later
  * ask fails, the last figure stays.
- * The preview opens Rules from it. Rules holds nothing yet, so here it is plain text.
+ * The preview opens Rules from it. There is no Rules place yet, so here it is plain text.
  */
 function MonthSpend() {
   const month = useQuery(monthQuery).data;

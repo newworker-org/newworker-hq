@@ -101,7 +101,7 @@ describe("signing out from the menu", () => {
   };
 
   it("without a next address: the sign-in screen, and /api/me is not asked again", async () => {
-    const { user, count } = open("/queue", { ...signedIn, ...signOutTo(null) });
+    const { user, count } = open("/brains", { ...signedIn, ...signOutTo(null) });
     await pressSignOut(user);
     expect(await screen.findByText("Sign in with your e-mail.")).toBeTruthy();
     noFrame();
@@ -111,7 +111,7 @@ describe("signing out from the menu", () => {
 
   it("with a next address: the browser loads it", async () => {
     const go = vi.spyOn(browser, "go").mockImplementation(() => {});
-    const { user } = open("/queue", { ...signedIn, ...signOutTo("/cdn-cgi/access/logout") });
+    const { user } = open("/brains", { ...signedIn, ...signOutTo("/cdn-cgi/access/logout") });
     await pressSignOut(user);
     await waitFor(() => expect(go).toHaveBeenCalledWith("/cdn-cgi/access/logout"));
   });
@@ -121,12 +121,12 @@ describe("signing out from the menu", () => {
     ["there is no network", false],
   ])("when %s: says sign out did not work, and the page stays", async (_, online) => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(online);
-    const { user } = open("/queue", { ...signedIn, "POST /api/sign-out": [500, "no"] });
-    await screen.findByText("Nothing needs you.");
+    const { user } = open("/brains", { ...signedIn, "POST /api/sign-out": [500, "no"] });
+    await headingIs("Brains");
     await pressSignOut(user);
     expect((await screen.findByRole("alert")).textContent).toBe("Sign out did not work.");
     expect(screen.getByRole("banner")).toBeTruthy();
-    expect(screen.getByText("Nothing needs you.")).toBeTruthy();
+    await headingIs("Brains");
     // Opening the menu again takes the line away.
     await user.click(screen.getByRole("button", { name: sample.me.person.name }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
@@ -147,9 +147,6 @@ describe("the frame", () => {
     ["/brains", "BRAINS", "Brains", "Brains · HQ"],
     ["/brains/", "BRAINS", "Brains", "Brains · HQ"],
     ["/live", "LIVE", "Live", "Live · HQ"],
-    ["/agents", "AGENTS", "Agents", "Agents · HQ"],
-    ["/queue", "QUEUE", "Queue", "Queue · HQ"],
-    ["/rules", "RULES", "Rules", "Rules · HQ"],
   ] as const;
 
   it.each(places)(
@@ -182,10 +179,20 @@ describe("the frame", () => {
     },
   );
 
-  it("an empty place says so in one line", async () => {
-    open("/queue");
-    expect(await screen.findByText("Nothing needs you.")).toBeTruthy();
+  it("the menu shows the two places that remain, and no others", async () => {
+    open("/brains");
+    const bar = within(await screen.findByRole("banner"));
+    const places = within(bar.getByRole("navigation", { name: "Places" }));
+    expect(places.getAllByRole("link").map((a) => a.textContent)).toEqual(["BRAINS", "LIVE"]);
   });
+
+  it.each(["/agents", "/queue", "/rules", "/brains/ornek-yok/report"])(
+    "%s is no place any more",
+    async (address) => {
+      open(address);
+      await headingIs("Not found");
+    },
+  );
 
   it("the strip says all idle and draws no worker squares", async () => {
     open("/live");

@@ -99,16 +99,6 @@ describe("one Brain", () => {
     const marks = sections.getAllByRole("listitem").map((li) => li.querySelector("i"));
     expect(marks.map((i) => i?.getAttribute("data-color"))[0]).toBe("#E8A562");
     expect(marks.every((i) => i?.getAttribute("style") === null)).toBe(true);
-    expect(screen.getByText("No cloud yet.")).toBeTruthy();
-
-    const views = within(screen.getByRole("navigation", { name: "Brain views" }));
-    expect(views.getByRole("link", { name: "CLOUD" }).getAttribute("aria-current")).toBe("page");
-    await user.click(views.getByRole("link", { name: "REPORT" }));
-    expect(await screen.findByText("No report yet.")).toBeTruthy();
-    expect(views.getByRole("link", { name: "REPORT" }).getAttribute("aria-current")).toBe("page");
-    expect(views.getByRole("link", { name: "CLOUD" }).getAttribute("aria-current")).toBeNull();
-    await user.click(views.getByRole("link", { name: "SOURCES" }));
-    expect(await screen.findByText("No sources yet.")).toBeTruthy();
     // Inside a Brain the place is still Brains.
     expect(screen.getByRole("link", { name: "BRAINS" }).getAttribute("aria-current")).toBe("page");
   });
@@ -211,12 +201,12 @@ describe("New Brain", () => {
     const { user, router, count } = open("/brains", { ...made, "POST /api/brains": slow.reply });
     const dialog = await fill(user);
     await user.click(dialog.getByRole("button", { name: "Create" }));
-    await router.navigate({ to: "/queue" });
-    await screen.findByText("Nothing needs you.");
+    await router.navigate({ to: "/live" });
+    await screen.findByText("Live", { selector: "h1" });
     slow.answer(201, { brain: sample.created });
     await new Promise((done) => setTimeout(done, 50));
-    expect(router.state.location.pathname).toBe("/queue");
-    expect(h1()).toBe("Queue");
+    expect(router.state.location.pathname).toBe("/live");
+    expect(h1()).toBe("Live");
     // The list is marked old all the same: Brains asks again when they come back.
     expect(count("GET /api/brains")).toBe(1);
     await user.click(screen.getByRole("link", { name: "BRAINS" }));

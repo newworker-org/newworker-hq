@@ -1,5 +1,5 @@
 # The sections of a Brain, by kind of Brain.
-# Taken from design/prototype/hq-preview-v3.html (SECS and OWN.SECS).
+# Taken from the first design preview (SECS and OWN.SECS). That preview is in git history.
 # "pnpm db:seed" loads this into the section table. The order here is the order on screen.
 # us_only: nothing in this section may appear on a shared screen or a share link.
 # sensitivity_floor: the lowest level a claim in this section can have. 3 is personal data,
