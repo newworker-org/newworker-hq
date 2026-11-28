@@ -5,6 +5,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CLAIM_TRUST_SHAREABLE,
   RECORD_SERVICE_EVENTS,
   RECORD_SERVICE_WORKERS,
   SHARE_LINK_MAX_SENSITIVITY,
@@ -52,6 +53,35 @@ describe("what the row rules say, against values.ts", () => {
         Number(m[1]),
       );
       expect(caps, rule.policyname).toEqual([SHARE_LINK_MAX_SENSITIVITY]);
+    }
+  });
+
+  it("a share link reads only claims whose trust is in CLAIM_TRUST_SHAREABLE", () => {
+    const rule = rules.find((r) => r.policyname === "claim_share");
+    const part = /trust = ANY \(ARRAY\[([^\]]*)\]\)/.exec(rule?.qual ?? "")?.[1] ?? "";
+    expect(quoted(part)).toEqual([...CLAIM_TRUST_SHAREABLE].sort());
+  });
+
+  it("the six tables of 0006 have the four rules of the seal, and none for the record service or a share link", async () => {
+    const owner = String((await client.query("select current_user as u")).rows[0]?.u);
+    const engine = [
+      "answer",
+      "answer_fact",
+      "exam_mark",
+      "exam_question",
+      "exam_run",
+      "thing_match",
+    ];
+    for (const table of engine) {
+      const names = rules
+        .filter((r) => r.tablename === table)
+        .map((r) => `${r.policyname} ${r.roles}`);
+      expect(names.sort(), table).toEqual([
+        `${table}_app {hq_app}`,
+        `${table}_maint {hq_maint}`,
+        `${table}_maint_erase {hq_maint}`,
+        `${table}_owner {${owner}}`,
+      ]);
     }
   });
 

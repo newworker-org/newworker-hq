@@ -22,7 +22,7 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 | H2 | Live on screen (asks `/api/live` every second) and the month figure in the top bar (`GET /api/month`) | screen | done | pull request 19, merged after two reviews. With it the phase 1 gate passed on a laptop (fake model), `shots` from 2026-11-27 |
 | A1d | `pnpm file:keep` writes `record.file_date` from the opened file; the first worker card `workers/model-try.yaml` | access | done | pull request 17, merged after two reviews |
 | A1e | Two test fixes in the access service: the model test finds its own step in Live by its step number, not among the latest 50 (a flake when other files write steps); one test loads every card in `workers/` and names the file and field when one is wrong | access | review | this pull request. No card schema exists in `packages/contracts`, so the check uses the access service's own `readCard` |
-| A2 | The worker loop gives a follow-up task its card budget and starts it: a task with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null` and `budget_usd = 0` (a follow-up from the record service, and no other) gets the `budget` on its worker's current card, inside the month's cap, and becomes `queued` | access | todo | needs C5. Until it is built, follow-up tasks wait and cost nothing |
+| A2 | The worker loop gives a follow-up task its card budget and starts it: a task with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null` and `budget_usd = 0` (a follow-up from the record service, and no other) gets the `budget` on its worker's current card, inside the month's cap, and becomes `queued` | access | todo | needs C5. Until it is built, follow-up tasks wait and cost nothing. Wave 1 of the engine needs it: without it the Reader never runs |
 | P1 | Record service: take a dropped file, keep it, read it into text and passages. It signs in as `hq_record`. Its two workers are `parser` and `fetcher` | record | done | the reader in pull requests 4 and 5, the runner (P1b) in pull request 9 |
 | P1b | The record service's runner: takes `parser` tasks with a lease, reads each file in a child process with limits, writes the text, passages and one step. `pnpm file:keep` for step 1 from a laptop | record | done | pull request 9, merged after five review rounds (`reviews/pr9-round1.md` to `pr9-round4.md`, round 5 at the end of round 4's file). The reading child runs under an allow-list of system calls: it can read files but not write any, cannot start a process, open a network connection or signal another process. Reading stays open to every file the runner can read; X1 confines that |
 | P1c-follow | The runner uses what C5 gives it: honours a paused worker, starts follow-up tasks from `starts_on`, finds the next step number instead of guessing, reads `record.file_date` | record | done | pull request 18, merged after two reviews. Follow-up tasks wait with no money until A2 |
@@ -45,6 +45,22 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 | E1 | Erase a Brain: the rights, the job, the audit line. Today the erase rights only read and delete knowledge rows | coordinator | todo | needs C2 |
 | SH1 | A guest's answers, flags and files through a share link, each through one narrow function, written as `proposed` with a Queue item. Until then `allow_answers` and `allow_flags` do nothing | access | todo | needs C2 |
 | R2 | Check Cloudflare hosting facts: Workers limits, Postgres from Workers, containers, sign-in, deploy | research | done | `docs/decisions/0004-cloudflare-facts.md`, the pick is in `docs/plan.md` |
+
+## Wave 1: the engine
+
+The engine reads each source once into facts, checks them, matches things, and answers from checked facts only. The spec is `product/specs/engine.md`. No screens in this wave: results on one plain page.
+
+Here E1 to E7 are the engine's tasks. The older row E1 above (erase a Brain) has the same id: the coordinator gives one of them a new id.
+
+| Id | Task | Line | State | Result |
+|---|---|---|---|---|
+| E1 | The engine's contract changes: migration 0006 (a fact's quote, trust beside state, the Checker's verdict and a person's confirmation held apart from the writer, hard keys; sealed `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark`; a share link reads only checked facts), 149 leak probes, contract pages | coordinator | review | this pull request |
+| E2 | Reader: reads one source's text into facts, each with its exact quote, found by code in the passage. No quote, no fact. Unsure items become gaps. Job `read` | access | todo | needs E1 and A2 |
+| E3 | Checker: a different worker tries to break each draft with a wider view of the source. Holds: checked. Broken: retired with its reason. Not sure: a person's list. Job `check` | access | todo | needs E2 |
+| E4 | Matcher: code only, no model. Merges alone only on an exact hard key; anything else is a suggestion with evidence; a refused match is remembered | access | todo | needs E1 |
+| E5 | Answer: sort the question, fetch by names and exact words, at most 40 checked facts, write Known and Thinking, code checks each Known sentence. Nothing found: a hole is logged | access | todo | needs E3 and E4 |
+| E6 | Exam and the results page: 20 questions with true answers written before the engine answers, marks Right, Partly, Wrong, Missed; one made-up answer or one leak fails it. The four numbers on one plain page | access | todo | needs E5 |
+| E7 | Load the three sets and run: sets A, B and C through the whole engine, under a money cap, and report the four numbers | all | todo | needs E6 |
 
 ## Decided by Muhammed on 2026-11-26
 
