@@ -7,7 +7,10 @@
 
 import { writeAudit } from "./audit.js";
 import { LockWaitEnded, lockTimedOut, MONTH_LOCK, type MonthWindow, monthSpend } from "./money.js";
-import type { Tx } from "./tx.js";
+import { inBrain, type Tx } from "./tx.js";
+
+/** A task whose lease ran out this many times is failed, not taken again (as the record runner does). */
+export const MAX_TAKES = 3;
 
 export type TakenTask = {
   id: string;
@@ -34,6 +37,14 @@ export async function takeTask(
   tx: Tx,
   input: { workers: string[]; leaseSeconds: number; only?: string },
 ): Promise<TakenTask | null> {
+  // A run that dies every time (out of memory, a host's time limit) is not taken again for good.
+  await tx.query(
+    `update task set state = 'failed', lease_until = null,
+                     handover = 'Taken ' || attempts || ' times and its runner stopped each time; not taken again.'
+      where worker = any($1::text[]) and state = 'running' and lease_until < now()
+        and attempts >= $2`,
+    [input.workers, MAX_TAKES],
+  );
   const rows = await tx.query<{
     id: string;
     brain_id: string | null;
@@ -95,6 +106,18 @@ export async function keepLease(
   return rows.length === 1;
 }
 
+/**
+ * The same, and the task's row is held (for share) until the piece of work ends, so it cannot be
+ * taken over while that work writes.
+ */
+export async function holdTask(tx: Tx, task: { id: string; attempts: number }): Promise<boolean> {
+  const rows = await tx.query(
+    "select 1 from task where id = $1 and attempts = $2 and state = 'running' for share",
+    [task.id, task.attempts],
+  );
+  return rows.length === 1;
+}
+
 /** Whether the task is still running and this runner's. Nothing is written. */
 export async function stillOurs(tx: Tx, task: { id: string; attempts: number }): Promise<boolean> {
   const rows = await tx.query(
@@ -141,7 +164,7 @@ export async function stepsOfTask(tx: Tx, taskId: string) {
 export type StartedFollowUp = { task: string; worker: string; budgetUsd: string };
 export type FollowUpRound = {
   started: StartedFollowUp[];
-  notStarted: { worker: string; why: "month" | "no_budget" | "there_already" }[];
+  notStarted: { worker: string; why: "month" | "no_budget" | "there_already" | "chain" }[];
 };
 
 /**
@@ -152,6 +175,13 @@ export type FollowUpRound = {
  * and A2's step never gives it money again. No room: it is not started, and the answer says so.
  * At most one per parent and worker (the database's index task_one_follow_up).
  */
+/** The ids a follow-up's input may hold, each with the fixed statement that finds it in the Brain. */
+const INPUT_IDS: Record<string, string> = {
+  record_id: "select 1 from record where brain_id = $1 and id = $2::uuid",
+  thing_id: "select 1 from thing where brain_id = $1 and id = $2::uuid",
+  claim_id: "select 1 from claim where brain_id = $1 and id = $2::uuid",
+};
+
 export async function startFollowUps(
   tx: Tx,
   input: {
@@ -161,7 +191,16 @@ export async function startFollowUps(
     month: MonthWindow;
     lockWaitMs: number;
   },
-): Promise<FollowUpRound> {
+): Promise<FollowUpRound | { kind: "bad_input"; why: string }> {
+  // Ids only, and each one in the parent's Brain: the next task must be able to read it.
+  const brainId = input.parent.brainId;
+  for (const [key, id] of Object.entries(input.taskInput)) {
+    const sql = INPUT_IDS[key];
+    if (!sql) return { kind: "bad_input", why: `"${key}" is not an id a follow-up may hold` };
+    if (!brainId) return { kind: "bad_input", why: "the task has no Brain" };
+    const found = await inBrain(tx, brainId, () => tx.query(sql, [brainId, id]));
+    if (found.length === 0) return { kind: "bad_input", why: `${key} is not in the task's Brain` };
+  }
   await tx.query("select set_config('lock_timeout', $1, true)", [`${input.lockWaitMs}ms`]);
   try {
     await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
@@ -169,17 +208,27 @@ export async function startFollowUps(
     if (lockTimedOut(cause)) throw new LockWaitEnded("month", { cause });
     throw cause;
   }
-  const cards = await tx.query<{ worker: string; usd: string | null }>(
-    `select w.worker, w.card -> 'budget' ->> 'usd' as usd
+  // A worker already in the chain of tasks that led here is not started again: no loop A, B, A.
+  const cards = await tx.query<{ worker: string; usd: string | null; chain: boolean }>(
+    `with recursive chain (id, worker, parent_id) as (
+       select id, worker, parent_id from task where id = $3
+       union
+       select t.id, t.worker, t.parent_id from task t join chain c on t.id = c.parent_id)
+     select w.worker, w.card -> 'budget' ->> 'usd' as usd,
+            exists (select 1 from chain c where c.worker = w.worker) as chain
        from worker_card w
       where w.status = 'current' and w.worker <> $1
         and jsonb_typeof(w.card -> 'starts_on') = 'array' and (w.card -> 'starts_on') ? $2
         and not exists (select 1 from worker_switch s where s.worker = w.worker and s.paused)
       order by w.worker`,
-    [input.parent.worker, input.event],
+    [input.parent.worker, input.event, input.parent.id],
   );
   const round: FollowUpRound = { started: [], notStarted: [] };
   for (const c of cards) {
+    if (c.chain) {
+      round.notStarted.push({ worker: c.worker, why: "chain" });
+      continue;
+    }
     if (c.usd === null || !/^\d+(\.\d+)?$/.test(c.usd) || /^[0.]+$/.test(c.usd)) {
       round.notStarted.push({ worker: c.worker, why: "no_budget" });
       continue;

@@ -124,6 +124,18 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Events that are not the loop's to raise: the record service's, and the two that are no event. */
 const NOT_RAISED_HERE = new Set(["record.parsed", "schedule", "hand"]);
 
+/** A copy that cannot be changed, at any depth: what a handler is handed. */
+function frozen<T>(value: T): T {
+  const copy = structuredClone(value);
+  const freeze = (v: unknown) => {
+    if (v === null || typeof v !== "object" || Object.isFrozen(v)) return;
+    for (const inner of Object.values(v)) freeze(inner);
+    Object.freeze(v);
+  };
+  freeze(copy);
+  return copy;
+}
+
 /** One tick of the loop. "only" takes that one task, or none (pnpm model:try, tests). */
 export async function tick(deps: LoopDeps, only?: string): Promise<TickResult> {
   await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
@@ -138,8 +150,14 @@ export async function tick(deps: LoopDeps, only?: string): Promise<TickResult> {
 
 async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   const { data, clock, log } = deps;
-  const { card: row, ...task } = taken;
-  const own = { id: task.id, attempts: task.attempts };
+  const { card: row, ...rest } = taken;
+  // What the tools read is fixed here, once. The handler gets its own frozen copies, so nothing
+  // it does to them can point a tool at another Brain, another task or a wider card.
+  const task: LoopTask = frozen(rest);
+  const taskId = task.id;
+  const worker = task.worker;
+  const brainOfTask = task.brainId;
+  const own = Object.freeze({ id: taskId, attempts: task.attempts });
   const cut = (text: string) => text.slice(0, 500);
 
   const note = (
@@ -172,7 +190,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   // The card the run uses is the row, not the file: the record service and A2 read the row too.
   let card: LoopCard;
   try {
-    card = readLoopCard(task.worker, row.card, row.n);
+    card = frozen(readLoopCard(task.worker, row.card, row.n));
     if (card.seconds === null) throw new Error("it has no budget.seconds, so a run has no end");
   } catch (cause) {
     const why = `card ${row.n} of ${task.worker} cannot be run: ${String((cause as Error).message ?? cause)}`;
@@ -182,6 +200,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   }
   const handler = deps.handlers[task.worker] as Handler;
   const seconds = card.seconds as number;
+  const version = card.version;
+  const job = card.job;
+  const budgetUsd = card.budgetUsd;
+  const keepMessages = card.keepMessages;
+  const writes: readonly string[] = [...card.writes];
   if (!(await data.keepLease(own, seconds + LEASE_MARGIN_SECONDS))) {
     return {
       state: "lost",
@@ -235,15 +258,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   };
 
   const cards: Cards = {
-    get: async (w) =>
-      w === task.worker
-        ? {
-            worker: w,
-            version: card.version,
-            budgetUsd: card.budgetUsd,
-            keepMessages: card.keepMessages,
-          }
-        : null,
+    get: async (w) => (w === worker ? { worker, version, budgetUsd, keepMessages } : null),
   };
   const model = createModel({
     data,
@@ -254,9 +269,9 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
   });
   const stepOf = (input: StepInput, more: Partial<NewStep> = {}): NewStep => ({
-    taskId: task.id,
-    worker: task.worker,
-    workerVersion: card.version,
+    taskId,
+    worker,
+    workerVersion: version,
     kind: input.kind ?? "tool",
     verb: input.verb,
     target: input.target ?? null,
@@ -275,22 +290,17 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     ...more,
   });
   const brainId = (): string => {
-    if (!task.brainId) throw new Error("this task has no Brain");
-    return task.brainId;
+    if (!brainOfTask) throw new Error("this task has no Brain");
+    return brainOfTask;
   };
 
   const tools: Tools = {
     signal: abort.signal,
     async ask(input) {
       await ready();
-      if (card.job === null)
-        throw new Error(`the card of ${task.worker} names no job: it calls no model`);
+      if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
       const answer = await track(
-        model.ask({
-          ...input,
-          job: card.job,
-          task: { id: task.id, brainId: task.brainId, worker: task.worker },
-        }),
+        model.ask({ ...input, job, task: { id: taskId, brainId: brainOfTask, worker } }),
       );
       if (!answer.ok) {
         if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason));
@@ -330,10 +340,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
             true_from: c.trueFrom ?? null,
             true_to: null,
             seen_by: "us",
+            quote: c.quote ?? null,
           });
-          if (!card.writes.includes(c.kind))
-            problems.unshift(`the card does not write a ${c.kind}`);
+          if (!writes.includes(c.kind)) problems.unshift(`the card does not write a ${c.kind}`);
           if (!free.includes(c.kind) && !c.passageId) problems.push("no passage");
+          if (c.passageId && !c.quote) problems.push("no exact quote");
           if (problems.length > 0) refused.push({ index, why: problems.join(" ") });
           else passing.push(c);
         });
@@ -354,7 +365,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
         const done = await track(
           data.writeClaims(
             brainId(),
-            { taskId: task.id, worker: task.worker, version: card.version },
+            { taskId, worker, version, attempts: own.attempts },
             passing,
             stepOf({ kind: "action", verb: "wrote", error: said }),
           ),
@@ -362,14 +373,14 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
         return { ids: done.ids, passed: passing.length, refused, step: done.step };
       },
     },
-    stepsBefore: () => data.stepsOfTask(task.id),
+    stepsBefore: () => data.stepsOfTask(taskId),
   };
 
   const beat = await startBeat({ data, worker: task.worker, taskId: task.id, target: null, log });
   let result: HandlerResult | null = null;
   let thrown: unknown = null;
   try {
-    const ran = handler(task, card, tools);
+    const ran = handler(frozen(task), frozen(card), Object.freeze({ ...tools }));
     ran.catch(() => {}); // a handler that throws after a stop is not an unhandled rejection
     const first = await Promise.race([ran.then((r) => ({ r })), stopping.then((s) => ({ s }))]);
     if ("r" in first) result = first.r;
@@ -416,7 +427,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       await data.endRun(own, "failed", why);
       return { state: "failed", why, task: task.id, followUps: [] };
     }
-    const followUps = task.dryRun ? [] : await raise(deps, task, result.raise ?? []);
+    const followUps = task.dryRun ? [] : await raise(deps, task, frozen(result.raise ?? []));
     const handover = result.handover;
     if (!(await data.endRun(own, "done", handover))) {
       return {
@@ -458,7 +469,11 @@ async function raise(deps: LoopDeps, task: LoopTask, events: NonNullable<Handler
       lockWaitMs: deps.lockWaitMs ?? MONTH_LOCK_WAIT_MS,
     });
     if ("kind" in round) {
-      deps.log(`task ${task.id}: the month's lock was busy; no follow-up for ${e.event}`);
+      deps.log(
+        round.kind === "busy"
+          ? `task ${task.id}: the month's lock was busy; no follow-up for ${e.event}`
+          : `task ${task.id}: no follow-up for ${e.event}: ${round.why}`,
+      );
       continue;
     }
     for (const s of round.started) ids.push(s.task);

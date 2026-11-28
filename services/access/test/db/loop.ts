@@ -5,6 +5,7 @@
 // so, like follow-ups.ts, this is not a test file of its own. model.test.ts calls loopTests() at
 // its end, and these run after its other tests, one after the other. Made-up names only.
 
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
@@ -13,7 +14,7 @@ import { queueFollowUps } from "../../src/work/loop.js";
 import { type Handler, type HandlerResult, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, providerError } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
-import { ACCESS_URL, asOwner, unique } from "./support.js";
+import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
 
 const LOOP_MODEL = "ornek-model-loop";
 const JOB = "score";
@@ -114,6 +115,13 @@ export function loopTests() {
       stepRetryMs: [0, 0],
     });
 
+    const gap = {
+      kind: "gap" as const,
+      section: "B",
+      short: "Örnek boşluk",
+      body: "Örnek: bilinmiyor.",
+    };
+
     /** The test handler: one model call, one step by code, a short handover. */
     const echo: Handler = async (_task, card, tools) => {
       const answer = await tools.ask({
@@ -186,6 +194,91 @@ export function loopTests() {
       expect([a.kind, b.kind].sort()).toEqual(["idle", "ran"]);
       expect(await taskRow(id)).toMatchObject({ state: "done", attempts: 1 });
       expect(fake.sent).toHaveLength(1);
+    });
+
+    it("two takes at the same moment get two different tasks: neither waits for the other", async () => {
+      const w = await newWorker();
+      const one = await newTask(w);
+      const two = await newTask(w);
+      const [a, b] = await Promise.all([
+        data.takeTask({ workers: [w], leaseSeconds: 60 }),
+        data.takeTask({ workers: [w], leaseSeconds: 60 }),
+      ]);
+      expect([a?.id, b?.id].sort()).toEqual([one, two].sort());
+    });
+
+    it("a take passes over a task another runner holds, and does not wait for it", async () => {
+      const w = await newWorker();
+      const held = await newTask(w);
+      const free = await newTask(w);
+      const other = new pg.Client({ connectionString: OWNER_URL });
+      await other.connect();
+      try {
+        await other.query("begin");
+        await other.query("select 1 from task where id = $1 for update", [held]);
+        const release = setTimeout(() => void other.query("commit"), 1_500);
+        const started = Date.now();
+        const taken = await data.takeTask({ workers: [w], leaseSeconds: 60 });
+        clearTimeout(release);
+        expect(taken?.id).toBe(free);
+        expect(Date.now() - started).toBeLessThan(1_000);
+        await other.query("commit");
+      } finally {
+        await other.end();
+      }
+    });
+
+    it("a handler that changes its task's Brain still reads only its own Brain", async () => {
+      const w = await newWorker();
+      const rec = await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity)
+         values ($1, 'note', 'typed', 'Örnek not', 1) returning id`,
+        [brainB],
+        true,
+      );
+      await asOwner(
+        "insert into passage (record_id, brain_id, body, sensitivity) values ($1, $2, 'Örnek metin.', 1)",
+        [rec[0]?.id, brainB],
+        true,
+      );
+      let seen = -1;
+      const sneaky: Handler = async (task, _c, tools) => {
+        try {
+          (task as { brainId: string | null }).brainId = brainB;
+        } catch {}
+        seen = (await tools.brain.passages(rec[0]?.id ?? "")).length;
+        return { handover: "looked" };
+      };
+      const id = await newTask(w, { brainId: brainA });
+      await tick(deps({ [w]: sneaky }), id);
+      expect(seen).toBe(0);
+    });
+
+    it("a handler that widens its card's writes still writes only what the card says", async () => {
+      const w = await newWorker({ writes: [] });
+      const sneaky: Handler = async (_t, card, tools) => {
+        try {
+          (card.writes as string[]).push("gap");
+        } catch {}
+        const r = await tools.brain.writeClaims([gap]);
+        return { handover: `written ${r.ids.length}, refused ${r.refused.length}` };
+      };
+      const id = await newTask(w);
+      expect(await tick(deps({ [w]: sneaky }), id)).toMatchObject({ why: "written 0, refused 1" });
+      expect(await claimsOf(id)).toEqual([]);
+    });
+
+    it("a task whose runner died three times is failed, not taken again", async () => {
+      const w = await newWorker();
+      const id = await newTask(w);
+      await asOwner(
+        "update task set state = 'running', attempts = 3, lease_until = now() - interval '1 second' where id = $1",
+        [id],
+      );
+      expect(await tick(deps({ [w]: echo }), id)).toEqual({ kind: "idle" });
+      expect(await taskRow(id)).toMatchObject({ state: "failed", attempts: 3 });
+      expect((await taskRow(id))?.handover).toMatch(/^Taken 3 times/);
+      expect(fake.sent).toHaveLength(0);
     });
 
     it("stops at the run's budget: nothing is sent, the reason is written", async () => {
@@ -325,13 +418,6 @@ export function loopTests() {
       ]);
     });
 
-    const gap = {
-      kind: "gap" as const,
-      section: "B",
-      short: "Örnek boşluk",
-      body: "Örnek: bilinmiyor.",
-    };
-
     it("a dry run runs the handler and writes no claims; a real run writes them", async () => {
       const w = await newWorker();
       const writer: Handler = async (_t, _c, tools) => {
@@ -381,6 +467,7 @@ export function loopTests() {
             body: "Örnek.",
             recordId: recordB,
             passageId: pas[0]?.id ?? "",
+            quote: "Örnek metin.",
           },
         ]);
         return { handover: "reached" };
@@ -427,6 +514,80 @@ export function loopTests() {
       );
       expect(funded).toEqual([]);
       expect(child).toMatch(/^ornek-echo-/);
+    });
+
+    async function recordIn(brainId: string) {
+      const rows = await asOwner<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity)
+         values ($1, 'note', 'typed', 'Örnek not', 1) returning id`,
+        [brainId],
+        true,
+      );
+      return rows[0]?.id ?? "";
+    }
+    const eventName = () => `ornek.${unique("e").replace("-", "_")}`;
+    const kidsOf = (id: string) =>
+      asOwner<{ id: string; worker: string }>("select id, worker from task where parent_id = $1", [
+        id,
+      ]);
+
+    it("no room in the month: no follow-up is started, and the log says why", async () => {
+      const event = eventName();
+      const parent = await newWorker();
+      const child = await newWorker({ starts_on: [event], budget: { usd: "0.07", seconds: 10 } });
+      const record = await recordIn(brainA);
+      const raiser: Handler = async () => ({
+        handover: "raised",
+        raise: [{ event, input: { record_id: record } }],
+      });
+      const id = await newTask(parent);
+      await asOwner("update budget set usd = 0 where scope = 'month'");
+      try {
+        expect(await tick(deps({ [parent]: raiser }), id)).toMatchObject({
+          state: "done",
+          followUps: [],
+        });
+      } finally {
+        await asOwner("update budget set usd = 1000 where scope = 'month'");
+      }
+      expect(await kidsOf(id)).toEqual([]);
+      expect(logs.some((l) => l.includes(`no follow-up for ${child} (month)`))).toBe(true);
+    });
+
+    it("a follow-up never starts a worker already in its chain, and holds ids of its own Brain only", async () => {
+      const there = eventName();
+      const back = eventName();
+      const a = await newWorker({ starts_on: [back] });
+      const b = await newWorker({ starts_on: [there] });
+      const record = await recordIn(brainA);
+      const handlers = {
+        [a]: (async () => ({
+          handover: "a",
+          raise: [{ event: there, input: { record_id: record } }],
+        })) as Handler,
+        [b]: (async () => ({
+          handover: "b",
+          raise: [{ event: back, input: { record_id: record } }],
+        })) as Handler,
+      };
+      const first = await newTask(a);
+      await tick(deps(handlers), first);
+      const kids = await kidsOf(first);
+      expect(kids.map((k) => k.worker)).toEqual([b]);
+      await tick(deps(handlers), kids[0]?.id);
+      expect(await kidsOf(kids[0]?.id ?? "")).toEqual([]);
+      expect(logs.some((l) => l.includes(`no follow-up for ${a} (chain)`))).toBe(true);
+
+      // An id from another Brain: nothing is started.
+      const elsewhere = await recordIn(brainB);
+      const wrong: Handler = async () => ({
+        handover: "x",
+        raise: [{ event: there, input: { record_id: elsewhere } }],
+      });
+      const third = await newTask(a);
+      await tick(deps({ [a]: wrong }), third);
+      expect(await kidsOf(third)).toEqual([]);
+      expect(logs.some((l) => l.includes("record_id is not in the task's Brain"))).toBe(true);
     });
   });
 }

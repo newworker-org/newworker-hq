@@ -26,6 +26,8 @@ export type WorkerClaim = {
   body: string;
   recordId?: string | null;
   passageId?: string | null;
+  /** The source's own words, found in the passage. Needed with a passage (migration 0006). */
+  quote?: string | null;
   aboutId?: string | null;
   trueFrom?: string | null;
   dateBasis?: "stated" | "relative" | "assumed" | "file" | null;
@@ -44,8 +46,8 @@ export async function writeClaims(
       const rows = await tx.query<{ id: string }>(
         `insert into claim (brain_id, kind, section_code, short, body, origin, record_id,
                             passage_id, about_id, task_id, worker, worker_version, true_from,
-                            date_basis)
-         values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13)
+                            date_basis, quote)
+         values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13, $14)
          returning id::text`,
         [
           brainId,
@@ -61,6 +63,7 @@ export async function writeClaims(
           by.version,
           c.trueFrom ?? null,
           c.dateBasis ?? null,
+          c.quote ?? null,
         ],
       );
       const id = rows[0]?.id;

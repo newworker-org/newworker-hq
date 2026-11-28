@@ -21,6 +21,7 @@ import { liveSteps } from "./live.js";
 import {
   endRun,
   type FollowUpRound,
+  holdTask,
   keepLease,
   startFollowUps,
   stepsOfTask,
@@ -293,7 +294,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** Follow-up tasks for an event, given their budget under the month's lock. "busy": none. */
     startFollowUps: async (
       input: Parameters<typeof startFollowUps>[1],
-    ): Promise<FollowUpRound | { kind: "busy" }> => {
+    ): Promise<FollowUpRound | { kind: "busy" } | { kind: "bad_input"; why: string }> => {
       try {
         return await work(pool, (tx) => startFollowUps(tx, input));
       } catch (cause) {
@@ -308,11 +309,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The claims and the step that says so, all or none. */
     writeClaims: (
       brainId: string,
-      by: { taskId: string; worker: string; version: number },
+      by: { taskId: string; worker: string; version: number; attempts: number },
       claims: WorkerClaim[],
       step: NewStep,
     ) =>
       work(pool, async (tx) => {
+        // In the same piece of work: a runner that lost its lease writes nothing.
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no claim was written");
+        }
         const ids = await writeClaims(tx, brainId, by, claims);
         const written = await writeStep(tx, { ...step, claims: ids.length });
         return { ids, step: written };
