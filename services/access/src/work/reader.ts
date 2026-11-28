@@ -122,7 +122,7 @@ export function checkFact(fact: Pick<Fact, "quote" | "statement">, batch: Passag
   if (quote === "" || fact.statement.trim() === "") return { ok: false, why: "empty" };
   // Positions are counted in the NFC form, so the slice is cut from the NFC form too.
   const nfc = (p: PassageRow): PassageRow => ({ ...p, body: p.body.normalize("NFC") });
-  const hits: { passage: PassageRow; start: number; end: number }[] = [];
+  const hits: { passage: PassageRow; start: number; end: number; text: string }[] = [];
   for (const passage of batch.map(nfc)) {
     for (const f of findAll(passage.body, quote)) hits.push({ passage, ...f });
   }
@@ -134,7 +134,7 @@ export function checkFact(fact: Pick<Fact, "quote" | "statement">, batch: Passag
   const row = isTableRow(hit.passage.body, hit);
   if (row && isContextPart(hit.passage, quote)) return { ok: false, why: "header_row" };
   if (wordCount(quote) < MIN_QUOTE_WORDS && !row) return { ok: false, why: "too_short" };
-  const found = hit.passage.body.slice(hit.start, hit.end);
+  const found = hit.text;
   const headings = headingsFor(hit.passage);
   // Code owns the evidence: the slice it found, not the model's copy of it.
   const missing = missingFrom(fact.statement, `${found}\n${headings.join("\n")}`);
@@ -346,12 +346,17 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   };
 };
 
-/** (call) A thing's name must show in the passage or its context: some word of it, at least. */
+/** (call) A thing's name must show in the passage or its context: its longest word, at a word start. */
 export function nameIsInText(name: string, passage: PassageRow): boolean {
   const words = normal(name).text.match(/[\p{L}\p{N}]+/gu) ?? [];
-  const long = words.filter((w) => w.length >= 3);
+  const longest = words.reduce((a, b) => (b.length > a.length ? b : a), "");
+  if (longest === "") return false;
   const hay = normal(`${passage.context ?? ""}\n${passage.body}`).text;
-  return (long.length > 0 ? long : words).some((w) => hay.includes(w));
+  // The word starts at a word border; a suffix after it is fine ("Örnek'in").
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${longest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+    "u",
+  ).test(hay);
 }
 
 export function handoverOf(counts: Counts, read: number, total: number, dry: boolean): string {

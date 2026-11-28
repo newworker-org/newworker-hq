@@ -239,7 +239,7 @@ export function readerTests() {
     });
 
     it("refuses a whole passage copied as the quote", async () => {
-      const body = "Örnek A.Ş. yeni bir ofis açmayı planlıyor.";
+      const body = "Örnek A.Ş. yeni bir ofis açmayı planlıyor. Müdür bunu dün duyurdu.";
       const rec = await newRecord([{ body }]);
       const { id } = await run(rec, { facts: [fact({ quote: body })] });
       expect(await claims(rec)).toEqual([]);
@@ -248,7 +248,7 @@ export function readerTests() {
 
     it("finds a quote across Turkish case, curly quotes, spacing and a line-break hyphen", async () => {
       const body =
-        "Genel Müdür İSMAİL’İN açıklamasına göre\nÖrnek ışık Ltd.   sözleş-\nmeyi şubat ayında imzaladı.";
+        "Genel Müdür İSMAİL’İN açıklamasına göre\nÖrnek ışık Ltd.   sözleş-\nmeyi şubat ayında imzaladı.\nBu satır başka bir konudur ve oldukça uzundur, okuyucu için eklenmiştir.";
       const rec = await newRecord([{ body }]);
       const { done } = await run(rec, {
         facts: [
@@ -287,7 +287,7 @@ export function readerTests() {
     it("a hard key is kept only when the quote holds it, in one written form", async () => {
       const rec = await newRecord([
         {
-          body: "Örnek Kişi ile Ayşe.Yılmaz@ÖRNEK.example.com adresinden iş için yazışılır. Başka not yok.",
+          body: "Örnek Kişi ile Ayşe.Yılmaz@ÖRNEK.example.com adresinden iş için yazışılır.",
         },
       ]);
       await run(rec, {

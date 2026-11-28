@@ -25,12 +25,12 @@ describe("reader text checks", () => {
   });
   it("finds a quote twice, and where it is", () => {
     expect(findAll("abc def abc def", "abc def")).toHaveLength(2);
-    expect(findAll("xx Örnek yy", "örnek")[0]).toEqual({ start: 3, end: 8 });
+    expect(findAll("xx Örnek yy", "örnek")[0]).toEqual({ start: 3, end: 8, text: "Örnek" });
   });
   it("knows a table row", () => {
     const body = "Ad | Tutar\nÖrnek | 5";
-    expect(isTableRow(body, { start: 11, end: 20 })).toBe(true);
-    expect(isTableRow(body, { start: 11, end: 16 })).toBe(false);
+    expect(isTableRow(body, { start: 11, end: 20, text: "" })).toBe(true);
+    expect(isTableRow(body, { start: 11, end: 16, text: "" })).toBe(false);
   });
   it("numbers and months in a statement must be in the evidence", () => {
     expect(missingFrom("1.250 TL ödendi", "tutar 1250 TL")).toEqual([]);
@@ -118,17 +118,71 @@ describe("reader text checks", () => {
     expect(datesFor({}, ok.quote, ok.headings)).toEqual({ trueFrom: null, dateBasis: null });
   });
 
-  it("a whole passage without its last full stop is still a whole passage", () => {
-    const p = passage("Örnek A.Ş. yeni bir ofis açmayı planlıyor.");
+  it("a whole passage of several sentences is no quote, even without its last full stop", () => {
+    const p = passage("Örnek A.Ş. yeni bir ofis açmayı planlıyor. Müdür bunu dün duyurdu.");
+    const whole = checkFact(
+      {
+        quote: "Örnek A.Ş. yeni bir ofis açmayı planlıyor. Müdür bunu dün duyurdu",
+        statement: "Örnek A.Ş. ofis planlıyor.",
+      },
+      [p],
+    );
+    expect(whole).toEqual({ ok: false, why: "whole_passage" });
+    const nearly = checkFact(
+      {
+        quote: "Örnek A.Ş. yeni bir ofis açmayı planlıyor. Müdür bunu dün",
+        statement: "Örnek A.Ş. ofis planlıyor.",
+      },
+      [p],
+    );
+    expect(nearly).toEqual({ ok: false, why: "whole_passage" });
+  });
+
+  it("a one-sentence note quoted whole is a fact, and is kept", () => {
+    const p = passage("Örnek Kişi ay sonunda Örnek A.Ş. ekibinden ayrılıyor.");
+    const got = checkFact(
+      {
+        quote: "Örnek Kişi ay sonunda Örnek A.Ş. ekibinden ayrılıyor",
+        statement: "Örnek Kişi ay sonunda ayrılıyor.",
+      },
+      [p],
+    );
+    expect(got.ok).toBe(true);
+  });
+
+  it("a cut next to a number's mark or sign is not a word border", () => {
+    const one = passage("toplam 1.250.000 TL ödeme yaptı. Sonra durdu.");
     expect(
-      checkFact(
-        {
-          quote: "Örnek A.Ş. yeni bir ofis açmayı planlıyor",
-          statement: "Örnek A.Ş. ofis planlıyor.",
-        },
-        [p],
-      ),
-    ).toEqual({ ok: false, why: "whole_passage" });
+      checkFact({ quote: "250.000 TL ödeme yaptı", statement: "250.000 TL ödeme yaptı." }, [one]),
+    ).toEqual({ ok: false, why: "not_found" });
+    const two = passage("pay başına 12,50 TL dağıttı ve kapattı. Sonra durdu.");
+    expect(
+      checkFact({ quote: "50 TL dağıttı ve kapattı", statement: "pay başına 50 TL." }, [two]),
+    ).toEqual({ ok: false, why: "not_found" });
+    expect(findAll("hisse 12,50 TL", "hisse 12")).toHaveLength(0);
+    expect(findAll("hisse 12,50 TL", "hisse 12,50 TL")).toHaveLength(1);
+    expect(findAll("hisse 12, sonra TL", "hisse 12")).toHaveLength(1);
+  });
+
+  it("a minus sign is part of the number: a loss is not a profit", () => {
+    expect(missingFrom("5 milyon TL kâr", "net sonuç -5 milyon TL oldu")).toEqual(["5"]);
+    expect(missingFrom("-5 milyon TL zarar", "net sonuç -5 milyon TL oldu")).toEqual([]);
+    const p = passage("Örnek A.Ş. net sonucu -5 milyon TL oldu. Sonra durdu.");
+    expect(
+      checkFact({ quote: "5 milyon TL oldu", statement: "Örnek A.Ş. 5 milyon TL kâr etti." }, [p]),
+    ).toEqual({ ok: false, why: "not_found" });
+  });
+
+  it("one comma and three digits keeps its mark: 1,250 is not 1.250", () => {
+    expect(missingFrom("1.250 kg", "numunesi 1,250 kg")).toEqual(["1250"]);
+    expect(missingFrom("1,250 kg", "numunesi 1.250 kg")).toEqual(["1,250"]);
+    expect(missingFrom("1,250 kg", "numunesi 1,250 kg")).toEqual([]);
+    expect(missingFrom("1.250 kg", "toplam 1250 kg")).toEqual([]);
+  });
+
+  it("findAll's text is right for a body in decomposed form", () => {
+    const body = "Örnek Müdür ofisini kapatmaya karar verdi.".normalize("NFD");
+    expect(findAll(body, "ofisini kapatmaya")[0]?.text).toBe("ofisini kapatmaya");
   });
 
   it("a table's header row is no quote", () => {

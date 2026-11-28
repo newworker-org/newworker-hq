@@ -16,15 +16,34 @@ export const wordCount = (text: string) => (text.match(/[\p{L}\p{N}]+/gu) ?? [])
 
 const ends = (text: string) => normal(text).text.replace(/[.!?;:\s]+$/u, "");
 
-/** True when the quote is the whole passage, whether or not it keeps the last full stop. */
+/** More than one sentence or line: a one-line note is one sentence, and its fact may be all of it. */
+export function hasManySentences(passage: string): boolean {
+  const parts = passage
+    .trim()
+    .split(/(?<=[.!?])\s+(?=\p{Lu})|[\r\n]+/u)
+    .filter((p) => p.trim() !== "");
+  return parts.length > 1;
+}
+
+/**
+ * True when the quote dumps the passage: the whole of it, or nearly (85 in 100 letters), in a passage of
+ * more than one sentence. A passage of one sentence quoted whole is a fact, not a dump.
+ */
 export function isWholePassage(passage: string, quote: string): boolean {
-  return ends(passage) === ends(quote);
+  if (!hasManySentences(passage)) return false;
+  const whole = ends(passage);
+  const part = ends(quote);
+  return part === whole || part.length >= whole.length * 0.85;
 }
 
 /** True when the quote is a part of the passage's context line, such as a table's header row. */
 export function isContextPart(passage: PassageRow, quote: string): boolean {
   const q = normal(quote).text;
-  return (passage.context ?? "").split(" > ").some((part) => normal(part).text === q);
+  return (passage.context ?? "").split(" > ").some((part) => {
+    const p = normal(part).text;
+    // The record service cuts a long header row short and ends it with "…".
+    return p === q || (p.endsWith("…") && q.startsWith(p.slice(0, -1).trimEnd()));
+  });
 }
 
 /** True when the stretch is one whole line of the body, and that line is a table row. */
@@ -61,6 +80,9 @@ function numberValue(token: string): string {
   const first = parts[0] ?? "";
   const rest = parts.slice(1);
   if (rest.length === 0) return first;
+  // One comma and three digits is "1,250" in Turkish (one and a quarter) but 1250 in English: it
+  // is compared as written, never read as the other meaning. "1.250" is twelve hundred and fifty.
+  if (rest.length === 1 && token.includes(",") && (rest[0] ?? "").length === 3) return token;
   if (rest.every((p) => p.length === 3)) return first + rest.join("");
   const decimal = rest[rest.length - 1] ?? "";
   return `${first}${rest.slice(0, -1).join("")}.${decimal}`;
@@ -69,7 +91,10 @@ function numberValue(token: string): string {
 /** The numbers of a text, each as its value: "1.250" is "1250", "12,50" is "12.50". */
 export function numbersOf(text: string): string[] {
   const joined = text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, "$1");
-  return (joined.match(/\d+(?:[.,]\d+)*/g) ?? []).map(numberValue);
+  // A minus sign counts when it stands at the start of the number: "-5" is not "5".
+  return (joined.match(/(?<![\p{L}\p{N}])[-\u2212]?\d+(?:[.,]\d+)*/gu) ?? []).map((n) =>
+    /^[-\u2212]/.test(n) ? `-${numberValue(n.slice(1))}` : numberValue(n),
+  );
 }
 
 /** The month names a text uses, as their number. A suffix after the name is fine (Mart'ta). */

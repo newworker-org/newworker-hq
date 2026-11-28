@@ -74,6 +74,8 @@ export function normal(original: string): Normal {
 }
 
 export type Found = {
+  /** The found text, cut from the passage in its NFC form (the form the positions count in). */
+  text: string;
   /** Where the quote starts and ends in the passage's body, in the body's own letters. */
   start: number;
   end: number;
@@ -81,7 +83,8 @@ export type Found = {
 
 /** Every place a quote is found in a passage. Overlaps count. */
 export function findAll(passage: string, quote: string): Found[] {
-  const p = normal(passage);
+  const nfc = passage.normalize("NFC");
+  const p = normal(nfc);
   const q = normal(quote).text;
   if (q === "") return [];
   const found: Found[] = [];
@@ -93,9 +96,18 @@ export function findAll(passage: string, quote: string): Found[] {
     const before = p.text.charAt(i - 1);
     const after = p.text.charAt(i + q.length);
     if (/[\p{L}\p{N}]/u.test(before) || /[\p{L}\p{N}]/u.test(after)) continue;
-    const first = p.at[i] ?? 0;
-    const last = p.at[i + q.length - 1] ?? first;
-    found.push({ start: first, end: last + 1 });
+    // A mark or a sign inside a number is no border: "250.000" from "1.250.000", "50" from
+    // "12,50", "5" from "-5".
+    const digit = /\p{N}/u;
+    const first = q.charAt(0);
+    const last = q.charAt(q.length - 1);
+    if (digit.test(first) && /[-\u2212]/.test(before)) continue;
+    if (digit.test(first) && /[.,]/.test(before) && digit.test(p.text.charAt(i - 2))) continue;
+    if (digit.test(last) && /[.,]/.test(after) && digit.test(p.text.charAt(i + q.length + 1)))
+      continue;
+    const start = p.at[i] ?? 0;
+    const end = (p.at[i + q.length - 1] ?? start) + 1;
+    found.push({ start, end, text: nfc.slice(start, end) });
   }
   return found;
 }
