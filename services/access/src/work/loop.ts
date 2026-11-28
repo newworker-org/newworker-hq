@@ -16,10 +16,13 @@ export async function queueFollowUps(deps: {
   clock: Clock;
   log: (line: string) => void;
   lockWaitMs?: number;
+  /** At most this many tasks in one round (default: the round's own limit). */
+  limit?: number;
 }): Promise<FundRound> {
   const round = await deps.data.fundFollowUps({
     month: monthWindow(deps.clock.now()),
     lockWaitMs: deps.lockWaitMs ?? MONTH_LOCK_WAIT_MS,
+    ...(deps.limit === undefined ? {} : { limit: deps.limit }),
   });
   if (round.kind === "busy") {
     deps.log("follow-up tasks: the month's lock was busy; the next round tries again");

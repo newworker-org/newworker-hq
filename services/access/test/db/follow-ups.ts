@@ -15,6 +15,7 @@ import { MONTH_LOCK, monthSpend } from "../../src/data/money.js";
 import { work } from "../../src/data/tx.js";
 import { monthWindow } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
+import type { DbPool } from "../../src/platform/types.js";
 import { queueFollowUps } from "../../src/work/loop.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
@@ -321,16 +322,42 @@ export function followUpTests() {
       expect(await taskRow(id)).toEqual(waitingUntouched);
     });
 
+    it("a round with a limit gives money to no more tasks than the limit", async () => {
+      const worker = await newWorker({ usd: "0.01" });
+      const ids = [await followUp(worker), await followUp(worker), await followUp(worker)];
+      await setCap(await monthPlus("5"));
+      const got = await queueFollowUps({ data, clock, log: () => {}, limit: 2 });
+      expect(got).toMatchObject({ kind: "done" });
+      const states = await Promise.all(ids.map(async (id) => (await taskRow(id)).state));
+      expect(states.filter((s) => s === "queued")).toHaveLength(2);
+      expect(states.filter((s) => s === "waiting")).toHaveLength(1);
+    });
+
     it("two loops at once give out no more than the month holds", async () => {
       const worker = await newWorker({ usd: "0.3" });
       const ids = [await followUp(worker), await followUp(worker), await followUp(worker)];
       await setCap(await monthPlus("0.5")); // room for one
+      // Each loop takes one task (limit 1), and a task another loop holds is skipped, so the two
+      // loops take different tasks. Only the month's lock keeps both from being given money.
       const pools = [nodePool(ACCESS_URL, () => {}), nodePool(ACCESS_URL, () => {})];
       try {
-        const loops = pools.map((p) => createData(p));
+        // The first loop is slow to commit, so the second runs while the first one's gift is
+        // not yet visible. Without the month's lock, both would be given money.
+        const slow: DbPool = {
+          connect: async () => {
+            const client = await pools[0]!.connect();
+            const query = client.query.bind(client) as (...a: unknown[]) => Promise<unknown>;
+            client.query = (async (...a: unknown[]) => {
+              if (a[0] === "commit") await new Promise((r) => setTimeout(r, 500));
+              return query(...a);
+            }) as typeof client.query;
+            return client;
+          },
+        };
+        const loops = [createData(slow), createData(pools[1]!)];
         const rounds = await Promise.all(
           loops.map((d) =>
-            queueFollowUps({ data: d, clock, log: () => {} }).then((r) =>
+            queueFollowUps({ data: d, clock, log: () => {}, limit: 1 }).then((r) =>
               r.kind === "done" ? r.funded.length : -1,
             ),
           ),
