@@ -48,6 +48,7 @@ const PLAIN: [string, string][] = [
   ["çalışanların", "calisanlarin"],
   ["millî", "milli"],
   ["mahkûm", "mahkum"],
+  ["âli", "ali"],
 ];
 
 const upper = (w: string) => w.toLocaleUpperCase("tr");
@@ -210,6 +211,21 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       const f = await fact("Kayıt takma ad.", t);
       expect(await byNames("çöğüş ışık")).toContain(f);
       expect(await byNames("ÇÖĞÜŞ IŞIK")).toContain(f);
+    });
+    it("a name is found by a near name once the Turkish capitals are folded", async () => {
+      const t = await thing("ÖRNEK İZMİR DEPOSU");
+      const f = await fact("Kayıt depo.", t);
+      expect(await byNames("örnek izmir depo")).toContain(f);
+    });
+    it("an other name is found by a near name once the Turkish capitals are folded", async () => {
+      const t = await thing("Örnek Ana Bir", ["ÖRNEK İZMİR AMBARI"]);
+      const f = await fact("Kayıt ambar.", t);
+      expect(await byNames("örnek izmir ambar")).toContain(f);
+    });
+    it("an other name made of plain capitals is found by its plain form (I-heavy)", async () => {
+      const t = await thing("Örnek Ana İki", ["ORNEK BILISIM"]);
+      const f = await fact("Kayıt ikinci bilişim.", t);
+      expect(await byNames("ornek bilisim")).toContain(f);
     });
     it("an other name in plain capitals is found by its plain form", async () => {
       const t = await thing("Örnek Başka Ad", ["ORNEK SIRKET"]);
