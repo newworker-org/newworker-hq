@@ -336,7 +336,7 @@ describe("no worker tool reads the exam's questions", () => {
       .filter((f) => !own.has(f.slice(dir.length + 1)))
       .filter((f) =>
         // Comments may name a table; only code counts.
-        /exam_question|exam_run|exam_mark|true_answer|true_by/.test(
+        /exam_question|exam_run|exam_mark|true_answer|true_by|createExamData|createSampleData|\.\/exam/.test(
           readFileSync(f, "utf8")
             .replace(/\/\*[\s\S]*?\*\//g, "")
             .replace(/^\s*\/\/.*$/gm, ""),
