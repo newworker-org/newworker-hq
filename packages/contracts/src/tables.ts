@@ -14,9 +14,12 @@
 
 import { z } from "zod";
 import {
+  ANSWER_FACT_USES,
   BRAIN_KINDS,
   BRAIN_STATES,
+  CHECK_VERDICTS,
   CLAIM_DATE_BASES,
+  CLAIM_KEY_KINDS,
   CLAIM_KINDS,
   CLAIM_KINDS_NEVER_FOR_ROOM,
   CLAIM_KINDS_WITHOUT_PASSAGE,
@@ -25,8 +28,13 @@ import {
   CLAIM_SEEN_BY,
   CLAIM_STATES,
   CLAIM_TIES,
+  CLAIM_TRUST,
   DOC_DATE_BASES,
   DOC_KINDS,
+  EXAM_MARK_WHY,
+  EXAM_MARKS,
+  EXAM_QUESTION_KINDS,
+  EXAMS,
   PERSON_ROLES,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
@@ -41,6 +49,8 @@ import {
   TASK_STATES,
   TASK_TRIGGERS,
   THING_KINDS,
+  THING_MATCH_BASES,
+  THING_MATCH_STATES,
   WORKER_BEAT_STATES,
   WORKER_CARD_STATUSES,
 } from "./values.js";
@@ -234,7 +244,34 @@ export const claim = z.object({
   // (2 with no record), the section's floor, and the levels of the things the claim names.
   // A value written here is ignored.
   sensitivity: level,
+  // 0006. The source's words, copied. A worker's claim with a passage has one; code checks it is
+  // found in the passage word for word.
+  quote: text.nullable(),
+  // How far it is trusted, beside its state. On screen every claim is a "fact".
+  trust: z.enum(CLAIM_TRUST),
+  // The Checker's verdict: which worker and card version, in which task, when, and what it said.
+  checked_by_worker: text.nullable(),
+  checked_by_version: int.nullable(),
+  checked_task_id: uuid.nullable(),
+  checked_at: timestamp.nullable(),
+  check_verdict: z.enum(CHECK_VERDICTS).nullable(),
+  // A person who confirmed it, and when. Never the person who wrote it.
+  confirmed_by: uuid.nullable(),
+  confirmed_at: timestamp.nullable(),
+  // Why it was retired (superseded or rejected): the Checker's "Broken", a person's "Wrong".
+  retired_reason: text.nullable(),
+  // A hard key, both or neither, in one written form (isNormalKey).
+  key_kind: z.enum(CLAIM_KEY_KINDS).nullable(),
+  key_value: text.nullable(),
 });
+
+/**
+ * A hard key's one written form, as the check claim_key_normal says: not empty, no A to Z in
+ * capitals, no space, tab or line break. Like person.email.
+ */
+export function isNormalKey(value: string): boolean {
+  return value !== "" && !/[A-Z \t\n\r\f\v]/.test(value);
+}
 
 /**
  * The rule the record table checks across columns. Returns what is wrong, in plain words.
@@ -255,7 +292,28 @@ type ClaimProof = Pick<
   z.infer<typeof claim>,
   "kind" | "origin" | "about_id" | "to_id" | "relation" | "record_id" | "passage_id"
 > &
-  Partial<Pick<z.infer<typeof claim>, "true_from" | "true_to" | "seen_by">>;
+  Partial<
+    Pick<
+      z.infer<typeof claim>,
+      | "true_from"
+      | "true_to"
+      | "seen_by"
+      | "quote"
+      | "trust"
+      | "worker"
+      | "created_by"
+      | "checked_by_worker"
+      | "checked_at"
+      | "check_verdict"
+      | "confirmed_by"
+      | "confirmed_at"
+      | "state"
+      | "retired_reason"
+      | "key_kind"
+      | "key_value"
+      | "sensitivity_stated"
+    >
+  >;
 
 /**
  * The rules the claim table checks across columns. Returns what is wrong, in plain words.
@@ -280,6 +338,54 @@ export function claimProblems(c: ClaimProof): string[] {
   if (ours.includes(c.kind) && c.seen_by === "room") {
     problems.push(`A ${c.kind} is for us, never for the room.`);
   }
+  // 0006. Left out means "not given": only what is given is checked.
+  if (c.origin === "worker" && c.passage_id !== null && c.quote !== undefined && !c.quote) {
+    problems.push("A worker's claim with a passage needs its exact quote.");
+  }
+  const verdict = c.check_verdict ?? null;
+  const checker = c.checked_by_worker ?? null;
+  if ("check_verdict" in c || "checked_by_worker" in c || "checked_at" in c) {
+    if (
+      (verdict === null) !== (checker === null) ||
+      (verdict === null) !== ((c.checked_at ?? null) === null)
+    ) {
+      problems.push("A verdict names its checker and its time.");
+    }
+  }
+  if (c.trust === "checked" && verdict !== "holds") {
+    problems.push('A checked claim needs the verdict "holds".');
+  }
+  if (checker !== null && c.worker !== undefined && checker === c.worker) {
+    problems.push("The checker is never the worker that wrote the claim.");
+  }
+  const confirmer = c.confirmed_by ?? null;
+  if ("confirmed_by" in c || "confirmed_at" in c) {
+    if ((confirmer === null) !== ((c.confirmed_at ?? null) === null)) {
+      problems.push("A confirmation names its person and its time.");
+    }
+  }
+  if (c.trust === "confirmed" && confirmer === null) {
+    problems.push("A confirmed claim needs the person who confirmed it.");
+  }
+  if (confirmer !== null && c.created_by !== undefined && confirmer === c.created_by) {
+    problems.push("The person who wrote a claim cannot confirm it.");
+  }
+  if (c.state === "rejected" && verdict === "broken" && !c.retired_reason) {
+    problems.push('A claim rejected after the verdict "broken" says why.');
+  }
+  if ("key_kind" in c || "key_value" in c) {
+    const kind = c.key_kind ?? null;
+    const value = c.key_value ?? null;
+    if ((kind === null) !== (value === null)) {
+      problems.push("A hard key has its kind and its value, or neither.");
+    }
+    if (value !== null && !isNormalKey(value)) {
+      problems.push("A hard key is kept in small letters, with no spaces.");
+    }
+    if (kind === "email" && (c.sensitivity_stated ?? 0) < 3) {
+      problems.push("An e-mail key is personal data: state level 3 or more.");
+    }
+  }
   return problems;
 }
 
@@ -291,6 +397,137 @@ export const claimTie = z.object({
   // The database copies this from the two claims, which must share a Brain.
   brain_id: uuid,
 });
+
+// ---------- the engine (migration 0006) ----------
+/**
+ * Two things that may be one. One row per pair, in either order. A match by a hard key may be
+ * merged by the Matcher alone; a suggestion is merged or refused only by a person.
+ * "evidence" holds claim ids with no key behind them: code never trusts it alone.
+ */
+export const thingMatch = z.object({
+  id: uuid,
+  brain_id: uuid,
+  a_id: uuid,
+  b_id: uuid,
+  basis: z.enum(THING_MATCH_BASES),
+  evidence: z.array(uuid),
+  state: z.enum(THING_MATCH_STATES),
+  by_worker: text.nullable(),
+  decided_by: uuid.nullable(),
+  decided_at: timestamp.nullable(),
+  created_at: timestamp,
+});
+
+/** The rules the thing_match table checks across columns, in plain words. */
+export function thingMatchProblems(
+  m: Pick<
+    z.infer<typeof thingMatch>,
+    "a_id" | "b_id" | "basis" | "state" | "decided_by" | "decided_at"
+  >,
+): string[] {
+  const problems: string[] = [];
+  if (m.a_id === m.b_id) problems.push("A thing is not matched with itself.");
+  if ((m.decided_by === null) !== (m.decided_at === null)) {
+    problems.push("A decision names its person and its time.");
+  }
+  const alone = m.state === "suggested" || (m.state === "merged" && m.basis === "hard_key");
+  if (!alone && m.decided_by === null) {
+    problems.push("Only a person merges a suggestion or refuses a match.");
+  }
+  return problems;
+}
+
+/**
+ * One answer. Its steps, time, cost and model are the run_steps of its task. Its level is worked
+ * out by the database: the highest level of the facts in its packet (answer_fact), never below 2.
+ */
+export const answer = z.object({
+  id: uuid,
+  brain_id: uuid,
+  task_id: uuid,
+  question: text,
+  asked_by: uuid.nullable(),
+  // The Known sentences, a list. The facts each one names are in answer_fact, never trusted from here.
+  known: z.array(z.unknown()),
+  thinking: text.nullable(),
+  found: bool,
+  ms_total: int.min(0).nullable(),
+  oldest_fact: dateOnly.nullable(),
+  from_kept: bool,
+  // Worked out by the database. A value written here is ignored.
+  sensitivity: level,
+  created_at: timestamp,
+});
+
+/** A fact in an answer's packet. "sentence" is the Known sentence that names it, from 0. */
+export const answerFact = z.object({
+  id: uuid,
+  brain_id: uuid,
+  answer_id: uuid,
+  claim_id: uuid,
+  use: z.enum(ANSWER_FACT_USES),
+  sentence: int.min(0).nullable(),
+  created_at: timestamp,
+});
+
+/**
+ * One exam question with its true answer, written by a person before the engine answers.
+ * asked_as_level and asked_as_sections say what the asker may see. No worker tool reads this.
+ */
+export const examQuestion = z.object({
+  id: uuid,
+  brain_id: uuid,
+  exam: z.enum(EXAMS),
+  kind: z.enum(EXAM_QUESTION_KINDS),
+  body: text,
+  true_answer: text,
+  true_by: uuid,
+  true_at: timestamp,
+  asked_as_level: level,
+  asked_as_sections: z.array(text),
+  frozen: bool,
+  sensitivity_stated: level,
+  created_at: timestamp,
+});
+
+/** One run of an exam. "snapshot" holds the card versions and model routes it used. */
+export const examRun = z.object({
+  id: uuid,
+  brain_id: uuid,
+  started_by: uuid.nullable(),
+  started_at: timestamp,
+  ended_at: timestamp.nullable(),
+  snapshot: jsonObject,
+  score: numeric.pipe(z.number().nonnegative()).nullable(),
+});
+
+/** One question's mark in one run. Empty until a person gives it. */
+export const examMark = z.object({
+  id: uuid,
+  brain_id: uuid,
+  run_id: uuid,
+  question_id: uuid,
+  answer_id: uuid.nullable(),
+  code_check: jsonObject,
+  mark: z.enum(EXAM_MARKS).nullable(),
+  made_up: bool,
+  leak: bool,
+  why: z.enum(EXAM_MARK_WHY).nullable(),
+  marked_by: uuid.nullable(),
+  marked_at: timestamp.nullable(),
+});
+
+/** The rule the exam_mark table checks across columns, in plain words. */
+export function examMarkProblems(
+  m: Pick<z.infer<typeof examMark>, "mark" | "marked_by" | "marked_at">,
+): string[] {
+  const problems: string[] = [];
+  if ((m.marked_by === null) !== (m.marked_at === null)) {
+    problems.push("A mark names its person and its time.");
+  }
+  if (m.mark !== null && m.marked_by === null) problems.push("A mark is given by a person.");
+  return problems;
+}
 
 // ---------- work ----------
 export const task = z.object({
@@ -317,6 +554,9 @@ export const task = z.object({
   // The worst case of calls on their way, held until each one's step is written. A cap counts
   // spent_usd plus held_usd. Mirrored by the check task_held: never below zero, a real number.
   held_usd: numeric.pipe(z.number().nonnegative()),
+  // 0006. The rights the task was written with: hq_ingest (record service), hq_app (access
+  // service), "unknown" before 0006. The database writes it; a value a login sends is ignored.
+  made_by: text,
 });
 
 export const runStep = z.object({
@@ -480,6 +720,12 @@ export const tables = {
   share_link: shareLink,
   share_open: shareOpen,
   audit,
+  thing_match: thingMatch,
+  answer,
+  answer_fact: answerFact,
+  exam_question: examQuestion,
+  exam_run: examRun,
+  exam_mark: examMark,
 } as const;
 
 export type TableName = keyof typeof tables;
@@ -508,3 +754,9 @@ export type QueueItem = z.infer<typeof queueItem>;
 export type ShareLink = z.infer<typeof shareLink>;
 export type ShareOpen = z.infer<typeof shareOpen>;
 export type Audit = z.infer<typeof audit>;
+export type ThingMatch = z.infer<typeof thingMatch>;
+export type Answer = z.infer<typeof answer>;
+export type AnswerFact = z.infer<typeof answerFact>;
+export type ExamQuestion = z.infer<typeof examQuestion>;
+export type ExamRun = z.infer<typeof examRun>;
+export type ExamMark = z.infer<typeof examMark>;

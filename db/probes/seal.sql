@@ -6,12 +6,15 @@
 -- A probe keeps its number for good. Probes 82 to 93 were added later and stand next to the probes they belong with.
 -- Probes 94 to 108 came with migration 0004 and stand together in part 5b.
 -- Probes 109 to 119 came with migration 0005 and stand together in part 5c.
+-- Probes 120 to 153 came with migration 0006 and stand together in part 5d. Since 0006 a worker's claim
+-- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
 --   42501 no right, or a row rule said no     23503 a key to another row does not hold
 --   23514 a check said no                     23502 a value is missing
 --   HQ001 a section this kind of Brain does not have
+--   23505 a second row where only one may be
 begin;
 
 -- ---------- helpers ----------
@@ -129,23 +132,26 @@ insert into thing (id, brain_id, kind, name, section_code, opens_brain) values
   ('00000000-0000-0000-0000-0000000000e5', current_brain(), 'org',  'Örnek fit note',  'F', null);
 -- Every claim but the first two is kept from a share link by exactly one thing. "sensitivity" is written as 1
 -- everywhere: the database must ignore it. The second is readable, but the thing it is about sits in "us only" Fit.
-insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, state, sensitivity, sensitivity_stated) values
-  ('00000000-0000-0000-0000-0000000000c1', current_brain(), 'fact', 'B', 'public fact',     'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e1', 'room', 'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000ce', current_brain(), 'fact', 'B', 'public, on a fit note', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e5', 'room', 'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000c2', current_brain(), 'fact', 'B', 'ours only',       'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a7', '00000000-0000-0000-0000-0000000000e4', 'us',   'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000c3', current_brain(), 'fact', 'P', 'in People',       'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000c4', current_brain(), 'fact', 'B', 'from the file',   'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'room', 'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000c6', current_brain(), 'fact', 'B', 'about a person',  'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e2', 'room', 'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000c7', current_brain(), 'fact', 'B', 'not yet approved','x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'proposed', 1, null),
-  ('00000000-0000-0000-0000-0000000000c8', current_brain(), 'fact', 'D', 'not listed',      'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000ca', current_brain(), 'fact', 'B', 'from the note',   'x', 'worker', '00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000a6', null, 'us',   'live', 1, null),
-  ('00000000-0000-0000-0000-0000000000cb', current_brain(), 'fact', 'B', 'stated secret',   'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, 4),
-  ('00000000-0000-0000-0000-0000000000cc', current_brain(), 'fact', 'B', 'file secret',     'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'room', 'live', 1, 4);
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, state, sensitivity, sensitivity_stated, quote) values
+  ('00000000-0000-0000-0000-0000000000c1', current_brain(), 'fact', 'B', 'public fact',     'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e1', 'room', 'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000ce', current_brain(), 'fact', 'B', 'public, on a fit note', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e5', 'room', 'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000c2', current_brain(), 'fact', 'B', 'ours only',       'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a7', '00000000-0000-0000-0000-0000000000e4', 'us',   'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000c3', current_brain(), 'fact', 'P', 'in People',       'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000c4', current_brain(), 'fact', 'B', 'from the file',   'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'room', 'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000c6', current_brain(), 'fact', 'B', 'about a person',  'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e2', 'room', 'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000c7', current_brain(), 'fact', 'B', 'not yet approved','x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'proposed', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000c8', current_brain(), 'fact', 'D', 'not listed',      'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000ca', current_brain(), 'fact', 'B', 'from the note',   'x', 'worker', '00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000a6', null, 'us',   'live', 1, null, 'x'),
+  ('00000000-0000-0000-0000-0000000000cb', current_brain(), 'fact', 'B', 'stated secret',   'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'room', 'live', 1, 4, 'x'),
+  ('00000000-0000-0000-0000-0000000000cc', current_brain(), 'fact', 'B', 'file secret',     'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'room', 'live', 1, 4, 'x');
 insert into claim (id, brain_id, kind, section_code, short, body, origin, seen_by, sensitivity) values
   ('00000000-0000-0000-0000-0000000000c5', current_brain(), 'guess', 'B', 'our guess',       'x', 'worker', 'us',   1),
   ('00000000-0000-0000-0000-0000000000c9', current_brain(), 'need',  'F', 'us only section', 'x', 'hand',   'room', 1);
 insert into claim_tie (from_id, to_id, tie) values
   ('00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000c1', 'rests_on');
+-- Since 0006 a share link reads only checked facts. Another worker checked these, and they held.
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
+ where kind = 'fact';
 insert into section_summary (brain_id, section_code, body, sensitivity) values
   (current_brain(), 'B', 'Örnek A, Business: a summary', 1),
   (current_brain(), 'P', 'Örnek A, People: a summary',   1);
@@ -165,9 +171,12 @@ insert into passage (id, record_id, body) values
   ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b1', 'Another sentence.');
 insert into thing (id, brain_id, kind, name, section_code) values
   ('00000000-0000-0000-0000-0000000000f1', current_brain(), 'org', 'Örnek B unit', 'B');
-insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by) values
-  ('00000000-0000-0000-0000-0000000000d1', current_brain(), 'fact', 'B', 'b fact', 'x', 'worker', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000f1', 'room');
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, quote) values
+  ('00000000-0000-0000-0000-0000000000d1', current_brain(), 'fact', 'B', 'b fact', 'x', 'worker', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000f1', 'room', 'x');
 insert into section_summary (brain_id, section_code, body) values (current_brain(), 'B', 'Örnek B, Business: a summary');
+-- Checked like Brain A's facts, so a share link that crossed Brains would read it (p17, p34, p67, p86).
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
+ where short = 'b fact';
 
 -- ---------- 1. the seal: one Brain at a time ----------
 select pg_temp.same('p01 the access service in Brain B sees only Brain B, in all six tables',
@@ -362,10 +371,10 @@ reset role;
 set local role hq_app;
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
 -- three claims, each level 3 for one reason only: its record, its section, the person it names
-insert into public.claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by) values
-  (current_brain(), 'fact', 'B', 'shadow record',  'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'us'),
-  (current_brain(), 'fact', 'P', 'shadow section', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'us'),
-  (current_brain(), 'fact', 'B', 'shadow thing',   'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e2', 'us');
+insert into public.claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, quote) values
+  (current_brain(), 'fact', 'B', 'shadow record',  'x', 'worker', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a4', null, 'us', 'x'),
+  (current_brain(), 'fact', 'P', 'shadow section', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', null, 'us', 'x'),
+  (current_brain(), 'fact', 'B', 'shadow thing',   'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000e2', 'us', 'x');
 insert into public.passage (record_id, body) values ('00000000-0000-0000-0000-0000000000a2', 'shadow test');
 insert into public.thing (brain_id, kind, name, section_code) values (current_brain(), 'org', 'shadow test', 'P');
 insert into public.section_summary (brain_id, section_code, body) values (current_brain(), 'D', 'shadow test');
@@ -396,13 +405,13 @@ select pg_temp.all_fail('p38 nothing points into another Brain: the keys hold fo
   $q$insert into claim (brain_id, kind, section_code, short, body, origin, about_id, to_id, relation) values (current_brain(), 'relation', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000e1', 'owns')$q$,
   $q$insert into claim (brain_id, kind, section_code, short, body, origin, replaces) values (current_brain(), 'guess', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000c1')$q$,
   $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id) values (current_brain(), 'guess', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-0000000000a1')$q$,
-  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a3')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a3', 'x')$q$,
   $q$update thing set merged_into = '00000000-0000-0000-0000-0000000000e1'$q$,
   $q$insert into passage (brain_id, record_id, body) values (current_brain(), '00000000-0000-0000-0000-0000000000a1', 'x')$q$,
   $q$update passage set record_id = '00000000-0000-0000-0000-0000000000a1'$q$,
   $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 'clashes')$q$]);
 select pg_temp.must_fail('p39 a claim cannot cite a passage of another record', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a4')$q$);
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a4', 'x')$q$);
 select pg_temp.must_fail('p40 a tie cannot join two Brains, for the owner with every Brain open either', '23503', current_user, '',
   $q$select set_config('hq.all_brains', 'on', true); insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000d1', 'clashes')$q$);
 select pg_temp.all_fail('p92 the erase role adds and changes nothing', '42501', 'hq_maint', '', array[
@@ -684,6 +693,276 @@ select pg_temp.must_work('p118 steps with no call id, and one call id in two tas
        ('00000000-0000-0000-0000-000000000074', 10, 'fetcher', 'model', 'asked', '00000000-0000-0000-0000-0000000001c1')$q$, 4);
 select pg_temp.same('p119 a step written with no call id has none: the column has no default', (select count(*)::text from run_step where call_id is not null), '0');
 
+-- ---------- 5d. the engine, since 0006 ----------
+-- As the owner: two people, a task in Brain B and a second thing there. Then, as the access service in
+-- each Brain, one row in each of the six new tables. Brain A's answer uses the public fact.
+insert into person (id, email, name) values
+  ('00000000-0000-0000-0000-000000000091', 'ornek-a@example.com', 'Örnek Kişi A'),
+  ('00000000-0000-0000-0000-000000000092', 'ornek-b@example.com', 'Örnek Kişi B');
+insert into task (id, brain_id, worker, kind, trigger) values
+  ('00000000-0000-0000-0000-000000000075', '00000000-0000-0000-0000-00000000000b', 'answerer', 'ask', 'ask');
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+insert into thing (id, brain_id, kind, name, section_code) values
+  ('00000000-0000-0000-0000-0000000000f2', current_brain(), 'org', 'Örnek B partner', 'B');
+insert into thing_match (id, brain_id, a_id, b_id, basis) values
+  ('00000000-0000-0000-0000-000000000102', current_brain(), '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2', 'suggested');
+insert into answer (id, brain_id, task_id, question, found, sensitivity) values
+  ('00000000-0000-0000-0000-000000000112', current_brain(), '00000000-0000-0000-0000-000000000075', 'Örnek B: who?', true, 1);
+insert into answer_fact (id, brain_id, answer_id, claim_id, use, sentence) values
+  ('00000000-0000-0000-0000-000000000122', current_brain(), '00000000-0000-0000-0000-000000000112', '00000000-0000-0000-0000-0000000000d1', 'used', 0);
+insert into exam_question (id, brain_id, exam, kind, body, true_answer, true_by, asked_as_level, sensitivity_stated) values
+  ('00000000-0000-0000-0000-000000000132', current_brain(), 'brain', 'lookup', 'Örnek B: who?', 'Örnek B unit', '00000000-0000-0000-0000-000000000092', 2, 2);
+insert into exam_run (id, brain_id, started_by) values
+  ('00000000-0000-0000-0000-000000000142', current_brain(), '00000000-0000-0000-0000-000000000092');
+insert into exam_mark (id, brain_id, run_id, question_id, answer_id) values
+  ('00000000-0000-0000-0000-000000000152', current_brain(), '00000000-0000-0000-0000-000000000142', '00000000-0000-0000-0000-000000000132', '00000000-0000-0000-0000-000000000112');
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into thing_match (id, brain_id, a_id, b_id, basis) values
+  ('00000000-0000-0000-0000-000000000101', current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e4', 'suggested');
+insert into answer (id, brain_id, task_id, question, found, sensitivity) values
+  ('00000000-0000-0000-0000-000000000111', current_brain(), '00000000-0000-0000-0000-000000000072', 'Örnek A: who?', true, 1);
+insert into answer_fact (id, brain_id, answer_id, claim_id, use, sentence) values
+  ('00000000-0000-0000-0000-000000000121', current_brain(), '00000000-0000-0000-0000-000000000111', '00000000-0000-0000-0000-0000000000c1', 'used', 0);
+insert into exam_question (id, brain_id, exam, kind, body, true_answer, true_by, asked_as_level, sensitivity_stated) values
+  ('00000000-0000-0000-0000-000000000131', current_brain(), 'brain', 'lookup', 'Örnek A: who?', 'Örnek unit', '00000000-0000-0000-0000-000000000091', 2, 2);
+insert into exam_run (id, brain_id, started_by) values
+  ('00000000-0000-0000-0000-000000000141', current_brain(), '00000000-0000-0000-0000-000000000091');
+insert into exam_mark (id, brain_id, run_id, question_id, answer_id) values
+  ('00000000-0000-0000-0000-000000000151', current_brain(), '00000000-0000-0000-0000-000000000141', '00000000-0000-0000-0000-000000000131', '00000000-0000-0000-0000-000000000111');
+
+-- 1. the seal on the six new tables, as on the six of 0002
+select pg_temp.same('p120 the access service in Brain A sees only Brain A, in the six new tables',
+  (select count(*) from thing_match) || ' ' || (select count(*) from answer) || ' ' || (select count(*) from answer_fact) || ' ' ||
+  (select count(*) from exam_question) || ' ' || (select count(*) from exam_run) || ' ' || (select count(*) from exam_mark) || ' | ' ||
+  ((select count(*) from thing_match where brain_id <> current_brain()) + (select count(*) from answer where brain_id <> current_brain())
+   + (select count(*) from exam_mark where brain_id <> current_brain())),
+  '1 1 1 1 1 1 | 0');
+select set_config('hq.brain', '', true) as _;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p121 no Brain named, no rows in the six new tables, also with hq.all_brains',
+  ((select count(*) from thing_match) + (select count(*) from answer) + (select count(*) from answer_fact) +
+   (select count(*) from exam_question) + (select count(*) from exam_run) + (select count(*) from exam_mark))::text, '0');
+select set_config('hq.all_brains', '', true) as _;
+reset role;
+select 'p122 the owner alone sees nothing in the six new tables: ' || case
+  when (select rolsuper or rolbypassrls from pg_roles where rolname = current_user) then 'ok (not tested: this server lets the owner skip row rules)'
+  when (select count(*) from thing_match) + (select count(*) from answer) + (select count(*) from answer_fact)
+     + (select count(*) from exam_question) + (select count(*) from exam_run) + (select count(*) from exam_mark) = 0 then 'ok' else 'LEAK' end;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p123 the owner with hq.all_brains on sees both Brains in the six new tables',
+  (select count(*) from thing_match) || ' ' || (select count(*) from answer) || ' ' || (select count(*) from answer_fact) || ' ' ||
+  (select count(*) from exam_question) || ' ' || (select count(*) from exam_run) || ' ' || (select count(*) from exam_mark), '2 2 2 2 2 2');
+select set_config('hq.all_brains', '', true) as _;
+set local role hq_maint;
+select pg_temp.same('p124 the erase role reads both Brains in the six new tables',
+  (select count(*) from thing_match) || ' ' || (select count(*) from answer) || ' ' || (select count(*) from answer_fact) || ' ' ||
+  (select count(*) from exam_question) || ' ' || (select count(*) from exam_run) || ' ' || (select count(*) from exam_mark), '2 2 2 2 2 2');
+reset role;
+select pg_temp.must_work('p125 the erase role may delete the rows of the six new tables', 'hq_maint', '',
+  'delete from exam_mark; delete from answer_fact; delete from thing_match; delete from exam_question; delete from exam_run; delete from answer', 2);
+select pg_temp.all_fail('p126 the erase role adds and changes nothing in the six new tables', '42501', 'hq_maint', '', array[
+  $q$insert into exam_run (brain_id) values ('00000000-0000-0000-0000-00000000000a')$q$,
+  $q$update thing_match set state = 'merged'$q$, $q$update answer set thinking = 'x'$q$, $q$update answer_fact set use = 'seen'$q$,
+  $q$update exam_question set true_answer = 'x'$q$, $q$update exam_run set score = 20$q$, $q$update exam_mark set mark = 'right'$q$]);
+select pg_temp.all_fail('p127 the access service cannot write into another Brain, in the six new tables', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2', 'hard_key')$q$,
+  $q$insert into answer (brain_id, task_id, question, found) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000075', 'x', false)$q$,
+  $q$insert into answer_fact (brain_id, answer_id, claim_id, use) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000112', '00000000-0000-0000-0000-0000000000d1', 'seen')$q$,
+  $q$insert into exam_question (brain_id, exam, kind, body, true_answer, true_by, asked_as_level, sensitivity_stated) values ('00000000-0000-0000-0000-00000000000b', 'brain', 'count', 'x', 'x', '00000000-0000-0000-0000-000000000091', 2, 2)$q$,
+  $q$insert into exam_run (brain_id) values ('00000000-0000-0000-0000-00000000000b')$q$,
+  $q$insert into exam_mark (brain_id, run_id, question_id) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000142', '00000000-0000-0000-0000-000000000132')$q$]);
+select pg_temp.all_fail('p128 the access service cannot move a row of the six new tables to another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update thing_match set brain_id = '00000000-0000-0000-0000-00000000000b'$q$, $q$update answer set brain_id = '00000000-0000-0000-0000-00000000000b'$q$,
+  $q$update answer_fact set brain_id = '00000000-0000-0000-0000-00000000000b'$q$, $q$update exam_question set brain_id = '00000000-0000-0000-0000-00000000000b'$q$,
+  $q$update exam_run set brain_id = '00000000-0000-0000-0000-00000000000b'$q$, $q$update exam_mark set brain_id = '00000000-0000-0000-0000-00000000000b'$q$]);
+select pg_temp.all_fail('p129 the access service cannot delete a row of the six new tables', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  'delete from thing_match', 'delete from answer', 'delete from answer_fact', 'delete from exam_question', 'delete from exam_run', 'delete from exam_mark']);
+select pg_temp.all_fail('p130 the record service cannot read or write the six new tables', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  'select count(*) from thing_match', 'select count(*) from answer', 'select count(*) from answer_fact',
+  'select count(*) from exam_question', 'select count(*) from exam_run', 'select count(*) from exam_mark',
+  $q$insert into exam_run (brain_id) values ('00000000-0000-0000-0000-00000000000a')$q$, 'update answer set thinking = null', 'delete from thing_match']);
+select pg_temp.all_fail('p131 a share link cannot read or write the six new tables', '42501', 'hq_share', '', array[
+  'select count(*) from thing_match', 'select count(*) from answer', 'select count(*) from answer_fact',
+  'select count(*) from exam_question', 'select count(*) from exam_run', 'select count(*) from exam_mark',
+  $q$insert into exam_run (brain_id) values ('00000000-0000-0000-0000-00000000000a')$q$, 'update answer set thinking = null', 'delete from thing_match'], 'good-token');
+
+-- 2. nothing points into another Brain
+select pg_temp.all_fail('p132 a fact in an answer''s packet is a claim of the answer''s Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into answer_fact (brain_id, answer_id, claim_id, use) values (current_brain(), '00000000-0000-0000-0000-000000000111', '00000000-0000-0000-0000-0000000000d1', 'seen')$q$,
+  $q$insert into answer_fact (brain_id, answer_id, claim_id, use) values (current_brain(), '00000000-0000-0000-0000-000000000112', '00000000-0000-0000-0000-0000000000c1', 'seen')$q$,
+  $q$update answer_fact set claim_id = '00000000-0000-0000-0000-0000000000d1'$q$]);
+select pg_temp.all_fail('p133 a match, an answer, a mark and a checker''s task stay in one Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000f1', 'suggested')$q$,
+  $q$update thing_match set b_id = '00000000-0000-0000-0000-0000000000f2'$q$,
+  $q$insert into answer (brain_id, task_id, question, found) values (current_brain(), '00000000-0000-0000-0000-000000000075', 'x', false)$q$,
+  $q$insert into exam_mark (brain_id, run_id, question_id) values (current_brain(), '00000000-0000-0000-0000-000000000142', '00000000-0000-0000-0000-000000000131')$q$,
+  $q$insert into exam_mark (brain_id, run_id, question_id) values (current_brain(), '00000000-0000-0000-0000-000000000141', '00000000-0000-0000-0000-000000000132')$q$,
+  $q$update exam_mark set answer_id = '00000000-0000-0000-0000-000000000112'$q$,
+  $q$update claim set check_verdict = 'holds', checked_by_worker = 'ornek-checker', checked_at = now(), checked_task_id = '00000000-0000-0000-0000-000000000075' where short = 'public fact'$q$]);
+
+-- 3. the writer is never the approver, for every writer
+select pg_temp.all_fail('p134 a claim checked by the worker that wrote it is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, worker, trust, check_verdict, checked_by_worker, checked_at) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', 'x', 'reader', 'checked', 'holds', 'reader', now())$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, worker, check_verdict, checked_by_worker, checked_at) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', 'x', 'reader', 'broken', 'reader', now())$q$,
+  $q$update claim set worker = 'checker' where short = 'public fact'$q$]);
+select pg_temp.all_fail('p135 a claim confirmed by the person who told it is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, created_by, trust, confirmed_by, confirmed_at) values (current_brain(), 'need', 'B', 'x', 'x', 'hand', '00000000-0000-0000-0000-000000000091', 'confirmed', '00000000-0000-0000-0000-000000000091', now())$q$,
+  $q$update claim set created_by = '00000000-0000-0000-0000-000000000091', confirmed_by = '00000000-0000-0000-0000-000000000091', confirmed_at = now(), trust = 'confirmed' where short = 'public fact'$q$]);
+select pg_temp.all_fail('p136 checked needs a checker and the verdict "holds"; a verdict names its checker and time; confirmed needs a person and a time', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update claim set trust = 'checked', check_verdict = null, checked_by_worker = null, checked_at = null where short = 'public fact'$q$,
+  $q$update claim set check_verdict = 'broken' where short = 'public fact'$q$,
+  $q$update claim set check_verdict = 'not_sure' where short = 'public fact'$q$,
+  $q$update claim set checked_at = null where short = 'public fact'$q$,
+  $q$update claim set checked_by_worker = null where short = 'public fact'$q$,
+  $q$update claim set trust = 'confirmed' where short = 'public fact'$q$,
+  $q$update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091' where short = 'public fact'$q$,
+  $q$update claim set trust = 'trusted' where short = 'public fact'$q$,
+  $q$update claim set check_verdict = 'fine' where short = 'public fact'$q$]);
+select pg_temp.all_fail('p137 a worker''s claim with a passage needs its exact quote, and a rejected Broken claim says why', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote) values (current_brain(), 'fact', 'B', 'x', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', '')$q$,
+  $q$update claim set quote = null where short = 'public fact'$q$,
+  $q$update claim set trust = 'draft', check_verdict = 'broken', state = 'rejected' where short = 'public fact'$q$,
+  $q$update claim set trust = 'draft', check_verdict = 'broken', state = 'rejected', retired_reason = '' where short = 'public fact'$q$]);
+select pg_temp.must_work('p138 a person who did not write a claim may confirm it, and a Broken claim may be retired with its reason', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update claim set trust = 'draft', check_verdict = 'broken', state = 'rejected', retired_reason = 'Örnek: the quote does not say it' where short = 'ours only';
+     update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000092', confirmed_at = now(), created_by = '00000000-0000-0000-0000-000000000091' where short = 'public fact'$q$);
+
+-- 4. a share link and the new columns of a claim
+savepoint probe_draft;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, worker, seen_by) values
+  (current_brain(), 'fact', 'B', 'Örnek draft', 'x', 'worker', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a3', 'x', 'reader', 'room');
+reset role;
+set local role hq_share;
+select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('probe.draft', (select count(*)::text from claim where short = 'Örnek draft'), true) as _;
+reset role;
+set local role hq_app;
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_at = now() where short = 'Örnek draft';
+reset role;
+set local role hq_share;
+select pg_temp.same('p139 a share link does not read a live draft, and reads the same claim once it is checked',
+  current_setting('probe.draft') || ' then ' || (select count(*) from claim where short = 'Örnek draft'), '0 then 1');
+reset role;
+rollback to savepoint probe_draft;
+select pg_temp.all_fail('p140 a share link cannot read a claim''s quote, key, trust, checker, verdict, confirmer or reason', '42501', 'hq_share', '', array[
+  'select quote from claim', 'select key_kind from claim', 'select key_value from claim', 'select trust from claim',
+  'select check_verdict from claim', 'select checked_by_worker from claim', 'select checked_by_version from claim', 'select checked_task_id from claim',
+  'select checked_at from claim', 'select confirmed_by from claim', 'select confirmed_at from claim', 'select retired_reason from claim'], 'good-token');
+select pg_temp.same('p141 a share link may read exactly the columns of a claim that 0002 listed, and no other',
+  (select string_agg(a.attname, ', ' order by a.attname) from pg_attribute a
+    where a.attrelid = 'public.claim'::regclass and a.attnum > 0 and not a.attisdropped
+      and has_column_privilege('hq_share', 'public.claim', a.attname, 'SELECT')),
+  'about_id, body, brain_id, created_at, date_basis, due, grade, id, kind, likelihood, origin, passage_id, question_code, record_id, '
+  || 'relation, replaces, section_code, seen_by, sensitivity, short, state, to_id, true_from, true_to');
+
+-- 5. the level of an answer
+savepoint probe_answer;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select set_config('probe.answer', (select sensitivity::text from answer), true) as _;
+insert into answer_fact (brain_id, answer_id, claim_id, use) values
+  (current_brain(), '00000000-0000-0000-0000-000000000111', '00000000-0000-0000-0000-0000000000c4', 'seen');
+select set_config('probe.answer', current_setting('probe.answer') || ' ' || (select sensitivity from answer), true) as _;
+update answer set sensitivity = 1;
+select pg_temp.same('p142 an answer is level 2 at least, takes the level of its highest fact, and a level written by hand is ignored',
+  current_setting('probe.answer') || ' ' || (select sensitivity from answer), '2 3 3');
+reset role;
+rollback to savepoint probe_answer;
+savepoint probe_answer_moves;
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update record set sensitivity = 3 where title = 'public page';
+reset role;
+set local role hq_maint;
+select set_config('probe.answer', (select sensitivity::text from answer where id = '00000000-0000-0000-0000-000000000111'), true) as _;
+reset role;
+set local role hq_ingest;
+update record set sensitivity = 1 where title = 'public page';
+reset role;
+set local role hq_maint;
+select pg_temp.same('p143 raising the level of a record that an answer''s fact rests on raises the answer, and lowering it lowers it',
+  current_setting('probe.answer') || ' then ' || (select sensitivity::text from answer where id = '00000000-0000-0000-0000-000000000111'), '3 then 2');
+reset role;
+rollback to savepoint probe_answer_moves;
+
+-- 6. hard keys
+select pg_temp.all_fail('p144 an e-mail key is stated level 3 or more, a key is kept in one form, and has its kind and value or neither', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'email', 'ornek@example.com')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value, sensitivity_stated) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'email', 'ornek@example.com', 2)$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value, sensitivity_stated) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'email', 'Ornek@example.com', 3)$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'tax_no', '123 456')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'tax_no', '')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'tax_no')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_value) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', '1234567890')$q$,
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value) values (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'name', 'ornek')$q$]);
+select pg_temp.must_work('p145 a key in its one form is taken: an e-mail at level 3, a tax number', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into claim (brain_id, kind, section_code, short, body, origin, key_kind, key_value, sensitivity_stated) values
+       (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'email', 'ornek@example.com', 3),
+       (current_brain(), 'fact', 'B', 'x', 'x', 'hand', 'tax_no', '1234567890', null)$q$, 2);
+
+-- 7. matches
+select pg_temp.all_fail('p146 one match per pair of things, in either order, also in one statement', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e4', 'hard_key')$q$,
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000e1', 'suggested')$q$,
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e5', 'suggested'), (current_brain(), '00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000e1', 'suggested')$q$]);
+select pg_temp.all_fail('p147 only a person merges a suggestion or refuses a match, with a time; a thing is not matched with itself', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update thing_match set state = 'merged'$q$, $q$update thing_match set state = 'refused'$q$,
+  $q$update thing_match set state = 'refused', decided_by = '00000000-0000-0000-0000-000000000091'$q$,
+  $q$update thing_match set decided_at = now()$q$, $q$update thing_match set basis = 'name'$q$, $q$update thing_match set state = 'maybe'$q$,
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e1', 'hard_key')$q$]);
+
+-- 8. values and marks
+select pg_temp.must_work('p148 the new values are taken: things of kind product and brand, tasks of kind check, match and exam, a match card in the Queue, and a hard-key merge by the Matcher alone', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$with t as (insert into task (brain_id, worker, kind, trigger) values (current_brain(), 'checker', 'check', 'event'), (current_brain(), 'matcher', 'match', 'event'), (current_brain(), 'examiner', 'exam', 'hand') returning 1),
+          q as (insert into queue_item (brain_id, kind, title, payload) values (current_brain(), 'match', 'Örnek: one thing?', '{"match_id": "00000000-0000-0000-0000-000000000101"}') returning 1),
+          m as (update thing_match set basis = 'hard_key', state = 'merged', by_worker = 'matcher' returning 1)
+     insert into thing (brain_id, kind, name, section_code) values (current_brain(), 'product', 'Örnek ürün', 'B'), (current_brain(), 'brand', 'Örnek marka', 'B')$q$, 2);
+select pg_temp.all_fail('p149 a mark names the person who gave it and when; marks, reasons and kinds of question are from their lists', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update exam_mark set mark = 'right'$q$, $q$update exam_mark set mark = 'right', marked_at = now()$q$,
+  $q$update exam_mark set marked_by = '00000000-0000-0000-0000-000000000091'$q$,
+  $q$update exam_mark set mark = 'maybe', marked_by = '00000000-0000-0000-0000-000000000091', marked_at = now()$q$,
+  $q$update exam_mark set why = 'luck'$q$, $q$update exam_question set kind = 'opinion'$q$, $q$update exam_question set exam = 'quiz'$q$,
+  $q$update answer_fact set use = 'liked'$q$, $q$update answer_fact set sentence = -1$q$, $q$update answer set known = '{}'$q$]);
+
+-- 9. fixes after the first review of pull request 29
+select pg_temp.all_fail('p150 a "one per" key never answers for another Brain: ids of Brain A written in Brain B fail on the same-Brain key', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b', array[
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e4', 'suggested')$q$,
+  $q$insert into answer_fact (brain_id, answer_id, claim_id, use, sentence) values (current_brain(), '00000000-0000-0000-0000-000000000111', '00000000-0000-0000-0000-0000000000c1', 'used', 0)$q$,
+  $q$insert into exam_mark (brain_id, run_id, question_id) values (current_brain(), '00000000-0000-0000-0000-000000000141', '00000000-0000-0000-0000-000000000131')$q$]);
+select pg_temp.all_fail('p151 a frozen exam question keeps its words, its true answer, what its asker may see, and its freeze', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update exam_question set frozen = true; update exam_question set true_answer = 'Örnek: another answer'$q$,
+  $q$update exam_question set frozen = true; update exam_question set body = 'Örnek: another question'$q$,
+  $q$update exam_question set frozen = true; update exam_question set kind = 'count'$q$,
+  $q$update exam_question set frozen = true; update exam_question set asked_as_level = 4$q$,
+  $q$update exam_question set frozen = true; update exam_question set asked_as_sections = array['P']$q$,
+  $q$update exam_question set frozen = true; update exam_question set frozen = false$q$]);
+select pg_temp.must_work('p152 a question that is not frozen may change, then be frozen, and a frozen one may still be raised in level', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update exam_question set true_answer = 'Örnek: the right answer'; update exam_question set frozen = true; update exam_question set sensitivity_stated = 3$q$);
+savepoint probe_made_by;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into task (id, brain_id, worker, kind, trigger, made_by) values
+  ('00000000-0000-0000-0000-000000000076', current_brain(), 'ornek-app', 'intake', 'event', 'hq_ingest');
+update task set made_by = 'hq_ingest' where id = '00000000-0000-0000-0000-000000000076';
+reset role;
+set local role hq_ingest;
+insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values
+  (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071');
+reset role;
+select set_config('probe.made_by', pg_temp.must_fail('', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, made_by) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000072', 'hq_app')$q$), true) as _;
+select pg_temp.same('p153 the database writes who made a task, and no login can write another value or change it',
+  (select made_by from task where id = '00000000-0000-0000-0000-000000000076') || ' '
+  || (select made_by from task where worker = 'sorter' and parent_id = '00000000-0000-0000-0000-000000000071') || ' '
+  || (select string_agg(distinct made_by, ',') from task where id in ('00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000072'))
+  || ' |' || current_setting('probe.made_by'),
+  'hq_app hq_ingest ' || current_user || ' |: ok');
+rollback to savepoint probe_made_by;
+
 -- ---------- 6. when a level changes, what rests on it follows ----------
 -- The record service sorts the dropped file down to level 2. It cannot touch a claim: the database moves them.
 set local role hq_ingest;
@@ -741,12 +1020,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the six knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the twelve knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'claim, claim_tie, passage, record, section_summary, thing');
+  'answer, answer_fact, claim, claim_tie, exam_mark, exam_question, exam_run, passage, record, section_summary, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -775,8 +1054,10 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'claim_about_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
-  || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, passage_record_same_brain, thing_merged_same_brain');
+  'answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, '
+  || 'claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
+  || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, '
+  || 'passage_record_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

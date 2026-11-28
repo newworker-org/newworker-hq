@@ -55,12 +55,24 @@ A `dry_run` task does all of this and writes no claims. That is the Test button.
 | Plan | Planner, Depth | 3 |
 | Find | Search, Lookup | 3 |
 | Read | Reader | 3 |
-| Check | Quotes, Matcher | 3 |
+| Check | Checker, Matcher | 3 (wave 1 of the engine) |
 | Intake | Sorter | 3 |
 | Think | Analyst, Devil | 4 |
 | Learn | Scorer, Lessons | 4 |
 | Meet | Briefer, Debriefer | 5 |
 | Brain | Coordinator | 6 |
+
+## The engine's three workers (wave 1)
+
+The engine that reads sources into facts has three workers. All three run in the access service's loop. The record service only keeps and reads files.
+
+| Worker | Team, job | What it does |
+|---|---|---|
+| Reader | read, job `read` | Reads one source's text, about 3,000 words a call, and writes facts only, each with its exact quote. No quote, no fact: code finds the quote in the passage and refuses a fact whose quote is not there. What it is unsure of becomes a gap. Its facts are drafts (`trust = 'draft'`) |
+| Checker | check, job `check` | A different worker tries to break each draft, with a wider view of the source (the text around the quote, the title, the date, the nearest heading) and not the Reader's reasoning. Holds: checked. Broken: retired with its reason. Not sure: stays a draft, on a person's list. The database refuses a check by the claim's own writer |
+| Matcher | check, no job | Finds things that are one. Code only: it calls no model, so its card names no routing job and it writes no model steps. It merges alone only on an exact hard key (a work e-mail, a tax or registry number, a contract number). Anything else is a suggestion for a person, with its evidence. A refused match is remembered |
+
+How the Matcher shows in tasks and steps: each run is a `task` of kind `match`, worker `matcher`. Each pair it looks at is a `run_step` of kind `action` (verb `merged` for a merge, `flagged` for a suggestion) or `note` (verb `skipped`), with `cost_usd` 0 and no model or tokens. A suggestion is a `thing_match` row and a `queue_item` of kind `match`. The Checker's runs are tasks of kind `check`; an exam run's are of kind `exam`.
 
 ## The coordinator (phase 6)
 
