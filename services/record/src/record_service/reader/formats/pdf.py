@@ -40,12 +40,13 @@ _BROKEN_WORD = re.compile(r"([^\W\d_]{2,})[-\u2010\u00ad]$")
 _COMPOUND = re.compile(r"[^\W\d_]+-[^\W\d_]+")
 _TURKISH = frozenset("çÇğĞıİöÖşŞüÜ")
 _PRIVATE_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\ue000-\uf8ff](?=\d)")
-# Pieces of one line "touch" when the next starts no further than this (in letter heights)
-# after the end of the one before, and not more than the second bound inside it. The
-# allowance is fixed: spaced capitals that need more are left as they are.
-_TOUCH_GAP = 0.5
+# Pieces of one line "touch" when the next starts at the exact end of the one before, to within
+# this many letter heights. Letter spacing the piece shows itself is added to the upper bound.
+# A word gap with no space glyph is about a third of a letter height: it is kept as a space.
+_TOUCH_GAP = 0.1
+_TOUCH_OVERLAP = -0.1
 _SHOWING = frozenset({b"Tj", b"TJ", b"'", b'"'})
-_TOUCH_OVERLAP = -0.5
+_LEAD_BYTES = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,16 +57,42 @@ class _Line:
 
 
 @dataclass(slots=True)
+class _Begin:
+    """What the operators showed for one piece: its text object, its first bytes, last two shows."""
+
+    object: int
+    lead: bytes
+    shows: list[tuple[float, bytes]]
+
+
+@dataclass(slots=True)
 class _Piece:
-    """The piece of text before this one on the same line: where it ended, and its font."""
+    """The piece of text before this one on the same line."""
 
     text: str
-    font: Any
     facts: FontFacts | None
     end: float
-    y: float
-    height: float
+    spacing: float
+    """Letter spacing the piece shows itself, in letter heights. Zero when it shows none."""
     object: int
+
+
+def _raw(operator: Any, operands: Any) -> bytes | None:
+    """The bytes a showing operator draws (the first string of a TJ array)."""
+    try:
+        item = operands[-1] if operator in (b"'", b'"') else operands[0]
+        if operator == b"TJ":
+            item = next((part for part in item if isinstance(part, (str, bytes))), None)
+        if isinstance(item, str):
+            return item.encode("latin-1", "replace")
+        return bytes(item) if isinstance(item, bytes) else None
+    except (TypeError, IndexError, ValueError):
+        return None
+
+
+def _text_of(raw: bytes, facts: FontFacts) -> str | None:
+    chars = [facts.char_of(code) for code in raw]
+    return None if None in chars else "".join(c for c in chars if c is not None)
 
 
 def _is_turkish_piece(text: str) -> bool:
@@ -92,7 +119,7 @@ def _lines(page: PageObject) -> list[_Line]:
     # pypdf makes up a space only where a new text object (BT) began. A space inside one text
     # object is a glyph of the file. So each piece remembers which text object it began in.
     objects = 0
-    opened: list[int] = []  # the text object of each piece that has begun and not yet ended
+    opened: list[_Begin] = []  # each piece that has begun and not yet ended
     began = False
 
     chars: list[str] = []
@@ -122,16 +149,25 @@ def _lines(page: PageObject) -> list[_Line]:
         nonlocal objects, began
         if operator == b"BT":
             objects += 1
-        elif operator in _SHOWING and not began:
-            began = True
-            opened.append(objects)
+        elif operator in _SHOWING:
+            raw = _raw(operator, operands)
+            if raw is None:
+                return
+            if not began:
+                began = True
+                opened.append(_Begin(objects, raw[:_LEAD_BYTES], []))
+            try:
+                x = float(tm[4]) * float(cm[0]) + float(tm[5]) * float(cm[2]) + float(cm[4])
+            except (TypeError, ValueError, IndexError):
+                return
+            opened[-1].shows = [*opened[-1].shows[-1:], (x, raw)]
 
     def visit(text: Any, cm: Any, tm: Any, font: Any, size: Any) -> None:
         nonlocal bold, last, began
         if not isinstance(text, str) or not text:
             return
         began = False
-        object_of = opened.pop(0) if opened else -1
+        begin = opened.pop(0) if opened else None
         place: tuple[float, float, float] | None = None
         try:
             scale = math.hypot(float(tm[0]), float(tm[1])) * math.hypot(float(cm[0]), float(cm[1]))
@@ -148,7 +184,7 @@ def _lines(page: PageObject) -> list[_Line]:
             if index:
                 end_line()
             if index == 0:
-                piece, last = _mend(piece, place, font, facts(font), last, object_of)
+                piece, last = _mend(piece, place, font, facts(font), last, begin)
             else:
                 last = None
             chars.append(piece)
@@ -161,38 +197,69 @@ def _lines(page: PageObject) -> list[_Line]:
     return lines
 
 
+def _extent(begin: _Begin | None, facts: FontFacts, height: float) -> tuple[float, float] | None:
+    """Where the piece really ended (from where its last glyph was drawn) and its letter spacing."""
+    if begin is None or not begin.shows:
+        return None
+    x, raw = begin.shows[-1]
+    text = _text_of(raw, facts)
+    width = facts.width(text) if text is not None else None
+    if width is None:
+        return None
+    spacing = 0.0
+    if len(begin.shows) == 2:
+        before_x, before_raw = begin.shows[0]
+        before_text = _text_of(before_raw, facts)
+        before_width = facts.width(before_text) if before_text is not None else None
+        if before_width is not None and height > 0:
+            spacing = max(0.0, (x - before_x) / height - before_width)
+    return x + width * height, spacing
+
+
+def _lead_spaces(begin: _Begin, facts: FontFacts) -> int:
+    count = 0
+    for code in begin.lead:
+        if facts.char_of(code) != " ":
+            break
+        count += 1
+    return count
+
+
 def _mend(
     piece: str,
     place: tuple[float, float, float] | None,
     font: Any,
     facts: FontFacts | None,
     last: _Piece | None,
-    object_of: int,
+    begin: _Begin | None,
 ) -> tuple[str, _Piece | None]:
-    """Put right the space before a touching piece and the dash lost between two digits."""
+    """Put right the space pypdf made up before a touching piece, and the dash lost between digits.
+
+    When in doubt the space stays: a space that is a glyph of the file is never taken out.
+    """
     if _PRIVATE_BETWEEN_DIGITS.search(piece):
         bar = facts.is_bar if facts is not None else (lambda _: False)
         piece = _PRIVATE_BETWEEN_DIGITS.sub(lambda m: "–" if bar(m[0]) else " ", piece)
-    if place is None or facts is None:
+    if place is None or facts is None or begin is None:
         return piece, None
-    x, y, height = place
+    x, _, height = place
+    leading = len(piece) - len(piece.lstrip(" "))
     if (
         last is not None
-        and object_of >= 0
-        and object_of != last.object
-        and piece.startswith(" ")
+        and begin.object != last.object
+        and leading > _lead_spaces(begin, facts)  # a space no glyph of the piece draws
         and not last.text.endswith(" ")
         and last.facts is not None
         and facts.type3
         and last.facts.type3
         and (_is_turkish_piece(piece) or _is_turkish_piece(last.text))
-        and _TOUCH_OVERLAP * height < x - last.end < _TOUCH_GAP * height
+        and _TOUCH_OVERLAP * height < x - last.end < (_TOUCH_GAP + last.spacing) * height
     ):
         piece = piece[1:]
-    width = facts.width(piece.lstrip(" "))
-    if width is None:
+    found = _extent(begin, facts, height)
+    if found is None:
         return piece, None
-    return piece, _Piece(piece, font, facts, x + width * height, y, height, object_of)
+    return piece, _Piece(piece, facts, found[0], found[1], begin.object)
 
 
 def _has_picture(page: PageObject) -> bool:

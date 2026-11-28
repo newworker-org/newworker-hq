@@ -4,6 +4,7 @@ import io
 import re
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pdf_builder import Item, Line, Picture, build_chrome_pdf, build_pdf
@@ -278,9 +279,22 @@ def test_a_word_split_by_a_font_switch_inside_one_text_object_is_left_alone(
     assert found.text == "ağaç ve şifre"
 
 
-def test_a_small_letter_spacing_between_pieces_still_joins(tmp_path: Path) -> None:
-    found = read(tmp_path, build_chrome_pdf(["a\x0eğaç"]))
-    assert found.text == "ağaç"
+def test_letter_spacing_the_piece_shows_itself_still_joins(tmp_path: Path) -> None:
+    # The piece before spaces its letters by 0.12 letter heights, so 0.12 after it is no gap.
+    found = read(tmp_path, build_chrome_pdf(["aaağ"], letter_spacing=0.12))
+    assert found.text == "aaağ"
+
+
+def test_a_word_gap_without_a_space_glyph_is_kept_as_a_space(tmp_path: Path) -> None:
+    lines = ["173\x0eçalışan", "Örnek Tek, Biz\x0eİkimiz", "Örnek 4\x0eşirket"]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert found.text.splitlines() == ["173 çalışan", "Örnek Tek, Biz İkimiz", "Örnek 4 şirket"]
+
+
+def test_a_text_object_that_is_a_real_space_glyph_keeps_it(tmp_path: Path) -> None:
+    # The space is the first and only glyph of its own text object, after a Turkish letter.
+    found = read(tmp_path, build_chrome_pdf(["Örnek Elazığ\x10(Örnek)"]))
+    assert found.text == "Örnek Elazığ (Örnek)"
 
 
 def test_a_gap_after_a_long_piece_is_kept(tmp_path: Path) -> None:
@@ -408,3 +422,53 @@ def test_a_cookie_banner_in_a_saved_html_page_is_left_out_and_counted(tmp_path: 
     assert "Bu sayfa Örnek Yapı A.Ş. için hazırlandı." in found.text
     assert "çerez" not in found.text.lower() and "Çerez" not in found.text
     assert len(found.cut) == 1 and found.cut[0].startswith("left out 2 blocks")
+
+
+# --- the guards of the space rule, one by one ----------------------------------------------
+
+
+def _mend_case(*, begin_given: bool = True, gap: float = 0.0, real_space: bool = False) -> str:
+    """Runs the space rule on ' ş' after a Turkish-letter piece, `gap` letter heights apart."""
+    from pypdf import PdfReader as Reader
+
+    from record_service.reader.formats.pdf import _Begin, _mend, _Piece
+    from record_service.reader.formats.pdf_glyphs import FontFacts
+
+    page = Reader(io.BytesIO(build_chrome_pdf(["aş"]))).pages[0]
+    fonts: Any = page["/Resources"]["/Font"]  # type: ignore[index]
+    main, second = FontFacts(fonts["/Fm"].get_object()), FontFacts(fonts["/Ft"].get_object())
+    height = 22.0
+    code = next(c for c in range(1, 40) if second.char_of(c) == "ş")
+    before = _Piece("ğ", main, 100.0, 0.0, object=1)
+    lead = bytes([next(c for c in range(1, 40) if second.char_of(c) == " "), code])
+    begin = (
+        _Begin(2, lead if real_space else bytes([code]), [(100.0 + gap * height, bytes([code]))])
+        if begin_given
+        else None
+    )
+    place = (100.0 + gap * height, 0.0, height)
+    text, _ = _mend(" ş", place, fonts["/Ft"], second, before, begin)
+    return text
+
+
+def test_a_space_that_is_the_first_glyph_of_the_piece_stays() -> None:
+    assert _mend_case(real_space=True) == " ş"
+
+
+def test_the_space_rule_needs_what_the_operators_showed() -> None:
+    assert _mend_case() == "ş"
+    assert _mend_case(begin_given=False) == " ş"
+
+
+def test_a_piece_that_starts_before_the_end_of_the_one_before_keeps_its_space() -> None:
+    assert _mend_case(gap=-0.05) == "ş"
+    assert _mend_case(gap=-0.3) == " ş"
+    assert _mend_case(gap=0.3) == " ş"
+
+
+def test_lower_case_consent_words_with_a_dotless_i_are_found() -> None:
+    from record_service.reader.notices import is_notice
+    from record_service.reader.passages import Block
+
+    assert is_notice(Block("text", "çerez ayarları"))
+    assert is_notice(Block("text", "ÇEREZ AYARLARI"))

@@ -184,11 +184,11 @@ def build_many_pages_pdf(count: int, stated: int | None = None) -> bytes:
 # A glyph the font has a drawing for but no letter (a contextual dash between digits) is
 # written in the table as a private-use sign, here U+E089 for a flat bar and U+E081 for a dot.
 
-_MAIN_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:'-\ue089\ue081"
+_MAIN_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:'-()\ue089\ue081"
 _FALLBACK_CHARS = "çÇğĞıİöÖşŞüÜQ "  # Q and a space too, so a piece can be drawn from it
 _FONTS = {"m": _MAIN_CHARS, "t": _FALLBACK_CHARS}
 _ADVANCE = {" ": 300, "\ue089": 500, "\ue081": 300}
-_JUMPS = {"\t": 6.0, "\x0b": 1.5, "\x0e": 0.3}  # in letter heights
+_JUMPS = {"\t": 6.0, "\x0b": 1.5, "\x0e": 0.3, "\x0c": -0.3}  # in letter heights
 _PAGE_FLIP = "1 0 0 -1 0 842 cm"
 
 
@@ -240,6 +240,9 @@ def chrome_runs(text: str) -> list[tuple[str, str]]:
     """Cuts a line into runs the way Chrome does: Turkish letters from the second font."""
     runs: list[tuple[str, str]] = []
     for char in text:
+        if char == "\x10":  # a space that is a text object of its own
+            runs += [("m", " "), ("b", "")]
+            continue
         if char in _JUMPS:  # a jump to the right with nothing drawn, like the start of a column
             runs.append(("j", char))
             continue
@@ -255,7 +258,13 @@ def chrome_runs(text: str) -> list[tuple[str, str]]:
     return runs
 
 
-def build_chrome_pdf(lines: Sequence[str], *, size: float = 22, one_object: bool = False) -> bytes:
+def build_chrome_pdf(
+    lines: Sequence[str],
+    *,
+    size: float = 22,
+    one_object: bool = False,
+    letter_spacing: float = 0.0,
+) -> bytes:
     """One page, one line of text for each string, drawn the way Chrome writes it.
 
     By default every run in one font is its own text object (BT ... ET). With `one_object`
@@ -279,6 +288,8 @@ def build_chrome_pdf(lines: Sequence[str], *, size: float = 22, one_object: bool
         if one_object:
             out.append(f"BT 1 0 0 -1 64 {y:g} Tm")
         for key, run in chrome_runs(line):
+            if key == "b":
+                continue
             if key == "j":
                 x += _JUMPS[run] * size
                 continue
@@ -290,7 +301,7 @@ def build_chrome_pdf(lines: Sequence[str], *, size: float = 22, one_object: bool
             for char in run:
                 out.append(f"{x - at:.6f} 0 Td <{_FONTS[key].index(char) + 1:02X}> Tj")
                 at = x
-                x += _ADVANCE.get(char, 600) * size / 1000
+                x += (_ADVANCE.get(char, 600) / 1000 + letter_spacing) * size
             if not one_object:
                 out.append("ET")
         if one_object:

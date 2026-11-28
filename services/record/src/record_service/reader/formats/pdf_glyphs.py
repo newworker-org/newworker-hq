@@ -39,7 +39,7 @@ class FontFacts:
         self._resource = font
         try:
             self.type3 = str(font.get("/Subtype")) == "/Type3"
-            if _PdfFont is not None:
+            if self.type3 and _PdfFont is not None:  # only Type 3 text is ever mended
                 self._font = _PdfFont.from_font_resource(font)
                 for code, char in self._font.character_map.items():
                     self._code_of.setdefault(char, code)
@@ -48,6 +48,13 @@ class FontFacts:
                 self._scale = abs(float(matrix[0])) if matrix else 0.001
         except Exception:  # a broken font is not worth losing the page for
             self._font = None
+
+    def char_of(self, code: int) -> str | None:
+        """The letter the font's table gives for a code of the file, or None."""
+        if self._font is None:
+            return None
+        char = self._font.character_map.get(chr(code))
+        return char if isinstance(char, str) else None
 
     def width(self, text: str) -> float | None:
         """The width of the text in letter heights (ems), or None when a letter has no width."""
