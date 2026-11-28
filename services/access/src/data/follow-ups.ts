@@ -55,8 +55,8 @@ export type FundRound =
 
 /**
  * Gives waiting follow-up tasks of the record service their card's budget and sets them "queued",
- * inside the month's cap; a card with no job, budget 0 (see the top of this file). "busy" when the month's lock was not had within lockWaitMs:
- * then nothing changed.
+ * inside the month's cap; a card with no job, budget 0 (see the top of this file). "busy" when
+ * the month's lock was not had within lockWaitMs: then nothing changed.
  */
 export async function fundFollowUps(
   tx: Tx,

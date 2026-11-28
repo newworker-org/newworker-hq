@@ -23,7 +23,7 @@ instructions: |
 eval: eval/reader.yaml
 ```
 
-A card may also have `more_jobs: [sort, check]`: the other routing jobs it may call besides `job` (the Answer worker's card has them). Each is a routing job, never a model name. A card with no `job` may not have `more_jobs`.
+A card may also have `more_jobs: [sort, check]`: the other routing jobs it may call besides `job` (the Answer worker's card will have them, task E5). Each is a routing job, never a model name. A card with no `job` may not have `more_jobs`.
 
 Version 1 of a card is the file. An edit made on the Agents page is a new row in `worker_card` with status `waiting`. It runs only after a person approves it in the Queue. The file in the repository is updated by a pull request, so the two never drift for long.
 
@@ -37,7 +37,7 @@ Version 1 of a card is the file. An edit made on the Agents page is a new row in
 6. Claims come back as structured output and are checked against the data contract before they are written. A claim without its passage is refused and counted.
 7. End: write a short handover, set the state, create follow-up tasks from `starts_on` rules. The loop's own events are `claims.drafted` (the Reader, once per source it read that kept at least one fact) and `claims.checked` (the Checker, once per run, for the source whose drafts it checked); see `events.md`. A follow-up the loop starts is queued with its card's budget, inside the month's cap. A card with no job starts with none. A dry run starts none. The record service ends its own tasks and may start such tasks too, with limits the database holds (`data.md`, "Follow-up tasks from the record service"). Its follow-up tasks start `waiting` with budget 0. The loop takes such a task (`waiting`, `trigger = 'event'`, with a `parent_id` and budget 0) only when the record service made it (`made_by = 'hq_ingest'`), gives it the `budget` on its worker's current card, inside the month's cap, and sets it `queued`. A card with no job gets budget 0 there too, and is queued without asking the month for room. Only then does step 1 take it. This part of the loop is task A2.
 
-A `dry_run` task does all of this and writes no claims. That is the Test button.
+A `dry_run` task does all of this, but writes no claims and no verdicts and starts no follow-up tasks. That is the Test button.
 
 ## Rules for every worker
 

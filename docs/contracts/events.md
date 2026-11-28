@@ -24,12 +24,12 @@ Verbs: `queued`, `found`, `fetched`, `read`, `wrote`, `guessed`, `doubted`, `che
 
 ## Events that start work
 
-An event is a name in a card's `starts_on`. When a task ends, it may raise one, and every other worker whose current card names it gets a follow-up task with the same ids as input (`worker.md`, step 7 of the loop). An event is not a `run_step`: the new task is the trace. `record.parsed` is the record service's (`data.md`, "Follow-up tasks from the record service"). The loop raises these two:
+An event is a name in a card's `starts_on`. When a task ends, it may raise one, and every other worker whose current card names it may get a follow-up task with the same ids as input (`worker.md`, step 7 of the loop). None is started for a paused worker, a worker already in the chain of tasks that led here, a card with a job and no budget, or when the month has no room. An event is not a `run_step`: the new task is the trace. `record.parsed` is the record service's (`data.md`, "Follow-up tasks from the record service"). The loop raises these two:
 
 | Event | Who sends it | When | Starts today |
 |---|---|---|---|
 | `claims.drafted` | The Reader | Once at the end of each run that read a source and kept at least one fact. A run that kept none raises nothing. Input `{ record_id }` | The Checker |
-| `claims.checked` | The Checker | Once at the end of each run, for the source whose drafts it checked, also when it found none left to check. Input `{ record_id }` | The Matcher |
+| `claims.checked` | The Checker | Once at the end of each run, for the source whose drafts it checked, also when it checked none (no drafts left, or its model calls failed). Input `{ record_id }` | The Matcher |
 
 A run that fails or is stopped, and a dry run, raise none.
 

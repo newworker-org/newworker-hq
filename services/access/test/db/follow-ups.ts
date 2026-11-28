@@ -323,21 +323,31 @@ export function followUpTests() {
       const zero = await followUp(await newWorker({ job: null, usd: 0 }));
       const some = await followUp(await newWorker({ job: null, usd: "0.5" }));
       const none = await followUp(await newWorker({ job: null }));
-      // No room at all in the month: a task with no job needs none.
-      await setCap(await monthPlus("0"));
+      // Less than no room in the month: a task with a job already holds more than is left. A
+      // task with no job asks for no room at all, not even for 0 dollars.
+      const holder = await followUp(await newWorker({ usd: "0.4" }));
+      await asOwner("update task set state = 'queued', budget_usd = 0.4 where id = $1", [holder]);
+      await setCap(await monthPlus("0.1"));
       const got = await round();
       expect(got).toMatchObject({ kind: "done", waiting: [] });
       for (const id of [zero, some, none]) {
         expect(await taskRow(id)).toEqual({ ...waitingUntouched, state: "queued" });
         expect((await fundedLines(id)).map((l) => l.detail.budget_usd)).toEqual(["0"]);
       }
-      // And with no cap for the month at all.
+      // And with no cap for the month at all. A task with a job comes first in the round: it
+      // stays waiting, and the round goes on to the task with no job behind it.
+      const withJob = await followUp(await newWorker({ usd: "0.05" }));
       const noCap = await followUp(await newWorker({ job: null, usd: 0 }));
       await setCap(null);
-      await round();
+      const later = await round();
+      expect(later.kind === "done" ? later.funded.map((f) => f.task) : []).toEqual([noCap]);
+      expect(await taskRow(withJob)).toEqual(waitingUntouched);
+      expect(await fundedLines(withJob)).toEqual([]);
       expect(await taskRow(noCap)).toEqual({ ...waitingUntouched, state: "queued" });
-      // Run again: nothing more.
+      // With a cap again, only the task with a job is left to fund. Then nothing more.
       await setCap("1000");
+      const capped = await round();
+      expect(capped.kind === "done" ? capped.funded.map((f) => f.task) : []).toEqual([withJob]);
       expect(await round()).toEqual({ kind: "done", funded: [], waiting: [] });
     });
 
