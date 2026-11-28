@@ -750,7 +750,7 @@ export function answerTests() {
       };
       for (const [reply, wanted] of [
         [
-          (i: { n: number; facts: { ref: string }[] }[]) => ({
+          () => ({
             results: [
               {
                 n: 0,

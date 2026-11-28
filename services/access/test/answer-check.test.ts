@@ -5,7 +5,13 @@
 
 import { describe, expect, it } from "vitest";
 import type { PacketFact } from "../src/data/index.js";
-import { readDates, sentenceProblem } from "../src/work/answer-check.js";
+import {
+  amountsOf,
+  bareMonths,
+  numberRoot,
+  readDates,
+  sentenceProblem,
+} from "../src/work/answer-check.js";
 import { codeChecks, fallbackSort, MAX_FACTS, trimFacts } from "../src/work/answerer.js";
 import { readLoopCard } from "../src/work/card.js";
 
@@ -75,8 +81,10 @@ describe("a Known sentence against its fact", () => {
       );
     });
     it("cannot see a denial with no marker it knows (the check call must)", () => {
-      // "-siz", "hariç" and "dışında" are not in code's list: these pass code. The report says so.
-      expect(one("Örnek Holding ortaklık yapar.", fact("Örnek Holding ortaklıksız."))).toBeNull();
+      // "hariç" and "dışında" are not in code's list: these pass code. The report says so.
+      expect(one("Örnek Holding ortaklık yapar.", fact("Örnek Holding ortaklıksız."))).toMatch(
+        /denied verb/,
+      );
       expect(
         one("Örnek Holding her şeyi aldı.", fact("Örnek Holding her şey hariç aldı.")),
       ).toBeNull();
@@ -656,6 +664,237 @@ describe("round 1 of the review: the attacks that passed", () => {
       });
       expect(one("Örnek A.Ş. 1 Ocak 2027'de taşındı.", f)).toMatch(/date 2027-01-01/);
       expect(one("Örnek A.Ş. Ocak 2027'de taşındı.", f)).toBeNull();
+    });
+  });
+});
+
+describe("round 2 of the review: endings, units and number words", () => {
+  const pair = (f: string, sentence: string) => one(sentence, fact(f));
+
+  describe("a denial ending the first round missed", () => {
+    const cases: [string, string][] = [
+      ["Örnek A.Ş. fabrika kurmayacağını açıkladı.", "Örnek A.Ş. fabrika kuracağını açıkladı."],
+      ["Örnek A.Ş. temettü vermeyeceğini duyurdu.", "Örnek A.Ş. temettü vereceğini duyurdu."],
+      ["Örnek A.Ş. ofisi kapatmamaya karar verdi.", "Örnek A.Ş. ofisi kapatmaya karar verdi."],
+      ["Örnek A.Ş. yapılmamasını istedi.", "Örnek A.Ş. yapılmasını istedi."],
+      ["Örnek A.Ş. vergi ödememesi sorun oldu.", "Örnek A.Ş. vergi ödemesi sorun oldu."],
+      ["Örnek A.Ş. vergi ödememek için dava açtı.", "Örnek A.Ş. vergi ödemek için dava açtı."],
+      ["Örnek A.Ş. borç almamalı.", "Örnek A.Ş. borç almalı."],
+      ["Örnek A.Ş. kâr etmeyebilir.", "Örnek A.Ş. kâr edebilir."],
+      ["Örnek A.Ş. onay beklemeksizin imzaladı.", "Örnek A.Ş. onay bekleyerek imzaladı."],
+      ["Örnek A.Ş. ortaksız kuruldu.", "Örnek A.Ş. ortakla kuruldu."],
+    ];
+    it.each(cases)("%s -> a dropped denial is refused, and an added one too", (f, sentence) => {
+      expect(pair(f, sentence)).not.toBeNull();
+      expect(pair(sentence, f)).not.toBeNull();
+      expect(pair(f, f)).toBeNull();
+    });
+    it("a word that only looks like one is not a denial: yemek, mama, Ramazan", () => {
+      expect(pair("Örnek A.Ş. yemek verdi.", "Örnek A.Ş. yemek verdi.")).toBeNull();
+      expect(pair("Örnek A.Ş. Ramazan'da açıldı.", "Örnek A.Ş. Ramazan'da açıldı.")).toBeNull();
+    });
+    it("a passive against the active is refused (the safe side)", () => {
+      expect(pair("Örnek A.Ş. ofisi kapatmadı.", "Örnek A.Ş. ofisi kapatılmadı.")).not.toBeNull();
+    });
+  });
+
+  describe("scale and money words with an ending", () => {
+    const cases: [string, string][] = [
+      ["Örnek A.Ş. 5 binlik yatırım yaptı.", "Örnek A.Ş. 5 milyonluk yatırım yaptı."],
+      ["Örnek A.Ş. 2 milyonluk ihale aldı.", "Örnek A.Ş. 2 milyarlık ihale aldı."],
+      ["Örnek A.Ş. 5 bine çıkardı.", "Örnek A.Ş. 5 milyona çıkardı."],
+      ["Örnek A.Ş. 5 milyon TL'lik ihale aldı.", "Örnek A.Ş. 5 milyon dolarlık ihale aldı."],
+      ["Örnek A.Ş. 5 milyon dolarlık ihale aldı.", "Örnek A.Ş. 5 milyon liralık ihale aldı."],
+      ["Örnek A.Ş. 5 milyon liraya sattı.", "Örnek A.Ş. 5 milyon dolara sattı."],
+      ["Örnek A.Ş. 5 milyar TL kâr etti.", "Örnek A.Ş. 5 mn TL kâr etti."],
+    ];
+    it.each(cases)("%s -> %s is refused", (f, sentence) => {
+      expect(pair(f, sentence)).not.toBeNull();
+      expect(pair(f, f)).toBeNull();
+    });
+    it("reads the scale and money word under its ending", () => {
+      const read = (t: string) => amountsOf(t).map((a) => [a.num, a.scale, a.currency]);
+      expect(read("5 milyonluk")).toEqual([["5", "milyon", null]]);
+      expect(read("5 binlik")).toEqual([["5", "bin", null]]);
+      expect(read("5 bine")).toEqual([["5", "bin", null]]);
+      expect(read("5 milyon TL'lik")).toEqual([["5", "milyon", "TRY"]]);
+      expect(read("5 milyon dolarlık")).toEqual([["5", "milyon", "USD"]]);
+      expect(read("5 liraya")).toEqual([["5", "", "TRY"]]);
+      expect(read("5 dolara")).toEqual([["5", "", "USD"]]);
+      expect(read("yüzde 15")).toEqual([["15", "", "PCT"]]);
+      expect(read("%15")).toEqual([["15", "", "PCT"]]);
+      expect(read("15%")).toEqual([["15", "", "PCT"]]);
+      expect(read("3% ve 15 milyon TL")).toEqual([
+        ["3", "", "PCT"],
+        ["15", "milyon", "TRY"],
+      ]);
+    });
+    it("keeps a building out of the thousands, and the right sentence in", () => {
+      expect(amountsOf("5 bina")[0]?.scale).toBe("");
+      expect(pair("Örnek A.Ş. 5 bina aldı.", "Örnek A.Ş. 5 bina aldı.")).toBeNull();
+      expect(
+        pair("Örnek A.Ş. 5 milyon TL'lik ihale aldı.", "Örnek A.Ş. 5 milyon TL'lik ihale aldı."),
+      ).toBeNull();
+      expect(
+        pair("Örnek A.Ş. 5 milyon TL kazandı.", "Örnek A.Ş. 5 milyon lira kazandı."),
+      ).toBeNull();
+    });
+    it("percent comes from the word or sign before the number", () => {
+      const f = "Örnek A.Ş. yüzde 3 büyüdü ve 15 milyon TL kâr etti.";
+      expect(pair(f, "Örnek A.Ş. yüzde 15 büyüdü.")).not.toBeNull();
+      expect(pair(f, "Örnek A.Ş. %15 büyüdü.")).not.toBeNull();
+      expect(pair(f, "Örnek A.Ş. yüzde 3 büyüdü.")).toBeNull();
+      expect(pair(f, "Örnek A.Ş. %3 büyüdü.")).toBeNull();
+    });
+  });
+
+  describe("sums with endings and years", () => {
+    const a = fact("Örnek A.Ş. 5 milyon liraya sattı.");
+    const b = fact("Örnek A.Ş. 3 milyon dolara sattı.");
+    it("refuses TL and dollars added, whatever the ending", () => {
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. toplam 8 milyon sattı.",
+          facts: [a, b],
+          sum: {
+            total: "8 milyon",
+            parts: [
+              { fact: 0, amount: "5 milyon liraya" },
+              { fact: 1, amount: "3 milyon dolara" },
+            ],
+          },
+        }),
+      ).toMatch(/two currencies/);
+    });
+    it("refuses 5 milyonluk and 3 binlik added as 8 milyonluk", () => {
+      const c = fact("Örnek A.Ş. 5 milyonluk ihale aldı.");
+      const d = fact("Örnek A.Ş. 3 binlik ihale aldı.");
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. toplam 8 milyonluk ihale aldı.",
+          facts: [c, d],
+          sum: {
+            total: "8 milyonluk",
+            parts: [
+              { fact: 0, amount: "5 milyonluk" },
+              { fact: 1, amount: "3 milyonluk" },
+            ],
+          },
+        }),
+      ).not.toBeNull();
+    });
+    it("refuses a bare year as a part of a sum, with or without a suffix", () => {
+      const y = fact("Örnek A.Ş. 2027 hedefi için 5 TL ayırdı.");
+      const z = fact("Örnek A.Ş. 5 TL ayırdı.");
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. toplam 2032 TL ayırdı.",
+          facts: [y, z],
+          sum: {
+            total: "2032 TL",
+            parts: [
+              { fact: 0, amount: "2027" },
+              { fact: 1, amount: "5 TL" },
+            ],
+          },
+        }),
+      ).toMatch(/year/);
+    });
+  });
+
+  describe("number words with an ending", () => {
+    it("refuses ikisi for üçü, and ikişer for üçer", () => {
+      expect(
+        pair("Örnek A.Ş. ortaklarından üçü ayrıldı.", "Örnek A.Ş. ortaklarından ikisi ayrıldı."),
+      ).toMatch(/number word/);
+      expect(pair("Örnek A.Ş. üçer kişi gönderdi.", "Örnek A.Ş. ikişer kişi gönderdi.")).toMatch(
+        /number word/,
+      );
+      expect(pair("Örnek A.Ş. üçü ayrıldı.", "Örnek A.Ş. üçü ayrıldı.")).toBeNull();
+      expect(pair("Örnek A.Ş. üç ortak ayrıldı.", "Örnek A.Ş. üçü ayrıldı.")).toBeNull();
+    });
+    it("reads the number word under its ending", () => {
+      expect(numberRoot("ikisi")).toBe("iki");
+      expect(numberRoot("ikişer")).toBe("iki");
+      expect(numberRoot("üçü")).toBe("uc");
+      expect(numberRoot("ona")).toBeNull();
+      expect(numberRoot("yüzü")).toBeNull();
+    });
+  });
+
+  describe("a month written as a time is not a name", () => {
+    it("lets 'Nisan'da' through when the fact holds the month, in a date or as a stated true_from", () => {
+      expect(
+        pair("Örnek A.Ş. 3 Nisan 2027'de taşındı.", "Örnek A.Ş. Nisan'da taşındı."),
+      ).toBeNull();
+      const f = { ...fact("Örnek A.Ş. taşındı."), trueFrom: "2027-04-03", dateBasis: "stated" };
+      expect(one("Örnek A.Ş. Nisan'da taşındı.", f)).toBeNull();
+    });
+    it("still refuses a month the fact does not hold", () => {
+      expect(
+        pair("Örnek A.Ş. 3 Nisan 2027'de taşındı.", "Örnek A.Ş. Mayıs'ta taşındı."),
+      ).not.toBeNull();
+    });
+  });
+
+  describe("rules that no test pinned", () => {
+    it("matches a month by its exact name: Martin is a name, Mart is a month", () => {
+      expect(bareMonths("Mart'ta açıldı, Martin geldi")).toEqual(["03"]);
+    });
+    it("yoksul is not a denial, yok is", () => {
+      expect(pair("Örnek A.Ş. yoksul bölgede açıldı.", "Örnek A.Ş. bölgede açıldı.")).toBeNull();
+      expect(pair("Örnek A.Ş. borcu yok.", "Örnek A.Ş. borcu.")).not.toBeNull();
+    });
+    it("refuses a total whose currency is not its parts' currency", () => {
+      const a = fact("Örnek A.Ş. 5 TL ödedi.");
+      const b = fact("Örnek A.Ş. 3 TL ödedi.");
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. toplam 8 dolar ödedi.",
+          facts: [a, b],
+          sum: {
+            total: "8 dolar",
+            parts: [
+              { fact: 0, amount: "5 TL" },
+              { fact: 1, amount: "3 TL" },
+            ],
+          },
+        }),
+      ).toMatch(/another currency/);
+    });
+    it("refuses a total that is a bare year", () => {
+      const a = fact("Örnek A.Ş. 1000 TL ödedi.");
+      const b = fact("Örnek A.Ş. 1027 TL ödedi.");
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. toplam 2027 ödedi.",
+          facts: [a, b],
+          sum: {
+            total: "2027",
+            parts: [
+              { fact: 0, amount: "1000 TL" },
+              { fact: 1, amount: "1027 TL" },
+            ],
+          },
+        }),
+      ).toMatch(/year/);
+    });
+    it("refuses a part that is a year with a suffix", () => {
+      const a = fact("Örnek A.Ş. 2027'de 5 TL ödedi.");
+      const b = fact("Örnek A.Ş. 3 TL ödedi.");
+      expect(
+        sentenceProblem({
+          sentence: "Örnek A.Ş. toplam 2030 TL ödedi.",
+          facts: [a, b],
+          sum: {
+            total: "2030 TL",
+            parts: [
+              { fact: 0, amount: "2027'de" },
+              { fact: 1, amount: "3 TL" },
+            ],
+          },
+        }),
+      ).toMatch(/year|clear number/);
     });
   });
 });

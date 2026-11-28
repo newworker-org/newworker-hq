@@ -11,9 +11,9 @@
 // What code still cannot see, and the check call must (it asks per sentence and per fact):
 // a verb that means the opposite (kapattı for açtı); roles swapped inside one fact ("A, B'nin
 // kurucusudur" for "B, A'nın kurucusudur"); a "değil" moved inside the sentence; a hedge dropped
-// (önerildi, planlanıyor, olabilir); a relative time (geçen ay, ilk yarısında); a number word with
-// a suffix (üçü) or "bir"; denials with no marker in DENIAL below (-sız/-siz, hariç, dışında,
-// ancak, yalnızca, ne olduğu); two facts about one thing counted twice; the number of a range
+// (önerildi, planlanıyor, olabilir); a relative time (geçen ay, ilk yarısında); "bir";
+// denials with no marker in DENIAL below (hariç, dışında, ancak, yalnızca, ne olduğu); a passive
+// against an active verb (kapatılmadı for kapatmadı: refused, the safe side); two facts about one thing counted twice; the number of a range
 // ("5-10"); a currency that code does not know; which of two amounts of a fact a part means.
 
 import { lower, MONTHS, numbersOf } from "./reader-text.js";
@@ -155,7 +155,7 @@ export function readDates(text: string): Dates {
 }
 
 /** The months a text names on their own (no day or year next to them), as numbers. */
-function bareMonths(rest: string): string[] {
+export function bareMonths(rest: string): string[] {
   return wordsOf(rest).flatMap((w) => {
     const m = monthNo(w);
     return m ? [m] : [];
@@ -195,6 +195,41 @@ const CURRENCIES: Record<string, string> = {
   "%": "PCT",
 };
 
+/** What a Turkish scale, money or percent word is, suffix and all. Apostrophes are already gone. */
+const SUFFIX =
+  "(?:l[iu]k|lar|ler|larca|lerce|n[iu]n|s[iu]|y[ae]|d[ae]n|d[ae]|t[ae]n|l[ae]|[iu]yla|[iu]n|[iu]|[ae])?";
+const SCALE_WORD = new RegExp(`^(milyon|milyar|trilyon|mn|mlr|bn)${SUFFIX}$`);
+// "bin": the dative is "bine", never "bina" (a building)
+const BIN_WORD = /^(bin)(?:l[iu]k|ler|lerce|n[iu]n|s[iu]|d[ae]n|d[ae]|[iu]n|[iu]|e)?$/;
+const MONEY_WORD = new RegExp(`^(tl|lira|usd|dolar|eur|euro|avro)${SUFFIX}$`);
+
+type UnitWord = { scale?: string; currency?: string; canon: string };
+
+/** A word as a scale or a money word, or null. "milyonluk" is milyon, "liraya" is lira, "bina" nothing. */
+export function unitWord(word: string): UnitWord | null {
+  const w = plain(word.replace(/['’ʼ‘`´]/g, ""));
+  const sc = SCALE_WORD.exec(w) ?? BIN_WORD.exec(w);
+  if (sc) {
+    const scale =
+      ({ mn: "milyon", mlr: "milyar" } as Record<string, string>)[sc[1] as string] ??
+      (sc[1] as string);
+    return { scale, canon: scale };
+  }
+  const mo = MONEY_WORD.exec(w);
+  if (mo) {
+    const c = CURRENCIES[mo[1] as string] as string;
+    const canon = { TRY: "lira", USD: "dolar", EUR: "avro" }[c] as string;
+    return { currency: c, canon };
+  }
+  if (/^[₺€$]$/.test(w)) {
+    const c = CURRENCIES[w] as string;
+    return { currency: c, canon: { TRY: "lira", USD: "dolar", EUR: "avro" }[c] as string };
+  }
+  if (w === "yuzde" || w === "%") return { currency: "PCT", canon: "yuzde" };
+  if (w === "kurus") return { canon: "kurus" };
+  return null;
+}
+
 export type Amount = {
   /** The number as written, in its value form ("1250", "12.50"). */
   num: string;
@@ -217,14 +252,24 @@ export function amountsOf(text: string): Amount[] {
     const after = plain(
       joined.slice((m.index ?? 0) + written.length, (m.index ?? 0) + written.length + 40),
     );
-    const before = joined.charAt((m.index ?? 0) - 1);
-    const look =
-      /^\s*(bin|milyon|milyar|trilyon)?(?![a-z])\s*(tl|lira|usd|dolar|eur|euro|avro|yuzde|[%₺€$])?(?![a-z])/.exec(
-        after,
-      );
-    const scale = look?.[1] ?? "";
-    let currency = look?.[2] ? (CURRENCIES[look[2]] ?? null) : null;
-    if (currency === null && /[$€₺]/.test(before)) currency = CURRENCIES[before] ?? null;
+    const next = (from: string) => /^\s*([a-z%₺€$'’ʼ‘`´]+)/.exec(from);
+    let scale = "";
+    let currency: string | null = null;
+    const w1 = next(after);
+    const u1 = w1 ? unitWord(w1[1] as string) : null;
+    if (u1?.scale) {
+      scale = u1.scale;
+      const w2 = next(after.slice((w1 as RegExpExecArray)[0].length));
+      const u2 = w2 ? unitWord(w2[1] as string) : null;
+      if (u2?.currency) currency = u2.currency;
+    } else if (u1?.currency) {
+      currency = u1.currency;
+    }
+    // Percent and money signs come before the number: "yüzde 15", "%15", "$5".
+    const lead = joined.slice(0, m.index ?? 0).trimEnd();
+    if (currency === null && /[$€₺%]$/.test(lead) && !/\d\s*[$€₺%]$/.test(lead))
+      currency = CURRENCIES[lead.slice(-1)] ?? null;
+    if (currency === null && /(?:^|[^\p{L}])y[uü]zde$/iu.test(lead)) currency = "PCT";
     const base = scaled(num);
     const n = Number(num);
     out.push({
@@ -254,6 +299,29 @@ const NUMBER_WORDS = new Set(
     .map(plain),
 );
 
+const NUMBER_SUFFIX =
+  /^(?:s[iu]|[iu]|n[iu]|n[iu]n|ler|lar|er|ar|ser|sar|[ae]|y[ae]|d[ae]n?|t[ae]n?|l[ae]|[iu]n|[iu]yla)$/;
+/** "on" and "yüz" with an ending are other words (ona, yüzü): they count only whole. */
+const WHOLE_ONLY = new Set(["on", "yuz"]);
+
+/** The number word a word is, with a Turkish ending taken off ("ikisi" and "ikişer" are iki), or null. */
+export function numberRoot(word: string): string | null {
+  const w = plain(word);
+  let best: string | null = null;
+  for (const n of NUMBER_WORDS) {
+    if (w === n) return n;
+    if (
+      !WHOLE_ONLY.has(n) &&
+      w.startsWith(n) &&
+      NUMBER_SUFFIX.test(w.slice(n.length)) &&
+      (best === null || n.length > best.length)
+    ) {
+      best = n;
+    }
+  }
+  return best;
+}
+
 // ---------- denials ----------
 
 /**
@@ -273,8 +341,24 @@ const DENIAL_ROOTS: [RegExp, string][] = [
  * -madığını), -mayacak, -mıyor/-miyor/-muyor, -mamaktadır, -mamış, -maz/-mez, -mayan/-meyen,
  * -madan/-meden. On words folded by plain(), so ı is i and ü is u.
  */
-const NEGATED =
-  /^(.+?)(?:m[ae]d[iu]\w*|m[ae]yacak\w*|m[ae]yecek\w*|m[iu]yor\w*|m[ae]m[ae]kt[ae]\w*|m[ae]mis\w*|m[ae]z(?:lar|ler|di|sa|se)?|m[ae]y[ae]n\w*|m[ae]d[ae]n|m[ae]yip|m[ae]yup)$/;
+const NEGATED = new RegExp(
+  "^(.{2,}?)(?:" +
+    [
+      "m[ae]d[iu]\\w*", // -madı, -medi, -madığını
+      "m[ae]y[ae]ca[kg]\\w*", // -mayacak, -mayacağını (ğ is g once folded)
+      "m[ae]yece[kg]\\w*", // -meyecek, -meyeceğini
+      "m[iu]yor\\w*", // -mıyor, -miyor, -muyor
+      "m[ae]m[aeiu]\\w*", // -mamak, -mamaya, -mamasını, -mamalı, -mamış, -memesi, -memektedir
+      "m[ae]z(?:lar|ler|di|sa|se|si|dan|den|lik|luk)?", // -maz, -mez
+      "m[ae]y[ae]n\\w*", // -mayan, -meyen
+      "m[ae]y[ae]bil\\w*", // -mayabilir, -meyebilir
+      "m[ae]ks[iu]z\\w*", // -maksızın, -meksizin
+      "m[ae]d[ae]n", // -madan, -meden
+      "m[ae]y[iu]p", // -mayıp, -meyip
+      "s[iu]z(?:lar|ler|ce|l[iu]k|l[iu]g\\w*)?", // -sız, -siz, -suz, -süz (without)
+    ].join("|") +
+    ")$",
+);
 
 export type Negation = {
   roots: Set<string>;
@@ -306,8 +390,12 @@ type Held = {
   numbers: Set<string>;
   months: Set<string>;
   caps: Map<string, string>;
+  /** Months written as a time ("Nisan'da", "Mart'tan"), by number. */
+  monthTimes: Set<string>;
   words: Set<string>;
   numberWords: Set<string>;
+  /** Scale, money and percent words, by what they are (milyonluk is milyon, liraya is lira). */
+  units: Set<string>;
   amounts: Amount[];
 };
 
@@ -318,11 +406,24 @@ function hold(dates: Dates): Held {
     numbers: new Set(numbersOf(rest)),
     months: new Set(bareMonths(rest)),
     caps: capitalised(rest),
+    monthTimes: new Set(
+      [...rest.matchAll(/(\p{L}+)['’](?:d[ae]|t[ae])(?:n)?(?![\p{L}])/gu)].flatMap((m) => {
+        const no = monthNo(m[1] as string);
+        return no ? [no] : [];
+      }),
+    ),
     words: new Set(wordsOf(rest).map(plain)),
     numberWords: new Set(
-      wordsOf(rest)
-        .map(plain)
-        .filter((w) => NUMBER_WORDS.has(w)),
+      wordsOf(rest).flatMap((w) => {
+        const r = numberRoot(w);
+        return r ? [r] : [];
+      }),
+    ),
+    units: new Set(
+      [...wordsOf(rest), ...(rest.match(/[$€₺]/g) ?? [])].flatMap((w) => {
+        const u = unitWord(w);
+        return u ? [u.canon] : [];
+      }),
     ),
     amounts: amountsOf(rest),
   };
@@ -366,21 +467,6 @@ function holdFact(f: FactText): Held {
   return held;
 }
 
-/** Scale, money and percent words: if the sentence says one, the fact must say it too. */
-const UNITS = new Set([
-  "bin",
-  "milyon",
-  "milyar",
-  "trilyon",
-  "yuzde",
-  "lira",
-  "dolar",
-  "avro",
-  "euro",
-  "kurus",
-  "%",
-]);
-
 // ---------- the check ----------
 
 export type Sentence = {
@@ -398,6 +484,14 @@ type Shared = { numbers: Set<string>; values: Set<bigint> };
 
 const hasDenial = (n: Negation) => n.roots.size > 0 || n.stems.length > 0;
 
+/** A bare whole number from 1900 to 2100: as a part of a sum it is more likely a year than money. */
+const yearLike = (a: Amount, written: string) =>
+  a.scale === "" &&
+  a.currency === null &&
+  /^\s*\d{4}\s*$/.test(written) &&
+  +a.num >= 1900 &&
+  +a.num <= 2100;
+
 /** The sum's own checks. Answers why it fails, or the numbers and values the sentence may state. */
 function sumProblem(s: Sentence, facts: Held[]): string | Shared {
   const sum = s.sum as NonNullable<Sentence["sum"]>;
@@ -406,7 +500,7 @@ function sumProblem(s: Sentence, facts: Held[]): string | Shared {
   if (!total || total.value === null || amountsOf(sum.total).length !== 1) {
     return `the total "${sum.total}" is not one clear number`;
   }
-  if (total.year) return `the total "${sum.total}" is a year`;
+  if (total.year || yearLike(total, sum.total)) return `the total "${sum.total}" is a year`;
   const named = new Set<number>();
   let added = 0n;
   let currency: string | null = null;
@@ -424,7 +518,8 @@ function sumProblem(s: Sentence, facts: Held[]): string | Shared {
     if (!p || amountsOf(part.amount).length !== 1 || p.value === null) {
       return `the amount "${part.amount}" is not one clear number`;
     }
-    if (p.year) return `the amount "${part.amount}" is a year, not an amount`;
+    if (p.year || yearLike(p, part.amount))
+      return `the amount "${part.amount}" is a year, not an amount`;
     const match = held.amounts.find(
       (a) => !a.year && a.value === p.value && (p.currency === null || a.currency === p.currency),
     );
@@ -489,15 +584,17 @@ function againstFact(
         " ",
       );
   }
-  for (const w of said.words) {
-    if (UNITS.has(w) && !held.words.has(w)) return `the word "${w}" is not in its fact`;
-    if (NUMBER_WORDS.has(w) && !held.numberWords.has(w)) {
-      return `the number word "${w}" is not in its fact`;
-    }
+  for (const u of said.units) {
+    if (!held.units.has(u)) return `the word "${u}" is not in its fact`;
+  }
+  for (const r of said.numberWords) {
+    if (!held.numberWords.has(r)) return `the number word "${r}" is not in its fact`;
   }
   // A proper name is a capital-letter word of the sentence. The fact must write it with a capital
   // too: "Enerji" is not the fact's "enerji". The first word of the sentence is not excused.
   for (const [key, shown] of said.caps) {
+    const month = monthNo(key);
+    if (month !== null && said.monthTimes.has(month) && held.months.has(month)) continue;
     if (!held.caps.has(key)) return `the name "${shown}" is not in its fact (as a name)`;
   }
   // A denial in one is in the other, and it sits on the same verbs.
