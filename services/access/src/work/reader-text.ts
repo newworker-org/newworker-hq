@@ -18,11 +18,40 @@ const ends = (text: string) => normal(text).text.replace(/[.!?;:\s]+$/u, "");
 
 /** The sentences of a text: split at .!? before a capital letter, never at a line break. */
 export function sentencesOf(text: string): string[] {
-  return text
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(/(?<=[.!?])\s+(?=\p{Lu})/u)
-    .filter((p) => p !== "");
+  const flat = text.replace(/\s+/g, " ").trim();
+  const out: string[] = [];
+  let from = 0;
+  for (const m of flat.matchAll(/(?<=[.!?]) (?=\p{Lu})/gu)) {
+    const before = flat.slice(from, m.index).split(" ").pop() ?? "";
+    if (abbreviation(before)) continue;
+    out.push(flat.slice(from, m.index));
+    from = (m.index ?? 0) + 1;
+  }
+  out.push(flat.slice(from));
+  return out.filter((p) => p !== "");
+}
+
+const ABBREVIATIONS = new Set([
+  "ltd",
+  "şti",
+  "tic",
+  "san",
+  "dr",
+  "prof",
+  "doç",
+  "av",
+  "no",
+  "vb",
+  "vs",
+]);
+
+/** A word that ends in a dot but does not end a sentence: Ltd., Şti., Dr., A.Ş., a single capital. */
+function abbreviation(word: string): boolean {
+  if (!word.endsWith(".")) return false;
+  const bare = word.slice(0, -1);
+  if (bare.includes(".")) return true; // A.Ş.
+  if (/^\p{Lu}$/u.test(bare)) return true; // a single capital with a dot
+  return ABBREVIATIONS.has(lower(bare));
 }
 
 /**

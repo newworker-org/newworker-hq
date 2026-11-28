@@ -263,4 +263,31 @@ describe("reader text checks", () => {
     expect(nameIsInText("Ali Zayalar", p)).toBe(false);
     expect(nameIsInText("Kayalar'ın", passage("Örnek Kayalar'ın ofisi"))).toBe(true);
   });
+
+  it("a company abbreviation is no sentence end: one-sentence facts are kept", () => {
+    for (const body of [
+      "Örnek Yapı Ltd. Şti. yeni bir ofis açmayı planlıyor.",
+      "Örnek A.Ş. Ankara ofisini bu ay kapattı.",
+    ]) {
+      const quote = body.slice(0, -1);
+      expect(checkFact({ quote, statement: "Şirket ofis kararı verdi." }, [passage(body)]).ok).toBe(
+        true,
+      );
+    }
+  });
+
+  it("a cut at the end of a number with thousands spaces is not a word border", () => {
+    const p = passage("Örnek A.Ş. bu yıl toplam 1 250 000 TL ödedi. Sonra durdu.");
+    expect(
+      checkFact(
+        { quote: "Örnek A.Ş. bu yıl toplam 1 250", statement: "Örnek A.Ş. toplam 1 250 ödedi." },
+        [p],
+      ),
+    ).toEqual({ ok: false, why: "not_found" });
+    expect(
+      checkFact({ quote: "Örnek A.Ş. bu yıl toplam 1", statement: "Örnek A.Ş. toplam 1 ödedi." }, [
+        p,
+      ]),
+    ).toEqual({ ok: false, why: "not_found" });
+  });
 });
