@@ -48,29 +48,24 @@ const THING_KINDS = {
 const KEY_KINDS = ["email", "tax_no", "registry_no", "contract_no"] as const;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const reply = z.object({
-  facts: z
-    .array(
-      z.object({
-        thing: z.object({
-          name: z.string(),
-          kind: z.enum(["person", "company", "project", "product", "brand"]),
-        }),
-        statement: z.string(),
-        quote: z.string(),
-        section: z.string(),
-        true_from: z.string().nullable().optional(),
-        date_basis: z.enum(["stated", "relative", "assumed", "file"]).nullable().optional(),
-        key: z
-          .object({ kind: z.enum(KEY_KINDS), value: z.string() })
-          .nullable()
-          .optional(),
-      }),
-    )
-    .default([]),
-  gaps: z.array(z.object({ text: z.string(), section: z.string() })).default([]),
+const factItem = z.object({
+  thing: z.object({
+    name: z.string(),
+    kind: z.enum(["person", "company", "project", "product", "brand"]),
+  }),
+  statement: z.string(),
+  quote: z.string(),
+  section: z.string(),
+  true_from: z.string().nullable().optional(),
+  date_basis: z.enum(["stated", "relative", "assumed", "file"]).nullable().optional(),
+  key: z
+    .object({ kind: z.enum(KEY_KINDS), value: z.string() })
+    .nullable()
+    .optional(),
 });
-type Fact = z.infer<typeof reply>["facts"][number];
+const gapItem = z.object({ text: z.string(), section: z.string() });
+type Fact = z.infer<typeof factItem>;
+type Gap = z.infer<typeof gapItem>;
 
 export type Counts = {
   kept: number;
@@ -94,6 +89,109 @@ function jsonText(text: string): string {
   const t = text.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(t);
   return fenced?.[1] ?? t;
+}
+
+/**
+ * The one JSON slip seen in real replies (task G3: in 18 re-run calls, 4 failed, 3 of them with this slip and 1 with a kind outside the list): after the
+ * last fact the model writes a second "]" or a stray quote mark before "gaps", as in
+ * `...}]], "gaps": [...]` or `...}]", "gaps": [...]`. This takes out that one character and
+ * nothing else. It is tried only when the reply does not parse as it is. It cannot make a
+ * quote up: every quote is still searched for in the passages (checkFact).
+ */
+export function repairStray(text: string): string | null {
+  const fixed = text.replace(/(\}\s*\])\s*[\]"](\s*,\s*"gaps"\s*:)/, "$1$2");
+  return fixed === text ? null : fixed;
+}
+
+/** Where a zod issue is, in the words of the reply: facts[3].thing.kind "team": not in the list. */
+function issueText(prefix: string, item: unknown, issue: z.core.$ZodIssue): string {
+  let at: unknown = item;
+  for (const key of issue.path) {
+    at =
+      typeof at === "object" && at !== null ? (at as Record<PropertyKey, unknown>)[key] : undefined;
+  }
+  const path = issue.path.reduce<string>(
+    (acc, k) => (typeof k === "number" ? `${acc}[${k}]` : `${acc}.${String(k)}`),
+    prefix,
+  );
+  const value =
+    typeof at === "string" || typeof at === "number" || typeof at === "boolean"
+      ? ` ${cut(JSON.stringify(at), 24)}`
+      : at === null
+        ? " null"
+        : "";
+  const what =
+    issue.code === "invalid_value"
+      ? "not in the list"
+      : issue.code === "invalid_type"
+        ? `expected ${issue.expected}${at === undefined ? ", missing" : ""}`
+        : issue.message;
+  return `${path}${value}: ${what}`;
+}
+
+export type Parsed =
+  | {
+      ok: true;
+      facts: Fact[];
+      gaps: Gap[];
+      /** Items the schema refused, each with where and why. The rest of the reply is kept. */
+      skipped: string[];
+      repaired: boolean;
+    }
+  /** why is for the log and may quote the reply; reason is fixed text, safe to send back. */
+  | { ok: false; why: string; reason: string };
+
+/**
+ * The reply read item by item. A reply that is not JSON, is not an object, or has no "facts"
+ * list is "not the one form", and says why. Otherwise every item the schema accepts is kept and
+ * every item it refuses is listed, so one bad fact never loses the batch.
+ */
+export function parseReply(text: string): Parsed {
+  const body = jsonText(text);
+  let value: unknown;
+  let repaired = false;
+  try {
+    value = JSON.parse(body);
+  } catch (error) {
+    const fixed = repairStray(body);
+    const why = error instanceof Error ? error.message : String(error);
+    if (fixed === null)
+      return { ok: false, why: `not JSON: ${cut(why, 70)}`, reason: "it was not JSON" };
+    try {
+      value = JSON.parse(fixed);
+      repaired = true;
+    } catch {
+      return { ok: false, why: `not JSON: ${cut(why, 70)}`, reason: "it was not JSON" };
+    }
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {
+      ok: false,
+      why: "the reply is not one JSON object",
+      reason: "it was not one JSON object",
+    };
+  }
+  const top = value as Record<string, unknown>;
+  if (!Array.isArray(top.facts))
+    return { ok: false, why: 'no "facts" list', reason: 'it had no "facts" list' };
+  const skipped: string[] = [];
+  const facts: Fact[] = [];
+  top.facts.forEach((item, n) => {
+    const got = factItem.safeParse(item);
+    if (got.success) facts.push(got.data);
+    else skipped.push(issueText(`facts[${n}]`, item, got.error.issues[0] as z.core.$ZodIssue));
+  });
+  const gaps: Gap[] = [];
+  if (top.gaps !== undefined && top.gaps !== null && !Array.isArray(top.gaps)) {
+    skipped.push("gaps: expected a list");
+  } else {
+    ((top.gaps as unknown[] | null | undefined) ?? []).forEach((item, n) => {
+      const got = gapItem.safeParse(item);
+      if (got.success) gaps.push(got.data);
+      else skipped.push(issueText(`gaps[${n}]`, item, got.error.issues[0] as z.core.$ZodIssue));
+    });
+  }
+  return { ok: true, facts, gaps, skipped, repaired };
 }
 
 /** The request's one user message: the sections, then the passages inside the marked block. */
@@ -223,32 +321,39 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   for (const [i, batch] of parts.entries()) {
     const target = `record:${recordId} batch ${i + 1}/${parts.length}`;
     if (done.has(target)) continue;
-    const got = await askForText(
-      tools,
-      {
-        target,
-        system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: requestText(rec.title, sections, batch) }],
-        maxTokens: MAX_TOKENS,
-        effort: EFFORT,
-      },
-      { target },
-    );
-    // A refused call or a cut reply already has its step; the batch stays unread.
-    if (!got.ok) continue;
-    let parsed: z.infer<typeof reply>;
-    try {
-      parsed = reply.parse(JSON.parse(jsonText(got.text)));
-    } catch {
+    const user = requestText(rec.title, sections, batch);
+    // The reply is read once, and asked for once more when it is not the one form (task G3).
+    let parsed: Extract<Parsed, { ok: true }> | null = null;
+    let note = "";
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const got = await askForText(
+        tools,
+        {
+          target,
+          system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
+          messages: [{ role: "user", content: `${user}${note}` }],
+          maxTokens: MAX_TOKENS,
+          effort: EFFORT,
+        },
+        { target },
+      );
+      // A refused call or a cut reply already has its step; the batch stays unread.
+      if (!got.ok) break;
+      const result = parseReply(got.text);
+      if (result.ok) {
+        parsed = result;
+        break;
+      }
       await tools.step({
         verb: "failed",
         target,
         kind: "action",
         state: "failed",
-        error: "The reply was not the one form.",
+        error: `not the one form: ${result.why}${attempt === 1 ? "; asking once more" : ""}`,
       });
-      continue;
+      note = `\n\nYour last answer to this same request was not the one form: ${result.reason}. Answer again with one JSON object and nothing else.`;
     }
+    if (!parsed) continue;
     const claims: WorkerClaim[] = [];
     const refuse = async (why: string, what: string) => {
       plus(counts.refused, why);
@@ -260,6 +365,16 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         error: `refused: ${why}: ${cut(what, 80)}`,
       });
     };
+    if (parsed.repaired) {
+      await tools.step({
+        verb: "repaired",
+        target,
+        kind: "note",
+        error: 'the reply had a stray "]" or quote mark before "gaps"; it was taken out',
+      });
+    }
+    // An item the schema refused is a counted step. Every other item of the reply is kept.
+    for (const why of parsed.skipped) await refuse("bad_item", why);
     for (const fact of parsed.facts) {
       const kind = THING_KINDS[fact.thing.kind];
       const name = fact.thing.name.trim();

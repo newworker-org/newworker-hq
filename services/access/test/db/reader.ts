@@ -476,5 +476,156 @@ export function readerTests() {
         expect(JSON.stringify(steps)).not.toContain("one form");
       });
     });
+
+    describe("a reply that is not in the one form (G3)", () => {
+      const good = fact({});
+      const second = fact({
+        statement: "Örnek A.Ş. 2026 yılında açacak.",
+        quote: "ve bunu 2026 yılında yapacak",
+      });
+      /** The raw texts of the next replies, in order. The last one repeats. */
+      const sayRaw = (...texts: string[]) => {
+        let n = 0;
+        fake.intercept = () =>
+          reply(
+            MODEL,
+            { input_tokens: 20, output_tokens: 10 },
+            texts[Math.min(n++, texts.length - 1)] ?? "",
+          );
+      };
+      const stepsOf = (id: string) =>
+        asOwner<{ verb: string; state: string; error: string | null }>(
+          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'skipped', 'repaired', 'read') order by n",
+          [id],
+        );
+      const userOf = (n: number) => JSON.stringify(fake.sent[n]?.messages);
+
+      it("one fact with a kind outside the list: the others are kept, the bad one is a counted skipped step", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const { id } = await run(rec, {
+          facts: [good, fact({ thing: { name: "Örnek A.Ş.", kind: "team" } }), second],
+          gaps: [{ text: "Ofisin şehri belli değil.", section: "B" }],
+        });
+        expect(fake.sent).toHaveLength(1);
+        expect((await claims(rec)).map((c) => c.kind).sort()).toEqual(["fact", "fact", "gap"]);
+        const steps = await stepsOf(id);
+        expect(steps.filter((x) => x.verb === "skipped")).toMatchObject([
+          { error: 'refused: bad_item: facts[1].thing.kind "team": not in the list' },
+        ]);
+        expect(steps.some((x) => x.verb === "failed")).toBe(false);
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("bad_item 1");
+      });
+
+      it("a missing field, a date that is not text and a bad gap are each one skipped item", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const { statement: _gone, ...noStatement } = fact({});
+        const { id } = await run(rec, {
+          facts: [noStatement, fact({ true_from: 2026 }), second],
+          gaps: [
+            { text: "Bir şey belli değil.", section: 7 },
+            { text: "Şehir belli değil.", section: "B" },
+          ],
+        });
+        expect((await claims(rec)).map((c) => c.kind).sort()).toEqual(["fact", "gap"]);
+        const why = (await stepsOf(id)).filter((x) => x.verb === "skipped").map((x) => x.error);
+        expect(why).toEqual([
+          "refused: bad_item: facts[0].statement: expected string, missing",
+          "refused: bad_item: facts[1].true_from 2026: expected string",
+          "refused: bad_item: gaps[0].section 7: expected string",
+        ]);
+      });
+
+      it("a key with a kind the list lacks refuses that fact only", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const { id } = await run(rec, {
+          facts: [fact({ key: { kind: "phone", value: "1" } }), second],
+        });
+        expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
+        expect((await reasons(id))[0]).toBe("bad_item");
+      });
+
+      it("a stray ] before gaps is taken out, the batch is read, and a repaired step says so", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const raw = JSON.stringify({
+          facts: [good],
+          gaps: [{ text: "Şehir belli değil.", section: "B" }],
+        });
+        sayRaw(raw.replace('}],"gaps"', '}]],"gaps"'));
+        const { id } = await run(rec, {});
+        expect(fake.sent).toHaveLength(1);
+        expect((await claims(rec)).map((c) => c.kind).sort()).toEqual(["fact", "gap"]);
+        expect((await stepsOf(id)).map((x) => x.verb)).toContain("repaired");
+      });
+
+      it("a stray quote mark before gaps is taken out too", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const raw = JSON.stringify({ facts: [good], gaps: [] });
+        sayRaw(raw.replace('}],"gaps"', '}]","gaps"'));
+        await run(rec, {});
+        expect(fake.sent).toHaveLength(1);
+        expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
+      });
+
+      it("a repair cannot let in a quote that is not in the text", async () => {
+        const rec = await newRecord([{ body: text }]);
+        const bad = fact({ quote: "bu cümle metinde hiç yok burada" });
+        sayRaw(JSON.stringify({ facts: [bad], gaps: [] }).replace('}],"gaps"', '}]],"gaps"'));
+        const { id } = await run(rec, {});
+        expect(await claims(rec)).toEqual([]);
+        expect(await reasons(id)).toEqual(["not_found"]);
+      });
+
+      it("not JSON at first: asked once more with a note, and the second reply is kept", async () => {
+        const rec = await newRecord([{ body: text }]);
+        sayRaw("İşte gerçekler: bunları buldum.", JSON.stringify({ facts: [good], gaps: [] }));
+        const { id, done } = await run(rec, {});
+        expect(done).toMatchObject({ state: "done" });
+        expect(fake.sent).toHaveLength(2);
+        expect(userOf(0)).not.toContain("not the one form");
+        expect(userOf(1)).toContain("not the one form: it was not JSON.");
+        // Nothing of the first reply goes back into the request (rule 7).
+        expect(userOf(1)).not.toContain("İşte gerçekler");
+        expect(userOf(1)).not.toContain("Unexpected token");
+        expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
+        const steps = await stepsOf(id);
+        expect(steps[0]).toMatchObject({
+          verb: "failed",
+          state: "failed",
+          error: expect.stringMatching(/^not the one form: not JSON: .*; asking once more$/),
+        });
+        expect(steps.at(-1)).toMatchObject({ verb: "read" });
+      });
+
+      it("a reply with no facts list is asked again too", async () => {
+        const rec = await newRecord([{ body: text }]);
+        sayRaw(JSON.stringify({ gaps: [] }), JSON.stringify({ facts: [good], gaps: [] }));
+        const { id } = await run(rec, {});
+        expect(fake.sent).toHaveLength(2);
+        expect((await stepsOf(id))[0]?.error).toContain('no "facts" list');
+        expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
+      });
+
+      it("two bad replies: two calls and no more, a failed step each, nothing written, the batch not read", async () => {
+        const rec = await newRecord([{ body: text }]);
+        sayRaw("hiç JSON değil", "yine JSON değil");
+        const { id, done } = await run(rec, {});
+        expect(done).toMatchObject({ state: "done" });
+        expect(fake.sent).toHaveLength(2);
+        const steps = await stepsOf(id);
+        expect(steps.filter((x) => x.state === "failed").map((x) => x.error)).toEqual([
+          expect.stringMatching(/^not the one form: not JSON.*; asking once more$/),
+          expect.stringMatching(/^not the one form: not JSON(?!.*asking once more)/),
+        ]);
+        expect(steps.some((x) => x.verb === "read")).toBe(false);
+        expect(await claims(rec)).toEqual([]);
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("Read 0 of 1 batches");
+      });
+    });
   });
 }
