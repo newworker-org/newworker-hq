@@ -30,7 +30,8 @@
     "model:try": "tsx services/access/src/cli/model-try.ts",
     "workers:sync": "tsx services/access/src/cli/workers-sync.ts",
     "work:run": "tsx services/access/src/cli/work-run.ts",
-    "engine:read": "tsx services/access/src/cli/engine-read.ts"
+    "engine:read": "tsx services/access/src/cli/engine-read.ts",
+    "engine:match": "tsx services/access/src/cli/engine-match.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

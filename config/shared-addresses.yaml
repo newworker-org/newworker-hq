@@ -1,0 +1,54 @@
+# Shared and team e-mail addresses: the part before the "@". An address that starts with one of
+# these is never a key for a person (docs: product/specs/engine.md, section 4). The Matcher reads
+# this file. Add a word here when a team box turns up that is not yet on the list.
+# Small letters, no accents needed: the Matcher folds both sides the Turkish way before it compares.
+
+local_parts:
+  - info
+  - bilgi
+  - iletisim
+  - contact
+  - hello
+  - merhaba
+  - destek
+  - support
+  - help
+  - sales
+  - satis
+  - muhasebe
+  - accounting
+  - finans
+  - ik
+  - hr
+  - kariyer
+  - jobs
+  - team
+  - ekip
+  - office
+  - ofis
+  - admin
+  - yonetim
+  - sekreter
+  - secretary
+  - noreply
+  - no-reply
+  - donotreply
+  - mail
+  - post
+  - posta
+  - basin
+  - press
+  - media
+  - marketing
+  - pazarlama
+  - satinalma
+  - procurement
+  - ihale
+  - tender
+  - teklif
+  - order
+  - siparis
+  - billing
+  - fatura
+  - reception
+  - resepsiyon
