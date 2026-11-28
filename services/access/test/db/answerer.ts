@@ -408,6 +408,25 @@ export function answerTests() {
       ]);
     });
 
+    it("the check call is sent each fact's thing, and a sentence that begins with it is kept", async () => {
+      await reset();
+      const t = await thing("Örnek Lojistik A.Ş.");
+      await fact("Mersin'de depo açtı.", { thing: t });
+      said = {
+        sort: { names: ["Örnek Lojistik A.Ş."], words: [], kind: "lookup" },
+        answer: {
+          known: [{ sentence: "Örnek Lojistik A.Ş. Mersin'de depo açtı.", facts: ["f1"] }],
+          thinking: "",
+        },
+      };
+      const r = await ask({ question: "Örnek Lojistik A.Ş. ne yaptı?" });
+      const sent = sentOf("CHECK").join("");
+      expect(sent).toContain('"thing":"Örnek Lojistik A.Ş."');
+      expect(r.answer?.known.map((k) => k.sentence)).toEqual([
+        "Örnek Lojistik A.Ş. Mersin'de depo açtı.",
+      ]);
+    });
+
     it("a sentence that the check call says no to moves to Thinking, with its reason as a step", async () => {
       await reset();
       const t = await thing("Örnek Kontrol A.Ş.");

@@ -47,6 +47,16 @@ describe("a Known sentence against its fact", () => {
     ).toMatch(/does not count them/);
   });
 
+  describe("the fact's thing", () => {
+    const f = fact("Mersin'de depo açtı.", { thing: "Örnek Lojistik A.Ş." });
+    it("counts as said by the fact: a sentence may begin with it", () => {
+      expect(one("Örnek Lojistik A.Ş. Mersin'de depo açtı.", f)).toBeNull();
+    });
+    it("is the only name allowed: another thing is still refused", () => {
+      expect(one("Örnek Gıda A.Ş. Mersin'de depo açtı.", f)).toMatch(/is not in its fact/);
+    });
+  });
+
   describe("denials", () => {
     const no = fact(
       "Örnek Yapı A.Ş. bu yıl yeni depo açmayı kabul etti, ama maliyet yüksek değil.",

@@ -52,8 +52,8 @@ instructions: |
   If no fact answers the question, give an empty Known list. Never invent.
   Form: {"known": [...], "thinking": "..."}
 
-  CHECK: the data block holds items, each with a sentence and the facts it names (ref, statement
-  and quote). For each item answer for the whole sentence and again for every fact it names:
+  CHECK: the data block holds items, each with a sentence and the facts it names (ref, statement,
+  quote and thing). The fact's thing counts as said by the fact: naming it is not a new thing. For each item answer for the whole sentence and again for every fact it names:
   does THIS fact say what the sentence says about it? Every hedge, denial, name, number and date
   kept. Be strict: a verb that means the opposite, a denial moved to another verb or another
   place, two names swapped, a dropped hedge (also yaklaşık, en az, fazla, kadar on a number), a changed unit or scale (bin, milyon, milyar) or
