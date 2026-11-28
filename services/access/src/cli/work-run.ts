@@ -13,7 +13,7 @@ import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
-import { HANDLERS } from "../work/handlers.js";
+import { createHandlers } from "../work/handlers.js";
 import { type Handler, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
@@ -60,7 +60,7 @@ export async function workRun(
       provider,
       clock: nodeClock,
       log: say,
-      handlers: options.handlers ?? HANDLERS,
+      handlers: options.handlers ?? createHandlers(data),
     };
     let ticks = 0;
     while (!stop && !(options.stopped?.() ?? false)) {

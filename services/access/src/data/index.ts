@@ -12,6 +12,7 @@
 
 import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
+import type { MatchAction, MatchInput } from "../work/match.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
@@ -28,6 +29,13 @@ import {
   stillOurs,
   takeTask,
 } from "./loop.js";
+import {
+  type AppliedMatch,
+  applyMatches,
+  loadForMatch,
+  queueMatchTask,
+  undoMerge,
+} from "./match.js";
 import {
   busyLock,
   type Hold,
@@ -64,6 +72,7 @@ export type { Funded, FundRound } from "./follow-ups.js";
 export type { PassageRow, WorkerClaim } from "./knowledge.js";
 export type { LiveRow } from "./live.js";
 export type { FollowUpRound, StartedFollowUp, TakenTask } from "./loop.js";
+export type { AppliedMatch } from "./match.js";
 export type {
   BusyLock,
   Hold,
@@ -321,6 +330,49 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         const ids = await writeClaims(tx, brainId, by, claims);
         const written = await writeStep(tx, { ...step, claims: ids.length });
         return { ids, step: written };
+      }),
+
+    // ---------- the Matcher (src/data/match.ts) ----------
+    /**
+     * One Matcher run in one Brain, all or none: reads, asks "plan" what to do, writes it. A runner
+     * that lost its lease writes nothing. "plan" is pure (src/work/match.ts); a test may pass its own.
+     */
+    matchBrain: (
+      brainId: string,
+      by: { taskId: string; worker: string; attempts: number },
+      sharedLocalParts: ReadonlySet<string>,
+      plan: (input: MatchInput) => MatchAction[] | Promise<MatchAction[]>,
+      /** The steps of this run, written in the same piece of work: a merge is never missing from the log. */
+      steps: (input: MatchInput, applied: AppliedMatch[]) => NewStep[],
+    ): Promise<{ input: MatchInput; applied: AppliedMatch[] }> =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no match was written");
+        }
+        const input = await loadForMatch(tx, brainId, sharedLocalParts);
+        const kinds = new Map(input.things.map((t) => [t.id, t.kind]));
+        const applied = await applyMatches(
+          tx,
+          brainId,
+          by,
+          await plan(input),
+          (id) => kinds.get(id) ?? "",
+        );
+        for (const step of steps(input, applied)) await writeStep(tx, step);
+        return { input, applied };
+      }),
+    /** A person undoes a merge: both things as before, the pair refused for good. */
+    undoMerge: (brainId: string, matchId: string, personId: string) =>
+      work(pool, (tx) => undoMerge(tx, brainId, matchId, personId)),
+    /** A Matcher task that waits to be taken, for pnpm engine:match. Answers its id. */
+    queueMatchTask: (brainId: string) => work(pool, (tx) => queueMatchTask(tx, brainId)),
+    brainIdOf: (slugOrId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ id: string }>(
+          "select id::text from brain where slug = $1 or id::text = $1",
+          [slugOrId],
+        );
+        return rows[0]?.id ?? null;
       }),
 
     // ---------- tasks and beats ----------
