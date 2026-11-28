@@ -36,22 +36,35 @@ export function windowsOf(answer: string): string[] {
 export type TrueAnswer = { id: string; answer: string };
 export type Leak = { question: string; passage: string; words: string };
 
+/** A question of fewer words than this only warns when a passage holds it: "Kim?" is in any text. */
+export const QUESTION_COPY_WORDS = 5;
+
 /** A question's own words, folded and joined. A passage that holds all of them is a copy of the exam. */
 export const questionKey = (question: string) => words(question).join(" ");
 
-/** The questions whose whole words are in a passage. This refuses the run. */
+/**
+ * The questions whose whole words are in a passage. A question of 5 words or more refuses the run
+ * ("copy"); a shorter one is only a warning, because ordinary text holds it (call).
+ */
 export function findQuestionCopies(
   questions: { id: string; body: string }[],
   passages: { id: string; body: string }[],
-): Leak[] {
+): (Leak & { short: boolean })[] {
   const keys = questions
     .map((q) => ({ id: q.id, key: questionKey(q.body) }))
     .filter((q) => q.key !== "");
-  const out: Leak[] = [];
+  const out: (Leak & { short: boolean })[] = [];
   for (const p of passages) {
     const padded = ` ${words(p.body).join(" ")} `;
     for (const q of keys) {
-      if (padded.includes(` ${q.key} `)) out.push({ question: q.id, passage: p.id, words: q.key });
+      if (padded.includes(` ${q.key} `)) {
+        out.push({
+          question: q.id,
+          passage: p.id,
+          words: q.key,
+          short: q.key.split(" ").length < QUESTION_COPY_WORDS,
+        });
+      }
     }
   }
   return out;

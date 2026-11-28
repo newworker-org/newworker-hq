@@ -150,7 +150,7 @@ export async function guardBrain(
     const page = await exam.passagesPage(brainId, after, PAGE);
     if (page.length === 0) break;
     passages += page.length;
-    leaks.push(...findQuestionCopies(qs, page));
+    for (const c of findQuestionCopies(qs, page)) (c.short ? warnings : leaks).push(c);
     warnings.push(...findLeaks(prepared, page));
     after = page[page.length - 1]?.id ?? null;
     if (page.length < PAGE) break;
