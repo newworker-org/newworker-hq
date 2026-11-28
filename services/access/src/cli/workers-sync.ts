@@ -1,7 +1,7 @@
 // pnpm workers:sync   writes the cards of workers/ into worker_card (src/data/cards.ts)
 //
-// A worker with no row gets its file as version 1, current. A changed file becomes a new
-// version that waits for a person's yes in the Queue. A file the table already holds writes
+// A worker with no row gets its file as version 1, current. A changed file becomes the new
+// current version, and the old one is retired. A file the table already holds writes
 // nothing, so running it twice is safe. When any file is not a card the loop can run, nothing
 // is written at all and the command says which file and why.
 //
@@ -64,13 +64,15 @@ export async function workersSync(
   try {
     const data = createData(pool);
     await data.checkLogin();
-    const words = {
-      added: "version 1 written, current",
-      waiting: "new version written; it waits for a yes in the Queue",
-      same: "the current version is this file; nothing written",
-      waiting_already: "this file already waits for a yes; nothing written",
-    };
-    for (const s of await data.syncCards(cards)) say(`${s.worker}: ${words[s.did]} (n ${s.n})`);
+    for (const s of await data.syncCards(cards)) {
+      const words =
+        s.did === "added"
+          ? "version 1 written, current"
+          : s.did === "changed"
+            ? `new version written, current; version ${s.retired ?? "-"} retired`
+            : "the current version is this file; nothing written";
+      say(`${s.worker}: ${words} (n ${s.n})`);
+    }
     return 0;
   } finally {
     await pool.end();

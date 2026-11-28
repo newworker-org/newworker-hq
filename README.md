@@ -204,7 +204,7 @@ the day of `record.file_date` in UTC: the file's modification time, which `file:
 | Command | What it does |
 |---|---|
 | `pnpm model:try` | One real model call through the money wrapper (job `read`, a tiny fixed prompt), in a task for our own Brain with a cap of $0.01. The step shows on Live with its cost. It needs `ANTHROPIC_API_KEY` in `.env`; without one, or with the fake one from `.env.example`, it says so and calls nothing |
-| `pnpm workers:sync` | Write the cards in `workers/` into the database. A new card is version 1 and runs at once. A changed card is a new version that waits for a yes in the Queue. A file that is not a card stops it, and nothing is written. Safe to repeat |
+| `pnpm workers:sync` | Write the cards in `workers/` into the database. A new card is version 1 and runs at once. A changed card is a new version and runs at once; the old one is retired. The pull request that changed the file is the yes. A file that is not a card stops it, and nothing is written. Safe to repeat |
 | `pnpm work:run` | The worker loop: gives waiting follow-up tasks their money, then takes the next due task and runs its worker. Runs until Ctrl-C. `--once` for one round, `--until-idle` to stop when nothing is due. It needs `ANTHROPIC_API_KEY`. No worker has its code in the loop yet, so today it only gives follow-up tasks their money |
 
 Every model call goes through `services/access/src/model/`. It takes the model from

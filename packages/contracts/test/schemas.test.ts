@@ -1,12 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  answer,
+  answerFact,
   brain,
+  CLAIM_TRUST,
+  CLAIM_TRUST_SHAREABLE,
   claim,
   claimProblems,
+  examMark,
+  examMarkProblems,
+  examQuestion,
+  isNormalKey,
+  QUEUE_ITEM_KINDS,
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
+  TASK_KINDS,
+  THING_KINDS,
   task,
+  thingMatch,
+  thingMatchProblems,
 } from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -41,6 +54,18 @@ const sampleClaim = {
   date_basis: "stated",
   sensitivity_stated: null,
   sensitivity: 1,
+  quote: "Örnek Danışmanlık is registered as a joint-stock company",
+  trust: "checked",
+  checked_by_worker: "checker",
+  checked_by_version: 1,
+  checked_task_id: id(8),
+  checked_at: "2026-11-26T10:05:00.000Z",
+  check_verdict: "holds",
+  confirmed_by: null,
+  confirmed_at: null,
+  retired_reason: null,
+  key_kind: null,
+  key_value: null,
 };
 
 describe("row schemas", () => {
@@ -81,12 +106,14 @@ describe("row schemas", () => {
       dedupe: null,
       created_at: new Date(),
       held_usd: "0.0003",
+      made_by: "hq_ingest",
     });
     expect(row.budget_usd).toBe(12);
     expect(row.spent_usd).toBe(0.25);
     expect(row.held_usd).toBe(0.0003);
     expect(task.safeParse({ ...row, held_usd: "-0.01" }).success).toBe(false);
     expect(task.safeParse({ ...row, held_usd: undefined }).success).toBe(false);
+    expect(task.safeParse({ ...row, made_by: null }).success).toBe(false);
   });
 
   it("reads a claim and refuses a short text over 48 characters or an unknown kind", () => {
@@ -182,5 +209,190 @@ describe("lists from the events contract", () => {
   it("has the 19 verbs and the 10 routing jobs, each once", () => {
     expect(new Set(RUN_STEP_VERBS).size).toBe(19);
     expect(new Set(ROUTING_JOBS).size).toBe(10);
+  });
+
+  it("has the four jobs the engine uses, and no job for the Matcher, which calls no model", () => {
+    for (const job of ["read", "check", "sort", "answer"]) {
+      expect(ROUTING_JOBS).toContain(job);
+    }
+    expect(ROUTING_JOBS).not.toContain("match");
+  });
+});
+
+describe("the engine's values (0006)", () => {
+  it("adds product and brand, three kinds of task and a match card", () => {
+    expect(THING_KINDS).toEqual(expect.arrayContaining(["product", "brand"]));
+    expect(TASK_KINDS).toEqual(expect.arrayContaining(["check", "match", "exam"]));
+    expect(QUEUE_ITEM_KINDS).toContain("match");
+  });
+
+  it("a share link reads only checked and confirmed facts, never a draft", () => {
+    expect(CLAIM_TRUST).toEqual(["draft", "checked", "confirmed"]);
+    expect(CLAIM_TRUST_SHAREABLE).not.toContain("draft");
+  });
+});
+
+describe("the writer is never the approver (0006)", () => {
+  const fact = {
+    kind: "fact",
+    origin: "worker",
+    about_id: null,
+    to_id: null,
+    relation: null,
+    record_id: id(3),
+    passage_id: id(4),
+    quote: "Örnek: the words of the source",
+    worker: "reader",
+    created_by: null,
+  } as const;
+  const holds = {
+    trust: "checked",
+    check_verdict: "holds",
+    checked_by_worker: "checker",
+    checked_at: new Date(2026, 10, 26, 10, 5),
+  } as const;
+
+  it("a worker's claim with a passage needs its quote", () => {
+    expect(claimProblems(fact)).toEqual([]);
+    expect(claimProblems({ ...fact, quote: "" })).toHaveLength(1);
+    expect(claimProblems({ ...fact, quote: null })).toHaveLength(1);
+    expect(claimProblems({ ...fact, origin: "hand", quote: null })).toEqual([]);
+  });
+
+  it("checked needs the verdict holds from another worker, with its time", () => {
+    expect(claimProblems({ ...fact, ...holds })).toEqual([]);
+    expect(claimProblems({ ...fact, ...holds, checked_by_worker: "reader" })).toEqual([
+      "The checker is never the worker that wrote the claim.",
+    ]);
+    expect(claimProblems({ ...fact, ...holds, check_verdict: "broken" })).toHaveLength(1);
+    expect(claimProblems({ ...fact, ...holds, check_verdict: "not_sure" })).toHaveLength(1);
+    expect(claimProblems({ ...fact, ...holds, checked_at: null })).toHaveLength(1);
+    expect(claimProblems({ ...fact, trust: "checked" })).toHaveLength(1);
+  });
+
+  it("confirmed needs a person who did not write it", () => {
+    const told = { ...fact, origin: "hand", created_by: id(9), trust: "confirmed" } as const;
+    expect(
+      claimProblems({ ...told, confirmed_by: id(10), confirmed_at: new Date(2026, 10, 27) }),
+    ).toEqual([]);
+    expect(
+      claimProblems({ ...told, confirmed_by: id(9), confirmed_at: new Date(2026, 10, 27) }),
+    ).toEqual(["The person who wrote a claim cannot confirm it."]);
+    expect(claimProblems({ ...told, confirmed_by: null, confirmed_at: null })).toHaveLength(1);
+    expect(claimProblems({ ...told, confirmed_by: id(10), confirmed_at: null })).toHaveLength(1);
+  });
+
+  it("a claim rejected after the verdict broken says why", () => {
+    const broken = { ...fact, ...holds, trust: "draft", check_verdict: "broken" } as const;
+    expect(claimProblems({ ...broken, state: "rejected", retired_reason: null })).toHaveLength(1);
+    expect(claimProblems({ ...broken, state: "rejected", retired_reason: "Örnek: no" })).toEqual(
+      [],
+    );
+  });
+
+  it("a hard key has both parts, one written form, and an e-mail key is level 3", () => {
+    const hand = { ...fact, origin: "hand" } as const;
+    expect(claimProblems({ ...hand, key_kind: "tax_no", key_value: "1234567890" })).toEqual([]);
+    expect(claimProblems({ ...hand, key_kind: "tax_no", key_value: null })).toHaveLength(1);
+    expect(claimProblems({ ...hand, key_kind: "tax_no", key_value: "12 34" })).toHaveLength(1);
+    const mail = { ...hand, key_kind: "email", key_value: "ornek@example.com" } as const;
+    expect(claimProblems(mail)).toHaveLength(1);
+    expect(claimProblems({ ...mail, sensitivity_stated: 3 })).toEqual([]);
+    expect(isNormalKey("ornek@example.com")).toBe(true);
+    expect(isNormalKey("Ornek@example.com")).toBe(false);
+    expect(isNormalKey("")).toBe(false);
+  });
+});
+
+describe("the engine's tables (0006)", () => {
+  it("a match: only a person merges a suggestion or refuses one", () => {
+    const m = {
+      a_id: id(1),
+      b_id: id(2),
+      basis: "suggested",
+      state: "suggested",
+      decided_by: null,
+      decided_at: null,
+    } as const;
+    expect(thingMatchProblems(m)).toEqual([]);
+    expect(thingMatchProblems({ ...m, state: "merged" })).toHaveLength(1);
+    expect(thingMatchProblems({ ...m, state: "merged", basis: "hard_key" })).toEqual([]);
+    expect(thingMatchProblems({ ...m, state: "refused" })).toHaveLength(1);
+    const at = new Date();
+    expect(
+      thingMatchProblems({ ...m, state: "refused", decided_by: id(9), decided_at: at }),
+    ).toEqual([]);
+    expect(thingMatchProblems({ ...m, b_id: id(1) })).toHaveLength(1);
+    const row = thingMatch.parse({
+      ...m,
+      id: id(3),
+      brain_id: id(4),
+      evidence: [id(5)],
+      by_worker: "matcher",
+      created_at: at,
+    });
+    expect(row.evidence).toEqual([id(5)]);
+  });
+
+  it("an answer, its packet, a question and a mark read as rows", () => {
+    const at = new Date();
+    const a = answer.parse({
+      id: id(1),
+      brain_id: id(2),
+      task_id: id(3),
+      question: "Örnek: who decides?",
+      asked_by: null,
+      known: [{ text: "Örnek Kişi decides.", fact: id(4) }],
+      thinking: null,
+      found: true,
+      ms_total: 1200,
+      oldest_fact: new Date(2026, 0, 2),
+      from_kept: false,
+      sensitivity: 2,
+      created_at: at,
+    });
+    expect(a.oldest_fact).toBe("2026-01-02");
+    expect(answer.safeParse({ ...a, known: {} }).success).toBe(false);
+    expect(answer.safeParse({ ...a, ms_total: -1 }).success).toBe(false);
+    const f = { id: id(5), brain_id: id(2), answer_id: id(1), claim_id: id(4), created_at: at };
+    expect(answerFact.safeParse({ ...f, use: "used", sentence: 0 }).success).toBe(true);
+    expect(answerFact.safeParse({ ...f, use: "liked", sentence: 0 }).success).toBe(false);
+    expect(answerFact.safeParse({ ...f, use: "seen", sentence: -1 }).success).toBe(false);
+    const q = {
+      id: id(6),
+      brain_id: id(2),
+      exam: "brain",
+      kind: "over_time",
+      body: "Örnek: how did it change?",
+      true_answer: "Örnek: it grew.",
+      true_by: id(9),
+      true_at: at,
+      asked_as_level: 2,
+      asked_as_sections: ["B"],
+      frozen: true,
+      sensitivity_stated: 2,
+      created_at: at,
+    };
+    expect(examQuestion.safeParse(q).success).toBe(true);
+    expect(examQuestion.safeParse({ ...q, kind: "opinion" }).success).toBe(false);
+    const mark = {
+      id: id(7),
+      brain_id: id(2),
+      run_id: id(8),
+      question_id: id(6),
+      answer_id: id(1),
+      code_check: {},
+      mark: "missed",
+      made_up: false,
+      leak: false,
+      why: "wording",
+      marked_by: id(9),
+      marked_at: at,
+    } as const;
+    expect(examMark.safeParse(mark).success).toBe(true);
+    expect(examMarkProblems(mark)).toEqual([]);
+    expect(examMarkProblems({ ...mark, marked_by: null, marked_at: null })).toHaveLength(1);
+    expect(examMarkProblems({ mark: null, marked_by: null, marked_at: null })).toEqual([]);
+    expect(examMark.safeParse({ ...mark, mark: "maybe" }).success).toBe(false);
   });
 });

@@ -61,22 +61,31 @@ describe("pnpm workers:sync (E0)", () => {
     expect(await rowsOf(w)).toHaveLength(1);
   });
 
-  it("a changed file is a new version that waits for a yes, with an approve item; once", async () => {
+  it("a changed file is the new current version and the old one is retired; once", async () => {
     const w = unique("ornek-sync");
     await sync(folder({ [`${w}.yaml`]: card(w) }));
     const changed = folder({ [`${w}.yaml`]: card(w, "0.08") });
-    await sync(changed);
+    expect((await sync(changed)).said.join("\n")).toMatch(/current; version 1 retired/);
     await sync(changed);
     const rows = await rowsOf(w);
     expect(rows.map((r) => [r.n, r.status, r.card.budget.usd])).toEqual([
-      [1, "current", 0.05],
-      [2, "waiting", 0.08],
+      [1, "retired", 0.05],
+      [2, "current", 0.08],
     ]);
-    const items = await asOwner<{ kind: string; payload: unknown }>(
-      "select kind, payload from queue_item where worker = $1",
-      [w],
-    );
-    expect(items).toEqual([{ kind: "approve", payload: { worker: w, n: 2, from: "file" } }]);
+    // The merged pull request was the yes: nothing waits in the Queue.
+    expect(await asOwner("select 1 from queue_item where worker = $1", [w])).toEqual([]);
+  });
+
+  it("two syncs of a changed file at the same moment write one new version", async () => {
+    const w = unique("ornek-sync");
+    await sync(folder({ [`${w}.yaml`]: card(w) }));
+    const changed = folder({ [`${w}.yaml`]: card(w, "0.08") });
+    const both = await Promise.all([sync(changed), sync(changed)]);
+    expect(both.map((r) => r.status)).toEqual([0, 0]);
+    expect((await rowsOf(w)).map((r) => [r.n, r.status])).toEqual([
+      [1, "retired"],
+      [2, "current"],
+    ]);
   });
 
   it("a file that is not a card: nothing at all is written, and the file is named", async () => {

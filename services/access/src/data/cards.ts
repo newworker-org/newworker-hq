@@ -1,10 +1,14 @@
 // Worker cards in the database (worker_card; docs/contracts/worker.md, "The card").
 //
-// "pnpm workers:sync" writes the files of workers/ here (syncCards). The rule, from worker.md:
-// version 1 of a card is the file, and it is current. Any later version waits for a person's yes
-// in the Queue before it runs. The page names no other way for a file change to become current,
-// so a changed file is a new version with status "waiting" and an "approve" item in the Queue
-// (call). A file the table already holds, as its current or as a waiting version, writes nothing.
+// "pnpm workers:sync" writes the files of workers/ here (syncCards). Version 1 of a card is the
+// file, and it is current (worker.md). A changed file is the new current version, and the old
+// current one is retired: by the coordinator's ruling (E0, fix round 1), the file changes only
+// through a merged pull request that a second agent reviewed, and that is the yes. An edit made
+// on the Agents page still waits for a person (not built). A file the table already holds as its
+// current version writes nothing.
+//
+// Every writer of worker_card takes CARD_LOCK first, so two writers never pick the same number.
+// One that did not would be refused by the primary key: safe, only noisy.
 
 import { writeAudit } from "./audit.js";
 import type { Tx } from "./tx.js";
@@ -15,7 +19,9 @@ export const CARD_LOCK = 4_242_002;
 export type CardSync = {
   worker: string;
   n: number;
-  did: "added" | "waiting" | "same" | "waiting_already";
+  did: "added" | "changed" | "same";
+  /** The version a changed file took the place of. */
+  retired?: number | null;
 };
 
 /** Writes each card, all in one piece of work. "cards" were checked with readLoopCard first. */
@@ -45,27 +51,23 @@ export async function syncCards(
       done.push({ worker, n: current.n, did: "same" });
       continue;
     }
-    const waiting = rows.find((r) => r.status === "waiting" && r.same);
-    if (waiting) {
-      done.push({ worker, n: waiting.n, did: "waiting_already" });
-      continue;
-    }
     const n = Math.max(...rows.map((r) => r.n)) + 1;
+    // The one current card is unique per worker (worker_card_one_current): retire the old first.
+    if (current) {
+      await tx.query(
+        "update worker_card set status = 'retired' where worker = $1 and status = 'current'",
+        [worker],
+      );
+    }
     await tx.query(
-      `insert into worker_card (worker, n, card, status) values ($1, $2, $3::jsonb, 'waiting')`,
+      `insert into worker_card (worker, n, card, status) values ($1, $2, $3::jsonb, 'current')`,
       [worker, n, json],
     );
-    await tx.query(
-      `insert into queue_item (kind, title, payload, worker)
-       values ('approve', $1, $2::jsonb, $3)`,
-      [
-        `Version ${n} of the card of ${worker} waits for a yes`.slice(0, 200),
-        JSON.stringify({ worker, n, from: "file" }),
-        worker,
-      ],
-    );
-    await writeAudit(tx, null, "card.add", `worker_card:${worker}/${n}`, { status: "waiting" });
-    done.push({ worker, n, did: "waiting" });
+    await writeAudit(tx, null, "card.add", `worker_card:${worker}/${n}`, {
+      status: "current",
+      retired: current?.n ?? null,
+    });
+    done.push({ worker, n, did: "changed", retired: current?.n ?? null });
   }
   return done;
 }

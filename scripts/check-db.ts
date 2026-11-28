@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 119;
+const PROBES = 153;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -368,15 +368,41 @@ try {
         union all select 'summary ' || section_code || ' ' || sensitivity from section_summary
         order by 1`);
       await c.query("rollback");
+      const shared = async () => {
+        await c.query("begin");
+        await c.query("set local role hq_share");
+        await c.query("select set_config('hq.share_token_sha256', 'ornek-token', true)");
+        const rows = await c.query<{ what: string }>(`
+          select 'claim ' || short as what from claim union all select 'record ' || title from record
+          union all select 'passage ' || body from passage union all select 'thing ' || name from thing order by 1`);
+        await c.query("rollback");
+        return rows.rows.map((r) => r.what);
+      };
+      // Since 0006 every claim from before it is a draft, and a share link reads only checked facts.
+      const drafts = await shared();
       await c.query("begin");
-      await c.query("set local role hq_share");
-      await c.query("select set_config('hq.share_token_sha256', 'ornek-token', true)");
-      const seen = await c.query<{ what: string }>(`
-        select 'claim ' || short as what from claim union all select 'record ' || title from record
-        union all select 'passage ' || body from passage union all select 'thing ' || name from thing order by 1`);
-      await c.query("rollback");
-      return { levels: levels.rows.map((r) => r.what), seen: seen.rows.map((r) => r.what) };
+      await c.query("set local hq.all_brains = 'on'");
+      const quotes = await c.query<{ what: string }>(
+        "select short || ' ' || trust || ' ' || coalesce(quote, '-') as what from claim order by 1",
+      );
+      await c.query(`update claim set trust = 'checked', check_verdict = 'holds',
+                       checked_by_worker = 'checker', checked_at = now()`);
+      await c.query("commit");
+      return {
+        levels: levels.rows.map((r) => r.what),
+        drafts,
+        quotes: quotes.rows.map((r) => r.what),
+        seen: await shared(),
+      };
     });
+    assert.deepEqual(after.drafts, []);
+    assert.deepEqual(after.quotes, [
+      "old business draft Örnek cümle.",
+      "old file draft Örnek dosya cümlesi.",
+      "old no record draft Örnek cümle.",
+      "old people draft Örnek cümle.",
+      "old person draft Örnek cümle.",
+    ]);
     assert.deepEqual(after.levels, [
       "claim old business 1",
       "claim old file 3",
@@ -397,7 +423,8 @@ try {
     ]);
     ok(
       "rows from before 0002 come out closed: People, a person, an unsorted file and the summary " +
-        "are level 3, and a share link reads only the one public claim",
+        "are level 3. Since 0006 they are drafts with their passage as quote, a share link reads " +
+        "none of them, and once checked it reads only the one public claim",
     );
 
     // The same start, but with rows in sections that their kind of Brain does not have.

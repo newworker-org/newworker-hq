@@ -29,6 +29,51 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     // mirrored by claim.sensitivity and claim.sensitivity_stated: level 1 to 4
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
+    // 0006. mirrored by claimProblems(): a worker's claim with a passage has its exact quote
+    "CHECK (((origin <> 'worker'::text) OR (passage_id IS NULL) OR (COALESCE(quote, ''::text) <> ''::text)))",
+    // mirrored by claimProblems(): a verdict names its checker and its time
+    "CHECK ((((check_verdict IS NULL) = (checked_by_worker IS NULL)) AND ((check_verdict IS NULL) = (checked_at IS NULL))))",
+    // mirrored by claimProblems(): checked needs the verdict "holds"
+    "CHECK (((trust <> 'checked'::text) OR (NOT (check_verdict IS DISTINCT FROM 'holds'::text))))",
+    // mirrored by claimProblems(): the checker is never the worker that wrote the claim
+    "CHECK (((checked_by_worker IS NULL) OR (checked_by_worker IS DISTINCT FROM worker)))",
+    // mirrored by claimProblems(): confirmed needs a person and a time
+    "CHECK ((((confirmed_by IS NULL) = (confirmed_at IS NULL)) AND ((trust <> 'confirmed'::text) OR (confirmed_by IS NOT NULL))))",
+    // mirrored by claimProblems(): the confirmer is never the person that wrote the claim
+    "CHECK (((confirmed_by IS NULL) OR (confirmed_by IS DISTINCT FROM created_by)))",
+    // mirrored by claimProblems(): a claim rejected after the verdict "broken" says why
+    "CHECK (((state <> 'rejected'::text) OR (check_verdict IS DISTINCT FROM 'broken'::text) OR (COALESCE(retired_reason, ''::text) <> ''::text)))",
+    // mirrored by claimProblems(): a key has its kind and its value, or neither
+    "CHECK (((key_kind IS NULL) = (key_value IS NULL)))",
+    // mirrored by claimProblems() and isNormalKey(): one written form, like person.email
+    "CHECK (((key_value IS NULL) OR ((key_value <> ''::text) AND (key_value !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text))))",
+    // mirrored by claimProblems(): an e-mail key is personal data, stated level 3 or more
+    "CHECK (((key_kind IS DISTINCT FROM 'email'::text) OR (COALESCE((sensitivity_stated)::integer, 0) >= 3)))",
+  ],
+  // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
+  thing_match: [
+    "CHECK ((a_id <> b_id))",
+    "CHECK (((decided_by IS NULL) = (decided_at IS NULL)))",
+    "CHECK (((state = 'suggested'::text) OR ((state = 'merged'::text) AND (basis = 'hard_key'::text)) OR (decided_by IS NOT NULL)))",
+  ],
+  // 0006. mirrored by answer in tables.ts: known is a list, time is never below zero, level 1 to 4
+  answer: [
+    "CHECK ((jsonb_typeof(known) = 'array'::text))",
+    "CHECK ((ms_total >= 0))",
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+  ],
+  // 0006. mirrored by answerFact.sentence: counted from 0
+  answer_fact: ["CHECK ((sentence >= 0))"],
+  // 0006. mirrored by examQuestion: levels 1 to 4
+  exam_question: [
+    "CHECK (((asked_as_level >= 1) AND (asked_as_level <= 4)))",
+    "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
+  ],
+  // 0006. mirrored by examRun.score: never below zero, and a real number
+  exam_run: ["CHECK (((score >= (0)::numeric) AND (score < 'Infinity'::numeric)))"],
+  // 0006. mirrored by examMarkProblems(): a mark names who gave it and when
+  exam_mark: [
+    "CHECK ((((marked_by IS NULL) = (marked_at IS NULL)) AND ((mark IS NULL) OR (marked_by IS NOT NULL))))",
   ],
   record: [
     // mirrored by recordProblems(): a file from outside is personal (level 3 or more) until sorted

@@ -102,6 +102,8 @@ export const THING_KINDS = [
   "worker",
   "money",
   "company",
+  "product",
+  "brand",
   "other",
 ] as const;
 
@@ -135,6 +137,17 @@ export const CLAIM_LIKELIHOODS = ["very likely", "likely", "roughly even", "unli
 export const CLAIM_SEEN_BY = ["us", "room"] as const;
 export const CLAIM_ORIGINS = ["worker", "hand", "meeting", "share_link", "import"] as const;
 export const CLAIM_STATES = ["proposed", "live", "closed", "superseded", "rejected"] as const;
+/**
+ * How far a claim is trusted, beside its state (migration 0006). Draft: written, not yet checked.
+ * Checked: the Checker said it holds. Confirmed: a person said so. On screen every claim is a "fact".
+ * A share link reads only CLAIM_TRUST_SHAREABLE. test/db/policies.test.ts fails when the rule says others.
+ */
+export const CLAIM_TRUST = ["draft", "checked", "confirmed"] as const;
+export const CLAIM_TRUST_SHAREABLE = ["checked", "confirmed"] as const;
+/** The Checker's verdict on one draft. Only "holds" makes a claim checked. */
+export const CHECK_VERDICTS = ["holds", "broken", "not_sure"] as const;
+/** The kinds of hard key a claim may carry. A name alone is never a key. */
+export const CLAIM_KEY_KINDS = ["email", "tax_no", "registry_no", "contract_no"] as const;
 export const CLAIM_TIES = [
   "closes",
   "scores_right",
@@ -151,6 +164,9 @@ export const TASK_KINDS = [
   "ask",
   "test",
   "summary",
+  "check",
+  "match",
+  "exam",
 ] as const;
 export const TASK_TRIGGERS = ["schedule", "ask", "event", "hand"] as const;
 export const TASK_STATES = ["queued", "running", "done", "failed", "stopped", "waiting"] as const;
@@ -210,8 +226,22 @@ export const QUEUE_ITEM_KINDS = [
   "correction",
   "answer",
   "spend",
+  "match",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
+
+// ---------- the engine (migration 0006) ----------
+/** Why two things may be one: an exact hard key, or a suggestion with evidence. */
+export const THING_MATCH_BASES = ["hard_key", "suggested"] as const;
+export const THING_MATCH_STATES = ["suggested", "merged", "refused"] as const;
+/** A fact in an answer's packet: seen (fetched for it) or used (named by a Known sentence). */
+export const ANSWER_FACT_USES = ["seen", "used"] as const;
+/** Which exam a question belongs to. */
+export const EXAMS = ["brain", "team", "system"] as const;
+export const EXAM_QUESTION_KINDS = ["lookup", "count", "across", "over_time", "refuse"] as const;
+/** Missed: the engine refused a question it could answer. */
+export const EXAM_MARKS = ["right", "partly", "wrong", "missed"] as const;
+export const EXAM_MARK_WHY = ["fact_missing", "fact_wrong", "wording"] as const;
 
 export type PersonRole = (typeof PERSON_ROLES)[number];
 export type BrainKind = (typeof BRAIN_KINDS)[number];
@@ -238,6 +268,16 @@ export type RoutingJob = (typeof ROUTING_JOBS)[number];
 export type BudgetScope = (typeof BUDGET_SCOPES)[number];
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 export type QueueItemState = (typeof QUEUE_ITEM_STATES)[number];
+export type ClaimTrust = (typeof CLAIM_TRUST)[number];
+export type CheckVerdict = (typeof CHECK_VERDICTS)[number];
+export type ClaimKeyKind = (typeof CLAIM_KEY_KINDS)[number];
+export type ThingMatchBasis = (typeof THING_MATCH_BASES)[number];
+export type ThingMatchState = (typeof THING_MATCH_STATES)[number];
+export type AnswerFactUse = (typeof ANSWER_FACT_USES)[number];
+export type Exam = (typeof EXAMS)[number];
+export type ExamQuestionKind = (typeof EXAM_QUESTION_KINDS)[number];
+export type ExamMarkValue = (typeof EXAM_MARKS)[number];
+export type ExamMarkWhy = (typeof EXAM_MARK_WHY)[number];
 
 /**
  * Every "column in (...)" check in the database, as "table.column".
@@ -261,6 +301,9 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.seen_by": CLAIM_SEEN_BY,
   "claim.origin": CLAIM_ORIGINS,
   "claim.state": CLAIM_STATES,
+  "claim.trust": CLAIM_TRUST,
+  "claim.check_verdict": CHECK_VERDICTS,
+  "claim.key_kind": CLAIM_KEY_KINDS,
   "claim_tie.tie": CLAIM_TIES,
   "task.kind": TASK_KINDS,
   "task.trigger": TASK_TRIGGERS,
@@ -271,4 +314,11 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "worker_card.status": WORKER_CARD_STATUSES,
   "queue_item.kind": QUEUE_ITEM_KINDS,
   "queue_item.state": QUEUE_ITEM_STATES,
+  "thing_match.basis": THING_MATCH_BASES,
+  "thing_match.state": THING_MATCH_STATES,
+  "answer_fact.use": ANSWER_FACT_USES,
+  "exam_question.exam": EXAMS,
+  "exam_question.kind": EXAM_QUESTION_KINDS,
+  "exam_mark.mark": EXAM_MARKS,
+  "exam_mark.why": EXAM_MARK_WHY,
 };
