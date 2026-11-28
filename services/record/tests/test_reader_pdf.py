@@ -263,6 +263,58 @@ def test_turkish_letters_from_a_second_font_stay_in_their_words(tmp_path: Path) 
     assert "ağaç ve şifre" in found.text and "ağaçve" not in found.text
 
 
+def test_a_font_switch_inside_one_text_object_never_glues_real_words(tmp_path: Path) -> None:
+    # Here the space between words is a glyph of the file, often right after a Turkish letter.
+    lines = ["Örnek maaş ve gider", "Son üç yılda", "10 iş günü", "Biz İkimiz", "Örnek Şifre"]
+    found = read(tmp_path, build_chrome_pdf(lines, one_object=True))
+    assert found.text.splitlines() == lines
+
+
+def test_a_word_split_by_a_font_switch_inside_one_text_object_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    # No space is made up inside one text object, so there is none to take out.
+    found = read(tmp_path, build_chrome_pdf(["ağaç ve şifre"], one_object=True))
+    assert found.text == "ağaç ve şifre"
+
+
+def test_a_small_letter_spacing_between_pieces_still_joins(tmp_path: Path) -> None:
+    found = read(tmp_path, build_chrome_pdf(["a\x0eğaç"]))
+    assert found.text == "ağaç"
+
+
+def test_a_gap_after_a_long_piece_is_kept(tmp_path: Path) -> None:
+    # A gap of one and a half letter heights is a column, however long the piece before is.
+    found = read(tmp_path, build_chrome_pdf(["Toplam tutar\x0bŞubat"]))
+    assert found.text == "Toplam tutar Şubat"
+    found = read(tmp_path, build_chrome_pdf(["Örnek\x0bşifre"]))
+    assert found.text == "Örnek şifre"
+
+
+def test_a_page_without_type_3_fonts_keeps_every_space(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([[Line("Örnek şifre ve ağaç İş Üç")]]))
+    assert found.text == "Örnek şifre ve ağaç İş Üç"
+
+
+def test_a_piece_that_is_not_only_turkish_letters_keeps_its_space(tmp_path: Path) -> None:
+    found = read(tmp_path, build_chrome_pdf(["ab\x0eQ\x0ecd"]))
+    assert found.text == "ab Q cd"
+
+
+def test_a_real_space_after_a_space_is_not_taken_out(tmp_path: Path) -> None:
+    # "Örnek" and "ş" are two words with two spaces between them, the second drawn from the
+    # second font. pypdf made up nothing here, so nothing is taken out.
+    found = read(tmp_path, build_chrome_pdf(["Örnek \x0fşifre"]))
+    assert found.text == "Örnek  şifre"
+
+
+def test_pieces_of_an_ordinary_font_keep_their_spaces(tmp_path: Path) -> None:
+    # Two table cells 0.3 letter heights apart, the second one only a Turkish letter.
+    cells = ((72.0, "Örnek"), (105.25, "ş"))
+    found = read(tmp_path, build_pdf([[Line(cells=cells)]]))
+    assert found.text == "Örnek ş"
+
+
 def test_a_gap_between_turkish_letter_pieces_is_not_closed(tmp_path: Path) -> None:
     # Pieces far apart on the line (two table cells) are not one word.
     found = read(tmp_path, build_chrome_pdf(["Örnek\tşifre"]))
@@ -301,6 +353,29 @@ def test_a_cookie_banner_is_left_out_and_counted(tmp_path: Path) -> None:
         "left out 1 block taken to be a cookie or consent notice "
         "(short, with a cookie word and an accept or settings word)",
     )
+
+
+def test_a_short_paragraph_with_a_consent_word_inside_a_longer_word_stays(tmp_path: Path) -> None:
+    page: list[Item] = [
+        Line("Örnek Başlık", size=20),
+        Line("Örnek Site çerez kullanır; analitik çerezler yalnızca onayınızla çalışır."),
+        Line("Örnek Alt Başlık", size=15),
+        Line("Ayarları değiştirmek için ÇEREZ AYARLARI"),
+    ]
+    found = read(tmp_path, build_pdf([page]))
+    assert "onayınızla" in found.text
+    assert "ÇEREZ AYARLARI" not in found.text  # a settings line is a notice
+    assert len(found.cut) == 1 and found.cut[0].startswith("left out 1 block ")
+
+
+def test_notice_words_in_capitals_and_a_table_are_judged_right() -> None:
+    from record_service.reader.notices import is_notice
+    from record_service.reader.passages import Block
+
+    assert is_notice(Block("text", "ÇEREZ TERCİHLERİ: KABUL ET"))
+    assert is_notice(Block("heading", "Çerez tercihi"))
+    assert is_notice(Block("text", "ÇEREZ TERCİHİ"))
+    assert not is_notice(Block("table", "Çerez | Kabul et"))
 
 
 def test_a_body_paragraph_that_mentions_cookies_stays(tmp_path: Path) -> None:

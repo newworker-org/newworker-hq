@@ -184,19 +184,20 @@ def build_many_pages_pdf(count: int, stated: int | None = None) -> bytes:
 # A glyph the font has a drawing for but no letter (a contextual dash between digits) is
 # written in the table as a private-use sign, here U+E089 for a flat bar and U+E081 for a dot.
 
-_MAIN_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:'-"
-_FALLBACK_CHARS = "çÇğĞıİöÖşŞüÜ"
+_MAIN_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:'-\ue089\ue081"
+_FALLBACK_CHARS = "çÇğĞıİöÖşŞüÜQ "  # Q and a space too, so a piece can be drawn from it
 _FONTS = {"m": _MAIN_CHARS, "t": _FALLBACK_CHARS}
-_ADVANCE = {" ": 300, "": 500, "": 300}
+_ADVANCE = {" ": 300, "\ue089": 500, "\ue081": 300}
+_JUMPS = {"\t": 6.0, "\x0b": 1.5, "\x0e": 0.3}  # in letter heights
 _PAGE_FLIP = "1 0 0 -1 0 842 cm"
 
 
 def _chrome_glyph(char: str) -> bytes:
     width = _ADVANCE.get(char, 600)
     head = f"{width} 0 0 -700 {width} 0 d1\n"
-    if char == "":  # a flat bar, five times wider than high
+    if char == "\ue089":  # a flat bar, five times wider than high
         path = "500 -400 m\n0 -400 l\n0 -300 l\n500 -300 l\n500 -400 l\nh\nf\n"
-    elif char == "":  # a small square
+    elif char == "\ue081":  # a small square
         path = "100 -100 m\n0 -100 l\n0 0 l\n100 0 l\n100 -100 l\nh\nf\n"
     else:
         path = f"0 -700 {width * 0.8:g} 700 re\nf\n"
@@ -239,10 +240,14 @@ def chrome_runs(text: str) -> list[tuple[str, str]]:
     """Cuts a line into runs the way Chrome does: Turkish letters from the second font."""
     runs: list[tuple[str, str]] = []
     for char in text:
-        if char == "\t":  # a jump to the right with nothing drawn, like the start of a column
+        if char in _JUMPS:  # a jump to the right with nothing drawn, like the start of a column
             runs.append(("j", char))
             continue
-        key = "t" if char in _FALLBACK_CHARS else "m"
+        if char == "\x0f":  # a space drawn from the second font
+            char = " "
+            key = "t"
+        else:
+            key = "t" if char in _FALLBACK_CHARS and char != " " else "m"
         if runs and runs[-1][0] == key:
             runs[-1] = (key, runs[-1][1] + char)
         else:
@@ -250,8 +255,13 @@ def chrome_runs(text: str) -> list[tuple[str, str]]:
     return runs
 
 
-def build_chrome_pdf(lines: Sequence[str], *, size: float = 22) -> bytes:
-    """One page, one line of text for each string, drawn the way Chrome writes it."""
+def build_chrome_pdf(lines: Sequence[str], *, size: float = 22, one_object: bool = False) -> bytes:
+    """One page, one line of text for each string, drawn the way Chrome writes it.
+
+    By default every run in one font is its own text object (BT ... ET). With `one_object`
+    the whole line is one text object and the font is switched inside it (Tf), which is how
+    Chrome writes other files: there the spaces between words are glyphs of the file.
+    """
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -265,16 +275,25 @@ def build_chrome_pdf(lines: Sequence[str], *, size: float = 22) -> bytes:
     for number, line in enumerate(lines):
         y = 60 + number * size * 1.6
         x = 64.0
+        at = 64.0
+        if one_object:
+            out.append(f"BT 1 0 0 -1 64 {y:g} Tm")
         for key, run in chrome_runs(line):
             if key == "j":
-                x += 6 * size
+                x += _JUMPS[run] * size
                 continue
-            out.append(f"BT /F{key} {size:g} Tf 1 0 0 -1 64 {y:g} Tm")
-            at = 64.0
+            if one_object:
+                out.append(f"/F{key} {size:g} Tf")
+            else:
+                out.append(f"BT /F{key} {size:g} Tf 1 0 0 -1 64 {y:g} Tm")
+                at = 64.0
             for char in run:
                 out.append(f"{x - at:.6f} 0 Td <{_FONTS[key].index(char) + 1:02X}> Tj")
                 at = x
                 x += _ADVANCE.get(char, 600) * size / 1000
+            if not one_object:
+                out.append("ET")
+        if one_object:
             out.append("ET")
     data = "\n".join(out).encode("ascii")
     content = add(f"<< /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream")

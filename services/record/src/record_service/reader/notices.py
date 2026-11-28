@@ -6,7 +6,8 @@ page. It is not what the page says, and it would be quoted as a fact ("found twi
 The rule is narrow on purpose. A block is a notice only when all three hold:
 - it is short (a banner is a few lines; a paragraph about cookies in a report is longer),
 - it holds a cookie word (çerez, cookie),
-- it holds a consent word (accept, reject, settings, kabul, reddet, onay, tercih, ayar ...).
+- it holds a consent word as a whole word (accept, reject, settings, kabul, reddet, onay,
+  tercih, ayar ...). A longer word that only starts with one (onayınızla) is not enough.
 
 The rule only removes. What the banner says is never read as an instruction.
 """
@@ -18,9 +19,14 @@ from .passages import Block
 
 _MAX_CHARS = 300
 _COOKIE = re.compile(r"[cç]erez|cookie", re.IGNORECASE)
+# Whole words only: "onay" is a consent word, "onayınızla" (with your consent) in a paragraph
+# of a privacy page is not a button.
+_WORD = r"(?<![^\W\d_])(?:{})(?![^\W\d_])"
 _CONSENT = re.compile(
-    r"kabul|reddet|onay|tercih|ayar|izin ver|accept|reject|decline|consent|agree|allow"
-    r"|preferences|settings",
+    _WORD.format(
+        "kabul|reddet|onay|onayla|tercih|tercihi|tercihler|tercihleri|ayar|ayarlar|ayarlari"
+        "|izin ver|accept|reject|decline|consent|agree|allow|preferences|settings"
+    ),
     re.IGNORECASE,
 )
 

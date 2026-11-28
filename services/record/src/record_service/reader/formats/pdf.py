@@ -41,12 +41,11 @@ _COMPOUND = re.compile(r"[^\W\d_]+-[^\W\d_]+")
 _TURKISH = frozenset("çÇğĞıİöÖşŞüÜ")
 _PRIVATE_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\ue000-\uf8ff](?=\d)")
 # Pieces of one line "touch" when the next starts no further than this (in letter heights)
-# after the end of the one before, and not more than the second bound inside it. Spaced
-# capitals ("letter-spacing") grow the gap by a little for every letter of the piece before.
+# after the end of the one before, and not more than the second bound inside it. The
+# allowance is fixed: spaced capitals that need more are left as they are.
 _TOUCH_GAP = 0.5
-_TOUCH_PER_LETTER = 0.15
+_SHOWING = frozenset({b"Tj", b"TJ", b"'", b'"'})
 _TOUCH_OVERLAP = -0.5
-_SAME_LINE = 0.3
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +65,7 @@ class _Piece:
     end: float
     y: float
     height: float
+    object: int
 
 
 def _is_turkish_piece(text: str) -> bool:
@@ -79,8 +79,9 @@ def _lines(page: PageObject) -> list[_Line]:
     Two things in the text pypdf hands over are put right here, both for Chrome's PDFs, where
     the text of a line comes in pieces (one per font):
     - pypdf puts a space before a piece that starts a new text object, and a Turkish letter
-      from a second font always does. The space goes when both pieces are drawn from Type 3
-      fonts, one of them is only Turkish letters, and the positions say they touch.
+      from a second font always does. The space goes when the piece began a new text object
+      (a space inside one object is a glyph of the file and stays), both pieces are drawn from
+      Type 3 fonts, one of them is only Turkish letters, and the positions say they touch.
     - a dash between two digits can be a glyph the font has no letter for (a private-use sign
       in the table). If it is drawn as a flat bar it is written as a dash, else as a space,
       so the two numbers are never glued into one.
@@ -88,6 +89,12 @@ def _lines(page: PageObject) -> list[_Line]:
     lines: list[_Line] = []
     facts_of: dict[int, FontFacts | None] = {}
     last: _Piece | None = None
+    # pypdf makes up a space only where a new text object (BT) began. A space inside one text
+    # object is a glyph of the file. So each piece remembers which text object it began in.
+    objects = 0
+    opened: list[int] = []  # the text object of each piece that has begun and not yet ended
+    began = False
+
     chars: list[str] = []
     sizes: Counter[float] = Counter()
     bold = 0
@@ -111,10 +118,20 @@ def _lines(page: PageObject) -> list[_Line]:
         sizes.clear()
         bold = 0
 
+    def before(operator: Any, operands: Any, cm: Any, tm: Any) -> None:
+        nonlocal objects, began
+        if operator == b"BT":
+            objects += 1
+        elif operator in _SHOWING and not began:
+            began = True
+            opened.append(objects)
+
     def visit(text: Any, cm: Any, tm: Any, font: Any, size: Any) -> None:
-        nonlocal bold, last
+        nonlocal bold, last, began
         if not isinstance(text, str) or not text:
             return
+        began = False
+        object_of = opened.pop(0) if opened else -1
         place: tuple[float, float, float] | None = None
         try:
             scale = math.hypot(float(tm[0]), float(tm[1])) * math.hypot(float(cm[0]), float(cm[1]))
@@ -131,7 +148,7 @@ def _lines(page: PageObject) -> list[_Line]:
             if index:
                 end_line()
             if index == 0:
-                piece, last = _mend(piece, place, font, facts(font), last)
+                piece, last = _mend(piece, place, font, facts(font), last, object_of)
             else:
                 last = None
             chars.append(piece)
@@ -139,7 +156,7 @@ def _lines(page: PageObject) -> list[_Line]:
             sizes[height] += letters
             bold += letters if is_bold else 0
 
-    page.extract_text(visitor_text=visit)
+    page.extract_text(visitor_text=visit, visitor_operand_before=before)
     end_line()
     return lines
 
@@ -150,6 +167,7 @@ def _mend(
     font: Any,
     facts: FontFacts | None,
     last: _Piece | None,
+    object_of: int,
 ) -> tuple[str, _Piece | None]:
     """Put right the space before a touching piece and the dash lost between two digits."""
     if _PRIVATE_BETWEEN_DIGITS.search(piece):
@@ -160,23 +178,21 @@ def _mend(
     x, y, height = place
     if (
         last is not None
+        and object_of >= 0
+        and object_of != last.object
         and piece.startswith(" ")
         and not last.text.endswith(" ")
-        and last.font is not font
         and last.facts is not None
         and facts.type3
         and last.facts.type3
         and (_is_turkish_piece(piece) or _is_turkish_piece(last.text))
-        and abs(y - last.y) < _SAME_LINE * height
-        and _TOUCH_OVERLAP * height
-        < x - last.end
-        < (_TOUCH_GAP + _TOUCH_PER_LETTER * len(last.text)) * height
+        and _TOUCH_OVERLAP * height < x - last.end < _TOUCH_GAP * height
     ):
         piece = piece[1:]
     width = facts.width(piece.lstrip(" "))
     if width is None:
         return piece, None
-    return piece, _Piece(piece, font, facts, x + width * height, y, height)
+    return piece, _Piece(piece, font, facts, x + width * height, y, height, object_of)
 
 
 def _has_picture(page: PageObject) -> bool:
