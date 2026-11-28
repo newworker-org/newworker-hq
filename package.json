@@ -32,7 +32,8 @@
     "work:run": "tsx services/access/src/cli/work-run.ts",
     "engine:check": "tsx services/access/src/cli/engine-check.ts",
     "engine:read": "tsx services/access/src/cli/engine-read.ts",
-    "engine:match": "tsx services/access/src/cli/engine-match.ts"
+    "engine:match": "tsx services/access/src/cli/engine-match.ts",
+    "engine:ask": "tsx services/access/src/cli/engine-ask.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

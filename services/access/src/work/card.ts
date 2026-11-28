@@ -11,6 +11,9 @@ import type { WorkerCard } from "../platform/types.js";
 const loopShape = z.object({
   // No job: a worker done by code only (the Matcher). It may then call no model.
   job: z.enum(ROUTING_JOBS).optional(),
+  // More kinds of call this one card may make, besides "job" (the Answerer sorts, answers and
+  // checks). Needs a "job". The money is still the card's one budget.
+  more_jobs: z.array(z.enum(ROUTING_JOBS)).optional(),
   starts_on: z.array(z.string().min(1)).optional(),
   writes: z.array(z.enum(CLAIM_KINDS)).optional(),
   budget: z
@@ -25,6 +28,8 @@ const loopShape = z.object({
 /** A card as the loop runs it. "version" is its row's number in worker_card. */
 export type LoopCard = WorkerCard & {
   job: RoutingJob | null;
+  /** Other jobs tools.ask may name, besides "job". Empty for most cards. */
+  moreJobs: RoutingJob[];
   /** The run's cap in seconds. Null: none, and then the loop does not run the card. */
   seconds: number | null;
   toolCalls: number | null;
@@ -42,10 +47,14 @@ export function readLoopCard(worker: string, parsed: unknown, version = 1): Loop
   const card = loopShape.safeParse(parsed);
   if (!card.success) throw new Error(`the card of ${worker} is not a card: ${card.error.message}`);
   const c = card.data;
+  if ((c.more_jobs?.length ?? 0) > 0 && c.job === undefined) {
+    throw new Error(`the card of ${worker} has more_jobs and no job`);
+  }
   return {
     ...money,
     version,
     job: c.job ?? null,
+    moreJobs: c.more_jobs ?? [],
     seconds: c.budget?.seconds ?? null,
     toolCalls: c.budget?.tool_calls ?? null,
     writes: c.writes ?? [],

@@ -14,10 +14,14 @@
 // Not built (call, by order of the brief): steps 3 and 5, a model that calls tools in a loop.
 // The seam is the handler: today it builds its own request and calls tools.ask itself.
 
-import { CLAIM_KINDS_WITHOUT_PASSAGE, claimProblems } from "@hq/contracts";
+import { CLAIM_KINDS_WITHOUT_PASSAGE, claimProblems, type RoutingJob } from "@hq/contracts";
 import type {
+  AnswerPacket,
+  AnswerWrite,
+  AskerView,
   Data,
   DraftView,
+  FoundFacts,
   NewStep,
   PassageRow,
   TakenTask,
@@ -68,10 +72,21 @@ export type ClaimsWritten = {
   step: WrittenStep;
 };
 
+export type AnswerTools = {
+  /** The checked facts of the asker's view for these names and words. Nothing above it is read. */
+  find(view: AskerView, search: { names: string[]; words: string[] }): Promise<FoundFacts>;
+  /** The answer, its packet and, when nothing is known, the gap: all or none. Once per task. */
+  write(answer: AnswerWrite, packet: AnswerPacket): Promise<{ id: string; already: boolean }>;
+};
+
 /** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
 export type Tools = {
-  /** One model call for the card's job, through the money wrapper: one step, with its call id. */
-  ask(input: Omit<Ask, "job" | "task">): Promise<Answer>;
+  /**
+   * One model call through the money wrapper: one step, with its call id. "job" is the card's
+   * job, or one of its more_jobs; any other is refused with a reason. All calls share the card's
+   * one budget.
+   */
+  ask(input: Omit<Ask, "job" | "task"> & { job?: RoutingJob }): Promise<Answer>;
   /** One step done by code. */
   step(input: StepInput): Promise<WrittenStep>;
   /** The task's Brain, and no other. */
@@ -85,6 +100,8 @@ export type Tools = {
     writeVerdicts(verdicts: Verdict[]): Promise<VerdictResult[]>;
     /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
     reading: ReadingTools;
+    /** What the Answerer reads and writes (src/data/answer.ts). */
+    answers: AnswerTools;
   };
   /** The steps the task has already: a run taken again after its lease ran out sees them. */
   stepsBefore(): Promise<Awaited<ReturnType<Data["stepsOfTask"]>>>;
@@ -212,6 +229,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   const seconds = card.seconds as number;
   const version = card.version;
   const job = card.job;
+  const jobs: readonly RoutingJob[] = job === null ? [] : [job, ...card.moreJobs];
   const budgetUsd = card.budgetUsd;
   const keepMessages = card.keepMessages;
   const writes: readonly string[] = [...card.writes];
@@ -310,8 +328,14 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     async ask(input) {
       await ready();
       if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
+      const asked = input.job ?? job;
+      if (!jobs.includes(asked)) {
+        throw new Error(
+          `the card of ${worker} may not ask for the job "${asked}": its jobs are ${jobs.join(", ")}`,
+        );
+      }
       const answer = await track(
-        model.ask({ ...input, job, task: { id: taskId, brainId: brainOfTask, worker } }),
+        model.ask({ ...input, job: asked, task: { id: taskId, brainId: brainOfTask, worker } }),
       );
       if (!answer.ok) {
         if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason));
@@ -383,6 +407,36 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           ),
         );
         return { ids: done.ids, passed: passing.length, refused, step: done.step };
+      },
+      answers: {
+        async find(view, search) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.findFacts(brainId(), view, search);
+        },
+        async write(answer, packet) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          const gap = packet.gap !== null;
+          if (gap && !writes.includes("gap")) {
+            throw new Error(`the card of ${worker} does not write a gap`);
+          }
+          const done = await track(
+            data.writeAnswer(
+              brainId(),
+              { taskId, worker, version, attempts: own.attempts },
+              answer,
+              task.dryRun ? { ...packet, gap: null } : packet,
+              stepOf({
+                kind: "action",
+                verb: "answered",
+                state: "ok",
+                error: task.dryRun && gap ? "dry run: the gap was not written" : null,
+              }),
+            ),
+          );
+          return done;
+        },
       },
       async drafts(recordId) {
         await ready();

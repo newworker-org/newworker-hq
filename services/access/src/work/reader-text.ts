@@ -85,7 +85,7 @@ export function isTableRow(body: string, found: Found): boolean {
 
 // ---------- numbers and dates ----------
 
-const MONTHS: [string, string][] = [
+export const MONTHS: [string, string][] = [
   ["ocak", "01"],
   ["şubat", "02"],
   ["mart", "03"],
