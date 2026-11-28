@@ -8,6 +8,8 @@
 //   - Everything else is a suggestion for a person. A pair a person refused is never suggested.
 //   - A merge keeps each fact on its first thing (merged_into only), so undo is exact.
 
+import { fold as foldCase, latin } from "./fold.js";
+
 export type MatchClass = "person" | "company" | "project";
 
 const CLASS_OF: Record<string, MatchClass> = {
@@ -84,12 +86,7 @@ export type MatchAction =
 
 /** Turkish-aware folding for names: I and İ, ı and i, accents and punctuation are one. */
 export function fold(text: string): string {
-  return text
-    .normalize("NFC")
-    .toLocaleLowerCase("tr")
-    .replace(/ı/g, "i")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+  return latin(foldCase(text))
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }

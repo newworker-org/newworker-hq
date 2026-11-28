@@ -8,6 +8,7 @@
 //
 // Pure: the passages come from the data module (src/data/exam.ts), the answers too.
 
+import { latin } from "../work/fold.js";
 import { normal } from "../work/quote.js";
 
 /** Words in a row that make a copy. */
@@ -17,10 +18,7 @@ export const LEAK_WORDS = 5;
 export function words(text: string): string[] {
   // normal() is the Turkish folding of quote.ts. On top of it the guard, a safety net, makes
   // I, İ, ı and i one letter and drops accents, so "IZMIR" and "İzmir" match.
-  return normal(text)
-    .text.replace(/ı/g, "i")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
+  return latin(normal(text).text)
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== "");
 }

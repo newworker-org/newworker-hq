@@ -1,9 +1,13 @@
 // What the Answerer reads and writes in its task's Brain (docs/contracts/data.md, "Matches,
 // answers and the exam"; spec section 5). Every statement names the Brain and the asker's view
 // (a level and area codes), so a fact above that view is never read, not even to count it.
-// SQL takes parameters only. No new index: the name road uses thing_name_trgm (on name only: other
-// names are compared without an index), the exact-words road is worked out at query time.
+// SQL takes parameters only. No new index: names and words are folded in the statement, so
+// thing_name_trgm cannot serve the name road any more (a scan is fine at our size); the
+// exact-words road is worked out at query time.
+// Case: the stored text is folded in the statement (work/fold.ts, the letter pairs are parameters)
+// and the asker's words and names in code, so the database's language setting does not matter.
 
+import { CAPITALS, fold, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** What the asker may see: the highest level and the area codes (as exam_question.asked_as_*). */
@@ -24,7 +28,7 @@ export type PacketFact = {
   dateBasis: string | null;
   /** The day the Brain learned it. */
   learned: string;
-  /** Where it was found: 2 the thing's name, 2 exact words, 1 a link one step out. */
+  /** Where it was found: 2 the thing's name, 2 exact words, 1 the words once Turkish letters are made plain, 1 a link one step out. */
   score: number;
 };
 
@@ -55,11 +59,15 @@ export async function findFacts(
          select t.id from thing t
           where ${seen}
             and exists (select 1 from unnest($4::text[]) as n(name)
-                         where lower(t.name) = lower(n.name)
-                            or (t.name % n.name and similarity(t.name, n.name) >= 0.45)
+                         where ${foldSql("t.name", 5, 6)} = n.name
+                            or ${latinSql(foldSql("t.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}
+                            or (${foldSql("t.name", 5, 6)} % n.name
+                                and similarity(${foldSql("t.name", 5, 6)}, n.name) >= 0.45)
                             or exists (select 1 from unnest(t.aliases) as a(name)
-                                        where lower(a.name) = lower(n.name)
-                                           or (a.name % n.name and similarity(a.name, n.name) >= 0.45)))),
+                                        where ${foldSql("a.name", 5, 6)} = n.name
+                                           or ${latinSql(foldSql("a.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}
+                                           or (${foldSql("a.name", 5, 6)} % n.name
+                                               and similarity(${foldSql("a.name", 5, 6)}, n.name) >= 0.45)))),
        up as (
          select t.id, t.merged_into from thing t where t.id in (select id from hit)
          union
@@ -71,7 +79,16 @@ export async function findFacts(
          union
          select t.id from thing t join down d on t.merged_into = d.id where ${seen})
        select id::text from down`,
-      [brainId, view.level, view.sections, search.names],
+      [
+        brainId,
+        view.level,
+        view.sections,
+        search.names.map(fold),
+        CAPITALS,
+        SMALLS,
+        LATIN_FROM,
+        LATIN_TO,
+      ],
     );
     const ids = group.map((g) => g.id);
     const next = await tx.query<{ id: string }>(
@@ -97,25 +114,41 @@ export async function findFacts(
       score: number;
     }>(
       `select id, kind, statement, quote, thing, section, true_from, true_to, date_basis, learned,
-              (case when named then 2 else 0 end + case when worded then 2 else 0 end
+              (case when named then 2 else 0 end
+               + case when worded then 2 when plain then 1 else 0 end
                + case when linked then 1 else 0 end)::int as score
          from (select c.id::text, c.kind, c.body as statement, c.quote, t.name as thing,
                       c.section_code as section, c.true_from::text, c.true_to::text, c.date_basis,
                       (c.created_at at time zone 'UTC')::date::text as learned,
                       (c.about_id = any($4::uuid[]) or c.to_id = any($4::uuid[])) as named,
                       exists (select 1 from unnest($6::text[]) as w(word)
-                               where to_tsvector('turkish', c.body || ' ' || coalesce(c.quote, ''))
+                               where to_tsvector('turkish', ${foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9)})
                                      @@ plainto_tsquery('turkish', w.word)) as worded,
+                      exists (select 1 from unnest($6::text[]) as w(word)
+                               where to_tsvector('turkish', ${latinSql(foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9), 10, 11)})
+                                     @@ plainto_tsquery('turkish', ${latinSql("w.word", 10, 11)})) as plain,
                       (c.about_id = any($5::uuid[]) or c.to_id = any($5::uuid[])) as linked,
                       c.created_at
                  from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
                         and t.sensitivity <= $2 and t.section_code = any($3::text[])
                 where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
                   and ${READABLE}) x
-        where named or worded or linked
+        where named or worded or plain or linked
         order by score desc, coalesce(true_from, learned) desc, created_at desc, id
         limit $7`,
-      [brainId, view.level, view.sections, ids, near, search.words, FETCH_CAP],
+      [
+        brainId,
+        view.level,
+        view.sections,
+        ids,
+        near,
+        search.words.map(fold),
+        FETCH_CAP,
+        CAPITALS,
+        SMALLS,
+        LATIN_FROM,
+        LATIN_TO,
+      ],
     );
     return {
       facts: rows.map((r) => ({

@@ -3,6 +3,8 @@
 // A hit must start and end at a word border, so a quote can never cut a word in half
 // (Turkish puts "not" at the end of the verb).
 
+import { lower as turkishLower } from "./fold.js";
+
 const QUOTE_MARKS = new Set([
   "'",
   '"',
@@ -25,8 +27,8 @@ const QUOTE_MARKS = new Set([
 const HYPHENS = new Set(["-", "‐", "‑", "‒"]);
 const SOFT_HYPHEN = "­";
 
-/** Turkish lower case: İ becomes i, I becomes ı. */
-export const lower = (text: string) => text.toLocaleLowerCase("tr");
+/** Turkish lower case: İ becomes i, I becomes ı. The rule is written in fold.ts. */
+export const lower = turkishLower;
 
 export type Normal = { text: string; at: number[] };
 
