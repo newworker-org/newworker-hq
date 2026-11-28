@@ -240,7 +240,7 @@ export const answerer: Handler = async (task, card, tools) => {
     await note(
       tools,
       "question",
-      "the sort reply was not in the fixed form: the question's own words were used",
+      `${!sortCall.ok && sortCall.why === "cut" ? `the sort reply was ${cutText(sortCall.tokens)}, twice` : "the sort reply was not in the fixed form"}: the question's own words were used`,
     );
   }
 
@@ -336,7 +336,11 @@ export const answerer: Handler = async (task, card, tools) => {
         });
       }
     } else {
-      await note(tools, "answer", "the answer was not in the fixed form: nothing is Known");
+      await note(
+        tools,
+        "answer",
+        `${!call.ok && call.why === "cut" ? `the answer was ${cutText(call.tokens)}, twice` : "the answer was not in the fixed form"}: nothing is Known`,
+      );
     }
   }
 

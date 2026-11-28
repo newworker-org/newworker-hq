@@ -892,6 +892,43 @@ export function answerTests() {
           fake.intercept = null;
         }
       });
+
+      it("a sort cut twice: the step says cut, not the fixed form, and the question's own words are used", async () => {
+        await setup();
+        cut("SORT", 2);
+        try {
+          const r = await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+          expect(caps("SORT")).toEqual([2000, 4000]);
+          expect(
+            r.steps.some((x) =>
+              /the sort reply was cut at its cap: \d+ output tokens, twice/.test(x.error ?? ""),
+            ),
+          ).toBe(true);
+          expect(JSON.stringify(r.steps)).not.toContain("fixed form");
+        } finally {
+          fake.intercept = null;
+        }
+      });
+
+      it("an answer cut twice: the step says cut, not the fixed form, and nothing is Known", async () => {
+        await setup();
+        cut("ANSWER", 2);
+        try {
+          const r = await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+          expect(caps("ANSWER")).toEqual([3000, 6000]);
+          expect(
+            r.steps.some((x) =>
+              /the answer was cut at its cap: \d+ output tokens, twice: nothing is Known/.test(
+                x.error ?? "",
+              ),
+            ),
+          ).toBe(true);
+          expect(JSON.stringify(r.steps)).not.toContain("fixed form");
+          expect(r.answer).toMatchObject({ found: false, known: [] });
+        } finally {
+          fake.intercept = null;
+        }
+      });
     });
   });
 
