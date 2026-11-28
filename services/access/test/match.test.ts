@@ -1,0 +1,230 @@
+// The Matcher's rules without a database (src/work/match.ts). Made-up "Örnek" names only.
+
+import { describe, expect, it } from "vitest";
+import {
+  fold,
+  type MatchInput,
+  type MatchThing,
+  nameIndex,
+  planMatches,
+} from "../src/work/match.js";
+
+const SHARED = new Set(["info", "iletisim"]);
+let n = 0;
+const id = () => `00000000-0000-0000-0000-${String(++n).padStart(12, "0")}`;
+const thing = (name: string, kind = "role", extra: Partial<MatchThing> = {}): MatchThing => ({
+  id: id(),
+  kind,
+  name,
+  aliases: [],
+  mergedInto: null,
+  createdMs: 1000 + n,
+  ...extra,
+});
+const input = (things: MatchThing[], more: Partial<MatchInput> = {}): MatchInput => ({
+  things,
+  keys: [],
+  firstClaim: {},
+  existing: [],
+  sharedLocalParts: SHARED,
+  ...more,
+});
+const key = (about: MatchThing, keyKind: string, keyValue: string, persons = 1) => ({
+  claimId: id(),
+  aboutId: about.id,
+  keyKind,
+  keyValue,
+  personsInPassage: persons,
+});
+
+describe("folding names the Turkish way", () => {
+  it("makes I, İ, ı and i one letter, and drops accents and punctuation", () => {
+    expect(fold("ISPARTA")).toBe(fold("ıspartA"));
+    expect(fold("İSTANBUL")).toBe("istanbul");
+    expect(fold("Örnek Yapı A.Ş.")).toBe("ornek yapi a s");
+    expect(fold("  Örnek   Ayşe ")).toBe(fold("ornek ayse"));
+  });
+});
+
+describe("the name index", () => {
+  it("finds equal names and a name inside another, and never pairs unlike names", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("ORNEK AYSE");
+    const c = thing("Örnek Ayşe Yıldız");
+    const d = thing("Örnek Veli");
+    const pairs = nameIndex([a, b, c, d]).pairs.map((p) => [p.a, p.b].sort().join("|"));
+    expect(pairs).toContain([a.id, b.id].sort().join("|"));
+    expect(pairs).toContain([a.id, c.id].sort().join("|"));
+    expect(pairs.some((p) => p.includes(d.id))).toBe(false);
+  });
+  it("keeps a person and a company apart, even with the same name", () => {
+    const p = thing("Örnek Yıldız", "role");
+    const o = thing("Örnek Yıldız", "org");
+    expect(nameIndex([p, o]).pairs).toEqual([]);
+  });
+  it("ignores a thing already merged into another", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Ayşe", "role", { mergedInto: a.id });
+    expect(nameIndex([a, b]).pairs).toEqual([]);
+  });
+  it("does not compare every pair: 3000 unlike names make no pairs, fast", () => {
+    const many = Array.from({ length: 3000 }, (_, i) => thing(`Örnek Kişi${i} Soyad${i}`));
+    const t = Date.now();
+    expect(nameIndex(many).pairs).toEqual([]);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe("planning matches", () => {
+  it("two people with one name and no key: a suggestion, no merge", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Ayşe");
+    const plan = planMatches(input([a, b]));
+    expect(plan.map((p) => p.kind)).toEqual(["suggest"]);
+  });
+  it("a work e-mail in a one-name passage on both merges, the older thing stays", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Ayşe Yıldız");
+    const plan = planMatches(
+      input([a, b], {
+        keys: [
+          key(a, "email", "ayse@ornek-sirket.test"),
+          key(b, "email", "ayse@ornek-sirket.test"),
+        ],
+      }),
+    );
+    expect(plan).toMatchObject([{ kind: "merge", survivor: a.id, merged: b.id }]);
+  });
+  it("an address with two names in its passage is a suggestion", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Ayşe Yıldız");
+    const plan = planMatches(
+      input([a, b], {
+        keys: [
+          key(a, "email", "ayse@ornek-sirket.test", 2),
+          key(b, "email", "ayse@ornek-sirket.test"),
+        ],
+      }),
+    );
+    expect(plan.map((p) => p.kind)).toEqual(["suggest"]);
+  });
+  it("one address on two unlike names is a suggestion with the key claims as evidence", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Veli");
+    const ka = key(a, "email", "ortak@ornek-sirket.test");
+    const kb = key(b, "email", "ortak@ornek-sirket.test");
+    const plan = planMatches(input([a, b], { keys: [ka, kb] }));
+    expect(plan).toMatchObject([{ kind: "suggest", evidence: [ka.claimId, kb.claimId] }]);
+  });
+  it("a shared or team address never merges, and is no reason to suggest", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Veli");
+    const plan = planMatches(
+      input([a, b], {
+        keys: [
+          key(a, "email", "info@ornek-sirket.test"),
+          key(b, "email", "info@ornek-sirket.test"),
+        ],
+      }),
+    );
+    expect(plan).toEqual([]);
+  });
+  it("an address on three things is a box, not a person", () => {
+    const t = [thing("Örnek Ayşe"), thing("Örnek Ayşe Yıldız"), thing("Örnek Ayşe Kaya")];
+    const plan = planMatches(
+      input(t, { keys: t.map((x) => key(x, "email", "kutu@ornek-sirket.test")) }),
+    );
+    expect(plan.some((p) => p.kind === "merge")).toBe(false);
+  });
+  it("the same tax number merges two spellings of a company", () => {
+    const a = thing("Örnek Yapı A.Ş.", "org");
+    const b = thing("Örnek Yapi Anonim", "company");
+    const plan = planMatches(
+      input([a, b], { keys: [key(a, "tax_no", "1234567890"), key(b, "tax_no", "1234567890")] }),
+    );
+    expect(plan).toMatchObject([{ kind: "merge", survivor: a.id }]);
+  });
+  it("two companies with one name and different tax numbers stay apart, no suggestion", () => {
+    const a = thing("Örnek Yapı", "org");
+    const b = thing("Örnek Yapı", "org");
+    const plan = planMatches(
+      input([a, b], { keys: [key(a, "tax_no", "1111111111"), key(b, "tax_no", "2222222222")] }),
+    );
+    expect(plan.map((p) => p.kind)).toEqual(["apart"]);
+  });
+  it("a tax number is no key for a person, and an e-mail none for a company", () => {
+    const a = thing("Örnek Ayşe", "role");
+    const b = thing("Örnek Ayşe", "role");
+    const c = thing("Örnek Yapı", "org");
+    const d = thing("Örnek Yapı", "org");
+    const plan = planMatches(
+      input([a, b, c, d], {
+        keys: [
+          key(a, "tax_no", "1"),
+          key(b, "tax_no", "1"),
+          key(c, "email", "x@ornek-sirket.test"),
+          key(d, "email", "x@ornek-sirket.test"),
+        ],
+      }),
+    );
+    expect(plan.some((p) => p.kind === "merge")).toBe(false);
+    expect(plan.filter((p) => p.kind === "suggest")).toHaveLength(2);
+  });
+  it("a contract number merges two projects", () => {
+    const a = thing("Örnek Köprü", "project");
+    const b = thing("Köprü işi", "project");
+    const plan = planMatches(
+      input([a, b], {
+        keys: [key(a, "contract_no", "sz-2026-1"), key(b, "contract_no", "sz-2026-1")],
+      }),
+    );
+    expect(plan.map((p) => p.kind)).toEqual(["merge"]);
+  });
+  it("a refused pair is never suggested again, and a suggested one is not suggested twice", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Ayşe");
+    const row = (state: "refused" | "suggested") => ({
+      id: id(),
+      aId: b.id,
+      bId: a.id,
+      basis: "suggested" as const,
+      state,
+    });
+    expect(planMatches(input([a, b], { existing: [row("refused")] })).map((p) => p.kind)).toEqual([
+      "apart",
+    ]);
+    expect(planMatches(input([a, b], { existing: [row("suggested")] }))).toEqual([]);
+  });
+  it("a refused pair is not merged on a key either", () => {
+    const a = thing("Örnek Yapı", "org");
+    const b = thing("Örnek Yapı", "org");
+    const plan = planMatches(
+      input([a, b], {
+        keys: [key(a, "tax_no", "1"), key(b, "tax_no", "1")],
+        existing: [{ id: id(), aId: a.id, bId: b.id, basis: "suggested", state: "refused" }],
+      }),
+    );
+    expect(plan.map((p) => p.kind)).toEqual(["apart"]);
+  });
+  it("a waiting suggestion becomes the merge when a key turns up", () => {
+    const a = thing("Örnek Yapı", "org");
+    const b = thing("Örnek Yapı", "org");
+    const waiting = {
+      id: id(),
+      aId: a.id,
+      bId: b.id,
+      basis: "suggested" as const,
+      state: "suggested" as const,
+    };
+    const plan = planMatches(
+      input([a, b], { keys: [key(a, "tax_no", "1"), key(b, "tax_no", "1")], existing: [waiting] }),
+    );
+    expect(plan).toMatchObject([{ kind: "merge", upgrades: waiting.id }]);
+  });
+  it("is the same for the same input, in any order", () => {
+    const a = thing("Örnek Ayşe");
+    const b = thing("Örnek Ayşe");
+    const c = thing("Örnek Ayşe");
+    expect(planMatches(input([a, b, c]))).toEqual(planMatches(input([c, a, b])));
+  });
+});

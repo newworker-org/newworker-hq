@@ -1,0 +1,231 @@
+// The Matcher's reads and writes (product/specs/engine.md, section 4). Every function names the
+// Brain for its own statements (inBrain), so the seal decides row by row. SQL takes parameters
+// only. The rules live in src/work/match.ts and are pure; this file reads, applies, and nothing else.
+//
+// A merge sets thing.merged_into and never rewrites claim.about_id, so each fact keeps its first
+// thing and undo is exact. The level of the thing it was merged into is worked out by the
+// database (migration 0007), never here.
+
+import type { MatchAction, MatchInput } from "../work/match.js";
+import { inBrain, type Tx } from "./tx.js";
+
+type ThingRow = {
+  id: string;
+  kind: string;
+  name: string;
+  aliases: string[];
+  merged_into: string | null;
+  created_ms: string;
+};
+
+/** What the rules need from one Brain: things, checked keys, a first claim per thing, old matches. */
+export async function loadForMatch(
+  tx: Tx,
+  brainId: string,
+  sharedLocalParts: ReadonlySet<string>,
+): Promise<MatchInput> {
+  return inBrain(tx, brainId, async () => {
+    const things = await tx.query<ThingRow>(
+      `select id::text, kind, name, aliases, merged_into::text,
+              (extract(epoch from created_at) * 1000)::bigint::text as created_ms
+         from thing
+        where brain_id = $1 and kind in ('role', 'org', 'company', 'project')`,
+      [brainId],
+    );
+    // A key counts only on a live fact that is Checked or Confirmed. For an e-mail, the passage
+    // must name one person: every thing a live or proposed fact of that passage is about or points
+    // to, and is a person, is counted.
+    const keys = await tx.query<{
+      id: string;
+      about_id: string;
+      key_kind: string;
+      key_value: string;
+      persons: string;
+    }>(
+      `select c.id::text, c.about_id::text, c.key_kind, c.key_value,
+              case when c.passage_id is null then 0 else
+                (select count(distinct n.thing_id) from (
+                   select unnest(array[x.about_id, x.to_id]) as thing_id
+                     from claim x
+                    where x.brain_id = $1 and x.passage_id = c.passage_id
+                      and x.state in ('live', 'proposed')) n
+                  join thing t on t.id = n.thing_id and t.kind = 'role')
+              end::text as persons
+         from claim c
+        where c.brain_id = $1 and c.key_kind is not null and c.about_id is not null
+          and c.state = 'live' and c.trust in ('checked', 'confirmed')`,
+      [brainId],
+    );
+    const first = await tx.query<{ about_id: string; id: string }>(
+      `select distinct on (about_id) about_id::text, id::text
+         from claim
+        where brain_id = $1 and about_id is not null and state = 'live'
+          and trust in ('checked', 'confirmed')
+        order by about_id, created_at, id`,
+      [brainId],
+    );
+    const existing = await tx.query<{
+      id: string;
+      a_id: string;
+      b_id: string;
+      basis: "hard_key" | "suggested";
+      state: "suggested" | "merged" | "refused";
+    }>(
+      "select id::text, a_id::text, b_id::text, basis, state from thing_match where brain_id = $1",
+      [brainId],
+    );
+    return {
+      things: things.map((t) => ({
+        id: t.id,
+        kind: t.kind,
+        name: t.name,
+        aliases: t.aliases,
+        mergedInto: t.merged_into,
+        createdMs: Number(t.created_ms),
+      })),
+      keys: keys.map((k) => ({
+        claimId: k.id,
+        aboutId: k.about_id,
+        keyKind: k.key_kind,
+        keyValue: k.key_value,
+        personsInPassage: Number(k.persons),
+      })),
+      firstClaim: Object.fromEntries(first.map((f) => [f.about_id, f.id])),
+      existing: existing.map((e) => ({
+        id: e.id,
+        aId: e.a_id,
+        bId: e.b_id,
+        basis: e.basis,
+        state: e.state,
+      })),
+      sharedLocalParts,
+    };
+  });
+}
+
+export type AppliedMatch = {
+  action: MatchAction;
+  /** The match row that was written or changed (not for "apart"). */
+  matchId: string | null;
+};
+
+const QUEUE_TITLE: Record<string, string> = {
+  role: "Are these two people the same person?",
+  org: "Are these two companies the same company?",
+  company: "Are these two companies the same company?",
+  project: "Are these two projects the same project?",
+};
+
+/**
+ * Writes what the rules decided, in this Brain, all or none. A merge: a "hard_key" match row in
+ * state merged, and merged_into on the newer thing. A suggestion: a match row and a Queue item of
+ * kind "match" that holds ids only. Ids of another Brain are refused by the keys of the tables.
+ */
+export async function applyMatches(
+  tx: Tx,
+  brainId: string,
+  by: { taskId: string; worker: string },
+  actions: MatchAction[],
+  kindOf: (thingId: string) => string,
+): Promise<AppliedMatch[]> {
+  return inBrain(tx, brainId, async () => {
+    const done: AppliedMatch[] = [];
+    for (const action of actions) {
+      if (action.kind === "apart") {
+        done.push({ action, matchId: null });
+        continue;
+      }
+      if (action.kind === "merge") {
+        let matchId = action.upgrades;
+        if (matchId) {
+          await tx.query(
+            `update thing_match set basis = 'hard_key', state = 'merged', evidence = $3::uuid[],
+                                    by_worker = $4
+              where brain_id = $1 and id = $2 and state = 'suggested'`,
+            [brainId, matchId, action.evidence, by.worker],
+          );
+          await tx.query(
+            `update queue_item set state = 'done', decision = 'merged on an exact key'
+              where brain_id = $1 and kind = 'match' and state = 'open'
+                and payload->>'match_id' = $2`,
+            [brainId, matchId],
+          );
+        } else {
+          const rows = await tx.query<{ id: string }>(
+            `insert into thing_match (brain_id, a_id, b_id, basis, evidence, state, by_worker)
+             values ($1, $2, $3, 'hard_key', $4::uuid[], 'merged', $5) returning id::text`,
+            [brainId, action.survivor, action.merged, action.evidence, by.worker],
+          );
+          matchId = rows[0]?.id ?? null;
+        }
+        const moved = await tx.query<{ id: string }>(
+          `update thing set merged_into = $2 where brain_id = $1 and id = $3 and merged_into is null
+           returning id::text`,
+          [brainId, action.survivor, action.merged],
+        );
+        if (moved.length !== 1) throw new Error("the merge did not find its thing in this Brain");
+        done.push({ action, matchId });
+        continue;
+      }
+      const rows = await tx.query<{ id: string }>(
+        `insert into thing_match (brain_id, a_id, b_id, basis, evidence, state, by_worker)
+         values ($1, $2, $3, 'suggested', $4::uuid[], 'suggested', $5) returning id::text`,
+        [brainId, action.a, action.b, action.evidence, by.worker],
+      );
+      const matchId = rows[0]?.id ?? "";
+      await tx.query(
+        `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
+         values ($1, 'match', $2, $3::jsonb, $4, $5)`,
+        [
+          brainId,
+          QUEUE_TITLE[kindOf(action.a)] ?? "Are these two things the same?",
+          JSON.stringify({ match_id: matchId, a_id: action.a, b_id: action.b }),
+          by.taskId,
+          by.worker,
+        ],
+      );
+      done.push({ action, matchId });
+    }
+    return done;
+  });
+}
+
+/**
+ * A person undoes a merge: the merged thing comes out again, as it was, and the pair is marked
+ * refused with the person's name, so it is never merged or suggested again. Answers false when
+ * this Brain holds no such merge.
+ */
+export async function undoMerge(
+  tx: Tx,
+  brainId: string,
+  matchId: string,
+  personId: string,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ a_id: string; b_id: string }>(
+      `update thing_match set state = 'refused', decided_by = $3, decided_at = now()
+        where brain_id = $1 and id = $2 and state = 'merged' returning a_id::text, b_id::text`,
+      [brainId, matchId, personId],
+    );
+    const m = rows[0];
+    if (!m) return false;
+    await tx.query(
+      `update thing set merged_into = null
+        where brain_id = $1 and id = $2 and merged_into = $3`,
+      [brainId, m.b_id, m.a_id],
+    );
+    return true;
+  });
+}
+
+/** A task for the Matcher that waits to be taken: no money, a hand-started run (pnpm engine:match). */
+export async function queueMatchTask(tx: Tx, brainId: string): Promise<string> {
+  const rows = await tx.query<{ id: string }>(
+    `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+     values ($1, 'matcher', 'match', 'hand', 0, 'queued') returning id::text`,
+    [brainId],
+  );
+  const id = rows[0]?.id;
+  if (!id) throw new Error("the task was not written");
+  return id;
+}
