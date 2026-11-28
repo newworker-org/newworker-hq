@@ -2,7 +2,7 @@
 //
 // Runs the Checker once on one record's draft facts, with the real model, and prints what it
 // found: holds, broken (by reason) and not sure. The Brain is our own unless --brain names one.
-// It needs ANTHROPIC_API_KEY, ACCESS_DATABASE_URL, and the card in the database (pnpm workers:sync).
+// It needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY), ACCESS_DATABASE_URL, and the card in the database (pnpm workers:sync).
 // It makes one task, runs only that task, and signs in as the access service's own login.
 
 import { existsSync } from "node:fs";
@@ -14,7 +14,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { HANDLERS } from "../work/handlers.js";
-import { tick } from "../work/run.js";
+import { refuseWhenRunFull, stopIfNotTaken, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -46,6 +46,7 @@ export async function engineCheck(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWhenRunFull(data, say)) return 1;
     const brain = slug ? (await data.brainBySlug(slug))?.id : await data.ownBrainId();
     if (!brain) {
       say(
@@ -71,6 +72,7 @@ export async function engineCheck(
       },
       task,
     );
+    await stopIfNotTaken(data, task, done);
     if (done.kind === "idle") {
       say(done.why ?? "The task was not taken. Is the Checker switched off?");
       return 1;

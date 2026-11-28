@@ -9,16 +9,21 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { engineAsk } from "../../src/cli/engine-ask.js";
+import { engineCheck } from "../../src/cli/engine-check.js";
+import { engineRead } from "../../src/cli/engine-read.js";
 import { engineRun } from "../../src/cli/engine-run.js";
 import { createData, type Data } from "../../src/data/index.js";
+import { MONTH_LOCK } from "../../src/data/money.js";
 import { type Ask, createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { DbPool } from "../../src/platform/types.js";
-import { type Handler, tick } from "../../src/work/run.js";
+import { type Handler, stopIfNotTaken, tick } from "../../src/work/run.js";
 import { FakeModel, fakeCards } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
-import { ACCESS_URL, asOwner, unique } from "./support.js";
+import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
 
 const RUN_MODEL = "ornek-model-run";
 const JOB = "meet";
@@ -106,6 +111,37 @@ export function namedRunTests() {
       if (opened.kind !== "opened") throw new Error(`no run: ${JSON.stringify(opened)}`);
       return { name, base, cap: cap[0]?.usd ?? room };
     }
+
+    /**
+     * A data module whose work waits 300 ms after it read the money spent and held (spendOf),
+     * before it goes on: so two calls read the money at the same moment unless a lock keeps the
+     * second out. A pool of its own, so no other test's connection is slowed.
+     */
+    function slowData() {
+      const own = nodePool(ACCESS_URL, () => {});
+      const slow: DbPool = {
+        connect: async () => {
+          const client = await own.connect();
+          return {
+            query: (async (sql: string, values?: unknown[]) => {
+              const result = await client.query(sql, values);
+              if (sql.includes("greatest(t.spent_usd")) {
+                await new Promise((r) => setTimeout(r, 300));
+              }
+              return result;
+            }) as typeof client.query,
+            release: (destroy?: boolean) => client.release(destroy),
+          };
+        },
+      };
+      return { racing: createData(slow), end: () => own.end() };
+    }
+
+    /** Marks the open run full, as a refusal by its cap does. */
+    const markFull = (name: string) =>
+      asOwner("insert into audit (action, object, detail) values ('run.full', $1, '{}')", [
+        `run:${name}`,
+      ]);
 
     beforeAll(async () => {
       pool = nodePool(ACCESS_URL, () => {});
@@ -209,25 +245,8 @@ export function namedRunTests() {
       await open("0.12"); // room for one worst case
       // Each piece of work waits a while after it read the money spent and held, before it holds
       // its own worst case. Only the month's lock keeps the second from reading in that while.
-      // A pool of its own, so no other test's connection is slowed.
-      const own = nodePool(ACCESS_URL, () => {});
-      const slow: DbPool = {
-        connect: async () => {
-          const client = await own.connect();
-          return {
-            query: (async (sql: string, values?: unknown[]) => {
-              const result = await client.query(sql, values);
-              if (sql.includes("greatest(t.spent_usd")) {
-                await new Promise((r) => setTimeout(r, 300));
-              }
-              return result;
-            }) as typeof client.query,
-            release: (destroy?: boolean) => client.release(destroy),
-          };
-        },
-      };
+      const { racing, end } = slowData();
       try {
-        const racing = createData(slow);
         const [a, b] = await Promise.all([newTask(), newTask()]);
         const answers = await Promise.all([model(racing).ask(ask(a)), model(racing).ask(ask(b))]);
         expect(answers.filter((x) => x.ok)).toHaveLength(1);
@@ -236,7 +255,7 @@ export function namedRunTests() {
         expect(no?.ok ? "" : no?.reason).toMatch(/^run cap reached/);
         expect(fake.sent).toHaveLength(1);
       } finally {
-        await own.end();
+        await end();
       }
     });
 
@@ -280,6 +299,167 @@ export function namedRunTests() {
       expect((await model().ask(ask(await newTask()))).ok).toBe(true);
       expect(Number(seen) - Number(base)).toBeCloseTo(0.12, 12);
       expect(await data.runReport(name)).toMatchObject({ spentUsd: "0.06", heldUsd: base });
+    });
+
+    it("a call on its way holds room the next call cannot take", async () => {
+      await open("0.18");
+      let second: unknown = null;
+      fake.during = async () => {
+        fake.during = null;
+        second = await model().ask(ask(await newTask()));
+      };
+      expect((await model().ask(ask(await newTask()))).ok).toBe(true);
+      expect(second).toMatchObject({ ok: false, why: "cap" });
+      expect(fake.sent).toHaveLength(1);
+    });
+
+    it("the 80 percent line is written once also when two calls pass 80 percent at the same moment", async () => {
+      const { name, base } = await open("1");
+      expect(base).toBe("0");
+      // 0.72 spent: each call's worst case of 0.12 takes the run to 84 percent, and both fit.
+      const before = await newTask();
+      await asOwner(
+        `insert into run_step (task_id, n, brain_id, worker, kind, verb, cost_usd)
+         values ($1, 1, $2, 'ornek-run-reader', 'model', 'asked', 0.72)`,
+        [before, brainA],
+      );
+      const { racing, end } = slowData();
+      try {
+        const [a, b] = await Promise.all([newTask(), newTask()]);
+        const answers = await Promise.all([model(racing).ask(ask(a)), model(racing).ask(ask(b))]);
+        expect(answers.map((x) => x.ok)).toEqual([true, true]);
+        expect(await auditOf("run.warned")).toEqual([{ object: `run:${name}` }]);
+        const flagged = await asOwner(
+          "select 1 from run_step where verb = 'flagged' and task_id = any($1::uuid[])",
+          [[a, b]],
+        );
+        expect(flagged).toHaveLength(1);
+      } finally {
+        await end();
+      }
+    });
+
+    it("holds kept for billed calls with no step before the run opened are left out; ones kept during it count", async () => {
+      const kept = async () => {
+        const id = await newTask();
+        await asOwner("update task set state = 'failed', held_usd = 0.5 where id = $1", [id]);
+        await asOwner(
+          "insert into audit (action, object, detail) values ('task.unrecorded', $1, $2::jsonb)",
+          [`task:${id}`, JSON.stringify({ held_usd: "0.5", kept_usd: "0.5" })],
+        );
+        return id;
+      };
+      const tasks: string[] = [];
+      try {
+        const { name, base } = await open("5");
+        tasks.push(await kept()); // kept while this run is open: money of this run
+        const during = (await data.runReport(name))?.heldUsd ?? "";
+        expect(Number(during) - Number(base)).toBeCloseTo(0.5, 12);
+        await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        // The next run opens after that hold was kept: it is money spent before it.
+        const next = await open("5");
+        expect(next.base).toBe(base);
+        expect((await data.openRun())?.heldUsd).toBe(base);
+      } finally {
+        for (const id of tasks) await asOwner("update task set held_usd = 0 where id = $1", [id]);
+      }
+    });
+
+    it("start and stop wait for the month's lock, so a run never opens or closes inside a reservation", async () => {
+      const other = new pg.Client({ connectionString: OWNER_URL });
+      await other.connect();
+      try {
+        await other.query("begin");
+        await other.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
+        const name = unique("ornek").replace(/[^a-z0-9-]/g, "");
+        const started = await data.startRun({ name, capUsd: "1", personId: null, lockWaitMs: 300 });
+        expect(started).toMatchObject({ kind: "refused", why: expect.stringMatching(/in use/) });
+        expect(await data.openRun()).toBeNull();
+        await other.query("commit");
+        expect(
+          (await data.startRun({ name, capUsd: "1", personId: null, lockWaitMs: 300 })).kind,
+        ).toBe("opened");
+        await other.query("begin");
+        await other.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
+        const stopped = await data.stopRun({ personId: null, lockWaitMs: 300 });
+        expect(stopped).toMatchObject({ kind: "refused", why: expect.stringMatching(/in use/) });
+        expect((await data.openRun())?.name).toBe(name);
+        await other.query("commit");
+      } finally {
+        await other.end();
+      }
+    });
+
+    describe("the commands that queue a task and run it", () => {
+      const env = { ACCESS_DATABASE_URL: ACCESS_URL, HQ_MODEL_KEY: "sk-ant-ornek-test-key" };
+      const RECORD = "00000000-0000-4000-8000-00000000e7a0";
+      const queuedSince = (since: Date) =>
+        asOwner<{ worker: string }>(
+          `select worker from task where worker in ('reader', 'checker', 'answerer')
+             and created_at >= $1`,
+          [since],
+        );
+
+      it("engine:read, engine:check and engine:ask queue nothing while the run is full", async () => {
+        const { name } = await open("5");
+        await markFull(name);
+        const since = new Date(Date.now() - 1_000);
+        const runs: [string, () => Promise<number>, string[]][] = [];
+        for (const [label, run] of [
+          [
+            "read",
+            (s: (l: string) => void) => engineRead(env, [RECORD], s, { provider: () => fake }),
+          ],
+          [
+            "check",
+            (s: (l: string) => void) =>
+              engineCheck(env, [RECORD, "--brain", "ornek-none"], s, () => fake),
+          ],
+          ["ask", (s: (l: string) => void) => engineAsk(env, ["Örnek soru?"], s, () => fake)],
+        ] as const) {
+          const said: string[] = [];
+          runs.push([label, () => run((l) => said.push(l)), said]);
+        }
+        for (const [label, run, said] of runs) {
+          expect([label, await run()]).toEqual([label, 1]);
+          expect(said[0]).toMatch(/^run cap reached/);
+          expect(said).toContain("Nothing was queued.");
+        }
+        expect(await queuedSince(since)).toEqual([]);
+        expect(fake.counted).toHaveLength(0);
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("a task queued just before the run filled is stopped, not left queued to run later", async () => {
+        const worker = unique("ornek-runner");
+        await asOwner(
+          "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+          [worker, JSON.stringify({ worker, job: JOB, budget: { usd: "1", seconds: 10 } })],
+        );
+        const rows = await asOwner<{ id: string }>(
+          `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+           values ($1, $2, 'research', 'hand', 1, 'queued') returning id`,
+          [brainA, worker],
+        );
+        const id = rows[0]?.id ?? "";
+        const { name } = await open("5");
+        await markFull(name);
+        const loop = {
+          data,
+          provider: fake,
+          clock,
+          log: (l: string) => logs.push(l),
+          handlers: { [worker]: (async () => ({ handover: "never" })) as Handler },
+        };
+        const done = await tick(loop, id);
+        await stopIfNotTaken(data, id, done);
+        const row = await asOwner<{ state: string; handover: string; attempts: number }>(
+          "select state, handover, attempts from task where id = $1",
+          [id],
+        );
+        expect(row[0]).toMatchObject({ state: "stopped", attempts: 0 });
+        expect(row[0]?.handover).toMatch(/^run cap reached/);
+      });
     });
 
     describe("the worker loop", () => {

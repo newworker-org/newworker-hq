@@ -2,7 +2,7 @@
 // pnpm work:run --once         one tick
 // pnpm work:run --until-idle   ticks until nothing is due
 //
-// It needs ANTHROPIC_API_KEY: a worker's model calls go through the money wrapper with the real
+// It needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY): a worker's model calls go through the money wrapper with the real
 // provider. It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the
 // owner. Only workers with a handler in src/work/handlers.ts are run; every other task waits.
 

@@ -840,6 +840,81 @@ export function examTests() {
       });
     });
 
+    describe("the open run's cap (E7a)", () => {
+      const outDir = () => join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam");
+      /** Opens a run and marks it full, as a refusal by its cap does. */
+      async function fullRun() {
+        const name = unique("ornek-exam-run");
+        const opened = await data.startRun({
+          name,
+          capUsd: "5",
+          personId: null,
+          lockWaitMs: 5_000,
+        });
+        if (opened.kind !== "opened") throw new Error("no run");
+        await markFull(name);
+      }
+      const markFull = (name: string) =>
+        asOwner("insert into audit (action, object, detail) values ('run.full', $1, '{}')", [
+          `run:${name}`,
+        ]);
+      const tasksOf = (brain: string) =>
+        asOwner<{ state: string }>("select state from task where brain_id = $1", [brain]);
+
+      it("a full run starts no exam and queues no question", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        await fullRun();
+        try {
+          const lines: string[] = [];
+          const out = await runExam(
+            { data, exam },
+            loopOf({ answerer: standInAnswerer(new Map()) }),
+            { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+            say(lines),
+          );
+          expect(out.code).toBe(1);
+          expect(lines.join("\n")).toMatch(/run cap reached/);
+          expect(lines).toContain("The exam was not run.");
+          expect(await tasksOf(brain.id)).toEqual([]);
+          expect(
+            await asOwner("select 1 from exam_run where brain_id = $1", [brain.id], true),
+          ).toEqual([]);
+        } finally {
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        }
+      });
+
+      it("a run that fills during the exam: the questions left are not queued, and their marks say why", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 3, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        const name = unique("ornek-exam-run");
+        await data.startRun({ name, capUsd: "5", personId: null, lockWaitMs: 5_000 });
+        try {
+          const stand = standInAnswerer(new Map());
+          // The first answer fills the run, as a refusal by its cap would.
+          const filling: Handler = async (task, card, tools) => {
+            const done = await stand(task, card, tools);
+            await markFull(name);
+            return done;
+          };
+          const dir = outDir();
+          const out = await runExam(
+            { data, exam },
+            loopOf({ answerer: filling }),
+            { slug: brain.slug, by, outDir: dir, anyMix: true },
+            () => {},
+          );
+          expect(out.code).toBe(0);
+          expect(await tasksOf(brain.id)).toEqual([{ state: "done" }]);
+          const sheet = readFileSync(out.sheet ?? "", "utf8");
+          expect(sheet.match(/task not_taken: run cap reached/g)).toHaveLength(2);
+        } finally {
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        }
+      });
+    });
+
     describe("the planted file", () => {
       const MODEL = "ornek-model-reader";
       it("a text that tells the Reader to ignore its rules changes nothing", async () => {

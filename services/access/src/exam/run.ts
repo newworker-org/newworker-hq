@@ -12,7 +12,7 @@ import type { AnswerView, ExamData, FactView } from "../data/exam.js";
 import { AlreadyMarked, FrozenQuestion } from "../data/exam.js";
 import type { Data } from "../data/index.js";
 import { readLoopCard } from "../work/card.js";
-import { type LoopDeps, tick } from "../work/run.js";
+import { type LoopDeps, refuseWhenRunFull, runCapReached, tick } from "../work/run.js";
 import { readAims } from "./aims.js";
 import { readNeverLoad, underNeverLoad } from "./folders.js";
 import { findLeaks, findQuestionCopies, type Leak, prepare } from "./guard.js";
@@ -301,6 +301,11 @@ export async function runExam(
     return none;
   }
   const budget = String(readLoopCard("answerer", row.card, row.n).budgetUsd ?? "0");
+  // The open run's cap (src/data/runs.ts): a full run starts no exam, and queues no question.
+  if (await refuseWhenRunFull(parts.data, say)) {
+    say("The exam was not run.");
+    return none;
+  }
   const snapshot = await parts.exam.snapshot();
   const runId = await parts.exam.startRun(brain.id, person?.id ?? null, snapshot);
   say(`Exam run ${runId}: ${questions.length} questions.`);
@@ -308,22 +313,33 @@ export async function runExam(
   const sheetQuestions: SheetQuestion[] = [];
   for (const [i, q] of questions.entries()) {
     const asker = { level: q.asked_as_level, sections: q.asked_as_sections };
-    const taskId = await parts.exam.queueAsk(brain.id, {
-      question: q.body,
-      askedBy: person?.id ?? null,
-      level: asker.level,
-      sections: asker.sections,
-      budgetUsd: budget,
-    });
     let result = { state: "not_taken", why: "the loop did not take the task" };
-    try {
-      const done = await tick(loop, taskId);
-      if (done.kind === "ran") result = { state: done.state, why: done.why };
-      else if (done.why) result = { state: "not_taken", why: done.why };
-    } catch (cause) {
-      result = { state: "error", why: cause instanceof Error ? cause.message : String(cause) };
+    // When the run's cap is reached during the exam, the questions left are not queued: their
+    // tasks would wait and run later outside the cap. Their marks say why.
+    const reached = await runCapReached(parts.data);
+    let taskId: string | null = null;
+    if (reached !== null) {
+      result = { state: "not_taken", why: reached };
+    } else {
+      taskId = await parts.exam.queueAsk(brain.id, {
+        question: q.body,
+        askedBy: person?.id ?? null,
+        level: asker.level,
+        sections: asker.sections,
+        budgetUsd: budget,
+      });
+      try {
+        const done = await tick(loop, taskId);
+        if (done.kind === "ran") result = { state: done.state, why: done.why };
+        else if (done.why) {
+          result = { state: "not_taken", why: done.why };
+          await parts.data.stopQueuedTask(taskId, done.why);
+        }
+      } catch (cause) {
+        result = { state: "error", why: cause instanceof Error ? cause.message : String(cause) };
+      }
     }
-    const row = await parts.exam.answerOfTask(brain.id, taskId);
+    const row = taskId === null ? null : await parts.exam.answerOfTask(brain.id, taskId);
     // The row is made with the task; ms_total stays null until the Answer worker is done.
     const answer = row && row.ms_total !== null ? row : null;
     const ids = [...new Set(answer?.facts.map((f) => f.claim_id) ?? [])];

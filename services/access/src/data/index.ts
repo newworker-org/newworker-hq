@@ -73,7 +73,15 @@ import {
   sectionsOfBrain,
 } from "./reading.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
-import { lastRunName, openRun, type RunChange, runReport, startRun, stopRun } from "./runs.js";
+import {
+  lastRunName,
+  openRun,
+  type RunChange,
+  runReport,
+  startRun,
+  stopQueuedTask,
+  stopRun,
+} from "./runs.js";
 import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
@@ -310,6 +318,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return { kind: "refused", why: "the month's money was in use by other work; try again" };
       }
     },
+    /** Stops a task a command queued that the loop did not take: the run's cap was reached. */
+    stopQueuedTask: (taskId: string, why: string) =>
+      work(pool, (tx) => stopQueuedTask(tx, taskId, why)),
     /** Closes the open run under the month's lock. */
     stopRun: async (input: Parameters<typeof stopRun>[1]): Promise<RunChange> => {
       try {

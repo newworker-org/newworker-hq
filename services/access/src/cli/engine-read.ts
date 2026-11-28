@@ -2,7 +2,7 @@
 //
 // Runs the Reader once on one stored record, outside the timer: it makes a task for the record,
 // takes it, and prints what the run kept, refused (by reason) and left as gaps. It needs
-// ANTHROPIC_API_KEY (a real model call, through the money wrapper) and the card of the Reader
+// the key, ANTHROPIC_API_KEY or HQ_MODEL_KEY (a real model call, through the money wrapper) and the card of the Reader
 // in the database (pnpm workers:sync). It finds the record's Brain by looking in each Brain.
 // With --dry-run the Reader reads and counts and writes no claim.
 
@@ -16,7 +16,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { reader } from "../work/reader.js";
-import { tick } from "../work/run.js";
+import { refuseWhenRunFull, stopIfNotTaken, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -58,6 +58,7 @@ export async function engineRead(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWhenRunFull(data, say)) return 1;
     if (!(await data.currentCard("reader"))) {
       say("The Reader has no current card in the database. Run: pnpm workers:sync");
       return 2;
@@ -78,6 +79,7 @@ export async function engineRead(
       { data, provider, clock: nodeClock, log: say, handlers: { reader } },
       task,
     );
+    await stopIfNotTaken(data, task, done);
     if (done.kind === "idle") {
       say(done.why ?? "The task was not taken: the Reader may be switched off.");
       return 1;

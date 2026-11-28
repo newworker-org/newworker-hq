@@ -213,3 +213,17 @@ export async function stopRun(
   if (!run) throw new Error("the run was not closed");
   return { kind: "closed", run };
 }
+
+/**
+ * A task a command queued that the loop did not take because the open run's cap is reached. It
+ * is stopped with the reason, so it does not wait to run later outside the run's cap, or twice
+ * when the command is run again. Only a task that is still queued and was never taken.
+ */
+export async function stopQueuedTask(tx: Tx, taskId: string, why: string): Promise<boolean> {
+  const rows = await tx.query(
+    `update task set state = 'stopped', handover = $2
+      where id = $1 and state = 'queued' and attempts = 0 returning id`,
+    [taskId, why.slice(0, 1000)],
+  );
+  return rows.length === 1;
+}

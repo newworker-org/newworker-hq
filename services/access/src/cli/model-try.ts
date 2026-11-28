@@ -1,6 +1,6 @@
 // pnpm model:try   one real model call through the money wrapper, in a task for our own Brain
 //
-// It needs ANTHROPIC_API_KEY. Without one it says so and stops: no database, no call. It signs
+// It needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY). Without one it says so and stops: no database, no call. It signs
 // in to the database as the access service's own login (ACCESS_DATABASE_URL), never as the
 // owner. Settings come from the environment, and from the repository's .env when there is one
 // (a value already in the environment wins).

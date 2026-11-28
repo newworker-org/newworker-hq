@@ -189,6 +189,36 @@ export async function runCapReached(data: Pick<Data, "openRun">): Promise<string
   return `run cap reached: the run "${run.name}" has $${attoToUsd(total)} spent or held of its $${attoToUsd(cap)} cap. ${tail}`;
 }
 
+/**
+ * For a command that queues one task and runs it at once (engine:read, engine:check,
+ * engine:ask, engine:exam run). True when the open run's cap is reached: then it says why, and
+ * the command queues nothing, so no task is left waiting to run later outside the run's cap, or
+ * to be paid twice when the command is run again.
+ */
+export async function refuseWhenRunFull(
+  data: Pick<Data, "openRun">,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const reached = await runCapReached(data);
+  if (reached === null) return false;
+  say(reached);
+  say("Nothing was queued.");
+  return true;
+}
+
+/**
+ * After tick(deps, task) for a task the command queued: when the run's cap kept the loop from
+ * taking it (the cap was reached between the check and the take), the task is stopped with the
+ * reason, so it does not run later outside the cap.
+ */
+export async function stopIfNotTaken(
+  data: Pick<Data, "stopQueuedTask">,
+  taskId: string,
+  done: TickResult,
+): Promise<void> {
+  if (done.kind === "idle" && done.why) await data.stopQueuedTask(taskId, done.why);
+}
+
 /** The workers among these whose current card calls no model (no job). */
 async function workersWithoutModel(data: Data, workers: string[]): Promise<string[]> {
   const free: string[] = [];
