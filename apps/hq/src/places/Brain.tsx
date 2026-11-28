@@ -1,11 +1,11 @@
-// One Brain: its bar with the name and the three views, and its sections on the left.
+// One Brain: its bar with the name, and its sections on the left.
 // Home is our own Brain, shown with the same bar.
 
 import type { BrainCard, sectionCount } from "@hq/contracts";
-import { Link, Outlet, useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import type { z } from "zod";
 import { brainQuery, brainsQuery, useAsked } from "../api/queries.js";
-import { button, Count, H1, Note, Page, placeLink, Unready, useTitle } from "../ui/bits.js";
+import { button, Count, H1, Note, Page, Unready, useTitle } from "../ui/bits.js";
 
 const STATES: Record<BrainCard["state"], string> = {
   ours: "OURS",
@@ -16,16 +16,10 @@ const STATES: Record<BrainCard["state"], string> = {
   archived: "ARCHIVED",
 };
 
-const TABS = [
-  { to: "/brains/$slug", label: "CLOUD" },
-  { to: "/brains/$slug/report", label: "REPORT" },
-  { to: "/brains/$slug/sources", label: "SOURCES" },
-] as const;
-
 /**
- * The bar under the top bar. Home passes "own" and gets no state and no views.
- * A long name wraps, it is never cut. On the phone the bar is up to three lines:
- * the name, then the state and the counts, then the views.
+ * The bar under the top bar. Home passes "own" and gets no state.
+ * A long name wraps, it is never cut. On the phone the bar is up to two lines:
+ * the name, then the state and the counts.
  */
 function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
   useTitle(own ? "Home" : brain.name);
@@ -39,22 +33,6 @@ function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
           <span className="lbl flex-none border border-line px-1.5 pt-1 pb-[3px] text-quiet">
             {STATES[brain.state]}
           </span>
-          <nav
-            aria-label="Brain views"
-            className="flex flex-none border-line max-desk:order-last max-desk:-mx-[7px] max-desk:w-full desk:border-l desk:pl-1.5"
-          >
-            {TABS.map((tab) => (
-              <Link
-                key={tab.to}
-                to={tab.to}
-                params={{ slug: brain.slug }}
-                activeOptions={{ exact: true, includeSearch: false }}
-                className={`${placeLink} px-[7px] desk:px-2.5`}
-              >
-                {tab.label}
-              </Link>
-            ))}
-          </nav>
         </>
       )}
       <p className="num flex h-7 flex-none items-center gap-2 text-quiet desk:ml-auto">
@@ -120,7 +98,6 @@ export function Brain() {
       <BrainBar brain={asked.data.brain} />
       <div className="grid gap-gutter p-gutter desk:grid-cols-[var(--spacing-left)_minmax(0,1fr)]">
         <Sections sections={asked.data.sections} />
-        <Outlet />
       </div>
     </>
   );

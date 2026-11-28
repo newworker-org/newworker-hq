@@ -32,8 +32,8 @@ describe("the month figure in the top bar", () => {
   it("on every page, and moving between pages does not ask again", async () => {
     const { count, user } = open("/brains");
     await waitFor(() => expect(figure()).not.toBeNull());
-    await user.click(bar().getByRole("link", { name: "QUEUE" }));
-    await headingIs("Queue");
+    await user.click(bar().getByRole("link", { name: "LIVE" }));
+    await headingIs("Live");
     expect(seen()).toBe("$37.59 of $150 · Nov");
     expect(count("GET /api/month")).toBe(1);
   });
@@ -58,9 +58,9 @@ describe("the month figure in the top bar", () => {
   });
 
   it("when the ask fails: no figure, and no alarm", async () => {
-    const { count } = open("/queue", { ...signedIn, "GET /api/month": [500, { error: "x" }] });
+    const { count } = open("/live", { ...signedIn, "GET /api/month": [500, { error: "x" }] });
     await waitFor(() => expect(count("GET /api/month")).toBe(1));
-    await headingIs("Queue");
+    await headingIs("Live");
     expect(figure()).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });

@@ -1,5 +1,5 @@
 # The questions a Brain tries to answer, by kind of Brain.
-# Taken from design/prototype/hq-preview-v3.html (Q and OWN.Q).
+# Taken from the first design preview (Q and OWN.Q). That preview is in git history.
 # "pnpm db:seed" loads this into the question table.
 # code: the section letter and a number. label: two or three words for the screen. body: the full question.
 

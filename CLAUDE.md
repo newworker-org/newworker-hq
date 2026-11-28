@@ -1,12 +1,12 @@
 # Rules for anyone, person or agent, working in this repository
 
-Read `docs/plan.md` and the pages in `docs/contracts/` before you write code. They are short.
+Read the pages in `docs/contracts/` before you write code. The plan is outside this repository: `newworker-hq/product/master-plan.md` and `backlog.md` in the project's files.
 
 ## Layout
 
 ```
 db/migrations/     numbered SQL. The database is the contract between the two services
-docs/              plan, contracts, decisions, the task board
+docs/              contracts, decisions, and pointers to the plan
 design/            the approved preview and the look
 config/            model routes, prices, budgets, sections and questions as files
 workers/           worker cards, one YAML file each
@@ -31,7 +31,7 @@ infra/             containers and deploy files
 
 ## How to work
 
-- One task from `docs/board.md`, one branch named `t/<task-id>-<short-name>`, one pull request.
+- One task from the board, one branch named `t/<task-id>-<short-name>`, one pull request.
 - Keep a pull request small enough to review in ten minutes. Tests come with the code.
 - Run the checks before you say done, and paste what they printed. "Should work" is not a result.
 - Say plainly what you did not do, and anything you found that the task did not expect.
