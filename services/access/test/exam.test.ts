@@ -15,10 +15,12 @@ import { describe, expect, it } from "vitest";
 import { readNeverLoad, underNeverLoad } from "../src/exam/folders.js";
 import { findLeaks, findQuestionCopies, prepare, windowsOf } from "../src/exam/guard.js";
 import { EXAM_MIX, mixProblems, readQuestionFile } from "../src/exam/questions.js";
-import { aimFor, scoreExam } from "../src/exam/score.js";
+import { aimFor, scoreExam as score } from "../src/exam/score.js";
 import { readSheet, renderSheet } from "../src/exam/sheet.js";
 
 const NEVER = readNeverLoad();
+const AIMS = { score: 14, of: 20 };
+const scoreExam = (rows: Parameters<typeof score>[0], aims = AIMS) => score(rows, aims);
 
 describe("the folders the load never takes", () => {
   it("the real list names the exam folder and product/proof", () => {
@@ -208,7 +210,11 @@ describe("the score", () => {
   });
 
   it("14 of 20 passes; 13.5 does not", () => {
-    expect(aimFor(20)).toBe(14);
+    expect(aimFor(20, AIMS)).toBe(14);
+    expect(aimFor(20, { score: 16, of: 20 })).toBe(16);
+    expect(
+      scoreExam(many(15, m("right")).concat(many(5, m("wrong"))), { score: 16, of: 20 }).passed,
+    ).toBe(false);
     expect(scoreExam([...many(14, m("right")), ...many(6, m("wrong"))]).passed).toBe(true);
     const r = scoreExam([...many(13, m("right")), m("partly"), ...many(6, m("wrong"))]);
     expect(r.score).toBe(13.5);
