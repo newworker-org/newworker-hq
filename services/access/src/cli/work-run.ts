@@ -63,10 +63,15 @@ export async function workRun(
       handlers: options.handlers ?? createHandlers(data),
     };
     let ticks = 0;
+    let saidCap: string | null = null;
     while (!stop && !(options.stopped?.() ?? false)) {
       const done = await tick(deps);
       ticks += 1;
       if (done.kind === "ran") say(`task ${done.task}: ${done.state}: ${done.why}`.slice(0, 300));
+      // The open run's cap keeps tasks waiting: said once, and again when it changes.
+      const capped = done.kind === "idle" ? (done.why ?? null) : null;
+      if (capped !== null && capped !== saidCap) say(capped);
+      saidCap = capped;
       if (once || (untilIdle && done.kind === "idle")) break;
       if (done.kind === "idle") await new Promise((r) => setTimeout(r, IDLE_MS));
     }

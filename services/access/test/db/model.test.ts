@@ -42,6 +42,7 @@ import { examTests } from "./exam.js";
 import { sampleTests } from "./exam-samples.js";
 import { followUpTests } from "./follow-ups.js";
 import { loopTests } from "./loop.js";
+import { namedRunTests } from "./named-run.js";
 import { readerTests } from "./reader.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
@@ -1993,3 +1994,4 @@ answerTests();
 examTests();
 sampleTests();
 chainTests();
+namedRunTests();

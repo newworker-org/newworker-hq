@@ -319,6 +319,7 @@ export async function runExam(
     try {
       const done = await tick(loop, taskId);
       if (done.kind === "ran") result = { state: done.state, why: done.why };
+      else if (done.why) result = { state: "not_taken", why: done.why };
     } catch (cause) {
       result = { state: "error", why: cause instanceof Error ? cause.message : String(cause) };
     }

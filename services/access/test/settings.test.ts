@@ -134,6 +134,76 @@ describe("the model wrapper's settings", () => {
     }
   });
 
+  describe("the key under either name (E7a)", () => {
+    const SECRET = "sk-ant-ornek-ORNEKSECRET-1234";
+
+    it("is read from HQ_MODEL_KEY when ANTHROPIC_API_KEY is missing or empty", () => {
+      for (const env of [
+        { HQ_MODEL_KEY: SECRET },
+        { ANTHROPIC_API_KEY: " ", HQ_MODEL_KEY: SECRET },
+      ]) {
+        expect(readModelSettings(env)).toEqual({ anthropicApiKey: SECRET, missing: null });
+      }
+    });
+
+    it("is read from HQ_MODEL_KEY when ANTHROPIC_API_KEY is the fake value a copied .env holds", () => {
+      const settings = readModelSettings({
+        ANTHROPIC_API_KEY: EXAMPLE_ANTHROPIC_KEY,
+        HQ_MODEL_KEY: SECRET,
+      });
+      expect(settings).toEqual({ anthropicApiKey: SECRET, missing: null });
+    });
+
+    it("ANTHROPIC_API_KEY is read first", () => {
+      const settings = readModelSettings({
+        ANTHROPIC_API_KEY: "sk-ant-first",
+        HQ_MODEL_KEY: SECRET,
+      });
+      expect(settings.anthropicApiKey).toBe("sk-ant-first");
+    });
+
+    it("HQ_MODEL_KEY with the fake value is refused, and the message names both", () => {
+      const settings = readModelSettings({ HQ_MODEL_KEY: EXAMPLE_ANTHROPIC_KEY });
+      expect(settings.anthropicApiKey).toBeNull();
+      expect(settings.missing).toBe(
+        "HQ_MODEL_KEY is still the fake value from .env.example and ANTHROPIC_API_KEY is not set.",
+      );
+      const both = readModelSettings({
+        ANTHROPIC_API_KEY: EXAMPLE_ANTHROPIC_KEY,
+        HQ_MODEL_KEY: EXAMPLE_ANTHROPIC_KEY,
+      });
+      expect(both.anthropicApiKey).toBeNull();
+      expect(both.missing).toMatch(/ANTHROPIC_API_KEY and HQ_MODEL_KEY are still the fake value/);
+    });
+
+    it("with neither set, the message names both", () => {
+      expect(readModelSettings({}).missing).toBe(
+        "Neither ANTHROPIC_API_KEY nor HQ_MODEL_KEY is set.",
+      );
+    });
+
+    it("HQ_MODEL_KEY gets the same checks, and no message holds any part of the key", () => {
+      for (const key of ["sk-ant-ORNEKSECRET\rabc", "sk ant ORNEKSECRET", "sk-ant-ORNEKSECRET-ö"]) {
+        const settings = readModelSettings({ HQ_MODEL_KEY: key });
+        expect(settings.anthropicApiKey).toBeNull();
+        expect(settings.missing).toMatch(/^HQ_MODEL_KEY holds .* not printable ASCII/);
+        expect(settings.missing).not.toContain("ORNEKSECRET");
+        expect(settings.missing).not.toContain("sk");
+      }
+    });
+
+    it("a broken first key is refused, not passed over for the second", () => {
+      const settings = readModelSettings({ ANTHROPIC_API_KEY: "sk ant", HQ_MODEL_KEY: SECRET });
+      expect(settings.anthropicApiKey).toBeNull();
+      expect(settings.missing).toMatch(/^ANTHROPIC_API_KEY holds/);
+    });
+
+    it(".env.example lists HQ_MODEL_KEY with the fake value", () => {
+      const example = readFileSync(join(import.meta.dirname, "..", "..", "..", ".env.example"));
+      expect(example.toString("utf8")).toContain(`\nHQ_MODEL_KEY=${EXAMPLE_ANTHROPIC_KEY}\n`);
+    });
+  });
+
   it("a key is taken as it is, without its outer spaces", () => {
     expect(readModelSettings({ ANTHROPIC_API_KEY: " ornek-key " })).toEqual({
       anthropicApiKey: "ornek-key",

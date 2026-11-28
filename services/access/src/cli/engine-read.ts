@@ -79,7 +79,7 @@ export async function engineRead(
       task,
     );
     if (done.kind === "idle") {
-      say("The task was not taken: the Reader may be switched off.");
+      say(done.why ?? "The task was not taken: the Reader may be switched off.");
       return 1;
     }
     say(`task ${done.task}: ${done.state}`);

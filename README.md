@@ -203,17 +203,19 @@ the day of `record.file_date` in UTC: the file's modification time, which `file:
 
 | Command | What it does |
 |---|---|
-| `pnpm model:try` | One real model call through the money wrapper (job `read`, a tiny fixed prompt), in a task for our own Brain with a cap of $0.01. The step shows on Live with its cost. It needs `ANTHROPIC_API_KEY` in `.env`; without one, or with the fake one from `.env.example`, it says so and calls nothing |
+| `pnpm model:try` | One real model call through the money wrapper (job `read`, a tiny fixed prompt), in a task for our own Brain with a cap of $0.01. The step shows on Live with its cost. It needs the key in `ANTHROPIC_API_KEY`, or in `HQ_MODEL_KEY` (read when the first is empty or still fake); without one, or with the fake one from `.env.example`, it says so and calls nothing |
 | `pnpm workers:sync` | Write the cards in `workers/` into the database. A new card is version 1 and runs at once. A changed card is a new version and runs at once; the old one is retired. The pull request that changed the file is the yes. A file that is not a card stops it, and nothing is written. Safe to repeat |
 | `pnpm work:run` | The worker loop: gives waiting follow-up tasks their money, then takes the next due task and runs its worker. Runs until Ctrl-C. `--once` for one round, `--until-idle` to stop when nothing is due. It needs `ANTHROPIC_API_KEY`. No worker has its code in the loop yet, so today it only gives follow-up tasks their money |
 | `pnpm engine:match <brain>` | Runs the Matcher once on one Brain (slug or id) and prints how many things it merged, suggested and kept apart. It calls no model, so it needs no key. Run `pnpm workers:sync` first so the Matcher's card is current |
 | `pnpm engine:samples draw --brain <slug> --sets <set map> --out <folder>` | Draws, with a fixed seed, the samples for the other three numbers (100 Checked facts and 20 Broken, 50 pairs, 10 text pieces) and writes a sheet for each. `read --marks <folder>` prints what the filled sheets say. No key needed. `pnpm engine:results --brain <slug> --marks <folder> --out <file.html>` writes the plain results page in Turkish |
+| `pnpm engine:run start <name>` | Opens a run with its own money cap, the line for `<name>` in `config/runs.yaml` (`proof`: 20 dollars). While it is open, every model call counts against it, from any command, worker or Brain. At 80 percent the call that gets there writes one step `flagged` and the command prints it. At 100 percent every further call is refused before anything is sent ("run cap reached"), and the loop takes no more tasks of workers that call a model; they wait, queued. One run is open at a time. `stop` closes it: nothing more counts. `show [name]` prints its money: spent, held, cap, percent. No key needed |
 | `pnpm engine:exam load <file> --brain <slug> --by <e-mail>` | Writes the exam's questions, frozen. `guard --brain <slug>` checks no passage holds a true answer. `run --brain <slug>` runs the exam through the Answer worker and writes a marking sheet (needs a key; it makes real calls). `marks <sheet> --by <e-mail>` reads the filled sheet back. Folders in `config/exam-folders.yaml` are never loaded into a Brain by `pnpm file:keep` |
 
 Every model call goes through `services/access/src/model/`. It takes the model from
 `model_route` by job and the price from `model_price` for the day (UTC). Before a call it checks
 three caps: the worker's own (`budget.usd` on its card in `workers/`, per run), the run's
-(`task.budget_usd`) and the month's (`budget` row `month`, over the calendar month in UTC). Over a
+(`task.budget_usd`) and the month's (`budget` row `month`, over the calendar month in UTC), and a
+fourth while a named run is open (`pnpm engine:run`). Over a
 cap, or with no price, it makes no call: it writes the step as `skipped`, stops the task, and opens
 a `spend` item in the Queue. It signs in as `hq_access`, like the service.
 

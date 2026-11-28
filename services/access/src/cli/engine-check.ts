@@ -72,7 +72,7 @@ export async function engineCheck(
       task,
     );
     if (done.kind === "idle") {
-      say("The task was not taken. Is the Checker switched off?");
+      say(done.why ?? "The task was not taken. Is the Checker switched off?");
       return 1;
     }
     say(`Task ${done.task}: ${done.state}. ${done.why}`);

@@ -73,6 +73,7 @@ import {
   sectionsOfBrain,
 } from "./reading.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
+import { lastRunName, openRun, type RunChange, runReport, startRun, stopRun } from "./runs.js";
 import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
@@ -103,10 +104,12 @@ export type {
   Reserved,
   ReserveView,
   Spend,
+  Warning,
   WrittenStep,
 } from "./money.js";
 export type { KeptClaim, RecordInfo } from "./reading.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
+export type { OpenRun, RunChange, RunReport } from "./runs.js";
 export { POOL_WAIT_MS, PoolWaitEnded } from "./tx.js";
 export type { NewTask } from "./work.js";
 
@@ -288,6 +291,34 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
     releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
+
+    // ---------- a named run with a cap of its own (src/data/runs.ts) ----------
+    /** The run that is open now, with its money. Null when none is. */
+    openRun: () => work(pool, (tx) => openRun(tx)),
+    /** The last run of this name, open or closed; with no name, the run opened last. */
+    runReport: async (name?: string) =>
+      work(pool, async (tx) => {
+        const which = name ?? (await lastRunName(tx));
+        return which === null ? null : runReport(tx, which);
+      }),
+    /** Opens a run under the month's lock. "refused" with a reason, also when the lock was busy. */
+    startRun: async (input: Parameters<typeof startRun>[1]): Promise<RunChange> => {
+      try {
+        return await work(pool, (tx) => startRun(tx, input));
+      } catch (cause) {
+        if (!lockTimedOut(cause)) throw cause;
+        return { kind: "refused", why: "the month's money was in use by other work; try again" };
+      }
+    },
+    /** Closes the open run under the month's lock. */
+    stopRun: async (input: Parameters<typeof stopRun>[1]): Promise<RunChange> => {
+      try {
+        return await work(pool, (tx) => stopRun(tx, input));
+      } catch (cause) {
+        if (!lockTimedOut(cause)) throw cause;
+        return { kind: "refused", why: "the month's money was in use by other work; try again" };
+      }
+    },
 
     // ---------- the worker loop ----------
     /**

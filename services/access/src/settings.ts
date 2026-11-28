@@ -138,29 +138,47 @@ export type ModelSettings = {
   missing: string | null;
 };
 
+/** The names the key may be under, in the order they are read. */
+export const MODEL_KEY_NAMES = ["ANTHROPIC_API_KEY", "HQ_MODEL_KEY"] as const;
+
 /**
  * The settings of the model wrapper (src/model/). Kept apart from Settings, so the key is
  * never part of what the rest of the service is handed.
+ *
+ * The key is read from ANTHROPIC_API_KEY first, else from HQ_MODEL_KEY (the name the cloud
+ * environment keeps it under). A name that is not set, or holds the fake value from
+ * .env.example, counts as no key there, and the next name is read (call: a .env copied from
+ * .env.example holds the fake value under the first name). A value with a space or a sign that is
+ * not printable ASCII is refused, and the next name is not read: a key there was meant. No message
+ * ever holds the key, nor any part of it.
  */
 export function readModelSettings(env: Env): ModelSettings {
-  const key = value(env, "ANTHROPIC_API_KEY");
-  if (key === null) {
-    return { anthropicApiKey: null, missing: "ANTHROPIC_API_KEY is not set." };
+  const [first, second] = MODEL_KEY_NAMES;
+  const fakes: string[] = [];
+  for (const name of MODEL_KEY_NAMES) {
+    const key = value(env, name);
+    if (key === null) continue;
+    // Printable ASCII and no space, as every real key is. Anything else could break a header,
+    // and an error about a broken header may carry the key into a log or a step.
+    if (!/^[!-~]+$/.test(key)) {
+      return {
+        anthropicApiKey: null,
+        missing: `${name} holds a space, a line break or a sign that is not printable ASCII.`,
+      };
+    }
+    if (key === EXAMPLE_ANTHROPIC_KEY) {
+      fakes.push(name);
+      continue;
+    }
+    return { anthropicApiKey: key, missing: null };
   }
-  // Printable ASCII and no space, as every real key is. Anything else could break a header, and
-  // an error about a broken header may carry the key into a log or a step.
-  if (!/^[!-~]+$/.test(key)) {
-    return {
-      anthropicApiKey: null,
-      missing:
-        "ANTHROPIC_API_KEY holds a space, a line break or a sign that is not printable ASCII.",
-    };
+  if (fakes.length === 0) {
+    return { anthropicApiKey: null, missing: `Neither ${first} nor ${second} is set.` };
   }
-  if (key === EXAMPLE_ANTHROPIC_KEY) {
-    return {
-      anthropicApiKey: null,
-      missing: "ANTHROPIC_API_KEY is still the fake value from .env.example.",
-    };
-  }
-  return { anthropicApiKey: key, missing: null };
+  const which = fakes.join(" and ");
+  const rest = fakes.length === 1 ? ` and ${fakes[0] === first ? second : first} is not set` : "";
+  return {
+    anthropicApiKey: null,
+    missing: `${which} ${fakes.length === 1 ? "is" : "are"} still the fake value from .env.example${rest}.`,
+  };
 }
