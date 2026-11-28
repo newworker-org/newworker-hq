@@ -32,15 +32,15 @@ export async function loadForMatch(
         where brain_id = $1 and kind in ('role', 'org', 'company', 'project')`,
       [brainId],
     );
-    // A key counts only on a live fact that is Checked or Confirmed. For an e-mail, the passage
-    // must name one person: every thing a live or proposed fact of that passage is about or points
-    // to, and is a person, is counted.
+    // A key counts only on a live fact that is Checked or Confirmed. Its passage must name one
+    // thing of its own kind (person, company or project): every thing a live or proposed fact of
+    // that passage is about or points to is counted. Names with no fact are not seen here.
     const keys = await tx.query<{
       id: string;
       about_id: string;
       key_kind: string;
       key_value: string;
-      persons: string;
+      named: string;
     }>(
       `select c.id::text, c.about_id::text, c.key_kind, c.key_value,
               case when c.passage_id is null then 0 else
@@ -49,9 +49,11 @@ export async function loadForMatch(
                      from claim x
                     where x.brain_id = $1 and x.passage_id = c.passage_id
                       and x.state in ('live', 'proposed')) n
-                  join thing t on t.id = n.thing_id and t.kind = 'role')
-              end::text as persons
-         from claim c
+                  join thing t on t.id = n.thing_id
+                  where (t.kind = 'role') = (me.kind = 'role')
+                    and (t.kind = 'project') = (me.kind = 'project'))
+              end::text as named
+         from claim c join thing me on me.id = c.about_id
         where c.brain_id = $1 and c.key_kind is not null and c.about_id is not null
           and c.state = 'live' and c.trust in ('checked', 'confirmed')`,
       [brainId],
@@ -88,7 +90,7 @@ export async function loadForMatch(
         aboutId: k.about_id,
         keyKind: k.key_kind,
         keyValue: k.key_value,
-        personsInPassage: Number(k.persons),
+        namedInPassage: Number(k.named),
       })),
       firstClaim: Object.fromEntries(first.map((f) => [f.about_id, f.id])),
       existing: existing.map((e) => ({
@@ -138,12 +140,20 @@ export async function applyMatches(
       if (action.kind === "merge") {
         let matchId = action.upgrades;
         if (matchId) {
-          await tx.query(
+          // The row now says which thing stays (a_id) and which went in (b_id), so undo is exact.
+          // A person may have refused it since the plan was read: then nothing is merged.
+          const up = await tx.query<{ id: string }>(
             `update thing_match set basis = 'hard_key', state = 'merged', evidence = $3::uuid[],
-                                    by_worker = $4
-              where brain_id = $1 and id = $2 and state = 'suggested'`,
-            [brainId, matchId, action.evidence, by.worker],
+                                    by_worker = $4, a_id = $5, b_id = $6
+              where brain_id = $1 and id = $2 and state = 'suggested' returning id::text`,
+            [brainId, matchId, action.evidence, by.worker, action.survivor, action.merged],
           );
+          if (up.length !== 1) {
+            throw new Error(
+              "a person decided this match while the Matcher ran: nothing was merged",
+            );
+          }
+          // Its Queue card is done. A card a person already closed stays as they left it.
           await tx.query(
             `update queue_item set state = 'done', decision = 'merged on an exact key'
               where brain_id = $1 and kind = 'match' and state = 'open'
@@ -209,11 +219,15 @@ export async function undoMerge(
     );
     const m = rows[0];
     if (!m) return false;
-    await tx.query(
+    // Whichever of the two points at the other comes out. None: the merge is not what the row says.
+    const out = await tx.query<{ id: string }>(
       `update thing set merged_into = null
-        where brain_id = $1 and id = $2 and merged_into = $3`,
-      [brainId, m.b_id, m.a_id],
+        where brain_id = $1 and ((id = $2 and merged_into = $3) or (id = $3 and merged_into = $2))
+        returning id::text`,
+      [brainId, m.a_id, m.b_id],
     );
+    if (out.length !== 1)
+      throw new Error("the merge could not be undone: the two things are not merged");
     return true;
   });
 }

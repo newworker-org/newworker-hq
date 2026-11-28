@@ -341,7 +341,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       brainId: string,
       by: { taskId: string; worker: string; attempts: number },
       sharedLocalParts: ReadonlySet<string>,
-      plan: (input: MatchInput) => MatchAction[],
+      plan: (input: MatchInput) => MatchAction[] | Promise<MatchAction[]>,
+      /** The steps of this run, written in the same piece of work: a merge is never missing from the log. */
+      steps: (input: MatchInput, applied: AppliedMatch[]) => NewStep[],
     ): Promise<{ input: MatchInput; applied: AppliedMatch[] }> =>
       work(pool, async (tx) => {
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
@@ -353,9 +355,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           tx,
           brainId,
           by,
-          plan(input),
+          await plan(input),
           (id) => kinds.get(id) ?? "",
         );
+        for (const step of steps(input, applied)) await writeStep(tx, step);
         return { input, applied };
       }),
     /** A person undoes a merge: both things as before, the pair refused for good. */

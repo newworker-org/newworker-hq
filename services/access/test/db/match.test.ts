@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import type { MatchAction } from "../../src/work/match.js";
+import { type MatchAction, planMatches } from "../../src/work/match.js";
 import { matcherHandler } from "../../src/work/matcher.js";
 import { tick } from "../../src/work/run.js";
 import { FakeModel } from "../support/model.js";
@@ -55,14 +55,15 @@ describe("the Matcher (E4)", () => {
     )[0]?.id ?? "";
 
   let tick_ = 0;
-  async function thing(brain: string, name: string, kind: string, stated?: number) {
+  async function thing(brain: string, name: string, kind: string, stated?: number, id?: string) {
     tick_ += 1;
     return (
       (
         await asOwner<{ id: string }>(
-          `insert into thing (brain_id, kind, name, section_code, sensitivity_stated, created_at)
-           values ($1, $2, $3, $4, $5, now() - make_interval(secs => 1000 - $6::int)) returning id::text`,
-          [brain, kind, name, kind === "role" ? "P" : "B", stated ?? null, tick_],
+          `insert into thing (id, brain_id, kind, name, section_code, sensitivity_stated, created_at)
+           values (coalesce($7::uuid, gen_random_uuid()), $1, $2, $3, $4, $5,
+                   now() - make_interval(secs => 1000 - $6::int)) returning id::text`,
+          [brain, kind, name, kind === "role" ? "P" : "B", stated ?? null, tick_, id ?? null],
           true,
         )
       )[0]?.id ?? ""
@@ -186,8 +187,8 @@ describe("the Matcher (E4)", () => {
     const b = await newBrain();
     const old = await thing(b, "Örnek Yapı A.Ş.", "org");
     const young = await thing(b, "Örnek Yapi Anonim", "company");
-    const c1 = await fact(b, old, null, ["tax_no", "1234567890"]);
-    const c2 = await fact(b, young, null, ["tax_no", "1234567890"]);
+    const c1 = await fact(b, old, await passageOf(b), ["tax_no", "1234567890"]);
+    const c2 = await fact(b, young, await passageOf(b), ["tax_no", "1234567890"]);
     const done = await run(b);
     expect(done.why).toBe("Merged 1, suggested 0, kept apart 0.");
     const m = await matches(b);
@@ -285,8 +286,8 @@ describe("the Matcher (E4)", () => {
     const b = await newBrain();
     const old = await thing(b, "Örnek Yapı A.Ş.", "org");
     const young = await thing(b, "Örnek Yapı", "org");
-    await fact(b, old, null, ["tax_no", "5555555555"]);
-    await fact(b, young, null, ["tax_no", "5555555555"]);
+    await fact(b, old, await passageOf(b), ["tax_no", "5555555555"]);
+    await fact(b, young, await passageOf(b), ["tax_no", "5555555555"]);
     await thing(b, "Örnek Ayşe", "role");
     await thing(b, "Örnek Ayşe", "role");
     await run(b);
@@ -306,8 +307,8 @@ describe("the Matcher (E4)", () => {
     const b = await newBrain();
     const old = await thing(b, "Örnek Yapı A.Ş.", "org");
     const young = await thing(b, "Örnek Yapı", "org", 3); // a level stated by hand
-    await fact(b, old, null, ["tax_no", "7777777777"]);
-    await fact(b, young, null, ["tax_no", "7777777777"]);
+    await fact(b, old, await passageOf(b), ["tax_no", "7777777777"]);
+    await fact(b, young, await passageOf(b), ["tax_no", "7777777777"]);
     const aboutOld = await fact(b, old, null);
     const levels = async () => ({
       t: await things(b),
@@ -376,6 +377,7 @@ describe("the Matcher (E4)", () => {
           { taskId: task?.id ?? "", worker: "matcher", attempts: 1 },
           SHARED,
           () => bad,
+          () => [],
         ),
       ).rejects.toThrow();
     }
@@ -389,16 +391,30 @@ describe("the Matcher (E4)", () => {
     const b = await newBrain();
     const old = await thing(b, "Örnek Yapı A.Ş.", "org");
     const young = await thing(b, "Örnek Yapı", "org");
-    await fact(b, old, null, ["tax_no", "3333333333"]);
-    await fact(b, young, null, ["tax_no", "3333333333"]);
+    await fact(b, old, await passageOf(b), ["tax_no", "3333333333"]);
+    await fact(b, young, await passageOf(b), ["tax_no", "3333333333"]);
     await thing(b, "Örnek Ayşe", "role");
     await thing(b, "Örnek Ayşe", "role");
     const x = await thing(b, "Örnek Mavi", "org");
     const y = await thing(b, "Örnek Mavi", "org");
-    await fact(b, x, null, ["tax_no", "1"]);
-    await fact(b, y, null, ["tax_no", "2"]);
+    await fact(b, x, await passageOf(b), ["tax_no", "1"]);
+    await fact(b, y, await passageOf(b), ["tax_no", "2"]);
+    const z1 = await thing(b, "Örnek Zeynep", "role");
+    const z2 = await thing(b, "Örnek Zeynep", "role");
+    const person = (
+      await asOwner<{ id: string }>(
+        "insert into person (email, name) values ($1, 'Örnek Kişi') returning id::text",
+        [`${unique()}@example.com`],
+      )
+    )[0]?.id;
+    await asOwner(
+      `insert into thing_match (brain_id, a_id, b_id, basis, state, decided_by, decided_at)
+       values ($1, $2, $3, 'suggested', 'refused', $4, now())`,
+      [b, z1, z2, person],
+      true,
+    );
     const { task, why } = await run(b);
-    expect(why).toBe("Merged 1, suggested 1, kept apart 1.");
+    expect(why).toBe("Merged 1, suggested 2, kept apart 1.");
     const steps = await asOwner<{
       kind: string;
       verb: string;
@@ -409,7 +425,13 @@ describe("the Matcher (E4)", () => {
       "select kind, verb, cost_usd::text, model, state from run_step where task_id = $1 order by n",
       [task],
     );
-    expect(steps.map((s) => s.verb).sort()).toEqual(["flagged", "merged", "read", "skipped"]);
+    expect(steps.map((s) => s.verb).sort()).toEqual([
+      "flagged",
+      "flagged",
+      "merged",
+      "read",
+      "skipped",
+    ]);
     expect(steps.every((s) => Number(s.cost_usd) === 0 && s.model === null)).toBe(true);
   });
 
@@ -421,5 +443,134 @@ describe("the Matcher (E4)", () => {
     expect(done.why).toBe("Dry run. Merged 0, suggested 1, kept apart 0.");
     expect(await matches(b)).toEqual([]);
     expect(await queue(b)).toEqual([]);
+  });
+
+  it("undo after a suggestion became a merge restores both things, whichever has the larger id (E4 fix 1)", async () => {
+    const person = (
+      await asOwner<{ id: string }>(
+        "insert into person (email, name) values ($1, 'Örnek Kişi') returning id::text",
+        [`${unique()}@example.com`],
+      )
+    )[0]?.id as string;
+    for (const survivorHasLargerId of [true, false, true, false, true, false]) {
+      const b = await newBrain();
+      const big = `ffffffff-ffff-4fff-8fff-${unique()
+        .replace(/[^0-9a-f]/g, "0")
+        .padEnd(12, "0")
+        .slice(-12)}`;
+      const small = `00000000-0000-4000-8000-${unique()
+        .replace(/[^0-9a-f]/g, "0")
+        .padEnd(12, "0")
+        .slice(-12)}`;
+      // created first: the older thing, which stays
+      const old = await thing(
+        b,
+        "Örnek Yapı A.Ş.",
+        "org",
+        undefined,
+        survivorHasLargerId ? big : small,
+      );
+      const young = await thing(
+        b,
+        "Örnek Yapı",
+        "org",
+        undefined,
+        survivorHasLargerId ? small : big,
+      );
+      await run(b); // names alike, no key: a suggestion first
+      expect((await matches(b))[0]).toMatchObject({ state: "suggested" });
+      await fact(b, old, await passageOf(b), ["tax_no", "4444444444"]);
+      await fact(b, young, await passageOf(b), ["tax_no", "4444444444"]);
+      await run(b); // the key turns the suggestion into a merge
+      const m = (await matches(b))[0];
+      expect(m).toMatchObject({ basis: "hard_key", state: "merged", a_id: old, b_id: young });
+      expect((await things(b)).find((t) => t.id === young)?.merged_into).toBe(old);
+      expect(await data.undoMerge(b, m?.id ?? "", person)).toBe(true);
+      expect((await things(b)).every((t) => t.merged_into === null)).toBe(true);
+      expect((await matches(b))[0]).toMatchObject({ state: "refused" });
+    }
+  });
+
+  it("a person's refusal while the Matcher runs wins: nothing is merged and no step is written (E4 fix 2)", async () => {
+    const b = await newBrain();
+    const old = await thing(b, "Örnek Yapı A.Ş.", "org");
+    const young = await thing(b, "Örnek Yapı", "org");
+    await run(b); // a suggestion waits
+    const person = (
+      await asOwner<{ id: string }>(
+        "insert into person (email, name) values ($1, 'Örnek Kişi') returning id::text",
+        [`${unique()}@example.com`],
+      )
+    )[0]?.id;
+    await fact(b, old, await passageOf(b), ["tax_no", "6666666666"]);
+    await fact(b, young, await passageOf(b), ["tax_no", "6666666666"]);
+    const task = (
+      await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, state, attempts)
+         values ($1, 'matcher', 'match', 'hand', 0, 'running', 1) returning id::text`,
+        [b],
+      )
+    )[0]?.id as string;
+    await expect(
+      data.matchBrain(
+        b,
+        { taskId: task, worker: "matcher", attempts: 1 },
+        SHARED,
+        async (loaded) => {
+          const plan = planMatches(loaded); // read before the refusal ...
+          await asOwner(
+            `update thing_match set state = 'refused', decided_by = $2, decided_at = now()
+              where brain_id = $1`,
+            [b, person],
+            true,
+          );
+          return plan; // ... written after it
+        },
+        () => [
+          {
+            taskId: task,
+            worker: "matcher",
+            workerVersion: 1,
+            kind: "note",
+            verb: "read",
+            target: "x",
+            state: "ok",
+            model: null,
+            tokensIn: null,
+            tokensOut: null,
+            tokensCacheRead: null,
+            tokensCacheWrite: null,
+            tokensCacheWrite1h: null,
+            costUsd: "0",
+            ms: null,
+            error: null,
+            message: null,
+            at: new Date(),
+          },
+        ],
+      ),
+    ).rejects.toThrow(/decided this match/);
+    expect((await things(b)).every((t) => t.merged_into === null)).toBe(true);
+    expect((await matches(b))[0]).toMatchObject({ state: "refused", basis: "suggested" });
+    const steps = await asOwner("select 1 from run_step where task_id = $1", [task]);
+    expect(steps).toEqual([]);
+  });
+
+  it("a merge carries its keys: a chain merges in one run, and a second run changes nothing (E4 fix 5)", async () => {
+    const b = await newBrain();
+    const a = await thing(b, "Örnek Alfa", "org");
+    const m = await thing(b, "Örnek Beta", "org");
+    const c = await thing(b, "Örnek Gama", "org");
+    await fact(b, a, await passageOf(b), ["tax_no", "1010101010"]);
+    await fact(b, m, await passageOf(b), ["tax_no", "1010101010"]);
+    await fact(b, m, await passageOf(b), ["registry_no", "r9"]);
+    await fact(b, c, await passageOf(b), ["registry_no", "r9"]);
+    const first = await run(b);
+    expect(first.why).toBe("Merged 2, suggested 0, kept apart 0.");
+    const snapshot = async () => ({ m: await matches(b), t: await things(b), q: await queue(b) });
+    const before = await snapshot();
+    expect((await run(b)).why).toBe("Merged 0, suggested 0, kept apart 0.");
+    expect(await snapshot()).toEqual(before);
+    expect(before.t.filter((t) => t.merged_into === null)).toHaveLength(1);
   });
 });

@@ -42,8 +42,12 @@ export type MatchKey = {
   aboutId: string;
   keyKind: string;
   keyValue: string;
-  /** For an e-mail: how many people the key's passage names. One is needed. 0: it has no passage. */
-  personsInPassage: number;
+  /**
+   * How many things of the key's own kind (people, companies or projects) the key's passage names,
+   * by the facts written from it. One is needed. 0: it has no passage. Names that are only in the
+   * text, with no fact, are not counted.
+   */
+  namedInPassage: number;
 };
 
 export type MatchExisting = {
@@ -90,10 +94,16 @@ export function fold(text: string): string {
     .trim();
 }
 
-/** The part before the "@", folded the same way. */
-function localPart(address: string): string {
+/**
+ * Whether the part before the "@" belongs to a team: all of it, or its first word, is on the list
+ * ("info", "info.tr", "destek2" and "satis-ekibi" are team boxes). Words split at ".", "-", "_"
+ * and digits.
+ */
+function isShared(address: string, list: ReadonlySet<string>): boolean {
   const at = address.lastIndexOf("@");
-  return fold(at < 0 ? address : address.slice(0, at)).replace(/ /g, "");
+  const part = at < 0 ? address : address.slice(0, at);
+  const words = fold(part.replace(/\d+/g, " ")).split(" ").filter(Boolean);
+  return list.has(words.join("")) || (words[0] !== undefined && list.has(words[0]));
 }
 
 const kindOf = (id: string) => id.split("|")[1]?.split(":")[0] ?? "";
@@ -173,6 +183,10 @@ export function planMatches(input: MatchInput): MatchAction[] {
   const known = new Map<string, MatchExisting>();
   for (const e of input.existing) known.set(pairKey(e.aId, e.bId), e);
 
+  const refused = new Set(
+    input.existing.filter((e) => e.state === "refused").map((e) => pairKey(e.aId, e.bId)),
+  );
+
   // Keys, by the thing they stand on today (a merged thing's keys count for the one it went into).
   type Held = { value: string; claims: string[]; single: boolean };
   const held = new Map<string, Map<string, Held>>(); // root id -> "kind:value" -> held
@@ -180,13 +194,13 @@ export function planMatches(input: MatchInput): MatchAction[] {
   for (const k of input.keys) {
     const c = classOf(k.aboutId);
     if (!c || !KEYS_OF[c].includes(k.keyKind)) continue;
-    if (k.keyKind === "email" && input.sharedLocalParts.has(localPart(k.keyValue))) continue;
+    if (k.keyKind === "email" && isShared(k.keyValue, input.sharedLocalParts)) continue;
     const r = root(k.aboutId);
     const id = `${c}|${k.keyKind}:${k.keyValue}`;
     const mine = held.get(r) ?? new Map<string, Held>();
     const was = mine.get(id) ?? { value: k.keyValue, claims: [], single: false };
     was.claims.push(k.claimId);
-    if (k.personsInPassage === 1) was.single = true;
+    if (k.namedInPassage === 1) was.single = true;
     mine.set(id, was);
     held.set(r, mine);
     rootsOfValue.set(id, (rootsOfValue.get(id) ?? new Set()).add(r));
@@ -209,6 +223,12 @@ export function planMatches(input: MatchInput): MatchAction[] {
       (members.get(b) ?? []).some((n) => nearKeys.has(pairKey(m, n))),
     );
 
+  /** A person refused a match between any thing under one root and any thing under the other. */
+  const refusedBetween = (a: string, b: string) =>
+    (members.get(a) ?? []).some((m) =>
+      (members.get(b) ?? []).some((n) => refused.has(pairKey(m, n))),
+    );
+
   // Candidate pairs: same key value, or near names. Sorted, so the answer does not depend on order.
   const candidates = new Map<string, { a: string; b: string }>();
   const add = (x: string, y: string) => {
@@ -225,7 +245,7 @@ export function planMatches(input: MatchInput): MatchAction[] {
   }
   for (const p of index.pairs) add(p.a, p.b);
 
-  const keyedClaims = (r: string, id: string) => held.get(r)?.get(id)?.claims ?? [];
+  const kindsOfHeld = (r: string) => new Set([...(held.get(r)?.keys() ?? [])].map(kindOf));
   const evidenceOf = (a: string, b: string) => [
     ...new Set([input.firstClaim[a], input.firstClaim[b]].filter((c): c is string => !!c)),
   ];
@@ -256,27 +276,53 @@ export function planMatches(input: MatchInput): MatchAction[] {
       const kind = kindOf(id);
       const ha = held.get(a)?.get(id) as Held;
       const hb = held.get(b)?.get(id) as Held;
-      if (c === "person") {
-        // One address and one name in each passage, and names that fit: else it is a suggestion.
-        if (ha.single && hb.single && near(a, b)) {
-          hard = {
-            evidence: [...ha.claims, ...hb.claims],
-            why: `the same work e-mail, each time in a passage with one name`,
-          };
-          break;
-        }
-      } else {
-        hard = {
-          evidence: [...ha.claims, ...hb.claims],
-          why: `the same ${kind.replace("_", " ")}`,
-        };
-        break;
-      }
+      // A person: one name in each passage, and names that fit. A company or project: one of its
+      // kind in each passage, or names that fit. Else a person decides.
+      const safe =
+        c === "person"
+          ? ha.single && hb.single && near(a, b)
+          : (ha.single && hb.single) || near(a, b);
+      if (!safe) continue;
+      hard = {
+        evidence: [...ha.claims, ...hb.claims],
+        why:
+          c === "person"
+            ? "the same work e-mail, each time in a passage with one name"
+            : `the same ${kind.replace("_", " ")}`,
+      };
+      break;
     }
-    if (hard) {
+    // Numbers of one kind that differ (a company or project): never merged alone.
+    const differ =
+      c === "person"
+        ? []
+        : [...kindsOfHeld(a)].filter(
+            (kind) => kindsOfHeld(b).has(kind) && !shared.some((id) => kindOf(id) === kind),
+          );
+    const blocker = refusedBetween(a, b)
+      ? "a person refused a match between these two groups of things"
+      : differ.length > 0
+        ? "numbers of the same kind that differ"
+        : null;
+    if (hard && !blocker) {
       const [older, newer] = olderFirst(thing.get(a) as MatchThing, thing.get(b) as MatchThing);
       parent.set(newer, older);
       members.set(older, [...(members.get(older) ?? []), ...(members.get(newer) ?? [])]);
+      // The survivor now holds the keys of the thing merged into it, so a later pair sees them.
+      const into = held.get(older) ?? new Map<string, Held>();
+      for (const [id, h] of held.get(newer) ?? []) {
+        const was = into.get(id);
+        into.set(id, {
+          value: h.value,
+          claims: [...(was?.claims ?? []), ...h.claims],
+          single: (was?.single ?? false) || h.single,
+        });
+        const roots = rootsOfValue.get(id);
+        roots?.delete(newer);
+        roots?.add(older);
+      }
+      held.set(older, into);
+      held.delete(newer);
       actions.push({
         kind: "merge",
         survivor: older,
@@ -289,31 +335,22 @@ export function planMatches(input: MatchInput): MatchAction[] {
     }
     if (before) continue; // a suggestion that already waits stays as it is
 
-    // A company or project with two different numbers of the same kind is two things.
-    if (c !== "person") {
-      const kindsOf = (r: string) => new Set([...(held.get(r)?.keys() ?? [])].map(kindOf));
-      const kb = kindsOf(b);
-      if ([...kindsOf(a)].some((kind) => kb.has(kind))) {
-        actions.push({
-          kind: "apart",
-          a,
-          b,
-          why: "the same kind of number, with different values",
-        });
-        continue;
-      }
-    }
-    // Same address on both but not safe to merge on, or near names: a person decides.
+    // A person decides: a key that is not safe to merge on, differing numbers, or near names.
     const viaKey = shared.length > 0;
-    const evidence = viaKey
-      ? [...new Set(shared.flatMap((id) => [...keyedClaims(a, id), ...keyedClaims(b, id)]))]
-      : evidenceOf(a, b);
+    const keyClaims = [
+      ...new Set(
+        [a, b].flatMap((r) => [...(held.get(r)?.values() ?? [])].flatMap((h) => h.claims)),
+      ),
+    ];
+    const evidence = viaKey || differ.length > 0 ? keyClaims : evidenceOf(a, b);
     actions.push({
       kind: "suggest",
       a,
       b,
       evidence,
-      why: viaKey ? "one address stands for two names" : "the names are alike and there is no key",
+      why:
+        blocker ??
+        (viaKey ? "one key is not enough to merge on" : "the names are alike and there is no key"),
     });
   }
   return actions;
