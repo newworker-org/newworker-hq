@@ -49,7 +49,8 @@ const SAMPLES: Record<string, Samples> = {
   },
   // The driver returns a date as a Date at local midnight. A row holds it as text.
   date: { good: [new Date(2026, 10, 26)], bad: ["x", 42], reads: (out) => out === "2026-11-26" },
-  jsonb: { good: [{ a: 1 }], bad: [] }, // any JSON value is possible, so nothing is "never returned"
+  // Any JSON value is possible, so nothing is "never returned". A list for a column held to one (answer.known).
+  jsonb: { good: [{ a: 1 }, ["x"]], bad: [] },
   _text: { good: [["x"]], bad: ["x", [1]] },
   _uuid: { good: [["00000000-0000-0000-0000-000000000001"]], bad: ["x", ["x"], [1]] },
 };

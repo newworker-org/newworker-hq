@@ -16,6 +16,30 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Run | `task` | One piece of work for one worker. The table is also the queue |
 | Step | `run_step` | One thing a worker did, with its cost. The event log. A model step carries the id of its call (`call_id`) |
 | Queue item | `queue_item` | Something that waits for a person |
+| Match | `thing_match` | Two things that may be one, with why (a hard key, or a suggestion) and what was decided |
+| Answer | `answer` | One answer to a question: what is Known, the Thinking, and whether anything was found |
+| Packet | `answer_fact` | The facts an answer saw and used. This table is the proof of an answer, not its text |
+| Exam question | `exam_question` | A question with its true answer, written by a person before the engine answers |
+| Exam run, mark | `exam_run`, `exam_mark` | One run of the exam, and a person's mark for each question |
+
+## The engine's words (migration 0006)
+
+On screen and in documents these words are used. The table keeps its old name, because every key, rule, probe and both services name it.
+
+| On screen | In the table | Why the table keeps its name |
+|---|---|---|
+| Fact | `claim` (any kind) | A rename buys nothing. The 14 kinds stay as its sub-kind |
+| Area | `section` | Same reason, and the tree of areas is not built yet |
+| Person | `thing.kind = 'role'` | Rule 6 hangs level 3 on it |
+| Company | `thing.kind` `org` or `company` | Two kinds already hold companies. Merging the values would touch old rows |
+| Source lines | `passage.start_char`, `end_char` | Characters are exact. Lines are a way to show them |
+| Retired | `state` `superseded` or `rejected` | Rule 2 ("nothing is deleted") is written on these |
+| Draft, Checked, Confirmed | `claim.trust` | New, named plainly |
+| In clash | a `clashes` tie whose two claims are both `live`, with periods that overlap | Worked out, never stored |
+| Old | `claim.true_to` in the past | Worked out, never stored |
+| Run (a worker's) | `task` | Already so |
+| Log line | `run_step` (and `audit`) | One log, no second (`events.md`) |
+| Agent | worker, `worker_card` | "Ajan" on screen. The code word stays |
 
 ## Claim kinds
 
@@ -25,7 +49,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The six knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
@@ -37,6 +61,42 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 10. **Share links are capped in the database.** A request that comes through a share link has its own account. Of our data it can reach only what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing, and so does a link to an archived Brain. What that account can still do to the server itself is listed there too.
 11. **When it was true.** A claim carries `true_from`, `true_to` and `date_basis`. `created_at` is when the Brain learned it. Five rules set the period: a date stated in the text is used as written (`stated`). A relative date such as "last week" is resolved against the document's date, never against today (`relative`). A present-tense statement with no date starts at the document's date (`assumed`). A document with no date takes the file's own date and a low grade (`file`): that is `record.file_date`, the file's original modification time, given at the Keep step (see `intake.md`). Never the day the copy was made. A date is never guessed from an unrelated event. A newer claim closes an older one by setting its `true_to`. Nothing is deleted.
 12. **One person per address.** `person.email` is kept with A to Z in small letters and no space, tab or line break anywhere. The database refuses any other form, and the address is unique. Code writes it in that form and looks it up the same way.
+
+## A fact's trust, and who checks it (migration 0006)
+
+A claim has two things that say where it stands. `state` says whether it is current (rule 2 and the share rule hang on it). `trust` says how far it is believed:
+
+| `trust` | Means | Needs |
+|---|---|---|
+| `draft` | Written, not yet checked. Every claim from before 0006 is a draft | nothing |
+| `checked` | Another worker tried to break it, and it held | `check_verdict = 'holds'`, a checker and a time |
+| `confirmed` | A person said it is right | `confirmed_by` and `confirmed_at` |
+
+**The writer is never the approver.** The database holds this for every writer, with checks in the row:
+
+- `checked_by_worker` is never the claim's own `worker`. A Reader cannot check its own facts.
+- `confirmed_by` is never the claim's own `created_by`. A person cannot confirm what they told.
+- A verdict (`check_verdict`: `holds`, `broken`, `not_sure`) always names its checker (`checked_by_worker`, `checked_by_version`) and its time (`checked_at`). `checked_task_id` is the Checker's task, in the same Brain.
+- A claim that is `rejected` after the verdict `broken` says why in `retired_reason`. Code also fills it for a person's "Wrong" and when a claim is `superseded`.
+
+**The exact quote.** `claim.quote` holds the source's own words, copied. A worker's claim with a passage must have one that is not empty: the database refuses it otherwise. Code checks that the quote is found in the passage, word for word. Claims from before 0006 took their passage's whole text as their quote.
+
+**Hard keys.** A key is a fact with its source and its level: `key_kind` (`email`, `tax_no`, `registry_no`, `contract_no`) and `key_value`, both or neither. The value is kept in one written form, like `person.email`: no A to Z in capitals, no space, tab or line break. An e-mail key is personal data: its writer states level 3 or more (`sensitivity_stated`). A name alone is never a key.
+
+**In clash and Old** are worked out when they are shown, never stored: in clash is a `clashes` tie whose two claims are both `live` with periods that overlap; old is a `true_to` in the past.
+
+## Matches, answers and the exam (migration 0006)
+
+Six new knowledge tables. Each has a `brain_id` and is sealed exactly like the six of rule 1. Everything one of them points at is in the same Brain, by a key. The access service reads, adds and changes them in the Brain it named, and never deletes. The erase rights read and delete them. The record service and a share link get nothing on them.
+
+- **`thing_match`**: two things that may be one (`a_id`, `b_id`), its `basis` (`hard_key` or `suggested`), the claim ids behind it (`evidence`), its `state` (`suggested`, `merged`, `refused`), the worker that found it, and the person who decided. One row per pair, in either order, so a refused pair is never suggested again. A match by a hard key may be merged by the Matcher alone. A suggestion is merged or refused only by a person, with a time. `evidence` is a list with no key behind it: code never trusts it alone. A merge sets `thing.merged_into` and never rewrites `claim.about_id`, so each fact keeps its first thing and undo is exact. The Queue card for a match is a `queue_item` of kind `match`, with ids only in `payload`.
+- **`answer`**: the `task` it was made in (time, cost and model are that task's steps, never copied), the `question`, who asked, `known` (a list of sentences), `thinking`, `found` (false: "not in this Brain yet", with a `gap` claim), `ms_total`, `oldest_fact`, `from_kept`. Its level is worked out, never written: the highest level of the facts in its packet, never below 2. When the level of one of those facts changes, the answer follows.
+- **`answer_fact`**: one fact in an answer's packet. `use` is `seen` or `used`. `sentence` is the Known sentence that names it, counted from 0. Adding a fact raises its answer's level at once. This table is the proof of an answer. The ids inside `known` are not.
+- **`exam_question`**: which `exam` (`brain`, `team`, `system`), its `kind` (`lookup`, `count`, `across`, `over_time`, `refuse`), the question, its `true_answer` and who wrote it when, what its asker may see (`asked_as_level`, `asked_as_sections`, standing in for role and area until wave 5), `frozen`, and its level (`sensitivity_stated`, no default). Once a question is frozen, the database refuses a change to its words, true answer, kind, exam, what its asker may see, or the freeze itself. Only its level may still rise. No worker tool reads this table. That is held in code, with a test.
+- **`exam_run`**: who started it and when, a `snapshot` of the card versions and routes it used, its `score`.
+- **`exam_mark`**: one question in one run, its answer, what code checked (`code_check`), the `mark` (`right`, `partly`, `wrong`, `missed`), `made_up`, `leak`, `why` (`fact_missing`, `fact_wrong`, `wording`). A mark is empty until a person gives it, and then names who and when.
+
+New values with 0006: `thing.kind` adds `product` and `brand`. `task.kind` adds `check`, `match` and `exam`. `queue_item.kind` adds `match`.
 
 ## Money in a task
 
@@ -75,12 +135,12 @@ Only two levels are written by code. Every other level is worked out by the data
 
 Only this, in the one Brain the link belongs to:
 
-- **Claims** that are level 2 or lower, `live`, marked `seen_by = 'room'`, and in a section the link lists. A section that is `us_only`, or has a floor above 2, is left out whatever the link lists. So People can never be shown.
+- **Claims** that are level 2 or lower, `live`, `checked` or `confirmed` (never a draft), marked `seen_by = 'room'`, and in a section the link lists. A section that is `us_only`, or has a floor above 2, is left out whatever the link lists. So People can never be shown.
 - **A record, a passage or a thing** only when one of those claims rests on it or names it, and it is itself level 2 or lower. A thing must also sit in a section the link may show. A person is never shown.
 - **Sections and questions** only of the sections it may show, and only of its own Brain's kind. Without a good link it reads none.
 - **Its own Brain's name.** Not the names of other Brains, and not its state. It can tell its Brain's kind (a company, a sector or our own), because it reads that kind's sections.
-- **Not everything in a row.** It cannot read who or which worker wrote a claim, where a file is stored, or a Brain's summary.
-- **No summaries**, no people, no tasks, no steps, nothing else.
+- **Not everything in a row.** It cannot read who or which worker wrote a claim, where a file is stored, or a Brain's summary. Nor a claim's quote, key, trust, checker, verdict, confirmer or reason for retiring: no column added since 0002 is granted to it.
+- **No summaries**, no answers, no matches, no exam, no people, no tasks, no steps, nothing else.
 
 A link stops reading when it runs out, from the next statement on, also inside a piece of work that is still open. The same when it is revoked or its Brain is archived, at the default isolation level. A piece of work at `repeatable read` or `serializable` would keep reading until it ends, so the data modules never ask for those levels, and a test in each service checks it.
 
@@ -113,7 +173,8 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | Table | Record service (Python) | Access service (TypeScript) |
 |---|---|---|
 | `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting). Reads `record.file_date` and may not write it: the file's own date comes from the sender, at the Keep step, not from the file it reads. What the file says of its own date goes into `doc_date`, which it writes | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
-| `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits) |
+| `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits). Since 0006 also the Reader's drafts, the Checker's verdicts, a person's confirmation, hard keys and merges |
+| `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
@@ -139,7 +200,9 @@ When the record service ends a task, it may start the next one, the way a card's
 
 It cannot read the task it made. Write it with `insert … on conflict do nothing` and no conflict target: a second one for the same parent and worker is then skipped. A conflict target (`on conflict (…)`) makes PostgreSQL check the new row against the read rules, and the record service may not read a task of another worker, so that form is refused. The same holds for `on conflict (task_id, n)` on a step: it works only with the step's Brain named.
 
-**Where its money comes from.** A follow-up task starts with budget 0 and state `waiting`, so nothing runs it yet. The access service's worker loop must give it its money and start it: the `budget` on the worker's current card, inside the month's cap, then state `queued`. The loop takes exactly the tasks with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null` and `budget_usd = 0`, and no other task that waits. That loop is not built yet (task A2 on the board). Until then follow-up tasks wait and cost nothing.
+**Where its money comes from.** A follow-up task starts with budget 0 and state `waiting`, so nothing runs it yet. The access service's worker loop must give it its money and start it: the `budget` on the worker's current card, inside the month's cap, then state `queued`. The loop takes exactly the tasks with `state = 'waiting'`, `trigger = 'event'`, `parent_id is not null`, `budget_usd = 0` and `made_by = 'hq_ingest'`, and no other task that waits. A2 built the loop without the last part; task C8 adds it.
+
+**Who made a task.** `task.made_by` names the rights a task was written with: `hq_ingest` for the record service, `hq_app` for the access service. The database writes it on every insert and keeps it on every update, whatever a login sends. Tasks from before 0006 are `unknown`. So a task the access service writes in the same shape is never funded as a follow-up.
 
 ## Accounts in the database
 
@@ -150,7 +213,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the six knowledge tables. It adds and changes nothing |
+| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the twelve knowledge tables. It adds and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -195,7 +258,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing.** The rights `hq_maint` can read and delete rows of the six knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (E1 on the board) and its own migration.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the twelve knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
 
 ## Changing this contract
 
