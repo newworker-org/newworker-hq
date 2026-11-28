@@ -8,7 +8,7 @@
 -- Probes 109 to 119 came with migration 0005 and stand together in part 5c.
 -- Probes 120 to 153 came with migration 0006 and stand together in part 5d. Since 0006 a worker's claim
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
--- Probes 154 to 161 came with migration 0007 and stand together in part 6b.
+-- Probes 154 to 162 came with migration 0007 and stand together in part 6b.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1083,6 +1083,20 @@ select pg_temp.all_fail('p161 a loop of merges is refused by the database: into 
   $q$update thing set merged_into = '00000000-0000-0000-0000-000000000163' where name = 'Örnek chain end'$q$,
   $q$update thing set merged_into = '00000000-0000-0000-0000-000000000162' where name = 'Örnek chain end'$q$,
   $q$update thing set merged_into = '00000000-0000-0000-0000-000000000162' where name = 'Örnek chain middle'$q$]);
+-- A thing written already merged (one insert, no update) raises its survivor too.
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into thing (id, brain_id, kind, name, section_code, merged_into) values
+  ('00000000-0000-0000-0000-000000000167', current_brain(), 'org', 'Örnek written merged', 'P', '00000000-0000-0000-0000-0000000000e1');
+select set_config('probe.merged_on_insert', (select sensitivity || ' ' || (select sensitivity from claim where short = 'public fact') from thing where name = 'Örnek unit'), true) as _;
+reset role;
+set local role hq_share;
+select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select pg_temp.same('p162 a thing written already merged raises its survivor and the claims about it, and a share link then reads neither',
+  current_setting('probe.merged_on_insert') || ' | '
+  || (select count(*) from thing where name = 'Örnek unit') || ' ' || (select count(*) from claim where short = 'public fact'),
+  '3 3 | 0 0');
+reset role;
 rollback to savepoint probe_merge;
 
 -- ---------- 7. the shape of the database ----------

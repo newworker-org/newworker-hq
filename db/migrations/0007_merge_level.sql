@@ -28,6 +28,10 @@ set local hq.all_brains = 'on';
 -- same transaction (part 2). A row is updated by one writer at a time, and under "read committed" the
 -- second one runs this function again after the first has committed, on a fresh view. So the level it
 -- reads from the merged-in things is never an old, lower one. Same rule as 0002, section_floor.
+-- The things merged into one thing are looked up on every write of a thing. Most things are merged into
+-- nothing, so only the merged ones are in this index.
+create index thing_merged_into on thing (merged_into) where merged_into is not null;
+
 create function thing_merged_level() returns trigger language plpgsql
   set search_path = pg_catalog, public, pg_temp as $$
 declare
