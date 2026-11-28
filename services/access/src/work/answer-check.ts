@@ -239,7 +239,25 @@ export type Amount = {
   currency: string | null;
   /** A year: 1900 to 2100, no scale, no currency, with a suffix or "yılı" after it. */
   year: boolean;
+  /** The hedges next to the number (yaklaşık, kadar, fazla ...), sorted and joined. "" for none. */
+  hedge: string;
 };
+
+/** Words that make a number approximate or a limit. Broad on purpose: a refusal only moves a sentence to Thinking. */
+const HEDGES =
+  /^(yaklasik\w*|civar\w*|tahmin\w*|takriben|neredeyse|nerdeyse|kadar|fazla\w*|az|azami|asgari|uzeri\w*|ustu\w*|ustun\w*|altinda|altina|altindan|ila|asan|asmayan|eksik|en)$/;
+
+function hedgesOf(words: string[]): string {
+  const out = new Set<string>();
+  const w = words.map((x) => plain(x));
+  for (const [i, x] of w.entries()) {
+    if (x === "|" || x === "en") continue;
+    if (HEDGES.test(x))
+      out.add(x.replace(/(fazla|yaklasik|civar|tahmin|uzeri|ustu|ustun)\w*/, "$1"));
+    else if (x === "cok" && w[i - 1] === "en") out.add("encok");
+  }
+  return [...out].sort().join(",");
+}
 
 /** Each number of a text with the scale word ("5 milyon") and currency ("TL", "$") around it. */
 export function amountsOf(text: string): Amount[] {
@@ -272,8 +290,30 @@ export function amountsOf(text: string): Amount[] {
     if (currency === null && /(?:^|[^\p{L}])y[uü]zde$/iu.test(lead)) currency = "PCT";
     const base = scaled(num);
     const n = Number(num);
+    const nextDigit = joined.slice((m.index ?? 0) + written.length).search(/\d/);
+    const afterText = joined.slice(
+      (m.index ?? 0) + written.length,
+      nextDigit < 0 ? undefined : (m.index ?? 0) + written.length + nextDigit,
+    );
+    const beforeText =
+      joined
+        .slice(0, m.index ?? 0)
+        .split(/\d/)
+        .pop() ?? "";
+    const hedge = hedgesOf([
+      ...beforeText
+        .split(/[^\p{L}]+/u)
+        .filter(Boolean)
+        .slice(-4),
+      "|",
+      ...afterText
+        .split(/[^\p{L}]+/u)
+        .filter(Boolean)
+        .slice(0, 6),
+    ]);
     out.push({
       num,
+      hedge,
       value: base === null ? null : base * (SCALES[scale] ?? 1n),
       scale,
       currency,
@@ -310,6 +350,7 @@ export function numberRoot(word: string): string | null {
   let best: string | null = null;
   for (const n of NUMBER_WORDS) {
     if (w === n) return n;
+    if (WHOLE_ONLY.has(n) && (w === `${n}ar` || w === `${n}er`)) return n;
     if (
       !WHOLE_ONLY.has(n) &&
       w.startsWith(n) &&
@@ -334,6 +375,11 @@ const DENIAL_ROOTS: [RegExp, string][] = [
   [/^hic(?:bir\w*)?$/, "hiç"],
   [/^asla$/, "asla"],
   [/^hayir$/, "hayır"],
+  [/^haric$/, "hariç"],
+  [/^disinda\w*$/, "dışında"],
+  [/^yalnizca$/, "yalnızca"],
+  [/^sadece$/, "sadece"],
+  [/^ancak$/, "ancak"],
 ];
 
 /**
@@ -583,6 +629,18 @@ function againstFact(
         / +/g,
         " ",
       );
+  }
+  // A hedge on a number belongs to it: the sentence and the fact carry the same hedges.
+  for (const a of said.amounts) {
+    if (a.year || shared.numbers.has(a.num)) continue;
+    if (a.value !== null && shared.values.has(a.value)) continue;
+    const same = held.amounts.filter((b) => b.num === a.num && b.scale === a.scale);
+    if (same.length > 0 && !same.some((b) => b.hedge === a.hedge)) {
+      const f = same[0]?.hedge ?? "";
+      return a.hedge === ""
+        ? `the number ${a.num} has a hedge in its fact (${f}) and the sentence dropped it`
+        : `the number ${a.num} has a hedge (${a.hedge}) the fact does not have`;
+    }
   }
   for (const u of said.units) {
     if (!held.units.has(u)) return `the word "${u}" is not in its fact`;

@@ -81,13 +81,13 @@ describe("a Known sentence against its fact", () => {
       );
     });
     it("cannot see a denial with no marker it knows (the check call must)", () => {
-      // "hariç" and "dışında" are not in code's list: these pass code. The report says so.
+      // hariç and dışında are denial words now; a denial moved within one verb still passes.
       expect(one("Örnek Holding ortaklık yapar.", fact("Örnek Holding ortaklıksız."))).toMatch(
         /denied verb/,
       );
       expect(
         one("Örnek Holding her şeyi aldı.", fact("Örnek Holding her şey hariç aldı.")),
-      ).toBeNull();
+      ).toMatch(/hariç/);
     });
   });
 
@@ -896,5 +896,34 @@ describe("round 2 of the review: endings, units and number words", () => {
         }),
       ).toMatch(/year|clear number/);
     });
+  });
+});
+
+describe("round 3 of the review: a hedge belongs to its number", () => {
+  const pair = (f: string, sentence: string) => one(sentence, fact(f));
+  const cases: [string, string][] = [
+    ["Örnek A.Ş. yaklaşık 5 milyon TL yatırım yaptı.", "Örnek A.Ş. 5 milyon TL yatırım yaptı."],
+    ["Örnek A.Ş. 5 milyon TL'den fazla yatırım yaptı.", "Örnek A.Ş. 5 milyon TL yatırım yaptı."],
+    ["Örnek A.Ş. 5 milyon TL'ye kadar yatırım yaptı.", "Örnek A.Ş. 5 milyon TL yatırım yaptı."],
+    ["Örnek A.Ş. 5 milyon TL civarında yatırım yaptı.", "Örnek A.Ş. 5 milyon TL yatırım yaptı."],
+    ["Örnek A.Ş. en az 5 milyon TL yatırım yaptı.", "Örnek A.Ş. en çok 5 milyon TL yatırım yaptı."],
+    ["Örnek A.Ş. en az 40 kişi aldı.", "Örnek A.Ş. 40 kişi aldı."],
+  ];
+  it.each(cases)("%s against %s is refused both ways", (f, sentence) => {
+    expect(pair(f, sentence)).toMatch(/hedge/);
+    expect(pair(sentence, f)).not.toBeNull();
+    expect(pair(f, f)).toBeNull();
+  });
+  it("a hedge on another number of the fact is not this number's", () => {
+    const f = "Örnek A.Ş. yaklaşık 5 milyon TL ve 3 milyon TL yatırım yaptı.";
+    expect(pair(f, "Örnek A.Ş. 3 milyon TL yatırım yaptı.")).toBeNull();
+    expect(pair(f, "Örnek A.Ş. 5 milyon TL yatırım yaptı.")).toMatch(/hedge/);
+  });
+  it("onar and yüzer are number words, and hariç / sadece are denial words", () => {
+    expect(numberRoot("onar")).toBe("on");
+    expect(
+      pair("Örnek A.Ş. beşer kişi gönderdi.", "Örnek A.Ş. onar kişi gönderdi."),
+    ).not.toBeNull();
+    expect(pair("Örnek A.Ş. sadece Ankara'da açtı.", "Örnek A.Ş. Ankara'da açtı.")).not.toBeNull();
   });
 });

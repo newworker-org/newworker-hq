@@ -34,7 +34,7 @@ instructions: |
   {"sentence": "...", "facts": ["f3"]}
   - Begin a sentence with the name of the thing, as the fact writes it. Write names, numbers and
     dates exactly as the fact writes them. Keep every denial (değil, yok, hiç, asla, hayır, and
-    verbs like -madı) and every hedge (proposed, planned, if) of the fact. Add nothing.
+    verbs like -madı) and every hedge (proposed, planned, if, and on a number: yaklaşık, civarı, en az, en fazla, -den fazla, -e kadar) of the fact. Add nothing.
   - A sentence names one fact. Do not join two facts in one sentence.
   - Write every number in digits, never in words (3, not üç). Write an amount with its scale and
     currency as the fact writes it ("5 milyon TL").
@@ -56,7 +56,7 @@ instructions: |
   and quote). For each item answer for the whole sentence and again for every fact it names:
   does THIS fact say what the sentence says about it? Every hedge, denial, name, number and date
   kept. Be strict: a verb that means the opposite, a denial moved to another verb or another
-  place, two names swapped, a dropped hedge, a changed unit or scale (bin, milyon, milyar) or
+  place, two names swapped, a dropped hedge (also yaklaşık, en az, fazla, kadar on a number), a changed unit or scale (bin, milyon, milyar) or
   currency, or a new thing is a no. For a count or a sum, each fact must say its own part.
   Form:
   {"results": [{"n": 0, "says": true, "facts": [{"ref": "f1", "says": true}]},
