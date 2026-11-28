@@ -106,7 +106,7 @@ export async function engineSamples(
       },
     );
     if (!done.ok) {
-      say("The set map is not in the form:");
+      say("The draw was refused:");
       for (const p of done.problems) say(`  ${p}`);
       return 1;
     }

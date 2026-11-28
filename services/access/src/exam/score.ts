@@ -6,9 +6,10 @@ export const MARKS: readonly Mark[] = ["right", "partly", "wrong", "missed"];
 
 export const POINTS: Record<Mark, number> = { right: 1, partly: 0.5, wrong: 0, missed: 0 };
 
-/** The aim: 14 of 20. For another number of questions the same share, rounded up (call). */
-export const AIM_OF_20 = 14;
-export const aimFor = (questions: number) => Math.ceil((questions * AIM_OF_20) / 20);
+/** The aim for this many questions, from config/aims.yaml (score of `of`), rounded up (call). */
+export type ExamAims = { score: number; of: number };
+export const aimFor = (questions: number, aims: ExamAims) =>
+  Math.ceil((questions * aims.score) / aims.of);
 
 export type Marked = { mark: Mark | null; madeUp: boolean; leak: boolean };
 
@@ -30,13 +31,13 @@ export type ExamResult = {
   complete: boolean;
 };
 
-export function scoreExam(rows: readonly Marked[]): ExamResult {
+export function scoreExam(rows: readonly Marked[], aims: ExamAims): ExamResult {
   const done = rows.filter((r) => r.mark !== null);
   const count = (m: Mark) => done.filter((r) => r.mark === m).length;
   const score = done.reduce((sum, r) => sum + (r.mark ? POINTS[r.mark] : 0), 0);
   const madeUp = rows.filter((r) => r.madeUp).length;
   const leaks = rows.filter((r) => r.leak).length;
-  const aim = aimFor(rows.length);
+  const aim = aimFor(rows.length, aims);
   const complete = rows.length > 0 && done.length === rows.length;
   const failedBecause: ExamResult["failedBecause"] = [];
   if (madeUp > 0) failedBecause.push("made_up");

@@ -13,6 +13,7 @@ import { AlreadyMarked, FrozenQuestion } from "../data/exam.js";
 import type { Data } from "../data/index.js";
 import { readLoopCard } from "../work/card.js";
 import { type LoopDeps, tick } from "../work/run.js";
+import { readAims } from "./aims.js";
 import { readNeverLoad, underNeverLoad } from "./folders.js";
 import { findLeaks, findQuestionCopies, type Leak, prepare } from "./guard.js";
 import { type ExamKind, mixProblems, readQuestionFile } from "./questions.js";
@@ -455,7 +456,7 @@ export async function writeMarks(
     }
     throw cause;
   }
-  const result = scoreExam(rows);
+  const result = scoreExam(rows, readAims().exam);
   await parts.exam.setScore(brain.id, sheet.runId, result.score);
   say(
     `Marks written for ${rows.length} questions. Right ${result.right}, Partly ${result.partly}, Wrong ${result.wrong}, Missed ${result.missed}.`,

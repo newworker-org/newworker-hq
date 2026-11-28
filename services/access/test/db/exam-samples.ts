@@ -22,6 +22,8 @@ type Made = {
   records: { id: string; passage: string; set: "A" | "B" | "C" }[];
   checked: string[];
   broken: string[];
+  /** Facts that are not Checked: one Not sure, one with no verdict yet, in a record under the cap. */
+  drafts: string[];
 };
 
 async function world(): Promise<Made> {
@@ -30,7 +32,7 @@ async function world(): Promise<Made> {
     [unique("ornek-samples")],
   );
   const brain = { id: rows[0]?.id ?? "", slug: rows[0]?.slug ?? "" };
-  const made: Made = { brain, records: [], checked: [], broken: [] };
+  const made: Made = { brain, records: [], checked: [], broken: [], drafts: [] };
   for (let r = 0; r < 9; r++) {
     const set = r < 4 ? "A" : r < 7 ? "B" : "C";
     const rec = await asOwner<{ id: string }>(
@@ -89,6 +91,41 @@ async function world(): Promise<Made> {
       );
       made.broken.push(c[0]?.id ?? "");
     }
+  }
+  // A tenth record in set C with no Checked fact and two Drafts: under the cap, so a pool that
+  // took Drafts as Checked would draw them.
+  const rec = await asOwner<{ id: string }>(
+    `insert into record (brain_id, kind, origin, title, state, sensitivity, doc_date)
+     values ($1, 'note', 'typed', 'Örnek taslak belge', 'parsed', 1, '2026-02-01') returning id::text`,
+    [brain.id],
+    true,
+  );
+  const recordId = rec[0]?.id ?? "";
+  const body = `${WORDS(90, "taslak")} Örnek Taslak şirketi yeni depo açtı ve bunu mart ayında duyurdu. ${WORDS(60, "bitti")}`;
+  const p = await asOwner<{ id: string }>(
+    `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+     values ($1, $2, 1, 0, $3, $4, 1) returning id::text`,
+    [recordId, brain.id, body.length, body],
+    true,
+  );
+  made.records.push({ id: recordId, passage: p[0]?.id ?? "", set: "C" });
+  for (const verdict of ["not_sure", null]) {
+    const c = await asOwner<{ id: string }>(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote,
+                          worker, state, trust, check_verdict, checked_by_worker, checked_at)
+       values ($1, 'fact', 'B', 'Örnek', 'Örnek taslak bilgi.', 'worker', $2, $3, 'Örnek Taslak şirketi yeni depo açtı ve bunu mart ayında duyurdu',
+               'reader', 'live', 'draft', $4, $5, $6) returning id::text`,
+      [
+        brain.id,
+        recordId,
+        p[0]?.id,
+        verdict,
+        verdict ? "checker" : null,
+        verdict ? new Date().toISOString() : null,
+      ],
+      true,
+    );
+    made.drafts.push(c[0]?.id ?? "");
   }
   return made;
 }
@@ -224,6 +261,29 @@ export function sampleTests() {
       }
       const pairs = readFileSync(join(dir, FILES.pairsSheet), "utf8");
       expect(pairs).not.toMatch(/merged|suggested|hard_key|apart/i);
+    });
+
+    it("no Draft is ever drawn as a Checked fact", async () => {
+      const dir = out();
+      await draw(dir);
+      const manifest = yamlOf(join(dir, FILES.factsManifest)) as unknown as {
+        items: { claim: string }[];
+      };
+      const drawn = manifest.items.map((i) => i.claim);
+      for (const d of made.drafts) expect(drawn).not.toContain(d);
+      const pool = await samples.factCandidates(made.brain.id, "checked");
+      expect(pool.map((c) => c.claim).sort()).toEqual([...made.checked].sort());
+    });
+
+    it("a second draw into a folder that holds sheets is refused, and a filled sheet stays", async () => {
+      const dir = out();
+      expect((await draw(dir)).ok).toBe(true);
+      const file = join(dir, FILES.marker(1));
+      writeFileSync(file, "marker: 1\nitems: []\n# filled by a person\n");
+      const again = await draw(dir);
+      expect(again.ok).toBe(false);
+      expect(!again.ok && again.problems.join(" ")).toMatch(/already holds/);
+      expect(readFileSync(file, "utf8")).toContain("filled by a person");
     });
 
     it("draws the pairs: merges, suggestions, and the near names kept apart", async () => {
@@ -369,7 +429,7 @@ export function sampleTests() {
       const asks = [await task("answerer"), await task("answerer"), await task("answerer")];
       for (const [i, t] of asks.entries()) {
         await asOwner(
-          `insert into answer (brain_id, task_id, question, known, found, sensitivity) values ($1, $2, 'Örnek?', '[]', false, 1)`,
+          `insert into answer (brain_id, task_id, question, known, found, ms_total, sensitivity) values ($1, $2, 'Örnek?', '[]', false, 1, 1)`,
           [made.brain.id, t],
           true,
         );
@@ -383,6 +443,15 @@ export function sampleTests() {
         );
       }
 
+      // An answer that never finished (ms_total empty) has steps too: it must not count.
+      const unfinished = await task("answerer");
+      await asOwner(
+        `insert into answer (brain_id, task_id, question, known, found, ms_total, sensitivity) values ($1, $2, 'Örnek?', '[]', false, null, 1)`,
+        [made.brain.id, unfinished],
+        true,
+      );
+      await step(unfinished, 1, "answerer", "5", 99000, "2026-11-28T09:30:00Z");
+
       // --- the page
       const results = await gather(
         { exam, samples },
@@ -394,7 +463,7 @@ export function sampleTests() {
       const checkedN = manifest.items.filter((i) => i.kind === "checked").length;
       const rightN = checkedN - wrongChecked.size - 1; // one both-marked item the markers split on
       expect(html).toContain(
-        `${rightN} / ${checkedN} (%${((rightN * 100) / checkedN).toFixed(1).replace(".", ",")})`,
+        `Doğru bilgiler</td><td class="n">${rightN} / ${checkedN} (%${((rightN * 100) / checkedN).toFixed(1).replace(".", ",")})`,
       );
       expect(html).toContain(`Doğrulayıcının yanlışlıkla elediği: 2 / 7`);
       expect(html).toContain(
@@ -402,11 +471,13 @@ export function sampleTests() {
       );
       const pairs = await readPairs(dir);
       expect(pairs).toMatchObject({ marked: pairs?.pairs, wrongMerges: 0 });
-      expect(html).toContain(`${(pairs?.pairs ?? 0) - 1} / ${pairs?.pairs}`);
+      expect(html).toContain(
+        `Aynı şey eşleşti</td><td class="n">${(pairs?.pairs ?? 0) - 1} / ${pairs?.pairs} (%`,
+      );
       expect(await readPieces(dir)).toMatchObject({ done: 9, listed: 18, caught: 17 });
       expect(html).toContain("%94,4 (17 / 18)");
       // The exam: partly 0,5 + right 1 + right 1 = 2,5 of 4; the made-up answer fails it.
-      expect(html).toContain("2,5 / 4");
+      expect(html).toContain('Sınav</td><td class="n">2,5 / 4');
       expect(html).toContain(
         "Sınav kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.",
       );

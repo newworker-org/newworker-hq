@@ -11,6 +11,7 @@
 //   pieces.sheet.yaml       the sheet for the pieces.
 // A person fills in the sheets and the same files are read back: `pnpm engine:samples read`.
 
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
@@ -86,6 +87,24 @@ export async function drawSamples(
   if (!map.ok) return map;
   const seed = input.seed ?? FIXED_SEED;
   const { brainId, out } = input;
+  // A sheet a person has filled in is the only record of their work: never written over.
+  const there = [
+    FILES.factsManifest,
+    FILES.marker(1),
+    FILES.marker(2),
+    FILES.pairsManifest,
+    FILES.pairsSheet,
+    FILES.piecesManifest,
+    FILES.piecesSheet,
+  ].filter((f) => existsSync(join(out, f)));
+  if (there.length > 0) {
+    return {
+      ok: false,
+      problems: [
+        `${out} already holds ${there.join(", ")}. Nothing was written. Use an empty folder.`,
+      ],
+    };
+  }
   await mkdir(out, { recursive: true });
 
   // ----- facts -----

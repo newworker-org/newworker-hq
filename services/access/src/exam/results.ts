@@ -133,6 +133,7 @@ export function view(r: Results): View {
       madeUp: m.made_up,
       leak: m.leak,
     })),
+    r.aims.exam,
   );
   const exam: View["exam"] = {
     value: NOT_MARKED,

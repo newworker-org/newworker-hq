@@ -102,14 +102,30 @@ export function drawChecked(
     picked.set(s, got);
   };
   for (const s of SETS) take(s, asked[s]);
-  // What a set could not give goes to the sets with room, by their share, until nothing is left or nobody has room.
-  for (let round = 0; round < 10; round++) {
+  // What a set could not give goes to the sets that can still give, by their room: the facts
+  // still to take under the cap, record by record. Until 100 are drawn or nothing more can be taken.
+  const room = (s: SetName) => {
+    const left = new Map<string, number>();
+    for (const c of bySet.get(s) ?? []) {
+      if (picked.get(s)?.includes(c)) continue;
+      left.set(c.record, (left.get(c.record) ?? 0) + 1);
+    }
+    let n = 0;
+    for (const [record, k] of left) n += Math.min(k, perSource - (perRecord.get(record) ?? 0));
+    return Math.max(0, n);
+  };
+  for (;;) {
     const short = total - SETS.reduce((n, s) => n + (picked.get(s)?.length ?? 0), 0);
     if (short <= 0) break;
-    const room = Object.fromEntries(
-      SETS.map((s) => [s, (bySet.get(s)?.length ?? 0) - (picked.get(s)?.length ?? 0)]),
-    ) as Record<SetName, number>;
-    const extra = byShare(room, short);
+    const rooms = Object.fromEntries(SETS.map((s) => [s, room(s)])) as Record<SetName, number>;
+    if (SETS.every((s) => rooms[s] === 0)) break;
+    const extra = byShare(
+      rooms,
+      Math.min(
+        short,
+        SETS.reduce((n, s) => n + rooms[s], 0),
+      ),
+    );
     const before = SETS.reduce((n, s) => n + (picked.get(s)?.length ?? 0), 0);
     for (const s of SETS) take(s, extra[s]);
     if (SETS.reduce((n, s) => n + (picked.get(s)?.length ?? 0), 0) === before) break;

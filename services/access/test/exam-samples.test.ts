@@ -112,6 +112,23 @@ describe("the sample of facts", () => {
     expect(d.checkedGot).toBe(100);
   });
 
+  it("big documents in one set do not stop the draw short of 100 when 100 can be had", () => {
+    // Set A: 2 documents of 300 facts. Set B: 50 documents of 2 facts. At most 5 a source.
+    const checked: { claim: string; record: string }[] = [];
+    const sets = new Map<string, SetName>();
+    let n = 0;
+    for (let r = 0; r < 52; r++) {
+      sets.set(id(20_000 + r), r < 2 ? "A" : "B");
+      for (let k = 0; k < (r < 2 ? 300 : 2); k++)
+        checked.push({ claim: id(++n), record: id(20_000 + r) });
+    }
+    const d = drawFacts({ checked, broken: [], setOf: sets }, 20261128);
+    expect(d.checkedGot).toBe(100);
+    const per = new Map<string, number>();
+    for (const i of d.items) per.set(i.record, (per.get(i.record) ?? 0) + 1);
+    expect(Math.max(...per.values())).toBeLessThanOrEqual(5);
+  });
+
   it("10 Checked and 10 Broken are marked by both markers, the rest by one", () => {
     const d = drawFacts({ checked: w.checked, broken: broken(30), setOf: w.sets }, 1);
     const both = d.items.filter((i) => i.markers.length === 2);

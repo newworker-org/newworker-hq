@@ -224,7 +224,7 @@ export function createSampleData(pool: DbPool) {
           tx.query<{ id: string; usd: string; ms: string }>(
             `select a.id::text, coalesce(sum(s.cost_usd), 0)::text as usd, coalesce(sum(s.ms), 0)::text as ms
                from answer a left join run_step s on s.task_id = a.task_id
-              where a.brain_id = $1 group by a.id order by a.created_at, a.id`,
+              where a.brain_id = $1 and a.ms_total is not null group by a.id order by a.created_at, a.id`,
             [brainId],
           ),
         );
