@@ -1,6 +1,8 @@
 // The Reader's checks done by code, with no database (src/work/reader-text.ts).
 
 import { describe, expect, it } from "vitest";
+import { findAll as sharedFindAll, normal as sharedNormal } from "../src/work/quote.js";
+import { checkFact, datesFor } from "../src/work/reader.js";
 import {
   batches,
   dateIn,
@@ -55,5 +57,98 @@ describe("reader text checks", () => {
     // Size is reached inside heading A, so it closes where the page changes.
     expect(out.map((b) => b.length)).toEqual([3, 1]);
     expect(batches([p(1, "A", 100)])).toHaveLength(1);
+  });
+
+  const passage = (body: string, context: string | null = null) => ({
+    id: "p1",
+    record_id: "r1",
+    page: 1,
+    body,
+    context,
+  });
+
+  it("the Reader and the Checker share one quote finder", () => {
+    expect(sharedFindAll).toBe(findAll);
+    expect(sharedNormal).toBe(normal);
+  });
+
+  it("a quote never starts or ends inside a word (a cut verb loses its 'not')", () => {
+    const p = passage("Örnek Holding bu yıl yeni fabrika kurmayacak.");
+    const cut = checkFact(
+      {
+        quote: "Örnek Holding bu yıl yeni fabrika kur",
+        statement: "Örnek Holding fabrika kuracak.",
+      },
+      [p],
+    );
+    expect(cut).toEqual({ ok: false, why: "not_found" });
+    const q = passage("Örnek B Ltd. geçen ay 150 bin TL ödeme yaptı. Sonra durdu.");
+    const half = checkFact(
+      { quote: "50 bin TL ödeme yaptı", statement: "Örnek B Ltd. 50 bin TL ödeme yaptı." },
+      [q],
+    );
+    expect(half).toEqual({ ok: false, why: "not_found" });
+    expect(findAll("kurmayacak", "kurma")).toHaveLength(0);
+    expect(findAll("bir kur ve", "kur")).toHaveLength(1);
+  });
+
+  it("keeps the decimal mark: 12,50 is not 1.250", () => {
+    expect(missingFrom("1.250 TL", "hisse başına 12,50 TL")).toEqual(["1250"]);
+    expect(missingFrom("12,50 TL", "hisse başına 12,50 TL")).toEqual([]);
+    expect(missingFrom("1.250 TL", "toplam 1250 TL")).toEqual([]);
+    expect(missingFrom("1.250,50 TL", "toplam 1.250,50 TL")).toEqual([]);
+  });
+
+  it("a line of the body is not a heading: no numbers and no date from it", () => {
+    const p = passage(
+      "Teklif tutarı 750.000 TL\nÖrnek B Ltd. işi geçen hafta kabul etti ve başladı.",
+      "Örnek belge",
+    );
+    const fact = {
+      quote: "Örnek B Ltd. işi geçen hafta kabul etti",
+      statement: "Örnek B Ltd. işi 750.000 TL'ye kabul etti.",
+    };
+    expect(checkFact(fact, [p])).toEqual({ ok: false, why: "number_or_date_not_in_quote" });
+    const item = passage(
+      "- Teslim tarihi 01.06.2026\nÖrnek B Ltd. işi geçen hafta kabul etti ve başladı.",
+      "Örnek belge",
+    );
+    const ok = checkFact({ ...fact, statement: "Örnek B Ltd. işi kabul etti." }, [item]);
+    if (!ok.ok) throw new Error(ok.why);
+    expect(datesFor({}, ok.quote, ok.headings)).toEqual({ trueFrom: null, dateBasis: null });
+  });
+
+  it("a whole passage without its last full stop is still a whole passage", () => {
+    const p = passage("Örnek A.Ş. yeni bir ofis açmayı planlıyor.");
+    expect(
+      checkFact(
+        {
+          quote: "Örnek A.Ş. yeni bir ofis açmayı planlıyor",
+          statement: "Örnek A.Ş. ofis planlıyor.",
+        },
+        [p],
+      ),
+    ).toEqual({ ok: false, why: "whole_passage" });
+  });
+
+  it("a table's header row is no quote", () => {
+    const p = passage("Ad | Tutar\nÖrnek A.Ş. | 500", "Örnek belge > Ad | Tutar");
+    expect(checkFact({ quote: "Ad | Tutar", statement: "Ad ve tutar." }, [p])).toEqual({
+      ok: false,
+      why: "header_row",
+    });
+  });
+
+  it("a body in decomposed form gives the right slice", () => {
+    const body = "Örnek Müdür ofisini kapatmaya karar verdi ve bunu duyurdu.".normalize("NFD");
+    const got = checkFact(
+      {
+        quote: "ofisini kapatmaya karar verdi ve bunu",
+        statement: "Müdür ofisi kapatmaya karar verdi.",
+      },
+      [passage(body)],
+    );
+    if (!got.ok) throw new Error(got.why);
+    expect(got.quote).toBe("ofisini kapatmaya karar verdi ve bunu");
   });
 });

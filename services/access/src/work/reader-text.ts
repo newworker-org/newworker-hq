@@ -2,112 +2,29 @@
 // The model's quote is only a claim until code finds it in the passage here.
 
 import type { PassageRow } from "../data/index.js";
+import { type Found, findAll, lower, normal } from "./quote.js";
+
+export { type Found, findAll, lower, normal };
 
 export const BATCH_WORDS = 3000;
 /** A batch may run over its size to reach a page or heading border, but never past this. */
 export const BATCH_HARD_WORDS = 4500;
 export const MIN_QUOTE_WORDS = 5;
 
-const QUOTE_MARKS = new Set([
-  "'",
-  '"',
-  "`",
-  "´",
-  "‘",
-  "’",
-  "‚",
-  "‛",
-  "“",
-  "”",
-  "„",
-  "‟",
-  "«",
-  "»",
-  "‹",
-  "›",
-  "ʼ",
-]);
-const HYPHENS = new Set(["-", "‐", "‑", "‒"]);
-const SOFT_HYPHEN = "­";
-
-/** Turkish lower case: İ becomes i, I becomes ı. */
-export const lower = (text: string) => text.toLocaleLowerCase("tr");
-
-export type Normal = { text: string; at: number[] };
-
-/**
- * The text as it is compared: Turkish lower case, one space for any run of white space, no quote
- * marks of any shape, no hyphen at a line break. "at" gives, for each letter kept, where it was
- * in the original text.
- */
-export function normal(original: string): Normal {
-  const source = original.normalize("NFC");
-  let text = "";
-  const at: number[] = [];
-  const put = (piece: string, index: number) => {
-    for (const ch of piece) {
-      text += ch;
-      at.push(index);
-    }
-  };
-  for (let i = 0; i < source.length; i++) {
-    const c = source.charAt(i);
-    if (c === SOFT_HYPHEN || QUOTE_MARKS.has(c)) continue;
-    if (/\s/u.test(c)) {
-      if (text.length > 0 && !text.endsWith(" ")) put(" ", i);
-      continue;
-    }
-    if (HYPHENS.has(c) && /\p{L}$/u.test(text)) {
-      // A hyphen, then only blanks up to a line break, then a letter: the word was cut there.
-      let j = i + 1;
-      while (j < source.length && /[^\S\n\r]/u.test(source.charAt(j))) j++;
-      if (j < source.length && /[\n\r]/u.test(source.charAt(j))) {
-        while (j < source.length && /\s/u.test(source.charAt(j))) j++;
-        if (j < source.length && /\p{L}/u.test(source.charAt(j))) {
-          i = j - 1;
-          continue;
-        }
-      }
-    }
-    put(lower(c), i);
-  }
-  while (text.endsWith(" ")) {
-    text = text.slice(0, -1);
-    at.pop();
-  }
-  return { text, at };
-}
-
 /** The words of a text: runs of letters or digits. */
 export const wordCount = (text: string) => (text.match(/[\p{L}\p{N}]+/gu) ?? []).length;
 
-export type Found = {
-  /** Where the quote starts and ends in the passage's body, in the body's own letters. */
-  start: number;
-  end: number;
-};
+const ends = (text: string) => normal(text).text.replace(/[.!?;:\s]+$/u, "");
 
-/** Every place a quote is found in a passage. Overlaps count. */
-export function findAll(passage: string, quote: string): Found[] {
-  const p = normal(passage);
-  const q = normal(quote).text;
-  if (q === "") return [];
-  const found: Found[] = [];
-  let from = 0;
-  for (;;) {
-    const i = p.text.indexOf(q, from);
-    if (i < 0) break;
-    const first = p.at[i] ?? 0;
-    const last = p.at[i + q.length - 1] ?? first;
-    found.push({ start: first, end: last + 1 });
-    from = i + 1;
-  }
-  return found;
+/** True when the quote is the whole passage, whether or not it keeps the last full stop. */
+export function isWholePassage(passage: string, quote: string): boolean {
+  return ends(passage) === ends(quote);
 }
 
-/** True when the quote is the whole passage (the text of the passage and no less). */
-export function isWholePassage(passage: string, quote: string): boolean {
-  return normal(passage).text === normal(quote).text;
+/** True when the quote is a part of the passage's context line, such as a table's header row. */
+export function isContextPart(passage: PassageRow, quote: string): boolean {
+  const q = normal(quote).text;
+  return (passage.context ?? "").split(" > ").some((part) => normal(part).text === q);
 }
 
 /** True when the stretch is one whole line of the body, and that line is a table row. */
@@ -135,10 +52,24 @@ const MONTHS: [string, string][] = [
   ["aralık", "12"],
 ];
 
-/** The numbers of a text, each as its digits only: "1.250,50" is "125050". */
+/**
+ * One written number as a value. A group of exactly three digits after a mark is thousands
+ * ("1.250", "1,250.000"); anything else after the last mark is a decimal part ("12,50").
+ */
+function numberValue(token: string): string {
+  const parts = token.split(/[.,]/);
+  const first = parts[0] ?? "";
+  const rest = parts.slice(1);
+  if (rest.length === 0) return first;
+  if (rest.every((p) => p.length === 3)) return first + rest.join("");
+  const decimal = rest[rest.length - 1] ?? "";
+  return `${first}${rest.slice(0, -1).join("")}.${decimal}`;
+}
+
+/** The numbers of a text, each as its value: "1.250" is "1250", "12,50" is "12.50". */
 export function numbersOf(text: string): string[] {
-  const joined = text.replace(/(\d)[\s ](?=\d{3}(?!\d))/g, "$1");
-  return (joined.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/[.,]/g, ""));
+  const joined = text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, "$1");
+  return (joined.match(/\d+(?:[.,]\d+)*/g) ?? []).map(numberValue);
 }
 
 /** The month names a text uses, as their number. A suffix after the name is fine (Mart'ta). */
@@ -192,23 +123,13 @@ export function dateIn(text: string): string | null {
 
 // ---------- headings ----------
 
-/** A line that reads as a heading: short, no sentence end, not a table row. */
-export function looksLikeHeading(line: string): boolean {
-  const t = line.trim();
-  return t.length > 0 && t.length <= 120 && !/[.!?;:]$/.test(t) && !t.includes(" | ");
-}
-
 /**
- * The headings that apply to a quote: the passage's context line (title, headings, a table's
- * header row), and the heading-like lines of the body above the quote. Nearest last.
+ * The headings that apply to a passage: its context line (title, headings, a table's header row),
+ * nearest last. The record service never lets a passage cross a heading, so a line of the body
+ * is not a heading and never counts as one.
  */
-export function headingsFor(passage: PassageRow, quoteStart: number): string[] {
-  const out: string[] = [];
-  if (passage.context) out.push(...passage.context.split(" > "));
-  for (const line of passage.body.slice(0, quoteStart).split(/\r?\n/)) {
-    if (looksLikeHeading(line)) out.push(line.trim());
-  }
-  return out;
+export function headingsFor(passage: PassageRow): string[] {
+  return passage.context ? passage.context.split(" > ") : [];
 }
 
 /** The date of the nearest dated heading above a quote, or null. */

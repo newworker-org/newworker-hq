@@ -229,6 +229,15 @@ export function readerTests() {
       expect(await claims(rec2)).toHaveLength(1);
     });
 
+    it("refuses a fact whose thing is named nowhere in the passage or its context", async () => {
+      const rec = await newRecord([{ body: text }]);
+      const { id } = await run(rec, {
+        facts: [fact({ thing: { name: "Zeytin Ltd.", kind: "company" } })],
+      }).then((r) => ({ id: r.id }));
+      expect(await claims(rec)).toEqual([]);
+      expect(await reasons(id)).toEqual(["thing_not_in_text"]);
+    });
+
     it("refuses a whole passage copied as the quote", async () => {
       const body = "Örnek A.Ş. yeni bir ofis açmayı planlıyor.";
       const rec = await newRecord([{ body }]);
@@ -277,7 +286,9 @@ export function readerTests() {
 
     it("a hard key is kept only when the quote holds it, in one written form", async () => {
       const rec = await newRecord([
-        { body: "Örnek Kişi ile Ayşe.Yılmaz@ÖRNEK.example.com adresinden iş için yazışılır." },
+        {
+          body: "Örnek Kişi ile Ayşe.Yılmaz@ÖRNEK.example.com adresinden iş için yazışılır. Başka not yok.",
+        },
       ]);
       await run(rec, {
         facts: [

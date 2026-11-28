@@ -16,6 +16,7 @@ import {
   findAll,
   headingDate,
   headingsFor,
+  isContextPart,
   isTableRow,
   isWholePassage,
   MIN_QUOTE_WORDS,
@@ -119,8 +120,10 @@ export type Checked =
 export function checkFact(fact: Pick<Fact, "quote" | "statement">, batch: PassageRow[]): Checked {
   const quote = fact.quote.trim();
   if (quote === "" || fact.statement.trim() === "") return { ok: false, why: "empty" };
+  // Positions are counted in the NFC form, so the slice is cut from the NFC form too.
+  const nfc = (p: PassageRow): PassageRow => ({ ...p, body: p.body.normalize("NFC") });
   const hits: { passage: PassageRow; start: number; end: number }[] = [];
-  for (const passage of batch) {
+  for (const passage of batch.map(nfc)) {
     for (const f of findAll(passage.body, quote)) hits.push({ passage, ...f });
   }
   if (hits.length === 0) return { ok: false, why: "not_found" };
@@ -129,17 +132,14 @@ export function checkFact(fact: Pick<Fact, "quote" | "statement">, batch: Passag
   if (!hit) return { ok: false, why: "not_found" };
   if (isWholePassage(hit.passage.body, quote)) return { ok: false, why: "whole_passage" };
   const row = isTableRow(hit.passage.body, hit);
+  if (row && isContextPart(hit.passage, quote)) return { ok: false, why: "header_row" };
   if (wordCount(quote) < MIN_QUOTE_WORDS && !row) return { ok: false, why: "too_short" };
-  const headings = headingsFor(hit.passage, hit.start);
-  const missing = missingFrom(fact.statement, `${quote}\n${headings.join("\n")}`);
+  const found = hit.passage.body.slice(hit.start, hit.end);
+  const headings = headingsFor(hit.passage);
+  // Code owns the evidence: the slice it found, not the model's copy of it.
+  const missing = missingFrom(fact.statement, `${found}\n${headings.join("\n")}`);
   if (missing.length > 0) return { ok: false, why: "number_or_date_not_in_quote" };
-  return {
-    ok: true,
-    passage: hit.passage,
-    quote: hit.passage.body.slice(hit.start, hit.end),
-    headings,
-    start: hit.start,
-  };
+  return { ok: true, passage: hit.passage, quote: found, headings, start: hit.start };
 }
 
 /** When it was true: a date in the quote, else the dated heading above it, else the model's own. */
@@ -264,6 +264,10 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         await refuse(checked.why, fact.quote);
         continue;
       }
+      if (!nameIsInText(name, checked.passage)) {
+        await refuse("thing_not_in_text", name);
+        continue;
+      }
       const about = await brain.reading.findThing(name, kind);
       const id = `${checked.passage.id}|${normal(checked.quote).text}|${about ?? ""}`;
       if (seen.has(id)) {
@@ -337,9 +341,18 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   }
   return {
     handover: handoverOf(counts, read, parts.length, task.dryRun),
-    raise: [{ event: "claims.drafted", input: { record_id: recordId } }],
+    // Nothing kept, nothing to check: no event, so no Checker task is started for nothing.
+    raise: counts.kept > 0 ? [{ event: "claims.drafted", input: { record_id: recordId } }] : [],
   };
 };
+
+/** (call) A thing's name must show in the passage or its context: some word of it, at least. */
+export function nameIsInText(name: string, passage: PassageRow): boolean {
+  const words = normal(name).text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const long = words.filter((w) => w.length >= 3);
+  const hay = normal(`${passage.context ?? ""}\n${passage.body}`).text;
+  return (long.length > 0 ? long : words).some((w) => hay.includes(w));
+}
 
 export function handoverOf(counts: Counts, read: number, total: number, dry: boolean): string {
   const refused = Object.entries(counts.refused)
