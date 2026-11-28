@@ -33,10 +33,11 @@ export const latin = (lowered: string): string =>
  * The fold in SQL, for a column or an expression of text: `foldSql("c.body", 8, 9)` gives
  * `lower(translate(c.body, $8, $9))`. The letter pairs (CAPITALS and SMALLS) travel as the two
  * parameters, never in the text of the statement (CLAUDE.md rule 5). The `lower` after `translate`
- * only meets A to Z, which every database changes the same way.
+ * only meets A to Z, which every database changes the same way. (A capital that is not Turkish,
+ * such as É in SOCIÉTÉ, is lowered by the code but not by a database with no language setting.)
  */
 export const foldSql = (expression: string, from: number, to: number): string =>
-  `lower(translate(${expression}, $${from}, $${to}))`;
+  `lower(translate(normalize(${expression}, NFC), $${from}, $${to}))`;
 
 /**
  * The same in SQL for plain Latin letters, on text that is already folded:

@@ -30,6 +30,8 @@ const TABLE: [string, string][] = [
   ["BURSA'DAKİ", "bursa"],
   ["ŞANLIURFA", "şanlıurfa"],
   ["ÇANAKKALE", "çanakkale"],
+  ["MİLLÎ", "millî"],
+  ["MAHKÛM", "mahkûm"],
 ];
 
 /** People type without Turkish letters too: search is generous there (the quote check is not). */
@@ -41,6 +43,11 @@ const PLAIN: [string, string][] = [
   ["sözleşmeleri", "sozlesme"],
   ["İzmir", "IZMIR"],
   ["ISPARTA", "isparta"],
+  ["öğretmen", "ogretmen"],
+  ["üretim", "uretim"],
+  ["çalışanların", "calisanlarin"],
+  ["millî", "milli"],
+  ["mahkûm", "mahkum"],
 ];
 
 const upper = (w: string) => w.toLocaleUpperCase("tr");
@@ -53,7 +60,7 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
   let seq = 0;
   const view = { level: 2, sections: ["B"] };
 
-  async function fact(statement: string, about: string | null = null) {
+  async function fact(statement: string, about: string | null = null, daysAgo = 0) {
     const passage = (
       await asOwner<{ id: string }>(
         `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
@@ -66,11 +73,11 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       await asOwner<{ id: string }>(
         `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id,
                             passage_id, worker, worker_version, quote, trust, state, check_verdict,
-                            checked_by_worker, checked_by_version, checked_at)
+                            checked_by_worker, checked_by_version, checked_at, created_at)
          values ($1, 'fact', $2, 'B', $3, $4, 'worker', $5, $6, 'ornek-reader', 1, $4, 'checked',
-                 'live', 'holds', 'ornek-checker', 1, now())
+                 'live', 'holds', 'ornek-checker', 1, now(), now() - make_interval(days => $7::int))
          returning id::text`,
-        [brain, about, statement.slice(0, 40), statement, record, passage],
+        [brain, about, statement.slice(0, 40), statement, record, passage, daysAgo],
         true,
       )
     )[0]?.id as string;
@@ -117,8 +124,8 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       forms.add(b);
     }
     for (const w of forms) {
-      stored.set(`C:${w}`, await fact(`Örnek metin: ${upper(w)}`));
-      stored.set(`L:${w}`, await fact(`Örnek metin: ${fold(w)}`));
+      stored.set(`C:${w}`, await fact(`Kayıt: ${upper(w)}`));
+      stored.set(`L:${w}`, await fact(`Kayıt: ${fold(w)}`));
     }
   });
   afterAll(() => pool?.end());
@@ -135,6 +142,11 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
         expect(await byWords(capital)).toContain(stored.get(`C:${capital}`));
       },
     );
+    it("the word is searched in its decomposed form (NFC in code)", async () => {
+      const f = await fact("Kayıt: yeni şubeler açıldı.");
+      expect(await byWords("şube".normalize("NFD"))).toContain(f);
+      expect(await byWords("İZMİR".normalize("NFD"))).toContain(stored.get("L:İZMİR"));
+    });
     it("a capital I is ı: ISPARTA finds ısparta", async () => {
       expect(await byWords("ISPARTA")).toContain(stored.get("L:ısparta"));
     });
@@ -147,7 +159,63 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
     });
   });
 
+  describe("a fact found only by the plain-letter road ranks below an exact hit", () => {
+    const top40 = async (words: string[]) =>
+      (await data.findFacts(brain, view, { names: [], words })).facts.slice(0, 40);
+    it("the real fact of ölüm stays in the top 40 with 45 newer facts that say oldu", async () => {
+      const real = await fact("Bey'in ölümü kayda geçti.", null, 30);
+      for (let i = 0; i < 45; i++) await fact(`Toplantı ${i} sorunsuz oldu.`, null, 1);
+      const top = await top40(["ölüm"]);
+      expect(top.map((f) => f.id)).toContain(real);
+      expect(top.find((f) => f.id === real)?.score).toBe(2);
+    });
+    it("the real fact of dış stays in the top 40 with 45 newer facts that say diş", async () => {
+      const real = await fact("Dış ticaret kaydı.", null, 30);
+      for (let i = 0; i < 45; i++) await fact(`Diş kliniği ${i}.`, null, 1);
+      const top = await top40(["dış"]);
+      expect(top.map((f) => f.id)).toContain(real);
+      expect(top.find((f) => f.id === real)?.score).toBe(2);
+    });
+    it("a plain-letter hit alone scores 1 and a Turkish hit scores 2", async () => {
+      const plain = await fact("Kayıt: yeni sirket kuruldu.");
+      const turkish = await fact("Kayıt: yeni şirket kuruldu.");
+      const found = (await data.findFacts(brain, view, { names: [], words: ["şirket"] })).facts;
+      expect(found.find((f) => f.id === plain)?.score).toBe(1);
+      expect(found.find((f) => f.id === turkish)?.score).toBe(2);
+    });
+  });
+
   describe("names", () => {
+    it("whole names in plain capitals are found by their plain form, both ways", async () => {
+      const t = await thing("ORNEK BILISIM");
+      const u = await thing("ORNEK KIMYA");
+      const a = await fact("Kayıt bilişim.", t);
+      const b = await fact("Kayıt kimya.", u);
+      expect(await byNames("ornek bilisim")).toContain(a);
+      expect(await byNames("Örnek Kimya")).toContain(b);
+      expect(await byNames("örnek bilişim")).toContain(a);
+    });
+    it("only whole names: a near name is not pulled in by the plain form", async () => {
+      const t = await thing("ORNEK MERKEZ ANONIM");
+      const f = await fact("Kayıt merkez.", t);
+      expect(await byNames("Örnek Uzak Anonim")).not.toContain(f);
+    });
+    it("a name stored decomposed (NFD) is found", async () => {
+      const t = await thing("ÇÖĞÜŞ ŞİRKET".normalize("NFD"));
+      const f = await fact("Kayıt nfd ad.", t);
+      expect(await byNames("çöğüş şirket")).toContain(f);
+    });
+    it("an other name in Turkish capitals is found by small letters and by capitals", async () => {
+      const t = await thing("Örnek Ana Ad", ["ÇÖĞÜŞ IŞIK"]);
+      const f = await fact("Kayıt takma ad.", t);
+      expect(await byNames("çöğüş ışık")).toContain(f);
+      expect(await byNames("ÇÖĞÜŞ IŞIK")).toContain(f);
+    });
+    it("an other name in plain capitals is found by its plain form", async () => {
+      const t = await thing("Örnek Başka Ad", ["ORNEK SIRKET"]);
+      const f = await fact("Kayıt başka ad.", t);
+      expect(await byNames("ornek sirket")).toContain(f);
+    });
     it("Örnek Şirketi is found by its small and by its capital letters", async () => {
       const t = await thing("Örnek Şirketi");
       const f = await fact("Örnek Şirketi İzmir'de çalışır.", t);
@@ -192,6 +260,16 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
   });
 
   describe("the fold in code and in SQL", () => {
+    it("a statement stored decomposed (NFD) is found like the composed one", async () => {
+      const f = await fact("Kayıt: İZMİR'DEKİ ŞUBE açıldı.".normalize("NFD"));
+      const g = await fact("Kayıt: yeni şubeler açıldı.".normalize("NFD"));
+      expect(await byWords("izmir")).toContain(f);
+      expect(await byWords("şube")).toContain(g);
+    });
+    it("fold in code makes decomposed text composed", () => {
+      expect(fold("İZMİR".normalize("NFD"))).toBe("izmir");
+      expect(fold("ŞUBE".normalize("NFD"))).toBe("şube");
+    });
     it("give the same text for every word of the table", async () => {
       const words = [...TABLE, ...PLAIN].flatMap(([a, b]) => [a, b, upper(a), upper(b)]);
       for (const w of words) {
