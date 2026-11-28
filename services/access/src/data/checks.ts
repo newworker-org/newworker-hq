@@ -160,7 +160,7 @@ export async function checkSummary(
 ): Promise<CheckSummary> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ verdict: string | null; reason: string | null; n: string }>(
-      `select check_verdict as verdict, split_part(retired_reason, ' Note: ', 1) as reason, count(*)::text as n
+      `select check_verdict as verdict, split_part(retired_reason, ' The model says: ', 1) as reason, count(*)::text as n
          from claim
         where brain_id = $1 and record_id = $2 and origin = 'worker' and quote is not null
         group by 1, 2`,

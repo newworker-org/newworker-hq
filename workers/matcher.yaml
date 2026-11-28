@@ -1,0 +1,17 @@
+# The Matcher: finds things that are one. Code only, it calls no model (docs/contracts/worker.md,
+# the Matcher's row; product/specs/engine.md, section 4). No job and no money: a run is capped in
+# seconds only. It merges alone only on an exact hard key; everything else is a suggestion.
+worker: matcher
+team: check
+name: Matcher
+does: Finds the same person, company or project written twice. Merges alone only on an exact key (a work e-mail, a tax or registry number, a contract number). Anything else goes to a person as a suggestion.
+starts_on: [claims.checked]
+reads: [thing, claim, thing_match]
+writes: []
+write_mode: direct
+tools: []
+budget: {usd: 0, tool_calls: 0, seconds: 60}
+keep_messages: false
+instructions: |
+  Code only. This worker calls no model and writes no fact. It reads the names and keys of the
+  checked facts of one Brain and writes matches between things of that Brain.

@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import type { DraftRow, DraftView, Verdict } from "../data/checks.js";
+import { findAll } from "./quote.js";
 import type { Handler } from "./run.js";
 
 /** Characters of the source kept on each side of the quote. Two sides: about 600 in all (call). */
@@ -16,6 +17,9 @@ export const SIDE_CHARS = 300;
 export const MAX_PER_CALL = 40;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Marks the model's own words in retired_reason. They may repeat text from the source. */
+export const MODEL_SAYS = "The model says:";
 
 export const BROKEN_WORDS = {
   quote_does_not_say_it: "The quote does not say it.",
@@ -30,55 +34,6 @@ export const NOT_SURE_WORDS = {
   other: "The Checker is not sure about this fact.",
 } as const;
 type NotSureReason = keyof typeof NOT_SURE_WORDS;
-
-/** Lower case the Turkish way, curly quotes straight, spaces folded, line-break hyphens gone. */
-function fold(text: string): { folded: string; map: number[] } {
-  let folded = "";
-  const map: number[] = [];
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i] as string;
-    if (ch === "-" || ch === "­") {
-      const m = /^[ \t]*\r?\n[ \t]*/.exec(text.slice(i + 1));
-      if (m) {
-        i += 1 + m[0].length;
-        continue;
-      }
-    }
-    if (/\s/.test(ch)) {
-      if (!folded.endsWith(" ")) {
-        folded += " ";
-        map.push(i);
-      }
-      i += 1;
-      continue;
-    }
-    let out = ch;
-    if ("‘’‚‛".includes(ch)) out = "'";
-    else if ("“”„‟".includes(ch)) out = '"';
-    else out = ch.toLocaleLowerCase("tr");
-    for (const c of out) {
-      folded += c;
-      map.push(i);
-    }
-    i += 1;
-  }
-  return { folded, map };
-}
-
-/** Where the quote sits in the body, as original character positions. Null when it is not there. */
-export function locateQuote(body: string, quote: string): { start: number; end: number } | null {
-  const exact = body.indexOf(quote);
-  if (exact >= 0) return { start: exact, end: exact + quote.length };
-  const b = fold(body);
-  const q = fold(quote).folded.trim();
-  if (q === "") return null;
-  const at = b.folded.indexOf(q);
-  if (at < 0) return null;
-  const start = b.map[at] as number;
-  const end = (b.map[at + q.length - 1] as number) + 1;
-  return { start, end };
-}
 
 const HEADING = /^\s{0,3}#{1,6}\s+(\S.*)$/;
 
@@ -127,6 +82,8 @@ export type Item = {
   around: string;
   heading: string | null;
   table_header: string | null;
+  /** The quote's line is a table row (it holds a | sign). */
+  in_table: boolean;
   /** The record service's own line for the passage: title > headings > header row. */
   place: string | null;
 };
@@ -136,6 +93,12 @@ export type Item = {
  * not Markdown has none, and the record service's passage.context ("title > headings > header
  * row") says where the passage sits instead.
  */
+function inTableRow(body: string, at: number): boolean {
+  const lineStart = body.lastIndexOf("\n", at - 1) + 1;
+  const end = body.indexOf("\n", at);
+  return body.slice(lineStart, end < 0 ? undefined : end).includes("|");
+}
+
 function fromContext(
   context: string | null,
   heading: string | null,
@@ -148,10 +111,7 @@ function fromContext(
     .map((x) => x.trim())
     .filter(Boolean)
     .slice(1);
-  const lineStart = body.lastIndexOf("\n", at - 1) + 1;
-  const inTable = body
-    .slice(lineStart, body.indexOf("\n", at) < 0 ? undefined : body.indexOf("\n", at))
-    .includes("|");
+  const inTable = inTableRow(body, at);
   const last = parts[parts.length - 1];
   const tableLine = last?.includes("|") ? last : null;
   const words = parts.filter((x) => x !== tableLine);
@@ -161,13 +121,21 @@ function fromContext(
   };
 }
 
-/** One fact's view. "missing": the quote is not in its passage, which code answers itself. */
-export function itemOf(view: DraftView, d: DraftRow): Item | "missing" {
+/**
+ * One fact's view. A string says why code answers itself: the quote is found nowhere in its
+ * passage, or more than once (the same rule as the Reader's: findAll in ./quote.ts).
+ */
+export function itemOf(view: DraftView, d: DraftRow): Item | "missing" | "twice" {
   const index = view.passages.findIndex((p) => p.id === d.passage_id);
   const passage = view.passages[index];
   if (!passage) return "missing";
-  const found = locateQuote(passage.body, d.quote);
-  if (!found) return "missing";
+  const hits = findAll(passage.body, d.quote);
+  if (hits.length === 0) return "missing";
+  if (hits.length > 1) return "twice";
+  const found = hits[0] as { text: string; start: number; end: number };
+  // The positions count in the passage's NFC form.
+  const body = passage.body.normalize("NFC");
+  const views = view.passages.map((p, i) => (i === index ? { ...p, body } : p));
   return {
     id: d.id,
     statement: d.body,
@@ -175,18 +143,19 @@ export function itemOf(view: DraftView, d: DraftRow): Item | "missing" {
     kind: d.kind,
     thing: d.thing,
     true_from: d.true_from,
-    quote: passage.body.slice(found.start, found.end),
-    around: passage.body.slice(
+    quote: found.text,
+    around: body.slice(
       Math.max(0, found.start - SIDE_CHARS),
-      Math.min(passage.body.length, found.end + SIDE_CHARS),
+      Math.min(body.length, found.end + SIDE_CHARS),
     ),
     ...fromContext(
       passage.context,
-      nearestHeading(view.passages, index, found.start),
-      tableHeader(passage.body, found.start),
-      passage.body,
+      nearestHeading(views, index, found.start),
+      tableHeader(body, found.start),
+      body,
       found.start,
     ),
+    in_table: inTableRow(body, found.start),
     place: passage.context,
   };
 }
@@ -254,7 +223,7 @@ export function parseAnswer(text: string, asked: Set<string>): Parsed | null {
       out.verdicts.push({
         claimId: v.id,
         verdict: "broken",
-        reason: BROKEN_WORDS[v.reason as BrokenReason] + (note ? ` Note: ${note}` : ""),
+        reason: BROKEN_WORDS[v.reason as BrokenReason] + (note ? ` ${MODEL_SAYS} ${note}` : ""),
       });
     } else if (v.verdict === "not_sure") {
       const r: NotSureReason =
@@ -277,7 +246,8 @@ export const checker: Handler = async (task, card, tools) => {
   const view = await tools.brain.drafts(recordId);
   const tally = { holds: 0, broken: 0, notSure: 0, refused: 0, ignored: 0, left: 0 };
 
-  // One call per Reader batch: the claims of one writing task go together.
+  // One call per writing task: the Reader runs one task per record, so in practice this is one
+  // call per MAX_PER_CALL facts of the record. The claims of one task go together.
   const batches = new Map<string, DraftRow[]>();
   for (const d of view.drafts) batches.set(d.task_id, [...(batches.get(d.task_id) ?? []), d]);
 
@@ -310,11 +280,22 @@ export const checker: Handler = async (task, card, tools) => {
       const byCode: Verdict[] = [];
       for (const d of chunk) {
         const item = itemOf(view, d);
-        if (item === "missing") {
+        if (item === "missing" || item === "twice") {
           byCode.push({
             claimId: d.id,
             verdict: "broken",
-            reason: `${BROKEN_WORDS.quote_does_not_say_it} Note: the quote is not in its passage.`,
+            reason:
+              `${BROKEN_WORDS.quote_does_not_say_it} ` +
+              (item === "missing"
+                ? "The quote is not in its passage."
+                : "The quote is in its passage more than once."),
+          });
+        } else if (item.in_table && !item.table_header) {
+          // Code knows this one: a table cell with no header in view is never a "holds".
+          byCode.push({
+            claimId: d.id,
+            verdict: "not_sure",
+            reason: NOT_SURE_WORDS.table_cell_without_header,
           });
         } else items.push(item);
       }

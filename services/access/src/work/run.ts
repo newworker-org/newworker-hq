@@ -37,6 +37,7 @@ import type { Cards, Clock, ModelProvider } from "../platform/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
 import { queueFollowUps } from "./loop.js";
+import { type ReadingTools, readingTools } from "./reading-tools.js";
 
 /** The lease a take starts with, before the card says how long the run may take. */
 export const TAKE_LEASE_SECONDS = 60;
@@ -82,6 +83,8 @@ export type Tools = {
     drafts(recordId: string): Promise<DraftView>;
     /** The verdict columns. One result per verdict. A dry run writes none and answers none. */
     writeVerdicts(verdicts: Verdict[]): Promise<VerdictResult[]>;
+    /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
+    reading: ReadingTools;
   };
   /** The steps the task has already: a run taken again after its lease ran out sees them. */
   stepsBefore(): Promise<Awaited<ReturnType<Data["stepsOfTask"]>>>;
@@ -301,6 +304,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     return brainOfTask;
   };
 
+  const reading = readingTools({ data, brainId, own, dryRun: task.dryRun, ready, track });
   const tools: Tools = {
     signal: abort.signal,
     async ask(input) {
@@ -326,6 +330,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       return written;
     },
     brain: {
+      reading,
       async passages(recordId) {
         await ready();
         return data.passagesOf(brainId(), recordId);
@@ -381,10 +386,12 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       },
       async drafts(recordId) {
         await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
         return data.draftsOf(brainId(), recordId);
       },
       async writeVerdicts(verdicts) {
         await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
         if (task.dryRun) {
           await track(
             data.writeStep(

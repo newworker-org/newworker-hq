@@ -444,6 +444,17 @@ export function checkerTests() {
       expect(await claim(y as string)).toMatchObject({ trust: "draft", check_verdict: null });
     });
 
+    it("a table cell with no header in view is not sure by code, with no model call", async () => {
+      const name = await newChecker();
+      const src = await newRecord(brainA, "Düz satır.\n| Örnek Proje | 40 |\nBitti.");
+      const [c] = await draft(brainA, src, ["| Örnek Proje | 40 |"]);
+      const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
+      expect(ran).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(0);
+      expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: "not_sure" });
+      expect(await asOwner("select 1 from queue_item where claim_id = $1", [c])).toHaveLength(1);
+    });
+
     it("an answer not in the fixed form writes nothing and leaves the batch unchecked", async () => {
       const name = await newChecker();
       const src = await newRecord(brainA);

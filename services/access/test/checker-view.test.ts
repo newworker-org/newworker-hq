@@ -5,24 +5,56 @@ import { describe, expect, it } from "vitest";
 import type { DraftRow, DraftView } from "../src/data/checks.js";
 import {
   itemOf,
-  locateQuote,
   nearestHeading,
   parseAnswer,
   requestText,
   tableHeader,
 } from "../src/work/checker.js";
 
-describe("the quote is found the Turkish way", () => {
-  it("ignores case with İ and ı, curly quotes, spaces and a hyphen at a line break", () => {
+describe("the quote is found as the Reader finds it (findAll)", () => {
+  it("a quote the Reader keeps is found: Turkish letters, a curly quote, a line-break hyphen", () => {
     const body = "Örnek Şirket “IŞIK” projesini İSTANBUL’da baş-\nlattı.  Evet.";
-    const found = locateQuote(body, "ışık\" projesini istanbul'da başlattı. evet.");
-    expect(found).not.toBeNull();
-    expect(body.slice(found?.start, found?.end)).toBe(
-      "IŞIK” projesini İSTANBUL’da baş-\nlattı.  Evet.",
-    );
+    const view: DraftView = {
+      record: null,
+      passages: [{ id: "p", page: 1, body, context: null }],
+      drafts: [],
+    };
+    const d: DraftRow = {
+      id: "c",
+      task_id: "t",
+      kind: "fact",
+      short: "k",
+      body: "b",
+      passage_id: "p",
+      true_from: null,
+      thing: null,
+      quote: "ışık” projesini istanbul’da başlattı. evet.",
+    };
+    const item = itemOf(view, d);
+    if (typeof item === "string") throw new Error(item);
+    expect(item.quote).toBe("IŞIK” projesini İSTANBUL’da baş-\nlattı.  Evet.");
   });
-  it("answers null when it is not there", () => {
-    expect(locateQuote("Örnek metin burada.", "başka bir cümle")).toBeNull();
+  it("a quote found nowhere, or twice, is answered by code", () => {
+    const view: DraftView = {
+      record: null,
+      passages: [
+        { id: "p", page: 1, body: "Örnek metin burada. Örnek metin burada.", context: null },
+      ],
+      drafts: [],
+    };
+    const d: DraftRow = {
+      id: "c",
+      task_id: "t",
+      kind: "fact",
+      short: "k",
+      body: "b",
+      passage_id: "p",
+      true_from: null,
+      thing: null,
+      quote: "başka bir cümle burada yok",
+    };
+    expect(itemOf(view, d)).toBe("missing");
+    expect(itemOf(view, { ...d, quote: "Örnek metin burada." })).toBe("twice");
   });
 });
 
@@ -67,7 +99,7 @@ describe("the view", () => {
       thing: "Örnek Şirket",
     };
     const item = itemOf(view, d);
-    if (item === "missing") throw new Error("not found");
+    if (typeof item === "string") throw new Error("not found");
     expect(item.quote).toBe("Örnek Şirket kuruldu.");
     expect(item.around.length).toBeLessThanOrEqual(300 + 300 + item.quote.length);
     expect(item.around.length).toBeGreaterThan(500);
@@ -107,11 +139,11 @@ describe("a source that is not Markdown (passages as the record service writes t
   });
   it("takes the heading and the table's header row from passage.context", () => {
     const text = itemOf(view, d("p1", "Örnek Şirket ofis açtı."));
-    if (text === "missing") throw new Error("missing");
+    if (typeof text === "string") throw new Error("missing");
     expect(text.heading).toBe("Bütçe");
     expect(text.table_header).toBeNull();
     const cell = itemOf(view, d("p2", "Örnek Proje | 40"));
-    if (cell === "missing") throw new Error("missing");
+    if (typeof cell === "string") throw new Error("missing");
     expect(cell.heading).toBe("Bütçe");
     expect(cell.table_header).toBe("Ad | Tutar");
     expect(cell.place).toBe("Örnek Rapor > Bütçe > Ad | Tutar");

@@ -38,6 +38,7 @@ import { devSettings } from "../support/platform.js";
 import { checkerTests } from "./checker.js";
 import { followUpTests } from "./follow-ups.js";
 import { loopTests } from "./loop.js";
+import { readerTests } from "./reader.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
@@ -1983,3 +1984,4 @@ describe("a billed reply whose step cannot be written", () => {
 followUpTests();
 loopTests();
 checkerTests();
+readerTests();
