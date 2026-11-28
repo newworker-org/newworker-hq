@@ -23,6 +23,7 @@ try:  # pypdf keeps its font reader out of the public names
 except ImportError:  # pragma: no cover  # a later pypdf: the two fixes then switch off
     _PdfFont = None
 
+_RIGHT_TO_LEFT = re.compile("[\u0590-\u08ff\ufb50-\ufdff\ufe70-\ufeff]")
 _PATH_WORDS = re.compile(rb"[-+]?\d*\.?\d+|[A-Za-z][A-Za-z0-9]*\*?")
 _BAR_RATIO = 3.0
 _MAX_PROC = 4096
@@ -34,6 +35,8 @@ class FontFacts:
     def __init__(self, font: Any) -> None:
         self.type3 = False
         self._font: Any = None
+        self._reader: Any = None  # the pypdf font, built when a string has to be read (any type)
+        self._reader_tried = False
         self._code_of: dict[str, Any] = {}
         self._scale = 0.001
         self._resource = font
@@ -48,6 +51,41 @@ class FontFacts:
                 self._scale = abs(float(matrix[0])) if matrix else 0.001
         except Exception:  # a broken font is not worth losing the page for
             self._font = None
+
+    def decode(self, operand: Any) -> str | None:
+        """The text pypdf makes of one string shown with this font, or None when unsure.
+
+        It follows pypdf's own steps: a text string is taken as it is, a byte string goes
+        through the font's encoding and then its table. A right-to-left letter gives None,
+        because pypdf may reorder those.
+        """
+        if isinstance(operand, str):
+            return str(operand)
+        if not isinstance(operand, (bytes, bytearray)):
+            return None
+        font = self._font
+        if font is None and not self._reader_tried and _PdfFont is not None:
+            self._reader_tried = True
+            try:
+                self._reader = _PdfFont.from_font_resource(self._resource)
+            except Exception:  # a broken font is not worth losing the page for
+                self._reader = None
+        font = font or self._reader
+        if font is None:
+            return None
+        try:
+            data = bytes(operand)
+            if isinstance(font.encoding, str):
+                try:
+                    text = data.decode(font.encoding, "surrogatepass")
+                except UnicodeDecodeError:
+                    text = data.decode(font.encoding, "replace")
+            else:
+                text = "".join(font.encoding.get(byte, chr(byte)) for byte in data)
+            text = "".join(font.character_map.get(char, char) for char in text)
+        except Exception:
+            return None
+        return None if _RIGHT_TO_LEFT.search(text) else text
 
     def char_of(self, code: int) -> str | None:
         """The letter the font's table gives for a code of the file, or None."""
