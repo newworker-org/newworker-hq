@@ -87,6 +87,40 @@ class FontFacts:
             return None
         return None if _RIGHT_TO_LEFT.search(text) else text
 
+    def advance(self, text: str) -> float | None:
+        """The width of drawn text in letter heights, from this font, or None when unknown."""
+        if self.type3:
+            return self.width(text)
+        font = self._reader
+        if font is None:
+            return None
+        try:
+            widths = font.character_widths
+            default = widths.get("default")
+            total = 0.0
+            for char in text:
+                value = widths.get(char, default)
+                if value is None:
+                    return None
+                total += float(value)
+            return total / 1000
+        except Exception:
+            return None
+
+    def blank(self) -> float | None:
+        """The width of a space in letter heights, from this font, or None when unknown."""
+        if self.type3:
+            width = self.width(" ")
+            if width:
+                return width
+        font = self._font or self._reader
+        try:
+            value = float(font.space_width) if font is not None else 0.0
+        except (TypeError, ValueError, AttributeError):
+            return None
+        scale = self._scale if self.type3 else 0.001
+        return value * scale if value > 0 else None
+
     def char_of(self, code: int) -> str | None:
         """The letter the font's table gives for a code of the file, or None."""
         if self._font is None:

@@ -57,6 +57,11 @@ _RUN_STEPS = 3
 _RUN_SAME = 0.03
 _RUN_LEAST = 0.3
 _RUN_MOST = 1.2
+# The gap left after a letter (the step less the letter's own width) must be clearly under the
+# font's own space: at most this share of it. In the real labels it is 0.2 to 0.55 of a space.
+# A gap of a space or more is a word gap, whatever the step, so one-letter words and one-digit
+# cells at a normal word gap stay apart. A font that cannot give widths is never judged.
+_RUN_GAP = 0.75
 _MAX_SHOWS = 4000
 # A show counts only when the text state is plain: no character spacing (Tc), word spacing (Tw)
 # and a horizontal scale (Tz) of 100. None of the real files sets one. Where one is set, the
@@ -102,6 +107,10 @@ class _Chunk:
     y: float
     height: float
     space: bool
+    advance: float | None = None
+    """The width of the text in letter heights, from its font. None when the font cannot say."""
+    blank: float | None = None
+    """The width of a space in the same font, in letter heights."""
 
 
 @dataclass(slots=True)
@@ -166,13 +175,8 @@ def _is_turkish_piece(text: str) -> bool:
 def _lines(page: PageObject) -> list[_Line]:
     """The lines of one page, each with the letter size and weight most of it is set in.
 
-    Three things in the text pypdf hands over are put right here, all for Chrome's PDFs, where
+    Two things in the text pypdf hands over are put right here, both for Chrome's PDFs, where
     the text of a line comes in pieces (one per font):
-    - a heading drawn with wide letter spacing is drawn one letter at a time, each at the same
-      step from the one before, and pypdf makes up a space at every step ("M U S E"). The
-      pieces are tied back to the strings the file drew (_match), and when three or more steps
-      in a row are equal (_close_runs) the made-up spaces inside the run go. A space that is a
-      glyph of the file stays, and so does a step clearly larger than the rest.
     - pypdf puts a space before a piece that starts a new text object, and a Turkish letter
       from a second font always does. The space goes when the piece began a new text object
       (a space inside one object is a glyph of the file and stays), both pieces are drawn from
@@ -325,7 +329,9 @@ def _match(
             return None
         at += len(text)
         came += len(text)
-        chunks.append(_Chunk(text, show.x, show.y, height, space))
+        chunks.append(
+            _Chunk(text, show.x, show.y, height, space, facts.advance(text), facts.blank())
+        )
     rest = piece[at:]
     if rest not in ("", " "):
         return None
@@ -336,8 +342,9 @@ def _close_runs(parts: list[_Part]) -> None:
     """Take out the made-up spaces inside a run of letters drawn at an even step.
 
     A step is the distance from the start of one string to the start of the next, in letter
-    heights. Only strings of one size on one baseline are compared. A piece that could not be
-    matched, or a string drawn with Tc, Tw or TJ, ends a run, so nothing is guessed there.
+    heights. The gap after the letter (the step less its width) must be under the font's space.
+    Only strings of one size on one baseline are compared. A piece that could not be matched,
+    or a string drawn with Tc, Tw or TJ, ends a run, so nothing is guessed there.
     """
     line: list[tuple[_Part, int] | None] = []
     for part in parts:
@@ -356,6 +363,9 @@ def _close_runs(parts: list[_Part]) -> None:
                 abs(second.height - height) <= 0.02 * height
                 and abs(second.y - first.y) <= 0.1 * height
                 and _RUN_LEAST <= (second.x - first.x) / height <= _RUN_MOST
+                and first.advance is not None
+                and first.blank
+                and ((second.x - first.x) / height - first.advance) < _RUN_GAP * first.blank
             ):
                 step = (second.x - first.x) / height
         steps.append(step)
@@ -374,8 +384,23 @@ def _close_runs(parts: list[_Part]) -> None:
             stop += 1
         runs.append((start, stop, first_step))
         start = stop
+
     # A short word set with the spacing of a long run on the same line is spaced the same way.
-    long_steps = [step for first, stop, step in runs if stop - first >= _RUN_STEPS]
+    # It only lends its step when it really had made-up spaces: letters that touch (digits in a
+    # row, say) say nothing about how a label is spaced.
+    def made_up(first: int, stop: int) -> bool:
+        for index in range(first, stop):
+            left, right = line[index], line[index + 1]
+            assert left is not None and right is not None
+            if right[0].chunks[right[1]].space:  # type: ignore[index]
+                return True
+            if left[0] is not right[0] and left[0].end_space:
+                return True
+        return False
+
+    long_steps = [
+        step for first, stop, step in runs if stop - first >= _RUN_STEPS and made_up(first, stop)
+    ]
     for first, stop, step in runs:
         if not any(abs(step - other) <= _RUN_SAME for other in long_steps):
             continue
