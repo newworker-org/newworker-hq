@@ -738,6 +738,7 @@ try {
   const brain = "00000000-0000-0000-0000-0000000000c1";
   const page = "00000000-0000-0000-0000-0000000000c2";
   const firm = "00000000-0000-0000-0000-0000000000c3";
+  const team = "00000000-0000-0000-0000-0000000000c4"; // in People: level 3. Merged into firm below
   await withClient(scratch.url, async (c) => {
     await c.query("begin");
     await c.query("set local hq.all_brains = 'on'");
@@ -753,6 +754,10 @@ try {
     await c.query(
       `insert into thing (id, brain_id, kind, name, section_code) values ($1, $2, 'org', 'Örnek Kurum', 'B')`,
       [firm, brain],
+    );
+    await c.query(
+      `insert into thing (id, brain_id, kind, name, section_code) values ($1, $2, 'org', 'Örnek Ekip', 'P')`,
+      [team, brain],
     );
     await c.query("commit");
   });
@@ -831,6 +836,12 @@ try {
   const raiseThing = asRole("hq_app", "update thing set sensitivity_stated = 4 where id = $1", [
     firm,
   ]);
+  // Since 0007 a thing is never below the things merged into it.
+  const mergeTeam = asRole("hq_app", "update thing set merged_into = $1 where id = $2", [
+    firm,
+    team,
+  ]);
+  const undoMerge = "update thing set merged_into = null where id = $1";
   const raiseFloor = asOwner(
     "update section set sensitivity_floor = 3 where brain_kind = 'company' and code = 'B'",
   );
@@ -854,6 +865,22 @@ try {
   await putBack("update thing set sensitivity_stated = null where id = $1", [firm]);
   await meet("a claim, then its thing raised", claimOn("t2", firm), raiseThing, levelOf("t2"), 4);
   await putBack("update thing set sensitivity_stated = null where id = $1", [firm]);
+  await meet(
+    "a level-3 thing merged in, then a claim",
+    mergeTeam,
+    claimOn("m1", firm),
+    levelOf("m1"),
+    3,
+  );
+  await putBack(undoMerge, [team]);
+  await meet(
+    "a claim, then a level-3 thing merged in",
+    claimOn("m2", firm),
+    mergeTeam,
+    levelOf("m2"),
+    3,
+  );
+  await putBack(undoMerge, [team]);
   await meet("floor raised, then a claim", raiseFloor, claimOn("f1", null), levelOf("f1"), 3);
   await putBack(
     "update section set sensitivity_floor = 1 where brain_kind = 'company' and code = 'B'",
@@ -864,7 +891,8 @@ try {
   );
   ok(
     "two writers at the same moment: a claim or a passage written while its record, thing or " +
-      "floor is raised comes out at the raised level, whichever came first",
+      "floor is raised, or while a level-3 thing is merged into its thing, comes out at the " +
+      "raised level, whichever came first",
   );
 } finally {
   await scratch.drop();
