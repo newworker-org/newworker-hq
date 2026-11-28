@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { checker } from "../../src/work/checker.js";
-import { type LoopDeps, tick } from "../../src/work/run.js";
+import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -467,6 +467,40 @@ export function checkerTests() {
       const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
       expect(ran.kind === "ran" && ran.why).toContain("1 left unchecked");
       expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: null });
+    });
+
+    it("a card whose job is read cannot write verdicts or read drafts: the run fails and the fact stays a draft", async () => {
+      const name = unique("ornek-not-checker");
+      await asOwner(
+        "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+        [name, JSON.stringify({ ...CARD, worker: name, job: "read", starts_on: ["hand"] })],
+      );
+      const src = await newRecord(brainA);
+      const [c] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+      const writes: Handler = async (_task, _card, tools) => {
+        await tools.brain.writeVerdicts([
+          { claimId: c as string, verdict: "holds", reason: "Örnek." },
+        ]);
+        return { handover: "wrote" };
+      };
+      const reads: Handler = async (_task, _card, tools) => {
+        await tools.brain.drafts(src.rec);
+        return { handover: "read" };
+      };
+      for (const handler of [writes, reads]) {
+        const ran = await tick(
+          { ...deps(name), handlers: { [name]: handler } },
+          await newCheck(name, brainA, src.rec),
+        );
+        expect(ran).toMatchObject({ state: "failed" });
+        expect(ran.kind === "ran" && ran.why).toContain(`the card of ${name} is not a check card`);
+      }
+      expect(fake.sent).toHaveLength(0);
+      expect(await claim(c as string)).toMatchObject({
+        trust: "draft",
+        check_verdict: null,
+        checked_by_worker: null,
+      });
     });
   });
 }

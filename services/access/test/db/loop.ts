@@ -589,5 +589,128 @@ export function loopTests() {
       expect(await kidsOf(third)).toEqual([]);
       expect(logs.some((l) => l.includes("record_id is not in the task's Brain"))).toBe(true);
     });
+
+    /** A card that names no job: it calls no model (the Matcher's kind of card). */
+    const noJob = async (startsOn: string, usd = 0) => {
+      const name = await newWorker({ starts_on: [startsOn], budget: { usd, seconds: 10 } });
+      await asOwner("update worker_card set card = card - 'job' where worker = $1", [name]);
+      return name;
+    };
+
+    it("a card that names no job starts as a follow-up with budget 0; one with a job and budget 0 does not", async () => {
+      const event = eventName();
+      const parent = await newWorker();
+      const free = await noJob(event);
+      const paid = await newWorker({ starts_on: [event], budget: { usd: 0, seconds: 10 } });
+      const record = await recordIn(brainA);
+      const raiser: Handler = async () => ({
+        handover: "raised",
+        raise: [{ event, input: { record_id: record } }],
+      });
+      const id = await newTask(parent);
+      const done = await tick(deps({ [parent]: raiser }), id);
+      const kids = await asOwner<{ id: string; worker: string; state: string; budget_usd: string }>(
+        "select id, worker, state, budget_usd::text from task where parent_id = $1",
+        [id],
+      );
+      expect(kids.map((k) => [k.worker, k.state, k.budget_usd])).toEqual([[free, "queued", "0"]]);
+      expect(done).toMatchObject({ state: "done", followUps: [kids[0]?.id] });
+      expect(logs.some((l) => l.includes(`no follow-up for ${paid} (no_budget)`))).toBe(true);
+      const audit = await asOwner<{ detail: { budget_usd: string } }>(
+        "select detail from audit where action = 'task.follow_up' and object = $1",
+        [`task:${kids[0]?.id}`],
+      );
+      expect(audit.map((a) => a.detail.budget_usd)).toEqual(["0"]);
+    });
+
+    it("a card that names no job is given no money even when its card says some, and the month is not asked", async () => {
+      const event = eventName();
+      const parent = await newWorker();
+      const free = await noJob(event, 0.07);
+      const record = await recordIn(brainA);
+      const raiser: Handler = async () => ({
+        handover: "raised",
+        raise: [{ event, input: { record_id: record } }],
+      });
+      const id = await newTask(parent);
+      await asOwner("update budget set usd = 0 where scope = 'month'");
+      try {
+        await tick(deps({ [parent]: raiser }), id);
+      } finally {
+        await asOwner("update budget set usd = 1000 where scope = 'month'");
+      }
+      const kids = await asOwner<{ worker: string; budget_usd: string }>(
+        "select worker, budget_usd::text from task where parent_id = $1",
+        [id],
+      );
+      expect(kids).toEqual([{ worker: free, budget_usd: "0" }]);
+    });
+
+    it("a card that names no job: a dry run starts none, and a switched-off one starts none", async () => {
+      const event = eventName();
+      const parent = await newWorker();
+      const free = await noJob(event);
+      const record = await recordIn(brainA);
+      const raiser: Handler = async () => ({
+        handover: "raised",
+        raise: [{ event, input: { record_id: record } }],
+      });
+      const dry = await newTask(parent, { dryRun: true });
+      expect(await tick(deps({ [parent]: raiser }), dry)).toMatchObject({
+        state: "done",
+        followUps: [],
+      });
+      expect(await kidsOf(dry)).toEqual([]);
+      await asOwner("insert into worker_switch (worker, paused) values ($1, true)", [free]);
+      const off = await newTask(parent);
+      await tick(deps({ [parent]: raiser }), off);
+      expect(await kidsOf(off)).toEqual([]);
+    });
+
+    it("a card that names no job cannot buy a model call: the loop and the money wrapper both refuse", async () => {
+      const event = eventName();
+      const parent = await newWorker();
+      const free = await noJob(event);
+      const record = await recordIn(brainA);
+      const raiser: Handler = async () => ({
+        handover: "raised",
+        raise: [{ event, input: { record_id: record } }],
+      });
+      const first = await newTask(parent);
+      await tick(deps({ [parent]: raiser }), first);
+      const [kid] = await kidsOf(first);
+      expect(kid?.worker).toBe(free);
+
+      // Its handler asks anyway: tools.ask refuses, nothing is sent, nothing is spent.
+      const done = await tick(deps({ [free]: echo }), kid?.id);
+      expect(done).toMatchObject({ state: "failed" });
+      expect(done.kind === "ran" && done.why).toMatch(/names no job: it calls no model/);
+      expect(fake.sent).toHaveLength(0);
+      expect((await stepsOf(kid?.id ?? "")).every((s) => s.cost_usd === "0")).toBe(true);
+      expect(await taskRow(kid?.id ?? "")).toMatchObject({ spent_usd: "0", held_usd: "0" });
+
+      // Behind that, the wrapper itself: a task with budget 0 gets no call, even with a job.
+      const again = await asOwner<{ id: string }>(
+        `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+         values ($1, $2, 'research', 'hand', 0, 'queued') returning id`,
+        [brainA, free],
+      );
+      const id = again[0]?.id ?? "";
+      expect(await data.takeTask({ workers: [free], leaseSeconds: 60, only: id })).not.toBeNull();
+      const cards = {
+        get: async () => ({ worker: free, version: 1, budgetUsd: "0", keepMessages: false }),
+      };
+      const model = createModel({ data, provider: fake, cards, clock, log: () => {} });
+      const answer = await model.ask({
+        job: JOB,
+        task: { id, brainId: brainA, worker: free },
+        target: "ornek:free",
+        messages: [{ role: "user", content: "Örnek." }],
+        maxTokens: 10,
+      });
+      expect(answer).toMatchObject({ ok: false, why: "cap" });
+      expect(fake.sent).toHaveLength(0);
+      expect(await taskRow(id)).toMatchObject({ spent_usd: "0", held_usd: "0" });
+    });
   });
 }
