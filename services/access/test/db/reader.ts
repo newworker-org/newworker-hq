@@ -172,7 +172,9 @@ export function readerTests() {
         "select worker from task where parent_id = $1",
         [id],
       );
-      // No card starts on claims.drafted yet (the Checker is E3), so no task: the loop said so.
+      // No follow-up here: this test database holds no card that starts on claims.drafted. It
+      // does not sync workers/, and the Checker's test cards start on "hand". The real cards'
+      // chain, Reader to Checker to Matcher, is tested in chain.ts.
       expect(followUps).toEqual([]);
     });
 

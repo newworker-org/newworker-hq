@@ -174,6 +174,12 @@ export type FollowUpRound = {
  * (src/data/follow-ups.ts). So it is never in the record service's shape (waiting, budget 0),
  * and A2's step never gives it money again. No room: it is not started, and the answer says so.
  * At most one per parent and worker (the database's index task_one_follow_up).
+ *
+ * A card that names no job calls no model (worker.md: the Matcher's row; src/work/card.ts). It
+ * starts "queued" with budget 0, whatever its budget.usd says: it is given no money, so the
+ * month's room is not asked (call). Its run cannot spend: tools.ask refuses a card with no job,
+ * and the money wrapper refuses any call of a task with budget 0. A card that names a job and
+ * has no budget above 0 is not started ("no_budget").
  */
 /** The ids a follow-up's input may hold, each with the fixed statement that finds it in the Brain. */
 const INPUT_IDS: Record<string, string> = {
@@ -209,12 +215,17 @@ export async function startFollowUps(
     throw cause;
   }
   // A worker already in the chain of tasks that led here is not started again: no loop A, B, A.
-  const cards = await tx.query<{ worker: string; usd: string | null; chain: boolean }>(
+  const cards = await tx.query<{
+    worker: string;
+    usd: string | null;
+    no_model: boolean;
+    chain: boolean;
+  }>(
     `with recursive chain (id, worker, parent_id) as (
        select id, worker, parent_id from task where id = $3
        union
        select t.id, t.worker, t.parent_id from task t join chain c on t.id = c.parent_id)
-     select w.worker, w.card -> 'budget' ->> 'usd' as usd,
+     select w.worker, w.card -> 'budget' ->> 'usd' as usd, not (w.card ? 'job') as no_model,
             exists (select 1 from chain c where c.worker = w.worker) as chain
        from worker_card w
       where w.status = 'current' and w.worker <> $1
@@ -229,27 +240,32 @@ export async function startFollowUps(
       round.notStarted.push({ worker: c.worker, why: "chain" });
       continue;
     }
-    if (c.usd === null || !/^\d+(\.\d+)?$/.test(c.usd) || /^[0.]+$/.test(c.usd)) {
-      round.notStarted.push({ worker: c.worker, why: "no_budget" });
-      continue;
-    }
-    const { month, monthCapUsd } = await monthSpend(tx, input.month);
-    if (monthCapUsd === null) {
-      round.notStarted.push({ worker: c.worker, why: "month" });
-      continue;
-    }
-    const room = await tx.query<{ fits: boolean }>(
-      `select $1::numeric
-              + (select coalesce(sum(greatest(f.budget_usd - f.spent_usd - f.held_usd, 0)), 0)
-                   from task f
-                  where f.trigger = 'event' and f.parent_id is not null
-                    and f.state in ('queued', 'running'))
-              + $2::numeric <= $3::numeric as fits`,
-      [month, c.usd, monthCapUsd],
-    );
-    if (!room[0]?.fits) {
-      round.notStarted.push({ worker: c.worker, why: "month" });
-      continue;
+    // No job: no model, so no money. Otherwise the card's budget, in plain decimals above 0.
+    let usd = "0";
+    if (!c.no_model) {
+      if (c.usd === null || !/^\d+(\.\d+)?$/.test(c.usd) || /^[0.]+$/.test(c.usd)) {
+        round.notStarted.push({ worker: c.worker, why: "no_budget" });
+        continue;
+      }
+      usd = c.usd;
+      const { month, monthCapUsd } = await monthSpend(tx, input.month);
+      if (monthCapUsd === null) {
+        round.notStarted.push({ worker: c.worker, why: "month" });
+        continue;
+      }
+      const room = await tx.query<{ fits: boolean }>(
+        `select $1::numeric
+                + (select coalesce(sum(greatest(f.budget_usd - f.spent_usd - f.held_usd, 0)), 0)
+                     from task f
+                    where f.trigger = 'event' and f.parent_id is not null
+                      and f.state in ('queued', 'running'))
+                + $2::numeric <= $3::numeric as fits`,
+        [month, usd, monthCapUsd],
+      );
+      if (!room[0]?.fits) {
+        round.notStarted.push({ worker: c.worker, why: "month" });
+        continue;
+      }
     }
     const rows = await tx.query<{ id: string }>(
       `insert into task (brain_id, worker, kind, trigger, input, parent_id, state, budget_usd)
@@ -262,7 +278,7 @@ export async function startFollowUps(
         input.parent.kind,
         JSON.stringify(input.taskInput),
         input.parent.id,
-        c.usd,
+        usd,
       ],
     );
     const id = rows[0]?.id;
@@ -274,9 +290,9 @@ export async function startFollowUps(
       parent: input.parent.id,
       event: input.event,
       worker: c.worker,
-      budget_usd: c.usd,
+      budget_usd: usd,
     });
-    round.started.push({ task: id, worker: c.worker, budgetUsd: c.usd });
+    round.started.push({ task: id, worker: c.worker, budgetUsd: usd });
   }
   return round;
 }
