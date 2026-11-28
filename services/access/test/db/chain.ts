@@ -212,6 +212,56 @@ export function chainTests() {
         [matchTask?.id],
       );
       expect(spent).toEqual([{ spent_usd: "0" }]);
+
+      // 4. The Answerer: a question about the merged company gets a Known sentence that names
+      // one of the checked facts. The fake model picks the ref of the fact it wants from its packet.
+      const wanted = "Örnek Yapı A.Ş. Ankara'da yeni bir depo açtı.";
+      fake.script = (req) => {
+        const text = String(req.messages[0]?.content ?? "");
+        const data = () =>
+          JSON.parse(text.slice(text.indexOf("<data>") + 6, text.indexOf("</data>")));
+        if (text.startsWith("SORT:")) {
+          return JSON.stringify({ names: ["Örnek Yapı A.Ş."], words: [], kind: "lookup" });
+        }
+        if (text.startsWith("ANSWER:")) {
+          const ref = (data().facts as { ref: string; statement: string }[]).find(
+            (f) => f.statement === wanted,
+          )?.ref;
+          return JSON.stringify({ known: [{ sentence: wanted, facts: [ref] }], thinking: "" });
+        }
+        const refs = (data().items[0].facts as { ref: string }[]).map((f) => ({
+          ref: f.ref,
+          says: true,
+        }));
+        return JSON.stringify({ results: [{ n: 0, says: true, facts: refs }] });
+      };
+      const asked = (
+        await data.queueAnswer(
+          brain,
+          {
+            question: "Örnek Yapı A.Ş. ne yaptı?",
+            asked_by: null,
+            asked_as: { level: 2, sections: ["B"] },
+          },
+          "0.5",
+        )
+      ).task;
+      const answered = await tick(deps, asked);
+      fake.script = null;
+      expect(answered).toMatchObject({ kind: "ran", state: "done" });
+      const answer = await asOwner<{
+        found: boolean;
+        known: { sentence: string; facts: string[] }[];
+      }>("select found, known from answer where task_id = $1", [asked], true);
+      expect(answer[0]?.found).toBe(true);
+      expect(answer[0]?.known[0]?.sentence).toBe(wanted);
+      const named = answer[0]?.known[0]?.facts[0] ?? "";
+      const row = await asOwner<{ trust: string; body: string }>(
+        "select trust, body from claim where id = $1",
+        [named],
+        true,
+      );
+      expect(row).toEqual([{ trust: "checked", body: wanted }]);
     });
   });
 }

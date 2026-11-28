@@ -13,6 +13,7 @@
 import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
+import { answerOfTask, findFacts, questionOf, queueAnswer, writeAnswer } from "./answer.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
@@ -75,6 +76,14 @@ import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
+export type {
+  AnswerPacket,
+  AnswerView,
+  AnswerWrite,
+  AskerView,
+  FoundFacts,
+  PacketFact,
+} from "./answer.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
 export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
@@ -342,6 +351,35 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         const written = await writeStep(tx, { ...step, claims: ids.length });
         return { ids, step: written };
       }),
+
+    // ---------- the Answerer (src/data/answer.ts) ----------
+    findFacts: (
+      brainId: string,
+      view: Parameters<typeof findFacts>[2],
+      search: Parameters<typeof findFacts>[3],
+    ) => work(pool, (tx) => findFacts(tx, brainId, view, search)),
+    /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
+    writeAnswer: (
+      brainId: string,
+      by: { taskId: string; worker: string; version: number; attempts: number; answerId: string },
+      answer: Parameters<typeof writeAnswer>[3],
+      packet: Parameters<typeof writeAnswer>[4],
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no answer was written");
+        }
+        const done = await writeAnswer(tx, brainId, by, answer, packet);
+        if (!done.already) await writeStep(tx, { ...step, claims: packet.gap ? 1 : 0 });
+        return done;
+      }),
+    questionOf: (brainId: string, taskId: string, answerId: string) =>
+      work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
+    queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>
+      work(pool, (tx) => queueAnswer(tx, brainId, input, budgetUsd)),
+    answerOfTask: (brainId: string, taskId: string) =>
+      work(pool, (tx) => answerOfTask(tx, brainId, taskId)),
 
     // ---------- the Checker (src/data/checks.ts) ----------
     draftsOf: (brainId: string, recordId: string) =>
