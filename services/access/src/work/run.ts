@@ -17,9 +17,12 @@
 import { CLAIM_KINDS_WITHOUT_PASSAGE, claimProblems } from "@hq/contracts";
 import type {
   Data,
+  DraftView,
   NewStep,
   PassageRow,
   TakenTask,
+  Verdict,
+  VerdictResult,
   WorkerClaim,
   WrittenStep,
 } from "../data/index.js";
@@ -76,6 +79,10 @@ export type Tools = {
     passages(recordId: string): Promise<PassageRow[]>;
     /** Checked against the card and the data contract first. A dry run writes none. */
     writeClaims(claims: WorkerClaim[]): Promise<ClaimsWritten>;
+    /** The Checker's reads and writes (src/data/checks.ts). Draft claims of one record. */
+    drafts(recordId: string): Promise<DraftView>;
+    /** The verdict columns. One result per verdict. A dry run writes none and answers none. */
+    writeVerdicts(verdicts: Verdict[]): Promise<VerdictResult[]>;
     /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
     reading: ReadingTools;
   };
@@ -376,6 +383,37 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           ),
         );
         return { ids: done.ids, passed: passing.length, refused, step: done.step };
+      },
+      async drafts(recordId) {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        return data.draftsOf(brainId(), recordId);
+      },
+      async writeVerdicts(verdicts) {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        if (task.dryRun) {
+          await track(
+            data.writeStep(
+              stepOf({
+                kind: "action",
+                verb: "checked",
+                state: "skipped",
+                error: `dry run: ${verdicts.length} verdicts were not written`,
+              }),
+            ),
+          );
+          return [];
+        }
+        const done = await track(
+          data.writeVerdicts(
+            brainId(),
+            { taskId, worker, version, attempts: own.attempts, at: clock.now() },
+            verdicts,
+            stepOf({ kind: "action", verb: "checked" }),
+          ),
+        );
+        return done.results;
       },
     },
     stepsBefore: () => data.stepsOfTask(taskId),

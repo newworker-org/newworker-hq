@@ -16,6 +16,7 @@ import type { MatchAction, MatchInput } from "../work/match.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
+import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { liveSteps } from "./live.js";
@@ -76,6 +77,7 @@ import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from
 
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
+export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
 export type { Funded, FundRound } from "./follow-ups.js";
 export type { PassageRow, WorkerClaim } from "./knowledge.js";
 export type { LiveRow } from "./live.js";
@@ -341,6 +343,33 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         return { ids, step: written };
       }),
 
+    // ---------- the Checker (src/data/checks.ts) ----------
+    draftsOf: (brainId: string, recordId: string) =>
+      work(pool, (tx) => draftsOf(tx, brainId, recordId)),
+    /** The verdicts and the step that says so. Each verdict is its own savepoint. */
+    writeVerdicts: (
+      brainId: string,
+      by: { taskId: string; worker: string; version: number; attempts: number; at: Date },
+      verdicts: Parameters<typeof writeVerdicts>[3],
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no verdict was written");
+        }
+        const results = await writeVerdicts(tx, brainId, by, verdicts);
+        const refused = results.filter((r) => !r.ok).length;
+        const written = await writeStep(tx, {
+          ...step,
+          claims: 0,
+          error: refused > 0 ? `${refused} verdict(s) refused` : null,
+        });
+        return { results, step: written };
+      }),
+    queueCheck: (brainId: string, recordId: string, budgetUsd: string) =>
+      work(pool, (tx) => queueCheck(tx, brainId, recordId, budgetUsd)),
+    checkSummary: (brainId: string, recordId: string) =>
+      work(pool, (tx) => checkSummary(tx, brainId, recordId)),
     // ---------- the Reader's reads (src/data/reading.ts) ----------
     recordInfo: (brainId: string, recordId: string) =>
       work(pool, (tx) => recordInfo(tx, brainId, recordId)),
