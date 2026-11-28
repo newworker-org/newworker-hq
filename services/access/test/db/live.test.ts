@@ -192,7 +192,17 @@ describe("GET /api/live", () => {
     expect(Number(one.cursor)).toBe(one.steps.at(-1)?.seq);
     const two = await liveOk(one.cursor);
     const all = new Set([...one.steps, ...two.steps].map((s) => s.seq));
-    expect(seqs.every((s) => all.has(s))).toBe(true);
+    // Each answer re-sends up to OVERLAP steps from behind its cursor, so how many answers it takes
+    // depends on how many other steps (other test files write them at the same moment) sit in the
+    // OVERLAP numbers before the first one. Go on from each cursor until every step has come.
+    let cursor = two.cursor;
+    for (let i = 0; i < 5 && !seqs.every((q) => all.has(q)); i++) {
+      const more = await liveOk(cursor);
+      expect(more.steps.length).toBeLessThanOrEqual(MOST);
+      for (const x of more.steps) all.add(x.seq);
+      cursor = more.cursor;
+    }
+    expect(seqs.every((q) => all.has(q))).toBe(true);
     // The second answer reached past what the first could send.
     expect(Number(two.cursor)).toBeGreaterThan(Number(one.cursor));
     // Steps more than OVERLAP numbers behind the cursor are not sent again.
