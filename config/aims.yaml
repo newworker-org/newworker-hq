@@ -1,0 +1,9 @@
+# The aims of the four numbers (spec section 7). The results page prints these; it types none of its own.
+facts_right:
+  percent: 90          # 90 of 100 Checked facts right or more
+same_thing:
+  share: 0.9           # 9 pairs in 10 where the engine's call agrees with the person
+  wrong_hard_key_merges: 0
+exam:
+  score: 14            # of 20 questions
+  of: 20
