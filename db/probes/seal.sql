@@ -8,12 +8,14 @@
 -- Probes 109 to 119 came with migration 0005 and stand together in part 5c.
 -- Probes 120 to 153 came with migration 0006 and stand together in part 5d. Since 0006 a worker's claim
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
+-- Probes 154 to 161 came with migration 0007 and stand together in part 6b.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
 --   42501 no right, or a row rule said no     23503 a key to another row does not hold
 --   23514 a check said no                     23502 a value is missing
 --   HQ001 a section this kind of Brain does not have
+--   HQ002 a loop of merges
 --   23505 a second row where only one may be
 begin;
 
@@ -1008,6 +1010,80 @@ select pg_temp.same('p71 and a share link then reads nothing of that section',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing))::text, '0');
 reset role;
 update section set sensitivity_floor = 1 where brain_kind = 'company' and code = 'B';
+
+-- ---------- 6b. a merged thing takes the higher level, since 0007 ----------
+-- As the access service in Brain A. "Örnek team" (People, level 3) is merged into "Örnek unit" (level 1), which
+-- the public fact is about. Then a chain, a loop, and code that writes a level. Everything here is undone at the end.
+savepoint probe_merge;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into thing (id, brain_id, kind, name, section_code) values
+  ('00000000-0000-0000-0000-000000000161', current_brain(), 'org', 'Örnek merged in',   'B'),
+  ('00000000-0000-0000-0000-000000000162', current_brain(), 'org', 'Örnek chain start', 'B'),
+  ('00000000-0000-0000-0000-000000000163', current_brain(), 'org', 'Örnek chain middle', 'B'),
+  ('00000000-0000-0000-0000-000000000164', current_brain(), 'org', 'Örnek chain end',   'B'),
+  ('00000000-0000-0000-0000-000000000165', current_brain(), 'org', 'Örnek second survivor', 'B');
+update thing set sensitivity_stated = 4 where name = 'Örnek chain start';
+update thing set merged_into = '00000000-0000-0000-0000-0000000000e1' where name = 'Örnek team';
+select pg_temp.same('p154 a thing takes the higher level of a thing merged into it, and the claims about it follow',
+  (select string_agg(name || '=' || sensitivity, ', ' order by name) from thing where name in ('Örnek unit', 'Örnek team'))
+  || ' | ' || (select sensitivity::text from claim where short = 'public fact'),
+  'Örnek team=3, Örnek unit=3 | 3');
+reset role;
+set local role hq_share;
+select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select pg_temp.same('p155 a share link then reads neither the survivor nor the facts about it',
+  (select count(*) from thing where name = 'Örnek unit') || ' ' || (select count(*) from claim where short = 'public fact'), '0 0');
+reset role;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update thing set sensitivity = 1 where name = 'Örnek unit';
+update thing set sensitivity = 4 where name = 'Örnek unit';
+update thing set sensitivity = 1 where name = 'Örnek team';
+update claim set sensitivity = 1 where short = 'public fact';
+select pg_temp.same('p156 code that writes a level on the survivor, on the thing merged in, or on a claim about them does nothing',
+  (select string_agg(name || '=' || sensitivity || '/' || coalesce(sensitivity_stated::text, '-'), ', ' order by name) from thing where name in ('Örnek unit', 'Örnek team'))
+  || ' | ' || (select sensitivity::text from claim where short = 'public fact'),
+  'Örnek team=3/-, Örnek unit=3/- | 3');
+update thing set merged_into = '00000000-0000-0000-0000-000000000165' where name = 'Örnek team';
+select pg_temp.same('p157 a thing moved to another survivor: the first goes back down, the second goes up',
+  (select string_agg(name || '=' || sensitivity, ', ' order by name) from thing where name in ('Örnek unit', 'Örnek second survivor', 'Örnek team'))
+  || ' | ' || (select sensitivity::text from claim where short = 'public fact'),
+  'Örnek second survivor=3, Örnek team=3, Örnek unit=1 | 1');
+update thing set merged_into = '00000000-0000-0000-0000-0000000000e1' where name = 'Örnek team';
+select set_config('probe.merged', (select sensitivity || ' ' || (select sensitivity from claim where short = 'public fact') from thing where name = 'Örnek unit'), true) as _;
+update thing set merged_into = null where name = 'Örnek team';
+select pg_temp.same('p158 undo of a merge puts both levels back exactly, and the claims about them (merged, then undone)',
+  current_setting('probe.merged') || ' | ' || (select string_agg(name || '=' || sensitivity || '/' || coalesce(sensitivity_stated::text, '-'), ', ' order by name) from thing where name in ('Örnek unit', 'Örnek team', 'Örnek second survivor'))
+  || ' | ' || (select sensitivity::text from claim where short = 'public fact'),
+  '3 3 | Örnek second survivor=1/-, Örnek team=3/-, Örnek unit=1/- | 1');
+update thing set merged_into = '00000000-0000-0000-0000-0000000000e1' where name = 'Örnek merged in';
+update thing set sensitivity_stated = 4 where name = 'Örnek merged in';
+select set_config('probe.merge_rises', (select sensitivity || ' ' || (select sensitivity from claim where short = 'public fact') from thing where name = 'Örnek unit'), true) as _;
+update thing set sensitivity_stated = null where name = 'Örnek merged in';
+select pg_temp.same('p159 when a thing merged in rises or falls, its survivor and the claims about it follow',
+  current_setting('probe.merge_rises') || ' | ' || (select sensitivity || ' ' || (select sensitivity from claim where short = 'public fact') from thing where name = 'Örnek unit'),
+  '4 4 | 1 1');
+-- A chain: start (level 4) into middle into end. Merged in either order, the end takes the highest of the three.
+update thing set merged_into = '00000000-0000-0000-0000-000000000164' where name = 'Örnek chain middle';
+update thing set merged_into = '00000000-0000-0000-0000-000000000163' where name = 'Örnek chain start';
+select set_config('probe.chain', (select string_agg(sensitivity::text, ' ' order by name) from thing where name like 'Örnek chain %'), true) as _;
+update thing set merged_into = null where name = 'Örnek chain start';
+select set_config('probe.chain', current_setting('probe.chain') || ' | ' || (select string_agg(sensitivity::text, ' ' order by name) from thing where name like 'Örnek chain %'), true) as _;
+update thing set merged_into = null where name = 'Örnek chain middle';
+update thing set merged_into = '00000000-0000-0000-0000-000000000163' where name = 'Örnek chain start';
+update thing set merged_into = '00000000-0000-0000-0000-000000000164' where name = 'Örnek chain middle';
+select pg_temp.same('p160 a chain of merges: the last thing takes the highest level of all, and undo in the middle puts it back (end, middle, start)',
+  current_setting('probe.chain') || ' | ' || (select string_agg(sensitivity::text, ' ' order by name) from thing where name like 'Örnek chain %'),
+  '4 4 4 | 1 1 4 | 4 4 4');
+reset role;
+select pg_temp.all_fail('p161 a loop of merges is refused by the database: into itself, two things into each other, and round a chain', 'HQ002', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update thing set merged_into = id where name = 'Örnek unit'$q$,
+  $q$insert into thing (id, brain_id, kind, name, section_code, merged_into) values ('00000000-0000-0000-0000-000000000166', current_brain(), 'org', 'Örnek x', 'B', '00000000-0000-0000-0000-000000000166')$q$,
+  $q$update thing set merged_into = '00000000-0000-0000-0000-000000000163' where name = 'Örnek chain end'$q$,
+  $q$update thing set merged_into = '00000000-0000-0000-0000-000000000162' where name = 'Örnek chain end'$q$,
+  $q$update thing set merged_into = '00000000-0000-0000-0000-000000000162' where name = 'Örnek chain middle'$q$]);
+rollback to savepoint probe_merge;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
