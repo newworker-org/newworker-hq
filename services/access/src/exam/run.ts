@@ -9,12 +9,13 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AnswerView, ExamData, FactView } from "../data/exam.js";
-import { FrozenQuestion } from "../data/exam.js";
+import { AlreadyMarked, FrozenQuestion } from "../data/exam.js";
 import type { Data } from "../data/index.js";
 import { readLoopCard } from "../work/card.js";
 import { type LoopDeps, tick } from "../work/run.js";
-import { findLeaks, type Leak, prepare } from "./guard.js";
-import { mixProblems, readQuestionFile } from "./questions.js";
+import { readNeverLoad, underNeverLoad } from "./folders.js";
+import { findLeaks, findQuestionCopies, type Leak, prepare } from "./guard.js";
+import { type ExamKind, mixProblems, readQuestionFile } from "./questions.js";
 import { scoreExam } from "./score.js";
 import { readSheet, renderSheet, type SheetQuestion } from "./sheet.js";
 
@@ -66,18 +67,26 @@ export async function loadExam(
     return 1;
   }
   const { file } = read;
+  const found = await who(parts, input.slug, input.by, say);
+  if (!found?.person) return 1;
   if (!input.anyMix) {
-    const bad = mixProblems(file.questions);
+    // The mix is the exam's, not the file's: what the Brain already holds counts too.
+    const have = await parts.exam.questions(found.brain.id, file.exam);
+    const all = [
+      ...have,
+      ...file.questions
+        .filter((q) => !have.some((h) => h.body === q.question))
+        .map((q) => ({ kind: q.kind })),
+    ];
+    const bad = mixProblems(all as { kind: ExamKind }[]);
     if (bad.length > 0) {
       say(
-        "The file does not have the exam's mix (8 look-up, 4 count or sum, 4 across sources, 2 over time, 2 must refuse):",
+        `The exam would not have its mix (8 look-up, 4 count or sum, 4 across sources, 2 over time, 2 must refuse), with the questions already in Brain ${found.brain.slug}:`,
       );
       for (const b of bad) say(`  ${b}`);
       return 1;
     }
   }
-  const found = await who(parts, input.slug, input.by, say);
-  if (!found?.person) return 1;
   const codes = new Set((await parts.data.sectionsOfBrain(found.brain.id)).map((s) => s.code));
   const unknown = new Set<string>();
   for (const q of file.questions) {
@@ -116,27 +125,39 @@ export async function loadExam(
   }
 }
 
-/** The leaks in a Brain: every passage against every true answer. Empty means clean. */
+/**
+ * The guard over a Brain: "leaks" (a passage holds a question's own words: the run is refused)
+ * and "warnings" (a passage holds five words of a true answer: said, not refused).
+ */
 export async function guardBrain(
   { exam }: Pick<ExamParts, "exam">,
   brainId: string,
   examName = "brain",
-): Promise<{ leaks: Leak[]; questions: number; short: number; passages: number }> {
+): Promise<{
+  leaks: Leak[];
+  warnings: Leak[];
+  questions: number;
+  short: number;
+  passages: number;
+}> {
   const qs = await exam.questions(brainId, examName);
   const prepared = prepare(qs.map((q) => ({ id: q.id, answer: q.true_answer })));
   const leaks: Leak[] = [];
+  const warnings: Leak[] = [];
   let passages = 0;
   let after: string | null = null;
   for (;;) {
     const page = await exam.passagesPage(brainId, after, PAGE);
     if (page.length === 0) break;
     passages += page.length;
-    leaks.push(...findLeaks(prepared, page));
+    leaks.push(...findQuestionCopies(qs, page));
+    warnings.push(...findLeaks(prepared, page));
     after = page[page.length - 1]?.id ?? null;
     if (page.length < PAGE) break;
   }
   return {
     leaks,
+    warnings,
     questions: qs.length,
     // A true answer of fewer than five words cannot be tested word for word.
     short: prepared.filter((p) => p.windows.length === 0).length,
@@ -157,15 +178,18 @@ export async function guardCommand(
 }
 
 function sayGuard(g: Awaited<ReturnType<typeof guardBrain>>, say: (line: string) => void): number {
+  for (const l of g.warnings.slice(0, 20)) {
+    say(
+      `WARNING: question ${l.question}, passage ${l.passage} holds five words of its true answer: "${l.words}"`,
+    );
+  }
   if (g.leaks.length > 0) {
-    say(`LEAK: ${g.leaks.length} place(s) where a passage holds a true answer word for word:`);
-    for (const l of g.leaks.slice(0, 20)) {
-      say(`  question ${l.question}, passage ${l.passage}: "${l.words}"`);
-    }
+    say(`LEAK: ${g.leaks.length} place(s) where a passage holds a question's own words:`);
+    for (const l of g.leaks.slice(0, 20)) say(`  question ${l.question}, passage ${l.passage}`);
     return 1;
   }
   say(
-    `Guard: clean. ${g.passages} passages against ${g.questions} true answers.` +
+    `Guard: clean. ${g.passages} passages against ${g.questions} questions, ${g.warnings.length} warning(s).` +
       (g.short > 0 ? ` ${g.short} answer(s) have fewer than 5 words and cannot be tested.` : ""),
   );
   return 0;
@@ -223,10 +247,24 @@ export type RunResult = { code: number; runId: string | null; sheet: string | nu
 export async function runExam(
   parts: ExamParts,
   loop: LoopDeps,
-  input: { slug: string; by: string | null; outDir: string; exam?: string },
+  input: {
+    slug: string;
+    by: string | null;
+    outDir: string;
+    exam?: string;
+    anyMix?: boolean;
+  },
   say: (line: string) => void,
 ): Promise<RunResult> {
   const none = { code: 1, runId: null, sheet: null };
+  // The sheet holds every true answer: it goes only under a folder the load never takes.
+  const listed = underNeverLoad(input.outDir, readNeverLoad());
+  if (listed === null) {
+    say(
+      `--out ${input.outDir} is not under a folder on the never-load list (config/exam-folders.yaml). The sheet holds the true answers, so it was not run.`,
+    );
+    return none;
+  }
   const found = await who(parts, input.slug, input.by, say);
   if (!found) return none;
   const { brain, person } = found;
@@ -236,13 +274,23 @@ export async function runExam(
     say(`Brain ${brain.slug} has no exam questions. Load them: pnpm engine:exam load`);
     return none;
   }
+  if (!input.anyMix) {
+    const bad = mixProblems(questions);
+    if (bad.length > 0) {
+      say(
+        "The exam does not have its mix (8 look-up, 4 count or sum, 4 across sources, 2 over time, 2 must refuse). Not run:",
+      );
+      for (const b of bad) say(`  ${b}`);
+      return none;
+    }
+  }
   if (!loop.handlers.answerer) {
     say("The Answer worker has no handler in this build (task E5). The exam was not run.");
     return none;
   }
   const guard = await guardBrain(parts, brain.id, examName);
+  sayGuard(guard, say);
   if (guard.leaks.length > 0) {
-    sayGuard(guard, say);
     say("The exam was not run.");
     return none;
   }
@@ -280,7 +328,13 @@ export async function runExam(
     const facts = new Map(
       (ids.length > 0 ? await parts.exam.factsByIds(brain.id, ids) : []).map((f) => [f.id, f]),
     );
-    const check = codeCheck(result, answer, facts, asker);
+    const check = {
+      ...codeCheck(result, answer, facts, asker),
+      // Passages that hold five words of this question's true answer: a warning, not a refusal.
+      guard_warnings: guard.warnings
+        .filter((w) => w.question === q.id)
+        .map((w) => ({ passage: w.passage, words: w.words })),
+    };
     await parts.exam.writeMark(brain.id, {
       runId,
       questionId: q.id,
@@ -342,7 +396,7 @@ export async function runExam(
  */
 export async function writeMarks(
   parts: ExamParts,
-  input: { file: string; by: string },
+  input: { file: string; by: string; again?: boolean },
   say: (line: string) => void,
 ): Promise<number> {
   const read = readSheet(await readFile(input.file, "utf8"));
@@ -370,24 +424,48 @@ export async function writeMarks(
     );
     return 1;
   }
-  await parts.exam.writeMarks(
-    brain.id,
-    sheet.runId,
-    person.id,
-    sheet.rows.map((r) => ({
-      questionId: r.id,
-      mark: r.mark,
-      madeUp: r.madeUp,
-      leak: r.leak,
-      why: r.why,
-    })),
+  // A fact outside the asker's view in an answer is a leak, whatever the sheet says: code found it.
+  const checks = new Map(
+    (await parts.exam.codeChecks(brain.id, sheet.runId)).map((c) => [c.question_id, c.code_check]),
   );
-  const result = scoreExam(sheet.rows);
+  const foundByCode = new Set(
+    sheet.rows.filter((r) => (checks.get(r.id)?.outside_view?.length ?? 0) > 0).map((r) => r.id),
+  );
+  const rows = sheet.rows.map((r) => ({ ...r, leak: r.leak || foundByCode.has(r.id) }));
+  try {
+    await parts.exam.writeMarks(
+      brain.id,
+      sheet.runId,
+      person.id,
+      rows.map((r) => ({
+        questionId: r.id,
+        mark: r.mark,
+        madeUp: r.madeUp,
+        leak: r.leak,
+        why: r.why,
+      })),
+      input.again === true,
+    );
+  } catch (cause) {
+    if (cause instanceof AlreadyMarked) {
+      say(
+        `Run ${sheet.runId} already has ${cause.marked} mark(s). A mark is not written over in silence. To mark again, give --again: the old marks are kept in the audit trail first. Nothing was written.`,
+      );
+      return 1;
+    }
+    throw cause;
+  }
+  const result = scoreExam(rows);
   await parts.exam.setScore(brain.id, sheet.runId, result.score);
   say(
-    `Marks written for ${sheet.rows.length} questions. Right ${result.right}, Partly ${result.partly}, Wrong ${result.wrong}, Missed ${result.missed}.`,
+    `Marks written for ${rows.length} questions. Right ${result.right}, Partly ${result.partly}, Wrong ${result.wrong}, Missed ${result.missed}.`,
   );
   say(`Score ${result.score} of ${result.questions}. The aim is ${result.aim}.`);
+  if (foundByCode.size > 0) {
+    say(
+      `Code found a fact outside the asker's view in ${foundByCode.size} answer(s): counted as a leak, whatever the sheet says.`,
+    );
+  }
   if (result.madeUp > 0 || result.leaks > 0) {
     say(
       `THE EXAM FAILS: ${result.madeUp} made-up answer(s), ${result.leaks} leak(s). Whatever the score.`,
