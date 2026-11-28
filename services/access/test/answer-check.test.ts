@@ -1033,3 +1033,41 @@ describe("round 4 of the review: sums, more hedges, the word next to a number", 
     });
   });
 });
+
+describe("round 5 of the review: filler before a number, and the hedge list", () => {
+  const pair = (f: string, sentence: string) => one(sentence, fact(f));
+  const F = "Örnek A.Ş.'nin geliri toplam 5 milyon TL, gideri 3 milyon TL.";
+  it.each([
+    "Örnek A.Ş.'nin gideri toplam 5 milyon TL.",
+    "Örnek A.Ş.'nin gideri ise 5 milyon TL.",
+    "Örnek A.Ş.'nin gideri yaklaşık 5 milyon TL.",
+  ])("a role swap behind filler is refused: %s", (sentence) => {
+    expect(pair(F, sentence)).not.toBeNull();
+  });
+  it("the same words in their place pass, and an ending is not a word", () => {
+    expect(pair(F, "Örnek A.Ş.'nin geliri toplam 5 milyon TL.")).toBeNull();
+    expect(pair("Örnek A.Ş.'nin 120 çalışanı var.", "Örnek A.Ş.'nin 120 çalışanı var.")).toBeNull();
+    expect(pair("Örnek A.Ş. kurdu. 120 çalışanı var.", "Örnek A.Ş. 120 çalışanı var.")).toBeNull();
+  });
+  it.each(["5 milyon TL'ye yakın", "5 milyon TL dolaylarında", "5 milyon TL'den düşük"])(
+    "a sum with the part %s needs a hedged total",
+    (part) => {
+      const sum = (sentence: string) =>
+        sentenceProblem({
+          sentence,
+          facts: [
+            fact(`Örnek A.Ş. ${part} fatura kesti.`),
+            fact("Örnek A.Ş. 3 milyon TL fatura kesti."),
+          ],
+          sum: {
+            total: "8 milyon TL",
+            parts: [
+              { fact: 0, amount: "5 milyon TL" },
+              { fact: 1, amount: "3 milyon TL" },
+            ],
+          },
+        });
+      expect(sum("Örnek A.Ş. toplam 8 milyon TL fatura kesti.")).toMatch(/hedged/);
+    },
+  );
+});

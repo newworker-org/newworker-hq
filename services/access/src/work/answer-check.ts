@@ -247,7 +247,7 @@ export type Amount = {
 
 /** Words that make a number approximate or a limit. Broad on purpose: a refusal only moves a sentence to Thinking. */
 const HEDGES =
-  /^(yaklasik\w*|civar\w*|tahmin\w*|takriben|neredeyse|nerdeyse|kadar|fazla\w*|az|azami|asgari|uzeri\w*|ustu\w*|ustun\w*|altinda|altina|altindan|ila|asan|asmayan|eksik|yakin\\w*|dolay\\w*|varan|maksimum|minimum|dusuk\\w*|yuksek\\w*|askin|kusur\\w*|en)$/;
+  /^(yaklasik\w*|civar\w*|tahmin\w*|takriben|neredeyse|nerdeyse|kadar|fazla\w*|az|azami|asgari|uzeri\w*|ustu\w*|ustun\w*|altinda|altina|altindan|ila|asan|asmayan|eksik|yakin\w*|dolay\w*|varan|maksimum|minimum|dusuk\w*|yuksek\w*|askin|kusur\w*|en)$/;
 
 function hedgesOf(words: string[]): string {
   const out = new Set<string>();
@@ -277,8 +277,19 @@ function nearWords(beforeText: string, afterText: string): string[] {
   const out: string[] = [];
   const skip = (w: string) =>
     FILLER.has(w) || unitWord(w) !== null || HEDGES.test(w) || numberRoot(w) !== null;
-  const b = /(\p{L}+)\s*$/u.exec(beforeText);
-  if (b && !skip(plain(b[1] as string))) out.push(plain(b[1] as string));
+  // Walk back over endings ('nin) and skipped words to the counted word, or stop at a mark.
+  const back = [...beforeText.matchAll(/(['’]?)(\p{L}+)|[,.;:!?()]/gu)];
+  for (let i = back.length - 1; i >= 0; i--) {
+    const t = back[i] as RegExpMatchArray;
+    if (t[2] === undefined) break;
+    if (t[1]) continue;
+    const w = plain(t[2]);
+    if (skip(w)) continue;
+    // A mark between the word and the number ends the walk.
+    if (/[,.;:!?()]/.test(beforeText.slice((t.index ?? 0) + t[0].length))) break;
+    out.push(w);
+    break;
+  }
   for (const t of afterText.matchAll(/(['’]?)(\p{L}+)|[,.;:!?()]/gu)) {
     if (t[2] === undefined) break;
     if (t[1]) continue;
