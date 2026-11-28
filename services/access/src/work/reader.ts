@@ -92,7 +92,7 @@ function jsonText(text: string): string {
 }
 
 /**
- * The one JSON slip seen in real replies (task G3, 4 of 18 calls on the second run): after the
+ * The one JSON slip seen in real replies (task G3: in 18 re-run calls, 4 failed, 3 of them with this slip and 1 with a kind outside the list): after the
  * last fact the model writes a second "]" or a stray quote mark before "gaps", as in
  * `...}]], "gaps": [...]` or `...}]", "gaps": [...]`. This takes out that one character and
  * nothing else. It is tried only when the reply does not parse as it is. It cannot make a
@@ -138,7 +138,8 @@ export type Parsed =
       skipped: string[];
       repaired: boolean;
     }
-  | { ok: false; why: string };
+  /** why is for the log and may quote the reply; reason is fixed text, safe to send back. */
+  | { ok: false; why: string; reason: string };
 
 /**
  * The reply read item by item. A reply that is not JSON, is not an object, or has no "facts"
@@ -154,19 +155,25 @@ export function parseReply(text: string): Parsed {
   } catch (error) {
     const fixed = repairStray(body);
     const why = error instanceof Error ? error.message : String(error);
-    if (fixed === null) return { ok: false, why: `not JSON: ${cut(why, 70)}` };
+    if (fixed === null)
+      return { ok: false, why: `not JSON: ${cut(why, 70)}`, reason: "it was not JSON" };
     try {
       value = JSON.parse(fixed);
       repaired = true;
     } catch {
-      return { ok: false, why: `not JSON: ${cut(why, 70)}` };
+      return { ok: false, why: `not JSON: ${cut(why, 70)}`, reason: "it was not JSON" };
     }
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { ok: false, why: "the reply is not one JSON object" };
+    return {
+      ok: false,
+      why: "the reply is not one JSON object",
+      reason: "it was not one JSON object",
+    };
   }
   const top = value as Record<string, unknown>;
-  if (!Array.isArray(top.facts)) return { ok: false, why: 'no "facts" list' };
+  if (!Array.isArray(top.facts))
+    return { ok: false, why: 'no "facts" list', reason: 'it had no "facts" list' };
   const skipped: string[] = [];
   const facts: Fact[] = [];
   top.facts.forEach((item, n) => {
@@ -344,7 +351,7 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         state: "failed",
         error: `not the one form: ${result.why}${attempt === 1 ? "; asking once more" : ""}`,
       });
-      note = `\n\nYour last answer to this same request was not the one form (${result.why}). Answer again with one JSON object and nothing else.`;
+      note = `\n\nYour last answer to this same request was not the one form: ${result.reason}. Answer again with one JSON object and nothing else.`;
     }
     if (!parsed) continue;
     const claims: WorkerClaim[] = [];

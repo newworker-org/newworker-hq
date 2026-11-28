@@ -585,7 +585,10 @@ export function readerTests() {
         expect(done).toMatchObject({ state: "done" });
         expect(fake.sent).toHaveLength(2);
         expect(userOf(0)).not.toContain("not the one form");
-        expect(userOf(1)).toContain("not the one form (not JSON");
+        expect(userOf(1)).toContain("not the one form: it was not JSON.");
+        // Nothing of the first reply goes back into the request (rule 7).
+        expect(userOf(1)).not.toContain("İşte gerçekler");
+        expect(userOf(1)).not.toContain("Unexpected token");
         expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
         const steps = await stepsOf(id);
         expect(steps[0]).toMatchObject({
