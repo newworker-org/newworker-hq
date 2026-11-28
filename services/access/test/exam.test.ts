@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createData } from "../src/data/index.js";
 import { readNeverLoad, underNeverLoad } from "../src/exam/folders.js";
 import { findLeaks, findQuestionCopies, prepare, windowsOf } from "../src/exam/guard.js";
 import { EXAM_MIX, mixProblems, readQuestionFile } from "../src/exam/questions.js";
@@ -318,15 +317,32 @@ describe("no worker tool reads the exam's questions", () => {
   it("nothing in src/work or src/model names an exam table or the exam's data module", () => {
     const hits = [...files(join(SRC, "work")), ...files(join(SRC, "model"))].filter((f) =>
       /exam_question|exam_run|exam_mark|createExamData|data\/exam|exam\/|true_answer/.test(
-        readFileSync(f, "utf8"),
+        // Comments may name a table; only code counts.
+        readFileSync(f, "utf8")
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/^\s*\/\/.*$/gm, ""),
       ),
     );
     expect(hits).toEqual([]);
   });
 
-  it("the Data object every handler is built with has no exam function", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: only the names of its functions are read
-    const keys = Object.keys(createData({} as any));
-    expect(keys.filter((k) => /exam|answerOf|question/i.test(k))).toEqual([]);
+  it("no function of the Data object, whatever its name, reads the exam's tables", () => {
+    // A worker tool reaches only what createData builds. Every file of src/data except the two
+    // that belong to the exam and its samples is read as text, so a function named anything at all
+    // that touches exam_question, exam_run, exam_mark or the true answers is found.
+    const dir = join(SRC, "data");
+    const own = new Set(["exam.ts", "exam-samples.ts"]);
+    const hits = files(dir)
+      .filter((f) => !own.has(f.slice(dir.length + 1)))
+      .filter((f) =>
+        // Comments may name a table; only code counts.
+        /exam_question|exam_run|exam_mark|true_answer|true_by/.test(
+          readFileSync(f, "utf8")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/^\s*\/\/.*$/gm, ""),
+        ),
+      );
+    expect(hits).toEqual([]);
+    expect(readFileSync(join(dir, "index.ts"), "utf8")).not.toMatch(/from "\.\/exam/);
   });
 });

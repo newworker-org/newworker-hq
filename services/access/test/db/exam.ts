@@ -16,11 +16,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { workersSync } from "../../src/cli/workers-sync.js";
 import { createExamData, type ExamData } from "../../src/data/exam.js";
 import { createData, type Data } from "../../src/data/index.js";
 import { inBrain, work } from "../../src/data/tx.js";
 import { guardBrain, loadExam, runExam, writeMarks } from "../../src/exam/run.js";
 import { nodePool } from "../../src/platform/node.js";
+import { createHandlers } from "../../src/work/handlers.js";
 import { reader } from "../../src/work/reader.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, reply } from "../support/model.js";
@@ -514,6 +516,75 @@ export function examTests() {
         expect(sheet).toContain("Belki başka depo da vardır.");
         expect(sheet).toContain("thinking_not_graded");
         expect(sheet).toContain("Örnek A.Ş. mart ayında depo açtı.");
+      });
+
+      it("runs against the real Answerer handler with the fake model, and the marks point at its answers", async () => {
+        await asOwner(
+          "insert into budget (scope, usd) values ('month', '1000') on conflict (scope) do update set usd = excluded.usd",
+        );
+        expect(await workersSync({ ACCESS_DATABASE_URL: ACCESS_URL }, () => {})).toBe(0);
+        const { brain, questions, visible } = await ready();
+        const text = (req: { messages: { content: unknown }[] }) =>
+          String(req.messages[0]?.content ?? "");
+        fake.script = (req) => {
+          const t = text(req);
+          if (t.startsWith("SORT:"))
+            return JSON.stringify({ names: [], words: ["depo"], kind: "lookup" });
+          if (t.startsWith("ANSWER:"))
+            return JSON.stringify({
+              known: [{ sentence: "Örnek A.Ş. mart ayında depo açtı.", facts: ["f1"] }],
+              thinking: "",
+            });
+          const items = (
+            JSON.parse(t.slice(t.indexOf("<data>") + 6, t.indexOf("</data>"))) as {
+              items: { n: number; facts: { ref: string }[] }[];
+            }
+          ).items;
+          return JSON.stringify({
+            results: items.map((i) => ({
+              n: i.n,
+              says: true,
+              facts: i.facts.map((f) => ({ ref: f.ref, says: true })),
+            })),
+          });
+        };
+        const lines: string[] = [];
+        const out = await runExam(
+          { data, exam },
+          { ...loopOf({}), handlers: createHandlers(data) },
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+          say(lines),
+        );
+        expect(out.code).toBe(0);
+        const marks = await asOwner<{
+          answer_id: string | null;
+          code_check: { task: string; found: boolean; known: number; outside_view: unknown[] };
+        }>(
+          "select answer_id::text, code_check from exam_mark where run_id = $1",
+          [out.runId],
+          true,
+        );
+        expect(marks).toHaveLength(questions.length);
+        for (const m of marks) {
+          expect(m.answer_id).not.toBeNull();
+          expect(m.code_check).toMatchObject({ task: "done", outside_view: [] });
+        }
+        expect(marks.some((m) => m.code_check.found && m.code_check.known >= 1)).toBe(true);
+        const ids = marks.map((m) => m.answer_id);
+        const kept = await asOwner<{ id: string; ms_total: number | null }>(
+          "select id::text, ms_total from answer where brain_id = $1",
+          [brain.id],
+          true,
+        );
+        expect(kept.map((k) => k.id).sort()).toEqual([...ids].sort());
+        expect(kept.every((k) => k.ms_total !== null)).toBe(true);
+        const used = await asOwner<{ claim_id: string }>(
+          "select distinct claim_id::text from answer_fact where brain_id = $1 and use = 'used'",
+          [brain.id],
+          true,
+        );
+        expect(used).toEqual([{ claim_id: visible }]);
+        expect(fake.sent.length).toBeGreaterThanOrEqual(questions.length * 3);
       });
 
       it("a fact above the asker's view in an answer is flagged for a leak", async () => {
