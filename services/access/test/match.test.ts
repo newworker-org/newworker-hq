@@ -225,6 +225,47 @@ describe("planning matches", () => {
     expect(plan.filter((p) => p.kind === "merge")).toHaveLength(1);
     expect(plan.filter((p) => p.kind === "suggest" || p.kind === "apart")).toHaveLength(1);
   });
+  it("two groups linked by names only, with a refusal between them, stay apart and are not asked again", () => {
+    const a = thing("Örnek Birinci Alfa", "org");
+    const x = thing("Örnek Birinci", "org", { mergedInto: a.id });
+    const y = thing("Örnek Birinci Alfa Ltd", "org");
+    const refusal = {
+      id: id(),
+      aId: x.id,
+      bId: y.id,
+      basis: "suggested" as const,
+      state: "refused" as const,
+    };
+    const plan = planMatches(input([a, x, y], { existing: [refusal] }));
+    expect(plan.map((p) => p.kind)).toEqual(["apart"]);
+  });
+  it("the same groups with an exact key in common: the refusal makes it a suggestion", () => {
+    const a = thing("Örnek Birinci Alfa", "org");
+    const x = thing("Örnek Birinci", "org", { mergedInto: a.id });
+    const y = thing("Örnek Birinci Alfa Ltd", "org");
+    const refusal = {
+      id: id(),
+      aId: x.id,
+      bId: y.id,
+      basis: "suggested" as const,
+      state: "refused" as const,
+    };
+    const plan = planMatches(
+      input([a, x, y], {
+        keys: [key(a, "tax_no", "1"), key(y, "tax_no", "1")],
+        existing: [refusal],
+      }),
+    );
+    expect(plan.map((p) => p.kind)).toEqual(["suggest"]);
+  });
+  it("names that fit do not make up for a passage that names two companies", () => {
+    const a = thing("Örnek Yapı", "org");
+    const b = thing("Örnek Yapı Market", "org");
+    const plan = planMatches(
+      input([a, b], { keys: [key(a, "tax_no", "1", 2), key(b, "tax_no", "1", 2)] }),
+    );
+    expect(plan.map((p) => p.kind)).toEqual(["suggest"]);
+  });
   it("a merge carries its keys: a chain merges in one run, and a second run changes nothing", () => {
     const a = thing("Örnek Alfa", "org");
     const b = thing("Örnek Beta", "org");

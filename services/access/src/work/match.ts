@@ -235,7 +235,8 @@ export function planMatches(input: MatchInput): MatchAction[] {
     const a = root(x);
     const b = root(y);
     if (a === b || classOf(a) !== classOf(b)) return;
-    candidates.set(pairKey(a, b), { a: a < b ? a : b, b: a < b ? b : a });
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    candidates.set(pairKey(a, b), { a: lo, b: hi });
   };
   for (const roots of rootsOfValue.values()) {
     const list = [...roots];
@@ -276,12 +277,9 @@ export function planMatches(input: MatchInput): MatchAction[] {
       const kind = kindOf(id);
       const ha = held.get(a)?.get(id) as Held;
       const hb = held.get(b)?.get(id) as Held;
-      // A person: one name in each passage, and names that fit. A company or project: one of its
-      // kind in each passage, or names that fit. Else a person decides.
-      const safe =
-        c === "person"
-          ? ha.single && hb.single && near(a, b)
-          : (ha.single && hb.single) || near(a, b);
+      // One thing of its own kind in each passage (a person also needs names that fit). Else a
+      // person decides: a number or an address from a passage that names two is not enough.
+      const safe = ha.single && hb.single && (c !== "person" || near(a, b));
       if (!safe) continue;
       hard = {
         evidence: [...ha.claims, ...hb.claims],
@@ -304,6 +302,17 @@ export function planMatches(input: MatchInput): MatchAction[] {
       : differ.length > 0
         ? "numbers of the same kind that differ"
         : null;
+    // Linked by names alone, and a person refused a pair between the two groups: they stay apart.
+    // With a key in common it is new evidence, and a person is asked.
+    if (!hard && shared.length === 0 && refusedBetween(a, b)) {
+      actions.push({
+        kind: "apart",
+        a,
+        b,
+        why: "a person refused a match between these two groups",
+      });
+      continue;
+    }
     if (hard && !blocker) {
       const [older, newer] = olderFirst(thing.get(a) as MatchThing, thing.get(b) as MatchThing);
       parent.set(newer, older);
