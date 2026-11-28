@@ -31,6 +31,9 @@ export class FakeModel implements ModelProvider {
   /** When set, the text of each reply, made from the request (one worker, several kinds of call). */
   script: ((request: ModelRequest) => string) | null = null;
 
+  /** When set and it returns a reply, that reply is sent in place of the usual one (cut replies). */
+  intercept: ((request: ModelRequest) => ModelReply | null) | null = null;
+
   constructor(private readonly clock?: TestClock) {}
 
   async countTokens(request: ModelRequest): Promise<number> {
@@ -45,6 +48,8 @@ export class FakeModel implements ModelProvider {
     if (this.during) await this.during();
     this.clock?.move(this.takesMs);
     if (this.fail) throw this.fail;
+    const forced = this.intercept?.(request) ?? null;
+    if (forced) return forced;
     if (this.script) return reply(request.model, this.usage, this.script(request));
     if (this.answer !== null) return this.answer as ModelReply;
     return reply(this.answersAs ?? request.model, this.usage);
@@ -102,4 +107,17 @@ export function fakeCards(cards: Record<string, Partial<WorkerCard>>) {
       return { worker, version: 1, budgetUsd: null, keepMessages: false, ...card };
     },
   };
+}
+
+/**
+ * A reply the model's thinking used up: one thinking block, no text, stop_reason "max_tokens",
+ * and output tokens equal to the cap (the defect found in E7b and E7c).
+ */
+export function cutReply(model: string, outputTokens: number) {
+  const done = reply(model, { input_tokens: 20, output_tokens: outputTokens });
+  return {
+    ...done,
+    content: [{ type: "thinking", thinking: "Örnek düşünce, bitmedi.", signature: "ornek" }],
+    stop_reason: "max_tokens",
+  } as unknown as ModelReply;
 }

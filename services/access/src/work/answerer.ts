@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { type FactText, sentenceProblem } from "./answer-check.js";
+import { askForText, cutText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
 
 /** At most this many facts go to the model (call). */
@@ -77,8 +78,16 @@ export function jsonOf(text: string): unknown {
   }
 }
 
-const textOf = (message: { content: { type: string; text?: string }[] }) =>
-  message.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
+/** Effort "low" for sort and check on every route: it works on any model (call). */
+const EFFORT = "low" as const;
+/** Sort's reply is a few lines (E7b: at most 363 tokens); the rest of the cap is room to think (call). */
+const SORT_MAX_TOKENS = 2000;
+/**
+ * The check's cap for n sentences (call): a floor of 2,000 for thinking at low effort, then a
+ * verdict per sentence and per fact it names (about 200 tokens a sentence). E7b: the old
+ * 200 + 100 x n was cut in 10 of 13 calls. A cut call is asked once more with the cap doubled.
+ */
+export const checkMaxTokens = (sentences: number) => Math.min(8000, 2000 + 200 * sentences);
 
 /** A data block: "<" is written as \u003c so no text of a source can close it. */
 const block = (lead: string, data: unknown) =>
@@ -192,19 +201,27 @@ export const answerer: Handler = async (task, card, tools) => {
   if (!input.success) throw new Error(`the task's input is not a question: ${input.error.message}`);
   const { answer_id: answerId, asked_as: view } = input.data;
   const question = await tools.brain.answers.question(answerId);
+  // One call and its reply's text. A cut reply is a failed step and one more try with a bigger
+  // cap (./reply.ts); a refused one already has its step. Either way the caller gets no text.
+  // Effort: low for sort and check; the answer keeps its default, as no answer was cut in E7b.
   const ask = (
     job: "sort" | "answer" | "check",
     target: string,
     content: string,
     maxTokens: number,
   ) =>
-    tools.ask({
-      job,
-      target,
-      system: card.instructions,
-      messages: [{ role: "user", content }],
-      maxTokens,
-    });
+    askForText(
+      tools,
+      {
+        job,
+        target,
+        system: card.instructions,
+        messages: [{ role: "user", content }],
+        maxTokens,
+        ...(job === "answer" ? {} : { effort: EFFORT }),
+      },
+      { target },
+    );
 
   // 1. Sort.
   let sorted: Sorted | null = null;
@@ -212,10 +229,10 @@ export const answerer: Handler = async (task, card, tools) => {
     "sort",
     "question",
     block("SORT: sort this question.", { question }),
-    600,
+    SORT_MAX_TOKENS,
   );
   if (sortCall.ok) {
-    const p = SortReply.safeParse(jsonOf(textOf(sortCall.message)));
+    const p = SortReply.safeParse(jsonOf(sortCall.text));
     if (p.success) sorted = p.data;
   }
   if (!sorted) {
@@ -269,7 +286,7 @@ export const answerer: Handler = async (task, card, tools) => {
       }),
       3000,
     );
-    const reply = call.ok ? AnswerReply.safeParse(jsonOf(textOf(call.message))) : null;
+    const reply = call.ok ? AnswerReply.safeParse(jsonOf(call.text)) : null;
     if (reply?.success) {
       thinking = reply.data.thinking.trim();
       // 5. Code checks.
@@ -286,14 +303,17 @@ export const answerer: Handler = async (task, card, tools) => {
           "check",
           "known",
           block("CHECK: does each fact say its sentence?", { items }),
-          Math.min(4000, 200 + 100 * items.length),
+          checkMaxTokens(items.length),
         );
-        const says = verdict.ok ? CheckReply.safeParse(jsonOf(textOf(verdict.message))) : null;
+        const says = verdict.ok ? CheckReply.safeParse(jsonOf(verdict.text)) : null;
         checked.kept.forEach((d, n) => {
           if (!says?.success) {
             failed.push({
               sentence: d.sentence,
-              why: "the check call gave no answer in the fixed form",
+              why:
+                !verdict.ok && verdict.why === "cut"
+                  ? `the check call was ${cutText(verdict.tokens)}, twice`
+                  : "the check call gave no answer in the fixed form",
             });
             return;
           }

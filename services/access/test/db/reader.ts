@@ -11,7 +11,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { reader } from "../../src/work/reader.js";
 import { tick } from "../../src/work/run.js";
-import { FakeModel, reply } from "../support/model.js";
+import { cutReply, FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -387,7 +387,7 @@ export function readerTests() {
       );
       const t = await asOwner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state)
-         values ($1, 'reader', 'research', 'hand', jsonb_build_object('record_id', $2::text), '0.01', 'queued') returning id`,
+         values ($1, 'reader', 'research', 'hand', jsonb_build_object('record_id', $2::text), '0.05', 'queued') returning id`,
         [brain, rec],
       );
       const id = t[0]?.id ?? "";
@@ -419,6 +419,62 @@ export function readerTests() {
         id,
       ]);
       expect(row[0]?.handover).toMatch(/^Stopped: /);
+    });
+    describe("a reply cut at its cap by thinking (G1)", () => {
+      const cutFirst = (times: number) => {
+        let n = 0;
+        fake.intercept = (req) => (n++ < times ? cutReply(MODEL, req.max_tokens) : null);
+      };
+      const stepsOf = (id: string) =>
+        asOwner<{ verb: string; state: string; error: string | null }>(
+          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'read') order by n",
+          [id],
+        );
+
+      it("sends effort low", async () => {
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [fact({})], gaps: [] });
+        expect(fake.sent[0]?.output_config).toMatchObject({ effort: "low" });
+      });
+
+      it("one cut: a failed step that says so, then a second call with the cap doubled", async () => {
+        const rec = await newRecord([{ body: text }]);
+        cutFirst(1);
+        const { id, done } = await run(rec, { facts: [fact({})], gaps: [] });
+        expect(done).toMatchObject({ state: "done" });
+        expect(fake.sent.map((r) => r.max_tokens)).toEqual([12_000, 16_000]);
+        expect(fake.sent.map((r) => r.output_config)).toEqual([
+          { effort: "low" },
+          { effort: "low" },
+        ]);
+        const steps = await stepsOf(id);
+        expect(steps[0]).toMatchObject({
+          verb: "failed",
+          state: "failed",
+          error: expect.stringContaining("cut at its cap: 12000 output tokens"),
+        });
+        expect(steps.at(-1)).toMatchObject({ verb: "read" });
+        // The retry's facts are kept: the cut did not cost the batch.
+        expect((await claims(rec)).map((c) => c.kind)).toEqual(["fact"]);
+      });
+
+      it("a second cut: a failed step each, nothing written, the batch counted as not read", async () => {
+        const rec = await newRecord([{ body: text }]);
+        cutFirst(2);
+        const { id, done } = await run(rec, { facts: [fact({})], gaps: [] });
+        expect(fake.sent).toHaveLength(2);
+        const steps = await stepsOf(id);
+        expect(steps.filter((x) => x.state === "failed")).toHaveLength(2);
+        expect(steps.some((x) => x.verb === "read")).toBe(false);
+        expect(await claims(rec)).toEqual([]);
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("Read 0 of 1 batches");
+        expect(done).toMatchObject({ state: "done" });
+        // And none of it says "not the one form": the form was never the problem.
+        expect(JSON.stringify(steps)).not.toContain("one form");
+      });
     });
   });
 }

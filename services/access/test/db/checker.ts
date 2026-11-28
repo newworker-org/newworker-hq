@@ -9,7 +9,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { checker } from "../../src/work/checker.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
-import { FakeModel, reply } from "../support/model.js";
+import { cutReply, FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -500,6 +500,61 @@ export function checkerTests() {
         trust: "draft",
         check_verdict: null,
         checked_by_worker: null,
+      });
+    });
+    describe("a reply cut at its cap by thinking (G1)", () => {
+      const cutFirst = (times: number) => {
+        let n = 0;
+        fake.intercept = (req) => (n++ < times ? cutReply(MODEL, req.max_tokens) : null);
+      };
+
+      it("sends effort low, with a cap of 2,000 and more", async () => {
+        const name = await newChecker();
+        const src = await newRecord(brainA);
+        const [c] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+        says([{ id: c, verdict: "holds" }]);
+        await tick(deps(name), await newCheck(name, brainA, src.rec));
+        expect(fake.sent[0]?.output_config).toMatchObject({ effort: "low" });
+        expect(fake.sent[0]?.max_tokens).toBe(2200);
+      });
+
+      it("one cut: a failed step that says so, then a second call with the cap doubled, and the verdict is written", async () => {
+        const name = await newChecker();
+        const src = await newRecord(brainA);
+        const [c] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+        says([{ id: c, verdict: "holds" }]);
+        cutFirst(1);
+        const id = await newCheck(name, brainA, src.rec);
+        const ran = await tick(deps(name), id);
+        expect(ran.kind === "ran" && ran.why).toContain("0 left unchecked");
+        expect(fake.sent.map((r) => r.max_tokens)).toEqual([2200, 4400]);
+        expect(await stepsOf(id)).toContainEqual(
+          expect.objectContaining({
+            verb: "failed",
+            state: "failed",
+            error: expect.stringContaining("cut at its cap: 2200 output tokens"),
+          }),
+        );
+        expect(await claim(c as string)).toMatchObject({
+          trust: "checked",
+          check_verdict: "holds",
+        });
+      });
+
+      it("a second cut: the facts are counted as left, a failed step each, nothing written", async () => {
+        const name = await newChecker();
+        const src = await newRecord(brainA);
+        const [c] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+        says([{ id: c, verdict: "holds" }]);
+        cutFirst(2);
+        const id = await newCheck(name, brainA, src.rec);
+        const ran = await tick(deps(name), id);
+        expect(ran.kind === "ran" && ran.why).toContain("1 left unchecked");
+        expect(fake.sent).toHaveLength(2);
+        const steps = await stepsOf(id);
+        expect(steps.filter((x) => x.state === "failed")).toHaveLength(2);
+        expect(JSON.stringify(steps)).not.toContain("fixed form");
+        expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: null });
       });
     });
   });

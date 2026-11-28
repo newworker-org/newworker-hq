@@ -24,10 +24,18 @@ import {
   normal,
   wordCount,
 } from "./reader-text.js";
+import { askForText } from "./reply.js";
 import type { Handler, LoopTask, Tools } from "./run.js";
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MAX_TOKENS = 8000;
+/**
+ * The first cap (call). Thinking at low effort and the longest honest reply must fit. E7b: an
+ * uncut batch reply ran to 7,943 tokens (median 4,045), thinking included, so 8,000 was too
+ * tight. 12,000 leaves room; a cut batch is asked once more at the wrapper's limit (16,000).
+ */
+export const MAX_TOKENS = 12_000;
+/** Effort "low" on every route: it works on any model, unlike the thinking switch (call). */
+export const EFFORT = "low" as const;
 
 /** The thing kinds the model may name, and the table's word for each (a person is a "role"). */
 const THING_KINDS = {
@@ -215,18 +223,22 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   for (const [i, batch] of parts.entries()) {
     const target = `record:${recordId} batch ${i + 1}/${parts.length}`;
     if (done.has(target)) continue;
-    const answer = await tools.ask({
-      target,
-      system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: requestText(rec.title, sections, batch) }],
-      maxTokens: MAX_TOKENS,
-    });
-    if (!answer.ok) continue; // the wrapper wrote the step; three in a row stop the run
-    const block = answer.message.content.find((b) => b.type === "text");
-    const text = block && block.type === "text" ? block.text : "";
+    const got = await askForText(
+      tools,
+      {
+        target,
+        system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
+        messages: [{ role: "user", content: requestText(rec.title, sections, batch) }],
+        maxTokens: MAX_TOKENS,
+        effort: EFFORT,
+      },
+      { target },
+    );
+    // A refused call or a cut reply already has its step; the batch stays unread.
+    if (!got.ok) continue;
     let parsed: z.infer<typeof reply>;
     try {
-      parsed = reply.parse(JSON.parse(jsonText(text)));
+      parsed = reply.parse(JSON.parse(jsonText(got.text)));
     } catch {
       await tools.step({
         verb: "failed",
