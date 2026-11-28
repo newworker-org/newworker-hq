@@ -297,7 +297,12 @@ export const answerer: Handler = async (task, card, tools) => {
         const items = checked.kept.map((d, n) => ({
           n,
           sentence: d.sentence,
-          facts: d.cited.map((f) => ({ ref: refOf(f), statement: f.statement, quote: f.quote })),
+          facts: d.cited.map((f) => ({
+            ref: refOf(f),
+            statement: f.statement,
+            quote: f.quote,
+            thing: f.thing,
+          })),
         }));
         const verdict = await ask(
           "check",
