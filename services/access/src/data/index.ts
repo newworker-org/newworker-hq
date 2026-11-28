@@ -14,6 +14,7 @@ import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
+import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { liveSteps } from "./live.js";
 import {
   busyLock,
@@ -42,10 +43,11 @@ import {
   switchOffPerson,
 } from "./people.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
-import { asLogin, POOL_WAIT_MS, work } from "./tx.js";
+import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type { BrainPage } from "./brains.js";
+export type { Funded, FundRound } from "./follow-ups.js";
 export type { LiveRow } from "./live.js";
 export type {
   BusyLock,
@@ -242,6 +244,21 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The sweep of holds whose runner is gone. moneyPlan runs it too, at the start of each call. */
     releaseDeadHolds: () => work(pool, (tx) => releaseDeadHolds(tx)),
     spentBetween: (from: Date, to: Date) => work(pool, (tx) => spentBetween(tx, from, to)),
+
+    // ---------- the worker loop ----------
+    /**
+     * Gives waiting follow-up tasks of the record service their card's budget and queues them,
+     * inside the month's cap (src/data/follow-ups.ts). "busy" when the month's lock was not had
+     * within lockWaitMs, or no connection was free in time: then nothing changed.
+     */
+    fundFollowUps: async (input: Parameters<typeof fundFollowUps>[1]): Promise<FundRound> => {
+      try {
+        return await work(pool, (tx) => fundFollowUps(tx, input), before);
+      } catch (cause) {
+        if (lockTimedOut(cause) || cause instanceof PoolWaitEnded) return { kind: "busy" };
+        throw cause;
+      }
+    },
 
     // ---------- tasks and beats ----------
     ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),
