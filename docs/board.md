@@ -54,7 +54,7 @@ The engine reads each source once into facts, checks them, matches things, and a
 | Id | Task | Line | State | Result |
 |---|---|---|---|---|
 | E1 | The engine's contract changes: migration 0006 (a fact's quote, trust beside state, the Checker's verdict and a person's confirmation held apart from the writer, hard keys; sealed `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark`; a share link reads only checked facts; `task.made_by` written by the database; a frozen exam question cannot change), 153 leak probes, contract pages | coordinator | review | this pull request |
-| E2 | Reader: reads one source's text into facts, each with its exact quote, found by code in the passage. No quote, no fact. Unsure items become gaps. Job `read` | access | todo | needs E1 and A2 |
+| E2 | Reader: reads one source's text into facts, each with its exact quote, found by code in the passage. No quote, no fact. Unsure items become gaps. Job `read` | access | review | this pull request. `pnpm engine:read <record id>` runs it on one stored record (needs a key) |
 | E3 | Checker: a different worker tries to break each draft with a wider view of the source. Holds: checked. Broken: retired with its reason. Not sure: a person's list. Job `check` | access | todo | needs E2 |
 | E4 | Matcher: code only, no model. Merges alone only on an exact hard key; anything else is a suggestion with evidence; a refused match is remembered | access | todo | needs E1 |
 | E5 | Answer: sort the question, fetch by names and exact words, at most 40 checked facts, write Known and Thinking, code checks each Known sentence. Nothing found: a hole is logged | access | todo | needs E3 and E4 |

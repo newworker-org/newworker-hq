@@ -34,6 +34,7 @@ import type { Cards, Clock, ModelProvider } from "../platform/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
 import { queueFollowUps } from "./loop.js";
+import { type ReadingTools, readingTools } from "./reading-tools.js";
 
 /** The lease a take starts with, before the card says how long the run may take. */
 export const TAKE_LEASE_SECONDS = 60;
@@ -75,6 +76,8 @@ export type Tools = {
     passages(recordId: string): Promise<PassageRow[]>;
     /** Checked against the card and the data contract first. A dry run writes none. */
     writeClaims(claims: WorkerClaim[]): Promise<ClaimsWritten>;
+    /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
+    reading: ReadingTools;
   };
   /** The steps the task has already: a run taken again after its lease ran out sees them. */
   stepsBefore(): Promise<Awaited<ReturnType<Data["stepsOfTask"]>>>;
@@ -294,6 +297,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     return brainOfTask;
   };
 
+  const reading = readingTools({ data, brainId, own, dryRun: task.dryRun, ready, track });
   const tools: Tools = {
     signal: abort.signal,
     async ask(input) {
@@ -319,6 +323,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       return written;
     },
     brain: {
+      reading,
       async passages(recordId) {
         await ready();
         return data.passagesOf(brainId(), recordId);

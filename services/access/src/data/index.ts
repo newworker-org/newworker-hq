@@ -54,6 +54,14 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
+import {
+  findOrMakeThing,
+  findThing,
+  keptOfRecord,
+  queueReadTask,
+  recordInfo,
+  sectionsOfBrain,
+} from "./reading.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
@@ -77,6 +85,7 @@ export type {
   Spend,
   WrittenStep,
 } from "./money.js";
+export type { KeptClaim, RecordInfo } from "./reading.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export { POOL_WAIT_MS, PoolWaitEnded } from "./tx.js";
 export type { NewTask } from "./work.js";
@@ -322,6 +331,30 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         const written = await writeStep(tx, { ...step, claims: ids.length });
         return { ids, step: written };
       }),
+
+    // ---------- the Reader's reads (src/data/reading.ts) ----------
+    recordInfo: (brainId: string, recordId: string) =>
+      work(pool, (tx) => recordInfo(tx, brainId, recordId)),
+    sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
+    keptOfRecord: (brainId: string, recordId: string) =>
+      work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
+    findThing: (brainId: string, name: string, kind: string) =>
+      work(pool, (tx) => findThing(tx, brainId, name, kind)),
+    /** A thing by its exact name, or a new one, held to the task's lease like writeClaims. */
+    findOrMakeThing: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      input: { name: string; kind: string; section: string },
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no thing was written");
+        }
+        return findOrMakeThing(tx, brainId, input);
+      }),
+
+    queueReadTask: (input: Parameters<typeof queueReadTask>[1]) =>
+      work(pool, (tx) => queueReadTask(tx, input)),
 
     // ---------- tasks and beats ----------
     ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),

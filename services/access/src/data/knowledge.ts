@@ -5,13 +5,20 @@
 import type { ClaimKind } from "@hq/contracts";
 import { inBrain, type Tx } from "./tx.js";
 
-export type PassageRow = { id: string; record_id: string; page: number | null; body: string };
+export type PassageRow = {
+  id: string;
+  record_id: string;
+  page: number | null;
+  body: string;
+  /** The record service's line that places the passage: title, headings, a table's header row. */
+  context: string | null;
+};
 
 /** The passages of one record of this Brain, in order. A record of another Brain gives none. */
 export async function passagesOf(tx: Tx, brainId: string, recordId: string): Promise<PassageRow[]> {
   return inBrain(tx, brainId, () =>
     tx.query<PassageRow>(
-      `select id::text, record_id::text, page, body from passage
+      `select id::text, record_id::text, page, body, context from passage
         where brain_id = $1 and record_id = $2 order by page nulls first, start_char nulls first, id`,
       [brainId, recordId],
     ),
@@ -31,6 +38,11 @@ export type WorkerClaim = {
   aboutId?: string | null;
   trueFrom?: string | null;
   dateBasis?: "stated" | "relative" | "assumed" | "file" | null;
+  /** A hard key the text states, in its one written form (migration 0006). Both or neither. */
+  keyKind?: "email" | "tax_no" | "registry_no" | "contract_no" | null;
+  keyValue?: string | null;
+  /** What the writer may say about its level. An e-mail key needs 3 or more. */
+  sensitivityStated?: number | null;
 };
 
 /** Writes the claims, all or none, in this Brain. Answers their ids. */
@@ -46,8 +58,9 @@ export async function writeClaims(
       const rows = await tx.query<{ id: string }>(
         `insert into claim (brain_id, kind, section_code, short, body, origin, record_id,
                             passage_id, about_id, task_id, worker, worker_version, true_from,
-                            date_basis, quote)
-         values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13, $14)
+                            date_basis, quote, trust, key_kind, key_value, sensitivity_stated)
+         values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13, $14,
+                 'draft', $15, $16, $17)
          returning id::text`,
         [
           brainId,
@@ -64,6 +77,9 @@ export async function writeClaims(
           c.trueFrom ?? null,
           c.dateBasis ?? null,
           c.quote ?? null,
+          c.keyKind ?? null,
+          c.keyValue ?? null,
+          c.sensitivityStated ?? null,
         ],
       );
       const id = rows[0]?.id;
