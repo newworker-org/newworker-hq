@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { findAll as sharedFindAll, normal as sharedNormal } from "../src/work/quote.js";
 import { checkFact, datesFor, nameIsInText } from "../src/work/reader.js";
 import {
+  BATCH_HARD_WORDS,
+  BATCH_WORDS,
   batches,
   dateIn,
   findAll,
@@ -53,7 +55,7 @@ describe("reader text checks", () => {
       body: w(n),
       context,
     });
-    const out = batches([p(1, "A", 2000), p(1, "A", 1500), p(1, "A", 100), p(2, "B", 100)]);
+    const out = batches([p(1, "A", 500), p(1, "A", 400), p(1, "A", 50), p(2, "B", 100)]);
     // Size is reached inside heading A, so it closes where the page changes.
     expect(out.map((b) => b.length)).toEqual([3, 1]);
     expect(batches([p(1, "A", 100)])).toHaveLength(1);
@@ -289,5 +291,125 @@ describe("reader text checks", () => {
         p,
       ]),
     ).toEqual({ ok: false, why: "not_found" });
+  });
+
+  describe("numbers and dates compared as values (G5)", () => {
+    it("English and Turkish months, and every written form of a date, are one date", () => {
+      const forms = [
+        "3 March 2031",
+        "March 3, 2031",
+        "3 Mar 2031",
+        "Mar. 3rd, 2031",
+        "2031-03-03",
+        "03.03.2031",
+        "3 Mart 2031",
+      ];
+      for (const a of forms) {
+        expect(dateIn(a)).toBe("2031-03-03");
+        for (const b of forms) {
+          expect(
+            missingFrom(`Karar ${a} tarihinde alındı.`, `Karar ${b} tarihinde alındı.`),
+          ).toEqual([]);
+        }
+      }
+    });
+    it("a different date is refused in every form", () => {
+      for (const a of [
+        "4 March 2031",
+        "March 3, 2032",
+        "2031-04-03",
+        "03.04.2031",
+        "3 Nisan 2031",
+      ]) {
+        expect(missingFrom(`Karar ${a}.`, "Karar 3 March 2031 verildi.")).not.toEqual([]);
+      }
+      expect(missingFrom("1 Ocak 2031", "3 March 2031")).not.toEqual([]);
+    });
+    it("an English month counts only beside a number, with a capital: the word may is no month", () => {
+      expect(missingFrom("Mayıs ayında", "the board may meet in the spring")).toEqual(["ay 05"]);
+      expect(missingFrom("Mayıs ayında", "the board meets on May 5")).toEqual([]);
+      expect(missingFrom("Ocak ayında", "see the jan 5 note")).toEqual(["ay 01"]);
+      expect(missingFrom("Ocak ayında", "see the Jan. 5 note")).toEqual([]);
+      expect(missingFrom("Ocak ayında", "5 Jan note")).toEqual([]);
+    });
+    it("a Turkish 120.000 matches an English 120,000, and 0,025 matches 0.025", () => {
+      expect(missingFrom("120.000 TL", "a price of 120,000 TL")).toEqual([]);
+      expect(missingFrom("120,000 TL", "bedel 120.000 TL")).toEqual([]);
+      expect(missingFrom("1.250.000 TL", "a price of 1,250,000 TL")).toEqual([]);
+      expect(missingFrom("0,025", "a rate of 0.025")).toEqual([]);
+      expect(missingFrom("0.025", "oran 0,025")).toEqual([]);
+      expect(missingFrom("12,5", "oran 12,50", "tr")).toEqual([]);
+      expect(missingFrom("0,25", "oran 0,250", "tr")).toEqual([]);
+    });
+    it("a wrong number or a wrong unit of thousands is still refused", () => {
+      expect(missingFrom("120.000 TL", "a price of 120,001 TL")).not.toEqual([]);
+      expect(missingFrom("12.000 TL", "a price of 120,000 TL")).not.toEqual([]);
+      expect(missingFrom("120 TL", "a price of 120,000 TL")).not.toEqual([]);
+      expect(missingFrom("120.000 TL", "oran 120,5")).not.toEqual([]);
+      expect(missingFrom("0,25", "a rate of 0.025")).not.toEqual([]);
+      expect(missingFrom("0,025", "a rate of 0.25")).not.toEqual([]);
+      expect(missingFrom("2.500", "a price of 2,5 TL")).not.toEqual([]);
+    });
+    it("1,250 follows the passage's language, and keeps today's rule with none", () => {
+      // English: 1,250 is twelve hundred and fifty. Turkish: it is one and a quarter.
+      expect(missingFrom("1.250 kg", "weighed 1,250 kg", "en")).toEqual([]);
+      expect(missingFrom("1,25 kg", "weighed 1,250 kg", "en")).not.toEqual([]);
+      expect(missingFrom("1,25 kg", "numune 1,250 kg", "tr")).toEqual([]);
+      expect(missingFrom("1.250 kg", "numune 1,250 kg", "tr")).not.toEqual([]);
+      expect(missingFrom("1.25 kg", "weighed 1.250 kg", "en")).toEqual([]);
+      expect(missingFrom("1.250 kg", "weighed 1.250 kg", "en")).toEqual([]);
+      expect(missingFrom("1.250 kg", "toplam 1.250 kg", "tr")).toEqual([]);
+      expect(missingFrom("1.250 kg", "weighed 1,250 kg")).toEqual(["1250"]);
+      expect(missingFrom("1,250 kg", "weighed 1.250 kg")).toEqual(["1,250"]);
+    });
+    it("a date made of the quote's day and month and the heading's year still passes", () => {
+      expect(missingFrom("3 Mart 2031 kararı", "karar 3 Mart\nToplantı 2031")).toEqual([]);
+      expect(missingFrom("3 Mart 2032 kararı", "karar 3 Mart\nToplantı 2031")).not.toEqual([]);
+    });
+  });
+
+  describe("the batch size (G5)", () => {
+    const w = (n: number) => Array.from({ length: n }, () => "a").join(" ");
+    const p = (page: number, context: string, n: number, id = `${page}${context}${n}`) => ({
+      id,
+      record_id: "r",
+      page,
+      body: w(n),
+      context,
+    });
+    it("is 800 words with a hard limit of 1,200", () => {
+      expect([BATCH_WORDS, BATCH_HARD_WORDS]).toEqual([800, 1200]);
+    });
+    it("a long text under one heading is cut as soon as the next passage would pass the limit", () => {
+      const many = Array.from({ length: 10 }, (_, i) => p(1, "A", 500, `p${i}`));
+      const out = batches(many);
+      expect(out.map((b) => b.length)).toEqual([2, 2, 2, 2, 2]);
+      for (const b of out) {
+        expect(b.reduce((n, x) => n + x.body.split(" ").length, 0)).toBeLessThanOrEqual(
+          BATCH_HARD_WORDS,
+        );
+      }
+    });
+    it("a batch that has its size closes at the next heading, and not before", () => {
+      const out = batches([
+        p(1, "A", 300, "a"),
+        p(1, "A", 300, "b"),
+        p(1, "A", 300, "c"),
+        p(1, "B", 300, "d"),
+      ]);
+      expect(out.map((b) => b.map((x) => x.id))).toEqual([["a", "b", "c"], ["d"]]);
+    });
+  });
+
+  describe("the name test (G5)", () => {
+    const p = passage("Bu belge yeni bir ofis açmayı planlıyor.", "Örnek belge > Plan");
+    it("a thing named only in the record's title passes", () => {
+      expect(nameIsInText("Zeytinci Ltd.", p)).toBe(false);
+      expect(nameIsInText("Zeytinci Ltd.", p, "Zeytinci Ltd. yıllık plan")).toBe(true);
+    });
+    it("a thing named in no passage, heading or title is refused, a made-up label too", () => {
+      expect(nameIsInText("Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
+      expect(nameIsInText("Genel Kurallar", p, "Örnek plan")).toBe(false);
+    });
   });
 });

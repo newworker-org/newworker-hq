@@ -19,6 +19,7 @@ import {
   isContextPart,
   isTableRow,
   isWholePassage,
+  type Lang,
   MIN_QUOTE_WORDS,
   missingFrom,
   normal,
@@ -223,7 +224,11 @@ export type Checked =
   | { ok: false; why: string };
 
 /** The code's decision on one fact's quote and statement. Pure. */
-export function checkFact(fact: Pick<Fact, "quote" | "statement">, batch: PassageRow[]): Checked {
+export function checkFact(
+  fact: Pick<Fact, "quote" | "statement">,
+  batch: PassageRow[],
+  lang: Lang = "unknown",
+): Checked {
   const quote = fact.quote.trim();
   if (quote === "" || fact.statement.trim() === "") return { ok: false, why: "empty" };
   // Positions are counted in the NFC form, so the slice is cut from the NFC form too.
@@ -243,7 +248,7 @@ export function checkFact(fact: Pick<Fact, "quote" | "statement">, batch: Passag
   const found = hit.text;
   const headings = headingsFor(hit.passage);
   // Code owns the evidence: the slice it found, not the model's copy of it.
-  const missing = missingFrom(fact.statement, `${found}\n${headings.join("\n")}`);
+  const missing = missingFrom(fact.statement, `${found}\n${headings.join("\n")}`, lang);
   if (missing.length > 0) return { ok: false, why: "number_or_date_not_in_quote" };
   return { ok: true, passage: hit.passage, quote: found, headings, start: hit.start };
 }
@@ -304,6 +309,8 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         : `${k.passage_id}|${normal(k.quote ?? "").text}|${k.about_id ?? ""}`,
     ),
   );
+  // The record service's own guess at the language, when it made one; else today's reading.
+  const lang: Lang = rec.lang === "tr" || rec.lang === "en" ? rec.lang : "unknown";
   const parts = batches(passages);
   // A run taken again after its lease ran out does not pay for a batch it already read.
   const done = new Set(
@@ -386,12 +393,12 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         await refuse("bad_section", fact.statement);
         continue;
       }
-      const checked = checkFact(fact, batch);
+      const checked = checkFact(fact, batch, lang);
       if (!checked.ok) {
         await refuse(checked.why, fact.quote);
         continue;
       }
-      if (!nameIsInText(name, checked.passage)) {
+      if (!nameIsInText(name, checked.passage, rec.title)) {
         await refuse("thing_not_in_text", name);
         continue;
       }
@@ -473,12 +480,15 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   };
 };
 
-/** (call) A thing's name must show in the passage or its context: its longest word, at a word start. */
-export function nameIsInText(name: string, passage: PassageRow): boolean {
+/**
+ * (call) A thing's name must show in the passage, its heading line or the record's title: its
+ * longest word, at a word start. The title is the source's own subject; a made-up label is in none.
+ */
+export function nameIsInText(name: string, passage: PassageRow, title = ""): boolean {
   const words = normal(name).text.match(/[\p{L}\p{N}]+/gu) ?? [];
   const longest = words.reduce((a, b) => (b.length > a.length ? b : a), "");
   if (longest === "") return false;
-  const hay = normal(`${passage.context ?? ""}\n${passage.body}`).text;
+  const hay = normal(`${title}\n${passage.context ?? ""}\n${passage.body}`).text;
   // The word starts at a word border; a suffix after it is fine ("Örnek'in").
   return new RegExp(
     `(?<![\\p{L}\\p{N}])${longest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,

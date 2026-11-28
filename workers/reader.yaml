@@ -39,7 +39,12 @@ instructions: |
 
   Rules for a fact:
   - A thing is a person, company, project, product or brand, named as the source names it.
-    A decision is a fact about a thing, not a thing.
+    A decision is a fact about a thing, not a thing. When the source names none of these for a
+    fact, the thing is what the source itself is about (the subject of its title). Never make up
+    a label.
+  - Write every fact the text holds, not a sample: one fact for each table row (the row's label
+    is the subject), each list or step item, and each sentence with a number, a date, an amount,
+    a limit or a rule.
   - "statement" is one sentence in Turkish. Keep every hedge of the source: "proposed", "if",
     "plans to", a denial, "not". A statement that is surer than the source is wrong.
   - Every number and every date in the statement must be in the quote or in the heading above
