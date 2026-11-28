@@ -927,3 +927,109 @@ describe("round 3 of the review: a hedge belongs to its number", () => {
     expect(pair("Örnek A.Ş. sadece Ankara'da açtı.", "Örnek A.Ş. Ankara'da açtı.")).not.toBeNull();
   });
 });
+
+describe("round 4 of the review: sums, more hedges, the word next to a number", () => {
+  const pair = (f: string, sentence: string) => one(sentence, fact(f));
+
+  describe("a sum carries the hedge of its parts", () => {
+    const sum = (a: string, b: string, sentence: string) =>
+      sentenceProblem({
+        sentence,
+        facts: [fact(a), fact(b)],
+        sum: {
+          total: "8 milyon TL",
+          parts: [
+            { fact: 0, amount: "5 milyon TL" },
+            { fact: 1, amount: "3 milyon TL" },
+          ],
+        },
+      });
+    it("refuses a total with no hedge over a hedged part", () => {
+      for (const hedge of ["yaklaşık 5 milyon TL", "5 milyon TL'den fazla"]) {
+        expect(
+          sum(
+            `Örnek A.Ş. Ocak'ta ${hedge} fatura kesti.`,
+            "Örnek A.Ş. Şubat'ta 3 milyon TL fatura kesti.",
+            "Örnek A.Ş. toplam 8 milyon TL fatura kesti.",
+          ),
+        ).toMatch(/hedged/);
+      }
+    });
+    it("passes the same sum when the total carries a hedge, or no part is hedged", () => {
+      expect(
+        sum(
+          "Örnek A.Ş. yaklaşık 5 milyon TL fatura kesti.",
+          "Örnek A.Ş. 3 milyon TL fatura kesti.",
+          "Örnek A.Ş. toplam yaklaşık 8 milyon TL fatura kesti.",
+        ),
+      ).toBeNull();
+      expect(
+        sum(
+          "Örnek A.Ş. 5 milyon TL fatura kesti.",
+          "Örnek A.Ş. 3 milyon TL fatura kesti.",
+          "Örnek A.Ş. toplam 8 milyon TL fatura kesti.",
+        ),
+      ).toBeNull();
+    });
+  });
+
+  describe("more hedges, each way round", () => {
+    const words = [
+      "5 milyon TL'ye yakın",
+      "5 milyon TL dolaylarında",
+      "5 milyon TL'ye varan",
+      "maksimum 5 milyon TL",
+      "minimum 5 milyon TL",
+      "5 milyon TL'den düşük",
+      "5 milyon TL'den yüksek",
+      "5 milyon TL'yi aşkın",
+      "5 milyon TL küsur",
+    ];
+    it.each(words)("%s", (hedged) => {
+      const f = `Örnek A.Ş. ${hedged} yatırım yaptı.`;
+      const plainSentence = "Örnek A.Ş. 5 milyon TL yatırım yaptı.";
+      expect(pair(f, plainSentence)).not.toBeNull();
+      expect(pair(plainSentence, f)).not.toBeNull();
+      expect(pair(f, f)).toBeNull();
+    });
+  });
+
+  describe("denial words that had no test", () => {
+    it.each([
+      ["Örnek A.Ş. İzmir haricinde her yerde açtı.", "Örnek A.Ş. her yerde açtı."],
+      ["Örnek A.Ş. İzmir dışında her yerde açtı.", "Örnek A.Ş. her yerde açtı."],
+      ["Örnek A.Ş. yalnızca Ankara'da açtı.", "Örnek A.Ş. Ankara'da açtı."],
+      ["Örnek A.Ş. yalnız Ankara'da açtı.", "Örnek A.Ş. Ankara'da açtı."],
+      ["Örnek A.Ş. ancak Ankara'da açtı.", "Örnek A.Ş. Ankara'da açtı."],
+    ])("%s", (f, sentence) => {
+      expect(pair(f, sentence)).not.toBeNull();
+      expect(pair(sentence, f)).not.toBeNull();
+    });
+    it("en çok is a hedge on its own", () => {
+      expect(pair("Örnek A.Ş. en çok 40 kişi aldı.", "Örnek A.Ş. 40 kişi aldı.")).toMatch(/hedge/);
+    });
+  });
+
+  describe("the word next to a number must stand next to it in the fact", () => {
+    it("refuses another noun for the same number", () => {
+      expect(
+        pair("Örnek A.Ş. 5 milyon TL gelir elde etti.", "Örnek A.Ş. 5 milyon TL yatırım yaptı."),
+      ).toMatch(/next to/);
+      expect(pair("Örnek A.Ş. 40 çalışan aldı.", "Örnek A.Ş. 40 kişi aldı.")).toMatch(/next to/);
+    });
+    it("refuses a word before the number that the fact keeps elsewhere", () => {
+      expect(
+        pair("Örnek A.Ş. borç 5 milyon TL, gelir 3 milyon TL.", "Örnek A.Ş. gelir 5 milyon TL."),
+      ).toMatch(/next to/);
+    });
+    it("lets suffixes, units, fillers and punctuation be", () => {
+      expect(
+        pair("Örnek A.Ş. 5 milyon TL'lik ihale aldı.", "Örnek A.Ş. 5 milyon TL ihale aldı."),
+      ).toBeNull();
+      expect(pair("Örnek A.Ş. 40 kişiyi aldı.", "Örnek A.Ş. 40 kişi aldı.")).toBeNull();
+      expect(
+        pair("Örnek A.Ş. 5 milyon TL ve ofis aldı.", "Örnek A.Ş. 5 milyon TL, ofis aldı."),
+      ).toBeNull();
+    });
+  });
+});

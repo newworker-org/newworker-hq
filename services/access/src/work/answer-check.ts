@@ -241,11 +241,13 @@ export type Amount = {
   year: boolean;
   /** The hedges next to the number (yaklaşık, kadar, fazla ...), sorted and joined. "" for none. */
   hedge: string;
+  /** The counted word right before and after the number, skipping units, hedges and filler. */
+  near: string[];
 };
 
 /** Words that make a number approximate or a limit. Broad on purpose: a refusal only moves a sentence to Thinking. */
 const HEDGES =
-  /^(yaklasik\w*|civar\w*|tahmin\w*|takriben|neredeyse|nerdeyse|kadar|fazla\w*|az|azami|asgari|uzeri\w*|ustu\w*|ustun\w*|altinda|altina|altindan|ila|asan|asmayan|eksik|en)$/;
+  /^(yaklasik\w*|civar\w*|tahmin\w*|takriben|neredeyse|nerdeyse|kadar|fazla\w*|az|azami|asgari|uzeri\w*|ustu\w*|ustun\w*|altinda|altina|altindan|ila|asan|asmayan|eksik|yakin\\w*|dolay\\w*|varan|maksimum|minimum|dusuk\\w*|yuksek\\w*|askin|kusur\\w*|en)$/;
 
 function hedgesOf(words: string[]): string {
   const out = new Set<string>();
@@ -253,11 +255,44 @@ function hedgesOf(words: string[]): string {
   for (const [i, x] of w.entries()) {
     if (x === "|" || x === "en") continue;
     if (HEDGES.test(x))
-      out.add(x.replace(/(fazla|yaklasik|civar|tahmin|uzeri|ustu|ustun)\w*/, "$1"));
+      out.add(
+        x.replace(
+          /(fazla|yaklasik|civar|tahmin|uzeri|ustu|ustun|yakin|dolay|dusuk|yuksek|kusur)\w*/,
+          "$1",
+        ),
+      );
     else if (x === "cok" && w[i - 1] === "en") out.add("encok");
   }
   return [...out].sort().join(",");
 }
+
+const FILLER = new Set(
+  "ve ile de da ki bir bu su o icin olarak toplam toplami adet tane her ayrica gibi ise ama fakat veya hem".split(
+    " ",
+  ),
+);
+
+/** One word each side of a number (not across a mark), skipping units, hedges, number words, filler. */
+function nearWords(beforeText: string, afterText: string): string[] {
+  const out: string[] = [];
+  const skip = (w: string) =>
+    FILLER.has(w) || unitWord(w) !== null || HEDGES.test(w) || numberRoot(w) !== null;
+  const b = /(\p{L}+)\s*$/u.exec(beforeText);
+  if (b && !skip(plain(b[1] as string))) out.push(plain(b[1] as string));
+  for (const t of afterText.matchAll(/(['’]?)(\p{L}+)|[,.;:!?()]/gu)) {
+    if (t[2] === undefined) break;
+    if (t[1]) continue;
+    const w = plain(t[2]);
+    if (skip(w)) continue;
+    out.push(w);
+    break;
+  }
+  return out;
+}
+
+const sameStem = (a: string, b: string) =>
+  a.slice(0, 5) === b.slice(0, 5) ||
+  (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
 
 /** Each number of a text with the scale word ("5 milyon") and currency ("TL", "$") around it. */
 export function amountsOf(text: string): Amount[] {
@@ -314,6 +349,7 @@ export function amountsOf(text: string): Amount[] {
     out.push({
       num,
       hedge,
+      near: nearWords(beforeText, afterText),
       value: base === null ? null : base * (SCALES[scale] ?? 1n),
       scale,
       currency,
@@ -375,9 +411,9 @@ const DENIAL_ROOTS: [RegExp, string][] = [
   [/^hic(?:bir\w*)?$/, "hiç"],
   [/^asla$/, "asla"],
   [/^hayir$/, "hayır"],
-  [/^haric$/, "hariç"],
+  [/^haric\w*$/, "hariç"],
   [/^disinda\w*$/, "dışında"],
-  [/^yalnizca$/, "yalnızca"],
+  [/^yalniz(?:ca)?$/, "yalnızca"],
   [/^sadece$/, "sadece"],
   [/^ancak$/, "ancak"],
 ];
@@ -550,6 +586,7 @@ function sumProblem(s: Sentence, facts: Held[]): string | Shared {
   const named = new Set<number>();
   let added = 0n;
   let currency: string | null = null;
+  let hedged = false;
   for (const part of sum.parts) {
     const fact = s.facts[part.fact];
     const held = facts[part.fact];
@@ -571,6 +608,7 @@ function sumProblem(s: Sentence, facts: Held[]): string | Shared {
     );
     if (!match)
       return `the amount "${part.amount}" is not in its fact, with that scale and currency`;
+    if (match.hedge !== "") hedged = true;
     const cur = p.currency ?? match.currency;
     if (cur !== null) {
       if (currency !== null && currency !== cur) return "the parts of the sum have two currencies";
@@ -590,9 +628,14 @@ function sumProblem(s: Sentence, facts: Held[]): string | Shared {
   const stated = amountsOf(readDates(s.sentence).rest).some(
     (a) =>
       a.value === total.value &&
+      (!hedged || a.hedge !== "") &&
       (a.currency === null || currency === null || a.currency === currency),
   );
-  if (!stated) return "the sentence does not state its total";
+  if (!stated) {
+    return hedged
+      ? "a part of the sum is hedged and the total carries no hedge"
+      : "the sentence does not state its total";
+  }
   return shared;
 }
 
@@ -640,6 +683,12 @@ function againstFact(
       return a.hedge === ""
         ? `the number ${a.num} has a hedge in its fact (${f}) and the sentence dropped it`
         : `the number ${a.num} has a hedge (${a.hedge}) the fact does not have`;
+    }
+    // The word next to the number belongs to it too: "5 milyon TL gelir" is not "5 milyon TL yatırım".
+    for (const w of a.near) {
+      if (same.length > 0 && !same.some((b) => b.near.some((x) => sameStem(x, w)))) {
+        return `the word "${w}" next to ${a.num} is not next to it in its fact`;
+      }
     }
   }
   for (const u of said.units) {
