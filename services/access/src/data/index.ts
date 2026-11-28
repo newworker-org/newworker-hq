@@ -14,6 +14,7 @@ import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
+import { currentCard, syncCards } from "./cards.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { liveSteps } from "./live.js";
 import {
@@ -47,6 +48,7 @@ import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type { BrainPage } from "./brains.js";
+export type { CardSync } from "./cards.js";
 export type { Funded, FundRound } from "./follow-ups.js";
 export type { LiveRow } from "./live.js";
 export type {
@@ -259,6 +261,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         throw cause;
       }
     },
+
+    // ---------- worker cards ----------
+    /** Writes the cards of workers/ (pnpm workers:sync), all in one piece of work. */
+    syncCards: (cards: Parameters<typeof syncCards>[1]) => work(pool, (tx) => syncCards(tx, cards)),
+    currentCard: (worker: string) => work(pool, (tx) => currentCard(tx, worker)),
 
     // ---------- tasks and beats ----------
     ownBrainId: () => work(pool, (tx) => ownBrainId(tx)),
