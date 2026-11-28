@@ -60,7 +60,7 @@ The engine reads each source once into facts, checks them, matches things, and a
 | E4a | A merged thing takes the higher level: migration 0007 (a thing's level is never below the things merged into it, worked out by the database; undo puts both back; a loop of merges is refused), leak probes 154 to 162, one line in `data.md` "Levels" | coordinator | review | this pull request. E4 needs it |
 | E4b | The whole chain on the real cards: a card with no job (it calls no model) starts as a follow-up with budget 0, so the Checker starts the Matcher. A chain test with the real `workers/` cards: Reader, Checker, Matcher | access | review | this pull request. Found in `reviews/pr32-round2.md` |
 | E5 | Answer: sort the question, fetch by names and exact words, at most 40 checked facts, write Known and Thinking, code checks each Known sentence. Nothing found: a hole is logged | access | todo | needs E3 and E4 |
-| E6 | Exam and the results page: 20 questions with true answers written before the engine answers, marks Right, Partly, Wrong, Missed; one made-up answer or one leak fails it. The four numbers on one plain page | access | todo | needs E5 |
+| E6 | Exam and the results page: 20 questions with true answers written before the engine answers, marks Right, Partly, Wrong, Missed; one made-up answer or one leak fails it. The four numbers on one plain page | access | review | first pull request: the exam (load, guard, run, marks, the planted file, the exam folders the load never takes). The samples and the page come in a second one |
 | E7 | Load the three sets and run: sets A, B and C through the whole engine, under a money cap, and report the four numbers | all | todo | needs E6 |
 
 ## Decided by Muhammed on 2026-11-26

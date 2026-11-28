@@ -37,6 +37,7 @@ import { FakeModel, fakeCards, providerError, reply } from "../support/model.js"
 import { devSettings } from "../support/platform.js";
 import { chainTests } from "./chain.js";
 import { checkerTests } from "./checker.js";
+import { examTests } from "./exam.js";
 import { followUpTests } from "./follow-ups.js";
 import { loopTests } from "./loop.js";
 import { readerTests } from "./reader.js";
@@ -1986,4 +1987,5 @@ followUpTests();
 loopTests();
 checkerTests();
 readerTests();
+examTests();
 chainTests();
