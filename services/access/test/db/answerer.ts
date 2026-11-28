@@ -10,7 +10,7 @@ import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import type { Handler, LoopDeps } from "../../src/work/run.js";
 import { tick } from "../../src/work/run.js";
-import { FakeModel } from "../support/model.js";
+import { cutReply, FakeModel } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -818,6 +818,117 @@ export function answerTests() {
         true,
       );
       expect(again[0]?.n).toBe("1");
+    });
+    describe("a reply cut at its cap by thinking (G1)", () => {
+      const setup = async () => {
+        await reset();
+        const t = await thing("Örnek Kesik A.Ş.");
+        await fact("Örnek Kesik A.Ş. Konya'da depo açtı.", { thing: t });
+        said = {
+          sort: { names: ["Örnek Kesik A.Ş."], words: [], kind: "lookup" },
+          answer: {
+            known: [{ sentence: "Örnek Kesik A.Ş. Konya'da depo açtı.", facts: ["f1"] }],
+            thinking: "",
+          },
+        };
+      };
+      /** The first `times` calls of one kind come back cut. */
+      const cut = (kind: "SORT" | "ANSWER" | "CHECK", times: number) => {
+        let n = 0;
+        fake.intercept = (req) =>
+          userText(req).startsWith(`${kind}:`) && n++ < times
+            ? cutReply(req.model, req.max_tokens)
+            : null;
+      };
+      const caps = (kind: "SORT" | "ANSWER" | "CHECK") =>
+        fake.sent.filter((r) => userText(r).startsWith(`${kind}:`)).map((r) => r.max_tokens);
+
+      it("sort and check send effort low; the answer sends none", async () => {
+        await setup();
+        await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+        const effort = (kind: string) =>
+          fake.sent.find((r) => userText(r).startsWith(`${kind}:`))?.output_config;
+        expect(effort("SORT")).toMatchObject({ effort: "low" });
+        expect(effort("CHECK")).toMatchObject({ effort: "low" });
+        expect(effort("ANSWER")).toBeUndefined();
+        expect(caps("CHECK")[0]).toBeGreaterThanOrEqual(2000);
+      });
+
+      it("a cut check: a failed step that says so, a second call with the cap doubled, and the sentence is Known", async () => {
+        await setup();
+        cut("CHECK", 1);
+        try {
+          const r = await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+          expect(caps("CHECK")).toEqual([2200, 4400]);
+          expect(r.steps).toContainEqual(
+            expect.objectContaining({
+              verb: "failed",
+              state: "failed",
+              error: expect.stringContaining("cut at its cap: 2200 output tokens"),
+            }),
+          );
+          expect(r.answer).toMatchObject({ found: true });
+          expect(r.answer?.known).toHaveLength(1);
+        } finally {
+          fake.intercept = null;
+        }
+      });
+
+      it("a second cut: the sentence moves to Thinking, nothing is Known, and the reason is the cut", async () => {
+        await setup();
+        cut("CHECK", 2);
+        try {
+          const r = await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+          expect(caps("CHECK")).toHaveLength(2);
+          expect(r.steps.filter((x) => x.state === "failed")).toHaveLength(2);
+          expect(r.answer).toMatchObject({ found: false, known: [] });
+          expect(
+            r.steps.some((x) =>
+              /moved to Thinking: the check call was cut at its cap/.test(x.error ?? ""),
+            ),
+          ).toBe(true);
+          expect(JSON.stringify(r.steps)).not.toContain("fixed form");
+        } finally {
+          fake.intercept = null;
+        }
+      });
+
+      it("a sort cut twice: the step says cut, not the fixed form, and the question's own words are used", async () => {
+        await setup();
+        cut("SORT", 2);
+        try {
+          const r = await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+          expect(caps("SORT")).toEqual([2000, 4000]);
+          expect(
+            r.steps.some((x) =>
+              /the sort reply was cut at its cap: \d+ output tokens, twice/.test(x.error ?? ""),
+            ),
+          ).toBe(true);
+          expect(JSON.stringify(r.steps)).not.toContain("fixed form");
+        } finally {
+          fake.intercept = null;
+        }
+      });
+
+      it("an answer cut twice: the step says cut, not the fixed form, and nothing is Known", async () => {
+        await setup();
+        cut("ANSWER", 2);
+        try {
+          const r = await ask({ question: "Örnek Kesik A.Ş. ne yaptı?" });
+          expect(caps("ANSWER")).toEqual([3000, 6000]);
+          expect(
+            r.steps.some((x) =>
+              /the answer was cut at its cap: \d+ output tokens, twice: nothing is Known/.test(
+                x.error ?? "",
+              ),
+            ),
+          ).toBe(true);
+          expect(JSON.stringify(r.steps)).not.toContain("fixed form");
+          expect(r.answer).toMatchObject({ found: false, known: [] });
+        } finally {
+          fake.intercept = null;
+        }
+      });
     });
   });
 

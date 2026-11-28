@@ -9,12 +9,23 @@
 import { z } from "zod";
 import type { DraftRow, DraftView, Verdict } from "../data/checks.js";
 import { findAll } from "./quote.js";
+import { askForText } from "./reply.js";
 import type { Handler } from "./run.js";
 
 /** Characters of the source kept on each side of the quote. Two sides: about 600 in all (call). */
 export const SIDE_CHARS = 300;
 /** Facts in one call. A Reader batch is about 3,000 words, so this is rarely reached (call). */
 export const MAX_PER_CALL = 40;
+
+/** Effort "low" on every route: it works on any model, unlike the thinking switch (call). */
+export const EFFORT = "low" as const;
+/**
+ * The cap for a call of n facts (call): room for thinking at low effort, then one verdict per
+ * fact (an id and a word, about 30 tokens, up to 100 with a note). E7b: the old 300 + 120 x n
+ * was cut in 14 of 70 calls. A floor of 2,000, and the wrapper's limit above that; a cut call
+ * is asked once more with the cap doubled.
+ */
+export const maxTokensFor = (facts: number) => Math.min(16_000, 2000 + 200 * facts);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -302,17 +313,23 @@ export const checker: Handler = async (task, card, tools) => {
       await write(byCode);
       if (items.length === 0) continue;
       const asked = new Set(items.map((i) => i.id));
-      const answer = await tools.ask({
-        target: `record:${recordId}`,
-        system: card.instructions,
-        messages: [{ role: "user", content: requestText(view.record, items) }],
-        maxTokens: Math.min(8000, 300 + 120 * items.length),
-      });
-      if (!answer.ok) {
+      const got = await askForText(
+        tools,
+        {
+          target: `record:${recordId}`,
+          system: card.instructions,
+          messages: [{ role: "user", content: requestText(view.record, items) }],
+          maxTokens: maxTokensFor(items.length),
+          effort: EFFORT,
+        },
+        { target: `record:${recordId}` },
+      );
+      if (!got.ok) {
+        // Refused, cut twice or empty: the step is written already. These facts stay unchecked.
         tally.left += items.length;
         continue;
       }
-      const text = answer.message.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+      const text = got.text;
       const parsed = parseAnswer(text, asked);
       if (!parsed) {
         tally.left += items.length;
