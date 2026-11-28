@@ -58,7 +58,7 @@ export function checkerTests() {
       const name = unique("ornek-checker");
       await asOwner(
         "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
-        [name, JSON.stringify({ ...CARD, worker: name })],
+        [name, JSON.stringify({ ...CARD, worker: name, starts_on: ["hand"] })],
       );
       return name;
     }
