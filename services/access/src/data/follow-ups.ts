@@ -2,25 +2,28 @@
 // money comes from"; worker.md, step 7 of the loop).
 //
 // The record service starts a follow-up task when it has read a file: waiting, by an event,
-// after one of its own tasks, with budget 0. Nothing runs a task with no money. Here the worker
-// loop gives such a task the budget on its worker's current card and sets it "queued". Only
-// then does the loop's first step take it.
+// after one of its own tasks, with budget 0. Here the worker loop gives such a task the budget on
+// its worker's current card and sets it "queued". Only then does the loop's first step take it.
+// A task with budget 0 can still run, but it can call no model: the money wrapper refuses it. So
+// a card with no job (code only, no model) has its task set "queued" here with budget 0, the same
+// rule as the loop's own follow-ups (startFollowUps in loop.ts).
 //
-// Which tasks. Only one of exactly the shape the database lets the record service write
-// (migration 0004, policy task_ingest_follow_up), and no other task that waits:
+// Which tasks. Only one the record service wrote (made_by "hq_ingest", which the database writes,
+// never a login; migration 0006), of exactly the shape the database lets it write (migration 0004,
+// policy task_ingest_follow_up), and no other task that waits:
 //   - waiting, trigger "event", a parent, and no money at all: budget, spent and held are 0
 //   - kind "intake", input {"record_id": "<text>"} and nothing else, asked by nobody, not a dry
 //     run, never taken (attempts 0, no lease), no handover, no dedupe
 //   - its parent is a task of "parser" or "fetcher" in the same Brain, and it is not one of theirs
 //   - its worker has a current card whose starts_on names "record.parsed"
-// The database holds this shape only for what the record service writes. The access service may
-// write any task, and a task does not say who wrote it. So a task of this exact shape written by
-// the access service itself would be given money too: only this code, and review, keep the
-// access service from writing one.
+// A task of this shape that the access service wrote itself (made_by "hq_app") is never given
+// money here. Tasks from before 0006 have made_by "unknown" and are never given money here either:
+// they stay waiting, and data.md gives the query that lists them at deploy.
 //
-// When it stays waiting, and costs nothing: its worker is paused, has no current card, or its
-// card has no budget above 0 in plain decimals; or the month has no cap, or no room for it.
-// Nothing is written then, and the next round asks again.
+// When it stays waiting, and costs nothing: its worker is paused or has no current card; or its
+// card names a job and has no budget above 0 in plain decimals, or the month has no cap, or no
+// room for it. Nothing is written then, and the next round asks again. A card with no job is
+// queued with budget 0 whatever its budget says: it adds nothing to the month and needs no room.
 //
 // The month's room. A budget given here is not money spent or held, so the wrapper's caps do
 // not count it. This counts it, so the loop does not start more follow-up work than the month
@@ -51,8 +54,8 @@ export type FundRound =
   | { kind: "busy" };
 
 /**
- * Gives waiting follow-up tasks their card's budget and sets them "queued", inside the month's
- * cap (see the top of this file). "busy" when the month's lock was not had within lockWaitMs:
+ * Gives waiting follow-up tasks of the record service their card's budget and sets them "queued",
+ * inside the month's cap; a card with no job, budget 0 (see the top of this file). "busy" when the month's lock was not had within lockWaitMs:
  * then nothing changed.
  */
 export async function fundFollowUps(
@@ -76,12 +79,15 @@ export async function fundFollowUps(
     worker: string;
     card_n: number;
     usd: string | null;
+    no_job: boolean;
   }>(
-    `select t.id::text as id, t.worker, w.n as card_n, w.card -> 'budget' ->> 'usd' as usd
+    `select t.id::text as id, t.worker, w.n as card_n, w.card -> 'budget' ->> 'usd' as usd,
+            not (w.card ? 'job') as no_job
        from task t
        join worker_card w on w.worker = t.worker and w.status = 'current'
        join task p on p.id = t.parent_id
       where t.state = 'waiting' and t.trigger = 'event' and t.parent_id is not null
+        and t.made_by = 'hq_ingest'
         and t.budget_usd = 0 and t.spent_usd = 0 and t.held_usd = 0
         and t.kind = 'intake' and t.asked_by is null and not t.dry_run
         and t.attempts = 0 and t.lease_until is null and t.handover is null and t.dedupe is null
@@ -91,7 +97,7 @@ export async function fundFollowUps(
         and p.worker in ('parser', 'fetcher') and p.brain_id = t.brain_id
         and jsonb_typeof(w.card -> 'starts_on') = 'array'
         and (w.card -> 'starts_on') ? 'record.parsed'
-        and jsonb_typeof(w.card -> 'budget' -> 'usd') in ('number', 'string')
+        and (not (w.card ? 'job') or jsonb_typeof(w.card -> 'budget' -> 'usd') in ('number', 'string'))
         and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
       order by t.created_at, t.id
       limit $1
@@ -101,11 +107,35 @@ export async function fundFollowUps(
 
   const funded: Funded[] = [];
   const waiting: { task: string; why: "month" }[] = [];
+  const queued = async (c: (typeof candidates)[number], usd: string) => {
+    await writeAudit(tx, null, FUNDED, `task:${c.id}`, {
+      worker: c.worker,
+      card_n: c.card_n,
+      budget_usd: usd,
+    });
+    funded.push({ task: c.id, worker: c.worker, cardN: c.card_n, budgetUsd: usd });
+  };
+  let noCap = false;
   for (const c of candidates) {
+    // No job: no model, so no money. Queued with budget 0, and the month's room is not asked.
+    if (c.no_job) {
+      const rows = await tx.query<{ id: string }>(
+        `update task set state = 'queued', wake_at = now()
+          where id = $1 and state = 'waiting' and budget_usd = 0
+         returning id::text as id`,
+        [c.id],
+      );
+      if (rows.length > 0) await queued(c, "0");
+      continue;
+    }
     // A budget in plain decimals above 0, or none: a broken card is never "no cap".
     if (c.usd === null || !/^\d+(\.\d+)?$/.test(c.usd) || /^[0.]+$/.test(c.usd)) continue;
+    if (noCap) continue;
     const { month, monthCapUsd } = await monthSpend(tx, input.month);
-    if (monthCapUsd === null) break; // no cap for the month: nothing is given money
+    if (monthCapUsd === null) {
+      noCap = true; // no cap for the month: nothing that needs money is given it
+      continue;
+    }
     const rows = await tx.query<{ id: string }>(
       `update task set budget_usd = $2::numeric, state = 'queued', wake_at = now()
         where id = $1 and state = 'waiting' and budget_usd = 0
@@ -122,12 +152,7 @@ export async function fundFollowUps(
       waiting.push({ task: c.id, why: "month" });
       continue;
     }
-    await writeAudit(tx, null, FUNDED, `task:${c.id}`, {
-      worker: c.worker,
-      card_n: c.card_n,
-      budget_usd: c.usd,
-    });
-    funded.push({ task: c.id, worker: c.worker, cardN: c.card_n, budgetUsd: c.usd });
+    await queued(c, c.usd);
   }
   return { kind: "done", funded, waiting };
 }
