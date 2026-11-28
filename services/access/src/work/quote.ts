@@ -103,6 +103,8 @@ export function findAll(passage: string, quote: string): Found[] {
     const last = q.charAt(q.length - 1);
     if (digit.test(first) && /[-\u2212]/.test(before)) continue;
     if (digit.test(first) && /[.,]/.test(before) && digit.test(p.text.charAt(i - 2))) continue;
+    // A thousands space: "250 000" from "1 250 000".
+    if (/^\d{3}(?!\d)/.test(q) && before === " " && digit.test(p.text.charAt(i - 2))) continue;
     if (digit.test(last) && /[.,]/.test(after) && digit.test(p.text.charAt(i + q.length + 1)))
       continue;
     const start = p.at[i] ?? 0;

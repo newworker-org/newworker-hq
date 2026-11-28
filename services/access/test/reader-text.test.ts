@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { findAll as sharedFindAll, normal as sharedNormal } from "../src/work/quote.js";
-import { checkFact, datesFor } from "../src/work/reader.js";
+import { checkFact, datesFor, nameIsInText } from "../src/work/reader.js";
 import {
   batches,
   dateIn,
@@ -204,5 +204,63 @@ describe("reader text checks", () => {
     );
     if (!got.ok) throw new Error(got.why);
     expect(got.quote).toBe("ofisini kapatmaya karar verdi ve bunu");
+  });
+
+  it("a one-sentence quote is never a dump: a note wrapped over 3 lines, a long decision under a date", () => {
+    const wrapped = passage(
+      "Örnek A.Ş. ile yapılan bakım sözleşmesi\nbir yıl daha uzatıldı ve\nbedeli aynı kaldı.",
+    );
+    const quote =
+      "Örnek A.Ş. ile yapılan bakım sözleşmesi bir yıl daha uzatıldı ve bedeli aynı kaldı";
+    expect(
+      checkFact({ quote, statement: "Örnek A.Ş. bakım sözleşmesini uzattı." }, [wrapped]).ok,
+    ).toBe(true);
+    const long =
+      "Yönetim kurulu, Örnek A.Ş. adına yeni üretim tesisinin kurulmasına ve bunun için ortaklarla görüşülmesine karar verdi";
+    const dated = passage(`19 Mart 2026\n\n${long}.`, "Örnek belge > 19 Mart 2026");
+    const got = checkFact({ quote: long, statement: "Kurul tesis kurulmasına karar verdi." }, [
+      dated,
+    ]);
+    expect(got.ok).toBe(true);
+  });
+
+  it("a two-sentence quote that is the whole passage is still refused", () => {
+    const p = passage("Örnek A.Ş. ofis açıyor. Müdür bunu dün duyurdu.");
+    expect(
+      checkFact(
+        {
+          quote: "Örnek A.Ş. ofis açıyor. Müdür bunu dün duyurdu.",
+          statement: "Örnek A.Ş. ofis açıyor.",
+        },
+        [p],
+      ),
+    ).toEqual({ ok: false, why: "whole_passage" });
+  });
+
+  it("a cut at a thousands space is not a word border", () => {
+    const p = passage("toplam 1 250 000 TL ödeme yaptı. Sonra durdu.");
+    expect(
+      checkFact({ quote: "250 000 TL ödeme yaptı", statement: "250.000 TL ödeme yaptı." }, [p]),
+    ).toEqual({ ok: false, why: "not_found" });
+  });
+
+  it("a header row cut short with an ellipsis is still a header row", () => {
+    const header = "Ad | Tutar | Açıklama uzun bir başlık satırı";
+    const p = passage(
+      `${header}\nÖrnek A.Ş. | 500 | iyi`,
+      "Örnek belge > Ad | Tutar | Açıklama uzun…",
+    );
+    expect(checkFact({ quote: header, statement: "Ad ve tutar." }, [p])).toEqual({
+      ok: false,
+      why: "header_row",
+    });
+  });
+
+  it("a thing's longest word must start a word in the text", () => {
+    const p = passage("Halil Kayalar ofis açtı.");
+    expect(nameIsInText("Halil Kayalar", p)).toBe(true);
+    expect(nameIsInText("Örnek Holding", passage("Örnek A.Ş. ofis açtı."))).toBe(false);
+    expect(nameIsInText("Ali Zayalar", p)).toBe(false);
+    expect(nameIsInText("Kayalar'ın", passage("Örnek Kayalar'ın ofisi"))).toBe(true);
   });
 });

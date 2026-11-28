@@ -16,21 +16,21 @@ export const wordCount = (text: string) => (text.match(/[\p{L}\p{N}]+/gu) ?? [])
 
 const ends = (text: string) => normal(text).text.replace(/[.!?;:\s]+$/u, "");
 
-/** More than one sentence or line: a one-line note is one sentence, and its fact may be all of it. */
-export function hasManySentences(passage: string): boolean {
-  const parts = passage
+/** The sentences of a text: split at .!? before a capital letter, never at a line break. */
+export function sentencesOf(text: string): string[] {
+  return text
+    .replace(/\s+/g, " ")
     .trim()
-    .split(/(?<=[.!?])\s+(?=\p{Lu})|[\r\n]+/u)
-    .filter((p) => p.trim() !== "");
-  return parts.length > 1;
+    .split(/(?<=[.!?])\s+(?=\p{Lu})/u)
+    .filter((p) => p !== "");
 }
 
 /**
- * True when the quote dumps the passage: the whole of it, or nearly (85 in 100 letters), in a passage of
- * more than one sentence. A passage of one sentence quoted whole is a fact, not a dump.
+ * True when the quote dumps the passage: it holds more than one sentence and is all of the
+ * passage or nearly (85 in 100 letters). A quote of one sentence is never a dump, however long.
  */
 export function isWholePassage(passage: string, quote: string): boolean {
-  if (!hasManySentences(passage)) return false;
+  if (sentencesOf(quote).length < 2) return false;
   const whole = ends(passage);
   const part = ends(quote);
   return part === whole || part.length >= whole.length * 0.85;
