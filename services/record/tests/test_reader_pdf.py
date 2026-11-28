@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from pdf_builder import Item, Line, Picture, build_pdf
+from pdf_builder import Item, Line, Picture, build_chrome_pdf, build_pdf
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import DependencyError
 from reader_checks import check_result
@@ -244,3 +244,92 @@ def test_control_signs_from_a_pdf_never_reach_text_title_or_author(tmp_path: Pat
     for passage in found.passages:
         assert not CONTROL.search(passage.body + passage.context)
     assert (found.title, found.author) == ("ÖrnekBaş[2Jlık", "ÖrnekYazar")
+
+
+# --- Chrome's PDFs: split Turkish letters, a lost dash, the cookie banner -------------------
+
+
+def test_turkish_letters_from_a_second_font_stay_in_their_words(tmp_path: Path) -> None:
+    lines = [
+        "ÖRNEK İSTANBUL",
+        "Örnek şifreleme",
+        "ağaç",
+        "ağaç ve şifre",
+        "Örnek Ağaç ile Örnek Şifre",
+    ]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert found.text.splitlines() == lines
+    # Two words with a real space between them stay two words, one space wide.
+    assert "ağaç ve şifre" in found.text and "ağaçve" not in found.text
+
+
+def test_a_gap_between_turkish_letter_pieces_is_not_closed(tmp_path: Path) -> None:
+    # Pieces far apart on the line (two table cells) are not one word.
+    found = read(tmp_path, build_chrome_pdf(["Örnek\tşifre"]))
+    assert found.text == "Örnek şifre"
+
+
+def test_a_dash_between_digits_without_a_letter_in_the_font_comes_back(tmp_path: Path) -> None:
+    lines = ["Kucuk 1\ue0892 ajan", "Standart 3\ue0894 hafta"]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert "1–2 ajan" in found.text and "3–4 hafta" in found.text
+    assert "12 ajan" not in found.text and "34 hafta" not in found.text
+    assert not any("\ue000" <= char <= "\uf8ff" for char in found.text)
+
+
+def test_an_unknown_glyph_between_digits_never_glues_the_numbers(tmp_path: Path) -> None:
+    # This glyph is a dot, not a bar: it cannot be known to be a dash, so it is a space.
+    found = read(tmp_path, build_chrome_pdf(["Toplam 7\ue0818 kalem"]))
+    assert "7 8 kalem" in found.text
+    assert "78" not in found.text
+
+
+COOKIE_PAGE: list[Item] = [
+    Line("Örnek Site çerez kullanır. Kabul et"),
+    Line("Örnek Başlık", size=20),
+    Line("Bu sayfa Örnek Yapı A.Ş. için hazırlandı."),
+    Line("Bir sonraki satır da gövde metnidir."),
+]
+
+
+def test_a_cookie_banner_is_left_out_and_counted(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf([COOKIE_PAGE]))
+    assert "çerez" not in found.text and "Kabul et" not in found.text
+    assert "Bu sayfa Örnek Yapı A.Ş. için hazırlandı." in found.text
+    assert all("çerez" not in passage.body for passage in found.passages)
+    assert found.cut == (
+        "left out 1 block taken to be a cookie or consent notice "
+        "(short, with a cookie word and an accept or settings word)",
+    )
+
+
+def test_a_body_paragraph_that_mentions_cookies_stays(tmp_path: Path) -> None:
+    long = (
+        "Örnek Yapı A.Ş. internet sitesinde çerez kullanımına ilişkin bir bölüm yer alır; "
+        "bu bölüm hangi verilerin neden saklandığını, ne kadar süre tutulduğunu ve kullanıcının "
+        "bunları nasıl silebileceğini ayrıntılı biçimde anlatır, kabul ve onay konularını da "
+        "ele alır, ayar sayfasına nasıl gidileceğini gösterir."
+    )
+    short = "Çerez politikası ayrı bir belgedir."
+    page: list[Item] = [Line("Örnek Başlık", size=20), Line(long[:90]), Line(long[90:])]
+    page += [Line("Örnek Alt Başlık", size=15), Line(short)]
+    found = read(tmp_path, build_pdf([page]))
+    assert "çerez kullanımına" in found.text and short in found.text
+    assert found.cut == ()
+
+
+def test_a_cookie_banner_in_a_saved_html_page_is_left_out_and_counted(tmp_path: Path) -> None:
+    page = (
+        "<html><head><title>Örnek Site</title></head><body>"
+        "<h1>Örnek Başlık</h1><p>Bu sayfa Örnek Yapı A.Ş. için hazırlandı.</p>"
+        '<div role="region" style="position: fixed; bottom: 14px"><div>Çerez tercihi</div>'
+        "<p>Örnek Site çerez kullanır. Kabul et</p><button>Reddet</button></div>"
+        "</body></html>"
+    )
+    path = tmp_path / "sayfa.html"
+    path.write_text(page, encoding="utf-8")
+    found = read_file(path)
+    check_result(found)
+    assert "Bu sayfa Örnek Yapı A.Ş. için hazırlandı." in found.text
+    assert "çerez" not in found.text.lower() and "Çerez" not in found.text
+    assert len(found.cut) == 1 and found.cut[0].startswith("left out 2 blocks")

@@ -25,9 +25,11 @@ from pypdf import PageObject, PdfReader, apply_configuration
 from pypdf.errors import DependencyError, LimitReachedError, PyPdfError
 from pypdf.generic import DictionaryObject
 
+from ..notices import left_out_note, split_notices
 from ..passages import Block, Draft, PageDraft
 from ..result import Clock, Limits, Skip
 from ..tidy import tidy
+from .pdf_glyphs import FontFacts
 
 _SCAN_MAX_LETTERS = 25
 _HEADING_RATIO = 1.12
@@ -36,6 +38,15 @@ _BOLD = re.compile(r"bold|black|heavy|semibold|demi", re.IGNORECASE)
 _PDF_DAY = re.compile(r"D:(\d{4})(\d{2})(\d{2})")
 _BROKEN_WORD = re.compile(r"([^\W\d_]{2,})[-\u2010\u00ad]$")
 _COMPOUND = re.compile(r"[^\W\d_]+-[^\W\d_]+")
+_TURKISH = frozenset("çÇğĞıİöÖşŞüÜ")
+_PRIVATE_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\ue000-\uf8ff](?=\d)")
+# Pieces of one line "touch" when the next starts no further than this (in letter heights)
+# after the end of the one before, and not more than the second bound inside it. Spaced
+# capitals ("letter-spacing") grow the gap by a little for every letter of the piece before.
+_TOUCH_GAP = 0.5
+_TOUCH_PER_LETTER = 0.15
+_TOUCH_OVERLAP = -0.5
+_SAME_LINE = 0.3
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,15 +56,52 @@ class _Line:
     bold: bool
 
 
+@dataclass(slots=True)
+class _Piece:
+    """The piece of text before this one on the same line: where it ended, and its font."""
+
+    text: str
+    font: Any
+    facts: FontFacts | None
+    end: float
+    y: float
+    height: float
+
+
+def _is_turkish_piece(text: str) -> bool:
+    letters = text.strip()
+    return 0 < len(letters) <= 3 and all(char in _TURKISH for char in letters)
+
+
 def _lines(page: PageObject) -> list[_Line]:
-    """The lines of one page, each with the letter size and weight most of it is set in."""
+    """The lines of one page, each with the letter size and weight most of it is set in.
+
+    Two things in the text pypdf hands over are put right here, both for Chrome's PDFs, where
+    the text of a line comes in pieces (one per font):
+    - pypdf puts a space before a piece that starts a new text object, and a Turkish letter
+      from a second font always does. The space goes when both pieces are drawn from Type 3
+      fonts, one of them is only Turkish letters, and the positions say they touch.
+    - a dash between two digits can be a glyph the font has no letter for (a private-use sign
+      in the table). If it is drawn as a flat bar it is written as a dash, else as a space,
+      so the two numbers are never glued into one.
+    """
     lines: list[_Line] = []
+    facts_of: dict[int, FontFacts | None] = {}
+    last: _Piece | None = None
     chars: list[str] = []
     sizes: Counter[float] = Counter()
     bold = 0
 
+    def facts(font: Any) -> FontFacts | None:
+        if font is None:
+            return None
+        if id(font) not in facts_of:
+            facts_of[id(font)] = FontFacts(font)
+        return facts_of[id(font)]
+
     def end_line() -> None:
-        nonlocal bold
+        nonlocal bold, last
+        last = None
         # A font can map a letter to a control sign, NUL included. They go, as in every format.
         text = tidy("".join(chars)).replace("\n", " ").strip()
         if text:
@@ -64,19 +112,28 @@ def _lines(page: PageObject) -> list[_Line]:
         bold = 0
 
     def visit(text: Any, cm: Any, tm: Any, font: Any, size: Any) -> None:
-        nonlocal bold
+        nonlocal bold, last
         if not isinstance(text, str) or not text:
             return
+        place: tuple[float, float, float] | None = None
         try:
             scale = math.hypot(float(tm[0]), float(tm[1])) * math.hypot(float(cm[0]), float(cm[1]))
             height = round(float(size) * scale * 2) / 2
             name = str(font.get("/BaseFont", "")) if font is not None else ""
+            if abs(float(tm[1])) < 1e-6 and abs(float(cm[1])) < 1e-6 and scale > 0:
+                x = float(tm[4]) * float(cm[0]) + float(tm[5]) * float(cm[2]) + float(cm[4])
+                y = float(tm[4]) * float(cm[1]) + float(tm[5]) * float(cm[3]) + float(cm[5])
+                place = (x, y, float(size) * scale)
         except (TypeError, ValueError, IndexError, AttributeError):
             height, name = 0.0, ""
         is_bold = bool(_BOLD.search(name))
         for index, piece in enumerate(text.split("\n")):
             if index:
                 end_line()
+            if index == 0:
+                piece, last = _mend(piece, place, font, facts(font), last)
+            else:
+                last = None
             chars.append(piece)
             letters = len(piece) - piece.count(" ")
             sizes[height] += letters
@@ -85,6 +142,41 @@ def _lines(page: PageObject) -> list[_Line]:
     page.extract_text(visitor_text=visit)
     end_line()
     return lines
+
+
+def _mend(
+    piece: str,
+    place: tuple[float, float, float] | None,
+    font: Any,
+    facts: FontFacts | None,
+    last: _Piece | None,
+) -> tuple[str, _Piece | None]:
+    """Put right the space before a touching piece and the dash lost between two digits."""
+    if _PRIVATE_BETWEEN_DIGITS.search(piece):
+        bar = facts.is_bar if facts is not None else (lambda _: False)
+        piece = _PRIVATE_BETWEEN_DIGITS.sub(lambda m: "–" if bar(m[0]) else " ", piece)
+    if place is None or facts is None:
+        return piece, None
+    x, y, height = place
+    if (
+        last is not None
+        and piece.startswith(" ")
+        and not last.text.endswith(" ")
+        and last.font is not font
+        and last.facts is not None
+        and facts.type3
+        and last.facts.type3
+        and (_is_turkish_piece(piece) or _is_turkish_piece(last.text))
+        and abs(y - last.y) < _SAME_LINE * height
+        and _TOUCH_OVERLAP * height
+        < x - last.end
+        < (_TOUCH_GAP + _TOUCH_PER_LETTER * len(last.text)) * height
+    ):
+        piece = piece[1:]
+    width = facts.width(piece.lstrip(" "))
+    if width is None:
+        return piece, None
+    return piece, _Piece(piece, font, facts, x + width * height, y, height)
 
 
 def _has_picture(page: PageObject) -> bool:
@@ -272,8 +364,17 @@ def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
         found for lines in pages for line in lines for found in _COMPOUND.findall(line.text.lower())
     )
     title, author, day = _facts(reader)
-    drafts = tuple(
-        PageDraft(number, tuple(_blocks(lines, body, levels, bold_level, compounds)))
-        for number, lines in enumerate(pages, start=1)
+    drafts: list[PageDraft] = []
+    notices = 0
+    for number, lines in enumerate(pages, start=1):
+        kept, left_out = split_notices(_blocks(lines, body, levels, bold_level, compounds))
+        notices += left_out
+        drafts.append(PageDraft(number, tuple(kept)))
+    return Draft(
+        pages=tuple(drafts),
+        title=title,
+        author=author,
+        doc_date=day,
+        slow_pages=tuple(slow),
+        cut=left_out_note(notices),
     )
-    return Draft(pages=drafts, title=title, author=author, doc_date=day, slow_pages=tuple(slow))
