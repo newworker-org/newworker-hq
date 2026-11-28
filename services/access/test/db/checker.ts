@@ -81,6 +81,39 @@ export function checkerTests() {
       return { rec, passage };
     }
 
+    it("sends the document's own date, not the day it was fetched", async () => {
+      const name = await newChecker();
+      const src = await newRecord(brainA);
+      await asOwner(
+        "update record set doc_date = '2019-03-04', fetched_at = '2026-11-20T10:00:00Z' where id = $1",
+        [src.rec],
+        true,
+      );
+      const [c] = await draft(brainA, src, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+      says([{ id: c, verdict: "holds" }]);
+      await tick(deps(name), await newCheck(name, brainA, src.rec));
+      expect(JSON.stringify(fake.sent[0]?.messages)).toContain('\\"date\\":\\"2019-03-04\\"');
+    });
+
+    it("sends no date when the document has none, and the file's UTC day when it has one", async () => {
+      const name = await newChecker();
+      const a = await newRecord(brainA);
+      const [ca] = await draft(brainA, a, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+      says([{ id: ca, verdict: "holds" }]);
+      await tick(deps(name), await newCheck(name, brainA, a.rec));
+      expect(JSON.stringify(fake.sent[0]?.messages)).toContain('\\"date\\":null');
+      const b = await newRecord(brainA);
+      await asOwner(
+        "update record set file_date = '2020-05-06T23:30:00Z' where id = $1",
+        [b.rec],
+        true,
+      );
+      const [cb] = await draft(brainA, b, ["Örnek Ortak sözleşmeyi imzalamadı."]);
+      says([{ id: cb, verdict: "holds" }]);
+      await tick(deps(name), await newCheck(name, brainA, b.rec));
+      expect(JSON.stringify(fake.sent[1]?.messages)).toContain('\\"date\\":\\"2020-05-06\\"');
+    });
+
     /** Draft claims written by a Reader task, through the data module. */
     async function draft(
       brain: string,

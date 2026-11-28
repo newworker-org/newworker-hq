@@ -127,7 +127,39 @@ export type Item = {
   around: string;
   heading: string | null;
   table_header: string | null;
+  /** The record service's own line for the passage: title > headings > header row. */
+  place: string | null;
 };
+
+/**
+ * The heading and the table's header row. The marks in the text come first; a source that is
+ * not Markdown has none, and the record service's passage.context ("title > headings > header
+ * row") says where the passage sits instead.
+ */
+function fromContext(
+  context: string | null,
+  heading: string | null,
+  header: string | null,
+  body: string,
+  at: number,
+): { heading: string | null; table_header: string | null } {
+  const parts = (context ?? "")
+    .split(" > ")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(1);
+  const lineStart = body.lastIndexOf("\n", at - 1) + 1;
+  const inTable = body
+    .slice(lineStart, body.indexOf("\n", at) < 0 ? undefined : body.indexOf("\n", at))
+    .includes("|");
+  const last = parts[parts.length - 1];
+  const tableLine = last?.includes("|") ? last : null;
+  const words = parts.filter((x) => x !== tableLine);
+  return {
+    heading: heading ?? words[words.length - 1] ?? null,
+    table_header: header ?? (inTable ? tableLine : null),
+  };
+}
 
 /** One fact's view. "missing": the quote is not in its passage, which code answers itself. */
 export function itemOf(view: DraftView, d: DraftRow): Item | "missing" {
@@ -148,8 +180,14 @@ export function itemOf(view: DraftView, d: DraftRow): Item | "missing" {
       Math.max(0, found.start - SIDE_CHARS),
       Math.min(passage.body.length, found.end + SIDE_CHARS),
     ),
-    heading: nearestHeading(view.passages, index, found.start),
-    table_header: tableHeader(passage.body, found.start),
+    ...fromContext(
+      passage.context,
+      nearestHeading(view.passages, index, found.start),
+      tableHeader(passage.body, found.start),
+      passage.body,
+      found.start,
+    ),
+    place: passage.context,
   };
 }
 

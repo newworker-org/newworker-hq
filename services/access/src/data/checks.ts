@@ -21,7 +21,7 @@ export type DraftRow = {
 export type DraftView = {
   record: { title: string; date: string | null } | null;
   /** The record's passages in order, so the nearest heading can be found above a passage. */
-  passages: { id: string; page: number | null; body: string }[];
+  passages: { id: string; page: number | null; body: string; context: string | null }[];
   drafts: DraftRow[];
 };
 
@@ -32,12 +32,17 @@ export type DraftView = {
 export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promise<DraftView> {
   return inBrain(tx, brainId, async () => {
     const record = await tx.query<{ title: string; date: string | null }>(
-      `select title, coalesce(file_date, fetched_at)::date::text as date from record
+      `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date from record
         where brain_id = $1 and id = $2`,
       [brainId, recordId],
     );
-    const passages = await tx.query<{ id: string; page: number | null; body: string }>(
-      `select id::text, page, body from passage
+    const passages = await tx.query<{
+      id: string;
+      page: number | null;
+      body: string;
+      context: string | null;
+    }>(
+      `select id::text, page, body, context from passage
         where brain_id = $1 and record_id = $2 order by page nulls first, start_char nulls first, id`,
       [brainId, recordId],
     );

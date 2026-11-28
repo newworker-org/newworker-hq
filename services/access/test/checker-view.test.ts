@@ -52,7 +52,7 @@ describe("the view", () => {
     const long = `${"a ".repeat(400)}Örnek Şirket kuruldu.${" b".repeat(400)}`;
     const view: DraftView = {
       record: { title: "Örnek belge", date: "2026-01-02" },
-      passages: [{ id: "p1", page: 1, body: long }],
+      passages: [{ id: "p1", page: 1, body: long, context: null }],
       drafts: [],
     };
     const d: DraftRow = {
@@ -72,6 +72,49 @@ describe("the view", () => {
     expect(item.around.length).toBeLessThanOrEqual(300 + 300 + item.quote.length);
     expect(item.around.length).toBeGreaterThan(500);
     expect(itemOf(view, { ...d, quote: "yok böyle bir şey" })).toBe("missing");
+  });
+});
+
+describe("a source that is not Markdown (passages as the record service writes them)", () => {
+  const view: DraftView = {
+    record: { title: "Örnek Rapor", date: null },
+    passages: [
+      {
+        id: "p1",
+        page: null,
+        body: "Bütçe\nÖrnek Şirket ofis açtı.",
+        context: "Örnek Rapor > Bütçe",
+      },
+      {
+        id: "p2",
+        page: null,
+        body: "Örnek Proje | 40",
+        context: "Örnek Rapor > Bütçe > Ad | Tutar",
+      },
+    ],
+    drafts: [],
+  };
+  const d = (passage_id: string, quote: string): DraftRow => ({
+    id: "c",
+    task_id: "t",
+    kind: "fact",
+    short: "k",
+    body: "b",
+    quote,
+    passage_id,
+    true_from: null,
+    thing: null,
+  });
+  it("takes the heading and the table's header row from passage.context", () => {
+    const text = itemOf(view, d("p1", "Örnek Şirket ofis açtı."));
+    if (text === "missing") throw new Error("missing");
+    expect(text.heading).toBe("Bütçe");
+    expect(text.table_header).toBeNull();
+    const cell = itemOf(view, d("p2", "Örnek Proje | 40"));
+    if (cell === "missing") throw new Error("missing");
+    expect(cell.heading).toBe("Bütçe");
+    expect(cell.table_header).toBe("Ad | Tutar");
+    expect(cell.place).toBe("Örnek Rapor > Bütçe > Ad | Tutar");
   });
 });
 
