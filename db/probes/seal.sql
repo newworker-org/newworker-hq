@@ -6,7 +6,7 @@
 -- A probe keeps its number for good. Probes 82 to 93 were added later and stand next to the probes they belong with.
 -- Probes 94 to 108 came with migration 0004 and stand together in part 5b.
 -- Probes 109 to 119 came with migration 0005 and stand together in part 5c.
--- Probes 120 to 149 came with migration 0006 and stand together in part 5d. Since 0006 a worker's claim
+-- Probes 120 to 153 came with migration 0006 and stand together in part 5d. Since 0006 a worker's claim
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
 -- Sample names start with "Örnek". No real company appears here.
 --
@@ -174,6 +174,9 @@ insert into thing (id, brain_id, kind, name, section_code) values
 insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, quote) values
   ('00000000-0000-0000-0000-0000000000d1', current_brain(), 'fact', 'B', 'b fact', 'x', 'worker', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000f1', 'room', 'x');
 insert into section_summary (brain_id, section_code, body) values (current_brain(), 'B', 'Örnek B, Business: a summary');
+-- Checked like Brain A's facts, so a share link that crossed Brains would read it (p17, p34, p67, p86).
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'checker', checked_by_version = 1, checked_at = now()
+ where short = 'b fact';
 
 -- ---------- 1. the seal: one Brain at a time ----------
 select pg_temp.same('p01 the access service in Brain B sees only Brain B, in all six tables',
@@ -924,6 +927,41 @@ select pg_temp.all_fail('p149 a mark names the person who gave it and when; mark
   $q$update exam_mark set mark = 'maybe', marked_by = '00000000-0000-0000-0000-000000000091', marked_at = now()$q$,
   $q$update exam_mark set why = 'luck'$q$, $q$update exam_question set kind = 'opinion'$q$, $q$update exam_question set exam = 'quiz'$q$,
   $q$update answer_fact set use = 'liked'$q$, $q$update answer_fact set sentence = -1$q$, $q$update answer set known = '{}'$q$]);
+
+-- 9. fixes after the first review of pull request 29
+select pg_temp.all_fail('p150 a "one per" key never answers for another Brain: ids of Brain A written in Brain B fail on the same-Brain key', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b', array[
+  $q$insert into thing_match (brain_id, a_id, b_id, basis) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e4', 'suggested')$q$,
+  $q$insert into answer_fact (brain_id, answer_id, claim_id, use, sentence) values (current_brain(), '00000000-0000-0000-0000-000000000111', '00000000-0000-0000-0000-0000000000c1', 'used', 0)$q$,
+  $q$insert into exam_mark (brain_id, run_id, question_id) values (current_brain(), '00000000-0000-0000-0000-000000000141', '00000000-0000-0000-0000-000000000131')$q$]);
+select pg_temp.all_fail('p151 a frozen exam question keeps its words, its true answer, what its asker may see, and its freeze', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update exam_question set frozen = true; update exam_question set true_answer = 'Örnek: another answer'$q$,
+  $q$update exam_question set frozen = true; update exam_question set body = 'Örnek: another question'$q$,
+  $q$update exam_question set frozen = true; update exam_question set kind = 'count'$q$,
+  $q$update exam_question set frozen = true; update exam_question set asked_as_level = 4$q$,
+  $q$update exam_question set frozen = true; update exam_question set asked_as_sections = array['P']$q$,
+  $q$update exam_question set frozen = true; update exam_question set frozen = false$q$]);
+select pg_temp.must_work('p152 a question that is not frozen may change, then be frozen, and a frozen one may still be raised in level', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update exam_question set true_answer = 'Örnek: the right answer'; update exam_question set frozen = true; update exam_question set sensitivity_stated = 3$q$);
+savepoint probe_made_by;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into task (id, brain_id, worker, kind, trigger, made_by) values
+  ('00000000-0000-0000-0000-000000000076', current_brain(), 'ornek-app', 'intake', 'event', 'hq_ingest');
+update task set made_by = 'hq_ingest' where id = '00000000-0000-0000-0000-000000000076';
+reset role;
+set local role hq_ingest;
+insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values
+  (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000071');
+reset role;
+select set_config('probe.made_by', pg_temp.must_fail('', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, made_by) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000072', 'hq_app')$q$), true) as _;
+select pg_temp.same('p153 the database writes who made a task, and no login can write another value or change it',
+  (select made_by from task where id = '00000000-0000-0000-0000-000000000076') || ' '
+  || (select made_by from task where worker = 'sorter' and parent_id = '00000000-0000-0000-0000-000000000071') || ' '
+  || (select string_agg(distinct made_by, ',') from task where id in ('00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000072'))
+  || ' |' || current_setting('probe.made_by'),
+  'hq_app hq_ingest ' || current_user || ' |: ok');
+rollback to savepoint probe_made_by;
 
 -- ---------- 6. when a level changes, what rests on it follows ----------
 -- The record service sorts the dropped file down to level 2. It cannot touch a claim: the database moves them.

@@ -554,6 +554,9 @@ export const task = z.object({
   // The worst case of calls on their way, held until each one's step is written. A cap counts
   // spent_usd plus held_usd. Mirrored by the check task_held: never below zero, a real number.
   held_usd: numeric.pipe(z.number().nonnegative()),
+  // 0006. The rights the task was written with: hq_ingest (record service), hq_app (access
+  // service), "unknown" before 0006. The database writes it; a value a login sends is ignored.
+  made_by: text,
 });
 
 export const runStep = z.object({

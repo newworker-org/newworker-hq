@@ -42,7 +42,8 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 | C3d | One probe that compares every grant, column grant and row rule with a written list. The third review listed weakenings that the probes do not see without it | coordinator | todo | needs C2 |
 | C3e | Merging things and levels: a thing merged into a person takes the person's level, and so do its claims | coordinator | todo | needs C2 |
 | C3f | `pnpm db:logins` puts an existing login fully right: replication, direct grants, the login's own settings, other members of the four sets of rights. A time limit per statement for `hq_guest`. An owner address with `?user=` must not decide who a service login signs in as. The migration check stops asking for the line where `record` is only a variable's type | coordinator | todo | needs C2 |
-| E1 | Erase a Brain: the rights, the job, the audit line. Today the erase rights only read and delete knowledge rows | coordinator | todo | needs C2 |
+| C7 | Erase a Brain: the rights, the job, the audit line. Today the erase rights only read and delete knowledge rows | coordinator | todo | needs C2 |
+| C8 | The worker loop funds only the record service's follow-up tasks: A2's select adds `made_by = 'hq_ingest'` (the column comes with 0006), with a test where `hq_app` writes the same shape and gets no money. From the review of pull request 28 | access | todo | needs E1 |
 | SH1 | A guest's answers, flags and files through a share link, each through one narrow function, written as `proposed` with a Queue item. Until then `allow_answers` and `allow_flags` do nothing | access | todo | needs C2 |
 | R2 | Check Cloudflare hosting facts: Workers limits, Postgres from Workers, containers, sign-in, deploy | research | done | `docs/decisions/0004-cloudflare-facts.md`, the pick is in `docs/plan.md` |
 
@@ -50,11 +51,9 @@ One line per task. States: todo, doing, review, done, blocked. The coordinator k
 
 The engine reads each source once into facts, checks them, matches things, and answers from checked facts only. The spec is `product/specs/engine.md`. No screens in this wave: results on one plain page.
 
-Here E1 to E7 are the engine's tasks. The older row E1 above (erase a Brain) has the same id: the coordinator gives one of them a new id.
-
 | Id | Task | Line | State | Result |
 |---|---|---|---|---|
-| E1 | The engine's contract changes: migration 0006 (a fact's quote, trust beside state, the Checker's verdict and a person's confirmation held apart from the writer, hard keys; sealed `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark`; a share link reads only checked facts), 149 leak probes, contract pages | coordinator | review | this pull request |
+| E1 | The engine's contract changes: migration 0006 (a fact's quote, trust beside state, the Checker's verdict and a person's confirmation held apart from the writer, hard keys; sealed `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark`; a share link reads only checked facts; `task.made_by` written by the database; a frozen exam question cannot change), 153 leak probes, contract pages | coordinator | review | this pull request |
 | E2 | Reader: reads one source's text into facts, each with its exact quote, found by code in the passage. No quote, no fact. Unsure items become gaps. Job `read` | access | todo | needs E1 and A2 |
 | E3 | Checker: a different worker tries to break each draft with a wider view of the source. Holds: checked. Broken: retired with its reason. Not sure: a person's list. Job `check` | access | todo | needs E2 |
 | E4 | Matcher: code only, no model. Merges alone only on an exact hard key; anything else is a suggestion with evidence; a refused match is remembered | access | todo | needs E1 |

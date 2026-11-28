@@ -109,7 +109,9 @@ create table thing_match (
   constraint thing_match_decided check ((decided_by is null) = (decided_at is null)),
   constraint thing_match_person_decides check (state = 'suggested' or (state = 'merged' and basis = 'hard_key') or decided_by is not null)
 );
-create unique index thing_match_one_per_pair on thing_match (least(a_id, b_id), greatest(a_id, b_id));
+-- Each "one per" key starts with brain_id, so the same-Brain key answers first, not this one: a row
+-- written in one Brain with ids of another never learns that the pair exists there.
+create unique index thing_match_one_per_pair on thing_match (brain_id, least(a_id, b_id), greatest(a_id, b_id));
 
 -- ---------- 10. an answer ----------
 -- Its time per step, cost and model are the steps of its task (run_step), not copied here.
@@ -145,7 +147,7 @@ create table answer_fact (
   constraint answer_fact_answer_same_brain foreign key (brain_id, answer_id) references answer (brain_id, id),
   constraint answer_fact_claim_same_brain  foreign key (brain_id, claim_id)  references claim (brain_id, id)
 );
-create unique index answer_fact_once on answer_fact (answer_id, claim_id, coalesce(sentence, -1));
+create unique index answer_fact_once on answer_fact (brain_id, answer_id, claim_id, coalesce(sentence, -1));
 create index answer_fact_claim on answer_fact (claim_id);
 
 -- ---------- 12. the exam's questions ----------
@@ -168,6 +170,22 @@ create table exam_question (
   created_at          timestamptz not null default now(),
   constraint exam_question_brain_id_key unique (brain_id, id)
 );
+
+-- A frozen question stays as it is: its words, its true answer, what its asker may see, and the
+-- freeze itself. Only its level may still rise. This holds for every writer, not only in code.
+create function exam_question_frozen() returns trigger language plpgsql
+  set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if old.frozen and (new.brain_id, new.exam, new.kind, new.body, new.true_answer, new.true_by, new.true_at,
+                     new.asked_as_level, new.asked_as_sections, new.frozen)
+      is distinct from (old.brain_id, old.exam, old.kind, old.body, old.true_answer, old.true_by, old.true_at,
+                        old.asked_as_level, old.asked_as_sections, old.frozen) then
+    raise exception 'exam question % is frozen: its words and its true answer cannot change', old.id using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger exam_question_frozen before update on exam_question
+  for each row execute function exam_question_frozen();
 
 -- ---------- 13. an exam run and its marks ----------
 -- "snapshot" holds the card versions and the model routes the run used.
@@ -196,7 +214,7 @@ create table exam_mark (
   why          text check (why in ('fact_missing', 'fact_wrong', 'wording')),
   marked_by    uuid references person (id),
   marked_at    timestamptz,
-  constraint exam_mark_once unique (run_id, question_id),
+  constraint exam_mark_once unique (brain_id, run_id, question_id),
   constraint exam_mark_run_same_brain      foreign key (brain_id, run_id)      references exam_run (brain_id, id),
   constraint exam_mark_question_same_brain foreign key (brain_id, question_id) references exam_question (brain_id, id),
   constraint exam_mark_answer_same_brain   foreign key (brain_id, answer_id)   references answer (brain_id, id),
@@ -265,6 +283,28 @@ end $$;
 -- The erase rights read and delete them. The record service and a share link get nothing.
 grant select, insert, update on thing_match, answer, answer_fact, exam_question, exam_run, exam_mark to hq_app;
 grant select, delete on thing_match, answer, answer_fact, exam_question, exam_run, exam_mark to hq_maint;
+
+-- ---------- who made a task ----------
+-- The rights a task was written with: 'hq_ingest' for the record service, 'hq_app' for the access
+-- service. The database writes it, never a login: a value named on insert is replaced, and an update
+-- keeps the old one. So the worker loop can fund only the record service's follow-up tasks (task C8).
+-- Tasks from before 0006 are 'unknown', so none of them is funded by mistake.
+alter table task add column made_by text;
+update task set made_by = 'unknown';
+alter table task alter column made_by set not null;
+alter table task alter column made_by set default current_user;
+create function task_made_by() returns trigger language plpgsql
+  set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if tg_op = 'INSERT' then
+    new.made_by := current_user;
+  else
+    new.made_by := old.made_by;
+  end if;
+  return new;
+end $$;
+create trigger task_made_by before insert or update on task
+  for each row execute function task_made_by();
 
 -- ---------- 14. a share link reads only checked or confirmed facts ----------
 -- It only narrows. No new column of claim is granted to hq_share: the column grants of 0002 still

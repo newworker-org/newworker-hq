@@ -106,12 +106,14 @@ describe("row schemas", () => {
       dedupe: null,
       created_at: new Date(),
       held_usd: "0.0003",
+      made_by: "hq_ingest",
     });
     expect(row.budget_usd).toBe(12);
     expect(row.spent_usd).toBe(0.25);
     expect(row.held_usd).toBe(0.0003);
     expect(task.safeParse({ ...row, held_usd: "-0.01" }).success).toBe(false);
     expect(task.safeParse({ ...row, held_usd: undefined }).success).toBe(false);
+    expect(task.safeParse({ ...row, made_by: null }).success).toBe(false);
   });
 
   it("reads a claim and refuses a short text over 48 characters or an unknown kind", () => {
