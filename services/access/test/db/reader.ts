@@ -36,10 +36,10 @@ export function readerTests() {
         )
       )[0]?.id ?? "";
 
-    async function newRecord(passages: P[]) {
+    async function newRecord(passages: P[], lang: string | null = null) {
       const rec = await asOwner<{ id: string }>(
-        `insert into record (brain_id, kind, origin, title, state, sensitivity) values ($1, 'note', 'typed', 'Örnek belge', 'parsed', 1) returning id`,
-        [brain],
+        `insert into record (brain_id, kind, origin, title, state, sensitivity, lang) values ($1, 'note', 'typed', 'Örnek belge', 'parsed', 1, $2) returning id`,
+        [brain, lang],
         true,
       );
       const id = rec[0]?.id ?? "";
@@ -214,6 +214,89 @@ export function readerTests() {
       });
       expect(row.done).toMatchObject({ state: "done" });
       expect((await claims(rec)).map((c) => c.quote)).toEqual(["Örnek A.Ş. | 500"]);
+    });
+
+    it("keeps one fact for each table row and each list step, nine in all (G5)", async () => {
+      // The prices are written the English way, the statements the Turkish way, and the thing is
+      // the source's own subject: it stands in the record's title, not in the text.
+      const table =
+        "Plan | Fiyat\nBaşlangıç | 120,000 TL\nOrta | 240,000 TL\nBüyük | 480,000 TL\nKurumsal | 960,000 TL\nÖzel | 1,200,000 TL";
+      const steps = [
+        "Müşteri formu doldurur ve imzalar",
+        "Müşteri ödemeyi ilk hafta yapar",
+        "Ekip kurulumu ikinci hafta tamamlar",
+        "Müdür teslimi son hafta onaylar",
+      ];
+      const rec = await newRecord([
+        { body: table, context: "Fiyatlar > Plan | Fiyat" },
+        {
+          body: steps.map((x, i) => `${i + 1}. ${x}.`).join("\n"),
+          context: "Adımlar",
+        },
+      ]);
+      const thing = { name: "Örnek", kind: "project" };
+      const turkish = (n: string) => n.replace(/,/g, ".");
+      const items = [
+        ...table
+          .split("\n")
+          .slice(1)
+          .map((quote) => {
+            const [label = "", price = ""] = quote.split(" | ");
+            return fact({ thing, quote, statement: `${label} planının fiyatı ${turkish(price)}.` });
+          }),
+        ...steps.map((quote) => fact({ thing, quote, statement: `${quote}.` })),
+      ];
+      expect(items).toHaveLength(9);
+      const { id, done } = await run(rec, { facts: items, gaps: [] });
+      expect(done).toMatchObject({ state: "done" });
+      expect(await reasons(id)).toEqual([]);
+      expect((await claims(rec)).filter((c) => c.kind === "fact")).toHaveLength(9);
+    });
+
+    it("1,250 is read by the record's language: 1250 in English, one and a quarter in Turkish (G5)", async () => {
+      const body = "Örnek A.Ş. deposuna toplam 1,250 kg ürün yükledi ve gönderdi.";
+      const say = (statement: string) => ({
+        facts: [fact({ quote: "toplam 1,250 kg ürün yükledi ve gönderdi", statement })],
+      });
+      const en = await newRecord([{ body }], "en");
+      expect(await reasons((await run(en, say("Örnek A.Ş. 1.250 kg ürün yükledi."))).id)).toEqual(
+        [],
+      );
+      const tr = await newRecord([{ body }], "tr");
+      expect(await reasons((await run(tr, say("Örnek A.Ş. 1.250 kg ürün yükledi."))).id)).toEqual([
+        "number_or_date_not_in_quote",
+      ]);
+      const none = await newRecord([{ body }]);
+      expect(await reasons((await run(none, say("Örnek A.Ş. 1.250 kg ürün yükledi."))).id)).toEqual(
+        ["number_or_date_not_in_quote"],
+      );
+    });
+
+    it("a thing named only in the record's title is kept; one named nowhere is refused (G5)", async () => {
+      const rec = await newRecord([{ body: "Bu belge yeni bir ofis açmayı planlıyor." }]);
+      const kept = await run(rec, {
+        facts: [
+          fact({
+            thing: { name: "Örnek", kind: "project" },
+            quote: "yeni bir ofis açmayı planlıyor",
+            statement: "Belge yeni ofis planlıyor.",
+          }),
+        ],
+      });
+      expect(await reasons(kept.id)).toEqual([]);
+      expect(await claims(rec)).toHaveLength(1);
+      const rec2 = await newRecord([{ body: "Bu belge yeni bir ofis açmayı planlıyor." }]);
+      const refused = await run(rec2, {
+        facts: [
+          fact({
+            thing: { name: "Genel Kurallar", kind: "project" },
+            quote: "yeni bir ofis açmayı planlıyor",
+            statement: "Kurallar ofis planlıyor.",
+          }),
+        ],
+      });
+      expect(await reasons(refused.id)).toEqual(["thing_not_in_text"]);
+      expect(await claims(rec2)).toEqual([]);
     });
 
     it("refuses a statement with a number or date that is in neither the quote nor the heading", async () => {

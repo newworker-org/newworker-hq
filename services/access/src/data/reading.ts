@@ -7,6 +7,8 @@ export type RecordInfo = {
   title: string;
   doc_date: string | null;
   doc_date_basis: string | null;
+  /** The record service's guess: "tr", "en", or null when it had none. */
+  lang: string | null;
 };
 
 /** A record of this Brain: its title and its own date. Null when the Brain has no such record. */
@@ -17,7 +19,7 @@ export async function recordInfo(
 ): Promise<RecordInfo | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<RecordInfo>(
-      `select title, doc_date::text, doc_date_basis from record where brain_id = $1 and id = $2`,
+      `select title, doc_date::text, doc_date_basis, lang from record where brain_id = $1 and id = $2`,
       [brainId, recordId],
     );
     return rows[0] ?? null;

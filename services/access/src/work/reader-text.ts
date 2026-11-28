@@ -6,9 +6,9 @@ import { type Found, findAll, lower, normal } from "./quote.js";
 
 export { type Found, findAll, lower, normal };
 
-export const BATCH_WORDS = 3000;
+export const BATCH_WORDS = 800;
 /** A batch may run over its size to reach a page or heading border, but never past this. */
-export const BATCH_HARD_WORDS = 4500;
+export const BATCH_HARD_WORDS = 1200;
 export const MIN_QUOTE_WORDS = 5;
 
 /** The words of a text: runs of letters or digits. */
@@ -100,79 +100,228 @@ export const MONTHS: [string, string][] = [
   ["aralık", "12"],
 ];
 
+export type Lang = "tr" | "en" | "unknown";
+
+const trimZeros = (decimal: string) => decimal.replace(/0+$/, "");
+
 /**
  * One written number as a value. A group of exactly three digits after a mark is thousands
- * ("1.250", "1,250.000"); anything else after the last mark is a decimal part ("12,50").
+ * ("1.250", "1,250.000"); anything else after the last mark is a decimal part ("12,50", "0,025").
+ * The one form that reads two ways is a single mark and three digits ("1,250"). The passage's
+ * language settles it when it is known: "," is thousands in English and decimal in Turkish, "."
+ * the other way round. With no language "." is thousands and "," is kept as written. (call) A
+ * tail of "000" is never a decimal part, so "120,000" is always 120000. A number that starts with
+ * a lone 0 ("0,025") is always a decimal.
  */
-function numberValue(token: string): string {
+function numberValue(token: string, lang: Lang = "unknown"): string {
   const parts = token.split(/[.,]/);
   const first = parts[0] ?? "";
   const rest = parts.slice(1);
   if (rest.length === 0) return first;
-  // One comma and three digits is "1,250" in Turkish (one and a quarter) but 1250 in English: it
-  // is compared as written, never read as the other meaning. "1.250" is twelve hundred and fifty.
-  if (rest.length === 1 && token.includes(",") && (rest[0] ?? "").length === 3) return token;
-  if (rest.every((p) => p.length === 3)) return first + rest.join("");
-  const decimal = rest[rest.length - 1] ?? "";
-  return `${first}${rest.slice(0, -1).join("")}.${decimal}`;
+  const last = rest[rest.length - 1] ?? "";
+  const lead = first.length <= 3 && !first.startsWith("0");
+  if (rest.length === 1 && last.length === 3 && lead) {
+    const mark = token.includes(",") ? "," : ".";
+    if (last === "000") return first + last;
+    if (lang === "en") return mark === "," ? first + last : `${first}.${trimZeros(last)}`;
+    if (lang === "tr") return mark === "." ? first + last : `${first}.${trimZeros(last)}`;
+    return mark === "," ? token : first + last;
+  }
+  if (rest.length >= 2 && lead && rest.every((p) => p.length === 3)) return first + rest.join("");
+  // With no language the tail is kept as written, as the Answerer's check reads it too.
+  const tail = lang === "unknown" ? last : trimZeros(last);
+  const whole = `${first}${rest.slice(0, -1).join("")}`;
+  return tail === "" ? whole : `${whole}.${tail}`;
 }
 
-/** The numbers of a text, each as its value: "1.250" is "1250", "12,50" is "12.50". */
-export function numbersOf(text: string): string[] {
-  const joined = text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, "$1");
+const NUMBER = /(?<![\p{L}\p{N}])[-\u2212]?\d+(?:[.,]\d+)*/gu;
+const squash = (text: string) => text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, "$1");
+
+/** The numbers of a text, each as its value: "1.250" is "1250", "12,50" is "12.5". */
+export function numbersOf(text: string, lang: Lang = "unknown"): string[] {
   // A minus sign counts when it stands at the start of the number: "-5" is not "5".
-  return (joined.match(/(?<![\p{L}\p{N}])[-\u2212]?\d+(?:[.,]\d+)*/gu) ?? []).map((n) =>
-    /^[-\u2212]/.test(n) ? `-${numberValue(n.slice(1))}` : numberValue(n),
+  return (squash(text).match(NUMBER) ?? []).map((n) =>
+    /^[-\u2212]/.test(n) ? `-${numberValue(n.slice(1), lang)}` : numberValue(n, lang),
   );
 }
 
-/** The month names a text uses, as their number. A suffix after the name is fine (Mart'ta). */
+/** The numbers of a text as they are written, spaces and signs aside. */
+const writtenNumbers = (text: string) =>
+  (squash(text).match(NUMBER) ?? []).map((n) => n.replace("\u2212", "-"));
+
+const EN_MONTHS: [string, string][] = [
+  ["january", "01"],
+  ["february", "02"],
+  ["march", "03"],
+  ["april", "04"],
+  ["may", "05"],
+  ["june", "06"],
+  ["july", "07"],
+  ["august", "08"],
+  ["september", "09"],
+  ["october", "10"],
+  ["november", "11"],
+  ["december", "12"],
+  ["jan", "01"],
+  ["feb", "02"],
+  ["mar", "03"],
+  ["apr", "04"],
+  ["jun", "06"],
+  ["jul", "07"],
+  ["aug", "08"],
+  ["sep", "09"],
+  ["sept", "09"],
+  ["oct", "10"],
+  ["nov", "11"],
+  ["dec", "12"],
+];
+
+/** A month word as its number: a Turkish name with any suffix, or a whole English name or short form. */
+function monthNo(word: string): string | null {
+  const w = lower(word);
+  for (const [name, no] of MONTHS) if (w.startsWith(name)) return no;
+  for (const [name, no] of EN_MONTHS) if (w === name) return no;
+  return null;
+}
+
+/**
+ * The month names a text uses, as their number. A Turkish name may have a suffix (Mart'ta). An
+ * English name or short form counts only with a capital letter and a number next to it ("March 3",
+ * "3 Mar"), so the word "may" or "mar" in a sentence is no month.
+ */
 export function monthsOf(text: string): string[] {
-  const words = lower(text).match(/[\p{L}]+/gu) ?? [];
   const out: string[] = [];
-  for (const w of words) {
-    for (const [name, no] of MONTHS) if (w.startsWith(name)) out.push(no);
+  for (const w of text.match(/[\p{L}]+/gu) ?? []) {
+    const lw = lower(w);
+    for (const [name, no] of MONTHS) if (lw.startsWith(name)) out.push(no);
+  }
+  const near =
+    /(\p{Lu}\p{L}*)\.?[ \u00a0]+\d|\d(?:st|nd|rd|th)?\.?,?[ \u00a0]+(?:of[ \u00a0]+)?(\p{Lu}\p{L}*)/gu;
+  for (const m of text.matchAll(near)) {
+    const word = m[1] ?? m[2] ?? "";
+    const turkish = MONTHS.some(([name]) => lower(word).startsWith(name));
+    const no = turkish ? null : monthNo(word);
+    if (no) out.push(no);
   }
   return out;
 }
 
-/** The numbers or months of the statement that the evidence (quote and heading) does not hold. */
-export function missingFrom(statement: string, evidence: string): string[] {
-  const have = new Set(numbersOf(evidence));
-  const haveMonths = new Set(monthsOf(evidence));
+type DateHit = {
+  iso: string;
+  start: number;
+  end: number;
+  day: string;
+  month: string;
+  year: string;
+};
+
+function pickDate(y: string, m: string, d: string): string | null {
+  const day = Number(d);
+  const month = Number(m);
+  const date = new Date(Date.UTC(Number(y), month - 1, day));
+  const ok =
+    date.getUTCFullYear() === Number(y) &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+  return ok ? `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` : null;
+}
+
+/**
+ * The full dates of a text (day, month, year), each as YYYY-MM-DD with where it stands: "2031-03-03",
+ * "03.03.2031", "3 March 2031", "March 3, 2031", "3 Mart 2031" are the same date.
+ */
+export function datesIn(text: string): DateHit[] {
+  const t = text.normalize("NFC");
+  const out: DateHit[] = [];
+  const add = (m: RegExpMatchArray, y: string, mo: string, d: string) => {
+    const iso = pickDate(y, mo, d);
+    if (iso && m.index !== undefined) {
+      out.push({
+        iso,
+        start: m.index,
+        end: m.index + m[0].length,
+        day: String(Number(d)),
+        month: iso.slice(5, 7),
+        year: y,
+      });
+    }
+  };
+  for (const m of t.matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) {
+    add(m, m[1] ?? "", m[2] ?? "", m[3] ?? "");
+  }
+  for (const m of t.matchAll(/(?<![\d.,])(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)/g)) {
+    add(m, m[3] ?? "", m[2] ?? "", m[1] ?? "");
+  }
+  for (const m of t.matchAll(
+    /(?<!\d)(\d{1,2})(?:st|nd|rd|th)?\.?[ \u00a0]+(?:of[ \u00a0]+)?(\p{L}+)\.?,?[ \u00a0]+(\d{4})(?!\d)/gu,
+  )) {
+    const no = monthNo(m[2] ?? "");
+    if (no) add(m, m[3] ?? "", no, m[1] ?? "");
+  }
+  for (const m of t.matchAll(
+    /(\p{L}+)\.?[ \u00a0]+(\d{1,2})(?:st|nd|rd|th)?,?[ \u00a0]+(\d{4})(?!\d)/gu,
+  )) {
+    const no = monthNo(m[1] ?? "");
+    if (no) add(m, m[3] ?? "", no, m[2] ?? "");
+  }
+  return out;
+}
+
+/** The text with each full date cut out, so its parts are not read again as loose numbers. */
+function withoutDates(text: string, dates: DateHit[]): string {
+  const t = text.normalize("NFC");
+  let out = "";
+  let at = 0;
+  for (const d of [...dates].sort((a, b) => a.start - b.start)) {
+    if (d.start < at) continue;
+    out += `${t.slice(at, d.start)} `;
+    at = d.end;
+  }
+  return out + t.slice(at);
+}
+
+/**
+ * The numbers, months and dates of the statement that the evidence (quote and heading) does not
+ * hold. Numbers and dates are compared as values, in any of the written forms. The evidence's
+ * language, when known, settles "1,250". A statement is Turkish, so it reads that way too; a
+ * number written exactly as in the evidence always matches itself.
+ */
+export function missingFrom(statement: string, evidence: string, lang: Lang = "unknown"): string[] {
+  const evDates = datesIn(evidence);
+  const evRest = withoutDates(evidence, evDates);
+  const stDates = datesIn(statement);
+  const stRest = withoutDates(statement, stDates);
+  const haveNumbers = new Set(numbersOf(evRest, lang));
+  const haveWritten = new Set(writtenNumbers(evRest));
+  const haveMonths = new Set(monthsOf(evRest));
+  const haveIso = new Set(evDates.map((d) => d.iso));
+  // The day and the year of a date are loose numbers; its month is only a month, never a number.
+  for (const d of evDates) {
+    haveNumbers.add(d.day).add(d.year);
+    haveWritten.add(d.day).add(d.year);
+    haveMonths.add(d.month);
+  }
+  for (const n of numbersOf(evRest, lang)) haveWritten.add(n);
+  const readAs: Lang = lang === "unknown" ? "unknown" : "tr";
   const missing: string[] = [];
-  for (const n of numbersOf(statement)) if (!have.has(n)) missing.push(n);
-  for (const m of monthsOf(statement)) if (!haveMonths.has(m)) missing.push(`ay ${m}`);
+  const writtenSt = writtenNumbers(stRest);
+  numbersOf(stRest, readAs).forEach((n, i) => {
+    if (!haveNumbers.has(n) && !haveWritten.has(writtenSt[i] ?? "")) missing.push(n);
+  });
+  for (const m of monthsOf(stRest)) if (!haveMonths.has(m)) missing.push(`ay ${m}`);
+  for (const d of stDates) {
+    if (haveIso.has(d.iso)) continue;
+    // A date put together from a day, a month and a year of the evidence, as before.
+    const parts = haveNumbers.has(d.day) && haveNumbers.has(d.year) && haveMonths.has(d.month);
+    if (!parts) missing.push(`tarih ${d.iso}`);
+  }
   return missing;
 }
 
 /** The first full date in a text (day, month, year), as YYYY-MM-DD. Null when it has none. */
 export function dateIn(text: string): string | null {
-  const t = text.normalize("NFC");
-  const iso = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(t);
-  const dotted = /(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)/.exec(t);
-  const named = /(?<!\d)(\d{1,2})\s+(\p{L}+)\s+(\d{4})(?!\d)/u;
-  const pick = (y: string, m: string, d: string) => {
-    const day = Number(d);
-    const month = Number(m);
-    const date = new Date(Date.UTC(Number(y), month - 1, day));
-    const ok =
-      date.getUTCFullYear() === Number(y) &&
-      date.getUTCMonth() === month - 1 &&
-      date.getUTCDate() === day;
-    return ok ? `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` : null;
-  };
-  if (iso) return pick(iso[1] ?? "", iso[2] ?? "", iso[3] ?? "");
-  if (dotted) return pick(dotted[3] ?? "", dotted[2] ?? "", dotted[1] ?? "");
-  const words = t.matchAll(new RegExp(named.source, "gu"));
-  for (const w of words) {
-    const month = MONTHS.find(([name]) => lower(w[2] ?? "").startsWith(name));
-    if (month) {
-      const date = pick(w[3] ?? "", month[1], w[1] ?? "");
-      if (date) return date;
-    }
-  }
-  return null;
+  const first = [...datesIn(text)].sort((a, b) => a.start - b.start)[0];
+  return first?.iso ?? null;
 }
 
 // ---------- headings ----------
