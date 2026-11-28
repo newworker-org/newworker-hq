@@ -1,7 +1,7 @@
-// The worker loop (docs/contracts/worker.md, "The loop"). Built so far: the part before step 1,
-// which gives the record service's follow-up tasks their money and queues them (task A2,
-// src/data/follow-ups.ts). Taking a queued task and running its card (steps 1 to 7) is not
-// built yet, and nothing calls this round on a timer yet.
+// The round before step 1 of the worker loop (docs/contracts/worker.md, "The loop"): it gives
+// the record service's follow-up tasks their money and queues them (task A2,
+// src/data/follow-ups.ts). The loop itself is src/work/run.ts, which runs this round first in
+// every tick. Nothing calls a tick on the live site's timer yet.
 
 import type { Data, FundRound } from "../data/index.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";

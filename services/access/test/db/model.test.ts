@@ -36,6 +36,7 @@ import { startBeat } from "../../src/work/beat.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
 import { followUpTests } from "./follow-ups.js";
+import { loopTests } from "./loop.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
@@ -1979,3 +1980,4 @@ describe("a billed reply whose step cannot be written", () => {
 
 // Task A2. It changes the month's cap too, so it runs here, after the tests above.
 followUpTests();
+loopTests();

@@ -404,7 +404,7 @@ export type NewStep = {
   taskId: string;
   worker: string;
   workerVersion: number | null;
-  kind: "model" | "note";
+  kind: "model" | "tool" | "action" | "note";
   verb: string;
   target: string | null;
   state: "ok" | "failed" | "skipped";
@@ -427,6 +427,8 @@ export type NewStep = {
    * a step that is not a model call.
    */
   callId?: string | null;
+  /** How many claims this step wrote. 0 when left out. */
+  claims?: number;
 };
 
 export type WrittenStep = { n: number; seq: number; brain_id: string | null };
@@ -453,10 +455,10 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
   const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
     `insert into run_step (task_id, n, brain_id, worker, worker_version, kind, verb, target, state,
                            model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
-                           tokens_cache_write_1h, cost_usd, ms, error, message, at, call_id)
+                           tokens_cache_write_1h, cost_usd, ms, error, message, at, call_id, claims)
      values ($1, (select coalesce(max(n), 0) + 1 from run_step where task_id = $1), $2, $3, $4,
              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18::jsonb, $19,
-             $20::uuid)
+             $20::uuid, $21)
      on conflict (task_id, call_id) where call_id is not null do nothing
      returning n, seq::text, brain_id`,
     [
@@ -480,6 +482,7 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
       step.message === null || step.message === undefined ? null : JSON.stringify(step.message),
       step.at,
       step.callId ?? null,
+      step.claims ?? 0,
     ],
   );
   const row = rows[0];

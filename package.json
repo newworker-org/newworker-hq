@@ -28,7 +28,8 @@
     "file:keep": "tsx services/access/src/cli/files.ts keep",
     "record:run": "uv run --project services/record python -m record_service.runner",
     "model:try": "tsx services/access/src/cli/model-try.ts",
-    "workers:sync": "tsx services/access/src/cli/workers-sync.ts"
+    "workers:sync": "tsx services/access/src/cli/workers-sync.ts",
+    "work:run": "tsx services/access/src/cli/work-run.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

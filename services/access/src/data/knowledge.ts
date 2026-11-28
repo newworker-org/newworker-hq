@@ -1,0 +1,75 @@
+// Knowledge a worker reads and writes in its task's Brain (docs/contracts/worker.md, step 6).
+// Each function names the Brain for its own statements only (inBrain), so the seal decides row
+// by row. A worker reaches these through src/work/run.ts, bound to its task's Brain.
+
+import type { ClaimKind } from "@hq/contracts";
+import { inBrain, type Tx } from "./tx.js";
+
+export type PassageRow = { id: string; record_id: string; page: number | null; body: string };
+
+/** The passages of one record of this Brain, in order. A record of another Brain gives none. */
+export async function passagesOf(tx: Tx, brainId: string, recordId: string): Promise<PassageRow[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<PassageRow>(
+      `select id::text, record_id::text, page, body from passage
+        where brain_id = $1 and record_id = $2 order by page nulls first, start_char nulls first, id`,
+      [brainId, recordId],
+    ),
+  );
+}
+
+/** A claim as a worker writes it. Its Brain, origin, worker and task come from the run. */
+export type WorkerClaim = {
+  kind: ClaimKind;
+  section: string;
+  short: string;
+  body: string;
+  recordId?: string | null;
+  passageId?: string | null;
+  /** The source's own words, found in the passage. Needed with a passage (migration 0006). */
+  quote?: string | null;
+  aboutId?: string | null;
+  trueFrom?: string | null;
+  dateBasis?: "stated" | "relative" | "assumed" | "file" | null;
+};
+
+/** Writes the claims, all or none, in this Brain. Answers their ids. */
+export async function writeClaims(
+  tx: Tx,
+  brainId: string,
+  by: { taskId: string; worker: string; version: number },
+  claims: WorkerClaim[],
+): Promise<string[]> {
+  return inBrain(tx, brainId, async () => {
+    const ids: string[] = [];
+    for (const c of claims) {
+      const rows = await tx.query<{ id: string }>(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id,
+                            passage_id, about_id, task_id, worker, worker_version, true_from,
+                            date_basis, quote)
+         values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13, $14)
+         returning id::text`,
+        [
+          brainId,
+          c.kind,
+          c.section,
+          c.short,
+          c.body,
+          c.recordId ?? null,
+          c.passageId ?? null,
+          c.aboutId ?? null,
+          by.taskId,
+          by.worker,
+          by.version,
+          c.trueFrom ?? null,
+          c.dateBasis ?? null,
+          c.quote ?? null,
+        ],
+      );
+      const id = rows[0]?.id;
+      if (!id) throw new Error("the claim was not written");
+      ids.push(id);
+    }
+    return ids;
+  });
+}

@@ -119,7 +119,7 @@ Parts of it, when you want one:
 | `pnpm --filter @hq/access test` | One package: `@hq/access`, `@hq/app` or `@hq/contracts` |
 | `pnpm --filter @hq/app build && node apps/hq/scripts/shots.ts <folder>` | Real screenshots of the built HQ page, with invented answers, into a folder |
 | `pnpm with-db pnpm --filter @hq/contracts test:db` | The drift test and the other contract tests that need a database |
-| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the month's money, the money wrapper with a fake model, the beat, `model:try`, `workers:sync` |
+| `pnpm with-db pnpm --filter @hq/access test:db` | The access service's tests that need a database: sign-in, sessions, the Brains calls, the seal from the service's side, Live, the month's money, the money wrapper with a fake model, the beat, `model:try`, the worker loop, `workers:sync` |
 | `cd services/record && uv run pytest` | Python tests. Also `uv run ruff check .`, `uv run ruff format .`, `uv run mypy` |
 | `pnpm with-db bash -c "cd services/record && uv run pytest tests_db"` | The record service's tests that need a database: taking tasks, the lease, reading files into passages, the child's limits, the seal from the runner's side |
 
@@ -205,6 +205,7 @@ the day of `record.file_date` in UTC: the file's modification time, which `file:
 |---|---|
 | `pnpm model:try` | One real model call through the money wrapper (job `read`, a tiny fixed prompt), in a task for our own Brain with a cap of $0.01. The step shows on Live with its cost. It needs `ANTHROPIC_API_KEY` in `.env`; without one, or with the fake one from `.env.example`, it says so and calls nothing |
 | `pnpm workers:sync` | Write the cards in `workers/` into the database. A new card is version 1 and runs at once. A changed card is a new version and runs at once; the old one is retired. The pull request that changed the file is the yes. A file that is not a card stops it, and nothing is written. Safe to repeat |
+| `pnpm work:run` | The worker loop: gives waiting follow-up tasks their money, then takes the next due task and runs its worker. Runs until Ctrl-C. `--once` for one round, `--until-idle` to stop when nothing is due. It needs `ANTHROPIC_API_KEY`. No worker has its code in the loop yet, so today it only gives follow-up tasks their money |
 
 Every model call goes through `services/access/src/model/`. It takes the model from
 `model_route` by job and the price from `model_price` for the day (UTC). Before a call it checks

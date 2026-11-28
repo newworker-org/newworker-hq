@@ -104,7 +104,7 @@ describe("one door", () => {
     expect(loaded.map(rel)).toEqual(["src/model/anthropic.ts"]);
   });
 
-  it("only the test call's runner makes the real provider: src/model/anthropic.ts is loaded by it alone", () => {
+  it("only the test call's runner and the loop's provider make the real provider: src/model/anthropic.ts is loaded by them alone", () => {
     const target = join(ROOT, "src/model/anthropic.ts");
     const loaders = sources.filter((p) =>
       loads(readFileSync(p, "utf8")).some(
@@ -112,8 +112,8 @@ describe("one door", () => {
           l.spec.startsWith(".") && join(dirname(p), l.spec.replace(/\.js$/, ".ts")) === target,
       ),
     );
-    // A later worker loop in src/model/ joins this list, by review.
-    expect(loaders.map(rel)).toEqual(["src/model/try.ts"]);
+    // The worker loop's provider joined this list by review (task E0).
+    expect(loaders.map(rel).sort()).toEqual(["src/model/real.ts", "src/model/try.ts"]);
   });
 
   it("no source file names the provider's address but the real provider", () => {
