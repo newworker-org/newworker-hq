@@ -6,16 +6,22 @@
 // the month's cap is owned by model.test.ts. It must run last there: it makes the real cards of
 // "reader", "checker" and "matcher" current, and the tests before it use cards of their own.
 
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { workersSync } from "../../src/cli/workers-sync.js";
+import { createExamData } from "../../src/data/exam.js";
 import { createData, type Data } from "../../src/data/index.js";
+import { loadExam, runExam, writeMarks } from "../../src/exam/run.js";
 import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
-import { ACCESS_URL, asOwner, unique } from "./support.js";
+import { answererCard, checkedFact, examFile, newBrain, standInAnswerer } from "./exam.js";
+import { ACCESS_URL, addPerson, asOwner, unique } from "./support.js";
 
 const RECORD_URL = process.env.RECORD_DATABASE_URL ?? "";
 
@@ -262,6 +268,68 @@ export function chainTests() {
         true,
       );
       expect(row).toEqual([{ trust: "checked", body: wanted }]);
+    });
+    it("an exam of two made-up questions runs, and each gets its marks row (E6)", async () => {
+      const exam = createExamData(pool);
+      const brain = await newBrain("ornek-chain-exam");
+      const email = `${unique("ornek-sinav")}@example.com`;
+      await addPerson(data, { email, name: "Örnek Sınav Kişisi" });
+      const lines: string[] = [];
+      const say = (l: string) => lines.push(l);
+      const text = examFile({ lookup: 1, count: 0, across: 0, over_time: 0, refuse: 1 });
+      expect(
+        await loadExam({ data, exam }, { text, slug: brain.slug, by: email, anyMix: true }, say),
+      ).toBe(0);
+      const fact = await checkedFact(brain.id, {
+        body: "Örnek Yapı A.Ş. Ankara'da depo açtı.",
+        from: "2026-03-01",
+      });
+      const asked = await asOwner<{ id: string; kind: string; body: string }>(
+        "select id::text, kind, body from exam_question where brain_id = $1 order by kind",
+        [brain.id],
+        true,
+      );
+      const plans = new Map([
+        [asked.find((q) => q.kind === "lookup")?.body ?? "", { claims: [fact] }],
+      ]);
+      await answererCard();
+      const out = await runExam(
+        { data, exam },
+        { ...deps, handlers: { ...deps.handlers, answerer: standInAnswerer(plans) } },
+        {
+          slug: brain.slug,
+          by: email,
+          outDir: join(mkdtempSync(join(tmpdir(), "hq-chain-")), "exam"),
+          anyMix: true,
+        },
+        say,
+      );
+      expect(out.code).toBe(0);
+      const marks = await asOwner<{
+        kind: string;
+        mark: string | null;
+        known: string;
+        found: boolean;
+      }>(
+        `select q.kind, m.mark, (m.code_check->>'known') as known, (m.code_check->>'found')::boolean as found
+           from exam_mark m join exam_question q on q.id = m.question_id where m.run_id = $1 order by q.kind`,
+        [out.runId],
+        true,
+      );
+      expect(marks).toEqual([
+        { kind: "lookup", mark: null, known: "1", found: true },
+        { kind: "refuse", mark: null, known: "0", found: false },
+      ]);
+      // And the person's marks go in, from the sheet the run wrote.
+      const file = out.sheet ?? "";
+      writeFileSync(file, readFileSync(file, "utf8").replace(/mark: ""/g, "mark: right"));
+      expect(await writeMarks({ data, exam }, { file, by: email }, say)).toBe(0);
+      const done = await asOwner<{ n: string }>(
+        "select count(*)::text n from exam_mark where run_id = $1 and mark = 'right' and marked_by is not null",
+        [out.runId],
+        true,
+      );
+      expect(done[0]?.n).toBe("2");
     });
   });
 }

@@ -1,0 +1,12 @@
+# Folders the load never takes into a Brain (task E6, spec section 6, attack must-fix 1).
+# The exam's questions and their true answers live here. If one of these were loaded, the engine
+# would read the true answers and the exam would measure nothing.
+#
+# Each entry is a folder path of one or more names, with "/" between them. A path is refused when
+# those names come one after the other anywhere in it, so "product/proof" stops
+# "/home/a/newworker-hq/product/proof/x.md" and "../product/proof" alike, and "exam" stops any
+# folder with that name. Letters are compared in small letters. Symbolic links are followed first.
+# Every command that loads a local file into a Brain reads this list (pnpm file:keep today).
+never_load:
+  - exam
+  - product/proof

@@ -25,6 +25,7 @@ import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createData } from "../data/index.js";
+import { readNeverLoad, underNeverLoad } from "../exam/folders.js";
 import { folderStore, nodePool, storageDir } from "../platform/node.js";
 import type { FileStore } from "../platform/types.js";
 import { rawKey } from "../storage-keys.js";
@@ -35,7 +36,7 @@ const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = "usage: pnpm file:keep <brain-slug> <file-or-folder>";
 
 type Found = { full: string; path: string | null; name: string; bytes: number; mtime: Date };
-type Walk = { files: Found[]; hidden: number; links: number };
+type Walk = { files: Found[]; hidden: number; links: number; exam: number };
 
 const EARLIEST = Date.UTC(1980, 0, 1);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -50,8 +51,8 @@ export function trustedDate(at: Date, now: Date): Date | null {
   return Number.isNaN(t) || t < EARLIEST || t > now.getTime() + DAY_MS ? null : at;
 }
 
-async function walk(target: string): Promise<Walk> {
-  const out: Walk = { files: [], hidden: 0, links: 0 };
+async function walk(target: string, never: readonly string[][]): Promise<Walk> {
+  const out: Walk = { files: [], hidden: 0, links: 0, exam: 0 };
   const top = await lstat(target);
   if (top.isSymbolicLink()) {
     out.links += 1;
@@ -75,8 +76,11 @@ async function walk(target: string): Promise<Walk> {
       const full = join(folder, entry.name);
       if (entry.name.startsWith(".")) out.hidden += 1;
       else if (entry.isSymbolicLink()) out.links += 1;
-      else if (entry.isDirectory()) await into(full, `${path}/${entry.name}`);
-      else if (entry.isFile()) {
+      else if (entry.isDirectory()) {
+        // The exam's folders are never loaded, also when a parent folder is dropped (E6).
+        if (underNeverLoad(full, never) !== null) out.exam += 1;
+        else await into(full, `${path}/${entry.name}`);
+      } else if (entry.isFile()) {
         const facts = await lstat(full);
         out.files.push({ full, path, name: entry.name, bytes: facts.size, mtime: facts.mtime });
       }
@@ -154,6 +158,16 @@ export async function fileKeep(
     say(`nothing at ${target}`);
     return 1;
   }
+  // The exam keeps its true answers in these folders. Loading one would make the exam measure
+  // nothing, so the load refuses it before it opens a database or reads a byte (E6).
+  const never = readNeverLoad();
+  const listed = underNeverLoad(where, never);
+  if (listed !== null) {
+    say(
+      `${printable(target)} is in the folder "${listed}", which is never loaded into a Brain (config/exam-folders.yaml). Nothing was kept.`,
+    );
+    return 1;
+  }
 
   const pool = nodePool(url, say);
   try {
@@ -168,7 +182,7 @@ export async function fileKeep(
       say(`Brain ${brain.slug} is archived. Nothing was kept.`);
       return 1;
     }
-    const found = await walk(where);
+    const found = await walk(where, never);
     if (found.files.length > MAX_FILES) {
       say(`${found.files.length} files: a drop may hold ${MAX_FILES} at most. Nothing was kept.`);
       return 1;
@@ -230,6 +244,7 @@ export async function fileKeep(
     }
     if (found.hidden > 0) say(`left out, hidden: ${found.hidden}`);
     if (found.links > 0) say(`left out, links: ${found.links}`);
+    if (found.exam > 0) say(`left out, exam folders: ${found.exam}`);
     await data.noteDrop(brain.id, {
       kept,
       seen_before: seen,

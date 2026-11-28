@@ -359,4 +359,63 @@ describe("pnpm file:keep", () => {
     expect(done.stdout.trim().split("\n")[0]).toBe("kept: örnek.txt");
     expect(done.status).toBe(0);
   });
+
+  describe("the exam's folders are never loaded (E6)", () => {
+    const drop = () => mkdtempSync(join(tmpdir(), "hq-drop-"));
+
+    it.each([["exam"], ["product/proof"], ["Exam"]])(
+      "refuses a file under %s, and keeps nothing",
+      async (folder) => {
+        const brain = await newBrain();
+        const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+        const dir = join(drop(), ...folder.split("/"));
+        mkdirSync(dir, { recursive: true });
+        const file = join(dir, "sorular.yaml");
+        writeFileSync(file, `Örnek ${unique()} gerçek cevap burada yazıyor`);
+        const done = await keep(brain.slug, file, store);
+        expect(done.status).toBe(1);
+        expect(done.lines.join("\n")).toMatch(/never loaded into a Brain/);
+        expect(await recordsOf(brain.id)).toEqual([]);
+        // The same folder as a whole, too.
+        expect((await keep(brain.slug, dir, store)).status).toBe(1);
+        expect(await recordsOf(brain.id)).toEqual([]);
+      },
+    );
+
+    it("refuses a path that reaches the folder through a link", async () => {
+      const brain = await newBrain();
+      const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+      const root = drop();
+      mkdirSync(join(root, "exam"));
+      writeFileSync(join(root, "exam", "a.txt"), `Örnek ${unique()}`);
+      symlinkSync(join(root, "exam"), join(root, "gunluk"));
+      const done = await keep(brain.slug, join(root, "gunluk", "a.txt"), store);
+      expect(done.status).toBe(1);
+      expect(await recordsOf(brain.id)).toEqual([]);
+    });
+
+    it("a parent folder is loaded without its exam folder, and says so", async () => {
+      const brain = await newBrain();
+      const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+      const root = join(drop(), "ornek-klasor");
+      mkdirSync(join(root, "exam"), { recursive: true });
+      mkdirSync(join(root, "notlar"));
+      writeFileSync(join(root, "exam", "cevap.txt"), `Örnek cevap ${unique()}`);
+      writeFileSync(join(root, "notlar", "not.txt"), `Örnek not ${unique()}`);
+      const done = await keep(brain.slug, root, store);
+      expect(done.status).toBe(0);
+      expect(done.lines).toContain("left out, exam folders: 1");
+      expect((await recordsOf(brain.id)).map((r) => r.title)).toEqual(["not.txt"]);
+    });
+
+    it("a folder that only looks like an exam folder is loaded", async () => {
+      const brain = await newBrain();
+      const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+      const dir = join(drop(), "examples");
+      mkdirSync(dir);
+      const file = join(dir, "a.txt");
+      writeFileSync(file, `Örnek ${unique()}`);
+      expect((await keep(brain.slug, file, store)).status).toBe(0);
+    });
+  });
 });
