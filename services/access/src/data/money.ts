@@ -12,6 +12,7 @@
 
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
+import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
 import type { Tx } from "./tx.js";
 
 export type TaskForMoney = {
@@ -33,6 +34,8 @@ export type Spend = {
   month: string;
   /** The month's cap (budget row "month"). Null when there is no such row. */
   monthCapUsd: string | null;
+  /** The run that is open now, with its money (./runs.ts). Null when none is. */
+  run: OpenRun | null;
 };
 
 /** Everything the wrapper needs to decide before a call, read in one piece of work. */
@@ -137,7 +140,12 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
     [taskId, month.from, month.to, UNRECORDED],
   );
   const row = rows[0];
-  return { task: row?.task ?? "0", month: row?.month ?? "0", monthCapUsd: row?.cap ?? null };
+  return {
+    task: row?.task ?? "0",
+    month: row?.month ?? "0",
+    monthCapUsd: row?.cap ?? null,
+    run: await openRun(tx),
+  };
 }
 
 export async function moneyPlan(
@@ -223,8 +231,19 @@ async function lastRelease(tx: Tx, taskId: string): Promise<string> {
   return rows[0]?.id ?? "0";
 }
 
+/**
+ * What "decide" answers: the call may go (null), may go and the open run says it passed 80
+ * percent of its cap (a warning), is refused, or finds its task not running.
+ */
+export type Decision = null | Warning | Refusal | "not_running";
+
+/** The open run's one line at 80 percent: a step of the call's task, and an audit line. */
+export type Warning = {
+  warn: { step: NewStep; run: string; detail: Record<string, string> };
+};
+
 export type Reserved =
-  | { kind: "held"; sweptUpTo: string }
+  | { kind: "held"; sweptUpTo: string; warned: string | null }
   | { kind: "busy"; lock: BusyLock }
   | { kind: "not_running"; state: string }
   | { kind: "refused"; written: WrittenStep & { queueItem: string } };
@@ -233,7 +252,9 @@ export type Reserved =
  * Takes the month's lock, then the task's row, and asks "decide" whether the call may go.
  * Yes (null): the worst case is added to held_usd, where it is held until the step is
  * written. A refusal is written in the same piece of work: the step, the task stopped, the
- * Queue item. A task that is not running holds nothing and writes nothing.
+ * Queue item. A task that is not running holds nothing and writes nothing. A warning is yes,
+ * and its step and audit line are written with the hold: under the month's lock, so it is
+ * written once per run (./runs.ts).
  *
  * Lock order: the month's lock first, then the task row. Every other path takes only the task
  * row, so two paths never wait on each other in a circle.
@@ -241,7 +262,7 @@ export type Reserved =
 export async function reserve(
   tx: Tx,
   input: { taskId: string; month: MonthWindow; worstUsd: string; lockWaitMs: number },
-  decide: (view: ReserveView) => Refusal | "not_running" | null,
+  decide: (view: ReserveView) => Decision,
 ): Promise<Reserved> {
   // Any account can take the lock's number, and a piece of work that holds it can hang. So the
   // wait has an end, for this transaction only: past it PostgreSQL stops the statement with
@@ -271,14 +292,23 @@ export async function reserve(
   };
   const decision = decide(view);
   if (decision === "not_running") return { kind: "not_running", state: row.state };
-  if (decision !== null) return { kind: "refused", written: await refuse(tx, decision) };
+  if (decision !== null && !("warn" in decision)) {
+    return { kind: "refused", written: await refuse(tx, decision) };
+  }
   await tx.query("update task set held_usd = held_usd + $2::numeric where id = $1", [
     input.taskId,
     input.worstUsd,
   ]);
+  let warned: string | null = null;
+  if (decision !== null) {
+    const { step, run, detail } = decision.warn;
+    await writeStep(tx, step);
+    await writeAudit(tx, null, RUN_WARNED, `run:${run}`, detail);
+    warned = step.error;
+  }
   // Read under the task's row lock: a sweep that released this task's holds before this one was
   // added has its audit line in already, and any later sweep writes one with a higher id.
-  return { kind: "held", sweptUpTo: await lastRelease(tx, input.taskId) };
+  return { kind: "held", sweptUpTo: await lastRelease(tx, input.taskId), warned };
 }
 
 /** Whether the sweep released this task's holds after this hold was added. */
@@ -502,11 +532,15 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
   return { n: row.n, seq: Number(row.seq), brain_id: row.brain_id };
 }
 
-/** A call that a rule refused: the task stops, and a "spend" item waits in the Queue. */
+/**
+ * A call that a rule refused: the task stops, and a "spend" item waits in the Queue. "runFull":
+ * the open run's cap refused it, and the run is full from now on (./runs.ts, "run.full").
+ */
 export type Refusal = {
   step: NewStep;
   title: string;
   payload: Record<string, string | number | boolean | null>;
+  runFull?: { run: string; capUsd: string };
 };
 
 export async function refuse(
@@ -533,5 +567,11 @@ export async function refuse(
   );
   const id = items[0]?.id;
   if (!id) throw new Error("the Queue item was not written");
+  if (refusal.runFull) {
+    await writeAudit(tx, null, RUN_FULL, `run:${refusal.runFull.run}`, {
+      cap_usd: refusal.runFull.capUsd,
+      task: refusal.step.taskId,
+    });
+  }
   return { ...written, queueItem: id };
 }

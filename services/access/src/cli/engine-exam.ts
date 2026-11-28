@@ -6,7 +6,7 @@
 // The exam (task E6, spec sections 6 and 7). "load" writes the questions, frozen. "guard" checks
 // that no passage of the Brain holds a true answer word for word. "run" does the guard, then asks
 // every question through the Answer worker as its asker, and writes a marking sheet. "marks" reads
-// the filled sheet back. Only "run" needs ANTHROPIC_API_KEY: it makes real model calls. Do not
+// the filled sheet back. Only "run" needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY): it makes real model calls. Do not
 // run it for real without a key and a budget. It signs in as the access service's own login.
 
 import { existsSync } from "node:fs";

@@ -1,0 +1,9 @@
+# Caps for a named run, in dollars. "pnpm engine:run start <name>" reads the line for that
+# name when the run opens, and keeps it with the run: changing this file changes no run that is
+# open. While a run is open, every model call counts against its cap, whichever worker, task or
+# Brain makes it. It says so once at 80 percent, and refuses every call at 100 percent.
+# The month's cap (budgets.yaml, month) and each worker card's own cap still act inside a run.
+
+runs:
+  # The proof run on real documents (task E7b). Claude's estimate is a few dollars.
+  proof: 20

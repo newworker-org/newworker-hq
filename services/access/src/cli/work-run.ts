@@ -2,7 +2,7 @@
 // pnpm work:run --once         one tick
 // pnpm work:run --until-idle   ticks until nothing is due
 //
-// It needs ANTHROPIC_API_KEY: a worker's model calls go through the money wrapper with the real
+// It needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY): a worker's model calls go through the money wrapper with the real
 // provider. It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the
 // owner. Only workers with a handler in src/work/handlers.ts are run; every other task waits.
 
@@ -63,10 +63,15 @@ export async function workRun(
       handlers: options.handlers ?? createHandlers(data),
     };
     let ticks = 0;
+    let saidCap: string | null = null;
     while (!stop && !(options.stopped?.() ?? false)) {
       const done = await tick(deps);
       ticks += 1;
       if (done.kind === "ran") say(`task ${done.task}: ${done.state}: ${done.why}`.slice(0, 300));
+      // The open run's cap keeps tasks waiting: said once, and again when it changes.
+      const capped = done.kind === "idle" ? (done.why ?? null) : null;
+      if (capped !== null && capped !== saidCap) say(capped);
+      saidCap = capped;
       if (once || (untilIdle && done.kind === "idle")) break;
       if (done.kind === "idle") await new Promise((r) => setTimeout(r, IDLE_MS));
     }

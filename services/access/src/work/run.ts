@@ -3,6 +3,8 @@
 // One tick:
 //   0. A2's round: waiting follow-up tasks of the record service get their card's budget.
 //   1. Take the next due task of a worker with a handler, with a lease (for update skip locked).
+//      While the open named run is full (src/data/runs.ts), only workers whose card calls no
+//      model are taken: the others' tasks wait, untouched, and the tick says why (task E7a).
 //   2. In the same statement: its worker's current card. A switched-off worker's task, or one
 //      whose worker has no current card, is not taken and stays as it was.
 //   4, 6. Run the worker's handler with three narrow tools: the model, through the money
@@ -37,6 +39,7 @@ import {
   MONTH_LOCK_WAIT_MS,
   monthWindow,
 } from "../model/index.js";
+import { attoToUsd, usdToAtto } from "../model/price.js";
 import type { Cards, Clock, ModelProvider } from "../platform/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
@@ -140,7 +143,8 @@ export type RunEnd =
   | { state: "done" | "failed" | "stopped"; why: string; task: string; followUps: string[] }
   | { state: "lost"; why: string; task: string; followUps: [] };
 
-export type TickResult = { kind: "idle" } | ({ kind: "ran" } & RunEnd);
+/** "why" is there only when the open run's cap kept tasks from being taken. */
+export type TickResult = { kind: "idle"; why?: string } | ({ kind: "ran" } & RunEnd);
 
 /** A stop: the run ends, and says why. */
 export class StopRun extends Error {
@@ -169,15 +173,82 @@ function frozen<T>(value: T): T {
   return copy;
 }
 
+/**
+ * Why the open named run takes no more model calls, or null when it does (or none is open):
+ * its cap refused a call ("run.full"), or its money spent and held is at its cap. The wrapper
+ * refuses every call then, so a task would only be stopped.
+ */
+export async function runCapReached(data: Pick<Data, "openRun">): Promise<string | null> {
+  const run = await data.openRun();
+  if (run === null) return null;
+  const tail =
+    "No task of a worker that calls a model is taken until the run is stopped (pnpm engine:run stop).";
+  const total = usdToAtto(run.spentUsd, "up") + usdToAtto(run.heldUsd, "up");
+  const cap = usdToAtto(run.capUsd, "down");
+  if (!run.full && total < cap) return null;
+  return `run cap reached: the run "${run.name}" has $${attoToUsd(total)} spent or held of its $${attoToUsd(cap)} cap. ${tail}`;
+}
+
+/**
+ * For a command that queues one task and runs it at once (engine:read, engine:check,
+ * engine:ask, engine:exam run). True when the open run's cap is reached: then it says why, and
+ * the command queues nothing, so no task is left waiting to run later outside the run's cap, or
+ * to be paid twice when the command is run again.
+ */
+export async function refuseWhenRunFull(
+  data: Pick<Data, "openRun">,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const reached = await runCapReached(data);
+  if (reached === null) return false;
+  say(reached);
+  say("Nothing was queued.");
+  return true;
+}
+
+/**
+ * After tick(deps, task) for a task the command queued: when the run's cap kept the loop from
+ * taking it (the cap was reached between the check and the take), the task is stopped with the
+ * reason, so it does not run later outside the cap.
+ */
+export async function stopIfNotTaken(
+  data: Pick<Data, "stopQueuedTask">,
+  taskId: string,
+  done: TickResult,
+): Promise<void> {
+  if (done.kind === "idle" && done.why) await data.stopQueuedTask(taskId, done.why);
+}
+
+/** The workers among these whose current card calls no model (no job). */
+async function workersWithoutModel(data: Data, workers: string[]): Promise<string[]> {
+  const free: string[] = [];
+  for (const w of workers) {
+    const row = await data.currentCard(w);
+    if (!row) continue;
+    try {
+      if (readLoopCard(w, row.card, row.n).job === null) free.push(w);
+    } catch {
+      // A card the loop cannot read is left out: the loop would not run it either.
+    }
+  }
+  return free;
+}
+
 /** One tick of the loop. "only" takes that one task, or none (pnpm model:try, tests). */
 export async function tick(deps: LoopDeps, only?: string): Promise<TickResult> {
   await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
-  const taken = await deps.data.takeTask({
-    workers: Object.keys(deps.handlers),
-    leaseSeconds: TAKE_LEASE_SECONDS,
-    ...(only ? { only } : {}),
-  });
-  if (!taken) return { kind: "idle" };
+  const reached = await runCapReached(deps.data);
+  const all = Object.keys(deps.handlers);
+  const workers = reached === null ? all : await workersWithoutModel(deps.data, all);
+  const taken =
+    workers.length === 0
+      ? null
+      : await deps.data.takeTask({
+          workers,
+          leaseSeconds: TAKE_LEASE_SECONDS,
+          ...(only ? { only } : {}),
+        });
+  if (!taken) return reached === null ? { kind: "idle" } : { kind: "idle", why: reached };
   return { kind: "ran", ...(await runTaken(deps, taken)) };
 }
 

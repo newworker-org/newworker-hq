@@ -13,7 +13,13 @@
 //      address the provider fetches, is not sent (its size cannot be known from its bytes).
 //   6. Three caps: the worker's own (its card, per run), the run's (task.budget_usd) and the
 //      month's (budget "month": every step of the calendar month in UTC, plus what calls on their
-//      way hold, plus holds kept in the month for calls with no step). The check and the hold are one piece of work under the month's lock and the
+//      way hold, plus holds kept in the month for calls with no step). A fourth while a named
+//      run is open (pnpm engine:run start <name>, src/data/runs.ts): the run's own cap, from
+//      config/runs.yaml, over every call made while it is open, in every task. Over it the reason
+//      starts "run cap reached", and the run is full: every later call is refused at 4, before
+//      anything is sent. The first call whose hold takes the run to 80 percent of its cap or
+//      more writes one step "flagged" that says so, once per run.
+//      The check and the hold are one piece of work under the month's lock and the
 //      task's row (reserve() in src/data/money.ts): when the money spent and held plus the worst
 //      case would pass a cap, no request is sent. Otherwise the worst case is held in the task
 //      until the step is written. So calls at the same moment, in one task or in many, cannot
@@ -52,9 +58,12 @@ import {
   type Hold,
   type MonthWindow,
   type NewStep,
+  type OpenRun,
   PoolWaitEnded,
   type Refusal,
   type ReserveView,
+  type Spend,
+  type Warning,
   type WrittenStep,
 } from "../data/index.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
@@ -266,7 +275,18 @@ export function refusedByProvider(cause: unknown): boolean {
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-type Cap = { cap: string; name: string; limit: bigint; spent: bigint };
+type Cap = { cap: string; name: string; limit: bigint; spent: bigint; run?: OpenRun };
+
+/** A cap that would be passed. "runFull": the open run's cap, which is full from now on. */
+type Over = {
+  why: "cap";
+  reason: string;
+  payload: Record<string, string | number | boolean | null>;
+  runFull?: { run: string; capUsd: string };
+};
+
+/** The open run says so once its money spent and held reaches this share of its cap. */
+export const RUN_WARN_PERCENT = 80;
 
 export function createModel(deps: ModelDeps) {
   const { data, provider, cards, clock, log } = deps;
@@ -394,6 +414,10 @@ export function createModel(deps: ModelDeps) {
         payload: { why, job: input.job, model: plan.model, ...payload },
       };
     }
+    const refusalOf = (over: Over): Refusal => ({
+      ...refusal(over.why, over.reason, over.payload),
+      ...(over.runFull ? { runFull: over.runFull } : {}),
+    });
     const refused = (why: Refused, reason: string, step: WrittenStep): Answer => {
       log(`model call refused for task ${step.brain_id ?? "-"}/${base.taskId}: ${reason}`);
       return { ok: false, why, reason, step };
@@ -415,7 +439,7 @@ export function createModel(deps: ModelDeps) {
     }
 
     /** The caps, with what is spent and held against each. Null: there is no month cap. */
-    const capsOf = (spend: { task: string; month: string; monthCapUsd: string | null }) => {
+    const capsOf = (spend: Spend) => {
       if (spend.monthCapUsd === null) return null;
       const caps: Cap[] = [];
       // The worker's cap is per run, and a task is one worker's run: both count the task's money.
@@ -433,6 +457,16 @@ export function createModel(deps: ModelDeps) {
         limit: usdToAtto(task.budget_usd, "down"),
         spent: usdToAtto(spend.task, "up"),
       });
+      // The open named run: every call while it is open counts, in every task (src/data/runs.ts).
+      if (spend.run !== null) {
+        caps.push({
+          cap: "named_run",
+          name: `the run "${spend.run.name}"`,
+          limit: usdToAtto(spend.run.capUsd, "down"),
+          spent: usdToAtto(spend.run.spentUsd, "up") + usdToAtto(spend.run.heldUsd, "up"),
+          run: spend.run,
+        });
+      }
       caps.push({
         cap: "month",
         name: "the month's cap",
@@ -441,8 +475,13 @@ export function createModel(deps: ModelDeps) {
       });
       return caps;
     };
-    const overCap = (caps: Cap[], more: bigint, words: string) => {
+    const overCap = (caps: Cap[], more: bigint, words: string): Over | null => {
       for (const c of caps) {
+        if (c.run !== undefined) {
+          const over = runOver(c, c.run, more, words);
+          if (over) return over;
+          continue;
+        }
         if (c.spent + more > c.limit) {
           return {
             why: "cap" as const,
@@ -458,6 +497,59 @@ export function createModel(deps: ModelDeps) {
       }
       return null;
     };
+    /** The open run's cap. "run cap reached" when it is full, or this call would pass it. */
+    function runOver(c: Cap, run: OpenRun, more: bigint, words: string): Over | null {
+      const payload = {
+        cap: c.cap,
+        run: run.name,
+        cap_usd: run.capUsd,
+        spent_usd: attoToUsd(c.spent),
+        worst_usd: attoToUsd(more),
+      };
+      const said = (text: string): Over => ({
+        why: "cap",
+        reason: `run cap reached: ${text}`,
+        payload,
+      });
+      if (run.full) {
+        return said(
+          `${c.name} is full: its cap of ${usd(c.limit)} refused a call, and ${usd(c.spent)} is spent or held`,
+        );
+      }
+      if (c.spent + more <= c.limit) return null;
+      return {
+        ...said(
+          `${c.name} has a cap of ${usd(c.limit)}: ${usd(c.spent)} spent or held, ${words} ${usd(more)} more`,
+        ),
+        runFull: { run: run.name, capUsd: run.capUsd },
+      };
+    }
+    /** The open run's one line at 80 percent, when this call's hold takes it there first. */
+    function warning(view: ReserveView, more: bigint): Warning | null {
+      const run = view.run;
+      if (run === null || run.warned || run.full) return null;
+      const cap = usdToAtto(run.capUsd, "down");
+      const total = usdToAtto(run.spentUsd, "up") + usdToAtto(run.heldUsd, "up") + more;
+      if (total * 100n < cap * BigInt(RUN_WARN_PERCENT)) return null;
+      const text =
+        `the run "${run.name}" passed ${RUN_WARN_PERCENT} percent of its cap of ${usd(cap)}: ` +
+        `${usd(total)} spent or held, with this call's worst case of ${usd(more)}`;
+      return {
+        warn: {
+          run: run.name,
+          detail: { cap_usd: attoToUsd(cap), spent_usd: attoToUsd(total), task: base.taskId },
+          step: {
+            ...base,
+            kind: "note",
+            verb: "flagged",
+            state: "ok",
+            costUsd: "0",
+            error: cut(text),
+            at: now,
+          },
+        },
+      };
+    }
 
     const firstCaps = capsOf(plan.spend);
     if (firstCaps === null) {
@@ -466,7 +558,7 @@ export function createModel(deps: ModelDeps) {
     // Before anything is sent, even the count: with no input at all, would it pass a cap?
     const least = leastWorstCase(price, input.maxTokens);
     const early = overCap(firstCaps, least, "at least");
-    if (early) return refuse(early.why, early.reason, early.payload);
+    if (early) return refused("cap", early.reason, await data.refuseCall(refusalOf(early)));
 
     const request: ModelRequest = {
       model: plan.model,
@@ -523,17 +615,17 @@ export function createModel(deps: ModelDeps) {
       (view: ReserveView) => {
         if (view.state !== "running") return "not_running";
         const caps = capsOf(view);
-        const over =
+        const over: Over | null =
           caps === null
             ? {
-                why: "cap" as const,
+                why: "cap",
                 reason: "the budget table has no cap for the month",
                 payload: { cap: "month" },
               }
             : overCap(caps, worst, "up to");
-        if (over === null) return null;
+        if (over === null) return warning(view, worst);
         capReason = over.reason;
-        return refusal(over.why, over.reason, over.payload);
+        return refusalOf(over);
       },
     );
     if (reserved.kind === "not_running") return notRunning(reserved.state);
@@ -565,6 +657,7 @@ export function createModel(deps: ModelDeps) {
       return { ok: false, why: "busy", reason, step };
     }
 
+    if (reserved.warned !== null) log(`model call for task ${task.id}: ${reserved.warned}`);
     // What this call holds, for its step to take back (unless the sweep took it already).
     const hold: Hold = { usd: held, sweptUpTo: reserved.sweptUpTo };
     // This call's id. Its step carries it, so a step written again after a lost answer to its

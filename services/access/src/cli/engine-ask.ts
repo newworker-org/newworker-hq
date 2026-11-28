@@ -3,7 +3,7 @@
 // Asks one question of one Brain with the real model and prints Known, Thinking, the facts used
 // and the cost. The Brain is our own unless --brain names one. The asker sees up to --level
 // (default 4) and the areas in --sections (default: every area of the Brain).
-// It needs ANTHROPIC_API_KEY, ACCESS_DATABASE_URL, and the card in the database (pnpm workers:sync).
+// It needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY), ACCESS_DATABASE_URL, and the card in the database (pnpm workers:sync).
 // It makes one task, runs only that task, and signs in as the access service's own login.
 
 import { existsSync } from "node:fs";
@@ -15,7 +15,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { HANDLERS } from "../work/handlers.js";
-import { tick } from "../work/run.js";
+import { refuseWhenRunFull, stopIfNotTaken, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USE =
@@ -61,6 +61,7 @@ export async function engineAsk(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWhenRunFull(data, say)) return 1;
     const slug = flags.get("--brain");
     const brain = slug ? (await data.brainBySlug(slug))?.id : await data.ownBrainId();
     if (!brain) {
@@ -98,8 +99,9 @@ export async function engineAsk(
       },
       task,
     );
+    await stopIfNotTaken(data, task, done);
     if (done.kind === "idle") {
-      say("The task was not taken. Is the Answerer switched off?");
+      say(done.why ?? "The task was not taken. Is the Answerer switched off?");
       return 1;
     }
     say(`Task ${done.task}: ${done.state}. ${done.why}`);
