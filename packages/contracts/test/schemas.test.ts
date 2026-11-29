@@ -66,6 +66,8 @@ const sampleClaim = {
   retired_reason: null,
   key_kind: null,
   key_value: null,
+  words: "",
+  words_plain: "",
 };
 
 describe("row schemas", () => {

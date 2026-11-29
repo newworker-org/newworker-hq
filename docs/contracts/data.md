@@ -85,6 +85,15 @@ A claim has two things that say where it stands. `state` says whether it is curr
 
 **In clash and Old** are worked out when they are shown, never stored: in clash is a `clashes` tie whose two claims are both `live` with periods that overlap; old is a `true_to` in the past.
 
+## The stored word lists (migration 0008)
+
+| Column | Holds |
+|---|---|
+| `claim.words`, `claim.words_plain` | The words of `body` and `quote`, as the search reads them: case folded the Turkish way, quote marks as spaces. The second has the Turkish letters as plain Latin ones. The database works them out and keeps them; a writer never sets them |
+| `passage.words`, `passage.words_plain` | The same for `body` |
+
+They live on the row, so the Brain's rules cover them and no text crosses Brains. The expression is in `0008_stored_words.sql` and is kept equal to `work/fold.ts` by a test. If the fold changes, add a migration that replaces the columns.
+
 ## Matches, answers and the exam (migration 0006)
 
 Six new knowledge tables. Each has a `brain_id` and is sealed exactly like the six of rule 1. Everything one of them points at is in the same Brain, by a key. The access service reads, adds and changes them in the Brain it named, and never deletes. The erase rights read and delete them. The record service and a share link get nothing on them.
