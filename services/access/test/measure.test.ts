@@ -251,9 +251,14 @@ describe("the reworded check maps softened letters back (M2)", () => {
   it("words under 5 letters: 4 letters is compared whole with a longer word, 3 or fewer never", () => {
     expect(shares("rengi", "renk")).toBe(true);
     expect(shares("renk", "rengi")).toBe(false); // the question's own word is under 5: not counted
-    expect(shares("yenilgi", "yeni")).toBe(false); // 5th letter is a consonant: no ending
+    // No vowel rule: whatever follows the 4th letter counts. This fails if the rule comes back.
+    expect(shares("renkler", "renk")).toBe(true);
+    expect(shares("masada", "masa")).toBe(true);
+    expect(shares("yenilgi", "yeni")).toBe(true);
     expect(shares("kal", "kalem")).toBe(false);
-    expect(shares("gecem", "gece")).toBe(false);
+    expect(shares("gecem", "gece")).toBe(true);
+    expect(shares("rengi", "renkli")).toBe(true); // both long: first 4 letters, softened, agree
+    expect(shares("rengi", "ren")).toBe(false);
   });
   it("bilgisayar and bilgi share: the first 5 letters are the same, and the check keeps that", () => {
     expect(shares("bilgisayar", "bilgi")).toBe(true);

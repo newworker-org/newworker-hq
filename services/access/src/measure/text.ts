@@ -23,23 +23,21 @@ export const longWords = (text: string): Set<string> =>
  * sides: b to p, d to t, g (and ğ) to k. (c and ç are one letter here already: accents go first.)
  *
  * Words under 5 letters (call): a word of exactly 4 letters, like "renk", is compared by the whole
- * word with a longer word whose 5th letter is a vowel and whose first 4 letters, softened, give
- * it ("rengi" gives "renk"). A word of 3 letters or fewer never counts. "bilgi" and "bilgisayar"
+ * word with a longer word whose first 4 letters, softened, give it, whatever follows ("rengi" and
+ * "renkler" give "renk"; "yenilgi" and "yeni" share: a stricter check is the honest one). A word of 3 letters or fewer never counts. "bilgi" and "bilgisayar"
  * share (same first 5 letters); the check keeps that, so it calls a question reworded less often.
  */
 export const STEM = 5;
 const SOFT: Record<string, string> = { b: "p", d: "t", g: "k" };
 const soften = (letters: string[]) =>
   letters.map((l, i) => (i === letters.length - 1 ? (SOFT[l] ?? l) : l)).join("");
-const VOWELS = "aeiouâîû";
 /** The keys a word answers to. Two words share when one key is the same. */
 const keysOf = (w: string): string[] => {
   const l = [...w];
   if (l.length === 4) return [`4:${w}`];
   if (l.length < STEM) return [];
-  const keys = [`${STEM}:${soften(l.slice(0, STEM))}`];
-  if (VOWELS.includes(l[4] as string)) keys.push(`4:${soften(l.slice(0, 4))}`);
-  return keys;
+  // Whatever follows the 4th letter: renk/rengi, renk/renkler, masa/masada all share.
+  return [`${STEM}:${soften(l.slice(0, STEM))}`, `4:${soften(l.slice(0, 4))}`];
 };
 
 /** The long words of a question that share a stem with a word of these texts. Empty: none. */

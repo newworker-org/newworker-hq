@@ -428,6 +428,32 @@ export function examTests() {
         expect(m[0]?.code_check.guard_warnings.length).toBeGreaterThanOrEqual(1);
       });
 
+      it("run --quiet says the warning as a count, with no words of the true answer (M2)", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 1, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        await passage(
+          brain.id,
+          "Notlar: Örnek doğru cevap lookup 1: Ankara deposu mart ayında açıldı. Son.",
+        );
+        const lines: string[] = [];
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: standInAnswerer(new Map()) }),
+          {
+            slug: brain.slug,
+            by,
+            outDir: join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam"),
+            anyMix: true,
+            quiet: true,
+          },
+          say(lines),
+        );
+        expect(out.code).toBe(0);
+        const screen = lines.join("\n");
+        expect(screen).toMatch(/WARNING: \d+ place\(s\) where a passage holds five words/);
+        expect(screen).not.toMatch(/holds five words of its true answer|Ankara|deposu/);
+      });
+
       it("a clean Brain passes the guard", async () => {
         const brain = await newBrain();
         await load(brain, examFile({ lookup: 1, count: 0, across: 0, over_time: 0, refuse: 0 }));
