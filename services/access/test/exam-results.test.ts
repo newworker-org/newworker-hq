@@ -53,15 +53,18 @@ const results = (patch: Partial<Results> = {}): Results => ({
       { id: "a3", costUsd: "0.03", ms: 5000 },
     ],
   },
-  exam: {
-    run: "r1",
-    marks: [
-      ...Array.from({ length: 10 }, () => ({ mark: "right", made_up: false, leak: false })),
-      ...Array.from({ length: 4 }, () => ({ mark: "partly", made_up: false, leak: false })),
-      ...Array.from({ length: 3 }, () => ({ mark: "wrong", made_up: false, leak: false })),
-      ...Array.from({ length: 2 }, () => ({ mark: "missed", made_up: false, leak: false })),
-    ],
-  },
+  exams: [
+    {
+      exam: "brain",
+      run: "r1",
+      marks: [
+        ...Array.from({ length: 10 }, () => ({ mark: "right", made_up: false, leak: false })),
+        ...Array.from({ length: 4 }, () => ({ mark: "partly", made_up: false, leak: false })),
+        ...Array.from({ length: 3 }, () => ({ mark: "wrong", made_up: false, leak: false })),
+        ...Array.from({ length: 2 }, () => ({ mark: "missed", made_up: false, leak: false })),
+      ],
+    },
+  ],
   ...patch,
 });
 
@@ -121,8 +124,8 @@ describe("the numbers on the page", () => {
     expect(page).toContain("12 / 19, uydurma yok");
     const stricter = results({ aims: { ...aims, exam: { score: 16, of: 19 } } });
     expect(renderPage(stricter, new Date())).toContain("16 / 19, uydurma yok");
-    expect(view(stricter).exam.met).toBe(false);
-    expect(view(results()).exam.met).toBe(true);
+    expect(view(stricter).exams[0]?.met).toBe(false);
+    expect(view(results()).exams[0]?.met).toBe(true);
   });
 
   it("a number that is not in the results fails the check above", () => {
@@ -140,11 +143,11 @@ describe("the numbers on the page", () => {
 
 describe("what is not marked yet", () => {
   it("says so for each of the three numbers with marks, and prints no number of its own", () => {
-    const r = results({ facts: null, pairs: null, pieces: null, exam: null });
+    const r = results({ facts: null, pairs: null, pieces: null, exams: [] });
     const v = view(r);
     expect(v.factsRight.value).toBe("henüz işaretlenmedi");
     expect(v.matched.value).toBe("henüz işaretlenmedi");
-    expect(v.exam.value).toBe("henüz işaretlenmedi");
+    expect(v.exams[0]?.value).toBe("henüz işaretlenmedi");
     expect(v.beside.find((b) => b.label.startsWith("Okuyucu"))?.value).toBe("henüz işaretlenmedi");
     expect(v.beside.find((b) => b.label === "Kaçırılan sayısı")?.value).toBe("henüz işaretlenmedi");
   });
@@ -160,8 +163,8 @@ describe("what is not marked yet", () => {
 
   it("an exam with an unmarked question has no score", () => {
     const r = results();
-    r.exam?.marks.push({ mark: null, made_up: false, leak: false });
-    expect(view(r).exam.value).toBe("henüz işaretlenmedi");
+    r.exams[0]?.marks.push({ mark: null, made_up: false, leak: false });
+    expect(view(r).exams[0]?.value).toBe("henüz işaretlenmedi");
   });
 
   it("cost and speed with nothing measured say so, with no invented number", () => {
@@ -177,6 +180,41 @@ describe("what is not marked yet", () => {
     const html = renderPage(r, new Date());
     expect(html).toContain("henüz ölçülmedi");
     expect(view(r).beside[0]?.value).toBe("henüz ölçülmedi");
+  });
+});
+
+describe("the page names its exam", () => {
+  const marks = (mark: string, n: number) =>
+    Array.from({ length: n }, () => ({ mark, made_up: false, leak: false }));
+
+  it("two exams show side by side, each under its name, with its own fail line and missed count", () => {
+    const r = results({
+      exams: [
+        { exam: "brain", run: "r1", marks: marks("right", 4) },
+        { exam: "team", run: "r2", marks: [...marks("missed", 2), ...marks("right", 1)] },
+      ],
+    });
+    r.exams[1]?.marks.splice(0, 1, { mark: "missed", made_up: true, leak: false });
+    const v = view(r);
+    expect(v.exams.map((e) => e.name)).toEqual(["Beyin sınavı", "Takım sınavı"]);
+    expect(v.exams[0]?.value).toBe("4,0 / 4");
+    expect(v.exams[1]?.failLine).toBe(
+      "Takım sınavı kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.",
+    );
+    expect(v.exams[0]?.failLine).toBeNull();
+    expect(v.beside.map((b) => [b.label, b.value]).slice(-2)).toEqual([
+      ["Kaçırılan sayısı (Beyin sınavı)", "0"],
+      ["Kaçırılan sayısı (Takım sınavı)", "2"],
+    ]);
+    const html = renderPage(r, new Date());
+    expect(html).toContain("Beyin sınavı");
+    expect(html).toContain("Takım sınavı");
+  });
+
+  it("with no marked exam there is one plain row, not named after an exam", () => {
+    const v = view(results({ exams: [] }));
+    expect(v.exams).toHaveLength(1);
+    expect(v.exams[0]?.name).toBe("Sınav");
   });
 });
 
@@ -197,23 +235,23 @@ describe("the aims", () => {
 
   it("one made-up answer fails the exam, with its one line on the page, whatever the score", () => {
     const r = results();
-    r.exam?.marks.splice(0, 1, { mark: "right", made_up: true, leak: false });
+    r.exams[0]?.marks.splice(0, 1, { mark: "right", made_up: true, leak: false });
     const v = view(r);
-    expect(v.exam.met).toBe(false);
-    expect(v.exam.failLine).toBe(
-      "Sınav kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.",
+    expect(v.exams[0]?.met).toBe(false);
+    expect(v.exams[0]?.failLine).toBe(
+      "Beyin sınavı kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.",
     );
-    expect(renderPage(r, new Date())).toContain(v.exam.failLine ?? "x");
+    expect(renderPage(r, new Date())).toContain(v.exams[0]?.failLine ?? "x");
   });
 
   it("one leak fails the exam the same way, even before every question is marked", () => {
     const r = results();
-    r.exam?.marks.push({ mark: null, made_up: false, leak: true });
-    expect(view(r).exam.failLine).not.toBeNull();
+    r.exams[0]?.marks.push({ mark: null, made_up: false, leak: true });
+    expect(view(r).exams[0]?.failLine).not.toBeNull();
   });
 
   it("the page has no fail line when nothing is made up and nothing leaks", () => {
-    expect(renderPage(results(), new Date())).not.toContain("Sınav kaldı");
+    expect(renderPage(results(), new Date())).not.toContain("kaldı");
   });
 });
 

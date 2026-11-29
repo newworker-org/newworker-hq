@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createExamData } from "../data/exam.js";
-import { createSampleData } from "../data/exam-samples.js";
+import { createSampleData, MixedExamRun } from "../data/exam-samples.js";
 import { createData } from "../data/index.js";
 import { readAims } from "../exam/aims.js";
 import { gather, renderPage } from "../exam/results.js";
@@ -59,10 +59,19 @@ export async function engineResults(
       say(`There is no Brain "${brain}".`);
       return 1;
     }
-    const results = await gather(
-      { exam: createExamData(pool), samples: createSampleData(pool) },
-      { brainId: found.id, slug: found.slug, marks, aims: readAims() },
-    );
+    let results: Awaited<ReturnType<typeof gather>>;
+    try {
+      results = await gather(
+        { exam: createExamData(pool), samples: createSampleData(pool) },
+        { brainId: found.id, slug: found.slug, marks, aims: readAims() },
+      );
+    } catch (cause) {
+      if (!(cause instanceof MixedExamRun)) throw cause;
+      say(
+        `Run ${cause.runId} has marks for two exams (${cause.exams.join(", ")}). The page does not mix exams, so it was not written.`,
+      );
+      return 1;
+    }
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, renderPage(results, now()));
     say(`Page written: ${out}`);

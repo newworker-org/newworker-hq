@@ -46,6 +46,21 @@ export type Stats = {
 
 const FACT_MAKERS = ["reader", "checker", "matcher"];
 
+/** The exams in the order the page shows them. */
+export const EXAM_ORDER = ["brain", "team", "system"] as const;
+
+export type MarkFigures = { mark: string | null; made_up: boolean; leak: boolean };
+
+/** One run whose marks answer questions of more than one exam. It cannot be named by one exam. */
+export class MixedExamRun extends Error {
+  constructor(
+    readonly runId: string,
+    readonly exams: string[],
+  ) {
+    super(`run ${runId} has marks for more than one exam (${exams.join(", ")})`);
+  }
+}
+
 export function createSampleData(pool: DbPool) {
   return {
     /** Checked or Broken worker facts, with their record. A Checked fact is live; a Broken one was retired by the Checker. */
@@ -239,23 +254,42 @@ export function createSampleData(pool: DbPool) {
         };
       }),
 
-    /** The latest exam run that has any mark, and its marks. Null when none. */
-    latestMarkedRun: (brainId: string) =>
+    /**
+     * For each exam of the Brain (brain, team, system, in that order) that has a marked run: its
+     * newest marked run and the marks of it. The exam of a run is found through its marks and
+     * their questions. A run whose marks span two exams is refused (MixedExamRun), not guessed.
+     */
+    markedRunsByExam: (brainId: string) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, async () => {
-          const runs = await tx.query<{ id: string }>(
-            `select r.id::text from exam_run r
-              where r.brain_id = $1 and exists (select 1 from exam_mark m where m.run_id = r.id and m.mark is not null)
-              order by r.started_at desc, r.id limit 1`,
+          const runs = await tx.query<{ id: string; exams: string[] }>(
+            `select r.id::text, array_agg(distinct q.exam order by q.exam) as exams
+               from exam_run r
+               join exam_mark m on m.run_id = r.id and m.brain_id = r.brain_id
+               join exam_question q on q.id = m.question_id and q.brain_id = m.brain_id
+              where r.brain_id = $1
+                and exists (select 1 from exam_mark k where k.run_id = r.id and k.brain_id = r.brain_id and k.mark is not null)
+              group by r.id, r.started_at
+              order by r.started_at desc, r.id`,
             [brainId],
           );
-          const id = runs[0]?.id;
-          if (!id) return null;
-          const marks = await tx.query<{ mark: string | null; made_up: boolean; leak: boolean }>(
-            `select mark, made_up, leak from exam_mark where brain_id = $1 and run_id = $2`,
-            [brainId, id],
-          );
-          return { id, marks };
+          const newest = new Map<string, string>();
+          for (const r of runs) {
+            const [only, ...more] = r.exams;
+            if (only === undefined || more.length > 0) throw new MixedExamRun(r.id, r.exams);
+            if (!newest.has(only)) newest.set(only, r.id);
+          }
+          const out: { exam: string; id: string; marks: MarkFigures[] }[] = [];
+          for (const exam of EXAM_ORDER) {
+            const id = newest.get(exam);
+            if (!id) continue;
+            const marks = await tx.query<MarkFigures>(
+              `select mark, made_up, leak from exam_mark where brain_id = $1 and run_id = $2`,
+              [brainId, id],
+            );
+            out.push({ exam, id, marks });
+          }
+          return out;
         }),
       ),
   };

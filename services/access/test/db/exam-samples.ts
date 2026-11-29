@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createExamData, type ExamData } from "../../src/data/exam.js";
-import { createSampleData, type SampleData } from "../../src/data/exam-samples.js";
+import { createSampleData, MixedExamRun, type SampleData } from "../../src/data/exam-samples.js";
 import { readAims } from "../../src/exam/aims.js";
 import { gather, renderPage } from "../../src/exam/results.js";
 import { drawSamples, FILES, readFacts, readPairs, readPieces } from "../../src/exam/samples.js";
@@ -477,11 +477,11 @@ export function sampleTests() {
       expect(await readPieces(dir)).toMatchObject({ done: 9, listed: 18, caught: 17 });
       expect(html).toContain("%94,4 (17 / 18)");
       // The exam: partly 0,5 + right 1 + right 1 = 2,5 of 4; the made-up answer fails it.
-      expect(html).toContain('Sınav</td><td class="n">2,5 / 4');
+      expect(html).toContain('Beyin sınavı</td><td class="n">2,5 / 4');
       expect(html).toContain(
-        "Sınav kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.",
+        "Beyin sınavı kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.",
       );
-      expect(html).toContain('Kaçırılan sayısı</td><td class="n">1<');
+      expect(html).toContain('Kaçırılan sayısı (Beyin sınavı)</td><td class="n">1<');
       // Cost: reader and checker 3 dollars over the checked facts. Days: 26th reader 1,5; 27th reader 0,5 and checker 1.
       const checkedInDb = await asOwner<{ n: string }>(
         "select count(*)::text n from claim where brain_id = $1 and trust = 'checked'",
@@ -508,8 +508,108 @@ export function sampleTests() {
       );
       const html = renderPage(results, new Date("2026-11-28T12:00:00Z"));
       expect(html.match(/henüz işaretlenmedi/g)?.length).toBeGreaterThanOrEqual(5);
-      expect(html).not.toContain("Sınav kaldı");
+      expect(html).not.toContain("kaldı");
       expect(await readFacts(dir)).toBeNull();
+    });
+
+    describe("which exam a run is (R6)", () => {
+      // A Brain of its own, so the other tests' marks do not count here.
+      const setup = async () => {
+        const w = await world();
+        const person = (
+          await asOwner<{ id: string }>(
+            "insert into person (email, name) values ($1, 'Örnek Kişi') returning id::text",
+            [`${unique()}@example.com`],
+          )
+        )[0]?.id;
+        const question = async (examName: string, n: number) =>
+          (
+            await asOwner<{ id: string }>(
+              `insert into exam_question (brain_id, exam, kind, body, true_answer, true_by, asked_as_level, asked_as_sections, sensitivity_stated)
+               values ($1, $2, 'lookup', $3, 'Örnek cevap', $4, 2, '{B}', 2) returning id::text`,
+              [w.brain.id, examName, `Örnek ${examName} sorusu ${n}?`, person],
+              true,
+            )
+          )[0]?.id ?? "";
+        // One run at the given time, one mark per (question, mark).
+        const run = async (at: string, marks: [string, string][]) => {
+          const id =
+            (
+              await asOwner<{ id: string }>(
+                "insert into exam_run (brain_id, started_at) values ($1, $2::timestamptz) returning id::text",
+                [w.brain.id, at],
+                true,
+              )
+            )[0]?.id ?? "";
+          for (const [q, mark] of marks) {
+            await asOwner(
+              `insert into exam_mark (brain_id, run_id, question_id, mark, marked_by, marked_at)
+               values ($1, $2, $3, $4, $5, now())`,
+              [w.brain.id, id, q, mark, person],
+              true,
+            );
+          }
+          return id;
+        };
+        return { w, question, run };
+      };
+      const pageOf = async (w: Made) => {
+        const results = await gather(
+          { exam, samples },
+          { brainId: w.brain.id, slug: w.brain.slug, marks: out(), aims: readAims() },
+        );
+        return { results, html: renderPage(results, new Date("2026-11-29T10:00:00Z")) };
+      };
+
+      it("two exams marked in one Brain both show, each under its name, brain first", async () => {
+        const { w, question, run } = await setup();
+        const team = await question("team", 1);
+        const brain = await question("brain", 1);
+        // The team exam was marked last; it must not take the place of the Brain exam.
+        await run("2026-11-01T10:00:00Z", [[brain, "right"]]);
+        await run("2026-11-02T10:00:00Z", [[team, "wrong"]]);
+        const { results, html } = await pageOf(w);
+        expect(results.exams.map((e) => e.exam)).toEqual(["brain", "team"]);
+        expect(html).toContain('Beyin sınavı</td><td class="n">1,0 / 1');
+        expect(html).toContain('Takım sınavı</td><td class="n">0,0 / 1');
+        expect(html.indexOf("Beyin sınavı")).toBeLessThan(html.indexOf("Takım sınavı"));
+      });
+
+      it("the newer run of an exam wins over its older one", async () => {
+        const { w, question, run } = await setup();
+        const q = await question("brain", 1);
+        const older = await run("2026-11-01T10:00:00Z", [[q, "right"]]);
+        const newer = await run("2026-11-03T10:00:00Z", [[q, "wrong"]]);
+        const { results } = await pageOf(w);
+        expect(results.exams).toHaveLength(1);
+        expect(results.exams[0]?.run).toBe(newer);
+        expect(results.exams[0]?.run).not.toBe(older);
+        expect(results.exams[0]?.marks).toEqual([{ mark: "wrong", made_up: false, leak: false }]);
+      });
+
+      it("a run whose marks span two exams is refused, not mixed", async () => {
+        const { w, question, run } = await setup();
+        const a = await question("brain", 1);
+        const b = await question("team", 1);
+        const mixed = await run("2026-11-01T10:00:00Z", [
+          [a, "right"],
+          [b, "right"],
+        ]);
+        const refused = await samples.markedRunsByExam(w.brain.id).catch((e: unknown) => e);
+        expect(refused).toBeInstanceOf(MixedExamRun);
+        expect((refused as MixedExamRun).runId).toBe(mixed);
+      });
+
+      it("one exam only works as before, and an exam with no marked run is left out", async () => {
+        const { w, question, run } = await setup();
+        const q = await question("brain", 1);
+        await question("team", 1); // loaded, never marked
+        await run("2026-11-01T10:00:00Z", [[q, "right"]]);
+        const { results, html } = await pageOf(w);
+        expect(results.exams.map((e) => e.exam)).toEqual(["brain"]);
+        expect(html).toContain("Beyin sınavı");
+        expect(html).not.toContain("Takım sınavı");
+      });
     });
   });
 }
