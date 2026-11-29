@@ -483,20 +483,29 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
   };
 };
 
+/** A word of this many letters or more is long enough to stand for the name (call). */
+const LONG_WORD = 4;
+
 /**
- * (call) A thing's name must show in the passage, its heading line or the record's title: its
- * longest word, at a word start. The title is the source's own subject; a made-up label is in none.
+ * (call) A thing's name must show in the passage, its heading line or the record's title. Any
+ * word of four letters or more from the name, at a word start, is enough, so "Turkish label
+ * (English name)" passes when either part is in the text. A name with no such word keeps the old
+ * rule on its longest word. i, ı, I and İ count as one letter here, for this test only: quotes
+ * are still matched letter for letter. The title is the source's own subject; a made-up label is
+ * in none of the three.
  */
 export function nameIsInText(name: string, passage: PassageRow, title = ""): boolean {
-  const words = normal(name).text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const same = (text: string) => normal(text).text.replace(/ı/g, "i");
+  const words = same(name).match(/[\p{L}\p{N}]+/gu) ?? [];
   const longest = words.reduce((a, b) => (b.length > a.length ? b : a), "");
   if (longest === "") return false;
-  const hay = normal(`${title}\n${passage.context ?? ""}\n${passage.body}`).text;
+  const wanted =
+    longest.length >= LONG_WORD ? words.filter((w) => w.length >= LONG_WORD) : [longest];
+  const hay = same(`${title}\n${passage.context ?? ""}\n${passage.body}`);
   // The word starts at a word border; a suffix after it is fine ("Örnek'in").
-  return new RegExp(
-    `(?<![\\p{L}\\p{N}])${longest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-    "u",
-  ).test(hay);
+  return wanted.some((word) =>
+    new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u").test(hay),
+  );
 }
 
 export function handoverOf(counts: Counts, read: number, total: number, dry: boolean): string {
