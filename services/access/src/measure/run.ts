@@ -46,6 +46,14 @@ const capStop = (say: Say, why: string, answered: number, of: number) => {
   say(stopLine(why, answered, of));
   return 1;
 };
+/**
+ * The one line a command says when the meaning call was refused or failed. Its exit code is 1. The measure does not
+ * score a question on words alone while the results say meaning is on.
+ */
+const meaningStop = (say: Say, why: string, answered: number, of: number) => {
+  say(`stopped, the meaning call was not made (${why}): ${answered} of ${of} answered`);
+  return 1;
+};
 const answeredOf = (rows: { hit: boolean | null }[]) => rows.filter((r) => r.hit !== null).length;
 const sortedOf = (rows: { error?: string }[]) => rows.filter((r) => r.error === undefined).length;
 
@@ -71,7 +79,10 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   const deps: LoopDeps = { ...loop, handlers: { ...loop.handlers, measurer: measurer(plan) } };
   const tasks: string[] = [];
   /** Set once the run's cap refused something: from then on nothing more is asked. */
-  const state: { stopped: string | null } = { stopped: null };
+  const state: { stopped: string | null; meaning: string | null } = {
+    stopped: null,
+    meaning: null,
+  };
   const startedUnder = (await parts.data.openRun())?.openId;
   /** One item through the loop. Null with a reason when no result came. */
   const run = async (job: MeasureJob): Promise<{ result: MeasureResult | null; why: string }> => {
@@ -86,6 +97,14 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
     tasks.push(task);
     const done = await tick(deps, task);
     await stopIfNotTaken(parts.data, task, done);
+    // A meaning call that was set up and did not give a meaning stops the measure (the Answerer carries on, this does not).
+    if (loop.meaning) {
+      const refusal = await parts.measure.meaningRefusal(task);
+      if (refusal !== null) {
+        state.meaning = refusal;
+        return { result: null, why: `the meaning call was not made: ${refusal}` };
+      }
+    }
     const result = plan.results.get(item) ?? null;
     const why = done.kind === "ran" ? done.why : (done.why ?? "the task was not taken");
     if (isCapStop(why)) state.stopped = why;
@@ -268,7 +287,7 @@ export async function found(
     error?: string;
   }[] = [];
   for (const [i, q] of file.questions.entries()) {
-    if (s.state.stopped) break;
+    if (s.state.stopped || s.state.meaning) break;
     const { result, why } = await s.run({ kind: "sort", question: q.question });
     if (result?.kind !== "sort") {
       rows.push({
@@ -334,7 +353,8 @@ export async function found(
       rank_in_fetched: inFetched?.rank ?? null,
       packet: packet.length,
       meaning_used: meaning !== null,
-      via: inPacket === null ? null : (packet.find((f) => f.id === q.fact)?.via ?? null),
+      // By place, not by id: on a Brain read anew the source is found by file and quote, and its id is another.
+      via: inPacket === null ? null : (packet[inPacket.rank - 1]?.via ?? null),
       passage_via:
         passageHit === true ? (sent.find((p) => p.id === sourcePassage)?.via ?? null) : null,
       pushed_out: pushedOut,
@@ -377,6 +397,15 @@ export async function found(
       ...(s.state.stopped
         ? { stopped_at_cap: { answered: sortedOf(rows), of: file.questions.length } }
         : {}),
+      ...(s.state.meaning
+        ? {
+            stopped_meaning: {
+              why: s.state.meaning,
+              answered: sortedOf(rows),
+              of: file.questions.length,
+            },
+          }
+        : {}),
       results: rows,
     },
   });
@@ -405,6 +434,8 @@ export async function found(
     `Search by meaning: ${summary.meaning_on ? "on" : `on for ${meaningRows} of ${rows.length} questions`}. Found facts, by words ${viaTally.words}, by meaning ${viaTally.meaning}, by both ${viaTally.both}. Word hits pushed out of the best ${MAX_FACTS}: ${summary.word_hits_pushed_out_of_best_40}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
+  if (s.state.meaning)
+    return meaningStop(say, s.state.meaning, sortedOf(rows), file.questions.length);
   return s.state.stopped ? capStop(say, s.state.stopped, sortedOf(rows), file.questions.length) : 0;
 }
 
@@ -470,6 +501,21 @@ export async function used(
     const done = await tick(s.deps, queued.task);
     await stopIfNotTaken(parts.data, queued.task, done);
     if (done.why && isCapStop(done.why)) s.state.stopped = done.why;
+    if (s.deps.meaning) {
+      const refusal = await parts.measure.meaningRefusal(queued.task);
+      if (refusal !== null) {
+        s.state.meaning = refusal;
+        rows.push({
+          id: q.id,
+          mode: q.mode,
+          hit: null,
+          said_known: null,
+          known: 0,
+          error: `the meaning call was not made: ${refusal}`,
+        });
+        break;
+      }
+    }
     const answer = await parts.data.answerOfTask(s.brain.id, queued.task);
     if (!answer || answer.ms_total === null) {
       rows.push({
@@ -507,6 +553,15 @@ export async function used(
       ...(s.state.stopped
         ? { stopped_at_cap: { answered: answeredOf(rows), of: subset.length } }
         : {}),
+      ...(s.state.meaning
+        ? {
+            stopped_meaning: {
+              why: s.state.meaning,
+              answered: answeredOf(rows),
+              of: subset.length,
+            },
+          }
+        : {}),
       summary: {
         own_words: t.own_words,
         reworded: t.reworded,
@@ -526,5 +581,6 @@ export async function used(
     `  The answer said something (a Known sentence): ${said} of ${rows.length - t.not_scored}. Not scored (the answer did not finish): ${t.not_scored}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
+  if (s.state.meaning) return meaningStop(say, s.state.meaning, answeredOf(rows), subset.length);
   return s.state.stopped ? capStop(say, s.state.stopped, answeredOf(rows), subset.length) : 0;
 }
