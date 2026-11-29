@@ -5,6 +5,9 @@
 //   1. its level is at most the asker's, and
 //   2. its record has at least one fact, and every fact of that record (any state, any trust) is
 //      at the asker's level or below and in one of the asker's areas. A fact with no area (the database allows none) would be outside.
+//   3. no fact of that record is about, or points to, a thing the asker may not see (a level above
+//      theirs or an area outside theirs). The text of the passage may name that thing, and the
+//      Answerer never lets a thing's name through when the asker cannot see the thing (E5, fix 1).
 // Why 2: a record's level can be 2 while a fact read from it is 3 or 4 (a person, a secret). Such a
 // fact shows the text holds more than the record's label says. A record with no fact has no known
 // area, so it is hidden: a record the Reader dropped completely is never found (call).
@@ -49,7 +52,10 @@ const VISIBLE = `select p.id, p.record_id, p.body, r.title, r.doc_date,
    where p.brain_id = $1 and p.sensitivity <= $2
      and exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id)
      and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id
-                        and not coalesce(c.sensitivity <= $2 and c.section_code = any($3::text[]), false))`;
+                        and not coalesce(c.sensitivity <= $2 and c.section_code = any($3::text[]), false))
+     and not exists (select 1 from claim c join thing t on t.brain_id = c.brain_id and t.id in (c.about_id, c.to_id)
+                      where c.brain_id = $1 and c.record_id = p.record_id
+                        and not coalesce(t.sensitivity <= $2 and t.section_code = any($3::text[]), false))`;
 
 /** The best passages for the question's words, inside the asker's view, best first. */
 export async function findPassages(

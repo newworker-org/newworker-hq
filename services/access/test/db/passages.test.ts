@@ -43,20 +43,36 @@ describe("passages: who sees them, and the search", () => {
     )[0]?.id as string;
     return { record, passage };
   }
+  async function thing(name: string, section: string, kind = "company") {
+    return (
+      await asOwner<{ id: string }>(
+        "insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, $4) returning id::text",
+        [brain, kind, name, section],
+        true,
+      )
+    )[0]?.id as string;
+  }
   /** A fact read from a record's passage. */
   async function factOf(
     s: { record: string; passage: string },
-    o: { section?: string; stated?: number; trust?: string; state?: string; id?: string } = {},
+    o: {
+      section?: string;
+      stated?: number;
+      trust?: string;
+      state?: string;
+      id?: string;
+      about?: string;
+    } = {},
   ) {
     return (
       await asOwner<{ id: string }>(
         `insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id,
                             worker, worker_version, quote, trust, state, sensitivity_stated,
-                            check_verdict, checked_by_worker, checked_by_version, checked_at)
+                            check_verdict, checked_by_worker, checked_by_version, checked_at, about_id)
          values (coalesce($8::uuid, gen_random_uuid()), $1, 'fact', $2, 'Örnek', 'Örnek bilgi.', 'worker', $3, $4,
                  'ornek-reader', 1, 'Örnek bilgi.', $5, $6, $7,
                  case when $5 = 'checked' then 'holds' end, case when $5 = 'checked' then 'ornek-checker' end,
-                 case when $5 = 'checked' then 1 end, case when $5 = 'checked' then now() end)
+                 case when $5 = 'checked' then 1 end, case when $5 = 'checked' then now() end, $9::uuid)
          returning id::text`,
         [
           brain,
@@ -67,6 +83,7 @@ describe("passages: who sees them, and the search", () => {
           o.state ?? "live",
           o.stated ?? null,
           o.id ?? null,
+          o.about ?? null,
         ],
         true,
       )
@@ -105,6 +122,18 @@ describe("passages: who sees them, and the search", () => {
     await factOf(a, { section: "I" });
     expect(await find(2, ["B"], ["ihale"])).toEqual([]);
     expect(await find(2, ["B", "I"], ["ihale"])).toHaveLength(1);
+  });
+
+  it("a fact about a thing the asker may not see (area or level) hides the passage that may name it", async () => {
+    brain = await newBrain();
+    const area = await thing("Örnek Gizli Ad Ltd.", "I");
+    const a = await source("Örnek Gizli Ad Ltd. Bolu'da depo açtı.", 1);
+    await factOf(a, { about: area });
+    const person = await thing("Örnek Kişi", "B", "role");
+    const b = await source("Örnek Kişi Bolu'da depo açtı.", 1);
+    await factOf(b, { about: person });
+    expect(await find(2, ["B"], ["Bolu'da"])).toEqual([]);
+    expect(await find(3, ["B", "I"], ["Bolu'da"])).toHaveLength(2);
   });
 
   it("a draft or a retired fact outside the view hides the passage too", async () => {
