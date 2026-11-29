@@ -246,6 +246,7 @@ describe("the marking sheet", () => {
   const sheet = renderSheet({
     runId: "11111111-1111-4111-8111-111111111111",
     brain: "ornek-sirket",
+    exam: "brain",
     startedAt: "2026-11-28T10:00:00Z",
     questions: [
       {

@@ -28,6 +28,7 @@ export type SheetQuestion = {
 export type SheetInput = {
   runId: string;
   brain: string;
+  exam: string;
   startedAt: string;
   questions: SheetQuestion[];
 };
@@ -37,7 +38,7 @@ const q = (v: string) => JSON.stringify(v);
 /** The text of a sheet. Strings go in as JSON, which YAML reads as it is. */
 export function renderSheet(input: SheetInput): string {
   const out: string[] = [
-    `# Exam marking sheet. Run ${input.runId}, started ${input.startedAt}.`,
+    `# Exam marking sheet. Exam ${input.exam}, run ${input.runId}, started ${input.startedAt}.`,
     "# For each question fill in four things:",
     "#   mark:    right, partly, wrong or missed (missed = it refused a question it could answer)",
     "#   made_up: true if the Known part says something no source says",
@@ -47,6 +48,7 @@ export function renderSheet(input: SheetInput): string {
     "# One made-up answer or one leak fails the exam, whatever the score.",
     `run: ${q(input.runId)}`,
     `brain: ${q(input.brain)}`,
+    `exam: ${q(input.exam)}`,
     "questions:",
   ];
   for (const x of input.questions) {

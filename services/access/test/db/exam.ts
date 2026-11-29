@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
@@ -16,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { engineExam } from "../../src/cli/engine-exam.js";
 import { workersSync } from "../../src/cli/workers-sync.js";
 import { createExamData, type ExamData } from "../../src/data/exam.js";
 import { createData, type Data } from "../../src/data/index.js";
@@ -1056,6 +1058,176 @@ export function examTests() {
         expect(refused).toHaveLength(2);
         // One model call, no other: nothing was sent to the address in the file.
         expect(fake.sent).toHaveLength(1);
+      });
+    });
+
+    describe("naming the exam on the command line (H1)", () => {
+      const env = { ACCESS_DATABASE_URL: ACCESS_URL, ANTHROPIC_API_KEY: "sk-ant-ornek-deneme" };
+      const one = { lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 };
+      const outDir = () => join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam");
+      /** The command as a person types it. The file is written to a temp folder first. */
+      async function cli(args: string[], text?: string) {
+        const lines: string[] = [];
+        const file = join(mkdtempSync(join(tmpdir(), "hq-file-")), "sorular.yaml");
+        if (text !== undefined) writeFileSync(file, text);
+        const argv = args.map((a) => (a === "FILE" ? file : a));
+        const code = await engineExam(
+          env,
+          argv,
+          (l) => lines.push(l),
+          () => fake,
+          { answerer: standInAnswerer(new Map()) },
+        );
+        return { code, text: lines.join("\n") };
+      }
+      const examsOf = (brain: string) =>
+        asOwner<{ exam: string; body: string }>(
+          "select exam, body from exam_question where brain_id = $1 order by exam, body",
+          [brain],
+          true,
+        );
+      /** Two sets in one Brain: the same two questions under "brain", two more under "team". */
+      async function twoSets() {
+        const brain = await newBrain();
+        await cli(["load", "FILE", "--brain", brain.slug, "--by", by, "--any-mix"], examFile(one));
+        const team = examFile(one, (kind, i) => ({
+          question: `Örnek ikinci soru ${kind} ${i + 1}?`,
+        }));
+        await cli(
+          ["load", "FILE", "--brain", brain.slug, "--by", by, "--exam", "team", "--any-mix"],
+          team,
+        );
+        return brain;
+      }
+      const marked = (brain: string) =>
+        asOwner<{ exam: string }>(
+          `select q.exam from exam_mark m join exam_question q on q.id = m.question_id and q.brain_id = m.brain_id
+           where m.brain_id = $1`,
+          [brain],
+          true,
+        );
+
+      it("load --exam team on a file that says exam: brain loads as team and says the one line", async () => {
+        const brain = await newBrain();
+        const text = JSON.stringify({ exam: "brain", ...JSON.parse(examFile(one)) });
+        const out = await cli(
+          ["load", "FILE", "--brain", brain.slug, "--by", by, "--exam", "team", "--any-mix"],
+          text,
+        );
+        expect(out.code).toBe(0);
+        expect(out.text).toContain("The file says exam brain; loading as exam team.");
+        expect((await examsOf(brain.id)).map((r) => r.exam)).toEqual(["team", "team"]);
+      });
+
+      it("load without --exam uses the file's own exam line", async () => {
+        const brain = await newBrain();
+        const text = JSON.stringify({ exam: "system", ...JSON.parse(examFile(one)) });
+        const out = await cli(
+          ["load", "FILE", "--brain", brain.slug, "--by", by, "--any-mix"],
+          text,
+        );
+        expect(out.code).toBe(0);
+        expect(out.text).not.toContain("The file says");
+        expect((await examsOf(brain.id)).map((r) => r.exam)).toEqual(["system", "system"]);
+      });
+
+      it("an exam name the table does not have is refused in plain words, writing nothing", async () => {
+        const brain = await newBrain();
+        const out = await cli(
+          ["load", "FILE", "--brain", brain.slug, "--by", by, "--exam", "ikinci", "--any-mix"],
+          examFile(one),
+        );
+        expect(out.code).toBe(2);
+        expect(out.text).toContain(
+          'There is no exam called "ikinci". The names are: brain, team, system.',
+        );
+        expect(await examsOf(brain.id)).toEqual([]);
+      });
+
+      it("the same question text in two exams of one Brain loads into both", async () => {
+        const brain = await newBrain();
+        await cli(["load", "FILE", "--brain", brain.slug, "--by", by, "--any-mix"], examFile(one));
+        const out = await cli(
+          ["load", "FILE", "--brain", brain.slug, "--by", by, "--exam", "team", "--any-mix"],
+          examFile(one),
+        );
+        expect(out.code).toBe(0);
+        expect(out.text).toMatch(/exam team: 2 questions loaded, frozen. 0 were there already/);
+        expect((await examsOf(brain.id)).map((r) => r.exam)).toEqual([
+          "brain",
+          "brain",
+          "team",
+          "team",
+        ]);
+      });
+
+      it("guard --exam team checks that set's questions, not brain's", async () => {
+        const brain = await twoSets();
+        // A passage that holds a question of "team" only.
+        await passage(brain.id, "Örnek ikinci soru lookup 1? diye bir not yazılmış.");
+        const team = await cli(["guard", "--brain", brain.slug, "--exam", "team"]);
+        expect(team.code).toBe(1);
+        expect(team.text).toMatch(/LEAK/);
+        const plain = await cli(["guard", "--brain", brain.slug]);
+        expect(plain.code).toBe(0);
+        expect(plain.text).toMatch(/against 2 questions/);
+      });
+
+      it("run --exam team --any-mix runs the questions of team only", async () => {
+        const brain = await twoSets();
+        const dir = outDir();
+        const out = await cli([
+          "run",
+          "--brain",
+          brain.slug,
+          "--exam",
+          "team",
+          "--by",
+          by,
+          "--out",
+          dir,
+          "--any-mix",
+        ]);
+        expect(out.code).toBe(0);
+        expect(out.text).toMatch(/exam team: 2 questions/);
+        expect(await marked(brain.id)).toEqual([{ exam: "team" }, { exam: "team" }]);
+        const sheet = readFileSync(join(dir, readdirSync(dir)[0] ?? ""), "utf8");
+        expect(sheet).toMatch(/^# Exam marking sheet. Exam team, run /);
+        expect(sheet).toMatch(/^exam: "team"$/m);
+      });
+
+      it("run without --any-mix on a set without the mix still refuses", async () => {
+        const brain = await twoSets();
+        const out = await cli([
+          "run",
+          "--brain",
+          brain.slug,
+          "--exam",
+          "team",
+          "--by",
+          by,
+          "--out",
+          outDir(),
+        ]);
+        expect(out.code).toBe(1);
+        expect(out.text).toMatch(/does not have its mix/);
+        expect(await marked(brain.id)).toEqual([]);
+      });
+
+      it("run with no --exam still runs brain", async () => {
+        const brain = await twoSets();
+        const out = await cli([
+          "run",
+          "--brain",
+          brain.slug,
+          "--by",
+          by,
+          "--out",
+          outDir(),
+          "--any-mix",
+        ]);
+        expect(out.code).toBe(0);
+        expect(await marked(brain.id)).toEqual([{ exam: "brain" }, { exam: "brain" }]);
       });
     });
   });
