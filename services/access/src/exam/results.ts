@@ -151,7 +151,7 @@ export function view(r: Results): View {
     const x: View["exams"][number] = {
       name,
       value: NOT_MARKED,
-      aim: `${tr(r.aims.exam.score)} / ${tr(r.aims.exam.of)}, uydurma yok, sızıntı yok`,
+      aim: `${tr(result.aim)} / ${tr(result.questions)}, uydurma yok, sızıntı yok`,
       met: null,
       failLine: null,
       detail: [`İşaretlenen: ${tr(result.marked)} / ${tr(result.questions)}`],
@@ -298,7 +298,7 @@ export function renderPage(r: Results, when: Date): string {
 <h1>Sonuçlar</h1>
 <p class="quiet">Beyin: ${esc(r.brain)} · ${esc(when.toISOString().slice(0, 10))}</p>
 ${v.exams.map((e) => (e.failLine ? `<p class="fail">${esc(e.failLine)}</p>` : "")).join("")}
-<h2>Dört sayı</h2>
+<h2>Sayılar</h2>
 <table>
 <tr><th>Sayı</th><th>Değer</th><th>Hedef</th></tr>
 ${row("Doğru bilgiler", v.factsRight)}

@@ -1,11 +1,12 @@
 // Task E6, part 2: the samples and the plain results page, on a Brain made of made-up "Örnek" data.
 // Like exam.ts, this is not a test file of its own: model.test.ts calls sampleTests().
 
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { engineResults } from "../../src/cli/engine-results.js";
 import { createExamData, type ExamData } from "../../src/data/exam.js";
 import { createSampleData, MixedExamRun, type SampleData } from "../../src/data/exam-samples.js";
 import { readAims } from "../../src/exam/aims.js";
@@ -598,6 +599,19 @@ export function sampleTests() {
         const refused = await samples.markedRunsByExam(w.brain.id).catch((e: unknown) => e);
         expect(refused).toBeInstanceOf(MixedExamRun);
         expect((refused as MixedExamRun).runId).toBe(mixed);
+
+        // The command says it in plain words, exits 1 and writes no page.
+        const dir = out();
+        const page = join(dir, "sonuc.html");
+        const said: string[] = [];
+        const status = await engineResults(
+          { ACCESS_DATABASE_URL: ACCESS_URL },
+          ["--brain", w.brain.slug, "--marks", dir, "--out", page],
+          (line) => said.push(line),
+        );
+        expect(status).toBe(1);
+        expect(said.join("\n")).toContain(`Run ${mixed} has marks for more than one exam`);
+        expect(existsSync(page)).toBe(false);
       });
 
       it("one exam only works as before, and an exam with no marked run is left out", async () => {

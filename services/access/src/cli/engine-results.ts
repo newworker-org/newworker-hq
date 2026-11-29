@@ -68,7 +68,7 @@ export async function engineResults(
     } catch (cause) {
       if (!(cause instanceof MixedExamRun)) throw cause;
       say(
-        `Run ${cause.runId} has marks for two exams (${cause.exams.join(", ")}). The page does not mix exams, so it was not written.`,
+        `Run ${cause.runId} has marks for more than one exam (${cause.exams.join(", ")}). The page does not mix exams, so it was not written.`,
       );
       return 1;
     }

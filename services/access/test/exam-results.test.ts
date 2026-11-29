@@ -211,6 +211,18 @@ describe("the page names its exam", () => {
     expect(html).toContain("Takım sınavı");
   });
 
+  it("each exam shows its own aim over its own question count: 10 questions, aim 7", () => {
+    const r = results({
+      exams: [
+        { exam: "brain", run: "r1", marks: marks("right", 19) },
+        { exam: "team", run: "r2", marks: marks("right", 10) },
+      ],
+    });
+    const v = view(r);
+    expect(v.exams[0]?.aim).toBe("12 / 19, uydurma yok, sızıntı yok");
+    expect(v.exams[1]?.aim).toBe("7 / 10, uydurma yok, sızıntı yok");
+  });
+
   it("with no marked exam there is one plain row, not named after an exam", () => {
     const v = view(results({ exams: [] }));
     expect(v.exams).toHaveLength(1);
