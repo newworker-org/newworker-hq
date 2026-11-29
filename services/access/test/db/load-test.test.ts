@@ -4,15 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoadTestData, type LoadTestData } from "../../src/data/load-test.js";
 import { type Loaded, load, type Options, sealCheck, timeBrain } from "../../src/load-test/run.js";
-import {
-  ASKER,
-  factText,
-  makeFact,
-  makePlanted,
-  makeThings,
-  moveOutOfP,
-  shapesOf,
-} from "../../src/load-test/spread.js";
+import { ASKER, factText, makeFact, makePlanted, shapesOf } from "../../src/load-test/spread.js";
 import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, unique } from "./support.js";
 
@@ -22,7 +14,7 @@ describe("the load test measures soundly (L1)", () => {
   const o: Options = {
     facts: 2000,
     smallFacts: 300,
-    planted: 3,
+    planted: 20,
     noMatch: 2,
     runs: 1,
     cutMs: 60_000,
@@ -54,21 +46,22 @@ describe("the load test measures soundly (L1)", () => {
     expect(Array.from({ length: 50 }, (_, i) => makeFact(other, i))).not.toEqual(a);
   });
 
-  it("no planted fact sits under a thing the asker cannot see", () => {
-    const { big } = shapesOf(200_000, 2000, 1);
-    const planted = makePlanted(big, 20);
-    const things = moveOutOfP(makeThings(big), planted);
-    for (const p of planted) expect(things[p.about]?.section).not.toBe("P");
-    // The questions did not change: the names are the same as before the move.
-    expect(planted.map((p) => p.search.names)).toEqual(
-      makePlanted(big, 20).map((p) => p.search.names),
-    );
+  it("the asker can get every planted fact for its own question", async () => {
+    // Without moveOutOfP, planted 15 of this seed sits under a thing of area P: level 3, hidden.
+    for (const [i, p] of loaded.planted.entries()) {
+      const got = await data.find(loaded.bigId, ASKER, p.search, o.cutMs);
+      expect(got.over).toBe(false);
+      expect(
+        got.facts.map((f) => f.id),
+        `planted ${i + 1}`,
+      ).toContain(loaded.plantedIds[i]);
+    }
   });
 
   it("the planted facts exist in the big Brain and in no other", async () => {
-    expect(await data.countOf(loaded.bigId, loaded.plantedIds)).toBe(3);
+    expect(await data.countOf(loaded.bigId, loaded.plantedIds)).toBe(20);
     expect(await data.countOf(loaded.smallId, loaded.plantedIds)).toBe(0);
-    expect(await data.countFacts(loaded.bigId)).toBe(2003);
+    expect(await data.countFacts(loaded.bigId)).toBe(2020);
   });
 
   it("the small Brain's search never returns a fact of the big one", async () => {
