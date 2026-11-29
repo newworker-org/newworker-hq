@@ -143,7 +143,10 @@ describe("the command", () => {
   const parts = {
     data: { brainBySlug: async (s: string) => (s === "ornek" ? { id: "b1" } : null) },
     exam: {
-      latestKnown: async () => [...answers].map(([body, known]) => ({ body, known })),
+      latestKnown: async () => ({
+        run: { id: "r1", started_at: "2026-01-02" },
+        rows: [...answers].map(([body, known]) => ({ body, known })),
+      }),
     },
   } as never;
   const base = mkdtempSync(join(tmpdir(), "m2-"));
@@ -215,5 +218,76 @@ describe("the command", () => {
   it("keyMarks and keyLines work on the file's questions directly", () => {
     const rows = keyMarks(parse(file.questions), () => null);
     expect(keyLines(rows)[0]).toContain("Known filled 0 of 4");
+  });
+});
+
+describe("no text on load and guard (M2 fix 1)", () => {
+  const SECRET = "gizlisoru";
+  const person = { id: "p1", name: "Örnek Kişi" };
+  const brain = { id: "b1", slug: "ornek", state: "active" };
+  const text = (lines: string[]) => lines.join("\n");
+
+  it("a YAML error shows no line of the file", async () => {
+    const { loadExam } = await import("../src/exam/run.js");
+    const lines: string[] = [];
+    const parts = { data: {}, exam: {} } as never;
+    const bad = `questions:\n  - question: "${SECRET} nedir?"\n   kind: lookup\n    true_answer: gizlicevap\n`;
+    expect(
+      await loadExam(
+        parts,
+        { text: bad, slug: "ornek", by: "x", anyMix: true, exam: "system" },
+        (l) => lines.push(l),
+      ),
+    ).toBe(1);
+    expect(text(lines)).not.toMatch(/gizli/);
+  });
+
+  it("a frozen question is named by its position, never its words", async () => {
+    const { loadExam } = await import("../src/exam/run.js");
+    const { FrozenQuestion } = await import("../src/data/exam.js");
+    const lines: string[] = [];
+    const parts = {
+      data: {
+        brainBySlug: async () => brain,
+        personByEmail: async () => person,
+        sectionsOfBrain: async () => [{ code: "B" }],
+      },
+      exam: {
+        questions: async () => [],
+        loadQuestions: async () => {
+          throw new FrozenQuestion(1);
+        },
+      },
+    } as never;
+    const file = JSON.stringify({ questions: [asked({ question: `Örnek ${SECRET}?` })] });
+    expect(
+      await loadExam(
+        parts,
+        { text: file, slug: "ornek", by: "x", anyMix: true, exam: "system" },
+        (l) => lines.push(l),
+      ),
+    ).toBe(1);
+    expect(text(lines)).toContain("number 1");
+    expect(text(lines)).not.toContain(SECRET);
+  });
+
+  it("guard --quiet prints no words of a true answer; without it they are shown", async () => {
+    const { guardCommand } = await import("../src/exam/run.js");
+    const answer = "Örnek bir iki üç dört beş altı cümlesi";
+    const parts = {
+      data: { brainBySlug: async () => brain },
+      exam: {
+        questions: async () => [{ id: "q1", body: "Örnek kısa soru?", true_answer: answer }],
+        passagesPage: async (_b: string, after: string | null) =>
+          after ? [] : [{ id: "ps1", body: `Not: ${answer} diye geçer.` }],
+      },
+    } as never;
+    const quiet: string[] = [];
+    const loud: string[] = [];
+    await guardCommand(parts, { slug: "ornek", quiet: true }, (l) => quiet.push(l));
+    await guardCommand(parts, { slug: "ornek" }, (l) => loud.push(l));
+    expect(text(loud)).toMatch(/WARNING: question q1.*"[^"]+"/);
+    expect(text(quiet)).not.toMatch(/bir iki|"[^"]+"/);
+    expect(text(quiet)).toContain("WARNING: 1 place");
   });
 });

@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { refusedPath } from "../measure/file.js";
 import { keyLines, keyMarks } from "./key.js";
-import { readQuestionFile } from "./questions.js";
+import { problemPlaces, readQuestionFile } from "./questions.js";
 import type { ExamParts } from "./run.js";
 import { sentenceText } from "./run.js";
 
@@ -25,8 +25,7 @@ export async function keyMarkCommand(
   if (!read.ok) {
     // The reasons can quote the file, so only where it went wrong is shown (a place, not a text).
     say("The question file is not in the form. Places:");
-    for (const p of read.problems)
-      say(`  ${p.startsWith("not YAML") ? "not YAML" : p.split(":")[0]}`);
+    for (const p of problemPlaces(read.problems)) say(`  ${p}`);
     return 1;
   }
   const brain = await parts.data.brainBySlug(input.slug);
@@ -34,12 +33,13 @@ export async function keyMarkCommand(
     say(`There is no Brain "${input.slug}".`);
     return 1;
   }
-  const latest = new Map(
-    (await parts.exam.latestKnown(brain.id, input.exam)).map((r) => [
-      r.body,
-      r.known.map(sentenceText),
-    ]),
-  );
+  const newest = await parts.exam.latestKnown(brain.id, input.exam);
+  if (!newest.run) {
+    say(`Exam ${input.exam} of Brain ${brain.slug} has no run. Nothing was marked.`);
+    return 1;
+  }
+  say(`Marking run ${newest.run.id}, started ${newest.run.started_at}. Only this run counts.`);
+  const latest = new Map(newest.rows.map((r) => [r.body, r.known.map(sentenceText)]));
   const rows = keyMarks(read.file, (body) => latest.get(body) ?? null);
   const missing = rows.filter((_, i) => !latest.has(read.file.questions[i]?.question ?? ""));
   await mkdir(input.out, { recursive: true });

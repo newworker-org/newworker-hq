@@ -16,7 +16,13 @@ import { type LoopDeps, refuseWhenRunFull, runCapReached, tick } from "../work/r
 import { readAims } from "./aims.js";
 import { readNeverLoad, underNeverLoad } from "./folders.js";
 import { findLeaks, findQuestionCopies, type Leak, prepare } from "./guard.js";
-import { EXAM_NAMES, type ExamKind, mixProblems, readQuestionFile } from "./questions.js";
+import {
+  EXAM_NAMES,
+  type ExamKind,
+  mixProblems,
+  problemPlaces,
+  readQuestionFile,
+} from "./questions.js";
 import { scoreExam } from "./score.js";
 import { readSheet, renderSheet, type SheetQuestion } from "./sheet.js";
 
@@ -63,8 +69,8 @@ export async function loadExam(
 ): Promise<number> {
   const read = readQuestionFile(input.text);
   if (!read.ok) {
-    say("The question file is not in the form:");
-    for (const p of read.problems) say(`  ${p}`);
+    say("The question file is not in the form. Places:");
+    for (const p of problemPlaces(read.problems)) say(`  ${p}`);
     return 1;
   }
   const { file } = read;
@@ -180,17 +186,27 @@ export async function guardBrain(
 /** pnpm engine:exam guard --brain <slug> [--exam <name>]. */
 export async function guardCommand(
   parts: ExamParts,
-  input: { slug: string; exam?: string },
+  input: { slug: string; exam?: string; quiet?: boolean },
   say: (line: string) => void,
 ): Promise<number> {
   const found = await who(parts, input.slug, null, say);
   if (!found) return 1;
   const g = await guardBrain(parts, found.brain.id, input.exam ?? "brain");
-  return sayGuard(g, say);
+  return sayGuard(g, say, input.quiet);
 }
 
-function sayGuard(g: Awaited<ReturnType<typeof guardBrain>>, say: (line: string) => void): number {
-  for (const l of g.warnings.slice(0, 20)) {
+/** "quiet": counts only. The words of a true answer are never printed. */
+function sayGuard(
+  g: Awaited<ReturnType<typeof guardBrain>>,
+  say: (line: string) => void,
+  quiet = false,
+): number {
+  if (quiet && g.warnings.length > 0) {
+    say(
+      `WARNING: ${g.warnings.length} place(s) where a passage holds five words of a true answer.`,
+    );
+  }
+  for (const l of quiet ? [] : g.warnings.slice(0, 20)) {
     say(
       `WARNING: question ${l.question}, passage ${l.passage} holds five words of its true answer: "${l.words}"`,
     );
@@ -265,6 +281,7 @@ export async function runExam(
     outDir: string;
     exam?: string;
     anyMix?: boolean;
+    quiet?: boolean;
   },
   say: (line: string) => void,
 ): Promise<RunResult> {
@@ -303,7 +320,7 @@ export async function runExam(
     return none;
   }
   const guard = await guardBrain(parts, brain.id, examName);
-  sayGuard(guard, say);
+  sayGuard(guard, say, input.quiet);
   if (guard.leaks.length > 0) {
     say("The exam was not run.");
     return none;

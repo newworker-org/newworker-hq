@@ -33,6 +33,7 @@ const USAGE = [
   "  pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]",
   `  <name> is one of: ${EXAM_NAMES.join(", ")}. The default is brain (for load: the file's own exam line).`,
   "  pnpm engine:exam key-mark --brain <slug> --exam <name> --file <questions.yaml> --out <folder>",
+  "  --quiet (guard, run): counts only on screen, no words of any true answer.",
   "  pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]",
 ];
 
@@ -63,7 +64,11 @@ export async function engineExam(
   handlers?: Record<string, Handler>,
 ): Promise<number> {
   const [command, ...tail] = args;
-  const p = parse(tail, ["--brain", "--by", "--out", "--exam", "--file"], ["--any-mix", "--again"]);
+  const p = parse(
+    tail,
+    ["--brain", "--by", "--out", "--exam", "--file"],
+    ["--any-mix", "--again", "--quiet"],
+  );
   const brain = p?.values.get("--brain");
   const by = p?.values.get("--by");
   const exam = p?.values.get("--exam");
@@ -132,7 +137,8 @@ export async function engineExam(
         say,
       );
     }
-    if (command === "guard" && brain) return await guardCommand(parts, { slug: brain, exam }, say);
+    if (command === "guard" && brain)
+      return await guardCommand(parts, { slug: brain, exam, quiet: p.on.has("--quiet") }, say);
     if (command === "marks" && file && by) {
       return await writeMarks(parts, { file, by, again: p.on.has("--again") }, say);
     }
@@ -151,6 +157,7 @@ export async function engineExam(
           by: by ?? null,
           exam,
           anyMix: p.on.has("--any-mix"),
+          quiet: p.on.has("--quiet"),
           outDir: p.values.get("--out") ?? join(REPO_ROOT, "exam", "runs"),
         },
         say,

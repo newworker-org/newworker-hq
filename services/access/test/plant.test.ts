@@ -189,6 +189,17 @@ describe("score: the thing's name with or without its leading Örnek (M2)", () =
     expect(under("Örnek Gıda")).toBe("caught_wrong");
     expect(right("Metal Atlas")).toBe("caught_right");
     expect(right("Örnek")).toBe("caught_wrong");
+    const planted3 = { ...fact, subject: "Örnek Lojistik Depo" };
+    const mid = run(
+      [planted3],
+      [
+        claim({
+          thing: "Lojistik Örnek Depo",
+          quote: fact.sentence.replace("Örnek Metal Atlas", "Örnek Lojistik Depo"),
+        }),
+      ],
+    );
+    expect(mid.rows[0]?.result).toBe("caught_wrong"); // Örnek in the middle is not stripped
   });
 });
 

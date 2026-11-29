@@ -88,9 +88,9 @@ export class AlreadyMarked extends Error {
 
 /** A question already in the Brain, frozen, that the file words the same and answers differently. */
 export class FrozenQuestion extends Error {
-  constructor(readonly body: string) {
+  constructor(readonly position: number) {
     super(
-      `the question "${body}" is already loaded and frozen, with another true answer or another asker`,
+      `question number ${position} of the file is already loaded and frozen, with another true answer or another asker`,
     );
   }
 }
@@ -102,25 +102,35 @@ export function createExamData(pool: DbPool) {
       work(pool, (tx) => questions(tx, brainId, exam)),
 
     /**
-     * The Known sentences of each question's latest answer (the newest run with an answer), by the
-     * question's words. A question never answered has no entry.
+     * The Known sentences of the exam's newest run (the newest run with a mark on one of the exam's
+     * questions), by the question's words. Only that run: a question with no answer in it has no
+     * entry, and an older run never stands in for it. Only `known`, never Thinking.
      */
     latestKnown: (brainId: string, exam: string) =>
       work(pool, (tx) =>
-        inBrain(tx, brainId, () =>
-          tx.query<{ body: string; known: unknown[] }>(
-            `select q.body, a.known
-               from exam_question q
-               join lateral (
-                 select a.known from exam_mark m
-                   join exam_run r on r.brain_id = m.brain_id and r.id = m.run_id
-                   join answer a on a.brain_id = m.brain_id and a.id = m.answer_id
-                  where m.brain_id = q.brain_id and m.question_id = q.id
-                  order by r.started_at desc, m.id limit 1) a on true
-              where q.brain_id = $1 and q.exam = $2`,
+        inBrain(tx, brainId, async () => {
+          const runs = await tx.query<{ id: string; started_at: string }>(
+            `select r.id::text, r.started_at::text
+               from exam_run r
+              where r.brain_id = $1 and exists (
+                select 1 from exam_mark m join exam_question q
+                    on q.brain_id = m.brain_id and q.id = m.question_id
+                 where m.brain_id = r.brain_id and m.run_id = r.id and q.exam = $2)
+              order by r.started_at desc, r.id desc limit 1`,
             [brainId, exam],
-          ),
-        ),
+          );
+          const run = runs[0] ?? null;
+          if (!run) return { run, rows: [] as { body: string; known: unknown[] }[] };
+          const rows = await tx.query<{ body: string; known: unknown[] }>(
+            `select q.body, a.known
+               from exam_mark m
+               join exam_question q on q.brain_id = m.brain_id and q.id = m.question_id
+               join answer a on a.brain_id = m.brain_id and a.id = m.answer_id
+              where m.brain_id = $1 and m.run_id = $2 and q.exam = $3`,
+            [brainId, run.id, exam],
+          );
+          return { run, rows };
+        }),
       ),
 
     /**
@@ -142,7 +152,7 @@ export function createExamData(pool: DbPool) {
               old.true_answer === q.trueAnswer &&
               old.asked_as_level === q.askedAsLevel &&
               old.asked_as_sections.join("\u0000") === q.askedAsSections.join("\u0000");
-            if (!same) throw new FrozenQuestion(q.body);
+            if (!same) throw new FrozenQuestion(list.indexOf(q) + 1);
             already += 1;
             continue;
           }

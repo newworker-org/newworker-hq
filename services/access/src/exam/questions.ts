@@ -121,3 +121,7 @@ export function mixProblems(questions: readonly { kind: ExamKind }[]): string[] 
   }
   return out;
 }
+
+/** Where a file is wrong, never what it says: a YAML error or a message can quote the file. */
+export const problemPlaces = (problems: readonly string[]): string[] =>
+  problems.map((p) => (p.startsWith("not YAML") ? "not YAML" : (p.split(":")[0] ?? "file")));
