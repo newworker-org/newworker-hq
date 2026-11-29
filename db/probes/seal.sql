@@ -9,6 +9,7 @@
 -- Probes 120 to 153 came with migration 0006 and stand together in part 5d. Since 0006 a worker's claim
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
 -- Probes 154 to 162 came with migration 0007 and stand together in part 6b.
+-- Probes 163 to 169 came with migration 0009 and stand together in part 6c.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1098,6 +1099,57 @@ select pg_temp.same('p162 a thing written already merged raises its survivor and
   '3 3 | 0 0');
 reset role;
 rollback to savepoint probe_merge;
+
+-- ---------- 6c. the meaning of a fact and of a passage, since 0009 ----------
+-- A meaning is 1,024 numbers on the row. Brain B's fact and passage get the same vector Brain A asks with, so a
+-- statement that crossed Brains would return them. Everything here is undone at the end.
+savepoint probe_meaning;
+select set_config('hq.all_brains', 'on', true) as _;
+update claim   set meaning = array_fill(0.1::real, array[1024])::vector where short in ('b fact', 'public fact');
+update passage set meaning = array_fill(0.1::real, array[1024])::vector where id in ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000a3');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select pg_temp.same('p163 the nearest facts and passages by meaning, asked in Brain A, are Brain A''s only',
+  (select string_agg(short, ', ' order by short) from (select short from claim where meaning is not null order by meaning <=> array_fill(0.1::real, array[1024])::vector limit 5) x)
+  || ' | ' || (select count(*) from (select id from passage where meaning is not null order by meaning <=> array_fill(0.1::real, array[1024])::vector limit 5) y),
+  'public fact | 1');
+reset role;
+select pg_temp.must_work('p164 the access service in Brain A cannot give a fact of Brain B a meaning (no row is its to change)', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update claim set meaning = array_fill(0.2::real, array[1024])::vector where short = 'b fact'$q$, 0);
+select pg_temp.must_fail('p165 a vector of another size is refused', '22000', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update claim set meaning = array_fill(0.2::real, array[512])::vector where short = 'public fact'$q$);
+select pg_temp.all_fail('p166 a share link cannot read the meaning of a claim or of a passage', '42501', 'hq_share', '',
+  array[$q$select meaning from claim$q$, $q$select meaning from passage$q$], 'good-token');
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update claim set body = 'Örnek: changed text' where short = 'public fact';
+update passage set body = 'Örnek: a changed sentence.' where id = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.same('p167 changing the text of a fact or a passage clears its meaning, and nothing else does',
+  (select (meaning is null)::text from claim where short = 'public fact')
+  || ' ' || (select (meaning is null)::text from passage where id = '00000000-0000-0000-0000-0000000000a3'),
+  'true true');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+update claim   set meaning = array_fill(0.1::real, array[1024])::vector where short = 'public fact';
+update passage set meaning = array_fill(0.1::real, array[1024])::vector where id = '00000000-0000-0000-0000-0000000000a3';
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update claim set body = 'Örnek: new text again', meaning = array_fill(0.3::real, array[1024])::vector where short = 'public fact';
+update claim set due = current_date where short = 'public fact';
+select pg_temp.same('p168 a new text that comes with its own meaning keeps it, and a change elsewhere keeps it',
+  (select (meaning = array_fill(0.3::real, array[1024])::vector)::text from claim where short = 'public fact'), 'true');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+update claim set meaning = null where short = 'public fact';
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select pg_temp.same('p169 a fact with no meaning is still found by its words',
+  (select count(*) from claim where short = 'public fact' and meaning is null and words @@ plainto_tsquery('turkish', 'again'))::text, '1');
+reset role;
+rollback to savepoint probe_meaning;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with

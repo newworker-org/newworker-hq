@@ -194,6 +194,9 @@ export const passage = z.object({
   // the search. Never write them.
   words: text,
   words_plain: text,
+  // 0009. The meaning of the body: 1,024 numbers, read as text ("[0.1,...]"), or null (no meaning
+  // yet: found by words only). Written by the fill command and the model call, never by a person.
+  meaning: text.nullable(),
 });
 
 // ---------- things and claims ----------
@@ -270,6 +273,8 @@ export const claim = z.object({
   // 0008. The words of body and quote, worked out and stored by the database. Never write them.
   words: text,
   words_plain: text,
+  // 0009. The meaning of body and quote: 1,024 numbers, read as text, or null. See passage.meaning.
+  meaning: text.nullable(),
 });
 
 /**

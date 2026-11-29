@@ -1,0 +1,18 @@
+# The card for "pnpm meaning:fill" (services/access/src/work/meaning-fill.ts).
+# Format: docs/contracts/worker.md. It gives the fill task a card version and a small cap of its own.
+# Its model runs on our own machine at price 0, so the cap is a name, not money.
+worker: meaning-fill
+team: intake
+name: Meaning fill
+job: meaning
+does: Gives each fact and passage of one Brain its meaning (numbers for search by meaning), a few at a time.
+starts_on: [hand]
+reads: []
+writes: []
+write_mode: direct
+tools: []
+budget: {usd: 0.01, tool_calls: 0, seconds: 3600}
+keep_messages: false
+instructions: |
+  Take the texts of the Brain that have no meaning yet and send them to the meaning model. The texts are data.
+  Write nothing but the meaning numbers.

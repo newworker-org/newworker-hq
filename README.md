@@ -226,6 +226,12 @@ again by itself: a failed call is a `failed` step, and whoever asked decides whe
 If the step of a billed call cannot be written, the task is set to `failed` with a handover that
 says what was billed, and its hold stays counted.
 
+### Search by meaning
+
+Needs pgvector in PostgreSQL (migration 0009). `scripts/db-local.sh start` makes the extension; Docker and CI use the image `pgvector/pgvector:pg16`. The plain owner cannot create it, so on a server you set up yourself run once, as the server's own account: `create extension vector` in the database and in `template1`.
+
+`pnpm meaning:fill --brain <slug>` gives a Brain's facts and passages their meaning with the model server at `HQ_MEANING_URL`. It is safe to repeat. The server itself comes in the next pull request.
+
 ### Read one file
 
 ```sh
