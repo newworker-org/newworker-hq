@@ -17,14 +17,35 @@ export const longWords = (text: string): Set<string> =>
  * The stem of a long word: its first 5 letters (call). Turkish adds endings ("firması",
  * "firmasının"), and the search stems words, so two words with the same first 5 letters are one
  * word for the reworded check.
+ *
+ * Turkish also softens a last consonant before an ending: hesap/hesabı, kitap/kitabı, kanat/kanadı,
+ * ağaç/ağacı, renk/rengi. So the 5th letter is mapped back before the stems are compared, on both
+ * sides: b to p, d to t, g (and ğ) to k. (c and ç are one letter here already: accents go first.)
+ *
+ * Words under 5 letters (call): a word of exactly 4 letters, like "renk", is compared by the whole
+ * word with a longer word whose 5th letter is a vowel and whose first 4 letters, softened, give
+ * it ("rengi" gives "renk"). A word of 3 letters or fewer never counts. "bilgi" and "bilgisayar"
+ * share (same first 5 letters); the check keeps that, so it calls a question reworded less often.
  */
 export const STEM = 5;
-const stem = (w: string) => [...w].slice(0, STEM).join("");
+const SOFT: Record<string, string> = { b: "p", d: "t", g: "k" };
+const soften = (letters: string[]) =>
+  letters.map((l, i) => (i === letters.length - 1 ? (SOFT[l] ?? l) : l)).join("");
+const VOWELS = "aeiouâîû";
+/** The keys a word answers to. Two words share when one key is the same. */
+const keysOf = (w: string): string[] => {
+  const l = [...w];
+  if (l.length === 4) return [`4:${w}`];
+  if (l.length < STEM) return [];
+  const keys = [`${STEM}:${soften(l.slice(0, STEM))}`];
+  if (VOWELS.includes(l[4] as string)) keys.push(`4:${soften(l.slice(0, 4))}`);
+  return keys;
+};
 
-/** The long words of a question that share a stem with a long word of these texts. Empty: none. */
+/** The long words of a question that share a stem with a word of these texts. Empty: none. */
 export function sharedLongWords(question: string, texts: string[]): string[] {
-  const theirs = new Set(texts.flatMap((t) => [...longWords(t)].map(stem)));
-  return [...longWords(question)].filter((w) => theirs.has(stem(w))).sort();
+  const theirs = new Set(texts.flatMap((t) => wordsOf(t).flatMap(keysOf)));
+  return [...longWords(question)].filter((w) => keysOf(w).some((k) => theirs.has(k))).sort();
 }
 
 /** A number as digits only: "5.000,50" and "5000 50" both come out "500050". */

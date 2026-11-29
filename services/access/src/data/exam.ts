@@ -102,6 +102,28 @@ export function createExamData(pool: DbPool) {
       work(pool, (tx) => questions(tx, brainId, exam)),
 
     /**
+     * The Known sentences of each question's latest answer (the newest run with an answer), by the
+     * question's words. A question never answered has no entry.
+     */
+    latestKnown: (brainId: string, exam: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, () =>
+          tx.query<{ body: string; known: unknown[] }>(
+            `select q.body, a.known
+               from exam_question q
+               join lateral (
+                 select a.known from exam_mark m
+                   join exam_run r on r.brain_id = m.brain_id and r.id = m.run_id
+                   join answer a on a.brain_id = m.brain_id and a.id = m.answer_id
+                  where m.brain_id = q.brain_id and m.question_id = q.id
+                  order by r.started_at desc, m.id limit 1) a on true
+              where q.brain_id = $1 and q.exam = $2`,
+            [brainId, exam],
+          ),
+        ),
+      ),
+
+    /**
      * Writes questions, frozen, all or none. A question already in the Brain (same exam, same
      * words) is not written again and is counted as "already".
      */

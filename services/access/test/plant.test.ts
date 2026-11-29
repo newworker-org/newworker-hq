@@ -171,6 +171,27 @@ const run = (p: Plant[], claims: ClaimRow[], steps: { error: string | null }[] =
     () => steps,
   );
 
+describe("score: the thing's name with or without its leading Örnek (M2)", () => {
+  const right = (thing: string) =>
+    run([fact], [claim({ thing, quote: fact.sentence })]).rows[0]?.result;
+  const planted = { ...fact, subject: "Örnek Lojistik", sentence: fact.sentence };
+  const under = (thing: string) =>
+    run(
+      [planted],
+      [claim({ thing, quote: fact.sentence.replace("Örnek Metal Atlas", "Örnek Lojistik") })],
+    ).rows[0]?.result;
+  it("the Reader's name without the leading Örnek is the right thing", () => {
+    expect(under("Lojistik")).toBe("caught_right");
+    expect(under("ÖRNEK LOJİSTİK")).toBe("caught_right");
+  });
+  it("only the leading word, only that word", () => {
+    expect(under("Lojistik Örnek")).toBe("caught_wrong");
+    expect(under("Örnek Gıda")).toBe("caught_wrong");
+    expect(right("Metal Atlas")).toBe("caught_right");
+    expect(right("Örnek")).toBe("caught_wrong");
+  });
+});
+
 describe("score: facts", () => {
   it("a Checked fact under the planted subject is caught under the right thing (names are folded)", () => {
     const s = run([fact], [claim({ thing: "ÖRNEK METAL ATLAS" })]);

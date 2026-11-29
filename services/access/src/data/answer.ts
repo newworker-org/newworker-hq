@@ -7,7 +7,19 @@
 // Case: the stored text is folded in the statement (work/fold.ts, the letter pairs are parameters)
 // and the asker's words and names in code, so the database's language setting does not matter.
 
-import { CAPITALS, fold, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
+import {
+  CAPITALS,
+  fold,
+  foldSql,
+  LATIN_FROM,
+  LATIN_TO,
+  latinSql,
+  MARK_SPACES,
+  MARKS,
+  SMALLS,
+  unmark,
+  unmarkSql,
+} from "../work/fold.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** What the asker may see: the highest level and the area codes (as exam_question.asked_as_*). */
@@ -113,8 +125,11 @@ export async function findFacts(
       [brainId, view.level, view.sections, ids],
     );
     const near = next.map((n) => n.id);
-    const words = [...new Set(search.words.map(fold))].filter((w) => w.length > 0);
-    const exact = foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9);
+    // Quote marks become spaces on both sides (see MARKS), so “Örnek” is found by Örnek.
+    const words = [...new Set(search.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
+      (w) => w.length > 0,
+    );
+    const exact = unmarkSql(foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9), 12, 13);
     const rows = await tx.query<{
       id: string;
       kind: string;
@@ -198,6 +213,8 @@ export async function findFacts(
         SMALLS,
         LATIN_FROM,
         LATIN_TO,
+        MARKS,
+        MARK_SPACES,
       ],
     );
     return {

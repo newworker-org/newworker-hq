@@ -46,3 +46,20 @@ export const foldSql = (expression: string, from: number, to: number): string =>
  */
 export const latinSql = (folded: string, from: number, to: number): string =>
   `translate(${folded}, $${from}, $${to})`;
+
+/**
+ * Curly and angle quote marks. With no language setting PostgreSQL's text parser takes them for
+ * letters, so the word after a mark is stored with it and never found. Text that becomes words
+ * (a fact on the database side, a question in code) has each of them turned into a space first,
+ * the same marks both sides.
+ */
+export const MARKS = "\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019";
+export const MARK_SPACES = " ".repeat(MARKS.length);
+
+/** In code: the marks become spaces. */
+export const unmark = (text: string): string =>
+  [...text].map((c) => (MARKS.includes(c) ? " " : c)).join("");
+
+/** In SQL: `unmarkSql(expr, 12, 13)`, the two parameters being MARKS and MARK_SPACES. */
+export const unmarkSql = (expression: string, from: number, to: number): string =>
+  `translate(${expression}, $${from}, $${to})`;

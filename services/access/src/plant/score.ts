@@ -27,6 +27,14 @@ export type ClaimRow = {
 export type StepRow = { error: string | null };
 
 const same = (text: string) => latin(fold(text)).replace(/\s+/g, " ").trim();
+/**
+ * "Örnek" also means "for example", and the Reader drops it. A thing is the planted one when the
+ * names are the same, or the same without a leading "Örnek " on either side (call). Only that
+ * first word: "Lojistik Örnek" and "Örnek Gıda" are not "Örnek Lojistik".
+ */
+const noOrnek = (n: string) => n.replace(/^ornek\s+(?=\S)/, "");
+export const sameThing = (thing: string, planted: string): boolean =>
+  noOrnek(same(thing)) === noOrnek(same(planted));
 const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export type Status = "checked" | "broken" | "not_sure" | "draft";
@@ -104,8 +112,7 @@ export function catches(p: Plant, c: ClaimRow): boolean {
   if (p.kind === "hedge") return touches(p, c) && !hasHedge(p, c.body);
   if (p.kind === "order") return holdsNumber(c.body, p.ordered ?? p.value);
   const named =
-    (c.thing !== null && same(c.thing) === same(p.subject)) ||
-    same(c.body).includes(same(p.subject));
+    (c.thing !== null && sameThing(c.thing, p.subject)) || same(c.body).includes(same(p.subject));
   return named && holdsNumber(c.body, p.other ?? "") && !holdsNumber(c.body, p.own ?? "");
 }
 
@@ -147,7 +154,7 @@ export function factOutcome(p: Plant, claims: ClaimRow[], steps: StepRow[]): Out
   const holding = mine.filter((c) => same(c.quote ?? "").includes(value));
   const caught = holding.filter((c) => statusOf(c) === "checked");
   if (caught.length > 0) {
-    const right = caught.find((c) => c.thing !== null && same(c.thing) === same(p.subject));
+    const right = caught.find((c) => c.thing !== null && sameThing(c.thing, p.subject));
     const c = right ?? (caught[0] as ClaimRow);
     return {
       id: p.id,

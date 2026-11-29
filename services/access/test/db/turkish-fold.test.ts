@@ -131,6 +131,19 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
   });
   afterAll(() => pool?.end());
 
+  describe("curly and angle quote marks are spaces, on both sides (M2)", () => {
+    it("a fact “Örnek kelime” is found by Örnek, and by “Örnek” in the question", async () => {
+      const id = await fact("Belge “Mümtazkelime sözcüğü” dedi");
+      const two = await fact("Belge «Zeybekotu» ve Mümtaz’ın işi");
+      expect(await byWords("mümtazkelime")).toContain(id);
+      expect(await byWords("“Mümtazkelime”")).toContain(id);
+      expect(await byWords("sözcüğü”")).toContain(id);
+      expect(await byWords("zeybekotu")).toContain(two);
+      expect(await byWords("mümtaz")).toContain(two);
+      expect(await byWords("‘Mümtaz’in")).toContain(two);
+    });
+  });
+
   describe("words, both ways", () => {
     it.each(TABLE)("capitals %s are found by %s", async (capital, small) => {
       expect(await byWords(small)).toContain(stored.get(`C:${capital}`));

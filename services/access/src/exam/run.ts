@@ -16,7 +16,7 @@ import { type LoopDeps, refuseWhenRunFull, runCapReached, tick } from "../work/r
 import { readAims } from "./aims.js";
 import { readNeverLoad, underNeverLoad } from "./folders.js";
 import { findLeaks, findQuestionCopies, type Leak, prepare } from "./guard.js";
-import { type ExamKind, mixProblems, readQuestionFile } from "./questions.js";
+import { EXAM_NAMES, type ExamKind, mixProblems, readQuestionFile } from "./questions.js";
 import { scoreExam } from "./score.js";
 import { readSheet, renderSheet, type SheetQuestion } from "./sheet.js";
 
@@ -72,6 +72,12 @@ export async function loadExam(
   const examName = input.exam ?? file.exam;
   if (input.exam !== undefined && input.exam !== file.exam && read.named) {
     say(`The file says exam ${file.exam}; loading as exam ${input.exam}.`);
+  }
+  if (!(EXAM_NAMES as readonly string[]).includes(examName)) {
+    say(
+      `The exam name "${examName}" is not one of ${EXAM_NAMES.join(", ")}. Load it with --exam system.`,
+    );
+    return 1;
   }
   const found = await who(parts, input.slug, input.by, say);
   if (!found?.person) return 1;
