@@ -19,6 +19,11 @@ import {
 } from "../../src/work/fold.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
+// Every Turkish capital and small letter and every quote mark, each inside its own word.
+const LETTERS = [...CAPITALS, ...SMALLS].map((c) => `ka${c}ba`).join(" ");
+const QUOTED = [...MARKS].map((m) => `${m}ör${m}nek`).join(" ");
+const SAMPLE = `${LETTERS} ${QUOTED}`;
+
 describe("stored word lists (0008)", () => {
   let pool: ReturnType<typeof nodePool>;
   let brain = "";
@@ -81,8 +86,8 @@ describe("stored word lists (0008)", () => {
       (
         await asOwner<{ id: string }>(
           `insert into passage (record_id, brain_id, body, sensitivity)
-           values ($1, $2, 'İSTANBUL “Örnek” ŞİRKET ışık', 1) returning id::text`,
-          [record, brain],
+           values ($1, $2, $3, 1) returning id::text`,
+          [record, brain, SAMPLE],
           true,
         )
       )[0]?.id ?? "";
@@ -90,7 +95,7 @@ describe("stored word lists (0008)", () => {
   afterAll(() => pool?.end());
 
   it("the stored list of a fact equals the fold.ts expression, exact and plain", async () => {
-    const id = await claim("İSTANBUL’da “ÖRNEK” ŞİRKET ışık", "«Çağrı» Âlem");
+    const id = await claim(SAMPLE, SAMPLE);
     const folded = unmarkSql(foldSql("c.body || ' ' || coalesce(c.quote, '')", 1, 2), 3, 4);
     const [r] = await asOwner<{ same: boolean; plain: boolean; words: string }>(
       `select c.words = to_tsvector('turkish', ${folded}) as same,
@@ -101,8 +106,8 @@ describe("stored word lists (0008)", () => {
     );
     expect(r?.same).toBe(true);
     expect(r?.plain).toBe(true);
-    expect(r?.words).toContain("örnek");
-    expect(r?.words).not.toContain("’");
+    expect(r?.words).toContain("nek");
+    for (const m of MARKS) expect(r?.words).not.toContain(m);
   });
 
   it("the stored list of a passage equals the same expression", async () => {
@@ -168,6 +173,10 @@ describe("stored word lists (0008)", () => {
     expect(new Set(bodies.slice(2))).toEqual(
       new Set(["“Kuyumcu” defteri.", "Örnek tersane kaydı."]),
     );
+    // A word in plain letters finds the passage that holds it with Turkish letters (the plain list).
+    await claim("Örnek çalışma metni.");
+    const plain = (await data.findPassages(brain, view, { words: ["calisma"] })).passages;
+    expect(plain.map((p) => p.body)).toEqual(["Örnek çalışma metni."]);
     const search = sent.find((s) => s.includes("plainto_tsquery") && s.includes("passage")) ?? "";
     expect(search).toContain("v.words @@");
     expect(search).not.toContain("to_tsvector");
