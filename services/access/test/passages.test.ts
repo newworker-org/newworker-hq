@@ -81,6 +81,10 @@ describe("the window that is sent", () => {
     expect(p?.text).toContain("ambar sayımı 7 bin");
     expect(body.slice(p?.offset, (p?.offset ?? 0) + (p?.text.length ?? 0))).toBe(p?.text);
   });
+  it("a question word in quote marks still picks the window (M2's marks)", () => {
+    const [p] = trimPassages([found(body)], new Map(), ["“ambar”"]);
+    expect(p?.text).toContain("ambar sayımı 7 bin");
+  });
   it("a quote that is in the body but outside the window is refused", () => {
     const far = `Başka bilgi: kira bedeli 100 TL oldu. ${body}`;
     const [p] = trimPassages([found(far)], new Map(), ["ambar", "sayımı"]);

@@ -5,7 +5,7 @@
 
 import type { PacketFact } from "../data/answer.js";
 import { PASSAGE_WINDOW, PASSAGES_SENT, type PacketPassage } from "../data/passages.js";
-import { fold } from "./fold.js";
+import { fold, unmark } from "./fold.js";
 import { findAll } from "./quote.js";
 
 /** A passage as the model saw it: the ref it was given and the exact text that was sent. */
@@ -44,7 +44,7 @@ export function windowAt(
   max = PASSAGE_WINDOW,
 ): { text: string; offset: number } {
   if (body.length <= max) return { text: body, offset: 0 };
-  const stems = [...new Set(words.map(fold))]
+  const stems = [...new Set(words.flatMap((w) => unmark(fold(w)).split(/\s+/)))]
     .filter((w) => w.length > 0)
     .map((w) => w.slice(0, Math.max(3, w.length - 2)));
   const starts = [0];
