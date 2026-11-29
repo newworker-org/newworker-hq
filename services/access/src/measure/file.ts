@@ -4,9 +4,12 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
 import { z } from "zod";
-import { readNeverLoad, underNeverLoad } from "../exam/folders.js";
+import { readNeverLoad, realPath, underNeverLoad } from "../exam/folders.js";
+
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
 const Asker = z.object({
   level: z.number().int().min(1).max(4),
@@ -42,6 +45,11 @@ export type Question = QuestionFile["questions"][number];
 
 /** The list of folders a result may be written under, as the load reads it. Null: this path is fine. */
 export function refusedPath(path: string): string | null {
+  const real = realPath(path);
+  const root = realPath(REPO_ROOT);
+  if (real === root || real.startsWith(root + sep)) {
+    return `${path} is inside the repository. The file holds real company text and must never be committed, so nothing was written.`;
+  }
   return underNeverLoad(path, readNeverLoad()) === null
     ? `${path} is not under a folder on the never-load list (config/exam-folders.yaml), for example one named "exam". The file holds real company text, so nothing was written.`
     : null;

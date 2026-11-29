@@ -13,10 +13,18 @@ export const wordsOf = (text: string): string[] => plain(text).match(/[\p{L}\p{N
 export const longWords = (text: string): Set<string> =>
   new Set((plain(text).match(/\p{L}+/gu) ?? []).filter((w) => [...w].length >= 5));
 
-/** The long words a question shares with these texts. Empty: it shares none. */
+/**
+ * The stem of a long word: its first 5 letters (call). Turkish adds endings ("firması",
+ * "firmasının"), and the search stems words, so two words with the same first 5 letters are one
+ * word for the reworded check.
+ */
+export const STEM = 5;
+const stem = (w: string) => [...w].slice(0, STEM).join("");
+
+/** The long words of a question that share a stem with a long word of these texts. Empty: none. */
 export function sharedLongWords(question: string, texts: string[]): string[] {
-  const theirs = new Set(texts.flatMap((t) => [...longWords(t)]));
-  return [...longWords(question)].filter((w) => theirs.has(w)).sort();
+  const theirs = new Set(texts.flatMap((t) => [...longWords(t)].map(stem)));
+  return [...longWords(question)].filter((w) => theirs.has(stem(w))).sort();
 }
 
 /** A number as digits only: "5.000,50" and "5000 50" both come out "500050". */

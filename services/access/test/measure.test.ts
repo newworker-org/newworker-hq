@@ -1,12 +1,13 @@
 // Task Q1, the question measure: the pure parts. Made-up "Örnek" text only. The database parts
 // (make, found and used with the fake model) are test/db/measure.ts.
 
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readNeverLoad, underNeverLoad } from "../src/exam/folders.js";
 import { drawFacts } from "../src/measure/draw.js";
 import { refusedPath } from "../src/measure/file.js";
 import { foundIn, matches, type Source, tally } from "../src/measure/score.js";
-import { givesAway } from "../src/measure/text.js";
+import { givesAway, sharedLongWords } from "../src/measure/text.js";
 import { writeQuestion } from "../src/measure/write.js";
 import { MAX_FACTS } from "../src/work/answerer.js";
 
@@ -195,6 +196,58 @@ describe("found: is the source among the 40 sent", () => {
   });
 });
 
+describe("same source, stricter", () => {
+  const source: Source = {
+    id: "a",
+    quote: "bir iki üç dört beş altı yedi sekiz dokuz on",
+    file: "Sunum",
+    hash: "h1",
+  };
+
+  it("two files with one title and different hashes are two files", () => {
+    const other = { ...source, id: "b", hash: "h2" };
+    expect(matches(source, other)).toBeNull();
+  });
+
+  it("a short quote does not match a longer quote of the same file, either way", () => {
+    const short: Source = { id: "s", quote: "Örnek A.Ş.", file: "Sunum", hash: "h1" };
+    const long: Source = {
+      id: "l",
+      quote: "Örnek A.Ş. 2025 yılında Ankara'da yeni bir depo açtı",
+      file: "Sunum",
+      hash: "h1",
+    };
+    expect(matches(short, long)).toBeNull();
+    expect(matches(long, short)).toBeNull();
+    expect(foundIn(short, [long], MAX_FACTS).sent).toBeNull();
+  });
+
+  it("on the same Brain only the source's own id counts, a near quote of the same file does not", () => {
+    const near = { ...source, id: "c", quote: "bir iki üç dört beş altı yedi sekiz dokuz yeni" };
+    expect(matches(source, near)).toBe("same_file_quote");
+    expect(matches(source, near, true)).toBeNull();
+    expect(foundIn(source, [near, source], MAX_FACTS, true).sent).toMatchObject({
+      rank: 2,
+      how: "id",
+    });
+  });
+});
+
+describe("the reworded check reads Turkish endings", () => {
+  const texts = ["Örnek firması satışlarında büyüdü"];
+  it("a word with another ending is a shared word", () => {
+    expect(sharedLongWords("Örnek firmasının hacmi nedir?", texts)).toContain("firmasinin");
+    expect(sharedLongWords("Satışlar ne kadar arttı?", texts)).toEqual(["satislar"]);
+  });
+  it("a word of exactly 5 letters counts (the limit is 5, not 6)", () => {
+    expect(sharedLongWords("limon", ["limon"])).toEqual(["limon"]);
+    expect(sharedLongWords("elma", ["elma"])).toEqual([]);
+  });
+  it("other words are not shared", () => {
+    expect(sharedLongWords("Şirketin başkentteki tesisi", texts)).toEqual([]);
+  });
+});
+
 describe("the tally", () => {
   it("counts by mode, and a result that was not scored is in none", () => {
     const t = tally([
@@ -222,5 +275,10 @@ describe("the load guard", () => {
     expect(refusedPath("/work/notes/q1.yaml")).toMatch(/never-load/);
     expect(refusedPath("/work/exam/q1.yaml")).toBeNull();
     expect(refusedPath("/work/eval/q1.yaml")).toBeNull();
+  });
+  it("refuses a path inside the repository, also its own eval/ folder", () => {
+    const repo = join(import.meta.dirname, "..", "..", "..");
+    expect(refusedPath(join(repo, "eval", "q1.yaml"))).toMatch(/inside the repository/);
+    expect(refusedPath(join(repo, "exam", "q1.yaml"))).toMatch(/inside the repository/);
   });
 });

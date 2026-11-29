@@ -14,38 +14,53 @@ export type Candidate = Source;
 
 export type Match = "id" | "same_file_quote";
 
+/** Two hashes decide when both are there; a title only when one hash is missing (titles are not unique). */
 const sameFile = (a: Source, b: Source) =>
-  (a.hash !== null && a.hash === b.hash) || wordsOf(a.file).join(" ") === wordsOf(b.file).join(" ");
+  a.hash !== null && b.hash !== null
+    ? a.hash === b.hash
+    : wordsOf(a.file).join(" ") === wordsOf(b.file).join(" ");
 
-export function matches(source: Source, other: Candidate): Match | null {
+/**
+ * "idOnly": the source is a fact of the Brain being scored, so only itself is the source (a
+ * longer fact of the same file is another fact). On a Brain read anew the ids are new, so the file
+ * and the quote decide: the quotes must hold 80 percent of each other's words, both ways.
+ */
+export function matches(source: Source, other: Candidate, idOnly = false): Match | null {
   if (source.id === other.id) return "id";
-  if (sameFile(source, other) && quoteShare(source.quote, other.quote) >= SAME_QUOTE) {
-    return "same_file_quote";
-  }
-  return null;
+  if (idOnly || !sameFile(source, other)) return null;
+  return quoteShare(source.quote, other.quote) >= SAME_QUOTE &&
+    quoteShare(other.quote, source.quote) >= SAME_QUOTE
+    ? "same_file_quote"
+    : null;
 }
 
 /** The place (from 1) of the source in a ranked list, with how it matched, or null. */
 export function rankOf(
   source: Source,
   ranked: readonly Candidate[],
+  idOnly = false,
 ): { rank: number; how: Match } | null {
   for (const [i, c] of ranked.entries()) {
-    const how = matches(source, c);
+    const how = matches(source, c, idOnly);
     if (how) return { rank: i + 1, how };
   }
   return null;
 }
 
 /** The source in a fetched list: its place there, and again only if the first `max` (what is sent) hold it. */
-export function foundIn(source: Source, fetched: readonly Candidate[], max: number) {
-  const all = rankOf(source, fetched);
+export function foundIn(
+  source: Source,
+  fetched: readonly Candidate[],
+  max: number,
+  idOnly = false,
+) {
+  const all = rankOf(source, fetched, idOnly);
   return { all, sent: all !== null && all.rank <= max ? all : null };
 }
 
 /** Whether a fact named under a Known sentence is the source. Thinking and Not-sure never reach here. */
-export const named = (source: Source, knownFacts: readonly Candidate[]) =>
-  knownFacts.some((c) => matches(source, c) !== null);
+export const named = (source: Source, knownFacts: readonly Candidate[], idOnly = false) =>
+  knownFacts.some((c) => matches(source, c, idOnly) !== null);
 
 export type Tally = { of: number; hit: number };
 export type Result = { mode: "own_words" | "reworded"; hit: boolean | null; rank?: number | null };

@@ -45,7 +45,7 @@ export function measureTests() {
     let checkSays = true;
 
     /** The same six facts in a new Brain: new ids, the same files and quotes. */
-    async function newBrain() {
+    async function newBrain(base = 1) {
       const slug = unique("ornek-measure");
       const brain = (
         await asOwner<{ id: string }>(
@@ -90,12 +90,21 @@ export function measureTests() {
           )
         )[0]?.id as string;
         await asOwner(
-          `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id,
+          `insert into claim (id, brain_id, kind, about_id, section_code, short, body, origin, record_id,
                               passage_id, worker, worker_version, quote, trust, state, check_verdict,
                               checked_by_worker, checked_by_version, checked_at)
-           values ($1, 'fact', $2, 'B', $3, $4, 'worker', $5, $6, 'ornek-reader', 1, $4, 'checked',
+           values ($7::uuid, $1, 'fact', $2, 'B', $3, $4, 'worker', $5, $6, 'ornek-reader', 1, $4, 'checked',
                    'live', 'holds', 'ornek-checker', 1, now())`,
-          [brain, things.get(name), statement.slice(0, 40), statement, rec, passage],
+          [
+            brain,
+            things.get(name),
+            statement.slice(0, 40),
+            statement,
+            rec,
+            passage,
+            // Fixed ids: the draw sorts by id, so which facts are reworded is the same every run.
+            `00000000-0000-4000-8000-${String(base * 100 + i).padStart(12, "0")}`,
+          ],
           true,
         );
       }
@@ -256,7 +265,7 @@ export function measureTests() {
     });
 
     it("found: the same file scored on a Brain read anew (new ids) still finds the sources", async () => {
-      const again = await newBrain();
+      const again = await newBrain(2);
       expect(await found(parts, deps, { slug: again, file, ...room }, () => {})).toBe(0);
       const q = readQuestions(file);
       const own = q.questions.filter((x) => x.mode === "own_words").length;

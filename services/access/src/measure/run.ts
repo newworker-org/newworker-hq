@@ -181,6 +181,17 @@ export async function make(
 
 // ---------------------------------------------------------------- found
 
+/** The questions whose source fact is a fact of this Brain: only that fact is the source. */
+const ownIds = async (parts: Parts, brainId: string, file: { questions: Question[] }) =>
+  new Set(
+    (
+      await parts.measure.details(
+        brainId,
+        file.questions.map((q) => q.fact),
+      )
+    ).map((d) => d.id),
+  );
+
 const asSource = (q: Question): Source => ({
   id: q.fact,
   quote: q.quote,
@@ -208,6 +219,7 @@ export async function found(
       ? await askerOf(parts, s.brain.id, input.level ?? file.asker.level, input.sections)
       : file.asker;
   // A source that is a Checked fact of this Brain by id or by quote, whatever the packet holds.
+  const own = await ownIds(parts, s.brain.id, file);
   const rows: {
     id: string;
     mode: "own_words" | "reworded";
@@ -242,7 +254,12 @@ export async function found(
     const ranked = ids.map(
       (id): Source => detail.get(id) ?? { id, quote: "", file: "", hash: null },
     );
-    const { all: inFetched, sent: inPacket } = foundIn(asSource(q), ranked, MAX_FACTS);
+    const { all: inFetched, sent: inPacket } = foundIn(
+      asSource(q),
+      ranked,
+      MAX_FACTS,
+      own.has(q.fact),
+    );
     rows.push({
       id: q.id,
       mode: q.mode,
@@ -325,6 +342,7 @@ export async function used(
       ? await askerOf(parts, s.brain.id, input.level ?? file.asker.level, input.sections)
       : file.asker;
   const subset = usedSubset(file.questions, input.n ?? DEFAULT_USED, file.seed);
+  const own = await ownIds(parts, s.brain.id, file);
   const rows: {
     id: string;
     mode: "own_words" | "reworded";
@@ -365,7 +383,7 @@ export async function used(
     rows.push({
       id: q.id,
       mode: q.mode,
-      hit: named(asSource(q), named_),
+      hit: named(asSource(q), named_, own.has(q.fact)),
       said_known: answer.known.length > 0,
       known: answer.known.length,
     });
