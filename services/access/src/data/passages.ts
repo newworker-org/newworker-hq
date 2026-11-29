@@ -36,18 +36,19 @@ export type PacketPassage = {
   /** The whole text of the passage. The worker cuts the window it sends. */
   body: string;
   /**
-   * The record's fact with the highest level (then the lowest id). Put in the packet as "seen" when
-   * the passage is shown, so the answer's level, which the database works out from the facts of
-   * the packet, is never below the passage's.
+   * Every fact of the record (by id). Put in the packet as "seen" when the passage is shown, so the
+   * answer's level, which the database works out from the facts of the packet, follows each of
+   * them: a fact of the record that rises later hides the passage from a lower asker, and the
+   * answer must rise with it. One fact would not do. A big record means many rows per answer.
    */
-  anchor: string;
+  anchors: string[];
   score: number;
 };
 
 /** The passages the asker may see: the rule above. Takes $1 brain, $2 level, $3 areas. */
 const VISIBLE = `select p.id, p.record_id, p.body, r.title, r.doc_date,
-         (select c.id from claim c where c.brain_id = $1 and c.record_id = p.record_id
-           order by c.sensitivity desc, c.id limit 1) as anchor
+         (select array_agg(c.id::text order by c.id) from claim c
+           where c.brain_id = $1 and c.record_id = p.record_id) as anchors
     from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
    where p.brain_id = $1 and p.sensitivity <= $2
      and exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id)
@@ -74,7 +75,7 @@ export async function findPassages(
       title: string;
       doc_date: string | null;
       body: string;
-      anchor: string;
+      anchors: string[];
       score: number;
     }>(
       // q: the question's words, each on its own. m: one pass over the passages in view, the
@@ -111,7 +112,7 @@ export async function findPassages(
            from m
           order by score desc, m.doc_date desc nulls last, m.id
           limit $5)
-       select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchor::text, top.score
+       select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchors, top.score
          from top join v on v.id = top.id
         order by top.score desc, top.doc_date desc nulls last, top.id`,
       [
@@ -133,7 +134,7 @@ export async function findPassages(
         recordTitle: r.title,
         recordDate: r.doc_date,
         body: r.body,
-        anchor: r.anchor,
+        anchors: r.anchors,
         score: r.score,
       })),
     };

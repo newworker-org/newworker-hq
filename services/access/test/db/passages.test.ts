@@ -24,7 +24,7 @@ describe("passages: who sees them, and the search", () => {
     );
   }
   /** A record (stated level) and one passage with this text. */
-  async function source(text: string, level = 1, inBrain = brain) {
+  async function source(text: string, level = 1, inBrain = brain, id: string | null = null) {
     const record = (
       await asOwner<{ id: string }>(
         `insert into record (brain_id, kind, origin, title, state, sensitivity)
@@ -35,9 +35,9 @@ describe("passages: who sees them, and the search", () => {
     )[0]?.id as string;
     const passage = (
       await asOwner<{ id: string }>(
-        `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
-         values ($1, $2, 1, 0, $3, $4, 1) returning id::text`,
-        [record, inBrain, text.length, text],
+        `insert into passage (id, record_id, brain_id, page, start_char, end_char, body, sensitivity)
+         values (coalesce($5::uuid, gen_random_uuid()), $1, $2, 1, 0, $3, $4, 1) returning id::text`,
+        [record, inBrain, text.length, text, id],
         true,
       )
     )[0]?.id as string;
@@ -190,10 +190,21 @@ describe("passages: who sees them, and the search", () => {
     expect(found[1]?.score).toBeGreaterThan(found[2]?.score ?? 0);
   });
 
-  it("ties go to the newer record date, then the id; no word found gives nothing", async () => {
+  it("ties go to the newer record date, even against the id order", async () => {
     brain = await newBrain();
-    const old = await source("Örnek fatura ödeme günü.", 1);
-    const fresh = await source("Örnek fatura ödeme günü.", 1);
+    // The older record has the lower id: by id alone it would come first.
+    const old = await source(
+      "Örnek fatura ödeme günü.",
+      1,
+      brain,
+      "00000000-0000-4000-8000-0000000000a1",
+    );
+    const fresh = await source(
+      "Örnek fatura ödeme günü.",
+      1,
+      brain,
+      "ffffffff-0000-4000-8000-0000000000a2",
+    );
     await factOf(old);
     await factOf(fresh);
     await asOwner("update record set doc_date = '2020-01-01' where id = $1", [old.record], true);
@@ -202,19 +213,58 @@ describe("passages: who sees them, and the search", () => {
       fresh.passage,
       old.passage,
     ]);
+  });
+
+  it("a record with a date comes before one with none; equal in all, the lower id first", async () => {
+    brain = await newBrain();
+    const hi = await source(
+      "Örnek sipariş teslim notu.",
+      1,
+      brain,
+      "ffffffff-0000-4000-8000-0000000000b1",
+    );
+    const lo = await source(
+      "Örnek sipariş teslim notu.",
+      1,
+      brain,
+      "00000000-0000-4000-8000-0000000000b2",
+    );
+    const dated = await source(
+      "Örnek sipariş teslim notu.",
+      1,
+      brain,
+      "88888888-0000-4000-8000-0000000000b3",
+    );
+    for (const x of [hi, lo, dated]) await factOf(x);
+    await asOwner("update record set doc_date = '2020-01-01' where id = $1", [dated.record], true);
+    expect((await find(2, ["B"], ["sipariş"])).map((p) => p.id)).toEqual([
+      dated.passage,
+      lo.passage,
+      hi.passage,
+    ]);
+  });
+
+  it("no word found gives nothing", async () => {
+    brain = await newBrain();
+    const s = await source("Örnek fatura ödeme günü.", 1);
+    await factOf(s);
     expect(await find(2, ["B"], ["bulunmayankelime"])).toEqual([]);
     expect(await find(2, ["B"], [])).toEqual([]);
   });
 
-  it("the anchor is the record's highest-level fact, then the lowest id", async () => {
+  it("the anchors are every fact of the record, so a later rise of any one moves the answer", async () => {
     brain = await newBrain();
     const s = await source("Örnek abonelik ücreti yenilendi.", 1);
-    await factOf(s);
-    const high = await factOf(s, { stated: 3, id: "00000000-0000-4000-8000-0000000000bb" });
-    await factOf(s, { stated: 3, id: "00000000-0000-4000-8000-0000000000cc" });
+    const a = await factOf(s);
+    const b = await factOf(s);
+    const c = await factOf(s, { stated: 3 });
     const got = await find(4, ["B"], ["abonelik"]);
-    expect(got[0]?.anchor).toBe(high);
+    expect([...(got[0]?.anchors ?? [])].sort()).toEqual([a, b, c].sort());
     expect(got[0]?.recordTitle).toMatch(/^Örnek belge/);
+    // B rises to level 4 later: the passage is hidden at level 2, and B is one of the anchors.
+    await asOwner("update claim set sensitivity_stated = 4 where id = $1", [b], true);
+    expect(await find(3, ["B"], ["abonelik"])).toEqual([]);
+    expect((await find(4, ["B"], ["abonelik"]))[0]?.anchors).toContain(b);
   });
 
   it(`hands over at most ${PASSAGE_FETCH_CAP}`, async () => {
