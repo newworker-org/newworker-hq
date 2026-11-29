@@ -25,6 +25,7 @@ import type {
   DraftView,
   FoundFacts,
   NewStep,
+  PacketPassage,
   PassageRow,
   TakenTask,
   Verdict,
@@ -78,6 +79,11 @@ export type ClaimsWritten = {
 export type AnswerTools = {
   /** The checked facts of the asker's view for these names and words. Nothing above it is read. */
   find(view: AskerView, search: { names: string[]; words: string[] }): Promise<FoundFacts>;
+  /** The passages the asker may see for these words (src/data/passages.ts). */
+  findPassages(
+    view: AskerView,
+    search: { words: string[] },
+  ): Promise<{ passages: PacketPassage[] }>;
   /** The question in the answer row the task's maker wrote. */
   question(answerId: string): Promise<string>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
@@ -490,6 +496,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.findFacts(brainId(), view, search);
+        },
+        async findPassages(view, search) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.findPassages(brainId(), view, search);
         },
         async question(answerId) {
           await ready();

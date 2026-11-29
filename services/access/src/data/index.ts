@@ -402,7 +402,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: Parameters<typeof findFacts>[2],
       search: Parameters<typeof findFacts>[3],
     ) => work(pool, (tx) => findFacts(tx, brainId, view, search)),
-    /** Passages beside facts (task S1a). Nothing calls it yet; the Answerer does in S1b. */
+    /** Passages beside facts (task S1a). */
     findPassages: (
       brainId: string,
       view: Parameters<typeof findPassages>[2],

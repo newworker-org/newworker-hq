@@ -260,6 +260,15 @@ export function measureTests() {
       };
       expect(out.found.summary.own_words).toEqual({ of: own, hit: own });
       expect(out.found.summary.reworded).toEqual({ of: re, hit: 0 });
+      // S1: passage found is its own count, and "either" a third, never merged into the first.
+      const sum = out.found.summary as unknown as Record<
+        string,
+        Record<string, { of: number; hit: number }>
+      >;
+      expect(sum.passage_found?.own_words).toEqual({ of: own, hit: own });
+      expect(sum.passage_found?.reworded).toEqual({ of: re, hit: 0 });
+      expect(sum.either_found?.together).toEqual({ of: own + re, hit: own });
+      expect(say.join("\n")).toContain(`Passage found`);
       expect(out.found.results.filter((r) => r.rank === null)).toHaveLength(re);
       expect(say.join("\n")).toContain(`own words ${own} of ${own}`);
     });
@@ -277,6 +286,10 @@ export function measureTests() {
       };
       expect(out.found.summary.own_words).toEqual({ of: own, hit: own });
       expect(out.found.results.filter((r) => r.how === "same_file_quote")).toHaveLength(own);
+      // The source is no fact of this Brain, so its passage cannot be asked for: counted apart.
+      const sum = out.found.summary as unknown as Record<string, unknown>;
+      expect(sum.passage_not_scorable).toBe(q.questions.length);
+      expect(sum.passage_found).toMatchObject({ together: { of: 0, hit: 0 } });
     });
 
     it("used: a source named under a Known sentence counts", async () => {

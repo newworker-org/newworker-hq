@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { type FactText, sentenceProblem } from "./answer-check.js";
+import { factHolding, passageQuote, type SentPassage, trimPassages } from "./passages.js";
 import { askForText, cutText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
 
@@ -36,18 +37,22 @@ const SortReply = z.object({
 });
 export type Sorted = z.infer<typeof SortReply>;
 
-const KnownReply = z.object({
-  sentence: z.string(),
-  facts: z.array(z.string()).min(1),
-  count: z.number().int().optional(),
-  sum: z
-    .object({
-      total: z.string(),
-      parts: z.array(z.object({ fact: z.string(), amount: z.string() })),
-    })
-    .optional(),
-  older: z.array(z.string()).optional(),
-});
+const KnownReply = z
+  .object({
+    sentence: z.string(),
+    // A sentence rests on one fact, or on one quote of one passage. Code refuses more than one.
+    facts: z.array(z.string()).default([]),
+    passages: z.array(z.object({ ref: z.string(), quote: z.string() })).default([]),
+    count: z.number().int().optional(),
+    sum: z
+      .object({
+        total: z.string(),
+        parts: z.array(z.object({ fact: z.string(), amount: z.string() })),
+      })
+      .optional(),
+    older: z.array(z.string()).optional(),
+  })
+  .refine((r) => r.facts.length + r.passages.length > 0);
 const AnswerReply = z.object({
   known: z.array(z.unknown()).default([]),
   thinking: z.string().default(""),
@@ -99,6 +104,15 @@ export function fallbackSort(question: string): Sorted {
   return { names: [], words, kind: "lookup" };
 }
 
+/**
+ * The words the passage search takes from the sort: its words, and the longer words of its names
+ * (a passage has no thing to name). The measure (task Q1) asks with the same function.
+ */
+export function passageWords(sorted: Sorted): string[] {
+  const nameWords = sorted.names.flatMap((n) => n.match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  return [...new Set([...sorted.words, ...nameWords])];
+}
+
 /** At most MAX_FACTS facts, the best first (the fetch ranks them: two roads, then the newer). */
 export function trimFacts(facts: PacketFact[]): PacketFact[] {
   return facts.slice(0, MAX_FACTS);
@@ -114,10 +128,21 @@ const asText = (f: PacketFact): FactText => ({
   dateBasis: f.dateBasis,
 });
 
+const quoteText = (q: { quote: string }): FactText => ({
+  statement: q.quote,
+  quote: q.quote,
+  thing: null,
+  trueFrom: null,
+  trueTo: null,
+  dateBasis: null,
+});
+
 export type KnownSentence = {
   n: number;
   sentence: string;
   facts: string[];
+  /** The passage a sentence quotes: its id and the exact quote cut from it, not the model's copy. */
+  passages?: { id: string; quote: string }[];
   count?: number;
   sum?: { total: string; parts: { fact: string; amount: string }[] };
   /** Older facts that say something else, with their date. The newer is the sentence. */
@@ -127,6 +152,10 @@ export type KnownSentence = {
 type Draft = {
   sentence: string;
   cited: PacketFact[];
+  /** The passage the sentence quotes: its ref, id and the exact text cut from the sent window. */
+  quoted: { ref: string; id: string; quote: string }[];
+  /** What code did on the way (a passage given up for the fact that holds the same words). */
+  notes: string[];
   reply: z.infer<typeof KnownReply>;
   older: PacketFact[];
   /** Older refs the code dropped, with why. */
@@ -137,6 +166,7 @@ type Draft = {
 export function codeChecks(
   items: unknown[],
   byRef: Map<string, PacketFact>,
+  passages: Map<string, SentPassage> = new Map(),
 ): { kept: Draft[]; refused: { sentence: string; why: string }[] } {
   const kept: Draft[] = [];
   const refused: { sentence: string; why: string }[] = [];
@@ -155,6 +185,36 @@ export function codeChecks(
       else if (cited.includes(f)) why = `it names ${ref} twice`;
       else cited.push(f);
     }
+    // Passages. Facts first: a passage quote that a sent fact's own quote holds becomes that fact.
+    const quoted: Draft["quoted"] = [];
+    const notes: string[] = [];
+    const seenPassage = new Set<string>();
+    for (const p of r.passages) {
+      if (why !== null) break;
+      const sent = passages.get(p.ref);
+      if (!sent) {
+        why = `passage not sent: it names "${p.ref}", which is no passage of the packet`;
+      } else if (seenPassage.has(p.ref)) {
+        why = `it names ${p.ref} twice`;
+      } else {
+        seenPassage.add(p.ref);
+        const q = passageQuote(sent, p.quote);
+        if (!q.ok) {
+          why = q.why;
+        } else {
+          const fact = factHolding(q.text, byRef.values());
+          if (fact) {
+            if (!cited.includes(fact)) cited.push(fact);
+            notes.push(`${p.ref} was given up for the fact that holds the same words`);
+          } else {
+            quoted.push({ ref: p.ref, id: sent.id, quote: q.text });
+          }
+        }
+      }
+    }
+    if (why === null && quoted.length > 0 && (r.count !== undefined || r.sum !== undefined)) {
+      why = "a count or a sum cannot rest on a passage";
+    }
     let sum: { total: string; parts: { fact: number; amount: string }[] } | undefined;
     if (why === null && r.sum) {
       const parts: { fact: number; amount: string }[] = [];
@@ -165,9 +225,10 @@ export function codeChecks(
       }
       sum = { total: r.sum.total, parts };
     }
+    // The quote stands in for the fact: numbers, names, denials and hedges are tested against it.
     why ??= sentenceProblem({
       sentence: r.sentence,
-      facts: cited.map(asText),
+      facts: [...cited.map(asText), ...quoted.map(quoteText)],
       count: r.count,
       sum,
     });
@@ -176,18 +237,20 @@ export function codeChecks(
       continue;
     }
     // An older fact is older than the newest fact the sentence names. One that is not is dropped,
-    // and the handler writes a step for it.
-    const latest = cited.map(day).sort().at(-1) as string;
+    // and the handler writes a step for it. A sentence on a passage has no date to compare.
+    const latest = cited.map(day).sort().at(-1);
     const older: PacketFact[] = [];
     const dropped: string[] = [];
     for (const ref of r.older ?? []) {
       const f = byRef.get(ref);
       if (!f) dropped.push(`${ref} is no fact of the packet`);
       else if (cited.includes(f)) dropped.push(`${ref} is a fact the sentence names`);
+      else if (latest === undefined)
+        dropped.push(`${ref}: the sentence rests on a passage, which has no date`);
       else if (day(f) >= latest) dropped.push(`${ref} (${day(f)}) is not older than ${latest}`);
       else older.push(f);
     }
-    kept.push({ sentence: r.sentence.trim(), cited, reply: r, older, dropped });
+    kept.push({ sentence: r.sentence.trim(), cited, quoted, notes, reply: r, older, dropped });
   }
   return { kept, refused };
 }
@@ -275,11 +338,25 @@ export const answerer: Handler = async (task, card, tools) => {
   const byRef = new Map(packet.map((f, i) => [`f${i + 1}`, f]));
   const refOf = (f: PacketFact) => [...byRef].find(([, v]) => v === f)?.[0] as string;
 
+  // 3b. Source text beside the facts: the same words, the passages inside the same view. The
+  // names count by their words too (a passage has no thing to name).
+  const searchWords = passageWords(sorted);
+  const fetchedPassages = await tools.brain.answers.findPassages(view, { words: searchWords });
+  const sentPassages = trimPassages(fetchedPassages.passages, byRef, searchWords);
+  if (fetchedPassages.passages.length > sentPassages.length) {
+    await note(
+      tools,
+      "packet",
+      `${fetchedPassages.passages.length} passages found, the best ${sentPassages.length} kept`,
+    );
+  }
+  const passageByRef = new Map(sentPassages.map((p) => [p.ref, p]));
+
   let thinking = "";
   const drafts: Draft[] = [];
   const failed: { sentence: string; why: string }[] = [];
 
-  if (packet.length > 0) {
+  if (packet.length > 0 || sentPassages.length > 0) {
     // 4. Answer.
     const facts = [...byRef].map(([ref, f]) => ({
       ref,
@@ -294,10 +371,17 @@ export const answerer: Handler = async (task, card, tools) => {
     const call = await ask(
       "answer",
       "question",
-      block("ANSWER: answer this question from these facts.", {
+      block("ANSWER: answer this question from these facts and passages.", {
         question,
         kind: sorted.kind,
         facts,
+        passages: sentPassages.map((p) => ({
+          ref: p.ref,
+          text: p.text,
+          record: p.recordTitle,
+          date: p.recordDate,
+          facts: p.facts,
+        })),
       }),
       3000,
     );
@@ -305,19 +389,28 @@ export const answerer: Handler = async (task, card, tools) => {
     if (reply?.success) {
       thinking = reply.data.thinking.trim();
       // 5. Code checks.
-      const checked = codeChecks(reply.data.known, byRef);
+      const checked = codeChecks(reply.data.known, byRef, passageByRef);
       failed.push(...checked.refused);
       // 5. One call: does this fact say this sentence?
       if (checked.kept.length > 0) {
         const items = checked.kept.map((d, n) => ({
           n,
           sentence: d.sentence,
-          facts: d.cited.map((f) => ({
-            ref: refOf(f),
-            statement: f.statement,
-            quote: f.quote,
-            thing: f.thing,
-          })),
+          // A passage's quote stands as the fact: its whole statement. The sentence is tested against it.
+          facts: [
+            ...d.cited.map((f) => ({
+              ref: refOf(f),
+              statement: f.statement,
+              quote: f.quote,
+              thing: f.thing,
+            })),
+            ...d.quoted.map((q) => ({
+              ref: q.ref,
+              statement: q.quote,
+              quote: q.quote,
+              thing: null,
+            })),
+          ],
         }));
         const verdict = await ask(
           "check",
@@ -340,7 +433,7 @@ export const answerer: Handler = async (task, card, tools) => {
           const mine = says.data.results.filter((r) => r.n === n);
           const one = mine.length === 1 ? mine[0] : undefined;
           // Every fact the sentence names needs its own yes.
-          const refs = d.cited.map(refOf);
+          const refs = [...d.cited.map(refOf), ...d.quoted.map((q) => q.ref)];
           const per = refs.map((ref) => one?.facts.filter((f) => f.ref === ref) ?? []);
           const clear = one !== undefined && per.every((p) => p.length === 1);
           const no = per.flat().find((f) => !f.says);
@@ -365,6 +458,7 @@ export const answerer: Handler = async (task, card, tools) => {
   }
 
   for (const d of drafts) {
+    for (const why of d.notes) await note(tools, "passage", why);
     for (const why of d.dropped) await note(tools, "older", `an older fact was left out: ${why}`);
   }
   for (const f of failed) {
@@ -376,6 +470,9 @@ export const answerer: Handler = async (task, card, tools) => {
     n,
     sentence: d.sentence,
     facts: d.cited.map((f) => f.id),
+    ...(d.quoted.length > 0
+      ? { passages: d.quoted.map((q) => ({ id: q.id, quote: q.quote })) }
+      : {}),
     ...(d.reply.count !== undefined ? { count: d.reply.count } : {}),
     ...(d.reply.sum
       ? {
@@ -408,7 +505,7 @@ export const answerer: Handler = async (task, card, tools) => {
           section: view.sections[0],
           short: `Cevap yok: ${question}`.slice(0, 48),
           body:
-            packet.length === 0
+            packet.length === 0 && sentPassages.length === 0
               ? `Soru Beyin'de cevaplanamadı, hiç kayıt bulunamadı: ${question}`
               : `Soru Beyin'de cevaplanamadı, bulunan kayıtlar kontrolden geçmedi: ${question}`,
         };
@@ -421,7 +518,12 @@ export const answerer: Handler = async (task, card, tools) => {
       msTotal: Date.now() - started,
       oldestFact: oldest ?? null,
     },
-    { seen: packet.map((f) => f.id), used, gap },
+    {
+      seen: packet.map((f) => f.id),
+      anchors: sentPassages.map((p) => p.anchor),
+      used,
+      gap,
+    },
   );
   return {
     handover: found

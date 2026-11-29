@@ -17,6 +17,8 @@ export type FactRow = {
   thing: string | null;
   true_from: string | null;
   section: string;
+  /** The passage the fact was read from (null: none). */
+  passage_id: string | null;
   /** The record (file) the fact was read from, its name and its content hash. */
   record: string;
   file: string;
@@ -25,7 +27,7 @@ export type FactRow = {
 
 const COLUMNS = `c.id::text as id, c.kind, c.body as statement, c.quote, t.name as thing,
        c.true_from::text as true_from, c.section_code as section, r.id::text as record,
-       r.title as file, r.sha256 as hash`;
+       r.title as file, r.sha256 as hash, c.passage_id::text as passage_id`;
 const FROM = `from claim c
   join record r on r.brain_id = c.brain_id and r.id = c.record_id
   left join thing t on t.brain_id = c.brain_id and t.id = c.about_id`;
