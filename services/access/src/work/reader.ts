@@ -25,6 +25,7 @@ import {
   normal,
   wordCount,
 } from "./reader-text.js";
+import { unitProblem } from "./reader-units.js";
 import { askForText } from "./reply.js";
 import type { Handler, LoopTask, Tools } from "./run.js";
 
@@ -250,6 +251,8 @@ export function checkFact(
   // Code owns the evidence: the slice it found, not the model's copy of it.
   const missing = missingFrom(fact.statement, `${found}\n${headings.join("\n")}`, lang);
   if (missing.length > 0) return { ok: false, why: "number_or_date_not_in_quote" };
+  const unit = unitProblem(fact.statement, `${found}\n${headings.join("\n")}`);
+  if (unit) return { ok: false, why: unit };
   return { ok: true, passage: hit.passage, quote: found, headings, start: hit.start };
 }
 

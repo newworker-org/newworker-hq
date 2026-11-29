@@ -191,6 +191,10 @@ const CURRENCIES: Record<string, string> = {
   euro: "EUR",
   avro: "EUR",
   "€": "EUR",
+  gbp: "GBP",
+  sterlin: "GBP",
+  "£": "GBP",
+  try: "TRY",
   yuzde: "PCT",
   "%": "PCT",
 };
@@ -201,9 +205,37 @@ const SUFFIX =
 const SCALE_WORD = new RegExp(`^(milyon|milyar|trilyon|mn|mlr|bn)${SUFFIX}$`);
 // "bin": the dative is "bine", never "bina" (a building)
 const BIN_WORD = /^(bin)(?:l[iu]k|ler|lerce|n[iu]n|s[iu]|d[ae]n|d[ae]|[iu]n|[iu]|e)?$/;
-const MONEY_WORD = new RegExp(`^(tl|lira|usd|dolar|eur|euro|avro)${SUFFIX}$`);
+const MONEY_WORD = new RegExp(`^(tl|try|lira|usd|dolar|eur|euro|avro|gbp|sterlin)${SUFFIX}$`);
+// English words: "million", "dollars", "euros". Weights are g, kg, ton in either language.
+const EN_SCALE: Record<string, string> = {
+  thousand: "bin",
+  k: "bin",
+  million: "milyon",
+  billion: "milyar",
+  trillion: "trilyon",
+};
+const EN_MONEY: Record<string, string> = { dollar: "USD", euro: "EUR", pound: "GBP" };
+// "g" and "gr" take no ending: "gün" (day) would read as g + "ün".
+const WEIGHT_WORD = new RegExp(`^(?:(g|gr)|(gram|kg|kilo|kilogram|ton|tonne)${SUFFIX})$`);
+const WEIGHTS: Record<string, string> = {
+  g: "g",
+  gr: "g",
+  gram: "g",
+  kg: "kg",
+  kilo: "kg",
+  kilogram: "kg",
+  ton: "ton",
+  tonne: "ton",
+};
 
-type UnitWord = { scale?: string; currency?: string; canon: string };
+const MONEY_CANON: Record<string, string> = {
+  TRY: "lira",
+  USD: "dolar",
+  EUR: "avro",
+  GBP: "sterlin",
+};
+
+type UnitWord = { scale?: string; currency?: string; weight?: string; canon: string };
 
 /** A word as a scale or a money word, or null. "milyonluk" is milyon, "liraya" is lira, "bina" nothing. */
 export function unitWord(word: string): UnitWord | null {
@@ -215,17 +247,31 @@ export function unitWord(word: string): UnitWord | null {
       (sc[1] as string);
     return { scale, canon: scale };
   }
+  const en = /^(thousand|million|billion|trillion|k)s?$/.exec(w);
+  if (en) {
+    const scale = EN_SCALE[en[1] as string] as string;
+    return { scale, canon: scale };
+  }
+  const enMoney = /^(dollar|euro|pound)s?$/.exec(w);
+  if (enMoney) {
+    const c = EN_MONEY[enMoney[1] as string] as string;
+    return { currency: c, canon: MONEY_CANON[c] as string };
+  }
   const mo = MONEY_WORD.exec(w);
   if (mo) {
     const c = CURRENCIES[mo[1] as string] as string;
-    const canon = { TRY: "lira", USD: "dolar", EUR: "avro" }[c] as string;
-    return { currency: c, canon };
+    return { currency: c, canon: MONEY_CANON[c] as string };
   }
-  if (/^[₺€$]$/.test(w)) {
+  if (/^[₺€$£]$/.test(w)) {
     const c = CURRENCIES[w] as string;
-    return { currency: c, canon: { TRY: "lira", USD: "dolar", EUR: "avro" }[c] as string };
+    return { currency: c, canon: MONEY_CANON[c] as string };
   }
-  if (w === "yuzde" || w === "%") return { currency: "PCT", canon: "yuzde" };
+  const wt = WEIGHT_WORD.exec(w);
+  if (wt) {
+    const weight = WEIGHTS[(wt[1] ?? wt[2]) as string] as string;
+    return { weight, canon: weight };
+  }
+  if (w === "yuzde" || w === "%" || w === "percent") return { currency: "PCT", canon: "yuzde" };
   if (w === "kurus") return { canon: "kurus" };
   return null;
 }
@@ -237,6 +283,8 @@ export type Amount = {
   value: bigint | null;
   scale: string;
   currency: string | null;
+  /** The weight word after the number, as g, kg or ton. "" for none. */
+  weight: string;
   /** A year: 1900 to 2100, no scale, no currency, with a suffix or "yılı" after it. */
   year: boolean;
   /** The hedges next to the number (yaklaşık, kadar, fazla ...), sorted and joined. "" for none. */
@@ -316,9 +364,10 @@ export function amountsOf(text: string): Amount[] {
     const after = plain(
       joined.slice((m.index ?? 0) + written.length, (m.index ?? 0) + written.length + 40),
     );
-    const next = (from: string) => /^\s*([a-z%₺€$'’ʼ‘`´]+)/.exec(from);
+    const next = (from: string) => /^\s*([a-z%₺€$£'’ʼ‘`´]+)/.exec(from);
     let scale = "";
     let currency: string | null = null;
+    let weight = "";
     const w1 = next(after);
     const u1 = w1 ? unitWord(w1[1] as string) : null;
     if (u1?.scale) {
@@ -328,10 +377,12 @@ export function amountsOf(text: string): Amount[] {
       if (u2?.currency) currency = u2.currency;
     } else if (u1?.currency) {
       currency = u1.currency;
+    } else if (u1?.weight) {
+      weight = u1.weight;
     }
     // Percent and money signs come before the number: "yüzde 15", "%15", "$5".
     const lead = joined.slice(0, m.index ?? 0).trimEnd();
-    if (currency === null && /[$€₺%]$/.test(lead) && !/\d\s*[$€₺%]$/.test(lead))
+    if (currency === null && /[$€₺£%]$/.test(lead) && !/\d\s*[$€₺£%]$/.test(lead))
       currency = CURRENCIES[lead.slice(-1)] ?? null;
     if (currency === null && /(?:^|[^\p{L}])y[uü]zde$/iu.test(lead)) currency = "PCT";
     const base = scaled(num);
@@ -364,6 +415,7 @@ export function amountsOf(text: string): Amount[] {
       value: base === null ? null : base * (SCALES[scale] ?? 1n),
       scale,
       currency,
+      weight,
       year:
         scale === "" &&
         currency === null &&
