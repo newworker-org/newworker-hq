@@ -1,0 +1,157 @@
+// What the Answerer may read of the source text (task S1a). A passage has its record's level and
+// no area, and the database lets the access role read every passage of the named Brain. So the
+// rule for who sees a passage is here, in one statement that the search and the counts share
+// (docs/contracts/data.md, "Levels"): a passage is seen only when
+//   1. its level is at most the asker's, and
+//   2. its record has at least one fact, and every fact of that record (any state, any trust) is
+//      at the asker's level or below and in one of the asker's areas. A fact with no area (the database allows none) would be outside.
+// Why 2: a record's level can be 2 while a fact read from it is 3 or 4 (a person, a secret). Such a
+// fact shows the text holds more than the record's label says. A record with no fact has no known
+// area, so it is hidden: a record the Reader dropped completely is never found (call).
+// Scoring is R7, as for facts (data/answer.ts), on the passage text: each distinct question word
+// the passage holds adds ln(1 + N / df), N the passages the asker may see, df how many of them hold
+// the word; a word found only in plain letters counts half. A passage has no thing, so no name or
+// link bonus. Ties: the record's own date (newer first, none last), then the id.
+// SQL takes parameters only.
+
+import { CAPITALS, fold, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
+import type { AskerView } from "./answer.js";
+import { inBrain, type Tx } from "./tx.js";
+
+/** The most passages one fetch hands to the trim. Trimming to PASSAGES_SENT is the worker's. */
+export const PASSAGE_FETCH_CAP = 50;
+/** How many passages go to the Answerer, and the longest text of each (calls: coordinator, S1). */
+export const PASSAGES_SENT = 6;
+export const PASSAGE_WINDOW = 1000;
+
+export type PacketPassage = {
+  id: string;
+  recordId: string;
+  recordTitle: string;
+  /** The record's own date, or null. */
+  recordDate: string | null;
+  /** The whole text of the passage. The worker cuts the window it sends. */
+  body: string;
+  /**
+   * The record's fact with the highest level (then the lowest id). Put in the packet as "seen" when
+   * the passage is shown, so the answer's level, which the database works out from the facts of
+   * the packet, is never below the passage's.
+   */
+  anchor: string;
+  score: number;
+};
+
+/** The passages the asker may see: the rule above. Takes $1 brain, $2 level, $3 areas. */
+const VISIBLE = `select p.id, p.record_id, p.body, r.title, r.doc_date,
+         (select c.id from claim c where c.brain_id = $1 and c.record_id = p.record_id
+           order by c.sensitivity desc, c.id limit 1) as anchor
+    from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
+   where p.brain_id = $1 and p.sensitivity <= $2
+     and exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id)
+     and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id
+                        and not coalesce(c.sensitivity <= $2 and c.section_code = any($3::text[]), false))`;
+
+/** The best passages for the question's words, inside the asker's view, best first. */
+export async function findPassages(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  search: { words: string[] },
+): Promise<{ passages: PacketPassage[] }> {
+  const words = [...new Set(search.words.map(fold))].filter((w) => w.length > 0);
+  if (words.length === 0) return { passages: [] };
+  return inBrain(tx, brainId, async () => {
+    const text = foldSql("v.body", 6, 7);
+    const rows = await tx.query<{
+      id: string;
+      record_id: string;
+      title: string;
+      doc_date: string | null;
+      body: string;
+      anchor: string;
+      score: number;
+    }>(
+      // q: the question's words, each on its own. m: one pass over the passages in view, the
+      // words each holds (exact, and in plain letters). wt: a word's weight from how many hold it.
+      `with q as materialized (
+         select w.i, plainto_tsquery('turkish', w.word) as ex,
+                plainto_tsquery('turkish', ${latinSql("w.word", 8, 9)}) as pl
+           from unnest($4::text[]) with ordinality as w(word, i)),
+       v as materialized (${VISIBLE}),
+       n as (select count(*)::float8 as n from v),
+       m as materialized (
+         select * from (
+           select v.id, v.doc_date, h.ex_hits, h.pl_hits
+             from v
+             cross join lateral (
+               select to_tsvector('turkish', s.f) as ev,
+                      to_tsvector('turkish', ${latinSql("s.f", 8, 9)}) as pv
+                 from (select ${text} as f offset 0) s
+                offset 0) t
+             cross join lateral (
+               select coalesce(array_agg(q.i) filter (where t.ev @@ q.ex), '{}'::bigint[]) as ex_hits,
+                      coalesce(array_agg(q.i) filter (where t.pv @@ q.pl), '{}'::bigint[]) as pl_hits
+                 from q) h) x
+          where cardinality(ex_hits) > 0 or cardinality(pl_hits) > 0),
+       df as (
+         select u.i, count(*)::float8 as df
+           from m cross join lateral (select distinct x as i from unnest(m.ex_hits || m.pl_hits) x) u
+          group by u.i),
+       wt as (select df.i, ln(1 + n.n / df.df) as w from df cross join n),
+       top as (
+         select m.id, m.doc_date,
+                round(coalesce((select sum(wt.w * case when wt.i = any(m.ex_hits) then 1.0 else 0.5 end)
+                                  from wt where wt.i = any(m.ex_hits || m.pl_hits)), 0)::numeric, 6)::float8 as score
+           from m
+          order by score desc, m.doc_date desc nulls last, m.id
+          limit $5)
+       select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchor::text, top.score
+         from top join v on v.id = top.id
+        order by top.score desc, top.doc_date desc nulls last, top.id`,
+      [
+        brainId,
+        view.level,
+        view.sections,
+        words,
+        PASSAGE_FETCH_CAP,
+        CAPITALS,
+        SMALLS,
+        LATIN_FROM,
+        LATIN_TO,
+      ],
+    );
+    return {
+      passages: rows.map((r) => ({
+        id: r.id,
+        recordId: r.record_id,
+        recordTitle: r.title,
+        recordDate: r.doc_date,
+        body: r.body,
+        anchor: r.anchor,
+        score: r.score,
+      })),
+    };
+  });
+}
+
+/** What the rule keeps from the Brain's passages for this asker, and what it hides and why. */
+export type PassageCounts = { all: number; visible: number; hiddenNoFacts: number };
+
+export async function countPassages(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+): Promise<PassageCounts> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ all: number; visible: number; no_facts: number }>(
+      `select (select count(*) from passage where brain_id = $1)::int as "all",
+              (select count(*) from (${VISIBLE}) v)::int as visible,
+              (select count(*) from passage p where p.brain_id = $1 and p.sensitivity <= $2
+                  and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id))::int
+                as no_facts`,
+      [brainId, view.level, view.sections],
+    );
+    const r = rows[0];
+    return { all: r?.all ?? 0, visible: r?.visible ?? 0, hiddenNoFacts: r?.no_facts ?? 0 };
+  });
+}
