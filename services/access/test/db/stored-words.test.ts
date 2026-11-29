@@ -105,13 +105,13 @@ describe("stored word lists (0008)", () => {
     expect(r?.words).not.toContain("’");
   });
 
-  it("the stored list of a passage equals the same expression without the quote marks step", async () => {
-    const folded = foldSql("p.body", 1, 2);
+  it("the stored list of a passage equals the same expression", async () => {
+    const folded = unmarkSql(foldSql("p.body", 1, 2), 3, 4);
     const [r] = await asOwner<{ same: boolean; plain: boolean }>(
       `select p.words = to_tsvector('turkish', ${folded}) as same,
-              p.words_plain = to_tsvector('turkish', ${latinSql(folded, 3, 4)}) as plain
-         from passage p where p.id = $5`,
-      [CAPITALS, SMALLS, LATIN_FROM, LATIN_TO, passage],
+              p.words_plain = to_tsvector('turkish', ${latinSql(folded, 5, 6)}) as plain
+         from passage p where p.id = $7`,
+      [CAPITALS, SMALLS, MARKS, MARK_SPACES, LATIN_FROM, LATIN_TO, passage],
       true,
     );
     expect(r).toEqual({ same: true, plain: true });
@@ -148,6 +148,28 @@ describe("stored word lists (0008)", () => {
     const search = sent.find((s) => s.includes("plainto_tsquery")) ?? "";
     expect(search).toContain("c.words @@");
     expect(search).toContain("c.words_plain @@");
+    expect(search).not.toContain("to_tsvector");
+  });
+
+  it("the passage search returns the same order as before the stored lists, and reads them", async () => {
+    const data = createData(spy);
+    await claim("Örnek tersane kuyumcu ortaklığı.");
+    await claim("Örnek tersane kaydı.");
+    await claim("“Kuyumcu” defteri.");
+    await claim("Örnek tersane kuyumcu.");
+    sent.length = 0;
+    const found = (await data.findPassages(brain, view, { words: ["tersane", "kuyumcu"] }))
+      .passages;
+    // Both words (two passages: they tie), then one word each; the rarer word weighs more.
+    const bodies = found.map((p) => p.body);
+    expect(new Set(bodies.slice(0, 2))).toEqual(
+      new Set(["Örnek tersane kuyumcu ortaklığı.", "Örnek tersane kuyumcu."]),
+    );
+    expect(new Set(bodies.slice(2))).toEqual(
+      new Set(["“Kuyumcu” defteri.", "Örnek tersane kaydı."]),
+    );
+    const search = sent.find((s) => s.includes("plainto_tsquery") && s.includes("passage")) ?? "";
+    expect(search).toContain("v.words @@");
     expect(search).not.toContain("to_tsvector");
   });
 

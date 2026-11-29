@@ -90,7 +90,7 @@ A claim has two things that say where it stands. `state` says whether it is curr
 | Column | Holds |
 |---|---|
 | `claim.words`, `claim.words_plain` | The words of `body` and `quote`, as the search reads them: case folded the Turkish way, quote marks as spaces. The second has the Turkish letters as plain Latin ones. The database works them out and keeps them; a writer never sets them |
-| `passage.words`, `passage.words_plain` | The same for `body`, without the quote-mark step (as the passage search folds today) |
+| `passage.words`, `passage.words_plain` | The same for `body` |
 
 They live on the row, so the Brain's rules cover them and no text crosses Brains. The expression is in `0008_stored_words.sql` and is kept equal to `work/fold.ts` by a test. If the fold changes, add a migration that replaces the columns.
 

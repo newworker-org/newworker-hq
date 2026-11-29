@@ -77,6 +77,9 @@ export async function findFacts(
   search: { names: string[]; words: string[] },
 ): Promise<FoundFacts> {
   return inBrain(tx, brainId, async () => {
+    // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
+    // Off for this transaction only.
+    await tx.query("select set_config('jit', 'off', true)");
     const seen = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
     const group = await tx.query<{ id: string }>(
       `with recursive hit as (
@@ -142,7 +145,7 @@ export async function findFacts(
       learned: string;
       score: number;
     }>(
-      // q: the question's words, each tested on its own. m: one pass over the asker's facts, on the
+      // q: the question's words, each tested on its own. v: one pass over the asker's facts (also what n counts), on the
       // word lists stored on each fact (claim.words, and claim.words_plain with plain letters; 0008).
       // wt: a word's weight from how many facts of the view hold it.
       // b: the name and link bonus, kept under the sum of "most of the words" (see the comment above).
@@ -150,12 +153,7 @@ export async function findFacts(
          select w.i, plainto_tsquery('turkish', w.word) as ex,
                 plainto_tsquery('turkish', ${latinSql("w.word", 8, 9)}) as pl
            from unnest($6::text[]) with ordinality as w(word, i)),
-       n as (
-         select count(*)::float8 as n from claim c
-          where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-            and ${READABLE}),
-       m as materialized (
-         select * from (
+       v as materialized (
            select c.id, c.true_from,
                   (c.about_id = any($4::uuid[]) or c.to_id = any($4::uuid[])) as named,
                   (c.about_id = any($5::uuid[]) or c.to_id = any($5::uuid[])) as linked,
@@ -166,7 +164,10 @@ export async function findFacts(
                       coalesce(array_agg(q.i) filter (where c.words_plain @@ q.pl), '{}'::bigint[]) as pl_hits
                  from q) h
             where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-              and ${READABLE}) x
+              and ${READABLE}),
+       n as (select count(*)::float8 as n from v),
+       m as materialized (
+         select * from v
           where named or linked or cardinality(ex_hits) > 0 or cardinality(pl_hits) > 0),
        df as (
          select u.i, count(*)::float8 as df

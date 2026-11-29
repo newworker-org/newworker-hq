@@ -8,7 +8,7 @@
 -- first, so a word index is not used (the stored list is the gain).
 --
 -- The expression is the one the search used (work/fold.ts): foldSql (normalize, the Turkish capitals to
--- small letters, lower), then for a fact unmarkSql (the quote marks of MARKS become spaces, M2); the
+-- small letters, lower), then unmarkSql (the quote marks of MARKS become spaces, M2); the
 -- "plain" list also turns the Turkish letters into Latin ones (latinSql). The letter pairs are written
 -- out here because a stored expression takes no parameters. test/db/stored-words.test.ts compares them
 -- with fold.ts, so they cannot drift apart.
@@ -20,18 +20,21 @@ set local hq.all_brains = 'on';
 alter table claim
   add column words       tsvector generated always as (to_tsvector('turkish',
     translate(lower(translate(normalize(body || ' ' || coalesce(quote, ''), NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
-              E'“”„«»‘’', '       '))) stored,
+              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '))) stored,
   add column words_plain tsvector generated always as (to_tsvector('turkish', translate(
     translate(lower(translate(normalize(body || ' ' || coalesce(quote, ''), NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
-              E'“”„«»‘’', '       '),
+              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '),
     'ışğüöçâîû', 'isguocaiu'))) stored;
 
--- A passage is folded without the quote marks, as the passage search does today.
+-- A passage: the same expression on its body (the passage search folds it the same way since S1a).
 alter table passage
   add column words       tsvector generated always as (to_tsvector('turkish',
-    lower(translate(normalize(body, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')))) stored,
+    translate(lower(translate(normalize(body, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
+              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '))) stored,
   add column words_plain tsvector generated always as (to_tsvector('turkish', translate(
-    lower(translate(normalize(body, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')), 'ışğüöçâîû', 'isguocaiu'))) stored;
+    translate(lower(translate(normalize(body, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
+              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '),
+    'ışğüöçâîû', 'isguocaiu'))) stored;
 
 -- The level of an answer, and the two triggers that move it, read answer_fact by its Brain. 0006 read it
 -- by answer_id alone, so every answer read the whole table; with the anchors of S1 (a fact of a record

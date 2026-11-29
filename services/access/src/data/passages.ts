@@ -17,19 +17,7 @@
 // link bonus. Ties: the record's own date (newer first, none last), then the id.
 // SQL takes parameters only.
 
-import {
-  CAPITALS,
-  fold,
-  foldSql,
-  LATIN_FROM,
-  LATIN_TO,
-  latinSql,
-  MARK_SPACES,
-  MARKS,
-  SMALLS,
-  unmark,
-  unmarkSql,
-} from "../work/fold.js";
+import { fold, LATIN_FROM, LATIN_TO, latinSql, unmark } from "../work/fold.js";
 import type { AskerView } from "./answer.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -58,7 +46,7 @@ export type PacketPassage = {
 };
 
 /** The passages the asker may see: the rule above. Takes $1 brain, $2 level, $3 areas. */
-const VISIBLE = `select p.id, p.record_id, p.body, r.title, r.doc_date,
+const VISIBLE = `select p.id, p.record_id, p.body, p.words, p.words_plain, r.title, r.doc_date,
          (select array_agg(c.id::text order by c.id) from claim c
            where c.brain_id = $1 and c.record_id = p.record_id) as anchors
     from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
@@ -83,7 +71,9 @@ export async function findPassages(
   );
   if (words.length === 0) return { passages: [] };
   return inBrain(tx, brainId, async () => {
-    const text = unmarkSql(foldSql("v.body", 6, 7), 10, 11);
+    // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
+    // Off for this transaction only.
+    await tx.query("select set_config('jit', 'off', true)");
     const rows = await tx.query<{
       id: string;
       record_id: string;
@@ -97,7 +87,7 @@ export async function findPassages(
       // words each holds (exact, and in plain letters). wt: a word's weight from how many hold it.
       `with q as materialized (
          select w.i, plainto_tsquery('turkish', w.word) as ex,
-                plainto_tsquery('turkish', ${latinSql("w.word", 8, 9)}) as pl
+                plainto_tsquery('turkish', ${latinSql("w.word", 6, 7)}) as pl
            from unnest($4::text[]) with ordinality as w(word, i)),
        v as materialized (${VISIBLE}),
        n as (select count(*)::float8 as n from v),
@@ -106,13 +96,8 @@ export async function findPassages(
            select v.id, v.doc_date, h.ex_hits, h.pl_hits
              from v
              cross join lateral (
-               select to_tsvector('turkish', s.f) as ev,
-                      to_tsvector('turkish', ${latinSql("s.f", 8, 9)}) as pv
-                 from (select ${text} as f offset 0) s
-                offset 0) t
-             cross join lateral (
-               select coalesce(array_agg(q.i) filter (where t.ev @@ q.ex), '{}'::bigint[]) as ex_hits,
-                      coalesce(array_agg(q.i) filter (where t.pv @@ q.pl), '{}'::bigint[]) as pl_hits
+               select coalesce(array_agg(q.i) filter (where v.words @@ q.ex), '{}'::bigint[]) as ex_hits,
+                      coalesce(array_agg(q.i) filter (where v.words_plain @@ q.pl), '{}'::bigint[]) as pl_hits
                  from q) h) x
           where cardinality(ex_hits) > 0 or cardinality(pl_hits) > 0),
        df as (
@@ -130,19 +115,7 @@ export async function findPassages(
        select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchors, top.score
          from top join v on v.id = top.id
         order by top.score desc, top.doc_date desc nulls last, top.id`,
-      [
-        brainId,
-        view.level,
-        view.sections,
-        words,
-        PASSAGE_FETCH_CAP,
-        CAPITALS,
-        SMALLS,
-        LATIN_FROM,
-        LATIN_TO,
-        MARKS,
-        MARK_SPACES,
-      ],
+      [brainId, view.level, view.sections, words, PASSAGE_FETCH_CAP, LATIN_FROM, LATIN_TO],
     );
     return {
       passages: rows.map((r) => ({
