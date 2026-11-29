@@ -128,6 +128,17 @@ describe("the quote of a passage", () => {
     }
     expect(passageQuote(passage(TEXT), "“teminat mektubu tutarı”").ok).toBe(true);
   });
+  it("counts a piece between spaces as one word: A.Ş., a number with dots; a lone dash is none", () => {
+    const p = passage("Örnek Yapı A.Ş. kapandı. Tutar 2.500.000 - TL olarak yazıldı.");
+    for (const q of ["A.Ş. kapandı", "2.500.000 - TL", "kapandı. Tutar"]) {
+      const r = passageQuote(p, q);
+      expect(r.ok, q).toBe(false);
+    }
+    // three real pieces pass
+    expect(passageQuote(p, "Yapı A.Ş. kapandı").ok).toBe(true);
+    expect(passageQuote(p, "Tutar 2.500.000 - TL").ok).toBe(true); // the dash is no word, the rest are three
+    expect(passageQuote(p, "Tutar 2.500.000 - TL olarak").ok).toBe(true);
+  });
   it("is refused when it is shorter than 3 words or cuts a word in half", () => {
     expect(passageQuote(passage(TEXT), "teminat mektubu").ok).toBe(false);
     expect(passageQuote(passage(TEXT), "eminat mektubu tutarı").ok).toBe(false);

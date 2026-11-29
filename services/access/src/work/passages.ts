@@ -29,8 +29,14 @@ export type SentPassage = {
 /** A quote of a passage must hold at least this many words (call: a lone word proves little). */
 export const MIN_QUOTE_WORDS = 3;
 
-/** Words are runs of letters or digits: quote marks and dashes around them count for nothing. */
-const wordCount = (text: string) => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+/**
+ * Words are the pieces between spaces that hold a letter or a digit, after the quote marks are
+ * taken out: "A.Ş." and "2.500.000" are one word each, a lone dash or mark is none.
+ */
+const wordCount = (text: string) =>
+  unmark(text)
+    .split(/\s+/u)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /**
  * At most `max` characters of the body, cut at white space, from the start that holds the most of
