@@ -45,9 +45,12 @@ const question = z
   })
   .strict();
 
+/** The names an exam may have. The table allows only these. */
+export const EXAM_NAMES = ["brain", "team", "system"] as const;
+
 const file = z
   .object({
-    exam: z.enum(["brain", "team", "system"]).default("brain"),
+    exam: z.enum(EXAM_NAMES).default("brain"),
     questions: z.array(question).min(1),
   })
   .strict();
@@ -58,7 +61,7 @@ export type ExamFile = z.infer<typeof file>;
 /** The file's text as questions, or the reasons it is not a question file. */
 export function readQuestionFile(
   text: string,
-): { ok: true; file: ExamFile } | { ok: false; problems: string[] } {
+): { ok: true; file: ExamFile; named: boolean } | { ok: false; problems: string[] } {
   let raw: unknown;
   try {
     raw = load(text, { schema: CORE_SCHEMA });
@@ -72,7 +75,9 @@ export function readQuestionFile(
       problems: parsed.error.issues.map((i) => `${i.path.join(".") || "file"}: ${i.message}`),
     };
   }
-  return { ok: true, file: parsed.data };
+  // "named": the file has its own exam line, so a different --exam is worth a word.
+  const named = typeof raw === "object" && raw !== null && "exam" in raw;
+  return { ok: true, file: parsed.data, named };
 }
 
 /** Lines that say how the file's mix differs from the spec's. Empty when it is the mix. */

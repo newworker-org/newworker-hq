@@ -58,7 +58,7 @@ async function who(
  */
 export async function loadExam(
   parts: ExamParts,
-  input: { text: string; slug: string; by: string; anyMix: boolean },
+  input: { text: string; slug: string; by: string; anyMix: boolean; exam?: string },
   say: (line: string) => void,
 ): Promise<number> {
   const read = readQuestionFile(input.text);
@@ -68,11 +68,16 @@ export async function loadExam(
     return 1;
   }
   const { file } = read;
+  // "--exam" names the set. The file's own line is used only when there is no flag.
+  const examName = input.exam ?? file.exam;
+  if (input.exam !== undefined && input.exam !== file.exam && read.named) {
+    say(`The file says exam ${file.exam}; loading as exam ${input.exam}.`);
+  }
   const found = await who(parts, input.slug, input.by, say);
   if (!found?.person) return 1;
   if (!input.anyMix) {
     // The mix is the exam's, not the file's: what the Brain already holds counts too.
-    const have = await parts.exam.questions(found.brain.id, file.exam);
+    const have = await parts.exam.questions(found.brain.id, examName);
     const all = [
       ...have,
       ...file.questions
@@ -103,7 +108,7 @@ export async function loadExam(
     const done = await parts.exam.loadQuestions(
       found.brain.id,
       found.person.id,
-      file.exam,
+      examName,
       file.questions.map((q) => ({
         kind: q.kind,
         body: q.question,
@@ -114,7 +119,7 @@ export async function loadExam(
       })),
     );
     say(
-      `Brain ${found.brain.slug}: ${done.added} questions loaded, frozen. ${done.already} were there already.`,
+      `Brain ${found.brain.slug}, exam ${examName}: ${done.added} questions loaded, frozen. ${done.already} were there already.`,
     );
     return 0;
   } catch (cause) {
@@ -166,15 +171,15 @@ export async function guardBrain(
   };
 }
 
-/** pnpm engine:exam guard --brain <slug>. */
+/** pnpm engine:exam guard --brain <slug> [--exam <name>]. */
 export async function guardCommand(
   parts: ExamParts,
-  input: { slug: string },
+  input: { slug: string; exam?: string },
   say: (line: string) => void,
 ): Promise<number> {
   const found = await who(parts, input.slug, null, say);
   if (!found) return 1;
-  const g = await guardBrain(parts, found.brain.id);
+  const g = await guardBrain(parts, found.brain.id, input.exam ?? "brain");
   return sayGuard(g, say);
 }
 
@@ -272,7 +277,9 @@ export async function runExam(
   const examName = input.exam ?? "brain";
   const questions = await parts.exam.questions(brain.id, examName);
   if (questions.length === 0) {
-    say(`Brain ${brain.slug} has no exam questions. Load them: pnpm engine:exam load`);
+    say(
+      `Brain ${brain.slug} has no questions for exam ${examName}. Load them: pnpm engine:exam load`,
+    );
     return none;
   }
   if (!input.anyMix) {
@@ -308,7 +315,7 @@ export async function runExam(
   }
   const snapshot = await parts.exam.snapshot();
   const runId = await parts.exam.startRun(brain.id, person?.id ?? null, snapshot);
-  say(`Exam run ${runId}: ${questions.length} questions.`);
+  say(`Exam run ${runId}, exam ${examName}: ${questions.length} questions.`);
 
   const sheetQuestions: SheetQuestion[] = [];
   for (const [i, q] of questions.entries()) {
@@ -398,6 +405,7 @@ export async function runExam(
     renderSheet({
       runId,
       brain: brain.slug,
+      exam: examName,
       startedAt: new Date().toISOString(),
       questions: sheetQuestions,
     }),

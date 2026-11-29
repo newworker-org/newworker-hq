@@ -1,6 +1,6 @@
-// pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--any-mix]
-// pnpm engine:exam guard --brain <slug>
-// pnpm engine:exam run --brain <slug> [--by <person e-mail>] [--out <folder>] [--any-mix]
+// pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--exam <name>] [--any-mix]
+// pnpm engine:exam guard --brain <slug> [--exam <name>]
+// pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]
 // pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]
 //
 // The exam (task E6, spec sections 6 and 7). "load" writes the questions, frozen. "guard" checks
@@ -14,19 +14,22 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createExamData } from "../data/exam.js";
 import { createData } from "../data/index.js";
+import { EXAM_NAMES } from "../exam/questions.js";
 import { guardCommand, loadExam, runExam, writeMarks } from "../exam/run.js";
 import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
+import type { Handler } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
   "Use:",
-  "  pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--any-mix]",
-  "  pnpm engine:exam guard --brain <slug>",
-  "  pnpm engine:exam run --brain <slug> [--by <person e-mail>] [--out <folder>] [--any-mix]",
+  "  pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--exam <name>] [--any-mix]",
+  "  pnpm engine:exam guard --brain <slug> [--exam <name>]",
+  "  pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]",
+  `  <name> is one of: ${EXAM_NAMES.join(", ")}. The default is brain (for load: the file's own exam line).`,
   "  pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]",
 ];
 
@@ -54,11 +57,13 @@ export async function engineExam(
   args: string[],
   say: (line: string) => void,
   provider?: (apiKey: string) => ModelProvider,
+  handlers?: Record<string, Handler>,
 ): Promise<number> {
   const [command, ...tail] = args;
-  const p = parse(tail, ["--brain", "--by", "--out"], ["--any-mix", "--again"]);
+  const p = parse(tail, ["--brain", "--by", "--out", "--exam"], ["--any-mix", "--again"]);
   const brain = p?.values.get("--brain");
   const by = p?.values.get("--by");
+  const exam = p?.values.get("--exam");
   const usage = () => {
     for (const line of USAGE) say(line);
     return 2;
@@ -71,6 +76,10 @@ export async function engineExam(
     (command === "run" && p.rest.length === 0 && brain) ||
     (command === "marks" && p.rest.length === 1 && by);
   if (!ok) return usage();
+  if (exam !== undefined && !(EXAM_NAMES as readonly string[]).includes(exam)) {
+    say(`There is no exam called "${exam}". The names are: ${EXAM_NAMES.join(", ")}.`);
+    return 2;
+  }
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
     return 2;
@@ -97,11 +106,17 @@ export async function engineExam(
     if (command === "load" && file && brain && by) {
       return await loadExam(
         parts,
-        { text: await readFile(file, "utf8"), slug: brain, by, anyMix: p.on.has("--any-mix") },
+        {
+          text: await readFile(file, "utf8"),
+          slug: brain,
+          by,
+          anyMix: p.on.has("--any-mix"),
+          exam,
+        },
         say,
       );
     }
-    if (command === "guard" && brain) return await guardCommand(parts, { slug: brain }, say);
+    if (command === "guard" && brain) return await guardCommand(parts, { slug: brain, exam }, say);
     if (command === "marks" && file && by) {
       return await writeMarks(parts, { file, by, again: p.on.has("--again") }, say);
     }
@@ -113,11 +128,13 @@ export async function engineExam(
           provider: provider ? provider(key) : realProvider(key),
           clock: nodeClock,
           log: say,
-          handlers: createHandlers(data),
+          handlers: handlers ?? createHandlers(data),
         },
         {
           slug: brain,
           by: by ?? null,
+          exam,
+          anyMix: p.on.has("--any-mix"),
           outDir: p.values.get("--out") ?? join(REPO_ROOT, "exam", "runs"),
         },
         say,
