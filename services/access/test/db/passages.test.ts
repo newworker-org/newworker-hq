@@ -244,6 +244,14 @@ describe("passages: who sees them, and the search", () => {
     ]);
   });
 
+  it("a word inside curly quote marks is found, and a question word with marks too", async () => {
+    brain = await newBrain();
+    const s = await source("Örnek sözleşmede “teminat” ve ‘limit’ yazıyor.", 1);
+    await factOf(s);
+    expect((await find(2, ["B"], ["teminat"])).map((p) => p.id)).toEqual([s.passage]);
+    expect((await find(2, ["B"], ["“limit”"])).map((p) => p.id)).toEqual([s.passage]);
+  });
+
   it("no word found gives nothing", async () => {
     brain = await newBrain();
     const s = await source("Örnek fatura ödeme günü.", 1);

@@ -17,7 +17,19 @@
 // link bonus. Ties: the record's own date (newer first, none last), then the id.
 // SQL takes parameters only.
 
-import { CAPITALS, fold, foldSql, LATIN_FROM, LATIN_TO, latinSql, SMALLS } from "../work/fold.js";
+import {
+  CAPITALS,
+  fold,
+  foldSql,
+  LATIN_FROM,
+  LATIN_TO,
+  latinSql,
+  MARK_SPACES,
+  MARKS,
+  SMALLS,
+  unmark,
+  unmarkSql,
+} from "../work/fold.js";
 import type { AskerView } from "./answer.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -65,10 +77,13 @@ export async function findPassages(
   view: AskerView,
   search: { words: string[] },
 ): Promise<{ passages: PacketPassage[] }> {
-  const words = [...new Set(search.words.map(fold))].filter((w) => w.length > 0);
+  // Quote marks become spaces on both sides (see MARKS in work/fold.ts), as in findFacts.
+  const words = [...new Set(search.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
+    (w) => w.length > 0,
+  );
   if (words.length === 0) return { passages: [] };
   return inBrain(tx, brainId, async () => {
-    const text = foldSql("v.body", 6, 7);
+    const text = unmarkSql(foldSql("v.body", 6, 7), 10, 11);
     const rows = await tx.query<{
       id: string;
       record_id: string;
@@ -125,6 +140,8 @@ export async function findPassages(
         SMALLS,
         LATIN_FROM,
         LATIN_TO,
+        MARKS,
+        MARK_SPACES,
       ],
     );
     return {
