@@ -66,8 +66,7 @@ prices:
   # BGE-M3, MIT licence (the model card, read 2026-11-29). It runs on our own machine, so there is no bill
   # per token: the price is 0. The cost is the machine's, not the call's. A new price is a new entry.
   - model: bge-m3
-    # Valid from the day the other prices start: 0 is true on any day, and the tests' clock is older than the licence check.
-    valid_from: "2026-11-26"
+    valid_from: "2026-11-29"
     source: https://huggingface.co/BAAI/bge-m3
     usd_in: 0
     usd_out: 0

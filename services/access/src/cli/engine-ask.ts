@@ -91,6 +91,11 @@ export async function engineAsk(
     );
     const task = queued.task;
     const key = settings.anthropicApiKey;
+    say(
+      meaningFromEnv(env)
+        ? "Search by meaning: on (words and meaning)."
+        : "Search by meaning: off (words only).",
+    );
     const done = await tick(
       {
         data,

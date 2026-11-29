@@ -1,0 +1,5 @@
+# The meaning server's own packages. requirements.txt is the lock made from this file:
+#   uv pip compile requirements.in --exclude-newer "7 days" --only-binary :all: --generate-hashes -o requirements.txt
+onnxruntime==1.32.0
+tokenizers==0.23.3
+numpy==2.5.3

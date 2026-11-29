@@ -181,35 +181,43 @@ export function createLoadTestData(pool: DbPool) {
     },
 
     /**
-     * EXPLAIN (ANALYZE, BUFFERS) of the search statement findFacts sends, as hq_app, once. A thin
-     * Tx hands findFacts everything as it is, except that the big statement is sent behind
-     * "explain (analyze, buffers)". findFacts itself is not changed.
+     * EXPLAIN (ANALYZE, BUFFERS) of the search statements findFacts sends, as hq_app, once: the words'
+     * statement and, when the search has a meaning, the nearest-by-meaning statement. A thin Tx hands
+     * findFacts everything as it is, except that these statements are sent behind
+     * "explain (analyze, buffers)". findFacts itself is not changed. The question's vector is shortened
+     * in the plan text (it would print 1,024 numbers).
      */
     explain: (
       brainId: string,
       view: AskerView,
-      search: { names: string[]; words: string[] },
+      search: { names: string[]; words: string[]; meaning?: string | null },
       limitMs: number,
     ) =>
       work(pool, async (tx) => {
         await tx.query("select set_config('statement_timeout', $1, true)", [`${limitMs}ms`]);
         const plan: string[] = [];
+        const meaning: string[] = [];
+        const short = (line: string) => line.replace(/\[[-0-9.e,]{80,}\]/g, "[vector]");
         const spy: Tx = {
           query: async <R>(sql: string, values?: unknown[]) => {
-            if (!sql.trimStart().startsWith("with q as materialized"))
-              return tx.query<R>(sql, values);
+            const isWords = sql.trimStart().startsWith("with q as materialized");
+            const isMeaning = !isWords && sql.includes("c.meaning <=>");
+            if (!isWords && !isMeaning) return tx.query<R>(sql, values);
             const rows = await tx.query<Record<string, string>>(
               `explain (analyze, buffers) ${sql}`,
               values,
             );
-            for (const r of rows) plan.push(r["QUERY PLAN"] ?? "");
-            return [];
+            for (const r of rows) (isWords ? plan : meaning).push(short(r["QUERY PLAN"] ?? ""));
+            // The words' statement is not read again. The meaning one is: its ids go on to the mix.
+            return isWords ? [] : tx.query<R>(sql, values);
           },
         };
         await findFacts(spy, brainId, view, search);
         if (plan.length === 0)
           throw new Error("findFacts did not send the statement that was expected");
-        return plan;
+        if (search.meaning && meaning.length === 0)
+          throw new Error("findFacts did not send the meaning statement that was expected");
+        return { words: plan, meaning };
       }),
 
     /**

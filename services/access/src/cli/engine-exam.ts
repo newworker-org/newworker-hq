@@ -148,6 +148,11 @@ export async function engineExam(
       return await writeMarks(parts, { file, by, again: p.on.has("--again") }, say);
     }
     if (command === "run" && brain && key !== null) {
+      say(
+        meaningFromEnv(env)
+          ? "Search by meaning: on (words and meaning)."
+          : "Search by meaning: off (words only).",
+      );
       const result = await runExam(
         parts,
         {

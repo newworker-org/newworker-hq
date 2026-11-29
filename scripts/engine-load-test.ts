@@ -162,6 +162,11 @@ async function main() {
 
     say("");
     say(`timing: findFacts as hq_app, ${o.runs} runs a question, cut at ${o.cutMs / 1000} s`);
+    say(
+      o.meaning
+        ? "search by meaning: on, made-up vectors (random points; the planted questions sit near their fact). The question's own meaning call (about 80 ms here) is not in these times."
+        : "search by meaning: off (words only). Run with --meaning to add it.",
+    );
     say("big Brain:");
     const bigT = await timeBrain(data, loaded.bigId, loaded.questions, o);
     say("small Brain:");
@@ -237,13 +242,21 @@ async function main() {
 
     say("");
     say("EXPLAIN (ANALYZE, BUFFERS) as hq_app, planted question 1, big Brain:");
+    const first = loaded.planted[0]?.search ?? { names: [], words: [] };
     const plan = await data.explain(
       loaded.bigId,
       ASKER,
-      loaded.planted[0]?.search ?? { names: [], words: [] },
+      { ...first, meaning: o.meaning ? (loaded.questions[0]?.meaning ?? null) : null },
       600_000,
     );
-    for (const l of plan) say(`  ${l}`);
+    for (const l of plan.words) say(`  ${l}`);
+    if (plan.meaning.length > 0) {
+      say("");
+      say(
+        "EXPLAIN (ANALYZE, BUFFERS) as hq_app, the meaning statement, planted question 1, big Brain:",
+      );
+      for (const l of plan.meaning) say(`  ${l}`);
+    }
     say(
       `load average at the end ${os
         .loadavg()

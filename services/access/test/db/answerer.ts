@@ -652,6 +652,8 @@ export function answerTests() {
           };
         },
       };
+      // The meaning model's price starts on 2026-11-29 (the day its page was read), a day after the usual clock.
+      const meaningDay = new TestClock(Date.parse("2026-11-29T09:00:00Z"));
       const worker = "ornek-fill";
       const fillTask = await data.startTask({
         brainId: brain,
@@ -668,7 +670,7 @@ export function answerTests() {
           data,
           provider: concept,
           cards: fakeCards({}),
-          clock,
+          clock: meaningDay,
           log: () => {},
         }),
         brainId: brain,
@@ -683,7 +685,7 @@ export function answerTests() {
       expect(off.steps.some((x) => x.verb === "ran")).toBe(false);
       const saved = deps;
       try {
-        deps = { ...deps, meaning: concept };
+        deps = { ...deps, clock: meaningDay, meaning: concept };
         const on = await ask({ question });
         // The nearest facts come in whether they are close or not (the mix keeps the best 40): the one about leave is there.
         expect(seen(on).map((x) => x.claim_id)).toContain(holiday);
@@ -700,6 +702,25 @@ export function answerTests() {
         expect(down.ran).toMatchObject({ kind: "ran", state: "done" });
         expect(seen(down)).toEqual([]);
         expect(down.steps.some((x) => x.error?.includes("words only"))).toBe(true);
+        // No route for the meaning job: the call is refused, the question carries on with words only, and a
+        // step says why. The task is not stopped (it is not "lost").
+        deps = { ...deps, meaning: concept };
+        await asOwner("delete from model_route where job = 'meaning'");
+        try {
+          const noRoute = await ask({ question });
+          expect(noRoute.ran).toMatchObject({ kind: "ran", state: "done" });
+          expect(seen(noRoute)).toEqual([]);
+          expect(
+            noRoute.steps.some(
+              (x) => x.state === "skipped" && /no model is routed/.test(x.error ?? ""),
+            ),
+          ).toBe(true);
+          expect(noRoute.steps.some((x) => x.error?.includes("words only"))).toBe(true);
+        } finally {
+          await asOwner(
+            "insert into model_route (job, model) values ('meaning', 'bge-m3') on conflict (job) do nothing",
+          );
+        }
       } finally {
         deps = saved;
       }

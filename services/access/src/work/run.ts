@@ -549,13 +549,14 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           return data.findPassages(brainId(), view, search);
         },
         async meaningOf(question) {
+          // Any card may ask: the Answerer for an answer, the measurer for a test question. It is one step at price 0.
           await ready();
-          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           if (!meaning) return { why: "off" };
           const got = await meaning.embed({
             task: { id: taskId, brainId: brainId(), worker },
             target: "meaning:question",
             texts: [question.slice(0, 4000)],
+            onRefusal: "carry_on",
           });
           if (!got.ok) return { why: `${got.why}: ${got.reason}` };
           return { vector: vectorText(got.vectors[0] ?? []) };

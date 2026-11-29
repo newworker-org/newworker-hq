@@ -257,6 +257,14 @@ export async function found(
     how: string | null;
     rank_in_fetched: number | null;
     packet?: number;
+    /** The question's meaning was used in the search. */
+    meaning_used?: boolean;
+    /** Why the found source fact was found: its words, its meaning, or both. Null: not found. */
+    via?: string | null;
+    /** The same for the source fact's passage. */
+    passage_via?: string | null;
+    /** Facts the words alone put in the best 40 that the mix pushed out of it. */
+    pushed_out?: number;
     error?: string;
   }[] = [];
   for (const [i, q] of file.questions.entries()) {
@@ -274,11 +282,23 @@ export async function found(
       });
       continue;
     }
+    // The search the Answerer runs: the words and the question's meaning (when the meaning door gave it).
+    const meaning = result.meaning;
     const fetched = await parts.data.findFacts(s.brain.id, asker, {
       names: result.sorted.names,
       words: result.sorted.words,
+      meaning,
     });
     const packet = trimFacts(fetched.facts);
+    let pushedOut = 0;
+    if (meaning !== null) {
+      const wordsOnly = await parts.data.findFacts(s.brain.id, asker, {
+        names: result.sorted.names,
+        words: result.sorted.words,
+      });
+      const kept = new Set(packet.map((f) => f.id));
+      pushedOut = trimFacts(wordsOnly.facts).filter((f) => !kept.has(f.id)).length;
+    }
     const ids = fetched.facts.map((f) => f.id);
     const detail = new Map((await parts.measure.details(s.brain.id, ids)).map((d) => [d.id, d]));
     const ranked = ids.map(
@@ -294,11 +314,13 @@ export async function found(
     // Answerer sends for the same words. A source that is no fact of this Brain, or has no
     // passage, cannot be asked: null, counted apart.
     const sourcePassage = own.get(q.fact) ?? null;
-    const passages = (
-      await parts.data.findPassages(s.brain.id, asker, { words: passageWords(result.sorted) })
-    ).passages
-      .slice(0, PASSAGES_SENT)
-      .map((p) => p.id);
+    const sent = (
+      await parts.data.findPassages(s.brain.id, asker, {
+        words: passageWords(result.sorted),
+        meaning,
+      })
+    ).passages.slice(0, PASSAGES_SENT);
+    const passages = sent.map((p) => p.id);
     const passageHit = sourcePassage === null ? null : passages.includes(sourcePassage);
     const factHit = inPacket !== null;
     rows.push({
@@ -311,6 +333,11 @@ export async function found(
       how: inPacket?.how ?? null,
       rank_in_fetched: inFetched?.rank ?? null,
       packet: packet.length,
+      meaning_used: meaning !== null,
+      via: inPacket === null ? null : (packet.find((f) => f.id === q.fact)?.via ?? null),
+      passage_via:
+        passageHit === true ? (sent.find((p) => p.id === sourcePassage)?.via ?? null) : null,
+      pushed_out: pushedOut,
     });
     if ((i + 1) % 25 === 0) say(`  ${i + 1} of ${file.questions.length} questions sorted`);
   }
@@ -320,6 +347,9 @@ export async function found(
   const ranks = rows.flatMap((r) => (r.rank === null ? [] : [r.rank]));
   const beyond = rows.filter((r) => r.hit === false && r.rank_in_fetched !== null).length;
   const cost = await s.cost();
+  const meaningRows = rows.filter((r) => r.meaning_used === true).length;
+  const viaTally: Record<string, number> = { words: 0, meaning: 0, both: 0 };
+  for (const r of rows) if (r.via) viaTally[r.via] = (viaTally[r.via] ?? 0) + 1;
   const summary = {
     own_words: t.own_words,
     reworded: t.reworded,
@@ -330,6 +360,11 @@ export async function found(
     either_found: { own_words: te.own_words, reworded: te.reworded, together: te.together },
     rank_spread: rankSpread(ranks),
     missed_but_fetched_beyond_40: beyond,
+    // Search by meaning: a refused or missing meaning call leaves a question on words alone.
+    meaning_on: meaningRows === rows.length && rows.length > 0,
+    meaning_questions: meaningRows,
+    found_by: viaTally,
+    word_hits_pushed_out_of_best_40: rows.reduce((n, r) => n + (r.pushed_out ?? 0), 0),
   };
   await writeYaml(out, {
     ...readResults(out),
@@ -365,6 +400,9 @@ export async function found(
   );
   say(
     `  Missed, but fetched past place ${MAX_FACTS}: ${beyond}. Not scored (the sort did not run): ${t.not_scored}.`,
+  );
+  say(
+    `Search by meaning: ${summary.meaning_on ? "on" : `on for ${meaningRows} of ${rows.length} questions`}. Found facts, by words ${viaTally.words}, by meaning ${viaTally.meaning}, by both ${viaTally.both}. Word hits pushed out of the best ${MAX_FACTS}: ${summary.word_hits_pushed_out_of_best_40}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
   return s.state.stopped ? capStop(say, s.state.stopped, sortedOf(rows), file.questions.length) : 0;

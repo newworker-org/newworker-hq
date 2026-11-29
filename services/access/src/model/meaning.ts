@@ -5,7 +5,9 @@
 // model_route and its price (0) from model_price, as for every call. The call does the same checks as
 // the others that can be done without money: the task must be running and belong to this Brain and
 // worker, a route and a price must exist, and an open named run that is full refuses it (a "skipped" step,
-// the task stopped, a Queue item), so a run stops at its cap whatever kind of call comes next. At price 0
+// the task stopped, a Queue item), so a run stops at its cap whatever kind of call comes next. A caller that can do
+// without meaning (the search) asks with onRefusal "carry_on": then a refusal writes only the skipped step and the
+// task goes on with words alone. At price 0
 // nothing is held. Every call that is sent writes one step: kind model, verb "ran", the model, the tokens
 // the server counted, cost 0, and the time. The step's target is a label, never a text.
 
@@ -96,6 +98,12 @@ export type EmbedAsk = {
   /** What the call works on: a label such as "meaning:question". Never a text. */
   target?: string | null;
   texts: string[];
+  /**
+   * What a refusal does. "stop" (the default): the task stops and a Queue item waits, as for every other call.
+   * "carry_on": only a skipped step says why and the task goes on. A search that can do without meaning uses it:
+   * the question is answered by words alone.
+   */
+  onRefusal?: "stop" | "carry_on";
 };
 
 export type Embedded =
@@ -167,6 +175,18 @@ export function createMeaning(deps: MeaningDeps) {
       payload: Refusal["payload"],
     ): Promise<Embedded> => {
       log(`meaning call refused for task ${task.id}: ${reason}`);
+      if (input.onRefusal === "carry_on") {
+        const step = await data.writeStep({
+          ...base,
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          costUsd: "0",
+          error: cut(reason),
+          at: now,
+        });
+        return { ok: false, why, reason, step };
+      }
       const refusal: Refusal = {
         step: {
           ...base,
