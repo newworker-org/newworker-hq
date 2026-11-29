@@ -88,9 +88,9 @@ export class AlreadyMarked extends Error {
 
 /** A question already in the Brain, frozen, that the file words the same and answers differently. */
 export class FrozenQuestion extends Error {
-  constructor(readonly body: string) {
+  constructor(readonly position: number) {
     super(
-      `the question "${body}" is already loaded and frozen, with another true answer or another asker`,
+      `question number ${position} of the file is already loaded and frozen, with another true answer or another asker`,
     );
   }
 }
@@ -100,6 +100,38 @@ export function createExamData(pool: DbPool) {
     /** The exam's questions of one Brain, in the order they were loaded. */
     questions: (brainId: string, exam = "brain") =>
       work(pool, (tx) => questions(tx, brainId, exam)),
+
+    /**
+     * The Known sentences of the exam's newest run (the newest run with a mark on one of the exam's
+     * questions), by the question's words. Only that run: a question with no answer in it has no
+     * entry, and an older run never stands in for it. Only `known`, never Thinking.
+     */
+    latestKnown: (brainId: string, exam: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const runs = await tx.query<{ id: string; started_at: string }>(
+            `select r.id::text, r.started_at::text
+               from exam_run r
+              where r.brain_id = $1 and exists (
+                select 1 from exam_mark m join exam_question q
+                    on q.brain_id = m.brain_id and q.id = m.question_id
+                 where m.brain_id = r.brain_id and m.run_id = r.id and q.exam = $2)
+              order by r.started_at desc, r.id desc limit 1`,
+            [brainId, exam],
+          );
+          const run = runs[0] ?? null;
+          if (!run) return { run, rows: [] as { body: string; known: unknown[] }[] };
+          const rows = await tx.query<{ body: string; known: unknown[] }>(
+            `select q.body, a.known
+               from exam_mark m
+               join exam_question q on q.brain_id = m.brain_id and q.id = m.question_id
+               join answer a on a.brain_id = m.brain_id and a.id = m.answer_id
+              where m.brain_id = $1 and m.run_id = $2 and q.exam = $3`,
+            [brainId, run.id, exam],
+          );
+          return { run, rows };
+        }),
+      ),
 
     /**
      * Writes questions, frozen, all or none. A question already in the Brain (same exam, same
@@ -120,7 +152,7 @@ export function createExamData(pool: DbPool) {
               old.true_answer === q.trueAnswer &&
               old.asked_as_level === q.askedAsLevel &&
               old.asked_as_sections.join("\u0000") === q.askedAsSections.join("\u0000");
-            if (!same) throw new FrozenQuestion(q.body);
+            if (!same) throw new FrozenQuestion(list.indexOf(q) + 1);
             already += 1;
             continue;
           }

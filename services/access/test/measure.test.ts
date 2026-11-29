@@ -7,7 +7,7 @@ import { readNeverLoad, underNeverLoad } from "../src/exam/folders.js";
 import { drawFacts } from "../src/measure/draw.js";
 import { refusedPath } from "../src/measure/file.js";
 import { foundIn, matches, type Source, tally } from "../src/measure/score.js";
-import { givesAway, sharedLongWords } from "../src/measure/text.js";
+import { givesAway, STEM, sharedLongWords } from "../src/measure/text.js";
 import { writeQuestion } from "../src/measure/write.js";
 import { MAX_FACTS } from "../src/work/answerer.js";
 
@@ -230,6 +230,42 @@ describe("same source, stricter", () => {
       rank: 2,
       how: "id",
     });
+  });
+});
+
+describe("the reworded check maps softened letters back (M2)", () => {
+  const shares = (a: string, b: string) => sharedLongWords(a, [b]).length > 0;
+  it("the stem stays 5 letters: change it and this fails", () => {
+    expect(STEM).toBe(5);
+  });
+  it.each([
+    ["hesabı", "hesap"],
+    ["hesap", "hesabı"],
+    ["kitabı", "kitap"],
+    ["ağacı", "ağaç"],
+    ["kanadı", "kanat"],
+    ["rengi", "renk"],
+  ])("%s and %s are one word", (a, b) => {
+    expect(shares(a, b)).toBe(true);
+  });
+  it("words under 5 letters: 4 letters is compared whole with a longer word, 3 or fewer never", () => {
+    expect(shares("rengi", "renk")).toBe(true);
+    expect(shares("renk", "rengi")).toBe(false); // the question's own word is under 5: not counted
+    // No vowel rule: whatever follows the 4th letter counts. This fails if the rule comes back.
+    expect(shares("renkler", "renk")).toBe(true);
+    expect(shares("masada", "masa")).toBe(true);
+    expect(shares("yenilgi", "yeni")).toBe(true);
+    expect(shares("kal", "kalem")).toBe(false);
+    expect(shares("gecem", "gece")).toBe(true);
+    expect(shares("rengi", "renkli")).toBe(true); // both long: first 4 letters, softened, agree
+    expect(shares("rengi", "ren")).toBe(false);
+  });
+  it("bilgisayar and bilgi share: the first 5 letters are the same, and the check keeps that", () => {
+    expect(shares("bilgisayar", "bilgi")).toBe(true);
+  });
+  it("different words do not share", () => {
+    expect(shares("hesabı", "hasat")).toBe(false);
+    expect(shares("kitabı", "kitle")).toBe(false);
   });
 });
 

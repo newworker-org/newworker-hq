@@ -1,6 +1,7 @@
 // pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--exam <name>] [--any-mix]
 // pnpm engine:exam guard --brain <slug> [--exam <name>]
 // pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]
+// pnpm engine:exam key-mark --brain <slug> --exam <name> --file <questions.yaml> --out <folder>
 // pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]
 //
 // The exam (task E6, spec sections 6 and 7). "load" writes the questions, frozen. "guard" checks
@@ -14,6 +15,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createExamData } from "../data/exam.js";
 import { createData } from "../data/index.js";
+import { keyMarkCommand } from "../exam/key-run.js";
 import { EXAM_NAMES } from "../exam/questions.js";
 import { guardCommand, loadExam, runExam, writeMarks } from "../exam/run.js";
 import { realProvider } from "../model/real.js";
@@ -30,6 +32,8 @@ const USAGE = [
   "  pnpm engine:exam guard --brain <slug> [--exam <name>]",
   "  pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]",
   `  <name> is one of: ${EXAM_NAMES.join(", ")}. The default is brain (for load: the file's own exam line).`,
+  "  pnpm engine:exam key-mark --brain <slug> --exam <name> --file <questions.yaml> --out <folder>",
+  "  --quiet (guard, run): counts only on screen, no words of any true answer.",
   "  pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]",
 ];
 
@@ -60,7 +64,11 @@ export async function engineExam(
   handlers?: Record<string, Handler>,
 ): Promise<number> {
   const [command, ...tail] = args;
-  const p = parse(tail, ["--brain", "--by", "--out", "--exam"], ["--any-mix", "--again"]);
+  const p = parse(
+    tail,
+    ["--brain", "--by", "--out", "--exam", "--file"],
+    ["--any-mix", "--again", "--quiet"],
+  );
   const brain = p?.values.get("--brain");
   const by = p?.values.get("--by");
   const exam = p?.values.get("--exam");
@@ -74,6 +82,12 @@ export async function engineExam(
     (command === "load" && p.rest.length === 1 && brain && by) ||
     (command === "guard" && p.rest.length === 0 && brain) ||
     (command === "run" && p.rest.length === 0 && brain) ||
+    (command === "key-mark" &&
+      p.rest.length === 0 &&
+      brain &&
+      exam &&
+      p.values.get("--file") &&
+      p.values.get("--out")) ||
     (command === "marks" && p.rest.length === 1 && by);
   if (!ok) return usage();
   if (exam !== undefined && !(EXAM_NAMES as readonly string[]).includes(exam)) {
@@ -93,7 +107,7 @@ export async function engineExam(
     }
     key = settings.anthropicApiKey;
   }
-  const file = p.rest[0];
+  const file = p.rest[0] ?? p.values.get("--file");
   if (file !== undefined && !existsSync(file)) {
     say(`nothing at ${file}`);
     return 1;
@@ -116,7 +130,15 @@ export async function engineExam(
         say,
       );
     }
-    if (command === "guard" && brain) return await guardCommand(parts, { slug: brain, exam }, say);
+    if (command === "key-mark" && file && brain && exam) {
+      return await keyMarkCommand(
+        parts,
+        { slug: brain, exam, file, out: p.values.get("--out") as string },
+        say,
+      );
+    }
+    if (command === "guard" && brain)
+      return await guardCommand(parts, { slug: brain, exam, quiet: p.on.has("--quiet") }, say);
     if (command === "marks" && file && by) {
       return await writeMarks(parts, { file, by, again: p.on.has("--again") }, say);
     }
@@ -135,6 +157,7 @@ export async function engineExam(
           by: by ?? null,
           exam,
           anyMix: p.on.has("--any-mix"),
+          quiet: p.on.has("--quiet"),
           outDir: p.values.get("--out") ?? join(REPO_ROOT, "exam", "runs"),
         },
         say,
