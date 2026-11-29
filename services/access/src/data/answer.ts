@@ -33,9 +33,12 @@ export type PacketFact = {
    * its weight, ln(1 + N / df): N is the facts the asker may see, df how many of them hold the
    * word, so a rarer word is worth more. A word found only once Turkish letters are made plain
    * counts half. The thing's name adds 0.3 of all the words' weights, and a link one step out adds
-   * 0.3 of that. The name is held under 0.6 of the weight of "more than half the words, the
-   * lightest ones", so a name alone never beats a fact that holds most of the words. With no
-   * word found the name is 1 and the link 0.3. Only facts the asker may see are counted. The
+   * 0.3 of that. The name is held under 0.35 of "more than half the words, each as light as the
+   * lightest" (call: K). A fact with a bare majority of the words, all found only in plain
+   * letters, is worth at least 0.5 K. A fact that is both named and linked gets
+   * 0.35 K + 0.3 x 0.35 K = 0.455 K, which is under 0.5 K, so a name alone, or a name with a
+   * link, never beats a fact that holds most of the words. With no word found the name is 1 and
+   * the link 0.3. Only facts the asker may see are counted. The
    * number has no unit: compare it, do not read it. Ties: a fact's own date (newer first, no date
    * last), then the id. The time a fact was written never counts.
    */
@@ -164,7 +167,7 @@ export async function findFacts(
        wt as (select df.i, ln(1 + n.n / df.df) as w from df cross join n),
        b as (
          select case when s.cnt = 0 then 1.0
-                     else least(0.3 * s.total, 0.6 * (floor(s.cnt / 2.0) + 1) * s.minw) end as name
+                     else least(0.3 * s.total, 0.35 * (floor(s.cnt / 2.0) + 1) * s.minw) end as name
            from (select count(*) as cnt, coalesce(sum(w), 0) as total, coalesce(min(w), 0) as minw
                    from wt) s),
        top as (

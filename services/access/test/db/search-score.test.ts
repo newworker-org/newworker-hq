@@ -13,6 +13,8 @@ type Opts = {
   stated?: number;
   from?: string | null;
   id?: string;
+  kind?: string;
+  to?: string | null;
   writtenDaysAgo?: number;
 };
 
@@ -35,13 +37,13 @@ describe("the search scores by matched words (R7)", () => {
     )[0]?.id;
     return (
       await asOwner<{ id: string }>(
-        `insert into claim (id, brain_id, kind, about_id, section_code, short, body, origin, record_id,
+        `insert into claim (id, brain_id, kind, about_id, to_id, section_code, short, body, origin, record_id,
                             passage_id, worker, worker_version, quote, trust, state, check_verdict,
-                            checked_by_worker, checked_by_version, checked_at, created_at,
+                            checked_by_worker, checked_by_version, checked_at, created_at, relation,
                             true_from, sensitivity_stated)
-         values (coalesce($8::uuid, gen_random_uuid()), $1, 'fact', $2, $9, $3, $4, 'worker', $5, $6,
+         values (coalesce($8::uuid, gen_random_uuid()), $1, $12::text, $2, $13::uuid, $9, $3, $4, 'worker', $5, $6,
                  'ornek-reader', 1, $4, 'checked', 'live', 'holds', 'ornek-checker', 1, now(),
-                 now() - make_interval(days => $7::int), $10::date, $11::smallint)
+                 now() - make_interval(days => $7::int), case when $12 = 'relation' then 'part_of' end, $10::date, $11::smallint)
          returning id::text`,
         [
           brain,
@@ -55,6 +57,8 @@ describe("the search scores by matched words (R7)", () => {
           o.section ?? "B",
           o.from ?? null,
           o.stated ?? null,
+          o.kind ?? "fact",
+          o.to ?? null,
         ],
         true,
       )
@@ -120,6 +124,32 @@ describe("the search scores by matched words (R7)", () => {
     const found = await find(["hisse", "devri", "teminat"], ["Örnek Holding"]);
     expect(found[0]?.id).toBe(most);
   });
+
+  it.each([
+    ["exact", "Yeni şirket kayıt açıldı burada."],
+    ["only without Turkish letters", "Yeni sirket kayit acildi burada."],
+  ])(
+    "a bare majority of the words (%s) beats a name alone and a name with a link",
+    async (_how, text) => {
+      await newBrain();
+      const holding = await thing("Örnek Holding");
+      const other = await thing("Örnek Iştirak");
+      for (let i = 0; i < 5; i++) await fact(`Örnek Holding genel not ${i}.`, { about: holding });
+      await fact("Örnek Holding ve Örnek Iştirak bağlıdır.", {
+        about: holding,
+        to: other,
+        kind: "relation",
+      });
+      for (let i = 0; i < 4; i++) await fact(`Eski şirket kayıt ${i} tutuldu.`);
+      await fact("Teminat mektubu ayrı verildi.");
+      const target = await fact(text, { from: "2019-01-01" });
+      const found = await find(["şirket", "kayıt", "teminat"], ["Örnek Holding"]);
+      const score = (id: string) => found.find((f) => f.id === id)?.score ?? 0;
+      const named = found.filter((f) => /Örnek Holding/.test(f.statement));
+      expect(named.length).toBe(6);
+      for (const n of named) expect(score(target)).toBeGreaterThan(n.score);
+    },
+  );
 
   it("a rarer word outweighs a common one", async () => {
     await newBrain();
