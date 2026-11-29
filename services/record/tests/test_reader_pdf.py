@@ -472,3 +472,167 @@ def test_lower_case_consent_words_with_a_dotless_i_are_found() -> None:
 
     assert is_notice(Block("text", "çerez ayarları"))
     assert is_notice(Block("text", "ÇEREZ AYARLARI"))
+
+
+# --- letter-spaced capitals ------------------------------------------------------------------
+#
+# The real files draw a spaced label one letter at a time, each at the same step from the one
+# before (the label font is monospace, the space glyph as wide as a letter). pypdf writes a
+# space for every step that is wider than a space. The rule reads the steps, not the letters.
+
+LABEL: dict[str, Any] = {"mono": True, "size": 10.5}
+
+
+def test_a_letter_spaced_heading_as_on_the_covers_comes_out_whole(tmp_path: Path) -> None:
+    # Spacing of 0.12: pypdf makes up a space only before the Turkish letters ("Ö RNEK İ ÇİN").
+    lines = ["ÖRNEK İÇİN", "MUSE İSTANBUL İÇİN HAZIRLANDI"]
+    found = read(tmp_path, build_chrome_pdf(lines, letter_spacing=0.12, **LABEL))
+    assert found.text.splitlines() == lines
+
+
+def test_a_letter_spaced_heading_as_on_the_web_pages_comes_out_whole(tmp_path: Path) -> None:
+    # Spacing of 0.3: pypdf makes up a space between every two letters ("Ö R N E K  İ Çİ N").
+    lines = ["ÖRNEK İÇİN", "MUSE İSTANBUL"]
+    for one_object in (False, True):
+        data = build_chrome_pdf(lines, letter_spacing=0.3, one_object=one_object, **LABEL)
+        assert read(tmp_path, data).text.splitlines() == lines
+
+
+def test_a_normal_sentence_next_to_a_spaced_heading_is_unchanged(tmp_path: Path) -> None:
+    body = ["Örnek şifre ve cümle, ağaç.", "İkinci satır: ıslak çiçek A B C", "Örnek\x0eşifre"]
+    lines = ["ÖRNEK İÇİN", *body]
+    data = build_chrome_pdf(lines, letter_spacing=0.3, spaced_lines={0}, **LABEL)
+    found = read(tmp_path, data)
+    assert found.text.splitlines() == ["ÖRNEK İÇİN", *body[:2], "Örnek şifre"]
+
+
+def test_a_clearly_larger_gap_inside_a_spaced_heading_stays_a_space(tmp_path: Path) -> None:
+    # No space glyph between the words, only a gap of 1.5 letter heights more than the step.
+    for spacing in (0.12, 0.3):
+        data = build_chrome_pdf(["ÖRNEK\x0bİÇİN"], letter_spacing=spacing, **LABEL)
+        assert read(tmp_path, data).text == "ÖRNEK İÇİN"
+
+
+def test_a_short_word_with_the_spacing_of_a_long_run_on_its_line_is_joined(
+    tmp_path: Path,
+) -> None:
+    # "SÖZ" alone has two equal steps. Its line has "SINAV" with the same four, and pypdf made
+    # up spaces there, so the line is spaced.
+    data = build_chrome_pdf(["SÖZ\x0bSINAV"], letter_spacing=0.3, **LABEL)
+    assert read(tmp_path, data).text == "SÖZ SINAV"
+
+
+def test_one_letter_words_with_a_normal_word_gap_stay_apart(tmp_path: Path) -> None:
+    # "A B" style: one-letter words with a gap of 0.3 and no space glyph. Two steps are not
+    # a run, and letters set far apart (a row of one-letter cells) are not letter spacing.
+    lines = ["Örnek A\x0eB notu", "A\x0eB\x0eC", "A\tB\tC\tD\tE"]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert found.text.splitlines() == ["Örnek A B notu", "A B C", "A B C D E"]
+
+
+def test_text_drawn_with_character_spacing_set_is_not_guessed_at(tmp_path: Path) -> None:
+    # With Tc set the step no longer says how wide the letters are, so the rule does nothing.
+    data = build_chrome_pdf(["ÖRNEK İÇİN"], letter_spacing=0.3, tc=0.1, **LABEL)
+    assert read(tmp_path, data).text == "Ö RNEK İÇİN"
+
+
+def test_a_spaced_heading_with_letters_from_a_second_font_in_one_object_stays_whole(
+    tmp_path: Path,
+) -> None:
+    found = read(
+        tmp_path, build_chrome_pdf(["ÖZ İÇİN"], letter_spacing=0.3, one_object=True, **LABEL)
+    )
+    assert found.text == "ÖZ İÇİN"
+
+
+def test_a_text_string_is_turned_back_into_the_bytes_it_came_from() -> None:
+    from pypdf.generic import create_string_object
+
+    from record_service.reader.formats.pdf import _raw
+
+    # A literal string with byte 0x80 reads as a bullet; encoding that as latin-1 gave "?".
+    string = create_string_object(b"\x80")
+    assert str(string) == "•"
+    assert _raw(b"Tj", [string]) == b"\x80"
+    assert _raw(b"Tj", [b"\x80\x81"]) == b"\x80\x81"
+    assert _raw(b"TJ", [[b"ab", -20]]) == b"ab"
+    assert _raw(b"Tj", [5]) is None
+
+
+def _chunks(letters: str, *, start: float, step: float, space: bool = False, y: float = 0.0) -> Any:
+    from record_service.reader.formats.pdf import _Chunk
+
+    return [
+        _Chunk(char, start + number * step, y, 10.0, space and number == 0, 0.6, 0.6)
+        for number, char in enumerate(letters)
+    ]
+
+
+def test_a_made_up_space_at_the_end_of_a_piece_goes_when_the_next_piece_continues_the_step() -> (
+    None
+):
+    from record_service.reader.formats.pdf import _close_runs, _Part
+
+    # "MU" ends with a made-up space, "SE" begins with one: one gap, two spaces, step 7.
+    first = _Part("MU ", _chunks("MU", start=0, step=7), end_space=True)
+    second = _Part(" SE", _chunks("SE", start=14, step=7, space=True))
+    _close_runs([first, second])
+    assert first.written() + second.written() == "MUSE"
+
+
+def test_a_step_that_changes_size_or_baseline_is_not_compared() -> None:
+    from record_service.reader.formats.pdf import _Chunk, _close_runs, _Part
+
+    def part(**move: float) -> list[_Part]:
+        chunks = _chunks("MUS", start=0, step=7)
+        chunks.append(
+            _Chunk("E", 21 + move.get("x", 0), move.get("y", 0), move.get("h", 10), True, 0.6, 0.6)
+        )
+        return [_Part(" ".join("MUS"), chunks[:3]), _Part(" E", chunks[3:])]
+
+    for move in ({}, {"y": 2.0}, {"h": 12.0}):
+        parts = part(**move)
+        _close_runs(parts)
+        joined = "".join(item.written() for item in parts)
+        assert joined == ("MUSE" if not move else "MUS E"), move
+
+
+def test_letters_drawn_almost_on_top_of_each_other_are_not_letter_spacing() -> None:
+    from record_service.reader.formats.pdf import _Chunk, _close_runs, _Part
+
+    # Steps of 0.1 and of 2.0 letter heights are equal runs too, but not spacing of letters.
+    for step in (1.0, 20.0):
+        chunks = [
+            _Chunk(char, number * step, 0.0, 10.0, number > 0, 0.6, 0.6)
+            for number, char in enumerate("MUSE")
+        ]
+        part = _Part("M U S E", chunks)
+        _close_runs([part])
+        assert part.written() == "M U S E", step
+
+
+def test_one_letter_words_at_a_gap_of_a_space_or_more_stay_apart(tmp_path: Path) -> None:
+    # Four or more at an even step, no space glyph, the gap after each letter as wide as the
+    # font's space (0.3 here). Equal steps alone would read these as one word.
+    lines = ["A\x0eB\x0eC\x0eD", "Örnek a\x0eb\x0ec\x0ed\x0ee notu", "o\x0eo\x0eo\x0eo"]
+    found = read(tmp_path, build_chrome_pdf(lines))
+    assert found.text.splitlines() == ["A B C D", "Örnek a b c d e notu", "o o o o"]
+
+
+def test_a_row_of_one_digit_cells_at_a_normal_gap_stays_apart(tmp_path: Path) -> None:
+    # Helvetica, 11 points: a step of 1.0 letter heights, the gap 1.6 times the font's space.
+    cells = ((72.0, "Örnek"), *((140.0 + k * 11, digit) for k, digit in enumerate("101101")))
+    found = read(tmp_path, build_pdf([[Line(cells=cells)]]))
+    assert found.text == "Örnek 1 0 1 1 0 1"
+    row = tuple((72.0 + k * 11, letter) for k, letter in enumerate("ABCDE"))
+    assert read(tmp_path, build_pdf([[Line(cells=row)]])).text == "A B C D E"
+
+
+def test_a_run_without_made_up_spaces_lends_its_step_to_nobody(tmp_path: Path) -> None:
+    # "2026" touches (nothing made up). "ÖZE" is two steps of the same size with a made-up
+    # space inside. Only a run that really had made-up spaces may lend its step.
+    data = build_chrome_pdf(["2026\x0bÖZE"], letter_spacing=0.12, **LABEL)
+    assert read(tmp_path, data).text == "2026 Ö ZE"
+    # With made-up spaces in the long run ("2026" spaced wide), "ÖZE" is joined.
+    data = build_chrome_pdf(["2026\x0bÖZE"], letter_spacing=0.3, **LABEL)
+    assert read(tmp_path, data).text == "2026 ÖZE"

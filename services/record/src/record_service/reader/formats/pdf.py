@@ -16,7 +16,7 @@ come out mixed. Layout is left to the reader that does text recognition.
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -47,6 +47,26 @@ _TOUCH_GAP = 0.1
 _TOUCH_OVERLAP = -0.1
 _SHOWING = frozenset({b"Tj", b"TJ", b"'", b'"'})
 _LEAD_BYTES = 8
+# Letter-spaced capitals. The file draws each letter on its own (one string, one move) at an
+# even step, and pypdf writes a space for every step that is wider than a space. The step from
+# one letter to the next is measured in letter heights. A run of letters is one word's worth of
+# letter spacing when at least _RUN_STEPS steps in a row are equal to within _RUN_SAME and each
+# is between _RUN_LEAST and _RUN_MOST. Inside a run the made-up spaces go. A step clearly
+# larger than its neighbours ends the run, so the gap between two words stays a space.
+_RUN_STEPS = 3
+_RUN_SAME = 0.03
+_RUN_LEAST = 0.3
+_RUN_MOST = 1.2
+# The gap left after a letter (the step less the letter's own width) must be clearly under the
+# font's own space: at most this share of it. In the real labels it is 0.2 to 0.55 of a space.
+# A gap of a space or more is a word gap, whatever the step, so one-letter words and one-digit
+# cells at a normal word gap stay apart. A font that cannot give widths is never judged.
+_RUN_GAP = 0.75
+_MAX_SHOWS = 4000
+# A show counts only when the text state is plain: no character spacing (Tc), word spacing (Tw)
+# and a horizontal scale (Tz) of 100. None of the real files sets one. Where one is set, the
+# step between strings no longer says how wide the letters are, so nothing is guessed.
+_PLAIN_STATE = {b"Tc": 0.0, b"Tw": 0.0, b"Tz": 100.0}
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,12 +77,56 @@ class _Line:
 
 
 @dataclass(slots=True)
+class _Show:
+    """One string the file draws: where it starts and, for a plain Tj, the string itself."""
+
+    x: float
+    y: float
+    operand: Any
+    """None when the string was drawn some other way (TJ, quote) or with Tc, Tw or Tz set."""
+
+
+@dataclass(slots=True)
 class _Begin:
-    """What the operators showed for one piece: its text object, its first bytes, last two shows."""
+    """What the operators showed for one piece: its text object, its first bytes, its shows."""
 
     object: int
     lead: bytes
     shows: list[tuple[float, bytes]]
+    """The last two shows, for the end of the piece."""
+    drawn: list[_Show] = field(default_factory=list)
+    """Every show of the piece, in order (empty when there are too many to follow)."""
+
+
+@dataclass(slots=True)
+class _Chunk:
+    """The text of one show inside a piece, and whether pypdf made up a space before it."""
+
+    text: str
+    x: float
+    y: float
+    height: float
+    space: bool
+    advance: float | None = None
+    """The width of the text in letter heights, from its font. None when the font cannot say."""
+    blank: float | None = None
+    """The width of a space in the same font, in letter heights."""
+
+
+@dataclass(slots=True)
+class _Part:
+    """A piece of the line. `chunks` is None when it could not be matched to its shows."""
+
+    text: str
+    chunks: list[_Chunk] | None = None
+    end_space: bool = False
+    """A made-up space ends the piece (pypdf adds it at the move, before the next show)."""
+
+    def written(self) -> str:
+        if self.chunks is None:
+            return self.text
+        body = "".join((" " if c.space else "") + c.text for c in self.chunks)
+        return body + (" " if self.end_space else "")
 
 
 @dataclass(slots=True)
@@ -84,6 +148,14 @@ def _raw(operator: Any, operands: Any) -> bytes | None:
         if operator == b"TJ":
             item = next((part for part in item if isinstance(part, (str, bytes))), None)
         if isinstance(item, str):
+            # pypdf keeps the bytes a text string came from. Turning the text back into bytes
+            # gives "?" for some of them, so the kept bytes are used when there are any.
+            try:
+                kept = item.original_bytes  # type: ignore[attr-defined]
+            except (AttributeError, ValueError, TypeError):
+                kept = None
+            if isinstance(kept, (bytes, bytearray)) and kept:
+                return bytes(kept)
             return item.encode("latin-1", "replace")
         return bytes(item) if isinstance(item, bytes) else None
     except (TypeError, IndexError, ValueError):
@@ -122,8 +194,9 @@ def _lines(page: PageObject) -> list[_Line]:
     opened: list[_Begin] = []  # each piece that has begun and not yet ended
     began = False
 
-    chars: list[str] = []
+    parts: list[_Part] = []
     sizes: Counter[float] = Counter()
+    state = dict(_PLAIN_STATE)
     bold = 0
 
     def facts(font: Any) -> FontFacts | None:
@@ -137,11 +210,12 @@ def _lines(page: PageObject) -> list[_Line]:
         nonlocal bold, last
         last = None
         # A font can map a letter to a control sign, NUL included. They go, as in every format.
-        text = tidy("".join(chars)).replace("\n", " ").strip()
+        _close_runs(parts)
+        text = tidy("".join(part.written() for part in parts)).replace("\n", " ").strip()
         if text:
             size = sizes.most_common(1)[0][0] if sizes else 0.0
             lines.append(_Line(text, size, bold * 2 > sum(sizes.values())))
-        chars.clear()
+        parts.clear()
         sizes.clear()
         bold = 0
 
@@ -149,6 +223,11 @@ def _lines(page: PageObject) -> list[_Line]:
         nonlocal objects, began
         if operator == b"BT":
             objects += 1
+        elif operator in state:
+            try:
+                state[operator] = float(operands[0])
+            except (TypeError, ValueError, IndexError):
+                state[operator] = math.nan  # not understood: nothing is plain until it is set again
         elif operator in _SHOWING:
             raw = _raw(operator, operands)
             if raw is None:
@@ -158,9 +237,14 @@ def _lines(page: PageObject) -> list[_Line]:
                 opened.append(_Begin(objects, raw[:_LEAD_BYTES], []))
             try:
                 x = float(tm[4]) * float(cm[0]) + float(tm[5]) * float(cm[2]) + float(cm[4])
+                y = float(tm[4]) * float(cm[1]) + float(tm[5]) * float(cm[3]) + float(cm[5])
             except (TypeError, ValueError, IndexError):
                 return
-            opened[-1].shows = [*opened[-1].shows[-1:], (x, raw)]
+            current = opened[-1]
+            current.shows = [*current.shows[-1:], (x, raw)]
+            plain = operator == b"Tj" and state == _PLAIN_STATE
+            if len(current.drawn) < _MAX_SHOWS:
+                current.drawn.append(_Show(x, y, operands[0] if plain else None))
 
     def visit(text: Any, cm: Any, tm: Any, font: Any, size: Any) -> None:
         nonlocal bold, last, began
@@ -183,11 +267,14 @@ def _lines(page: PageObject) -> list[_Line]:
         for index, piece in enumerate(text.split("\n")):
             if index:
                 end_line()
+            part = None
             if index == 0:
                 piece, last = _mend(piece, place, font, facts(font), last, begin)
+                if text.count("\n") == (1 if text.endswith("\n") else 0):
+                    part = _match(piece, begin, facts(font), place)
             else:
                 last = None
-            chars.append(piece)
+            parts.append(part or _Part(piece))
             letters = len(piece) - piece.count(" ")
             sizes[height] += letters
             bold += letters if is_bold else 0
@@ -195,6 +282,134 @@ def _lines(page: PageObject) -> list[_Line]:
     page.extract_text(visitor_text=visit, visitor_operand_before=before)
     end_line()
     return lines
+
+
+def _match(
+    piece: str,
+    begin: _Begin | None,
+    facts: FontFacts | None,
+    place: tuple[float, float, float] | None,
+) -> _Part | None:
+    """Tie the text of a piece back to the strings the file drew, with each one's position.
+
+    pypdf's text for a piece is the strings one after the other, plus one made-up space
+    where the pen moved by more than a space (never straight after a space, so a made-up
+    space is always the first of a run of spaces). The strings are read the way pypdf reads
+    them and laid against the text. Any difference and the piece is left alone.
+    """
+    if begin is None or facts is None or place is None or not begin.drawn:
+        return None
+    height = place[2]
+    if height <= 0:
+        return None
+    decoded: list[str] = []
+    shows: list[_Show] = []
+    for show in begin.drawn:
+        text = facts.decode(show.operand) if show.operand is not None else None
+        if text is None:
+            return None
+        if text:
+            decoded.append(text)
+            shows.append(show)
+    joined = "".join(decoded)
+    chunks: list[_Chunk] = []
+    at = 0  # in the piece
+    came = 0  # in the strings joined
+    for text, show in zip(decoded, shows, strict=True):
+        space = False
+        if at == 0 or piece[at - 1] != " ":
+            ours = len(piece[at:]) - len(piece[at:].lstrip(" "))
+            theirs = len(joined[came:]) - len(joined[came:].lstrip(" "))
+            if ours == theirs + 1:
+                space = True
+                at += 1
+            elif ours != theirs:
+                return None
+        if piece[at : at + len(text)] != text:
+            return None
+        at += len(text)
+        came += len(text)
+        chunks.append(
+            _Chunk(text, show.x, show.y, height, space, facts.advance(text), facts.blank())
+        )
+    rest = piece[at:]
+    if rest not in ("", " "):
+        return None
+    return _Part(piece, chunks, rest == " ")
+
+
+def _close_runs(parts: list[_Part]) -> None:
+    """Take out the made-up spaces inside a run of letters drawn at an even step.
+
+    A step is the distance from the start of one string to the start of the next, in letter
+    heights. The gap after the letter (the step less its width) must be under the font's space.
+    Only strings of one size on one baseline are compared. A piece that could not be matched,
+    or a string drawn with Tc, Tw or TJ, ends a run, so nothing is guessed there.
+    """
+    line: list[tuple[_Part, int] | None] = []
+    for part in parts:
+        if part.chunks is None:
+            line.append(None)
+        else:
+            line.extend((part, number) for number in range(len(part.chunks)))
+    steps: list[float | None] = []
+    for before, after in zip(line, line[1:], strict=False):
+        step = None
+        if before is not None and after is not None:
+            first = before[0].chunks[before[1]]  # type: ignore[index]
+            second = after[0].chunks[after[1]]  # type: ignore[index]
+            height = first.height
+            if (
+                abs(second.height - height) <= 0.02 * height
+                and abs(second.y - first.y) <= 0.1 * height
+                and _RUN_LEAST <= (second.x - first.x) / height <= _RUN_MOST
+                and first.advance is not None
+                and first.blank
+                and ((second.x - first.x) / height - first.advance) < _RUN_GAP * first.blank
+            ):
+                step = (second.x - first.x) / height
+        steps.append(step)
+    runs: list[tuple[int, int, float]] = []  # first step, one past the last, the step
+    start = 0
+    while start < len(steps):
+        first_step = steps[start]
+        if first_step is None:
+            start += 1
+            continue
+        stop = start + 1
+        while stop < len(steps):
+            following = steps[stop]
+            if following is None or abs(following - first_step) > _RUN_SAME:
+                break
+            stop += 1
+        runs.append((start, stop, first_step))
+        start = stop
+
+    # A short word set with the spacing of a long run on the same line is spaced the same way.
+    # It only lends its step when it really had made-up spaces: letters that touch (digits in a
+    # row, say) say nothing about how a label is spaced.
+    def made_up(first: int, stop: int) -> bool:
+        for index in range(first, stop):
+            left, right = line[index], line[index + 1]
+            assert left is not None and right is not None
+            if right[0].chunks[right[1]].space:  # type: ignore[index]
+                return True
+            if left[0] is not right[0] and left[0].end_space:
+                return True
+        return False
+
+    long_steps = [
+        step for first, stop, step in runs if stop - first >= _RUN_STEPS and made_up(first, stop)
+    ]
+    for first, stop, step in runs:
+        if not any(abs(step - other) <= _RUN_SAME for other in long_steps):
+            continue
+        for index in range(first, stop):
+            left, right = line[index], line[index + 1]
+            assert left is not None and right is not None
+            right[0].chunks[right[1]].space = False  # type: ignore[index]
+            if left[0] is not right[0] and left[1] == len(left[0].chunks or []) - 1:
+                left[0].end_space = False
 
 
 def _extent(begin: _Begin | None, facts: FontFacts, height: float) -> tuple[float, float] | None:

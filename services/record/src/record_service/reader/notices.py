@@ -31,15 +31,10 @@ _CONSENT = re.compile(
 )
 
 
-def _fold(text: str) -> str:
-    """Turkish capitals first, so that "ÇEREZ" and "ÇerEz" meet "çerez"."""
-    return text.replace("İ", "i").replace("I", "ı").lower().replace("ı", "i")
-
-
 def is_notice(block: Block) -> bool:
     if block.kind == "table" or len(block.text) > _MAX_CHARS:
         return False
-    text = _fold(block.text)
+    text = block.text
     return bool(_COOKIE.search(text) and _CONSENT.search(text))
 
 

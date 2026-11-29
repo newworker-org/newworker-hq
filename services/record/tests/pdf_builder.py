@@ -4,7 +4,7 @@ No PDF library is used to write, so the reader is tested against bytes it did no
 Text is drawn in Helvetica with the Turkish code page, so ı İ ş Ş ğ Ğ survive.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 
@@ -192,8 +192,8 @@ _JUMPS = {"\t": 6.0, "\x0b": 1.5, "\x0e": 0.3, "\x0c": -0.3}  # in letter height
 _PAGE_FLIP = "1 0 0 -1 0 842 cm"
 
 
-def _chrome_glyph(char: str) -> bytes:
-    width = _ADVANCE.get(char, 600)
+def _chrome_glyph(char: str, advance: dict[str, int]) -> bytes:
+    width = advance.get(char, 600)
     head = f"{width} 0 0 -700 {width} 0 d1\n"
     if char == "\ue089":  # a flat bar, five times wider than high
         path = "500 -400 m\n0 -400 l\n0 -300 l\n500 -300 l\n500 -400 l\nh\nf\n"
@@ -204,11 +204,13 @@ def _chrome_glyph(char: str) -> bytes:
     return (head + path).encode("ascii")
 
 
-def _chrome_font(add: Callable[[bytes], int], chars: str) -> int:
+def _chrome_font(add: Callable[[bytes], int], chars: str, advance: dict[str, int]) -> int:
     def stream(data: bytes) -> bytes:
         return f"<< /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream"
 
-    procs = {f"g{code}": add(stream(_chrome_glyph(char))) for code, char in enumerate(chars, 1)}
+    procs = {
+        f"g{code}": add(stream(_chrome_glyph(char, advance))) for code, char in enumerate(chars, 1)
+    }
     rows = "\n".join(f"<{code:02X}> <{ord(char):04X}>" for code, char in enumerate(chars, 1))
     to_unicode = add(
         stream(
@@ -222,7 +224,7 @@ def _chrome_font(add: Callable[[bytes], int], chars: str) -> int:
         )
     )
     names = " ".join(f"/g{code}" for code in range(1, len(chars) + 1))
-    widths = " ".join(str(_ADVANCE.get(char, 600)) for char in chars)
+    widths = " ".join(str(advance.get(char, 600)) for char in chars)
     refs = " ".join(f"/{name} {number} 0 R" for name, number in procs.items())
     return add(
         (
@@ -264,13 +266,21 @@ def build_chrome_pdf(
     size: float = 22,
     one_object: bool = False,
     letter_spacing: float = 0.0,
+    spaced_lines: Collection[int] | None = None,
+    mono: bool = False,
+    tc: float = 0.0,
 ) -> bytes:
     """One page, one line of text for each string, drawn the way Chrome writes it.
 
     By default every run in one font is its own text object (BT ... ET). With `one_object`
     the whole line is one text object and the font is switched inside it (Tf), which is how
     Chrome writes other files: there the spaces between words are glyphs of the file.
+    `letter_spacing` is added after every glyph, in letter heights, on every line or only on
+    the lines whose numbers (from 0) are in `spaced_lines`. With `mono` every glyph,
+    the space too, is 0.6 letter heights wide, like the label font of the real files.
+    `tc` sets the PDF's own character spacing (Tc) for the whole page.
     """
+    advance = {"\ue089": 500, "\ue081": 300} if mono else _ADVANCE
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -279,9 +289,10 @@ def build_chrome_pdf(
 
     catalog = add(b"")
     tree = add(b"")
-    fonts = {key: _chrome_font(add, chars) for key, chars in _FONTS.items()}
-    out: list[str] = [_PAGE_FLIP]
+    fonts = {key: _chrome_font(add, chars, advance) for key, chars in _FONTS.items()}
+    out: list[str] = [_PAGE_FLIP] + ([f"{tc:g} Tc"] if tc else [])
     for number, line in enumerate(lines):
+        spacing = letter_spacing if spaced_lines is None or number in spaced_lines else 0.0
         y = 60 + number * size * 1.6
         x = 64.0
         at = 64.0
@@ -301,7 +312,7 @@ def build_chrome_pdf(
             for char in run:
                 out.append(f"{x - at:.6f} 0 Td <{_FONTS[key].index(char) + 1:02X}> Tj")
                 at = x
-                x += (_ADVANCE.get(char, 600) / 1000 + letter_spacing) * size
+                x += (advance.get(char, 600) / 1000 + spacing) * size
             if not one_object:
                 out.append("ET")
         if one_object:
