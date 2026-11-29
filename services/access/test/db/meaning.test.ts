@@ -32,7 +32,7 @@ describe("meaning (0009)", () => {
       )
     )[0]?.id ?? "";
 
-  async function fact(inBrain: string, rec: string, body: string, quote: string | null = null) {
+  async function fact(inBrain: string, _rec: string, body: string, quote: string | null = null) {
     return (
       await asOwner<{ id: string }>(
         `insert into claim (brain_id, kind, section_code, short, body, origin, quote)
@@ -203,6 +203,31 @@ describe("meaning (0009)", () => {
         texts: ["Örnek."],
       }),
     ).rejects.toThrow(/not a task of this Brain/);
+  });
+
+  it("a price above 0 on the meaning model is refused before any request", async () => {
+    let sent = 0;
+    const provider: MeaningProvider = {
+      embed: async (texts) => {
+        sent++;
+        return fakeMeaning().embed(texts);
+      },
+    };
+    await asOwner(
+      "insert into model_price (model, valid_from, usd_in, usd_out) values ('bge-m3', '2026-12-01', 3, 15)",
+    );
+    try {
+      const t = await task(brain);
+      const got = await door(provider).embed({
+        task: { id: t, brainId: brain, worker: "ornek-meaning" },
+        texts: ["Örnek."],
+      });
+      expect(got).toMatchObject({ ok: false, why: "no_price" });
+      expect(sent).toBe(0);
+      expect((await stepsOf(t)).map((s) => `${s.verb} ${s.state}`)).toEqual(["skipped skipped"]);
+    } finally {
+      await asOwner("delete from model_price where model = 'bge-m3' and valid_from = '2026-12-01'");
+    }
   });
 
   it("with no route the call is refused and nothing is sent", async () => {

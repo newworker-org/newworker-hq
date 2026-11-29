@@ -76,7 +76,7 @@ export function fakeMeaning(): MeaningProvider {
         const v = new Array<number>(MEANING_DIMENSIONS).fill(0);
         for (const w of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
           let h = 2166136261;
-          for (const ch of w) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619) >>> 0;
+          for (const ch of w) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 16777619) >>> 0;
           const at = h % MEANING_DIMENSIONS;
           v[at] = (v[at] ?? 0) + (h & 0x10000 ? 1 : -1);
         }
@@ -186,6 +186,15 @@ export function createMeaning(deps: MeaningDeps) {
       return refuse("no_route", 'no model is routed for the job "meaning"', {});
     if (plan.price === null) {
       return refuse("no_price", `model_price has no price for ${plan.model} on ${dayOf(now)}`, {});
+    }
+    // The door writes cost 0, so it takes a model that is free and no other. A price above 0 (a paid model routed
+    // to this job in Rules, say) is refused before any request.
+    if (Number(plan.price.usd_in) !== 0 || Number(plan.price.usd_out) !== 0) {
+      return refuse(
+        "no_price",
+        `the meaning model ${plan.model} has a price above 0 in model_price; this door writes cost 0, so no call was made`,
+        {},
+      );
     }
     const run = plan.spend.run;
     if (run?.full) {
