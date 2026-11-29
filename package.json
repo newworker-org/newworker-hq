@@ -39,7 +39,8 @@
     "engine:results": "tsx services/access/src/cli/engine-results.ts",
     "engine:plant": "tsx services/access/src/cli/engine-plant.ts",
     "engine:ask": "tsx services/access/src/cli/engine-ask.ts",
-    "engine:run": "tsx services/access/src/cli/engine-run.ts"
+    "engine:run": "tsx services/access/src/cli/engine-run.ts",
+    "engine:load-test": "tsx scripts/engine-load-test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
