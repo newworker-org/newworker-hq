@@ -52,6 +52,8 @@ const SAMPLES: Record<string, Samples> = {
   // Any JSON value is possible, so nothing is "never returned". A list for a column held to one (answer.known).
   jsonb: { good: [{ a: 1 }, ["x"]], bad: [] },
   tsvector: { good: ["'a':1"], bad: [] }, // a word list, read as text (0008)
+  // A meaning, read as text (0009). The good value is any text: the database holds the size.
+  vector: { good: ["[0.1,0.2]"], bad: [42, true] },
   _text: { good: [["x"]], bad: ["x", [1]] },
   _uuid: { good: [["00000000-0000-0000-0000-000000000001"]], bad: ["x", ["x"], [1]] },
 };

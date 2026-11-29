@@ -211,6 +211,7 @@ export const ROUTING_JOBS = [
   "sort",
   "answer",
   "coordinate",
+  "meaning",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */

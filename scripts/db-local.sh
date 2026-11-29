@@ -114,6 +114,21 @@ ensure_account_and_database() {
   if [ "$(sql "select 1 from pg_database where datname = '$DB_NAME'")" != "1" ]; then
     sql "create database $DB_NAME owner $DB_USER"
   fi
+  ensure_vector
+}
+
+# pgvector (migration 0009) is not a trusted extension: the plain account "hq" cannot create it, the server's own
+# account must, once per database. It also goes into template1, so every database made later has it (the tests
+# make their own). Without the package installed the server still starts, and migration 0009 will say why it stops.
+ensure_vector() {
+  if [ "$(sql "select 1 from pg_available_extensions where name = 'vector'")" != "1" ]; then
+    echo "pgvector is not installed on this server: migration 0009 needs it (package postgresql-16-pgvector, or Docker)" >&2
+    return 0
+  fi
+  local db
+  for db in template1 "$DB_NAME"; do
+    psql_as "$SUPER_USER" "$SUPER_PASSWORD" "$db" -c "create extension if not exists vector"
+  done
 }
 
 say_ready() {

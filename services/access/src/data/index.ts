@@ -45,6 +45,7 @@ import {
   queueMatchTask,
   undoMerge,
 } from "./match.js";
+import { type MeaningKind, meaningCounts, rowsWithoutMeaning, writeMeanings } from "./meaning.js";
 import {
   busyLock,
   type Hold,
@@ -409,6 +410,15 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: Parameters<typeof findFacts>[2],
       search: Parameters<typeof findFacts>[3],
     ) => work(pool, (tx) => findFacts(tx, brainId, view, search)),
+    // ---------- meaning (src/data/meaning.ts, migration 0009) ----------
+    rowsWithoutMeaning: (
+      brainId: string,
+      kind: MeaningKind,
+      options: Parameters<typeof rowsWithoutMeaning>[3],
+    ) => work(pool, (tx) => rowsWithoutMeaning(tx, brainId, kind, options)),
+    writeMeanings: (brainId: string, kind: MeaningKind, rows: { id: string; vector: string }[]) =>
+      work(pool, (tx) => writeMeanings(tx, brainId, kind, rows)),
+    meaningCounts: (brainId: string) => work(pool, (tx) => meaningCounts(tx, brainId)),
     /** Passages beside facts (task S1a). */
     findPassages: (
       brainId: string,

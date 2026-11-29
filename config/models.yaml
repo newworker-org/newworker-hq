@@ -14,6 +14,8 @@ routes:
   answer: claude-opus-5-5
   coordinate: claude-opus-5-5
   argue: claude-fable-5-2
+  # Search by meaning. Runs on our own machine (infra/meaning/), not at the provider.
+  meaning: bge-m3
 
 # Dollars per million tokens, read from the provider's price page on the day in valid_from.
 # Never write a price from memory. A new price is a new entry with a new date; old entries stay.
@@ -61,3 +63,10 @@ prices:
     usd_cache_read: 0.20
     usd_cache_write: 10
     usd_cache_write_1h: 16
+  # BGE-M3, MIT licence (the model card, read 2026-11-29). It runs on our own machine, so there is no bill
+  # per token: the price is 0. The cost is the machine's, not the call's. A new price is a new entry.
+  - model: bge-m3
+    valid_from: "2026-11-29"
+    source: https://huggingface.co/BAAI/bge-m3
+    usd_in: 0
+    usd_out: 0

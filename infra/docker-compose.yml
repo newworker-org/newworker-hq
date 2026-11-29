@@ -5,6 +5,7 @@
 #   docker compose -f infra/docker-compose.yml down         stop, keep the data
 #   docker compose -f infra/docker-compose.yml down -v      stop and throw the data away
 #
+# The image holds pgvector (migration 0009). A volume made before it needs: create extension vector, in "hq" and template1.
 # Two accounts: "postgres" is the server's own and may do anything. "hq" is what the code
 # connects as: a plain account that owns the database "hq" (see db-init.sql).
 # The passwords are for this local database only. They are not secrets.
@@ -14,7 +15,7 @@
 
 services:
   db:
-    image: postgres:16
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

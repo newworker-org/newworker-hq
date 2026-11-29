@@ -1,0 +1,83 @@
+// The meaning column of facts and passages (migration 0009): which rows have none yet, and writing one.
+// Every statement names the Brain, so a row of another Brain is never read or changed. SQL takes parameters
+// only: a vector goes in as one text parameter, "[0.1,0.2,...]", cast in the statement.
+
+import { inBrain, type Tx } from "./tx.js";
+
+export type MeaningKind = "facts" | "passages";
+
+/** The text that is given a meaning: a fact's statement and quote (what its word list reads), or a passage's body. */
+const TEXT = {
+  facts: { table: "claim", text: "c.body || ' ' || coalesce(c.quote, '')" },
+  passages: { table: "passage", text: "c.body" },
+} as const;
+
+/** The longest text sent to the model, in characters. The model cuts at 512 tokens itself; this keeps a request small. */
+export const MEANING_TEXT_CHARS = 4000;
+
+/**
+ * Up to "limit" rows of the Brain after id "after" (id order, so a run can page), with no meaning yet, or all of
+ * them when "again" is true. Facts of every state and trust: a draft that is checked later is ready then.
+ */
+export async function rowsWithoutMeaning(
+  tx: Tx,
+  brainId: string,
+  kind: MeaningKind,
+  options: { after: string | null; limit: number; again: boolean },
+): Promise<{ id: string; text: string }[]> {
+  const t = TEXT[kind];
+  return inBrain(tx, brainId, () =>
+    tx.query<{ id: string; text: string }>(
+      `select c.id::text as id, left(${t.text}, $5) as text
+         from ${t.table} c
+        where c.brain_id = $1 and ($2::uuid is null or c.id > $2::uuid)
+          and ($3::boolean or c.meaning is null)
+        order by c.id limit $4`,
+      [brainId, options.after, options.again, options.limit, MEANING_TEXT_CHARS],
+    ),
+  );
+}
+
+/** Gives each row its meaning. A row of another Brain is not touched. Answers how many rows changed. */
+export async function writeMeanings(
+  tx: Tx,
+  brainId: string,
+  kind: MeaningKind,
+  rows: { id: string; vector: string }[],
+): Promise<number> {
+  const table = TEXT[kind].table;
+  return inBrain(tx, brainId, async () => {
+    let changed = 0;
+    for (const r of rows) {
+      const done = await tx.query<{ id: string }>(
+        `update ${table} set meaning = $3::vector where brain_id = $1 and id = $2 returning id::text`,
+        [brainId, r.id, r.vector],
+      );
+      changed += done.length;
+    }
+    return changed;
+  });
+}
+
+export type MeaningCounts = {
+  facts: { all: number; done: number };
+  passages: { all: number; done: number };
+};
+
+/** How many facts and passages of the Brain have a meaning. */
+export async function meaningCounts(tx: Tx, brainId: string): Promise<MeaningCounts> {
+  return inBrain(tx, brainId, async () => {
+    const f = await tx.query<{ all: number; done: number }>(
+      "select count(*)::int as all, count(meaning)::int as done from claim where brain_id = $1",
+      [brainId],
+    );
+    const p = await tx.query<{ all: number; done: number }>(
+      "select count(*)::int as all, count(meaning)::int as done from passage where brain_id = $1",
+      [brainId],
+    );
+    return {
+      facts: f[0] ?? { all: 0, done: 0 },
+      passages: p[0] ?? { all: 0, done: 0 },
+    };
+  });
+}

@@ -8,3 +8,11 @@
 
 create role hq login createdb createrole password 'hq';
 create database hq owner hq;
+
+-- pgvector (migration 0009). It is not a trusted extension, so "hq" cannot create it: the server's own account
+-- does, in the database "hq" and in template1, so that every database made later (the tests make their own) has it.
+-- The image has to hold pgvector: infra/docker-compose.yml and .github/workflows/ci.yml use pgvector/pgvector:pg16.
+\connect template1
+create extension if not exists vector;
+\connect hq
+create extension if not exists vector;

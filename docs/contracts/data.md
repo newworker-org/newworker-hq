@@ -94,6 +94,14 @@ A claim has two things that say where it stands. `state` says whether it is curr
 
 They live on the row, so the Brain's rules cover them and no text crosses Brains. The expression is in `0008_stored_words.sql` and is kept equal to `work/fold.ts` by a test. If the fold changes, add a migration that replaces the columns.
 
+## The meaning of a fact and a passage (migration 0009)
+
+| Column | Holds |
+|---|---|
+| `claim.meaning`, `passage.meaning` | 1,024 numbers (pgvector `vector(1024)`) from the model BGE-M3 run on our own machine, made from the text the word list reads (a fact: `body` and `quote`; a passage: `body`). Null: no meaning yet, and the row is found by its words alone |
+
+The meaning lives on the row, so the Brain's rules cover it and no meaning crosses Brains. A share link reads claims and passages by column lists that do not include it. The record service holds a whole-table grant on `passage`, so it may write a passage's meaning in its own Brain, as it may already change the passage's text. When `body` or `quote` changes and the same statement brings no new meaning, the database clears the meaning, so a meaning never belongs to old text. There is no index: the search orders by distance inside the asker's view, because an approximate index would pick its nearest rows from every Brain first and could leave the asker with too few. The extension `vector` is made by the server's own account, once per database and in `template1` (the plain owner cannot).
+
 ## Matches, answers and the exam (migration 0006)
 
 Six new knowledge tables. Each has a `brain_id` and is sealed exactly like the six of rule 1. Everything one of them points at is in the same Brain, by a key. The access service reads, adds and changes them in the Brain it named, and never deletes. The erase rights read and delete them. The record service and a share link get nothing on them.
@@ -269,7 +277,7 @@ No other account gains anything from saying it. Three things to know about the o
 
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
-- **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
+- **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
 - **Erasing.** The rights `hq_maint` can read and delete rows of the twelve knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
 
 ## Changing this contract
