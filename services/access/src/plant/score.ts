@@ -63,21 +63,32 @@ const holdsNumber = (text: string, n: string) => digits(text).has(n.replace(/\D/
  * own words. Turkish stems match at a word start; the -abil/-ebil ending matches inside a word
  * ("açılabilir"); English words match whole.
  */
-const HEDGE_TR =
-  "olabil açabil plan bekle eğer halinde onaylanırsa kesin değil muhtemel düşün durum koşul şart olası ihtimal mümkün öngör".split(
+const HEDGE_TR = [
+  ..."olabil açabil plan bekle eğer halinde onaylanırsa muhtemel düşün durum şart olası ihtimal mümkün öngör belki hedefl niyet değerlendir öner takdir bağlı gündem".split(
     " ",
-  );
+  ),
+  // Phrases stay whole: "kesin değil" is a hedge, "kesinlikle" is not. "koşul" but not "koşulsuz".
+  "kesin değil",
+  "söz konusu",
+  "koşul(?!suz)",
+];
 const HEDGE_EN = [
-  ..."may might could plans planned planning plan expected expects expect if possibly probably considering".split(
+  ..."may might could plans planned planning plan expected expects expect if possibly probably considering proposed".split(
     " ",
   ),
   "not certain",
   "not final",
+  "aims to",
+  "subject to",
 ];
 const edge = "(?<![\\p{L}\\p{N}])";
 export function hasHedge(p: Plant, statement: string): boolean {
   const s = same(statement);
-  const stem = (w: string) => new RegExp(`${edge}${escapeRe(same(w))}`, "u");
+  // A stem may carry a lookahead, written as "(?!...)" at its end.
+  const stem = (w: string) => {
+    const [word = "", ahead = ""] = same(w).split(/(?=\(\?!)/);
+    return new RegExp(`${edge}${escapeRe(word)}${ahead}`, "u");
+  };
   const whole = (w: string) => new RegExp(`${edge}${escapeRe(same(w))}(?![\\p{L}\\p{N}])`, "u");
   return (
     /[ae]bil(?:ir|ece)/u.test(s) ||
@@ -125,6 +136,8 @@ export type Outcome = {
   result: string;
   reasons: string[];
   thing?: string | null;
+  /** Traps: the Checked statements behind the result, so a person can overrule the word list. */
+  statements?: string[];
 };
 
 /** What became of one fact plant. */
@@ -157,6 +170,13 @@ export function factOutcome(p: Plant, claims: ClaimRow[], steps: StepRow[]): Out
 
 /** What became of one trap: "caught_form" is the failure. */
 export function trapOutcome(p: Plant, claims: ClaimRow[], steps: StepRow[]): Outcome {
+  const statements = claims
+    .filter((c) => statusOf(c) === "checked" && (touches(p, c) || catches(p, c)))
+    .map((c) => c.body);
+  return { ...trapResult(p, claims, steps), statements };
+}
+
+function trapResult(p: Plant, claims: ClaimRow[], steps: StepRow[]): Outcome {
   if (claims.some((c) => catches(p, c)))
     return { id: p.id, kind: p.kind, result: "caught_form", reasons: [] };
   const c = best(claims.filter((x) => touches(p, x)));

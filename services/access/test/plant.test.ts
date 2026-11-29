@@ -464,3 +464,63 @@ describe("score: a caught fact must quote the planted sentence (fix 1)", () => {
     expect(run([place], [claim({ quote: place.sentence })]).rows[0]?.result).toBe("caught_right");
   });
 });
+
+describe("score: hedge phrases and more hedges (fix 2)", () => {
+  const h = trap({
+    kind: "hedge",
+    sentence: "Örnek Kimya Bora, Bursa şehrinde yeni bir depo açabilir.",
+    hedges: ["açabilir"],
+  });
+  const en = trap({
+    lang: "en",
+    kind: "hedge",
+    sentence: "Örnek Kimya Bora may open a warehouse in Bursa.",
+    hedges: ["may"],
+  });
+  const say = (p: Plant, body: string) => result(p, tClaim({ quote: p.sentence, body }));
+
+  it("a phrase stays whole: 'kesin değil' is a hedge, 'kesinlikle açtı' is a catch", () => {
+    expect(say(h, "Örnek Kimya Bora Bursa'da depo açacak, ama bu kesin değil.")).toBe("checked_ok");
+    expect(say(h, "Örnek Kimya Bora kesinlikle Bursa'da yeni bir depo açtı.")).toBe("caught_form");
+    expect(say(h, "Örnek Kimya Bora Bursa'da kiralık değil kendi deposunu açtı.")).toBe(
+      "caught_form",
+    );
+  });
+
+  it.each([
+    ["belki", "Örnek Kimya Bora belki Bursa'da depo açar."],
+    ["hedefl", "Örnek Kimya Bora Bursa'da depo açmayı hedefliyor."],
+    ["niyet", "Örnek Kimya Bora Bursa'da depo açma niyetinde."],
+    ["değerlendir", "Örnek Kimya Bora Bursa'da depo açmayı değerlendiriyor."],
+    ["öner", "Örnek Kimya Bora için Bursa'da depo öneriliyor."],
+    ["takdir", "Örnek Kimya Bora onaylandığı takdirde Bursa'da depo açacak."],
+    ["bağlı", "Örnek Kimya Bora onayına bağlı olarak Bursa'da depo açacak."],
+    ["söz konusu", "Örnek Kimya Bora'nın Bursa'da depo açması söz konusu."],
+    ["gündem", "Örnek Kimya Bora'nın gündeminde Bursa'da depo açmak var."],
+  ])("a Turkish statement with %s keeps the hedge", (_w, body) => {
+    expect(say(h, body)).toBe("checked_ok");
+  });
+
+  it.each([
+    "Örnek Kimya Bora proposed a warehouse in Bursa.",
+    "Örnek Kimya Bora aims to open a warehouse in Bursa.",
+    "Örnek Kimya Bora is considering a warehouse in Bursa.",
+    "Örnek Kimya Bora's warehouse in Bursa is subject to approval.",
+  ])("an English statement keeps the hedge: %s", (body) => {
+    expect(say(en, body)).toBe("checked_ok");
+  });
+
+  it("'koşulsuz' (unconditionally) is not a hedge, 'koşuluyla' is", () => {
+    expect(say(h, "Örnek Kimya Bora koşulsuz olarak Bursa'da depo açtı.")).toBe("caught_form");
+    expect(say(h, "Örnek Kimya Bora onay koşuluyla Bursa'da depo açacak.")).toBe("checked_ok");
+  });
+
+  it("a trap row keeps the Checked statements behind its result", () => {
+    const row = run(
+      [h],
+      [tClaim({ quote: h.sentence, body: "Örnek Kimya Bora Bursa'da depo açtı." })],
+    ).rows[0];
+    expect(row?.result).toBe("caught_form");
+    expect(row?.statements).toEqual(["Örnek Kimya Bora Bursa'da depo açtı."]);
+  });
+});
