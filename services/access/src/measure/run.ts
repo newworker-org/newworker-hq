@@ -19,6 +19,7 @@ import {
   refuseWhenRunFull,
   runCapReached,
   stopIfNotTaken,
+  stopLine,
   tick,
 } from "../work/run.js";
 import { DEFAULT_COUNT, drawFacts } from "./draw.js";
@@ -41,8 +42,8 @@ export const DEFAULT_USED = 40;
 /** True when a task ended because the open run's cap refused a call (src/work/run.ts words it). */
 const isCapStop = (why: string) => why.includes("run cap reached");
 /** The one line a command says when the cap stopped it. Its exit code is 1. */
-const capStop = (say: Say, answered: number, of: number) => {
-  say(`stopped at the run's cap: ${answered} of ${of} answered`);
+const capStop = (say: Say, why: string, answered: number, of: number) => {
+  say(stopLine(why, answered, of));
   return 1;
 };
 const answeredOf = (rows: { hit: boolean | null }[]) => rows.filter((r) => r.hit !== null).length;
@@ -71,9 +72,10 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   const tasks: string[] = [];
   /** Set once the run's cap refused something: from then on nothing more is asked. */
   const state: { stopped: string | null } = { stopped: null };
+  const startedUnder = (await parts.data.openRun())?.openId;
   /** One item through the loop. Null with a reason when no result came. */
   const run = async (job: MeasureJob): Promise<{ result: MeasureResult | null; why: string }> => {
-    const reached = state.stopped ?? (await runCapReached(parts.data));
+    const reached = state.stopped ?? (await runCapReached(parts.data, startedUnder));
     if (reached !== null) {
       state.stopped = reached;
       return { result: null, why: reached };
@@ -94,6 +96,7 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
     deps,
     tasks,
     state,
+    startedUnder,
     run,
     answerBudget: String(answerCard.budgetUsd ?? "0"),
     cost: async () => parts.measure.cost(tasks),
@@ -198,7 +201,7 @@ export async function make(
   );
   say(`Money spent: $${cost}. File: ${input.out}`);
   say("It holds real company text. Keep it out of the repository and out of any Brain.");
-  return s.state.stopped ? capStop(say, ran, picked.length) : 0;
+  return s.state.stopped ? capStop(say, s.state.stopped, ran, picked.length) : 0;
 }
 
 // ---------------------------------------------------------------- found
@@ -364,7 +367,7 @@ export async function found(
     `  Missed, but fetched past place ${MAX_FACTS}: ${beyond}. Not scored (the sort did not run): ${t.not_scored}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
-  return s.state.stopped ? capStop(say, sortedOf(rows), file.questions.length) : 0;
+  return s.state.stopped ? capStop(say, s.state.stopped, sortedOf(rows), file.questions.length) : 0;
 }
 
 // ---------------------------------------------------------------- used
@@ -415,7 +418,7 @@ export async function used(
     error?: string;
   }[] = [];
   for (const [i, q] of subset.entries()) {
-    const reached = s.state.stopped ?? (await runCapReached(parts.data));
+    const reached = s.state.stopped ?? (await runCapReached(parts.data, s.startedUnder));
     if (reached !== null) {
       s.state.stopped = reached;
       break;
@@ -485,5 +488,5 @@ export async function used(
     `  The answer said something (a Known sentence): ${said} of ${rows.length - t.not_scored}. Not scored (the answer did not finish): ${t.not_scored}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
-  return s.state.stopped ? capStop(say, answeredOf(rows), subset.length) : 0;
+  return s.state.stopped ? capStop(say, s.state.stopped, answeredOf(rows), subset.length) : 0;
 }

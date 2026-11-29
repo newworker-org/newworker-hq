@@ -12,7 +12,14 @@ import type { AnswerView, ExamData, FactView } from "../data/exam.js";
 import { AlreadyMarked, FrozenQuestion } from "../data/exam.js";
 import type { Data } from "../data/index.js";
 import { readLoopCard } from "../work/card.js";
-import { type LoopDeps, refuseWhenRunFull, runCapReached, tick } from "../work/run.js";
+import {
+  type LoopDeps,
+  RUN_CLOSED_WHY,
+  refuseWhenRunFull,
+  runCapReached,
+  stopLine,
+  tick,
+} from "../work/run.js";
 import { readAims } from "./aims.js";
 import { readNeverLoad, underNeverLoad } from "./folders.js";
 import { findLeaks, findQuestionCopies, type Leak, prepare } from "./guard.js";
@@ -343,13 +350,15 @@ export async function runExam(
   const sheetQuestions: SheetQuestion[] = [];
   // Set once the run's cap refused something: no question after it is queued, so nothing more is paid.
   let stopped: string | null = null;
+  // The run this exam started under: if it is closed, the exam stops like at the cap.
+  const startedUnder = (await parts.data.openRun())?.openId;
   let answered = 0;
   for (const [i, q] of questions.entries()) {
     const asker = { level: q.asked_as_level, sections: q.asked_as_sections };
     let result = { state: "not_taken", why: "the loop did not take the task" };
     // When the run's cap is reached during the exam, the questions left are not queued: their
     // tasks would wait and run later outside the cap. Their marks say why.
-    const reached: string | null = stopped ?? (await runCapReached(parts.data));
+    const reached: string | null = stopped ?? (await runCapReached(parts.data, startedUnder));
     let taskId: string | null = null;
     if (reached !== null) {
       stopped = reached;
@@ -441,7 +450,9 @@ export async function runExam(
       brain: brain.slug,
       exam: examName,
       startedAt: new Date().toISOString(),
-      ...(stopped ? { stoppedAtCap: { answered, of: questions.length } } : {}),
+      ...(stopped
+        ? { stoppedAtCap: { answered, of: questions.length, closed: stopped === RUN_CLOSED_WHY } }
+        : {}),
       questions: sheetQuestions,
     }),
     { mode: 0o600 },
@@ -449,7 +460,7 @@ export async function runExam(
   say(`Marking sheet: ${sheet}`);
   say("It holds the true answers. Keep it out of any Brain.");
   if (stopped) {
-    say(`stopped at the run's cap: ${answered} of ${questions.length} answered`);
+    say(stopLine(stopped, answered, questions.length));
     return { code: 1, runId, sheet };
   }
   return { code: 0, runId, sheet };

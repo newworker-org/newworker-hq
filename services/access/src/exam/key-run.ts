@@ -39,6 +39,10 @@ export async function keyMarkCommand(
     return 1;
   }
   say(`Marking run ${newest.run.id}, started ${newest.run.started_at}. Only this run counts.`);
+  const cut = await parts.exam.cutOfRun(brain.id, newest.run.id);
+  if (cut.cut > 0) {
+    say(`this run was cut: ${cut.total - cut.cut} of ${cut.total} answered`);
+  }
   const latest = new Map(newest.rows.map((r) => [r.body, r.known.map(sentenceText)]));
   const rows = keyMarks(read.file, (body) => latest.get(body) ?? null);
   const missing = rows.filter((_, i) => !latest.has(read.file.questions[i]?.question ?? ""));

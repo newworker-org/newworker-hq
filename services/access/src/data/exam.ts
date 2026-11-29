@@ -440,6 +440,22 @@ export function createExamData(pool: DbPool) {
         ),
       ),
 
+    /** How many of a run's questions were never asked because its cap was reached or its run closed. */
+    cutOfRun: (brainId: string, runId: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const rows = await tx.query<{ cut: string; total: string }>(
+            `select count(*) filter (where code_check->>'task' = 'not_taken'
+                      and (code_check->>'why' like 'run cap reached%'
+                           or code_check->>'why' like 'the run was closed%'))::text as cut,
+                    count(*)::text as total
+               from exam_mark where brain_id = $1 and run_id = $2`,
+            [brainId, runId],
+          );
+          return { cut: Number(rows[0]?.cut ?? 0), total: Number(rows[0]?.total ?? 0) };
+        }),
+      ),
+
     setScore: (brainId: string, runId: string, score: number) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, () =>

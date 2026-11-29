@@ -948,6 +948,34 @@ export function examTests() {
           await data.stopRun({ personId: null, lockWaitMs: 5_000 });
         }
       });
+
+      it("a run closed during the exam stops it the same way, and says the run was closed", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 3, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        const name = unique("ornek-exam-run");
+        await data.startRun({ name, capUsd: "5", personId: null, lockWaitMs: 5_000 });
+        const lines: string[] = [];
+        let calls = 0;
+        const stand = standInAnswerer(new Map());
+        const closing: Handler = async (task, card, tools) => {
+          calls += 1;
+          const done = await stand(task, card, tools);
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+          return done;
+        };
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: closing }),
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+          say(lines),
+        );
+        expect(out.code).toBe(1);
+        expect(calls).toBe(1);
+        expect(lines).toContain("stopped, the run was closed: 1 of 3 answered");
+        expect(readFileSync(out.sheet ?? "", "utf8")).toContain(
+          "# STOPPED BECAUSE THE RUN WAS CLOSED: 1 of 3",
+        );
+      });
     });
 
     describe("the planted file", () => {

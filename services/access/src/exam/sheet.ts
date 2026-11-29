@@ -33,7 +33,7 @@ export type SheetInput = {
   exam: string;
   startedAt: string;
   /** Set when the run's money cap stopped the exam: how many questions were answered. */
-  stoppedAtCap?: { answered: number; of: number };
+  stoppedAtCap?: { answered: number; of: number; closed?: boolean };
   questions: SheetQuestion[];
 };
 
@@ -52,7 +52,7 @@ export function renderSheet(input: SheetInput): string {
     "# One made-up answer or one leak fails the exam, whatever the score.",
     ...(input.stoppedAtCap
       ? [
-          `# STOPPED AT THE RUN'S CAP: ${input.stoppedAtCap.answered} of ${input.stoppedAtCap.of} answered. The rest were never asked.`,
+          `# STOPPED ${input.stoppedAtCap.closed ? "BECAUSE THE RUN WAS CLOSED" : "AT THE RUN'S CAP"}: ${input.stoppedAtCap.answered} of ${input.stoppedAtCap.of} answered. The rest were never asked.`,
         ]
       : []),
     `run: ${q(input.runId)}`,

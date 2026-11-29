@@ -181,13 +181,21 @@ function frozen<T>(value: T): T {
   return copy;
 }
 
+/** What a command says when the run it started under was closed. */
+export const RUN_CLOSED_WHY = "the run was closed";
+
 /**
  * Why the open named run takes no more model calls, or null when it does (or none is open):
  * its cap refused a call ("run.full"), or its money spent and held is at its cap. The wrapper
  * refuses every call then, so a task would only be stopped.
  */
-export async function runCapReached(data: Pick<Data, "openRun">): Promise<string | null> {
+export async function runCapReached(
+  data: Pick<Data, "openRun">,
+  startedUnder?: string,
+): Promise<string | null> {
   const run = await data.openRun();
+  // A command that started under a run goes on only while that same run is open.
+  if (startedUnder !== undefined && run?.openId !== startedUnder) return RUN_CLOSED_WHY;
   if (run === null) return null;
   const tail =
     "No task of a worker that calls a model is taken until the run is stopped (pnpm engine:run stop).";
@@ -704,3 +712,9 @@ async function raise(deps: LoopDeps, task: LoopTask, events: NonNullable<Handler
   }
   return ids;
 }
+
+/** The one line a command says when it stopped taking questions. The command exits 1. */
+export const stopLine = (why: string, answered: number, of: number) =>
+  why === RUN_CLOSED_WHY
+    ? `stopped, the run was closed: ${answered} of ${of} answered`
+    : `stopped at the run's cap: ${answered} of ${of} answered`;

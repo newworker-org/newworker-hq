@@ -140,6 +140,7 @@ describe("the command", () => {
     ["Örnek ikinci?", [{ text: "bir" }]],
     ["Örnek üçüncü?", ["Örnek bir şey söyledi."]],
   ]);
+  let cutBy = 0;
   const parts = {
     data: { brainBySlug: async (s: string) => (s === "ornek" ? { id: "b1" } : null) },
     exam: {
@@ -147,6 +148,7 @@ describe("the command", () => {
         run: { id: "r1", started_at: "2026-01-02" },
         rows: [...answers].map(([body, known]) => ({ body, known })),
       }),
+      cutOfRun: async () => ({ cut: cutBy, total: 4 }),
     },
   } as never;
   const base = mkdtempSync(join(tmpdir(), "m2-"));
@@ -184,6 +186,25 @@ describe("the command", () => {
     expect(Object.keys(marks[1]).sort()).toEqual(
       ["answered_absent", "filled", "found_items", "id", "kind", "mark", "set"].sort(),
     );
+  });
+
+  it("says plainly when the run it marks was cut (N1)", async () => {
+    const out = join(base, "exam", "cut");
+    const lines: string[] = [];
+    cutBy = 3;
+    try {
+      await keyMarkCommand(parts, { slug: "ornek", exam: "system", file: yamlPath, out }, (l) =>
+        lines.push(l),
+      );
+    } finally {
+      cutBy = 0;
+    }
+    expect(lines).toContain("this run was cut: 1 of 4 answered");
+    const plain: string[] = [];
+    await keyMarkCommand(parts, { slug: "ornek", exam: "system", file: yamlPath, out }, (l) =>
+      plain.push(l),
+    );
+    expect(plain.join(" ")).not.toContain("was cut");
   });
 
   it("refuses --out inside the repository and writes nothing", async () => {

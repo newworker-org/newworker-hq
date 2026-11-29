@@ -638,6 +638,13 @@ export function namedRunTests() {
         expect(high).toBe(2);
         expect(said.join(" ")).toMatch(/higher than the \$20 line .* never a higher one/);
         expect(await data.openRun()).toBeNull();
+        for (const bad of ["0", "-1", "abc", "4.1234567"]) {
+          const run = engineRun(env, ["start", "ornek-proof", "--cap", bad], say, {
+            runsFile: file,
+          });
+          expect([bad, await run]).toEqual([bad, 2]);
+          expect(await data.openRun()).toBeNull();
+        }
         said.length = 0;
         expect(
           await engineRun(env, ["start", "ornek-proof", "--cap", "4.85"], say, { runsFile: file }),
