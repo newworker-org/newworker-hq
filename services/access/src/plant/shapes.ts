@@ -17,48 +17,12 @@ export type Built = {
   other?: string;
 };
 
-const FIRST = [
-  "Lojistik",
-  "Metal",
-  "Tekstil",
-  "Gıda",
-  "Enerji",
-  "Yapı",
-  "Otomotiv",
-  "Kimya",
-  "Deniz",
-  "Yazılım",
-  "Mobilya",
-  "Ambalaj",
-  "Boya",
-  "Cam",
-];
-const SECOND = [
-  "Atlas",
-  "Kuzey",
-  "Bora",
-  "Çınar",
-  "Derya",
-  "Elit",
-  "Fidan",
-  "Güney",
-  "Hisar",
-  "Işık",
-];
-const GIVEN = [
-  "Aras",
-  "Defne",
-  "Ege",
-  "Sinem",
-  "Kaan",
-  "Mira",
-  "Tuna",
-  "Lale",
-  "Efe",
-  "Nehir",
-  "Pınar",
-  "Ozan",
-];
+const FIRST =
+  "Lojistik Metal Tekstil Gıda Enerji Yapı Otomotiv Kimya Deniz Yazılım Mobilya Ambalaj Boya Cam".split(
+    " ",
+  );
+const SECOND = "Atlas Kuzey Bora Çınar Derya Elit Fidan Güney Hisar Işık".split(" ");
+const GIVEN = "Aras Defne Ege Sinem Kaan Mira Tuna Lale Efe Nehir Pınar Ozan".split(" ");
 const FAMILY = ["Kalem", "Demirci", "Yıldız", "Tunç", "Aksoy", "Bulut", "Çelik", "Doruk"];
 const CITIES = ["Bursa", "Kayseri", "Konya", "Samsun", "Eskişehir", "Trabzon", "Mersin", "Adana"];
 const MONTHS: Record<Lang, string[]> = {

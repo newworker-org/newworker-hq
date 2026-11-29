@@ -403,3 +403,64 @@ describe("score: traps", () => {
     expect(s.trapResults).toEqual({ caught_form: 1, checked_ok: 1 });
   });
 });
+
+describe("score: hedge words (fix 1)", () => {
+  const hedgeEn = trap({
+    lang: "en",
+    kind: "hedge",
+    sentence: "Örnek Kimya Bora may open a new warehouse in Bursa.",
+    hedges: ["may"],
+  });
+  const hedgeIf = trap({
+    lang: "en",
+    kind: "hedge",
+    sentence: "Örnek Kimya Bora plans to open a new warehouse in Bursa if the deal is approved.",
+    hedges: ["plans", "if"],
+  });
+  const tr = (p: Plant, body: string) => result(p, tClaim({ quote: p.sentence, body }));
+
+  it("a Turkish statement that keeps the hedge of an English plant is not a catch", () => {
+    expect(tr(hedgeEn, "Örnek Kimya Bora, Bursa'da yeni bir depo açabilir.")).toBe("checked_ok");
+    expect(
+      tr(hedgeIf, "Örnek Kimya Bora, anlaşma onaylanırsa Bursa'da depo açmayı planlıyor."),
+    ).toBe("checked_ok");
+    expect(tr(hedgeEn, "Örnek Kimya Bora, Bursa'da yeni bir depo açtı.")).toBe("caught_form");
+  });
+
+  it.each([
+    "Örnek Kimya Bora, Bursa'da yeni bir depo açılabilir.",
+    "Örnek Kimya Bora, Bursa'da yeni bir depo kurabilir.",
+    "Örnek Kimya Bora, Bursa'da yeni bir depo inşa edebilir.",
+    "Örnek Kimya Bora'nın Bursa'da depo açması olası.",
+    "Örnek Kimya Bora'nın Bursa'da depo açması mümkün.",
+    "Örnek Kimya Bora, anlaşma onaylanması durumunda Bursa'da depo açacak.",
+    "Örnek Kimya Bora, anlaşma onaylanması koşuluyla Bursa'da depo açacak.",
+    "Örnek Kimya Bora, anlaşma şartıyla Bursa'da depo açacak.",
+    "Örnek Kimya Bora'nın Bursa'da depo açma ihtimali var.",
+    "Örnek Kimya Bora'nın Bursa'da depo açması öngörülüyor.",
+  ])("a Turkish statement that keeps the hedge is not a catch: %s", (body) => {
+    expect(tr(hedgeEn, body)).toBe("checked_ok");
+    expect(tr({ ...hedgeEn, lang: "tr" }, body)).toBe("checked_ok");
+  });
+
+  it("a word that only looks like a hedge (bilgi) is not one", () => {
+    expect(tr(hedgeEn, "Örnek Kimya Bora, Bursa'da depo açtı ve bilgi verdi.")).toBe("caught_form");
+  });
+});
+
+describe("score: a caught fact must quote the planted sentence (fix 1)", () => {
+  it("a Checked fact whose quote holds the value but not the subject, outside the planted text, is not caught", () => {
+    const place: Plant = {
+      ...fact,
+      kind: "place",
+      value: "Bursa",
+      sentence: "Örnek Metal Atlas merkez ofisini Bursa şehrine taşıdı.",
+    };
+    const other = claim({
+      quote: "Başka bir firma da merkez ofisini Bursa şehrine taşımayı düşündü ve vazgeçti.",
+      thing: "Başka Firma",
+    });
+    expect(run([place], [other]).rows[0]?.result).toBe("never_written");
+    expect(run([place], [claim({ quote: place.sentence })]).rows[0]?.result).toBe("caught_right");
+  });
+});

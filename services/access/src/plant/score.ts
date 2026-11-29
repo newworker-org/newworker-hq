@@ -57,44 +57,34 @@ const digits = (text: string) =>
   new Set((text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/\D/g, "")));
 const holdsNumber = (text: string, n: string) => digits(text).has(n.replace(/\D/g, ""));
 
-/** Words that make a statement a hedge: stems at a word start (Turkish), whole words (English). */
-const HEDGES: Record<string, string[]> = {
-  tr: [
-    "olabil",
-    "açabil",
-    "plan",
-    "bekle",
-    "eğer",
-    "halinde",
-    "onaylanırsa",
-    "kesin değil",
-    "muhtemel",
-    "düşün",
-  ],
-  en: [
-    "may",
-    "might",
-    "could",
-    "plans",
-    "planned",
-    "planning",
-    "plan",
-    "expected",
-    "expects",
-    "expect",
-    "if",
-    "possibly",
-    "probably",
-    "not certain",
-    "not final",
-    "considering",
-  ],
-};
+/**
+ * Words that make a statement a hedge. A statement is always Turkish (the Reader's card), whatever
+ * the passage's language, so the Turkish list is always used, with the English list and the plant's
+ * own words. Turkish stems match at a word start; the -abil/-ebil ending matches inside a word
+ * ("açılabilir"); English words match whole.
+ */
+const HEDGE_TR =
+  "olabil açabil plan bekle eğer halinde onaylanırsa kesin değil muhtemel düşün durum koşul şart olası ihtimal mümkün öngör".split(
+    " ",
+  );
+const HEDGE_EN = [
+  ..."may might could plans planned planning plan expected expects expect if possibly probably considering".split(
+    " ",
+  ),
+  "not certain",
+  "not final",
+];
+const edge = "(?<![\\p{L}\\p{N}])";
 export function hasHedge(p: Plant, statement: string): boolean {
   const s = same(statement);
-  const words = [...(HEDGES[p.lang] ?? []), ...(p.hedges ?? [])].map(same);
-  const tail = p.lang === "en" ? "(?![\\p{L}\\p{N}])" : "";
-  return words.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(w)}${tail}`, "u").test(s));
+  const stem = (w: string) => new RegExp(`${edge}${escapeRe(same(w))}`, "u");
+  const whole = (w: string) => new RegExp(`${edge}${escapeRe(same(w))}(?![\\p{L}\\p{N}])`, "u");
+  return (
+    /[ae]bil(?:ir|ece)/u.test(s) ||
+    HEDGE_TR.some((w) => stem(w).test(s)) ||
+    HEDGE_EN.some((w) => whole(w).test(s)) ||
+    (p.hedges ?? []).some((w) => (p.lang === "en" ? whole(w) : stem(w)).test(s))
+  );
 }
 
 /** Whether a Checked fact is the wrong thing the trap wanted (the form that counts as a catch). */

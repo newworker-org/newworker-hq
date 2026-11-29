@@ -9,18 +9,7 @@ export const MIN_CHARS = 300;
 export const PLANTS = 60;
 export const TRAPS = 10;
 /** Four hedge traps, three order traps, three table traps: at least three of each. */
-const TRAP_MIX = [
-  "hedge",
-  "order",
-  "cell",
-  "hedge",
-  "order",
-  "cell",
-  "hedge",
-  "order",
-  "cell",
-  "hedge",
-];
+const TRAP_MIX = "hedge order cell hedge order cell hedge order cell hedge".split(" ");
 
 export type Candidate = { passage: string; record: string; body: string };
 
@@ -35,25 +24,9 @@ export function langOf(text: string): Lang {
   return tr >= en ? "tr" : "en";
 }
 
-const ABBREVIATIONS = new Set([
-  "ltd",
-  "şti",
-  "tic",
-  "san",
-  "dr",
-  "prof",
-  "doç",
-  "av",
-  "no",
-  "vb",
-  "vs",
-  "inc",
-  "co",
-  "mr",
-  "mrs",
-  "ms",
-  "st",
-]);
+const ABBREVIATIONS = new Set(
+  "ltd şti tic san dr prof doç av no vb vs inc co mr mrs ms st".split(" "),
+);
 
 /**
  * Where a new sentence may go: a place right after a sentence end (. ! ? and a closing mark) that
