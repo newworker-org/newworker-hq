@@ -7,7 +7,13 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { type FactText, sentenceProblem } from "./answer-check.js";
-import { factHolding, passageQuote, type SentPassage, trimPassages } from "./passages.js";
+import {
+  factHolding,
+  holdsReplacedFact,
+  passageQuote,
+  type SentPassage,
+  trimPassages,
+} from "./passages.js";
 import { askForText, cutText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
 
@@ -202,6 +208,10 @@ export function codeChecks(
         if (!q.ok) {
           why = q.why;
         } else {
+          if (holdsReplacedFact(sent, q.text)) {
+            why = "passage holds a replaced fact";
+            break;
+          }
           const fact = factHolding(q.text, byRef.values());
           if (fact) {
             if (!cited.includes(fact)) cited.push(fact);
@@ -350,6 +360,8 @@ export const answerer: Handler = async (task, card, tools) => {
       `${fetchedPassages.passages.length} passages found, the best ${sentPassages.length} kept`,
     );
   }
+  const old = await tools.brain.answers.retiredQuotes(sentPassages.map((p) => p.id));
+  for (const p of sentPassages) p.retired = old.get(p.id) ?? [];
   const passageByRef = new Map(sentPassages.map((p) => [p.ref, p]));
 
   let thinking = "";

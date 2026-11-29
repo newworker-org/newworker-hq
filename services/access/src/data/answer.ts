@@ -239,6 +239,31 @@ export async function findFacts(
   });
 }
 
+/**
+ * The quotes of the retired or replaced facts read from each of these passages (state superseded
+ * or rejected, or a fact that a newer fact replaces). Used only to compare in code: a passage
+ * sentence that holds one of them is an old statement (task S1b). Never sent to the model.
+ */
+export async function retiredQuotes(
+  tx: Tx,
+  brainId: string,
+  passageIds: string[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (passageIds.length === 0) return out;
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ passage_id: string; quote: string }>(
+      `select c.passage_id::text, c.quote from claim c
+        where c.brain_id = $1 and c.passage_id = any($2::uuid[]) and coalesce(c.quote, '') <> ''
+          and (c.state in ('superseded', 'rejected')
+               or exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id))`,
+      [brainId, passageIds],
+    );
+    for (const r of rows) out.set(r.passage_id, [...(out.get(r.passage_id) ?? []), r.quote]);
+    return out;
+  });
+}
+
 export type AnswerWrite = {
   /** The Known sentences, as the worker keeps them (src/work/answerer.ts, KnownSentence). */
   known: unknown[];

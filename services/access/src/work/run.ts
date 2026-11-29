@@ -84,6 +84,8 @@ export type AnswerTools = {
     view: AskerView,
     search: { words: string[] },
   ): Promise<{ passages: PacketPassage[] }>;
+  /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
+  retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
   /** The question in the answer row the task's maker wrote. */
   question(answerId: string): Promise<string>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
@@ -501,6 +503,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.findPassages(brainId(), view, search);
+        },
+        async retiredQuotes(passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.retiredQuotes(brainId(), passageIds);
         },
         async question(answerId) {
           await ready();

@@ -16,6 +16,7 @@ const passage = (text: string, ref = "p1"): SentPassage => ({
   text,
   facts: [],
   anchors: ["anchor"],
+  retired: [],
 });
 const TEXT = "Örnek Yapı A.Ş. teminat mektubu tutarı 2.500.000 TL olarak belirlendi.";
 const fact = (over: Partial<PacketFact> = {}): PacketFact => ({
@@ -147,6 +148,15 @@ describe("a Known sentence that rests on a passage", () => {
     expect(r.kept[0]?.quoted).toEqual([]);
     expect(r.kept[0]?.cited.map((f) => f.id)).toEqual(["fact-1"]);
     expect(r.kept[0]?.notes[0]).toMatch(/given up for the fact/);
+  });
+  it("moves to Thinking when its quote holds the quote of a retired or replaced fact", () => {
+    const old = { ...p1, retired: ["teminat mektubu tutarı 2.500.000 TL"] };
+    const r = codeChecks([good], byRef, new Map([["p1", old]]));
+    expect(r.kept).toEqual([]);
+    expect(r.refused[0]?.why).toBe("passage holds a replaced fact");
+    // a retired quote of fewer than 3 words is not compared
+    const tiny = { ...p1, retired: ["teminat mektubu"] };
+    expect(codeChecks([good], byRef, new Map([["p1", tiny]])).kept).toHaveLength(1);
   });
   it("factHolding finds nothing when no fact's quote holds it", () => {
     expect(

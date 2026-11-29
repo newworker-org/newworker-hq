@@ -1043,6 +1043,55 @@ export function answerTests() {
       expect(r.answer).toMatchObject({ found: false, known: [] });
     });
 
+    it("S1: a passage sentence that holds a retired or replaced fact moves to Thinking, counted", async () => {
+      for (const how of ["superseded", "replaced"]) {
+        await reset();
+        const src = await lone(SRC);
+        if (how === "superseded") {
+          await asOwner(
+            "update claim set state = 'superseded', quote = $2, retired_reason = 'Örnek: eski' where id = $1",
+            [src.claim, QUOTE],
+            true,
+          );
+        } else {
+          await asOwner("update claim set quote = $2 where id = $1", [src.claim, QUOTE], true);
+          await asOwner(
+            `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id,
+                                worker, worker_version, quote, trust, state, replaces)
+             values ($1, 'fact', 'B', 'Örnek', 'Örnek yeni kayıt.', 'worker', $2, $3, 'ornek-reader', 1,
+                     'Örnek yeni kayıt.', 'draft', 'live', $4)`,
+            [brain, src.record, src.passage, src.claim],
+            true,
+          );
+        }
+        said = {
+          sort: { names: [], words: ["teminat"], kind: "lookup" },
+          answer: {
+            known: [{ sentence: SRC, passages: [{ ref: "p1", quote: QUOTE }] }],
+            thinking: "",
+          },
+        };
+        const r = await ask({ question: "Teminat mektubu tutarı nedir?" });
+        expect(r.answer, how).toMatchObject({ found: false, known: [] });
+        expect(
+          r.steps.filter((s) =>
+            /moved to Thinking: passage holds a replaced fact/.test(s.error ?? ""),
+          ),
+          how,
+        ).toHaveLength(1);
+      }
+    });
+
+    it("S1: the packet shows each passage's record date, and the card says the newer wins", async () => {
+      await reset();
+      const src = await lone(SRC);
+      await asOwner("update record set doc_date = '2025-03-04' where id = $1", [src.record], true);
+      said = { sort: { names: [], words: ["teminat"], kind: "lookup" } };
+      await ask({ question: "Teminat mektubu tutarı nedir?" });
+      expect(packetOf().passages[0]).toMatchObject({ date: "2025-03-04" });
+      expect(JSON.stringify(fake.sent[0]?.system)).toContain("the newer one wins");
+    });
+
     it("S1: facts first: when a fact's quote holds the same words, the sentence names the fact", async () => {
       await reset();
       const t = await thing("Örnek Yapı A.Ş.");

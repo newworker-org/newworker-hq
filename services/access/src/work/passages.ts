@@ -19,6 +19,8 @@ export type SentPassage = {
   facts: string[];
   /** Every fact of the passage's record: they go in the packet as seen (see data/passages.ts). */
   anchors: string[];
+  /** Quotes of retired or replaced facts read from this passage. Compared in code, never sent. */
+  retired: string[];
 };
 
 /** A quote of a passage must hold at least this many words (call: a lone word proves little). */
@@ -70,6 +72,7 @@ export function trimPassages(
     text: windowOf(p.body, words),
     facts: [...facts].filter(([, f]) => f.passageId === p.id).map(([ref]) => ref),
     anchors: p.anchors,
+    retired: [],
   }));
 }
 
@@ -104,4 +107,14 @@ export function factHolding(quote: string, facts: Iterable<PacketFact>): PacketF
     if (f.quote && findAll(f.quote, quote).length > 0) return f;
   }
   return null;
+}
+
+/**
+ * Whether the quote holds the quote of a retired or replaced fact of its passage: an old statement
+ * (call: coordinator's ruling). A retired quote of fewer than MIN_QUOTE_WORDS words is not compared.
+ */
+export function holdsReplacedFact(passage: SentPassage, quote: string): boolean {
+  return passage.retired.some(
+    (r) => wordCount(r) >= MIN_QUOTE_WORDS && findAll(quote, r).length > 0,
+  );
 }

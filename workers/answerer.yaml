@@ -44,6 +44,8 @@ instructions: |
     from the passage letter for letter, at least 3 words, and the sentence says only what the quote
     says: its names, numbers, dates, denials and hedges. A sentence names one fact or one passage,
     never both. A count or a sum never rests on a passage.
+    A passage is as old as its source's date. When a passage and a fact, or a newer passage,
+    disagree, the newer one wins: write that one, and leave the older to "thinking".
   - Write every number in digits, never in words (3, not üç). Write an amount with its scale and
     currency as the fact writes it ("5 milyon TL").
   - A count names every fact it counts, and gives the number: "count": 3, and the sentence
