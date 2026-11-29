@@ -128,6 +128,13 @@ describe("the quote of a passage", () => {
     }
     expect(passageQuote(passage(TEXT), "“teminat mektubu tutarı”").ok).toBe(true);
   });
+  it("a curly apostrophe inside a word does not split it: Örnek’in deposu is 2 words", () => {
+    const p = passage("Örnek’in deposu kapandı bugün.");
+    const r = passageQuote(p, "Örnek’in deposu");
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.why).toMatch(/shorter than 3 words/);
+    expect(passageQuote(p, "Örnek’in deposu kapandı").ok).toBe(true);
+  });
   it("counts a piece between spaces as one word: A.Ş., a number with dots; a lone dash is none", () => {
     const p = passage("Örnek Yapı A.Ş. kapandı. Tutar 2.500.000 - TL olarak yazıldı.");
     for (const q of ["A.Ş. kapandı", "2.500.000 - TL", "kapandı. Tutar"]) {

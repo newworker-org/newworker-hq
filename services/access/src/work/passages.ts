@@ -30,13 +30,11 @@ export type SentPassage = {
 export const MIN_QUOTE_WORDS = 3;
 
 /**
- * Words are the pieces between spaces that hold a letter or a digit, after the quote marks are
- * taken out: "A.Ş." and "2.500.000" are one word each, a lone dash or mark is none.
+ * Words are the pieces between spaces that hold a letter or a digit: "A.Ş." and "2.500.000" are one
+ * word each, a lone dash or quote mark is none, and a mark inside a word (Örnek’in) does not split it.
  */
 const wordCount = (text: string) =>
-  unmark(text)
-    .split(/\s+/u)
-    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  text.split(/\s+/u).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /**
  * At most `max` characters of the body, cut at white space, from the start that holds the most of
