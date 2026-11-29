@@ -1,0 +1,403 @@
+// The three steps of `pnpm engine:measure` (task Q1) as functions; the command and the tests call them.
+//   make:  draw Checked facts, write one question for each, save the question file.
+//   found: run the Answerer's sort and fetch for each saved question; is the source among the 40?
+//   used:  run the whole answer for a seeded few; is the source named under a Known sentence?
+// `found` and `used` read the saved file and never call the question writer.
+
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { Data } from "../data/index.js";
+import type { MeasureData } from "../data/measure.js";
+import { rngOf, shuffled, sortedBy } from "../exam/random.js";
+import { MAX_FACTS, trimFacts } from "../work/answerer.js";
+import { readLoopCard } from "../work/card.js";
+import { type MeasureJob, type MeasureResult, measurer, newPlan } from "../work/measurer.js";
+import {
+  type LoopDeps,
+  refuseWhenRunFull,
+  runCapReached,
+  stopIfNotTaken,
+  tick,
+} from "../work/run.js";
+import { DEFAULT_COUNT, drawFacts } from "./draw.js";
+import {
+  type Asker,
+  type Question,
+  readQuestions,
+  readResults,
+  refusedPath,
+  resultsPathOf,
+  writeYaml,
+} from "./file.js";
+import { foundIn, named, rankSpread, type Source, say as sayTally, tally } from "./score.js";
+import { SKIPS } from "./write.js";
+
+export type Parts = { data: Data; measure: MeasureData };
+type Say = (line: string) => void;
+export const DEFAULT_USED = 40;
+
+/** What every step needs: the Brain, the loop with the measurer in it, and a way to run one item. */
+async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
+  const brain = await parts.data.brainBySlug(slug);
+  if (!brain || brain.state === "archived") {
+    say(`There is no open Brain "${slug}".`);
+    return null;
+  }
+  const mine = await parts.data.currentCard("measurer");
+  const theirs = await parts.data.currentCard("answerer");
+  if (!mine || !theirs) {
+    say(
+      "The measurer's or the Answerer's card is not in the database. Run pnpm workers:sync first.",
+    );
+    return null;
+  }
+  if (await refuseWhenRunFull(parts.data, say)) return null;
+  const budget = String(readLoopCard("measurer", mine.card, mine.n).budgetUsd ?? "0");
+  const answerCard = readLoopCard("answerer", theirs.card, theirs.n);
+  const plan = newPlan(answerCard.instructions);
+  const deps: LoopDeps = { ...loop, handlers: { ...loop.handlers, measurer: measurer(plan) } };
+  const tasks: string[] = [];
+  /** One item through the loop. Null with a reason when no result came. */
+  const run = async (job: MeasureJob): Promise<{ result: MeasureResult | null; why: string }> => {
+    const reached = await runCapReached(parts.data);
+    if (reached !== null) return { result: null, why: reached };
+    const item = crypto.randomUUID();
+    plan.jobs.set(item, job);
+    const task = await parts.measure.queue(brain.id, item, budget);
+    tasks.push(task);
+    const done = await tick(deps, task);
+    await stopIfNotTaken(parts.data, task, done);
+    const result = plan.results.get(item) ?? null;
+    const why = done.kind === "ran" ? done.why : (done.why ?? "the task was not taken");
+    return { result, why };
+  };
+  return {
+    brain,
+    deps,
+    tasks,
+    run,
+    answerBudget: String(answerCard.budgetUsd ?? "0"),
+    cost: async () => parts.measure.cost(tasks),
+  };
+}
+
+async function askerOf(parts: Parts, brainId: string, level: number, sections?: string[]) {
+  const all = (await parts.data.sectionsOfBrain(brainId)).map((s) => s.code);
+  return { level, sections: sections && sections.length > 0 ? sections : all } satisfies Asker;
+}
+
+// ---------------------------------------------------------------- make
+
+export async function make(
+  parts: Parts,
+  loop: LoopDeps,
+  input: {
+    slug: string;
+    out: string;
+    seed: number;
+    count?: number;
+    perFile?: number;
+    level?: number;
+    sections?: string[];
+  },
+  say: Say,
+): Promise<number> {
+  const refused = refusedPath(input.out);
+  if (refused) {
+    say(refused);
+    return 1;
+  }
+  if (existsSync(input.out)) {
+    say(`${input.out} is already there. Nothing was written over it.`);
+    return 1;
+  }
+  const s = await start(parts, loop, input.slug, say);
+  if (!s) return 1;
+  const asker = await askerOf(parts, s.brain.id, input.level ?? 4, input.sections);
+  const candidates = await parts.measure.candidates(s.brain.id, asker);
+  const count = input.count ?? DEFAULT_COUNT;
+  const { picked, perFile } = drawFacts(candidates, input.seed, count, input.perFile);
+  say(
+    `${candidates.length} Checked facts in view of ${candidates.length === 0 ? "nobody" : `level ${asker.level}`}; drawing ${picked.length} of ${count} asked, at most ${perFile} a file.`,
+  );
+  if (picked.length === 0) return 1;
+  const skipped: Record<string, number> = Object.fromEntries(
+    [...SKIPS, "not_run"].map((k) => [k, 0]),
+  );
+  const questions: Question[] = [];
+  for (const [i, f] of picked.entries()) {
+    const { result, why } = await s.run({
+      kind: "write",
+      mode: f.mode,
+      fact: { statement: f.statement, quote: f.quote, thing: f.thing, true_from: f.true_from },
+    });
+    const w = result?.kind === "write" ? result.written : null;
+    if (w?.ok) {
+      questions.push({
+        id: `q${String(questions.length + 1).padStart(3, "0")}`,
+        question: w.question,
+        mode: f.mode,
+        fact: f.id,
+        record: f.record,
+        file: f.file,
+        file_hash: f.hash,
+        quote: f.quote,
+        seed: input.seed,
+      });
+    } else {
+      const reason = w ? w.why : "not_run";
+      skipped[reason] = (skipped[reason] ?? 0) + 1;
+      if (!w) say(`  fact ${i + 1} not run: ${why}`);
+    }
+    if ((i + 1) % 25 === 0) say(`  ${i + 1} of ${picked.length} facts done`);
+  }
+  const cost = await s.cost();
+  await mkdir(dirname(input.out), { recursive: true });
+  await writeYaml(input.out, {
+    seed: input.seed,
+    brain: input.slug,
+    asker,
+    count_asked: count,
+    per_file: perFile,
+    drawn: picked.length,
+    skipped,
+    cost_usd: cost,
+    questions,
+  });
+  const n = (m: string) => questions.filter((q) => q.mode === m).length;
+  say(
+    `Questions: ${questions.length} of ${picked.length} (own words ${n("own_words")}, reworded ${n("reworded")}).`,
+  );
+  say(
+    `Skipped: ${Object.entries(skipped)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ")}.`,
+  );
+  say(`Money spent: $${cost}. File: ${input.out}`);
+  say("It holds real company text. Keep it out of the repository and out of any Brain.");
+  return 0;
+}
+
+// ---------------------------------------------------------------- found
+
+const asSource = (q: Question): Source => ({
+  id: q.fact,
+  quote: q.quote,
+  file: q.file,
+  hash: q.file_hash,
+});
+
+export async function found(
+  parts: Parts,
+  loop: LoopDeps,
+  input: { slug: string; file: string; level?: number; sections?: string[] },
+  say: Say,
+): Promise<number> {
+  const out = resultsPathOf(input.file);
+  const refused = refusedPath(out);
+  if (refused) {
+    say(refused);
+    return 1;
+  }
+  const file = readQuestions(input.file);
+  const s = await start(parts, loop, input.slug, say);
+  if (!s) return 1;
+  const asker =
+    input.level !== undefined || input.sections
+      ? await askerOf(parts, s.brain.id, input.level ?? file.asker.level, input.sections)
+      : file.asker;
+  // A source that is a Checked fact of this Brain by id or by quote, whatever the packet holds.
+  const rows: {
+    id: string;
+    mode: "own_words" | "reworded";
+    hit: boolean | null;
+    rank: number | null;
+    how: string | null;
+    rank_in_fetched: number | null;
+    packet?: number;
+    error?: string;
+  }[] = [];
+  for (const [i, q] of file.questions.entries()) {
+    const { result, why } = await s.run({ kind: "sort", question: q.question });
+    if (result?.kind !== "sort") {
+      rows.push({
+        id: q.id,
+        mode: q.mode,
+        hit: null,
+        rank: null,
+        how: null,
+        rank_in_fetched: null,
+        error: why,
+      });
+      continue;
+    }
+    const fetched = await parts.data.findFacts(s.brain.id, asker, {
+      names: result.sorted.names,
+      words: result.sorted.words,
+    });
+    const packet = trimFacts(fetched.facts);
+    const ids = fetched.facts.map((f) => f.id);
+    const detail = new Map((await parts.measure.details(s.brain.id, ids)).map((d) => [d.id, d]));
+    const ranked = ids.map(
+      (id): Source => detail.get(id) ?? { id, quote: "", file: "", hash: null },
+    );
+    const { all: inFetched, sent: inPacket } = foundIn(asSource(q), ranked, MAX_FACTS);
+    rows.push({
+      id: q.id,
+      mode: q.mode,
+      hit: inPacket !== null,
+      rank: inPacket?.rank ?? null,
+      how: inPacket?.how ?? null,
+      rank_in_fetched: inFetched?.rank ?? null,
+      packet: packet.length,
+    });
+    if ((i + 1) % 25 === 0) say(`  ${i + 1} of ${file.questions.length} questions sorted`);
+  }
+  const t = tally(rows);
+  const ranks = rows.flatMap((r) => (r.rank === null ? [] : [r.rank]));
+  const beyond = rows.filter((r) => r.hit === false && r.rank_in_fetched !== null).length;
+  const cost = await s.cost();
+  const summary = {
+    own_words: t.own_words,
+    reworded: t.reworded,
+    together: t.together,
+    not_scored: t.not_scored,
+    rank_spread: rankSpread(ranks),
+    missed_but_fetched_beyond_40: beyond,
+  };
+  await writeYaml(out, {
+    ...readResults(out),
+    questions_file: input.file,
+    found: { asker, max_facts: MAX_FACTS, summary, cost_usd: cost, results: rows },
+  });
+  say(`Found (the source fact is among the ${MAX_FACTS} sent):`);
+  say(`  ${sayTally("own words", t.own_words)}`);
+  say(`  ${sayTally("reworded", t.reworded)}`);
+  say(`  ${sayTally("together", t.together)}`);
+  say(
+    `  Places of the found facts: ${Object.entries(summary.rank_spread)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(", ")}.`,
+  );
+  say(
+    `  Missed, but fetched past place ${MAX_FACTS}: ${beyond}. Not scored (the sort did not run): ${t.not_scored}.`,
+  );
+  say(`Money spent: $${cost}. Results: ${out}`);
+  return 0;
+}
+
+// ---------------------------------------------------------------- used
+
+/** The questions to answer in full: half own words, half reworded, by the seed. */
+export function usedSubset(questions: readonly Question[], n: number, seed: number): Question[] {
+  const rng = rngOf(seed + 1);
+  const of = (mode: string) =>
+    shuffled(
+      sortedBy(
+        questions.filter((q) => q.mode === mode),
+        (q) => q.id,
+      ),
+      rng,
+    );
+  const own = of("own_words").slice(0, Math.ceil(n / 2));
+  const re = of("reworded").slice(0, Math.floor(n / 2));
+  return sortedBy([...own, ...re], (q) => q.id);
+}
+
+export async function used(
+  parts: Parts,
+  loop: LoopDeps,
+  input: { slug: string; file: string; n?: number; level?: number; sections?: string[] },
+  say: Say,
+): Promise<number> {
+  const out = resultsPathOf(input.file);
+  const refused = refusedPath(out);
+  if (refused) {
+    say(refused);
+    return 1;
+  }
+  const file = readQuestions(input.file);
+  const s = await start(parts, loop, input.slug, say);
+  if (!s) return 1;
+  const asker =
+    input.level !== undefined || input.sections
+      ? await askerOf(parts, s.brain.id, input.level ?? file.asker.level, input.sections)
+      : file.asker;
+  const subset = usedSubset(file.questions, input.n ?? DEFAULT_USED, file.seed);
+  const rows: {
+    id: string;
+    mode: "own_words" | "reworded";
+    hit: boolean | null;
+    said_known: boolean | null;
+    known: number;
+    error?: string;
+  }[] = [];
+  for (const [i, q] of subset.entries()) {
+    const reached = await runCapReached(parts.data);
+    if (reached !== null) {
+      rows.push({ id: q.id, mode: q.mode, hit: null, said_known: null, known: 0, error: reached });
+      continue;
+    }
+    const queued = await parts.data.queueAnswer(
+      s.brain.id,
+      { question: q.question, asked_by: null, asked_as: asker },
+      s.answerBudget,
+    );
+    s.tasks.push(queued.task);
+    const done = await tick(s.deps, queued.task);
+    await stopIfNotTaken(parts.data, queued.task, done);
+    const answer = await parts.data.answerOfTask(s.brain.id, queued.task);
+    if (!answer || answer.ms_total === null) {
+      rows.push({
+        id: q.id,
+        mode: q.mode,
+        hit: null,
+        said_known: null,
+        known: 0,
+        error: done.kind === "ran" ? done.why : (done.why ?? "the task was not taken"),
+      });
+      continue;
+    }
+    // Only a sentence the checks let through is Known. What failed is in Thinking, and never counts.
+    const ids = [...new Set(answer.known.flatMap((k) => k.facts))];
+    const named_ = await parts.measure.details(s.brain.id, ids);
+    rows.push({
+      id: q.id,
+      mode: q.mode,
+      hit: named(asSource(q), named_),
+      said_known: answer.known.length > 0,
+      known: answer.known.length,
+    });
+    if ((i + 1) % 10 === 0) say(`  ${i + 1} of ${subset.length} answers done`);
+  }
+  const t = tally(rows);
+  const said = rows.filter((r) => r.said_known).length;
+  const cost = await s.cost();
+  await writeYaml(out, {
+    ...readResults(out),
+    questions_file: input.file,
+    used: {
+      asker,
+      asked: subset.length,
+      summary: {
+        own_words: t.own_words,
+        reworded: t.reworded,
+        together: t.together,
+        not_scored: t.not_scored,
+        said_something: said,
+      },
+      cost_usd: cost,
+      results: rows,
+    },
+  });
+  say("Used (the source fact is named under a Known sentence):");
+  say(`  ${sayTally("own words", t.own_words)}`);
+  say(`  ${sayTally("reworded", t.reworded)}`);
+  say(`  ${sayTally("together", t.together)}`);
+  say(
+    `  The answer said something (a Known sentence): ${said} of ${rows.length - t.not_scored}. Not scored (the answer did not finish): ${t.not_scored}.`,
+  );
+  say(`Money spent: $${cost}. Results: ${out}`);
+  return 0;
+}

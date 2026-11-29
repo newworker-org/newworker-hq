@@ -192,8 +192,41 @@ export function codeChecks(
   return { kept, refused };
 }
 
-const note = (tools: Tools, target: string, error: string) =>
+const note = (tools: Pick<Tools, "step">, target: string, error: string) =>
   tools.step({ kind: "note", verb: "skipped", state: "skipped", target, error });
+
+/**
+ * Step 1 of an answer: the sort call and its fallback. One function, so the measure (task Q1) asks
+ * exactly what an answer asks. "instructions" is the Answerer card's text.
+ */
+export async function sortQuestion(
+  tools: Pick<Tools, "ask" | "step">,
+  instructions: string,
+  question: string,
+): Promise<Sorted> {
+  const call = await askForText(
+    tools,
+    {
+      job: "sort",
+      target: "question",
+      system: instructions,
+      messages: [{ role: "user", content: block("SORT: sort this question.", { question }) }],
+      maxTokens: SORT_MAX_TOKENS,
+      effort: EFFORT,
+    },
+    { target: "question" },
+  );
+  if (call.ok) {
+    const p = SortReply.safeParse(jsonOf(call.text));
+    if (p.success) return p.data;
+  }
+  await note(
+    tools,
+    "question",
+    `${!call.ok && call.why === "cut" ? `the sort reply was ${cutText(call.tokens)}, twice` : "the sort reply was not in the fixed form"}: the question's own words were used`,
+  );
+  return fallbackSort(question);
+}
 
 export const answerer: Handler = async (task, card, tools) => {
   const started = Date.now();
@@ -224,25 +257,7 @@ export const answerer: Handler = async (task, card, tools) => {
     );
 
   // 1. Sort.
-  let sorted: Sorted | null = null;
-  const sortCall = await ask(
-    "sort",
-    "question",
-    block("SORT: sort this question.", { question }),
-    SORT_MAX_TOKENS,
-  );
-  if (sortCall.ok) {
-    const p = SortReply.safeParse(jsonOf(sortCall.text));
-    if (p.success) sorted = p.data;
-  }
-  if (!sorted) {
-    sorted = fallbackSort(question);
-    await note(
-      tools,
-      "question",
-      `${!sortCall.ok && sortCall.why === "cut" ? `the sort reply was ${cutText(sortCall.tokens)}, twice` : "the sort reply was not in the fixed form"}: the question's own words were used`,
-    );
-  }
+  const sorted = await sortQuestion(tools, card.instructions, question);
 
   // 2. Fetch, inside the asker's view. 3. Trim.
   const fetched = await tools.brain.answers.find(view, {
