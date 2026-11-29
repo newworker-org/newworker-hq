@@ -14,11 +14,8 @@ import {
   LATIN_FROM,
   LATIN_TO,
   latinSql,
-  MARK_SPACES,
-  MARKS,
   SMALLS,
   unmark,
-  unmarkSql,
 } from "../work/fold.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -131,7 +128,6 @@ export async function findFacts(
     const words = [...new Set(search.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
       (w) => w.length > 0,
     );
-    const exact = unmarkSql(foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9), 12, 13);
     const rows = await tx.query<{
       id: string;
       kind: string;
@@ -146,13 +142,13 @@ export async function findFacts(
       learned: string;
       score: number;
     }>(
-      // q: the question's words, each tested on its own. m: one pass over the asker's facts, one
-      // word list for each fact (exact, and with plain letters; "offset 0" keeps each from being
-      // worked out again per word). wt: a word's weight from how many facts of the view hold it.
+      // q: the question's words, each tested on its own. m: one pass over the asker's facts, on the
+      // word lists stored on each fact (claim.words, and claim.words_plain with plain letters; 0008).
+      // wt: a word's weight from how many facts of the view hold it.
       // b: the name and link bonus, kept under the sum of "most of the words" (see the comment above).
       `with q as materialized (
          select w.i, plainto_tsquery('turkish', w.word) as ex,
-                plainto_tsquery('turkish', ${latinSql("w.word", 10, 11)}) as pl
+                plainto_tsquery('turkish', ${latinSql("w.word", 8, 9)}) as pl
            from unnest($6::text[]) with ordinality as w(word, i)),
        n as (
          select count(*)::float8 as n from claim c
@@ -166,14 +162,8 @@ export async function findFacts(
                   h.ex_hits, h.pl_hits
              from claim c
              cross join lateral (
-               select to_tsvector('turkish', s.f) as ev,
-                      to_tsvector('turkish', ${latinSql("s.f", 10, 11)}) as pv
-                 from (select case when cardinality($6::text[]) = 0 then '' else ${exact} end as f
-                        offset 0) s
-                offset 0) t
-             cross join lateral (
-               select coalesce(array_agg(q.i) filter (where t.ev @@ q.ex), '{}'::bigint[]) as ex_hits,
-                      coalesce(array_agg(q.i) filter (where t.pv @@ q.pl), '{}'::bigint[]) as pl_hits
+               select coalesce(array_agg(q.i) filter (where c.words @@ q.ex), '{}'::bigint[]) as ex_hits,
+                      coalesce(array_agg(q.i) filter (where c.words_plain @@ q.pl), '{}'::bigint[]) as pl_hits
                  from q) h
             where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
               and ${READABLE}) x
@@ -204,21 +194,7 @@ export async function findFacts(
          left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
               and t.sensitivity <= $2 and t.section_code = any($3::text[])
         order by top.score desc, top.true_from desc nulls last, top.id`,
-      [
-        brainId,
-        view.level,
-        view.sections,
-        ids,
-        near,
-        words,
-        FETCH_CAP,
-        CAPITALS,
-        SMALLS,
-        LATIN_FROM,
-        LATIN_TO,
-        MARKS,
-        MARK_SPACES,
-      ],
+      [brainId, view.level, view.sections, ids, near, words, FETCH_CAP, LATIN_FROM, LATIN_TO],
     );
     return {
       facts: rows.map((r) => ({

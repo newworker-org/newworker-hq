@@ -190,6 +190,10 @@ export const passage = z.object({
   // The database copies these two from the record. What a writer puts there is ignored.
   brain_id: uuid,
   sensitivity: level,
+  // 0008. The words of the body, worked out and stored by the database (tsvector as text), for
+  // the search. Never write them.
+  words: text,
+  words_plain: text,
 });
 
 // ---------- things and claims ----------
@@ -263,6 +267,9 @@ export const claim = z.object({
   // A hard key, both or neither, in one written form (isNormalKey).
   key_kind: z.enum(CLAIM_KEY_KINDS).nullable(),
   key_value: text.nullable(),
+  // 0008. The words of body and quote, worked out and stored by the database. Never write them.
+  words: text,
+  words_plain: text,
 });
 
 /**
