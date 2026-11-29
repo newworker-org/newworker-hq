@@ -259,10 +259,10 @@ describe("reader text checks", () => {
     });
   });
 
-  it("a thing needs a long word that starts a word in the text", () => {
+  it("a thing's longest word must start a word in the text", () => {
     const p = passage("Halil Kayalar ofis açtı.");
     expect(nameIsInText("Halil Kayalar", p)).toBe(true);
-    expect(nameIsInText("Zeytinci Holding", passage("Örnek A.Ş. ofis açtı."))).toBe(false);
+    expect(nameIsInText("Örnek Holding", passage("Örnek A.Ş. ofis açtı."))).toBe(false);
     expect(nameIsInText("Ali Zayalar", p)).toBe(false);
     expect(nameIsInText("Kayalar'ın", passage("Örnek Kayalar'ın ofisi"))).toBe(true);
   });
@@ -430,41 +430,43 @@ describe("reader text checks", () => {
   describe("the name test (G5)", () => {
     const p = passage("Bu belge yeni bir ofis açmayı planlıyor.", "Örnek belge > Plan");
     it("a thing named only in the record's title passes", () => {
-      expect(nameIsInText("Zeytinci Ltd.", p)).toBe(false);
-      expect(nameIsInText("Zeytinci Ltd.", p, "Örnek Zeytinci Ltd. yıllık plan")).toBe(true);
+      expect(nameIsInText("Örnek Zeytinci Ltd.", p)).toBe(false);
+      expect(nameIsInText("Örnek Zeytinci Ltd.", p, "Örnek Zeytinci Ltd. yıllık plan")).toBe(true);
     });
     it("a thing named in no passage, heading or title is refused, a made-up label too", () => {
-      expect(nameIsInText("Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
+      expect(nameIsInText("Örnek Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
       expect(nameIsInText("Genel Kurallar", p, "Örnek plan")).toBe(false);
     });
   });
 
   describe("the name test keeps fair names (G6)", () => {
     const english = passage("The Örnek Cloud Gateway sends alerts to the on-call team.");
-    it("a Turkish label with the source's name in brackets passes on either part", () => {
+    it("a Turkish label with the source's name in brackets passes on the bracket part", () => {
       expect(nameIsInText("Örnek Bulut Geçidi (Örnek Cloud Gateway)", english)).toBe(true);
-      expect(nameIsInText("Bulut Geçidi (Cloud Gateway)", english)).toBe(true);
+      // The word that matches is not the longest word of the whole name: fails under the old rule.
+      expect(nameIsInText("Örnek Bulut Geçitleri (Örnek Gateway)", english)).toBe(true);
     });
-    it("a Turkish label alone, with no long word in the text, is refused", () => {
-      expect(nameIsInText("Bulut Geçidi", english)).toBe(false);
+    it("a Turkish label alone, with no longest word in the text, is refused", () => {
+      expect(nameIsInText("Örnek Bulut Geçidi", english)).toBe(false);
     });
     it("i, ı, I and İ are one letter for the name test", () => {
-      const p = passage("The Örnek Incident Clock shows the time.");
-      expect(nameIsInText("örnek incident clock", p)).toBe(true);
-      expect(nameIsInText("Bulut Incident", passage("İncident notes"))).toBe(true);
-      expect(nameIsInText("Bulut ıncident", passage("incident notes"))).toBe(true);
+      expect(nameIsInText("örnek incident clock", passage("The Örnek Incident Clock."))).toBe(true);
+      // Nothing else in common: only the fold lets these pass.
+      expect(nameIsInText("Örnek incident", passage("Incident notes"))).toBe(true);
+      expect(nameIsInText("Örnek ıncident", passage("incident notes"))).toBe(true);
+      expect(nameIsInText("Örnek İncident", passage("incident notes"))).toBe(true);
     });
-    it("one long word in the record's title is enough", () => {
-      expect(
-        nameIsInText("Bulut Geçidi (Cloud Gateway)", passage("Nothing here."), "Gateway notes"),
-      ).toBe(true);
+    it("a longest word in the record's title is enough", () => {
+      expect(nameIsInText("Örnek Geçit (Gateway)", passage("Nothing here."), "Gateway notes")).toBe(
+        true,
+      );
     });
     it("a name of short words only keeps the longest-word rule", () => {
       expect(nameIsInText("Örn AB", passage("The gateway sends alerts."))).toBe(false);
       expect(nameIsInText("Örn AB", passage("Örn AB meets."))).toBe(true);
     });
     it("a made-up label in no text is refused", () => {
-      expect(nameIsInText("Hayali Etiket", english, "Örnek notes")).toBe(false);
+      expect(nameIsInText("Örnek Hayali Etiket", english, "Örnek notes")).toBe(false);
     });
     it("quotes are still matched letter for letter", () => {
       // As today: "I" lower-cases to "ı", so "ıncident" still finds "Incident"; İ and I stay apart.
