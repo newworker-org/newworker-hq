@@ -38,7 +38,8 @@ instructions: |
   }
 
   Rules for a fact:
-  - A thing is a person, company, project, product or brand, named as the source names it.
+  - A thing is a person, company, project, product or brand, named in the source's own words and
+    language, letter for letter. Never translate the name, and never add a translation in brackets.
     A decision is a fact about a thing, not a thing. When the source names none of these for a
     fact, the thing is what the source itself is about (the subject of its title). Never make up
     a label.

@@ -438,4 +438,40 @@ describe("reader text checks", () => {
       expect(nameIsInText("Genel Kurallar", p, "Örnek plan")).toBe(false);
     });
   });
+
+  describe("the name test keeps fair names (G6)", () => {
+    const english = passage("The Örnek Cloud Gateway sends alerts to the on-call team.");
+    it("a Turkish label with the source's name in brackets passes on the bracket part", () => {
+      expect(nameIsInText("Örnek Bulut Geçidi (Örnek Cloud Gateway)", english)).toBe(true);
+      // The word that matches is not the longest word of the whole name: fails under the old rule.
+      expect(nameIsInText("Örnek Bulut Geçitleri (Örnek Gateway)", english)).toBe(true);
+    });
+    it("a Turkish label alone, with no longest word in the text, is refused", () => {
+      expect(nameIsInText("Örnek Bulut Geçidi", english)).toBe(false);
+    });
+    it("i, ı, I and İ are one letter for the name test", () => {
+      expect(nameIsInText("örnek incident clock", passage("The Örnek Incident Clock."))).toBe(true);
+      // Nothing else in common: only the fold lets these pass.
+      expect(nameIsInText("Örnek incident", passage("Incident notes"))).toBe(true);
+      expect(nameIsInText("Örnek ıncident", passage("incident notes"))).toBe(true);
+      expect(nameIsInText("Örnek İncident", passage("incident notes"))).toBe(true);
+    });
+    it("a longest word in the record's title is enough", () => {
+      expect(nameIsInText("Örnek Geçit (Gateway)", passage("Nothing here."), "Gateway notes")).toBe(
+        true,
+      );
+    });
+    it("a name of short words only keeps the longest-word rule", () => {
+      expect(nameIsInText("Örn AB", passage("The gateway sends alerts."))).toBe(false);
+      expect(nameIsInText("Örn AB", passage("Örn AB meets."))).toBe(true);
+    });
+    it("a made-up label in no text is refused", () => {
+      expect(nameIsInText("Örnek Hayali Etiket", english, "Örnek notes")).toBe(false);
+    });
+    it("quotes are still matched letter for letter", () => {
+      // As today: "I" lower-cases to "ı", so "ıncident" still finds "Incident"; İ and I stay apart.
+      expect(findAll("Incident clock", "ıncident clock")).toHaveLength(1);
+      expect(findAll("İstanbul", "Istanbul")).toHaveLength(0);
+    });
+  });
 });
