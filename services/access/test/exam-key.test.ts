@@ -148,7 +148,7 @@ describe("the command", () => {
         run: { id: "r1", started_at: "2026-01-02" },
         rows: [...answers].map(([body, known]) => ({ body, known })),
       }),
-      cutOfRun: async () => ({ cut: cutBy, total: 4 }),
+      cutOfRun: async () => ({ cut: cutBy, answered: 1, total: 4 }),
     },
   } as never;
   const base = mkdtempSync(join(tmpdir(), "m2-"));

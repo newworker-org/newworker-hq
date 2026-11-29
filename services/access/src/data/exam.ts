@@ -444,15 +444,19 @@ export function createExamData(pool: DbPool) {
     cutOfRun: (brainId: string, runId: string) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, async () => {
-          const rows = await tx.query<{ cut: string; total: string }>(
-            `select count(*) filter (where code_check->>'task' = 'not_taken'
-                      and (code_check->>'why' like 'run cap reached%'
-                           or code_check->>'why' like 'the run was closed%'))::text as cut,
+          const rows = await tx.query<{ cut: string; answered: string; total: string }>(
+            `select count(*) filter (where code_check->>'why' like '%run cap reached%'
+                           or code_check->>'why' like 'the run was closed%')::text as cut,
+                    count(*) filter (where (code_check->>'answered')::boolean)::text as answered,
                     count(*)::text as total
                from exam_mark where brain_id = $1 and run_id = $2`,
             [brainId, runId],
           );
-          return { cut: Number(rows[0]?.cut ?? 0), total: Number(rows[0]?.total ?? 0) };
+          return {
+            cut: Number(rows[0]?.cut ?? 0),
+            answered: Number(rows[0]?.answered ?? 0),
+            total: Number(rows[0]?.total ?? 0),
+          };
         }),
       ),
 

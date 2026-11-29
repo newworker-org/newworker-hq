@@ -367,6 +367,20 @@ export function measureTests() {
         expect(say).toContain(`stopped at the run's cap: 1 of ${total} answered`);
       });
 
+      it("make stops taking facts after the first refusal, exits 1 and says so", async () => {
+        const before = sent("QUESTION").length;
+        const say: string[] = [];
+        const out = join(dir, `make-cut-${unique("n")}.yaml`);
+        const code = await underRun(markFull, () =>
+          make(parts, deps, { slug: slug.current, out, seed: 1, count: 4, ...room }, (l) =>
+            say.push(l),
+          ),
+        );
+        expect(code).toBe(1);
+        expect(sent("QUESTION").length - before).toBe(1);
+        expect(say.join("\n")).toMatch(/stopped at the run's cap: 1 of \d+ answered/);
+      });
+
       it("used stops after the first refusal and exits 1", async () => {
         const before = fake.sent.length;
         const say: string[] = [];

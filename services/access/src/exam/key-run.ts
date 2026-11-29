@@ -41,7 +41,7 @@ export async function keyMarkCommand(
   say(`Marking run ${newest.run.id}, started ${newest.run.started_at}. Only this run counts.`);
   const cut = await parts.exam.cutOfRun(brain.id, newest.run.id);
   if (cut.cut > 0) {
-    say(`this run was cut: ${cut.total - cut.cut} of ${cut.total} answered`);
+    say(`this run was cut: ${cut.answered} of ${cut.total} answered`);
   }
   const latest = new Map(newest.rows.map((r) => [r.body, r.known.map(sentenceText)]));
   const rows = keyMarks(read.file, (body) => latest.get(body) ?? null);
