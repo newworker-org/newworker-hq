@@ -262,6 +262,9 @@ describe("the marking sheet", () => {
         facts: [
           { id: "f1", statement: "Örnek A.Ş. iki depo açtı.", date: "no date", quote: "iki depo" },
         ],
+        passages: [
+          { sentence: 0, recordTitle: "Örnek belge.pdf", quote: "iki depo açtı ve kapattı" },
+        ],
         note: null,
       },
     ],
@@ -270,6 +273,12 @@ describe("the marking sheet", () => {
     sheet
       .replace('mark: ""', `mark: ${mark}`)
       .replace("made_up: false", `made_up: ${extra || "false"}`);
+
+  it("shows the source of a passage sentence: the record's title and the exact quote (S1)", () => {
+    expect(sheet).toContain("passages_used:");
+    expect(sheet).toContain('source: "Örnek belge.pdf"');
+    expect(sheet).toContain('quote: "iki depo açtı ve kapattı"');
+  });
 
   it("is valid YAML that keeps every string as it was written", () => {
     const empty = readSheet(sheet);

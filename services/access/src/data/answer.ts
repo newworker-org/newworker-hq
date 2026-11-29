@@ -35,6 +35,8 @@ export type PacketFact = {
   /** The thing it is about. */
   thing: string | null;
   section: string;
+  /** The passage it was read from (null: typed by a person). */
+  passageId: string | null;
   trueFrom: string | null;
   trueTo: string | null;
   dateBasis: string | null;
@@ -137,6 +139,7 @@ export async function findFacts(
       quote: string | null;
       thing: string | null;
       section: string;
+      passage_id: string | null;
       true_from: string | null;
       true_to: string | null;
       date_basis: string | null;
@@ -195,7 +198,7 @@ export async function findFacts(
           order by score desc, m.true_from desc nulls last, m.id
           limit $7)
        select c.id::text, c.kind, c.body as statement, c.quote, t.name as thing,
-              c.section_code as section, c.true_from::text, c.true_to::text, c.date_basis,
+              c.section_code as section, c.passage_id::text, c.true_from::text, c.true_to::text, c.date_basis,
               (c.created_at at time zone 'UTC')::date::text as learned, top.score
          from top join claim c on c.brain_id = $1 and c.id = top.id
          left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
@@ -225,6 +228,7 @@ export async function findFacts(
         quote: r.quote,
         thing: r.thing,
         section: r.section,
+        passageId: r.passage_id,
         trueFrom: r.true_from,
         trueTo: r.true_to,
         dateBasis: r.date_basis,
@@ -232,6 +236,31 @@ export async function findFacts(
         score: r.score,
       })),
     };
+  });
+}
+
+/**
+ * The quotes of the retired or replaced facts read from each of these passages (state superseded
+ * or rejected, or a fact that a newer fact replaces). Used only to compare in code: a passage
+ * sentence that holds one of them is an old statement (task S1b). Never sent to the model.
+ */
+export async function retiredQuotes(
+  tx: Tx,
+  brainId: string,
+  passageIds: string[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (passageIds.length === 0) return out;
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ passage_id: string; quote: string }>(
+      `select c.passage_id::text, c.quote from claim c
+        where c.brain_id = $1 and c.passage_id = any($2::uuid[]) and coalesce(c.quote, '') <> ''
+          and (c.state in ('superseded', 'rejected')
+               or exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id))`,
+      [brainId, passageIds],
+    );
+    for (const r of rows) out.set(r.passage_id, [...(out.get(r.passage_id) ?? []), r.quote]);
+    return out;
   });
 }
 
@@ -247,6 +276,11 @@ export type AnswerWrite = {
 export type AnswerPacket = {
   /** Every fact the model was shown. */
   seen: string[];
+  /**
+   * Every fact of the record of each passage the model saw, put in as "seen" so the
+   * answer's level, worked out from the facts of the packet, is never below the passage's.
+   */
+  anchors?: string[];
   /** The facts each Known sentence names, with the sentence's number from 0. */
   used: { claimId: string; sentence: number }[];
   /** The hole to log when nothing is Known. Null: none. */
@@ -308,7 +342,7 @@ export async function writeAnswer(
       if (done[0]) return { id: done[0].id, already: true };
       throw new Error("the task's answer row is not there");
     }
-    for (const claimId of new Set(packet.seen)) {
+    for (const claimId of new Set([...packet.seen, ...(packet.anchors ?? [])])) {
       await tx.query(
         "insert into answer_fact (brain_id, answer_id, claim_id, use) values ($1, $2, $3, 'seen')",
         [brainId, id, claimId],
@@ -384,7 +418,15 @@ export type AnswerView = {
   id: string;
   question: string;
   asked_by: string | null;
-  known: { n: number; sentence: string; facts: string[]; count?: number; sum?: string }[];
+  known: {
+    n: number;
+    sentence: string;
+    facts: string[];
+    /** The passages a sentence quotes: the passage's id and the exact quote cut from it. */
+    passages?: { id: string; quote: string }[];
+    count?: number;
+    sum?: string;
+  }[];
   thinking: string | null;
   found: boolean;
   ms_total: number | null;
@@ -392,8 +434,37 @@ export type AnswerView = {
   sensitivity: number;
   seen: number;
   used: { claim_id: string; sentence: number; statement: string }[];
+  /** The source of each sentence that quotes a passage: where it is and what it says. */
+  passages: { sentence: number; passage_id: string; quote: string; record_title: string }[];
   cost_usd: string;
 };
+
+/**
+ * The passages the Known sentences quote, each with its record's title: what a person needs to see
+ * under a sentence that rests on source text. Also used by the exam sheet.
+ */
+export async function quotedPassages(
+  tx: Tx,
+  brainId: string,
+  known: { n?: number; passages?: { id: string; quote: string }[] }[],
+): Promise<AnswerView["passages"]> {
+  const quoted = known.flatMap((k) =>
+    (k.passages ?? []).map((p) => ({ sentence: k.n ?? 0, id: p.id, quote: p.quote })),
+  );
+  if (quoted.length === 0) return [];
+  const titles = await tx.query<{ id: string; title: string }>(
+    `select p.id::text, r.title from passage p
+       join record r on r.brain_id = p.brain_id and r.id = p.record_id
+      where p.brain_id = $1 and p.id = any($2::uuid[])`,
+    [brainId, quoted.map((q) => q.id)],
+  );
+  return quoted.map((q) => ({
+    sentence: q.sentence,
+    passage_id: q.id,
+    quote: q.quote,
+    record_title: titles.find((t) => t.id === q.id)?.title ?? "",
+  }));
+}
 
 /** The answer of one task, its facts used, and what the task cost. Null: none yet. */
 export async function answerOfTask(
@@ -402,7 +473,7 @@ export async function answerOfTask(
   taskId: string,
 ): Promise<AnswerView | null> {
   return inBrain(tx, brainId, async () => {
-    const a = await tx.query<Omit<AnswerView, "seen" | "used" | "cost_usd">>(
+    const a = await tx.query<Omit<AnswerView, "seen" | "used" | "passages" | "cost_usd">>(
       `select id::text, question, asked_by::text, known, thinking, found, ms_total,
               oldest_fact::text, sensitivity::int
          from answer where brain_id = $1 and task_id = $2`,
@@ -421,6 +492,7 @@ export async function answerOfTask(
         where f.brain_id = $1 and f.answer_id = $2 order by f.sentence nulls last, f.created_at`,
       [brainId, row.id],
     );
+    const passages = await quotedPassages(tx, brainId, row.known);
     const cost = await tx.query<{ usd: string }>(
       "select coalesce(sum(cost_usd), 0)::text as usd from run_step where task_id = $1",
       [taskId],
@@ -431,6 +503,7 @@ export async function answerOfTask(
       used: facts
         .filter((f) => f.use === "used")
         .map((f) => ({ claim_id: f.claim_id, sentence: f.sentence ?? 0, statement: f.statement })),
+      passages,
       cost_usd: cost[0]?.usd ?? "0",
     };
   });

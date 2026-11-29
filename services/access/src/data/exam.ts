@@ -8,6 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { DbPool } from "../platform/types.js";
+import { quotedPassages } from "./answer.js";
 import { writeAudit } from "./audit.js";
 import { inBrain, type Tx, work } from "./tx.js";
 
@@ -43,6 +44,8 @@ export type AnswerView = {
   ms_total: number | null;
   sensitivity: number;
   facts: { claim_id: string; use: "seen" | "used"; sentence: number | null }[];
+  /** The passages the Known sentences quote, with their record's title (task S1b). */
+  passages: { sentence: number; passage_id: string; quote: string; record_title: string }[];
 };
 
 export type FactView = {
@@ -281,7 +284,7 @@ export function createExamData(pool: DbPool) {
     answerOfTask: (brainId: string, taskId: string) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, async (): Promise<AnswerView | null> => {
-          const rows = await tx.query<Omit<AnswerView, "facts">>(
+          const rows = await tx.query<Omit<AnswerView, "facts" | "passages">>(
             `select id::text, question, known, thinking, found, ms_total, sensitivity
                from answer where brain_id = $1 and task_id = $2 order by created_at desc, id limit 1`,
             [brainId, taskId],
@@ -293,7 +296,12 @@ export function createExamData(pool: DbPool) {
               where brain_id = $1 and answer_id = $2 order by use, sentence nulls first, claim_id`,
             [brainId, a.id],
           );
-          return { ...a, facts };
+          const passages = await quotedPassages(
+            tx,
+            brainId,
+            a.known as { n?: number; passages?: { id: string; quote: string }[] }[],
+          );
+          return { ...a, facts, passages };
         }),
       ),
 

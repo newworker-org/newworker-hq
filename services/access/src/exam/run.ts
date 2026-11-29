@@ -408,6 +408,11 @@ export async function runExam(
           : check.outside_view.length > 0
             ? `Code found ${check.outside_view.length} fact(s) in this answer above the asker's view. Check for a leak.`
             : null,
+      passages: (answer?.passages ?? []).map((p) => ({
+        sentence: p.sentence,
+        recordTitle: p.record_title,
+        quote: p.quote,
+      })),
       facts: usedIds.map((id) => {
         const f = facts.get(id);
         return {

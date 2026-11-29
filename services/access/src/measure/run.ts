@@ -9,8 +9,9 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Data } from "../data/index.js";
 import type { MeasureData } from "../data/measure.js";
+import { PASSAGES_SENT } from "../data/passages.js";
 import { rngOf, shuffled, sortedBy } from "../exam/random.js";
-import { MAX_FACTS, trimFacts } from "../work/answerer.js";
+import { MAX_FACTS, passageWords, trimFacts } from "../work/answerer.js";
 import { readLoopCard } from "../work/card.js";
 import { type MeasureJob, type MeasureResult, measurer, newPlan } from "../work/measurer.js";
 import {
@@ -183,13 +184,13 @@ export async function make(
 
 /** The questions whose source fact is a fact of this Brain: only that fact is the source. */
 const ownIds = async (parts: Parts, brainId: string, file: { questions: Question[] }) =>
-  new Set(
+  new Map(
     (
       await parts.measure.details(
         brainId,
         file.questions.map((q) => q.fact),
       )
-    ).map((d) => d.id),
+    ).map((d) => [d.id, d.passage_id] as const),
   );
 
 const asSource = (q: Question): Source => ({
@@ -224,6 +225,10 @@ export async function found(
     id: string;
     mode: "own_words" | "reworded";
     hit: boolean | null;
+    /** The source fact's own passage is among the passages sent. Null: it has none here to ask for. */
+    passage_hit?: boolean | null;
+    /** Either of the two, kept apart from both. */
+    either?: boolean | null;
     rank: number | null;
     how: string | null;
     rank_in_fetched: number | null;
@@ -260,10 +265,23 @@ export async function found(
       MAX_FACTS,
       own.has(q.fact),
     );
+    // Passage found: the source fact's own passage (its passage_id) is among the passages the
+    // Answerer sends for the same words. A source that is no fact of this Brain, or has no
+    // passage, cannot be asked: null, counted apart.
+    const sourcePassage = own.get(q.fact) ?? null;
+    const passages = (
+      await parts.data.findPassages(s.brain.id, asker, { words: passageWords(result.sorted) })
+    ).passages
+      .slice(0, PASSAGES_SENT)
+      .map((p) => p.id);
+    const passageHit = sourcePassage === null ? null : passages.includes(sourcePassage);
+    const factHit = inPacket !== null;
     rows.push({
       id: q.id,
       mode: q.mode,
-      hit: inPacket !== null,
+      hit: factHit,
+      passage_hit: passageHit,
+      either: factHit || passageHit === true,
       rank: inPacket?.rank ?? null,
       how: inPacket?.how ?? null,
       rank_in_fetched: inFetched?.rank ?? null,
@@ -272,6 +290,8 @@ export async function found(
     if ((i + 1) % 25 === 0) say(`  ${i + 1} of ${file.questions.length} questions sorted`);
   }
   const t = tally(rows);
+  const tp = tally(rows.map((r) => ({ mode: r.mode, hit: r.passage_hit ?? null })));
+  const te = tally(rows.map((r) => ({ mode: r.mode, hit: r.either ?? null })));
   const ranks = rows.flatMap((r) => (r.rank === null ? [] : [r.rank]));
   const beyond = rows.filter((r) => r.hit === false && r.rank_in_fetched !== null).length;
   const cost = await s.cost();
@@ -280,6 +300,9 @@ export async function found(
     reworded: t.reworded,
     together: t.together,
     not_scored: t.not_scored,
+    passage_found: { own_words: tp.own_words, reworded: tp.reworded, together: tp.together },
+    passage_not_scorable: tp.not_scored,
+    either_found: { own_words: te.own_words, reworded: te.reworded, together: te.together },
     rank_spread: rankSpread(ranks),
     missed_but_fetched_beyond_40: beyond,
   };
@@ -292,6 +315,15 @@ export async function found(
   say(`  ${sayTally("own words", t.own_words)}`);
   say(`  ${sayTally("reworded", t.reworded)}`);
   say(`  ${sayTally("together", t.together)}`);
+  say(`Passage found (the source fact's own passage is among the ${PASSAGES_SENT} sent), apart:`);
+  say(`  ${sayTally("own words", tp.own_words)}`);
+  say(`  ${sayTally("reworded", tp.reworded)}`);
+  say(`  ${sayTally("together", tp.together)}`);
+  say(`  Not scorable (the source is no fact of this Brain, or has no passage): ${tp.not_scored}.`);
+  say("Fact found or passage found (either), apart:");
+  say(`  ${sayTally("own words", te.own_words)}`);
+  say(`  ${sayTally("reworded", te.reworded)}`);
+  say(`  ${sayTally("together", te.together)}`);
   say(
     `  Places of the found facts: ${Object.entries(summary.rank_spread)
       .map(([k, v]) => `${k}: ${v}`)

@@ -13,7 +13,14 @@
 import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
-import { answerOfTask, findFacts, questionOf, queueAnswer, writeAnswer } from "./answer.js";
+import {
+  answerOfTask,
+  findFacts,
+  questionOf,
+  queueAnswer,
+  retiredQuotes,
+  writeAnswer,
+} from "./answer.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
@@ -402,7 +409,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: Parameters<typeof findFacts>[2],
       search: Parameters<typeof findFacts>[3],
     ) => work(pool, (tx) => findFacts(tx, brainId, view, search)),
-    /** Passages beside facts (task S1a). Nothing calls it yet; the Answerer does in S1b. */
+    /** Passages beside facts (task S1a). */
     findPassages: (
       brainId: string,
       view: Parameters<typeof findPassages>[2],
@@ -426,6 +433,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!done.already) await writeStep(tx, { ...step, claims: packet.gap ? 1 : 0 });
         return done;
       }),
+    retiredQuotes: (brainId: string, passageIds: string[]) =>
+      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>
       work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
     queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>

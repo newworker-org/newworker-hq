@@ -374,6 +374,7 @@ describe("the reply of the answer call, checked by code", () => {
     quote: null,
     thing: null,
     section: "B",
+    passageId: null,
     trueFrom: "2027-01-10",
     trueTo: null,
     dateBasis: "stated",
