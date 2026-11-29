@@ -20,21 +20,21 @@ set local hq.all_brains = 'on';
 alter table claim
   add column words       tsvector generated always as (to_tsvector('turkish',
     translate(lower(translate(normalize(body || ' ' || coalesce(quote, ''), NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
-              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '))) stored,
+              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '))) stored not null,
   add column words_plain tsvector generated always as (to_tsvector('turkish', translate(
     translate(lower(translate(normalize(body || ' ' || coalesce(quote, ''), NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
               E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '),
-    'ışğüöçâîû', 'isguocaiu'))) stored;
+    'ışğüöçâîû', 'isguocaiu'))) stored not null;
 
 -- A passage: the same expression on its body (the passage search folds it the same way since S1a).
 alter table passage
   add column words       tsvector generated always as (to_tsvector('turkish',
     translate(lower(translate(normalize(body, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
-              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '))) stored,
+              E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '))) stored not null,
   add column words_plain tsvector generated always as (to_tsvector('turkish', translate(
     translate(lower(translate(normalize(body, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû')),
               E'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019', '       '),
-    'ışğüöçâîû', 'isguocaiu'))) stored;
+    'ışğüöçâîû', 'isguocaiu'))) stored not null;
 
 -- The level of an answer, and the two triggers that move it, read answer_fact by its Brain. 0006 read it
 -- by answer_id alone, so every answer read the whole table; with the anchors of S1 (a fact of a record

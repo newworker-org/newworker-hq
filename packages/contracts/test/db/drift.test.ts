@@ -51,6 +51,7 @@ const SAMPLES: Record<string, Samples> = {
   date: { good: [new Date(2026, 10, 26)], bad: ["x", 42], reads: (out) => out === "2026-11-26" },
   // Any JSON value is possible, so nothing is "never returned". A list for a column held to one (answer.known).
   jsonb: { good: [{ a: 1 }, ["x"]], bad: [] },
+  tsvector: { good: ["'a':1"], bad: [] }, // a word list, read as text (0008)
   _text: { good: [["x"]], bad: ["x", [1]] },
   _uuid: { good: [["00000000-0000-0000-0000-000000000001"]], bad: ["x", ["x"], [1]] },
 };
