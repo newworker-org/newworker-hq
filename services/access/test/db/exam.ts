@@ -916,12 +916,15 @@ export function examTests() {
       it("a run that fills during the exam: the questions left are not queued, and their marks say why", async () => {
         const brain = await newBrain();
         await load(brain, examFile({ lookup: 3, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        const lines: string[] = [];
         const name = unique("ornek-exam-run");
         await data.startRun({ name, capUsd: "5", personId: null, lockWaitMs: 5_000 });
         try {
           const stand = standInAnswerer(new Map());
           // The first answer fills the run, as a refusal by its cap would.
+          let calls = 0;
           const filling: Handler = async (task, card, tools) => {
+            calls += 1;
             const done = await stand(task, card, tools);
             await markFull(name);
             return done;
@@ -931,11 +934,15 @@ export function examTests() {
             { data, exam },
             loopOf({ answerer: filling }),
             { slug: brain.slug, by, outDir: dir, anyMix: true },
-            () => {},
+            say(lines),
           );
-          expect(out.code).toBe(0);
+          // It stops, says so, and exits non-zero: the first answer was paid, nothing after it.
+          expect(out.code).toBe(1);
+          expect(calls).toBe(1);
+          expect(lines.join("\n")).toContain("stopped at the run's cap: 1 of 3 answered");
           expect(await tasksOf(brain.id)).toEqual([{ state: "done" }]);
           const sheet = readFileSync(out.sheet ?? "", "utf8");
+          expect(sheet).toContain("# STOPPED AT THE RUN'S CAP: 1 of 3 answered.");
           expect(sheet.match(/task not_taken: run cap reached/g)).toHaveLength(2);
         } finally {
           await data.stopRun({ personId: null, lockWaitMs: 5_000 });
@@ -1092,11 +1099,13 @@ export function examTests() {
       const one = { lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 };
       const outDir = () => join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam");
       /** The command as a person types it. The file is written to a temp folder first. */
-      async function cli(args: string[], text?: string) {
+      async function cli(args: string[], text?: string, noFlag = false) {
         const lines: string[] = [];
         const file = join(mkdtempSync(join(tmpdir(), "hq-file-")), "sorular.yaml");
         if (text !== undefined) writeFileSync(file, text);
         const argv = args.map((a) => (a === "FILE" ? file : a));
+        // No run is open in these tests: "run" needs --no-run (the no-run rule has its own test).
+        if (argv[0] === "run" && !noFlag) argv.push("--no-run");
         const code = await engineExam(
           env,
           argv,
@@ -1238,6 +1247,21 @@ export function examTests() {
         expect(out.code).toBe(1);
         expect(out.text).toMatch(/does not have its mix/);
         expect(await marked(brain.id)).toEqual([]);
+      });
+
+      it("run with no run open refuses to start, asks nothing and writes no sheet (N1)", async () => {
+        const brain = await twoSets();
+        const dir = outDir();
+        const out = await cli(
+          ["run", "--brain", brain.slug, "--by", by, "--out", dir, "--any-mix"],
+          undefined,
+          true,
+        );
+        expect(out.code).toBe(1);
+        expect(out.text).toMatch(/No run is open/);
+        expect(out.text).toMatch(/--no-run/);
+        expect(await marked(brain.id)).toEqual([]);
+        expect(fake.sent).toHaveLength(0);
       });
 
       it("run with no --exam still runs brain", async () => {

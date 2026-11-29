@@ -341,14 +341,18 @@ export async function runExam(
   say(`Exam run ${runId}, exam ${examName}: ${questions.length} questions.`);
 
   const sheetQuestions: SheetQuestion[] = [];
+  // Set once the run's cap refused something: no question after it is queued, so nothing more is paid.
+  let stopped: string | null = null;
+  let answered = 0;
   for (const [i, q] of questions.entries()) {
     const asker = { level: q.asked_as_level, sections: q.asked_as_sections };
     let result = { state: "not_taken", why: "the loop did not take the task" };
     // When the run's cap is reached during the exam, the questions left are not queued: their
     // tasks would wait and run later outside the cap. Their marks say why.
-    const reached = await runCapReached(parts.data);
+    const reached: string | null = stopped ?? (await runCapReached(parts.data));
     let taskId: string | null = null;
     if (reached !== null) {
+      stopped = reached;
       result = { state: "not_taken", why: reached };
     } else {
       taskId = await parts.exam.queueAsk(brain.id, {
@@ -368,10 +372,12 @@ export async function runExam(
       } catch (cause) {
         result = { state: "error", why: cause instanceof Error ? cause.message : String(cause) };
       }
+      if (result.why.includes("run cap reached")) stopped = result.why;
     }
     const row = taskId === null ? null : await parts.exam.answerOfTask(brain.id, taskId);
     // The row is made with the task; ms_total stays null until the Answer worker is done.
     const answer = row && row.ms_total !== null ? row : null;
+    if (answer) answered += 1;
     const ids = [...new Set(answer?.facts.map((f) => f.claim_id) ?? [])];
     const facts = new Map(
       (ids.length > 0 ? await parts.exam.factsByIds(brain.id, ids) : []).map((f) => [f.id, f]),
@@ -435,12 +441,17 @@ export async function runExam(
       brain: brain.slug,
       exam: examName,
       startedAt: new Date().toISOString(),
+      ...(stopped ? { stoppedAtCap: { answered, of: questions.length } } : {}),
       questions: sheetQuestions,
     }),
     { mode: 0o600 },
   );
   say(`Marking sheet: ${sheet}`);
   say("It holds the true answers. Keep it out of any Brain.");
+  if (stopped) {
+    say(`stopped at the run's cap: ${answered} of ${questions.length} answered`);
+    return { code: 1, runId, sheet };
+  }
   return { code: 0, runId, sheet };
 }
 

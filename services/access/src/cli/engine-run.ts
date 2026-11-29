@@ -1,4 +1,6 @@
-// pnpm engine:run start <name>   opens a run with its cap from config/runs.yaml
+// pnpm engine:run start <name> [--cap <dollars>]
+//                                opens a run with its cap from config/runs.yaml, or a lower one
+//                                with --cap (never higher than that line)
 // pnpm engine:run stop           closes the open run: nothing more counts against it
 // pnpm engine:run show [name]    the run's money: spent, held, cap, percent (the last run when no
 //                                name is given)
@@ -25,7 +27,7 @@ import { nodePool } from "../platform/node.js";
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const RUNS_FILE = join(REPO_ROOT, "config", "runs.yaml");
 
-const USAGE = "Usage: pnpm engine:run start <name> | stop | show [name]";
+const USAGE = "Usage: pnpm engine:run start <name> [--cap <dollars>] | stop | show [name]";
 
 const runsFile = z.strictObject({
   runs: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), z.number().positive().finite()),
@@ -72,7 +74,14 @@ export async function engineRun(
   say: (line: string) => void,
   options: { runsFile?: string; lockWaitMs?: number } = {},
 ): Promise<number> {
-  const [verb, name] = args;
+  const capAt = args.indexOf("--cap");
+  const wanted = capAt >= 0 ? args[capAt + 1] : undefined;
+  const plain = capAt >= 0 ? args.filter((_, i) => i !== capAt && i !== capAt + 1) : args;
+  const [verb, name] = plain;
+  if ((capAt >= 0 && (verb !== "start" || wanted === undefined)) || plain.length > 2) {
+    say(USAGE);
+    return 2;
+  }
   if (verb !== "start" && verb !== "stop" && verb !== "show") {
     say(USAGE);
     return 2;
@@ -88,6 +97,20 @@ export async function engineRun(
     if (cap === undefined) {
       say(`config/runs.yaml has no cap for "${name}". Add a line under "runs:", like  ${name}: 20`);
       return 2;
+    }
+    if (wanted !== undefined) {
+      // A window may take a lower line than its name's, never a higher one.
+      if (!/^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$/.test(wanted) || Number(wanted) <= 0) {
+        say("--cap must be a plain number of dollars above 0, like 4.85.");
+        return 2;
+      }
+      if (usdToAtto(wanted, "up") > usdToAtto(cap, "down")) {
+        say(
+          `--cap $${wanted} is higher than the $${cap} line for "${name}" in config/runs.yaml. A run may take a lower cap, never a higher one. Nothing was opened.`,
+        );
+        return 2;
+      }
+      cap = wanted;
     }
   }
   const url = env.ACCESS_DATABASE_URL?.trim();

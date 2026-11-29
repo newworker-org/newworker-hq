@@ -24,13 +24,14 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
 import type { Handler } from "../work/run.js";
+import { refuseWithoutRun } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
   "Use:",
   "  pnpm engine:exam load <file> --brain <slug> --by <person e-mail> [--exam <name>] [--any-mix]",
   "  pnpm engine:exam guard --brain <slug> [--exam <name>]",
-  "  pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]",
+  "  pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix] [--no-run]",
   `  <name> is one of: ${EXAM_NAMES.join(", ")}. The default is brain (for load: the file's own exam line).`,
   "  pnpm engine:exam key-mark --brain <slug> --exam <name> --file <questions.yaml> --out <folder>",
   "  --quiet (guard, run): counts only on screen, no words of any true answer.",
@@ -67,7 +68,7 @@ export async function engineExam(
   const p = parse(
     tail,
     ["--brain", "--by", "--out", "--exam", "--file"],
-    ["--any-mix", "--again", "--quiet"],
+    ["--any-mix", "--again", "--quiet", "--no-run"],
   );
   const brain = p?.values.get("--brain");
   const by = p?.values.get("--by");
@@ -117,6 +118,9 @@ export async function engineExam(
     const data = createData(pool);
     await data.checkLogin();
     const parts = { data, exam: createExamData(pool) };
+    if (command === "run" && (await refuseWithoutRun(data, say, p.on.has("--no-run")))) {
+      return 1;
+    }
     if (command === "load" && file && brain && by) {
       return await loadExam(
         parts,

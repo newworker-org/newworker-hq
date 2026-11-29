@@ -13,6 +13,8 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { engineAsk } from "../../src/cli/engine-ask.js";
 import { engineCheck } from "../../src/cli/engine-check.js";
+import { engineExam } from "../../src/cli/engine-exam.js";
+import { engineMeasure } from "../../src/cli/engine-measure.js";
 import { engineRead } from "../../src/cli/engine-read.js";
 import { engineRun } from "../../src/cli/engine-run.js";
 import { createData, type Data } from "../../src/data/index.js";
@@ -614,6 +616,113 @@ export function namedRunTests() {
       it("the repository's config/runs.yaml has the proof run's cap", async () => {
         const { readRunCaps } = await import("../../src/cli/engine-run.js");
         expect(readRunCaps().proof).toBe("20");
+      });
+    });
+
+    describe("a run stops at its limit, never after it (N1)", () => {
+      const env = { ACCESS_DATABASE_URL: ACCESS_URL, HQ_MODEL_KEY: "sk-ant-ornek-test-key" };
+      const runsFile = () => {
+        const file = join(mkdtempSync(join(tmpdir(), "ornek-runs-")), "runs.yaml");
+        writeFileSync(file, "runs:\n  ornek-proof: 20\n");
+        return file;
+      };
+
+      it("--cap takes a lower line, shows it, and refuses a higher one with a plain reason", async () => {
+        const file = runsFile();
+        const said: string[] = [];
+        const say = (l: string) => said.push(l);
+        await data.releaseDeadHolds();
+        const high = await engineRun(env, ["start", "ornek-proof", "--cap", "20.5"], say, {
+          runsFile: file,
+        });
+        expect(high).toBe(2);
+        expect(said.join(" ")).toMatch(/higher than the \$20 line .* never a higher one/);
+        expect(await data.openRun()).toBeNull();
+        said.length = 0;
+        expect(
+          await engineRun(env, ["start", "ornek-proof", "--cap", "4.85"], say, { runsFile: file }),
+        ).toBe(0);
+        expect(said).toContain("  cap:     $4.85");
+        expect((await data.openRun())?.capUsd).toBe("4.85");
+        said.length = 0;
+        expect(await engineRun(env, ["show"], say, { runsFile: file })).toBe(0);
+        expect(said).toContain("  cap:     $4.85");
+      });
+
+      it("a run at its line makes no further call: five asks, room for two", async () => {
+        await open("0.18"); // each call holds 0.12 and costs 0.06: two fit, the third does not
+        const answers = [];
+        for (let i = 0; i < 5; i++) answers.push(await model().ask(ask(await newTask())));
+        expect(answers.map((a) => a.ok)).toEqual([true, true, false, false, false]);
+        expect(fake.sent).toHaveLength(2);
+        expect(fake.counted.length).toBeLessThanOrEqual(3);
+      });
+
+      it("engine:read, check, ask, exam run and the measures refuse to start with no run open", async () => {
+        await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        const RECORD = "00000000-0000-4000-8000-00000000e7a1";
+        const questions = join(mkdtempSync(join(tmpdir(), "ornek-exam-")), "q.yaml");
+        writeFileSync(questions, "questions: []\n");
+        const since = new Date(Date.now() - 1_000);
+        const commands: [string, (s: (l: string) => void) => Promise<number>][] = [
+          ["read", (s) => engineRead(env, [RECORD], s, { provider: () => fake })],
+          ["check", (s) => engineCheck(env, [RECORD, "--brain", "ornek-none"], s, () => fake)],
+          ["ask", (s) => engineAsk(env, ["Örnek soru?"], s, () => fake)],
+          ["exam", (s) => engineExam(env, ["run", "--brain", "ornek-none"], s, () => fake, {})],
+          [
+            "found",
+            (s) =>
+              engineMeasure(
+                env,
+                ["found", "--brain", "ornek-none", "--questions", questions],
+                s,
+                () => fake,
+              ),
+          ],
+        ];
+        for (const [label, run] of commands) {
+          const said: string[] = [];
+          expect([label, await run((l) => said.push(l))]).toEqual([label, 1]);
+          expect(said.join(" ")).toMatch(/No run is open/);
+          expect(said).toContain("Nothing was queued.");
+        }
+        const queued = await asOwner<{ worker: string }>(
+          "select worker from task where worker in ('reader', 'checker', 'answerer', 'measurer') and created_at >= $1",
+          [since],
+        );
+        expect(queued).toEqual([]);
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("with --no-run the command goes on as before (it gets past the run rule)", async () => {
+        const said: string[] = [];
+        const code = await engineAsk(
+          env,
+          ["Örnek soru?", "--brain", "ornek-none", "--no-run"],
+          (l) => said.push(l),
+          () => fake,
+        );
+        expect(code).toBe(1);
+        expect(said.join(" ")).toMatch(/There is no Brain "ornek-none"/);
+        expect(said.join(" ")).not.toMatch(/No run is open/);
+      });
+
+      it("engine:ask at a full run stops, says so and exits non-zero", async () => {
+        const { name } = await open("5");
+        await asOwner("insert into audit (action, object, detail) values ('run.full', $1, '{}')", [
+          `run:${name}`,
+        ]);
+        const said: string[] = [];
+        expect(
+          await engineAsk(
+            env,
+            ["Örnek soru?"],
+            (l) => said.push(l),
+            () => fake,
+          ),
+        ).toBe(1);
+        expect(said[0]).toMatch(/^run cap reached/);
+        expect(fake.sent).toHaveLength(0);
       });
     });
   });

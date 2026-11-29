@@ -214,6 +214,28 @@ export async function refuseWhenRunFull(
   return true;
 }
 
+/** The flag that lets an engine command make paid calls with no run open. */
+export const NO_RUN_FLAG = "--no-run";
+
+/**
+ * For the engine commands that make paid calls. True when no run is open and the person did not
+ * give --no-run: then it says why, and the command starts nothing. Without a run, only the
+ * month's cap and the worker's own cap act, so the run's line cannot stop it.
+ */
+export async function refuseWithoutRun(
+  data: Pick<Data, "openRun">,
+  say: (line: string) => void,
+  allowed: boolean,
+): Promise<boolean> {
+  if (allowed || (await data.openRun()) !== null) return false;
+  say("No run is open, so no money line would stop this command.");
+  say(
+    `Open one first: pnpm engine:run start <name> [--cap <dollars>]. Or add ${NO_RUN_FLAG} to go on without.`,
+  );
+  say("Nothing was queued.");
+  return true;
+}
+
 /**
  * After tick(deps, task) for a task the command queued: when the run's cap kept the loop from
  * taking it (the cap was reached between the check and the take), the task is stopped with the

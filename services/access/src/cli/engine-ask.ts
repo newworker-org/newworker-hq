@@ -15,11 +15,11 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { HANDLERS } from "../work/handlers.js";
-import { refuseWhenRunFull, stopIfNotTaken, tick } from "../work/run.js";
+import { refuseWhenRunFull, refuseWithoutRun, stopIfNotTaken, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USE =
-  'Use: pnpm engine:ask "<question>" [--brain <slug>] [--level <1-4>] [--sections <B3,C1>]';
+  'Use: pnpm engine:ask "<question>" [--brain <slug>] [--level <1-4>] [--sections <B3,C1>] [--no-run]';
 
 export async function engineAsk(
   env: NodeJS.ProcessEnv,
@@ -39,7 +39,7 @@ export async function engineAsk(
       }
       flags.set(a, v);
       i++;
-    } else rest.push(a);
+    } else if (a !== "--no-run") rest.push(a);
   }
   const question = rest[0]?.trim();
   const level = Number(flags.get("--level") ?? 4);
@@ -61,6 +61,7 @@ export async function engineAsk(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWithoutRun(data, say, args.includes("--no-run"))) return 1;
     if (await refuseWhenRunFull(data, say)) return 1;
     const slug = flags.get("--brain");
     const brain = slug ? (await data.brainBySlug(slug))?.id : await data.ownBrainId();
