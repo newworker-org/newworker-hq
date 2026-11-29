@@ -484,19 +484,28 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
 };
 
 /**
- * (call) A thing's name must show in the passage, its heading line or the record's title: its
- * longest word, at a word start. The title is the source's own subject; a made-up label is in none.
+ * (call) A thing's name must show in the passage, its heading line or the record's title: the
+ * longest word of the name, or of either part when a part is in brackets ("Turkish label
+ * (English name)"), at a word start. i, ı, I and İ count as one letter here, for this test only:
+ * quotes are still matched letter for letter. The title is the source's own subject; a made-up
+ * label is in none of the three.
  */
 export function nameIsInText(name: string, passage: PassageRow, title = ""): boolean {
-  const words = normal(name).text.match(/[\p{L}\p{N}]+/gu) ?? [];
-  const longest = words.reduce((a, b) => (b.length > a.length ? b : a), "");
-  if (longest === "") return false;
-  const hay = normal(`${title}\n${passage.context ?? ""}\n${passage.body}`).text;
+  const same = (text: string) => normal(text).text.replace(/ı/g, "i");
+  const folded = same(name);
+  const parts = [
+    folded.replace(/\([^)]*\)?/g, " "),
+    ...[...folded.matchAll(/\(([^)]*)\)?/g)].map((m) => m[1] ?? ""),
+  ];
+  const longestOf = (text: string) =>
+    (text.match(/[\p{L}\p{N}]+/gu) ?? []).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const wanted = parts.map(longestOf).filter((w) => w !== "");
+  if (wanted.length === 0) return false;
+  const hay = same(`${title}\n${passage.context ?? ""}\n${passage.body}`);
   // The word starts at a word border; a suffix after it is fine ("Örnek'in").
-  return new RegExp(
-    `(?<![\\p{L}\\p{N}])${longest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-    "u",
-  ).test(hay);
+  return wanted.some((word) =>
+    new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u").test(hay),
+  );
 }
 
 export function handoverOf(counts: Counts, read: number, total: number, dry: boolean): string {
