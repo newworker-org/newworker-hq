@@ -1,0 +1,225 @@
+// The load test's own data module (task L1). Like the exam's, it is separate from createData: no
+// worker can reach it. Every function runs in one transaction as hq_app and names its Brain
+// (inBrain). SQL takes parameters only. It writes made-up "Örnek" rows into a database of its own
+// and times findFacts as the Answerer calls it. It changes neither findFacts nor the score.
+
+import type { DbPool } from "../platform/types.js";
+import { CAPITALS, foldSql, SMALLS } from "../work/fold.js";
+import { type AskerView, findFacts, type PacketFact } from "./answer.js";
+import { inBrain, type Tx, work } from "./tx.js";
+
+export type NewThing = { name: string; kind: string; section: string };
+export type NewFact = {
+  kind: string;
+  about: string | null;
+  to: string | null;
+  relation: string | null;
+  section: string;
+  statement: string;
+  quote: string;
+  from: string | null;
+  level: number;
+  trust: "checked" | "draft";
+};
+
+const COLUMNS = `brain_id, kind, about_id, to_id, relation, section_code, short, body, origin, quote,
+  trust, state, check_verdict, checked_by_worker, checked_by_version, checked_at, true_from,
+  date_basis, sensitivity_stated`;
+
+async function insertFacts(tx: Tx, brainId: string, facts: NewFact[]): Promise<string[]> {
+  const col = <T>(f: (x: NewFact) => T) => facts.map(f);
+  const rows = await tx.query<{ id: string }>(
+    `insert into claim (${COLUMNS})
+     select $1::uuid, a.kind, a.about_id, a.to_id, a.relation, a.sec, left(a.body, 48), a.body,
+            'import', a.quote, a.trust, 'live',
+            case when a.trust = 'checked' then 'holds' end,
+            case when a.trust = 'checked' then 'ornek-checker' end,
+            case when a.trust = 'checked' then 1 end,
+            case when a.trust = 'checked' then now() end,
+            a.true_from::date, case when a.true_from is not null then 'stated' end, a.level
+       from unnest($2::text[], $3::uuid[], $4::uuid[], $5::text[], $6::text[], $7::text[],
+                   $8::text[], $9::text[], $10::int[], $11::text[])
+            with ordinality as a(kind, about_id, to_id, relation, sec, body, quote, true_from,
+                                 level, trust, ord)
+      order by a.ord
+     returning id::text`,
+    [
+      brainId,
+      col((f) => f.kind),
+      col((f) => f.about),
+      col((f) => f.to),
+      col((f) => f.relation),
+      col((f) => f.section),
+      col((f) => f.statement),
+      col((f) => f.quote),
+      col((f) => f.from),
+      col((f) => f.level),
+      col((f) => f.trust),
+    ],
+  );
+  return rows.map((r) => r.id);
+}
+
+export type FindOutcome = { ms: number; over: boolean; facts: PacketFact[] };
+
+/** Rows of a statement that PostgreSQL says it cut at the time limit (57014). */
+const isCut = (e: unknown) => (e as { code?: string } | null)?.code === "57014";
+
+export function createLoadTestData(pool: DbPool) {
+  return {
+    makeBrain: (slug: string, name: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ id: string }>(
+          "insert into brain (kind, slug, name, state) values ('company', $1, $2, 'target') returning id::text",
+          [slug, name],
+        );
+        const id = rows[0]?.id;
+        if (!id) throw new Error("the Brain was not made");
+        return id;
+      }),
+
+    /** Writes things, one transaction. Answers name to id. Names must be different. */
+    addThings: (brainId: string, things: NewThing[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const rows = await tx.query<{ id: string; name: string }>(
+            `insert into thing (brain_id, kind, name, section_code, sensitivity_stated)
+             select $1, t.kind, t.name, t.sec, 1
+               from unnest($2::text[], $3::text[], $4::text[]) as t(kind, name, sec)
+             returning id::text, name`,
+            [
+              brainId,
+              things.map((t) => t.kind),
+              things.map((t) => t.name),
+              things.map((t) => t.section),
+            ],
+          );
+          return new Map(rows.map((r) => [r.name, r.id]));
+        }),
+      ),
+
+    /** Writes facts in one transaction. Answers their ids, in the order given. */
+    addFacts: (brainId: string, facts: NewFact[]) =>
+      work(pool, (tx) => inBrain(tx, brainId, () => insertFacts(tx, brainId, facts))),
+
+    /** How many facts the Brain holds. */
+    countFacts: (brainId: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const r = await tx.query<{ n: number }>(
+            "select count(*)::int as n from claim where brain_id = $1",
+            [brainId],
+          );
+          return r[0]?.n ?? 0;
+        }),
+      ),
+
+    /** Of these ids, how many are facts of this Brain (the seal shows others as not there). */
+    countOf: (brainId: string, ids: string[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const r = await tx.query<{ n: number }>(
+            "select count(*)::int as n from claim where brain_id = $1 and id = any($2::uuid[])",
+            [brainId, ids],
+          );
+          return r[0]?.n ?? 0;
+        }),
+      ),
+
+    /**
+     * findFacts as an answer calls it: one piece of work, as hq_app, the Brain named with inBrain
+     * inside findFacts. The only addition is a time limit for this transaction (set_config with
+     * true): a call that passes it is cut by the database and reported as "over".
+     */
+    find: async (
+      brainId: string,
+      view: AskerView,
+      search: { names: string[]; words: string[] },
+      cutMs: number,
+    ): Promise<FindOutcome> => {
+      const started = performance.now();
+      try {
+        const found = await work(pool, async (tx) => {
+          await tx.query("select set_config('statement_timeout', $1, true)", [`${cutMs}ms`]);
+          return findFacts(tx, brainId, view, search);
+        });
+        return { ms: performance.now() - started, over: false, facts: found.facts };
+      } catch (cause) {
+        if (!isCut(cause)) throw cause;
+        return { ms: performance.now() - started, over: true, facts: [] };
+      }
+    },
+
+    /**
+     * EXPLAIN (ANALYZE, BUFFERS) of the search statement findFacts sends, as hq_app, once. A thin
+     * Tx hands findFacts everything as it is, except that the big statement is sent behind
+     * "explain (analyze, buffers)". findFacts itself is not changed.
+     */
+    explain: (
+      brainId: string,
+      view: AskerView,
+      search: { names: string[]; words: string[] },
+      limitMs: number,
+    ) =>
+      work(pool, async (tx) => {
+        await tx.query("select set_config('statement_timeout', $1, true)", [`${limitMs}ms`]);
+        const plan: string[] = [];
+        const spy: Tx = {
+          query: async <R>(sql: string, values?: unknown[]) => {
+            if (!sql.trimStart().startsWith("with q as materialized"))
+              return tx.query<R>(sql, values);
+            const rows = await tx.query<Record<string, string>>(
+              `explain (analyze, buffers) ${sql}`,
+              values,
+            );
+            for (const r of rows) plan.push(r["QUERY PLAN"] ?? "");
+            return [];
+          },
+        };
+        await findFacts(spy, brainId, view, search);
+        if (plan.length === 0)
+          throw new Error("findFacts did not send the statement that was expected");
+        return plan;
+      }),
+
+    /**
+     * Facts of the asker's view that hold each word (the search's own folding and "turkish"
+     * configuration), and the view's size. For the report: shows the spread is as stated.
+     */
+    wordCounts: (brainId: string, view: AskerView, words: string[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const rows = await tx.query<{ word: string; df: number; n: number }>(
+            `with t as materialized (
+               select to_tsvector('turkish', ${foldSql("c.body || ' ' || coalesce(c.quote, '')", 5, 6)}) as v
+                 from claim c
+                where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
+                  and c.state = 'live' and c.trust in ('checked', 'confirmed')
+                  and c.kind not in ('gap', 'guess', 'idea'))
+             select w.word, count(*) filter (where t.v @@ plainto_tsquery('turkish', w.word))::int as df,
+                    count(*)::int as n
+               from unnest($4::text[]) as w(word) cross join t
+              group by w.word`,
+            [brainId, view.level, view.sections, words, CAPITALS, SMALLS],
+          );
+          return rows;
+        }),
+      ),
+
+    /** Facts of this Brain under each thing name (for the broad things). */
+    factsUnder: (brainId: string, names: string[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () =>
+          tx.query<{ name: string; n: number }>(
+            `select t.name, count(c.id)::int as n
+               from thing t left join claim c on c.brain_id = t.brain_id and c.about_id = t.id
+              where t.brain_id = $1 and t.name = any($2::text[])
+              group by t.name`,
+            [brainId, names],
+          ),
+        ),
+      ),
+  };
+}
+
+export type LoadTestData = ReturnType<typeof createLoadTestData>;
