@@ -49,6 +49,10 @@ export function unitProblem(statement: string, evidence: string): UnitProblem | 
       if (said === "") continue;
       if (there.some((h) => unitOf(h, family) === said)) continue;
       if (there.some((h) => unitOf(h, family) !== "")) return "unit_differs";
+      // The evidence number already carries a unit of a family the statement does not give it
+      // ("%15" against "15 milyon TL"): no unit may be lent to it from elsewhere.
+      if (there.every((h) => FAMILIES.some((f) => unitOf(h, f) !== "" && unitOf(a, f) === "")))
+        return "unit_differs";
       const anywhere = unitsAnywhere(evidence, family);
       if (anywhere.has(said)) continue;
       if (anywhere.size > 0) return "unit_differs";

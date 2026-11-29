@@ -194,7 +194,6 @@ const CURRENCIES: Record<string, string> = {
   gbp: "GBP",
   sterlin: "GBP",
   "£": "GBP",
-  try: "TRY",
   yuzde: "PCT",
   "%": "PCT",
 };
@@ -205,7 +204,7 @@ const SUFFIX =
 const SCALE_WORD = new RegExp(`^(milyon|milyar|trilyon|mn|mlr|bn)${SUFFIX}$`);
 // "bin": the dative is "bine", never "bina" (a building)
 const BIN_WORD = /^(bin)(?:l[iu]k|ler|lerce|n[iu]n|s[iu]|d[ae]n|d[ae]|[iu]n|[iu]|e)?$/;
-const MONEY_WORD = new RegExp(`^(tl|try|lira|usd|dolar|eur|euro|avro|gbp|sterlin)${SUFFIX}$`);
+const MONEY_WORD = new RegExp(`^(tl|lira|usd|dolar|eur|euro|avro|gbp|sterlin)${SUFFIX}$`);
 // English words: "million", "dollars", "euros". Weights are g, kg, ton in either language.
 const EN_SCALE: Record<string, string> = {
   thousand: "bin",
@@ -216,7 +215,7 @@ const EN_SCALE: Record<string, string> = {
 };
 const EN_MONEY: Record<string, string> = { dollar: "USD", euro: "EUR", pound: "GBP" };
 // "g" and "gr" take no ending: "gün" (day) would read as g + "ün".
-const WEIGHT_WORD = new RegExp(`^(?:(g|gr)|(gram|kg|kilo|kilogram|ton|tonne)${SUFFIX})$`);
+const WEIGHT_WORD = new RegExp(`^(?:(g|gr)|(gram|kg|kilo|kilogram|ton|tonne)s?${SUFFIX})$`);
 const WEIGHTS: Record<string, string> = {
   g: "g",
   gr: "g",
@@ -239,39 +238,55 @@ type UnitWord = { scale?: string; currency?: string; weight?: string; canon: str
 
 /** A word as a scale or a money word, or null. "milyonluk" is milyon, "liraya" is lira, "bina" nothing. */
 export function unitWord(word: string): UnitWord | null {
+  return readUnit(word, true);
+}
+
+/** The words the answer check counted before U1: Turkish scale, money and percent words only. */
+function oldUnitWord(word: string): UnitWord | null {
+  return readUnit(word, false);
+}
+
+/**
+ * wide false is the old reading. Weights, English scale and money words, "k", GBP and "percent"
+ * are the wide reading, for the Reader's unit test. "TRY" counts only when written in capitals:
+ * the word "try" is a verb.
+ */
+function readUnit(word: string, wide: boolean): UnitWord | null {
   const w = plain(word.replace(/['’ʼ‘`´]/g, ""));
+  if (wide && word === "TRY") return { currency: "TRY", canon: "lira" };
   const sc = SCALE_WORD.exec(w) ?? BIN_WORD.exec(w);
   if (sc) {
     const scale =
-      ({ mn: "milyon", mlr: "milyar" } as Record<string, string>)[sc[1] as string] ??
+      ({ mn: "milyon", mlr: "milyar", bn: "milyar" } as Record<string, string>)[sc[1] as string] ??
       (sc[1] as string);
     return { scale, canon: scale };
   }
   const en = /^(thousand|million|billion|trillion|k)s?$/.exec(w);
-  if (en) {
+  if (wide && en) {
     const scale = EN_SCALE[en[1] as string] as string;
     return { scale, canon: scale };
   }
   const enMoney = /^(dollar|euro|pound)s?$/.exec(w);
-  if (enMoney) {
+  if (wide && enMoney) {
     const c = EN_MONEY[enMoney[1] as string] as string;
     return { currency: c, canon: MONEY_CANON[c] as string };
   }
   const mo = MONEY_WORD.exec(w);
-  if (mo) {
+  if (mo && (wide || !/^(gbp|sterlin)/.test(w))) {
     const c = CURRENCIES[mo[1] as string] as string;
     return { currency: c, canon: MONEY_CANON[c] as string };
   }
-  if (/^[₺€$£]$/.test(w)) {
+  if (/^[₺€$£]$/.test(w) && (wide || w !== "£")) {
     const c = CURRENCIES[w] as string;
     return { currency: c, canon: MONEY_CANON[c] as string };
   }
   const wt = WEIGHT_WORD.exec(w);
-  if (wt) {
+  if (wide && wt) {
     const weight = WEIGHTS[(wt[1] ?? wt[2]) as string] as string;
     return { weight, canon: weight };
   }
-  if (w === "yuzde" || w === "%" || w === "percent") return { currency: "PCT", canon: "yuzde" };
+  if (w === "yuzde" || w === "%" || (wide && w === "percent"))
+    return { currency: "PCT", canon: "yuzde" };
   if (w === "kurus") return { canon: "kurus" };
   return null;
 }
@@ -324,7 +339,7 @@ const FILLER = new Set(
 function nearWords(beforeText: string, afterText: string): string[] {
   const out: string[] = [];
   const skip = (w: string) =>
-    FILLER.has(w) || unitWord(w) !== null || HEDGES.test(w) || numberRoot(w) !== null;
+    FILLER.has(w) || oldUnitWord(w) !== null || HEDGES.test(w) || numberRoot(w) !== null;
   // Walk back over endings ('nin) and skipped words to the counted word, or stop at a mark.
   const back = [...beforeText.matchAll(/(['’]?)(\p{L}+)|[,.;:!?()]/gu)];
   for (let i = back.length - 1; i >= 0; i--) {
@@ -385,6 +400,17 @@ export function amountsOf(text: string): Amount[] {
     if (currency === null && /[$€₺£%]$/.test(lead) && !/\d\s*[$€₺£%]$/.test(lead))
       currency = CURRENCIES[lead.slice(-1)] ?? null;
     if (currency === null && /(?:^|[^\p{L}])y[uü]zde$/iu.test(lead)) currency = "PCT";
+    // "10M" and "10M+": a capital M right after the digits is million. A small "m" only after a
+    // money sign ("$5m"), since "5m" is also metres.
+    const tail = joined.slice((m.index ?? 0) + written.length);
+    if (
+      scale === "" &&
+      (/^M(?![\p{L}])/u.test(tail) || (/^m(?![\p{L}])/u.test(tail) && /[$€₺£]$/.test(lead)))
+    )
+      scale = "milyon";
+    // The code TRY, in capitals, before or after the number.
+    if (currency === null && (/^\s*TRY(?![\p{L}])/u.test(tail) || /(?:^|[^\p{L}])TRY$/u.test(lead)))
+      currency = "TRY";
     const base = scaled(num);
     const n = Number(num);
     const nextDigit = joined.slice((m.index ?? 0) + written.length).search(/\d/);
