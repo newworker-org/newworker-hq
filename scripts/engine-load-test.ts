@@ -22,7 +22,7 @@ import {
   timeBrain,
   wordsToCount,
 } from "../services/access/src/load-test/run.js";
-import { ASKER } from "../services/access/src/load-test/spread.js";
+import { ASKER, wordOfRank } from "../services/access/src/load-test/spread.js";
 import { nodePool } from "../services/access/src/platform/node.js";
 import { REPO_ROOT } from "./lib/config.js";
 import { databaseUrl, dropWhenFree, withClient, withDatabaseName } from "./lib/db.js";
@@ -143,8 +143,7 @@ async function main() {
     const df = new Map(counts.map((c) => [c.word, c.df]));
     say(`  view size N = ${counts[0]?.n}`);
     for (const r of [1, 10, 100, 1000, 10000, 60000]) {
-      const w = words[words.length - 6 + [1, 10, 100, 1000, 10000, 60000].indexOf(r)] as string;
-      say(`  rank ${r}: ${df.get(w)} facts`);
+      say(`  rank ${r} (${wordOfRank(r)}): ${df.get(wordOfRank(r))} facts`);
     }
     for (const [i, p] of loaded.planted.entries()) {
       say(

@@ -12,6 +12,7 @@ import {
   makeNoMatch,
   makePlanted,
   makeThings,
+  moveOutOfP,
   type Planted,
   shapesOf,
   wordOfRank,
@@ -56,7 +57,7 @@ async function loadBrain(
   planted: Planted[],
   log: (line: string) => void,
 ) {
-  const things = makeThings(shape);
+  const things = moveOutOfP(makeThings(shape), planted);
   const ids = await data.addThings(brainId, things);
   const idOf = (i: number | null) => (i === null ? null : (ids.get(things[i]?.name ?? "") ?? null));
   const made: string[] = [];

@@ -4,7 +4,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoadTestData, type LoadTestData } from "../../src/data/load-test.js";
 import { type Loaded, load, type Options, sealCheck, timeBrain } from "../../src/load-test/run.js";
-import { ASKER, makeFact, makePlanted, shapesOf } from "../../src/load-test/spread.js";
+import {
+  ASKER,
+  factText,
+  makeFact,
+  makePlanted,
+  makeThings,
+  moveOutOfP,
+  shapesOf,
+} from "../../src/load-test/spread.js";
 import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, unique } from "./support.js";
 
@@ -33,9 +41,28 @@ describe("the load test measures soundly (L1)", () => {
     const a = Array.from({ length: 50 }, (_, i) => makeFact(big, i));
     const b = Array.from({ length: 50 }, (_, i) => makeFact(big, i));
     expect(a).toEqual(b);
+    // The words are in factText, not in makeFact: compare them too.
+    const text = (shape: typeof big) =>
+      Array.from({ length: 50 }, (_, i) =>
+        factText(shape, i, i % 3 === 0 ? "Örnek Holding" : null),
+      );
+    expect(text(big)).toEqual(text(big));
+    expect(text(big).every((t) => t.statement.length > 10 && t.quote.length > 5)).toBe(true);
+    expect(text(shapesOf(2000, 300, 8).big)).not.toEqual(text(big));
     expect(makePlanted(big, 3)).toEqual(makePlanted(big, 3));
     const other = shapesOf(2000, 300, 8).big;
     expect(Array.from({ length: 50 }, (_, i) => makeFact(other, i))).not.toEqual(a);
+  });
+
+  it("no planted fact sits under a thing the asker cannot see", () => {
+    const { big } = shapesOf(200_000, 2000, 1);
+    const planted = makePlanted(big, 20);
+    const things = moveOutOfP(makeThings(big), planted);
+    for (const p of planted) expect(things[p.about]?.section).not.toBe("P");
+    // The questions did not change: the names are the same as before the move.
+    expect(planted.map((p) => p.search.names)).toEqual(
+      makePlanted(big, 20).map((p) => p.search.names),
+    );
   });
 
   it("the planted facts exist in the big Brain and in no other", async () => {

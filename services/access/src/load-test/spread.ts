@@ -269,6 +269,20 @@ export function factText(shape: BrainShape, i: number, thingName: string | null)
 
 // ---------- planted answers ----------
 
+/**
+ * L1 fix 1: a fact takes the level of its thing, and area P has floor 3, so a planted fact under a
+ * thing of area P is hidden from the level-2 asker. Such a thing moves to the planted fact's own
+ * area. Only the thing's area changes: its name, the question and every word stay as they were.
+ */
+export function moveOutOfP(things: MadeThing[], planted: Planted[]): MadeThing[] {
+  const out = things.map((t) => ({ ...t }));
+  for (const p of planted) {
+    const t = out[p.about];
+    if (t && t.section === "P") t.section = p.section;
+  }
+  return out;
+}
+
 export type Planted = {
   /** The question as the Sort step would give it: names and words, no model call. */
   search: { names: string[]; words: string[] };
