@@ -40,6 +40,7 @@ import {
   MONTH_LOCK_WAIT_MS,
   monthWindow,
 } from "../model/index.js";
+import { createMeaning, type MeaningProvider, vectorText } from "../model/meaning.js";
 import { attoToUsd, usdToAtto } from "../model/price.js";
 import type { Cards, Clock, ModelProvider } from "../platform/types.js";
 import { startBeat } from "./beat.js";
@@ -78,11 +79,19 @@ export type ClaimsWritten = {
 
 export type AnswerTools = {
   /** The checked facts of the asker's view for these names and words. Nothing above it is read. */
-  find(view: AskerView, search: { names: string[]; words: string[] }): Promise<FoundFacts>;
+  find(
+    view: AskerView,
+    search: { names: string[]; words: string[]; meaning?: string | null },
+  ): Promise<FoundFacts>;
+  /**
+   * The question's meaning for the search ("[0.1,...]"), by one call through the meaning door (a step at price 0).
+   * "why" says it was not used: not set up (then "off", no note) or refused or failed (then a note says why).
+   */
+  meaningOf(question: string): Promise<{ vector: string } | { why: string }>;
   /** The passages the asker may see for these words (src/data/passages.ts). */
   findPassages(
     view: AskerView,
-    search: { words: string[] },
+    search: { words: string[]; meaning?: string | null },
   ): Promise<{ passages: PacketPassage[] }>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
   retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
@@ -141,6 +150,8 @@ export type LoopDeps = {
   clock: Clock;
   log: (line: string) => void;
   handlers: Record<string, Handler>;
+  /** The meaning server, when search by meaning is on (config/search.yaml, HQ_MEANING_URL). Null or left out: words only. */
+  meaning?: MeaningProvider | null;
   /** Tests make these short. */
   settleMs?: number;
   lockWaitMs?: number;
@@ -411,6 +422,9 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     log,
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
   });
+  const meaning = deps.meaning
+    ? createMeaning({ data, provider: deps.meaning, cards, clock, log })
+    : null;
   const stepOf = (input: StepInput, more: Partial<NewStep> = {}): NewStep => ({
     taskId,
     worker,
@@ -533,6 +547,19 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.findPassages(brainId(), view, search);
+        },
+        async meaningOf(question) {
+          // Any card may ask: the Answerer for an answer, the measurer for a test question. It is one step at price 0.
+          await ready();
+          if (!meaning) return { why: "off" };
+          const got = await meaning.embed({
+            task: { id: taskId, brainId: brainId(), worker },
+            target: "meaning:question",
+            texts: [question.slice(0, 4000)],
+            onRefusal: "carry_on",
+          });
+          if (!got.ok) return { why: `${got.why}: ${got.reason}` };
+          return { vector: vectorText(got.vectors[0] ?? []) };
         },
         async retiredQuotes(passageIds) {
           await ready();

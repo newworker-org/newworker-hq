@@ -46,6 +46,14 @@ const capStop = (say: Say, why: string, answered: number, of: number) => {
   say(stopLine(why, answered, of));
   return 1;
 };
+/**
+ * The one line a command says when the meaning call was refused or failed. Its exit code is 1. The measure does not
+ * score a question on words alone while the results say meaning is on.
+ */
+const meaningStop = (say: Say, why: string, answered: number, of: number) => {
+  say(`stopped, the meaning call was not made (${why}): ${answered} of ${of} answered`);
+  return 1;
+};
 const answeredOf = (rows: { hit: boolean | null }[]) => rows.filter((r) => r.hit !== null).length;
 const sortedOf = (rows: { error?: string }[]) => rows.filter((r) => r.error === undefined).length;
 
@@ -71,7 +79,10 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   const deps: LoopDeps = { ...loop, handlers: { ...loop.handlers, measurer: measurer(plan) } };
   const tasks: string[] = [];
   /** Set once the run's cap refused something: from then on nothing more is asked. */
-  const state: { stopped: string | null } = { stopped: null };
+  const state: { stopped: string | null; meaning: string | null } = {
+    stopped: null,
+    meaning: null,
+  };
   const startedUnder = (await parts.data.openRun())?.openId;
   /** One item through the loop. Null with a reason when no result came. */
   const run = async (job: MeasureJob): Promise<{ result: MeasureResult | null; why: string }> => {
@@ -86,6 +97,14 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
     tasks.push(task);
     const done = await tick(deps, task);
     await stopIfNotTaken(parts.data, task, done);
+    // A meaning call that was set up and did not give a meaning stops the measure (the Answerer carries on, this does not).
+    if (loop.meaning) {
+      const refusal = await parts.measure.meaningRefusal(task);
+      if (refusal !== null) {
+        state.meaning = refusal;
+        return { result: null, why: `the meaning call was not made: ${refusal}` };
+      }
+    }
     const result = plan.results.get(item) ?? null;
     const why = done.kind === "ran" ? done.why : (done.why ?? "the task was not taken");
     if (isCapStop(why)) state.stopped = why;
@@ -257,10 +276,18 @@ export async function found(
     how: string | null;
     rank_in_fetched: number | null;
     packet?: number;
+    /** The question's meaning was used in the search. */
+    meaning_used?: boolean;
+    /** Why the found source fact was found: its words, its meaning, or both. Null: not found. */
+    via?: string | null;
+    /** The same for the source fact's passage. */
+    passage_via?: string | null;
+    /** Facts the words alone put in the best 40 that the mix pushed out of it. */
+    pushed_out?: number;
     error?: string;
   }[] = [];
   for (const [i, q] of file.questions.entries()) {
-    if (s.state.stopped) break;
+    if (s.state.stopped || s.state.meaning) break;
     const { result, why } = await s.run({ kind: "sort", question: q.question });
     if (result?.kind !== "sort") {
       rows.push({
@@ -274,11 +301,23 @@ export async function found(
       });
       continue;
     }
+    // The search the Answerer runs: the words and the question's meaning (when the meaning door gave it).
+    const meaning = result.meaning;
     const fetched = await parts.data.findFacts(s.brain.id, asker, {
       names: result.sorted.names,
       words: result.sorted.words,
+      meaning,
     });
     const packet = trimFacts(fetched.facts);
+    let pushedOut = 0;
+    if (meaning !== null) {
+      const wordsOnly = await parts.data.findFacts(s.brain.id, asker, {
+        names: result.sorted.names,
+        words: result.sorted.words,
+      });
+      const kept = new Set(packet.map((f) => f.id));
+      pushedOut = trimFacts(wordsOnly.facts).filter((f) => !kept.has(f.id)).length;
+    }
     const ids = fetched.facts.map((f) => f.id);
     const detail = new Map((await parts.measure.details(s.brain.id, ids)).map((d) => [d.id, d]));
     const ranked = ids.map(
@@ -294,11 +333,13 @@ export async function found(
     // Answerer sends for the same words. A source that is no fact of this Brain, or has no
     // passage, cannot be asked: null, counted apart.
     const sourcePassage = own.get(q.fact) ?? null;
-    const passages = (
-      await parts.data.findPassages(s.brain.id, asker, { words: passageWords(result.sorted) })
-    ).passages
-      .slice(0, PASSAGES_SENT)
-      .map((p) => p.id);
+    const sent = (
+      await parts.data.findPassages(s.brain.id, asker, {
+        words: passageWords(result.sorted),
+        meaning,
+      })
+    ).passages.slice(0, PASSAGES_SENT);
+    const passages = sent.map((p) => p.id);
     const passageHit = sourcePassage === null ? null : passages.includes(sourcePassage);
     const factHit = inPacket !== null;
     rows.push({
@@ -311,6 +352,12 @@ export async function found(
       how: inPacket?.how ?? null,
       rank_in_fetched: inFetched?.rank ?? null,
       packet: packet.length,
+      meaning_used: meaning !== null,
+      // By place, not by id: on a Brain read anew the source is found by file and quote, and its id is another.
+      via: inPacket === null ? null : (packet[inPacket.rank - 1]?.via ?? null),
+      passage_via:
+        passageHit === true ? (sent.find((p) => p.id === sourcePassage)?.via ?? null) : null,
+      pushed_out: pushedOut,
     });
     if ((i + 1) % 25 === 0) say(`  ${i + 1} of ${file.questions.length} questions sorted`);
   }
@@ -320,6 +367,9 @@ export async function found(
   const ranks = rows.flatMap((r) => (r.rank === null ? [] : [r.rank]));
   const beyond = rows.filter((r) => r.hit === false && r.rank_in_fetched !== null).length;
   const cost = await s.cost();
+  const meaningRows = rows.filter((r) => r.meaning_used === true).length;
+  const viaTally: Record<string, number> = { words: 0, meaning: 0, both: 0 };
+  for (const r of rows) if (r.via) viaTally[r.via] = (viaTally[r.via] ?? 0) + 1;
   const summary = {
     own_words: t.own_words,
     reworded: t.reworded,
@@ -330,6 +380,11 @@ export async function found(
     either_found: { own_words: te.own_words, reworded: te.reworded, together: te.together },
     rank_spread: rankSpread(ranks),
     missed_but_fetched_beyond_40: beyond,
+    // Search by meaning: a refused or missing meaning call leaves a question on words alone.
+    meaning_on: meaningRows === rows.length && rows.length > 0,
+    meaning_questions: meaningRows,
+    found_by: viaTally,
+    word_hits_pushed_out_of_best_40: rows.reduce((n, r) => n + (r.pushed_out ?? 0), 0),
   };
   await writeYaml(out, {
     ...readResults(out),
@@ -341,6 +396,15 @@ export async function found(
       cost_usd: cost,
       ...(s.state.stopped
         ? { stopped_at_cap: { answered: sortedOf(rows), of: file.questions.length } }
+        : {}),
+      ...(s.state.meaning
+        ? {
+            stopped_meaning: {
+              why: s.state.meaning,
+              answered: sortedOf(rows),
+              of: file.questions.length,
+            },
+          }
         : {}),
       results: rows,
     },
@@ -366,7 +430,12 @@ export async function found(
   say(
     `  Missed, but fetched past place ${MAX_FACTS}: ${beyond}. Not scored (the sort did not run): ${t.not_scored}.`,
   );
+  say(
+    `Search by meaning: ${summary.meaning_on ? "on" : `on for ${meaningRows} of ${rows.length} questions`}. Found facts, by words ${viaTally.words}, by meaning ${viaTally.meaning}, by both ${viaTally.both}. Word hits pushed out of the best ${MAX_FACTS}: ${summary.word_hits_pushed_out_of_best_40}.`,
+  );
   say(`Money spent: $${cost}. Results: ${out}`);
+  if (s.state.meaning)
+    return meaningStop(say, s.state.meaning, sortedOf(rows), file.questions.length);
   return s.state.stopped ? capStop(say, s.state.stopped, sortedOf(rows), file.questions.length) : 0;
 }
 
@@ -432,6 +501,21 @@ export async function used(
     const done = await tick(s.deps, queued.task);
     await stopIfNotTaken(parts.data, queued.task, done);
     if (done.why && isCapStop(done.why)) s.state.stopped = done.why;
+    if (s.deps.meaning) {
+      const refusal = await parts.measure.meaningRefusal(queued.task);
+      if (refusal !== null) {
+        s.state.meaning = refusal;
+        rows.push({
+          id: q.id,
+          mode: q.mode,
+          hit: null,
+          said_known: null,
+          known: 0,
+          error: `the meaning call was not made: ${refusal}`,
+        });
+        break;
+      }
+    }
     const answer = await parts.data.answerOfTask(s.brain.id, queued.task);
     if (!answer || answer.ms_total === null) {
       rows.push({
@@ -469,6 +553,15 @@ export async function used(
       ...(s.state.stopped
         ? { stopped_at_cap: { answered: answeredOf(rows), of: subset.length } }
         : {}),
+      ...(s.state.meaning
+        ? {
+            stopped_meaning: {
+              why: s.state.meaning,
+              answered: answeredOf(rows),
+              of: subset.length,
+            },
+          }
+        : {}),
       summary: {
         own_words: t.own_words,
         reworded: t.reworded,
@@ -488,5 +581,6 @@ export async function used(
     `  The answer said something (a Known sentence): ${said} of ${rows.length - t.not_scored}. Not scored (the answer did not finish): ${t.not_scored}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
+  if (s.state.meaning) return meaningStop(say, s.state.meaning, answeredOf(rows), subset.length);
   return s.state.stopped ? capStop(say, s.state.stopped, answeredOf(rows), subset.length) : 0;
 }

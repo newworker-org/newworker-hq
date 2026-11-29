@@ -7,11 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { workersSync } from "../../src/cli/workers-sync.js";
 import { createExamData } from "../../src/data/exam.js";
 import { createData, type Data } from "../../src/data/index.js";
+import { createMeaning, fakeMeaning, type MeaningProvider } from "../../src/model/meaning.js";
 import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
+import { fillMeanings } from "../../src/work/meaning-fill.js";
 import type { Handler, LoopDeps } from "../../src/work/run.js";
 import { tick } from "../../src/work/run.js";
-import { cutReply, FakeModel } from "../support/model.js";
+import { cutReply, FakeModel, fakeCards } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -632,6 +634,96 @@ export function answerTests() {
       expect(r.steps.some((s) => /45 facts found, the best 40 kept/.test(s.error ?? ""))).toBe(
         true,
       );
+    });
+
+    it("search by meaning finds a fact the question shares no word with; off, or with the server down, it is words only (V1)", async () => {
+      await reset();
+      const holiday = await fact("Örnek Yapı yıllık izin on gün verir.");
+      await fact("Örnek Yapı kira her yıl yenilenir.");
+      // A made-up meaning: every text about leave or holiday is the same point, the rest is words.
+      const concept: MeaningProvider = {
+        embed: async (texts) => {
+          const base = await fakeMeaning().embed(texts);
+          const point = new Array<number>(1024).fill(0);
+          point[0] = 1;
+          return {
+            tokens: base.tokens,
+            vectors: base.vectors.map((v, i) => (/tatil|izin/i.test(texts[i] ?? "") ? point : v)),
+          };
+        },
+      };
+      // The meaning model's price starts on 2026-11-29 (the day its page was read), a day after the usual clock.
+      const meaningDay = new TestClock(Date.parse("2026-11-29T09:00:00Z"));
+      const worker = "ornek-fill";
+      const fillTask = await data.startTask({
+        brainId: brain,
+        worker,
+        kind: "manual",
+        trigger: "hand",
+        askedBy: null,
+        budgetUsd: "1",
+        dryRun: false,
+      });
+      const filled = await fillMeanings({
+        data,
+        meaning: createMeaning({
+          data,
+          provider: concept,
+          cards: fakeCards({}),
+          clock: meaningDay,
+          log: () => {},
+        }),
+        brainId: brain,
+        task: { id: fillTask, worker },
+        say: () => {},
+      });
+      expect(filled.ok).toBe(true);
+      said = { sort: { names: [], words: ["tatil"], kind: "lookup" } };
+      const question = "Tatil kaç gün?";
+      const off = await ask({ question });
+      expect(seen(off)).toEqual([]);
+      expect(off.steps.some((x) => x.verb === "ran")).toBe(false);
+      const saved = deps;
+      try {
+        deps = { ...deps, clock: meaningDay, meaning: concept };
+        const on = await ask({ question });
+        // The nearest facts come in whether they are close or not (the mix keeps the best 40): the one about leave is there.
+        expect(seen(on).map((x) => x.claim_id)).toContain(holiday);
+        expect(on.steps.filter((x) => x.verb === "ran").map((x) => x.state)).toEqual(["ok"]);
+        deps = {
+          ...deps,
+          meaning: {
+            embed: async () => {
+              throw new Error("the meaning server answered 503");
+            },
+          },
+        };
+        const down = await ask({ question });
+        expect(down.ran).toMatchObject({ kind: "ran", state: "done" });
+        expect(seen(down)).toEqual([]);
+        expect(down.steps.some((x) => x.error?.includes("words only"))).toBe(true);
+        // No route for the meaning job: the call is refused, the question carries on with words only, and a
+        // step says why. The task is not stopped (it is not "lost").
+        deps = { ...deps, meaning: concept };
+        await asOwner("delete from model_route where job = 'meaning'");
+        try {
+          const noRoute = await ask({ question });
+          expect(noRoute.ran).toMatchObject({ kind: "ran", state: "done" });
+          expect(seen(noRoute)).toEqual([]);
+          expect(
+            noRoute.steps.some(
+              (x) => x.state === "skipped" && /no model is routed/.test(x.error ?? ""),
+            ),
+          ).toBe(true);
+          expect(noRoute.steps.some((x) => x.error?.includes("words only"))).toBe(true);
+        } finally {
+          await asOwner(
+            "insert into model_route (job, model) values ('meaning', 'bge-m3') on conflict (job) do nothing",
+          );
+        }
+      } finally {
+        deps = saved;
+      }
     });
 
     it("the task's input holds ids and codes, never the question", async () => {

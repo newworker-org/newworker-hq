@@ -19,6 +19,7 @@
 
 import { fold, LATIN_FROM, LATIN_TO, latinSql, unmark } from "../work/fold.js";
 import type { AskerView } from "./answer.js";
+import { FUSE_K, fuse, MEANING_DEPTH, type Via } from "./fuse.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** The most passages one fetch hands to the trim. Trimming to PASSAGES_SENT is the worker's. */
@@ -43,6 +44,8 @@ export type PacketPassage = {
    */
   anchors: string[];
   score: number;
+  /** Set when search by meaning ran: found by its words, by its meaning, or both. A meaning-only passage has score 0. */
+  via?: Via;
 };
 
 /** The passages the asker may see: the rule above. Takes $1 brain, $2 level, $3 areas. */
@@ -58,34 +61,50 @@ const VISIBLE = `select p.id, p.record_id, p.body, p.words, p.words_plain, r.tit
                       where c.brain_id = $1 and c.record_id = p.record_id
                         and not coalesce(t.sensitivity <= $2 and t.section_code = any($3::text[]), false))`;
 
+type PassageRow = {
+  id: string;
+  record_id: string;
+  title: string;
+  doc_date: string | null;
+  body: string;
+  anchors: string[];
+  score: number;
+};
+
+const toPassage = (r: PassageRow): PacketPassage => ({
+  id: r.id,
+  recordId: r.record_id,
+  recordTitle: r.title,
+  recordDate: r.doc_date,
+  body: r.body,
+  anchors: r.anchors,
+  score: r.score,
+});
+
 /** The best passages for the question's words, inside the asker's view, best first. */
 export async function findPassages(
   tx: Tx,
   brainId: string,
   view: AskerView,
-  search: { words: string[] },
+  search: { words: string[]; meaning?: string | null },
 ): Promise<{ passages: PacketPassage[] }> {
   // Quote marks become spaces on both sides (see MARKS in work/fold.ts), as in findFacts.
   const words = [...new Set(search.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
     (w) => w.length > 0,
   );
-  if (words.length === 0) return { passages: [] };
+  // With no usable word, search by meaning can still find passages.
+  if (words.length === 0 && !search.meaning) return { passages: [] };
   return inBrain(tx, brainId, async () => {
     // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
     // Off for this transaction only.
     await tx.query("select set_config('jit', 'off', true)");
-    const rows = await tx.query<{
-      id: string;
-      record_id: string;
-      title: string;
-      doc_date: string | null;
-      body: string;
-      anchors: string[];
-      score: number;
-    }>(
-      // q: the question's words, each on its own. m: one pass over the passages in view, the
-      // words each holds (exact, and in plain letters). wt: a word's weight from how many hold it.
-      `with q as materialized (
+    const rows: PassageRow[] =
+      words.length === 0
+        ? []
+        : await tx.query<PassageRow>(
+            // q: the question's words, each on its own. m: one pass over the passages in view, the
+            // words each holds (exact, and in plain letters). wt: a word's weight from how many hold it.
+            `with q as materialized (
          select w.i, plainto_tsquery('turkish', w.word) as ex,
                 plainto_tsquery('turkish', ${latinSql("w.word", 6, 7)}) as pl
            from unnest($4::text[]) with ordinality as w(word, i)),
@@ -115,18 +134,40 @@ export async function findPassages(
        select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchors, top.score
          from top join v on v.id = top.id
         order by top.score desc, top.doc_date desc nulls last, top.id`,
-      [brainId, view.level, view.sections, words, PASSAGE_FETCH_CAP, LATIN_FROM, LATIN_TO],
+            [brainId, view.level, view.sections, words, PASSAGE_FETCH_CAP, LATIN_FROM, LATIN_TO],
+          );
+    const passages = rows.map(toPassage);
+    if (!search.meaning) return { passages };
+    // Search by meaning, beside the words: the nearest passages inside the same rule (exact order, no index),
+    // mixed with the word list by rank (./fuse.ts). A passage with no meaning is in the word list only.
+    const nearest = await tx.query<{ id: string }>(
+      `with v as materialized (${VISIBLE})
+       select p.id::text from v join passage p on p.brain_id = $1 and p.id = v.id
+        where p.meaning is not null
+        order by p.meaning <=> $4::vector, p.id limit $5`,
+      [brainId, view.level, view.sections, search.meaning, MEANING_DEPTH],
     );
+    const mixed = fuse(
+      passages.map((p) => p.id),
+      nearest.map((n) => n.id),
+      FUSE_K,
+    );
+    const have = new Map(passages.map((p) => [p.id, p]));
+    const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
+    if (missing.length > 0) {
+      const more = await tx.query<PassageRow>(
+        `with v as materialized (${VISIBLE})
+         select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchors, 0::float8 as score
+           from v where v.id = any($4::uuid[])`,
+        [brainId, view.level, view.sections, missing],
+      );
+      for (const r of more) have.set(r.id, toPassage(r));
+    }
     return {
-      passages: rows.map((r) => ({
-        id: r.id,
-        recordId: r.record_id,
-        recordTitle: r.title,
-        recordDate: r.doc_date,
-        body: r.body,
-        anchors: r.anchors,
-        score: r.score,
-      })),
+      passages: mixed.flatMap((m) => {
+        const p = have.get(m.id);
+        return p ? [{ ...p, via: m.via }] : [];
+      }),
     };
   });
 }

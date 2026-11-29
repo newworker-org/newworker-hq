@@ -74,6 +74,21 @@ export function createMeasureData(pool: DbPool) {
         return id;
       }),
 
+    /**
+     * Why a task's meaning call (target "meaning:question") did not give a meaning: the reason on its step
+     * (refused or failed). Null when there is none. The measure stops on it rather than score on words.
+     */
+    meaningRefusal: (taskId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ error: string | null }>(
+          `select error from run_step
+            where task_id = $1 and target = 'meaning:question' and state in ('skipped', 'failed')
+            order by n limit 1`,
+          [taskId],
+        );
+        return rows[0] ? (rows[0].error ?? "the meaning call did not give a meaning") : null;
+      }),
+
     /** The money these tasks spent, in dollars as text. */
     cost: (taskIds: string[]) =>
       work(pool, async (tx) => {

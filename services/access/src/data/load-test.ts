@@ -102,6 +102,36 @@ export function createLoadTestData(pool: DbPool) {
     addFacts: (brainId: string, facts: NewFact[]) =>
       work(pool, (tx) => inBrain(tx, brainId, () => insertFacts(tx, brainId, facts))),
 
+    /**
+     * Made-up meanings (the loader's own, never the model's): every fact with none gets seeded random
+     * numbers, in one piece of work. The search then has a meaning to read for every row.
+     */
+    giveMeanings: (brainId: string, seed: number) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          await tx.query("select setseed($1::float8)", [(seed % 1000) / 1000]);
+          const done = await tx.query<{ id: string }>(
+            `update claim set meaning = (array(select random() - 0.5 from generate_series(1, 1024)))::vector
+              where brain_id = $1 and meaning is null returning id`,
+            [brainId],
+          );
+          return done.length;
+        }),
+      ),
+
+    /** Sets the meaning of the named facts (the planted ones), as "[0.1,...]" each. */
+    setMeanings: (brainId: string, rows: { id: string; vector: string }[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          for (const r of rows) {
+            await tx.query(
+              "update claim set meaning = $3::vector where brain_id = $1 and id = $2",
+              [brainId, r.id, r.vector],
+            );
+          }
+        }),
+      ),
+
     /** How many facts the Brain holds. */
     countFacts: (brainId: string) =>
       work(pool, (tx) =>
@@ -134,7 +164,7 @@ export function createLoadTestData(pool: DbPool) {
     find: async (
       brainId: string,
       view: AskerView,
-      search: { names: string[]; words: string[] },
+      search: { names: string[]; words: string[]; meaning?: string | null },
       cutMs: number,
     ): Promise<FindOutcome> => {
       const started = performance.now();
@@ -151,35 +181,43 @@ export function createLoadTestData(pool: DbPool) {
     },
 
     /**
-     * EXPLAIN (ANALYZE, BUFFERS) of the search statement findFacts sends, as hq_app, once. A thin
-     * Tx hands findFacts everything as it is, except that the big statement is sent behind
-     * "explain (analyze, buffers)". findFacts itself is not changed.
+     * EXPLAIN (ANALYZE, BUFFERS) of the search statements findFacts sends, as hq_app, once: the words'
+     * statement and, when the search has a meaning, the nearest-by-meaning statement. A thin Tx hands
+     * findFacts everything as it is, except that these statements are sent behind
+     * "explain (analyze, buffers)". findFacts itself is not changed. The question's vector is shortened
+     * in the plan text (it would print 1,024 numbers).
      */
     explain: (
       brainId: string,
       view: AskerView,
-      search: { names: string[]; words: string[] },
+      search: { names: string[]; words: string[]; meaning?: string | null },
       limitMs: number,
     ) =>
       work(pool, async (tx) => {
         await tx.query("select set_config('statement_timeout', $1, true)", [`${limitMs}ms`]);
         const plan: string[] = [];
+        const meaning: string[] = [];
+        const short = (line: string) => line.replace(/\[[-0-9.e,]{80,}\]/g, "[vector]");
         const spy: Tx = {
           query: async <R>(sql: string, values?: unknown[]) => {
-            if (!sql.trimStart().startsWith("with q as materialized"))
-              return tx.query<R>(sql, values);
+            const isWords = sql.trimStart().startsWith("with q as materialized");
+            const isMeaning = !isWords && sql.includes("c.meaning <=>");
+            if (!isWords && !isMeaning) return tx.query<R>(sql, values);
             const rows = await tx.query<Record<string, string>>(
               `explain (analyze, buffers) ${sql}`,
               values,
             );
-            for (const r of rows) plan.push(r["QUERY PLAN"] ?? "");
-            return [];
+            for (const r of rows) (isWords ? plan : meaning).push(short(r["QUERY PLAN"] ?? ""));
+            // The words' statement is not read again. The meaning one is: its ids go on to the mix.
+            return isWords ? [] : tx.query<R>(sql, values);
           },
         };
         await findFacts(spy, brainId, view, search);
         if (plan.length === 0)
           throw new Error("findFacts did not send the statement that was expected");
-        return plan;
+        if (search.meaning && meaning.length === 0)
+          throw new Error("findFacts did not send the meaning statement that was expected");
+        return { words: plan, meaning };
       }),
 
     /**

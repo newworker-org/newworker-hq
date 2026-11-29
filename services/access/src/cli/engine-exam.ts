@@ -25,6 +25,7 @@ import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
 import type { Handler } from "../work/run.js";
 import { refuseWithoutRun } from "../work/run.js";
+import { meaningFromEnv } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
@@ -147,6 +148,11 @@ export async function engineExam(
       return await writeMarks(parts, { file, by, again: p.on.has("--again") }, say);
     }
     if (command === "run" && brain && key !== null) {
+      say(
+        meaningFromEnv(env)
+          ? "Search by meaning: on (words and meaning)."
+          : "Search by meaning: off (words only).",
+      );
       const result = await runExam(
         parts,
         {
@@ -155,6 +161,7 @@ export async function engineExam(
           clock: nodeClock,
           log: say,
           handlers: handlers ?? createHandlers(data),
+          meaning: meaningFromEnv(env),
         },
         {
           slug: brain,

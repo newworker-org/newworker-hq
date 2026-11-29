@@ -12,10 +12,12 @@ import { createData, type Data } from "../../src/data/index.js";
 import { createMeasureData } from "../../src/data/measure.js";
 import { readQuestions, resultsPathOf } from "../../src/measure/file.js";
 import { found, make, type Parts, used } from "../../src/measure/run.js";
+import { createMeaning, type MeaningProvider } from "../../src/model/meaning.js";
 import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
+import { fillMeanings } from "../../src/work/meaning-fill.js";
 import type { LoopDeps } from "../../src/work/run.js";
-import { FakeModel } from "../support/model.js";
+import { FakeModel, fakeCards } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -271,6 +273,84 @@ export function measureTests() {
       expect(say.join("\n")).toContain(`Passage found`);
       expect(out.found.results.filter((r) => r.rank === null)).toHaveLength(re);
       expect(say.join("\n")).toContain(`own words ${own} of ${own}`);
+      // Meaning is not set up here: the file says so, and the facts were found by their words.
+      const sum2 = out.found.summary as unknown as Record<string, unknown>;
+      expect(sum2.meaning_on).toBe(false);
+      expect(sum2.meaning_questions).toBe(0);
+      expect(say.join("\n")).toContain("Search by meaning: on for 0 of");
+    });
+
+    it("found: with search by meaning on, the question's meaning goes to the search and the file says what found each hit", async () => {
+      // One point for every text: every fact is as near as any other, so the nearest facts are the whole Brain.
+      const point: MeaningProvider = {
+        embed: async (texts) => ({
+          tokens: texts.length,
+          vectors: texts.map(() => {
+            const v = new Array<number>(1024).fill(0);
+            v[0] = 1;
+            return v;
+          }),
+        }),
+      };
+      // The meaning model's price starts on 2026-11-29, a day after the usual clock.
+      const meaningDay = new TestClock(Date.parse("2026-11-29T09:00:00Z"));
+      const brain = (
+        await asOwner<{ id: string }>("select id::text from brain where slug = $1", [slug.current])
+      )[0]?.id as string;
+      const fillTask = await data.startTask({
+        brainId: brain,
+        worker: "ornek-fill",
+        kind: "manual",
+        trigger: "hand",
+        askedBy: null,
+        budgetUsd: "1",
+        dryRun: false,
+      });
+      const filled = await fillMeanings({
+        data,
+        meaning: createMeaning({
+          data,
+          provider: point,
+          cards: fakeCards({}),
+          clock: meaningDay,
+          log: () => {},
+        }),
+        brainId: brain,
+        task: { id: fillTask, worker: "ornek-fill" },
+        say: () => {},
+      });
+      expect(filled.ok).toBe(true);
+      const q = readQuestions(file);
+      const own = q.questions.filter((x) => x.mode === "own_words").length;
+      const re = q.questions.length - own;
+      const say: string[] = [];
+      expect(
+        await found(
+          parts,
+          { ...deps, clock: meaningDay, meaning: point },
+          { slug: slug.current, file, ...room },
+          (l) => say.push(l),
+        ),
+      ).toBe(0);
+      const out = load(readFileSync(resultsPathOf(file), "utf8")) as {
+        found: {
+          summary: Record<string, unknown> & {
+            reworded: { of: number; hit: number };
+            found_by: Record<string, number>;
+          };
+          results: { meaning_used: boolean; via: string | null; mode: string }[];
+        };
+      };
+      // Words alone miss every reworded question (the test above). With the meaning in the search, they are found.
+      expect(out.found.summary.meaning_on).toBe(true);
+      expect(out.found.summary.reworded).toEqual({ of: re, hit: re });
+      expect(out.found.results.every((r) => r.meaning_used)).toBe(true);
+      expect(
+        out.found.results.filter((r) => r.mode === "reworded").every((r) => r.via === "meaning"),
+      ).toBe(true);
+      expect(out.found.summary.found_by.meaning).toBe(re);
+      expect(out.found.summary.found_by.both).toBe(own);
+      expect(say.join("\n")).toContain("Search by meaning: on.");
     });
 
     it("found: the same file scored on a Brain read anew (new ids) still finds the sources", async () => {
@@ -290,6 +370,101 @@ export function measureTests() {
       const sum = out.found.summary as unknown as Record<string, unknown>;
       expect(sum.passage_not_scorable).toBe(q.questions.length);
       expect(sum.passage_found).toMatchObject({ together: { of: 0, hit: 0 } });
+    });
+
+    it("found: on a Brain read anew, every hit still says what found it (by place, not by id)", async () => {
+      const point: MeaningProvider = {
+        embed: async (texts) => ({
+          tokens: texts.length,
+          vectors: texts.map(() => {
+            const v = new Array<number>(1024).fill(0);
+            v[0] = 1;
+            return v;
+          }),
+        }),
+      };
+      const meaningDay = new TestClock(Date.parse("2026-11-29T09:00:00Z"));
+      const again = await newBrain(3);
+      const brain = (
+        await asOwner<{ id: string }>("select id::text from brain where slug = $1", [again])
+      )[0]?.id as string;
+      const fillTask = await data.startTask({
+        brainId: brain,
+        worker: "ornek-fill",
+        kind: "manual",
+        trigger: "hand",
+        askedBy: null,
+        budgetUsd: "1",
+        dryRun: false,
+      });
+      const filled = await fillMeanings({
+        data,
+        meaning: createMeaning({
+          data,
+          provider: point,
+          cards: fakeCards({}),
+          clock: meaningDay,
+          log: () => {},
+        }),
+        brainId: brain,
+        task: { id: fillTask, worker: "ornek-fill" },
+        say: () => {},
+      });
+      expect(filled.ok).toBe(true);
+      expect(
+        await found(
+          parts,
+          { ...deps, clock: meaningDay, meaning: point },
+          { slug: again, file, ...room },
+          () => {},
+        ),
+      ).toBe(0);
+      const out = load(readFileSync(resultsPathOf(file), "utf8")) as {
+        found: {
+          summary: { found_by: Record<string, number> };
+          results: { hit: boolean; how: string | null; via: string | null }[];
+        };
+      };
+      const hits = out.found.results.filter((r) => r.hit);
+      expect(hits.some((r) => r.how === "same_file_quote")).toBe(true);
+      expect(hits.every((r) => r.via !== null)).toBe(true);
+      const by = out.found.summary.found_by;
+      expect(Object.values(by).reduce((a, b) => a + b, 0)).toBe(hits.length);
+    });
+
+    it("found: a refused meaning call stops the measure with a plain line and exit 1, and scores nothing on words", async () => {
+      const point: MeaningProvider = {
+        embed: async (texts) => ({
+          tokens: texts.length,
+          vectors: texts.map(() => [1, ...new Array<number>(1023).fill(0)]),
+        }),
+      };
+      const meaningDay = new TestClock(Date.parse("2026-11-29T09:00:00Z"));
+      const say: string[] = [];
+      await asOwner("delete from model_route where job = 'meaning'");
+      try {
+        expect(
+          await found(
+            parts,
+            { ...deps, clock: meaningDay, meaning: point },
+            { slug: slug.current, file, ...room },
+            (l) => say.push(l),
+          ),
+        ).toBe(1);
+      } finally {
+        await asOwner(
+          "insert into model_route (job, model) values ('meaning', 'bge-m3') on conflict (job) do nothing",
+        );
+      }
+      expect(say.join("\n")).toMatch(/stopped, the meaning call was not made \(no model is routed/);
+      const out = load(readFileSync(resultsPathOf(file), "utf8")) as {
+        found: {
+          stopped_meaning: { answered: number };
+          results: { hit: boolean | null; error?: string }[];
+        };
+      };
+      expect(out.found.stopped_meaning.answered).toBe(0);
+      expect(out.found.results.every((r) => r.hit === null)).toBe(true);
     });
 
     it("used: a source named under a Known sentence counts", async () => {

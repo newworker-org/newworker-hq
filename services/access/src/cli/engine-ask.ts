@@ -16,6 +16,7 @@ import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { HANDLERS } from "../work/handlers.js";
 import { refuseWhenRunFull, refuseWithoutRun, stopIfNotTaken, tick } from "../work/run.js";
+import { meaningFromEnv } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USE =
@@ -90,6 +91,11 @@ export async function engineAsk(
     );
     const task = queued.task;
     const key = settings.anthropicApiKey;
+    say(
+      meaningFromEnv(env)
+        ? "Search by meaning: on (words and meaning)."
+        : "Search by meaning: off (words only).",
+    );
     const done = await tick(
       {
         data,
@@ -97,6 +103,7 @@ export async function engineAsk(
         clock: nodeClock,
         log: say,
         handlers: HANDLERS,
+        meaning: meaningFromEnv(env),
       },
       task,
     );

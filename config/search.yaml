@@ -1,0 +1,6 @@
+# Search by meaning, beside the words (task V1, docs/decisions/0005-meaning.md).
+# The Answerer asks the meaning server (HQ_MEANING_URL) for the question's numbers, takes the nearest facts and
+# passages inside the asker's view, and mixes that list with the word list by rank (reciprocal rank fusion).
+# Words stay. With "meaning: false", or with no server, search is by words alone, exactly as before.
+meaning: true
+# The constant of the mix (60) and the depth of the meaning lists (50) are in services/access/src/data/fuse.ts.

@@ -13,7 +13,15 @@ import type { Handler } from "./run.js";
 export type MeasureJob =
   | { kind: "write"; fact: QuestionFact; mode: Mode }
   | { kind: "sort"; question: string };
-export type MeasureResult = { kind: "write"; written: Written } | { kind: "sort"; sorted: Sorted };
+export type MeasureResult =
+  | { kind: "write"; written: Written }
+  | {
+      kind: "sort";
+      sorted: Sorted;
+      /** The question's meaning for the search, when the meaning door gave it. Otherwise "why" says it was not used. */
+      meaning: string | null;
+      meaningWhy: string | null;
+    };
 
 export type MeasurePlan = {
   jobs: Map<string, MeasureJob>;
@@ -40,7 +48,14 @@ export const measurer = (plan: MeasurePlan): Handler =>
     if (!job) throw new Error("this measure item is not in the plan");
     if (job.kind === "sort") {
       const sorted = await sortQuestion(tools, plan.sortInstructions, job.question);
-      plan.results.set(item, { kind: "sort", sorted });
+      // As the Answerer does: the question's meaning, so that the search measured is the search that answers.
+      const meant = await tools.brain.answers.meaningOf(job.question);
+      plan.results.set(item, {
+        kind: "sort",
+        sorted,
+        meaning: "vector" in meant ? meant.vector : null,
+        meaningWhy: "why" in meant ? meant.why : null,
+      });
       return { handover: "Sorted one test question." };
     }
     const written = await writeQuestion(
