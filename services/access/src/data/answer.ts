@@ -439,6 +439,33 @@ export type AnswerView = {
   cost_usd: string;
 };
 
+/**
+ * The passages the Known sentences quote, each with its record's title: what a person needs to see
+ * under a sentence that rests on source text. Also used by the exam sheet.
+ */
+export async function quotedPassages(
+  tx: Tx,
+  brainId: string,
+  known: { n?: number; passages?: { id: string; quote: string }[] }[],
+): Promise<AnswerView["passages"]> {
+  const quoted = known.flatMap((k) =>
+    (k.passages ?? []).map((p) => ({ sentence: k.n ?? 0, id: p.id, quote: p.quote })),
+  );
+  if (quoted.length === 0) return [];
+  const titles = await tx.query<{ id: string; title: string }>(
+    `select p.id::text, r.title from passage p
+       join record r on r.brain_id = p.brain_id and r.id = p.record_id
+      where p.brain_id = $1 and p.id = any($2::uuid[])`,
+    [brainId, quoted.map((q) => q.id)],
+  );
+  return quoted.map((q) => ({
+    sentence: q.sentence,
+    passage_id: q.id,
+    quote: q.quote,
+    record_title: titles.find((t) => t.id === q.id)?.title ?? "",
+  }));
+}
+
 /** The answer of one task, its facts used, and what the task cost. Null: none yet. */
 export async function answerOfTask(
   tx: Tx,
@@ -465,17 +492,7 @@ export async function answerOfTask(
         where f.brain_id = $1 and f.answer_id = $2 order by f.sentence nulls last, f.created_at`,
       [brainId, row.id],
     );
-    const quoted = row.known.flatMap((k) =>
-      (k.passages ?? []).map((p) => ({ sentence: k.n, id: p.id, quote: p.quote })),
-    );
-    const titles = quoted.length
-      ? await tx.query<{ id: string; title: string }>(
-          `select p.id::text, r.title from passage p
-             join record r on r.brain_id = p.brain_id and r.id = p.record_id
-            where p.brain_id = $1 and p.id = any($2::uuid[])`,
-          [brainId, quoted.map((q) => q.id)],
-        )
-      : [];
+    const passages = await quotedPassages(tx, brainId, row.known);
     const cost = await tx.query<{ usd: string }>(
       "select coalesce(sum(cost_usd), 0)::text as usd from run_step where task_id = $1",
       [taskId],
@@ -486,12 +503,7 @@ export async function answerOfTask(
       used: facts
         .filter((f) => f.use === "used")
         .map((f) => ({ claim_id: f.claim_id, sentence: f.sentence ?? 0, statement: f.statement })),
-      passages: quoted.map((q) => ({
-        sentence: q.sentence,
-        passage_id: q.id,
-        quote: q.quote,
-        record_title: titles.find((t) => t.id === q.id)?.title ?? "",
-      })),
+      passages,
       cost_usd: cost[0]?.usd ?? "0",
     };
   });

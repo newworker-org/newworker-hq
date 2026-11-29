@@ -208,11 +208,11 @@ export function codeChecks(
         if (!q.ok) {
           why = q.why;
         } else {
-          if (holdsReplacedFact(sent, q.text)) {
+          if (holdsReplacedFact(sent, q.start, q.end)) {
             why = "passage holds a replaced fact";
             break;
           }
-          const fact = factHolding(q.text, byRef.values());
+          const fact = factHolding(q.text, byRef.values(), sent.id);
           if (fact) {
             if (!cited.includes(fact)) cited.push(fact);
             notes.push(`${p.ref} was given up for the fact that holds the same words`);

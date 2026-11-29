@@ -4,9 +4,16 @@
 
 import { describe, expect, it } from "vitest";
 import type { PacketFact } from "../src/data/answer.js";
+import type { PacketPassage } from "../src/data/passages.js";
 import { PASSAGE_WINDOW } from "../src/data/passages.js";
 import { codeChecks } from "../src/work/answerer.js";
-import { factHolding, passageQuote, type SentPassage, windowOf } from "../src/work/passages.js";
+import {
+  factHolding,
+  passageQuote,
+  type SentPassage,
+  trimPassages,
+  windowOf,
+} from "../src/work/passages.js";
 
 const passage = (text: string, ref = "p1"): SentPassage => ({
   ref,
@@ -14,6 +21,8 @@ const passage = (text: string, ref = "p1"): SentPassage => ({
   recordTitle: "Örnek belge",
   recordDate: null,
   text,
+  body: text,
+  offset: 0,
   facts: [],
   anchors: ["anchor"],
   retired: [],
@@ -52,10 +61,49 @@ describe("the window of a passage", () => {
   });
 });
 
+const found = (body: string, id = "pid"): PacketPassage => ({
+  id,
+  recordId: "r",
+  recordTitle: "Örnek belge",
+  recordDate: null,
+  body,
+  anchors: [],
+  score: 1,
+});
+
+describe("the window that is sent", () => {
+  const filler = "Örnek dolgu cümlesi burada devam eder. ".repeat(60);
+  const body = `${filler}Sonunda ambar sayımı 7 bin adet çıktı. ${filler}`;
+  it("is shorter than the body, an exact piece of it, and holds the question's words", () => {
+    const [p] = trimPassages([found(body)], new Map(), ["ambar", "sayımı"]);
+    expect(p?.text.length).toBeLessThanOrEqual(PASSAGE_WINDOW);
+    expect(p?.text.length).toBeLessThan(body.length);
+    expect(p?.text).toContain("ambar sayımı 7 bin");
+    expect(body.slice(p?.offset, (p?.offset ?? 0) + (p?.text.length ?? 0))).toBe(p?.text);
+  });
+  it("a quote that is in the body but outside the window is refused", () => {
+    const far = `Başka bilgi: kira bedeli 100 TL oldu. ${body}`;
+    const [p] = trimPassages([found(far)], new Map(), ["ambar", "sayımı"]);
+    expect(far).toContain("kira bedeli 100 TL oldu");
+    const r = codeChecks(
+      [
+        {
+          sentence: "Başka bilgi: kira bedeli 100 TL oldu.",
+          passages: [{ ref: "p1", quote: "kira bedeli 100 TL oldu" }],
+        },
+      ],
+      new Map(),
+      new Map([["p1", p as SentPassage]]),
+    );
+    expect(r.kept).toEqual([]);
+    expect(r.refused[0]?.why).toMatch(/passage quote not found/);
+  });
+});
+
 describe("the quote of a passage", () => {
   it("is found letter for letter after the one fold (case, white space, quote marks), and answers the passage's own text", () => {
     const q = passageQuote(passage(TEXT), "ÖRNEK  yapı a.ş. TEMİNAT mektubu");
-    expect(q).toEqual({ ok: true, text: "Örnek Yapı A.Ş. teminat mektubu" });
+    expect(q).toMatchObject({ ok: true, text: "Örnek Yapı A.Ş. teminat mektubu", start: 0 });
   });
   it("is refused when one letter, number or word differs", () => {
     for (const bad of [
@@ -67,6 +115,14 @@ describe("the quote of a passage", () => {
       expect(q.ok).toBe(false);
       expect(!q.ok && q.why).toMatch(/passage quote not found/);
     }
+  });
+  it("counts words after the quote marks are taken out", () => {
+    for (const q of ["“ teminat mektubu", '" " teminat mektubu', "«teminat» ‘mektubu’"]) {
+      const r = passageQuote(passage(TEXT), q);
+      expect(r.ok, q).toBe(false);
+      expect(!r.ok && r.why).toMatch(/shorter than 3 words/);
+    }
+    expect(passageQuote(passage(TEXT), "“teminat mektubu tutarı”").ok).toBe(true);
   });
   it("is refused when it is shorter than 3 words or cuts a word in half", () => {
     expect(passageQuote(passage(TEXT), "teminat mektubu").ok).toBe(false);
@@ -142,25 +198,64 @@ describe("a Known sentence that rests on a passage", () => {
     expect(r.refused[0]?.why).toMatch(/names 2 facts/);
   });
   it("facts first: a fact whose own quote holds the passage quote takes its place", () => {
-    const withQuote = new Map([["f1", fact({ quote: TEXT })]]);
+    const withQuote = new Map([["f1", fact({ quote: TEXT, passageId: "id-p1" })]]);
     const r = codeChecks([good], withQuote, passages);
     expect(r.refused).toEqual([]);
     expect(r.kept[0]?.quoted).toEqual([]);
     expect(r.kept[0]?.cited.map((f) => f.id)).toEqual(["fact-1"]);
     expect(r.kept[0]?.notes[0]).toMatch(/given up for the fact/);
   });
-  it("moves to Thinking when its quote holds the quote of a retired or replaced fact", () => {
-    const old = { ...p1, retired: ["teminat mektubu tutarı 2.500.000 TL"] };
-    const r = codeChecks([good], byRef, new Map([["p1", old]]));
-    expect(r.kept).toEqual([]);
+  it("moves to Thinking when its quote overlaps the quote of a retired or replaced fact, by even a part", () => {
+    for (const retired of [
+      "Örnek Yapı A.Ş. teminat mektubu tutarı 2.500.000 TL", // inside the sentence's quote
+      "teminat mektubu tutarı 2.500.000 TL olarak belirlendi", // the same words
+      "Örnek Yapı A.Ş. teminat", // only the first words overlap
+      "olarak belirlendi", // only the last words overlap
+    ]) {
+      const old = { ...p1, retired: [retired] };
+      const r = codeChecks([good], byRef, new Map([["p1", old]]));
+      expect(r.kept, retired).toEqual([]);
+      expect(r.refused[0]?.why).toBe("passage holds a replaced fact");
+    }
+  });
+  it("a retired quote in another place of the passage does not stop a quote elsewhere", () => {
+    const two = passage(`Eski bilgi: kira bedeli 100 TL idi. ${TEXT}`);
+    const old = { ...two, retired: ["kira bedeli 100 TL idi"] };
+    expect(codeChecks([good], byRef, new Map([["p1", old]])).kept).toHaveLength(1);
+  });
+  it("a retired quote that the window edge cuts still counts, found in the whole body", () => {
+    const filler = "Örnek dolgu cümlesi burada devam eder. ".repeat(40);
+    const body = `${filler}${TEXT} ${filler}`;
+    const [sent] = trimPassages([found(body)], new Map(), ["teminat"]);
+    const p = {
+      ...(sent as SentPassage),
+      retired: ["mektubu tutarı 2.500.000 TL olarak belirlendi"],
+    };
+    expect(p.text.length).toBeLessThanOrEqual(1000);
+    // the quote may be taken from what was sent; the retired fact's place is in the whole body
+    const r = codeChecks(
+      [
+        {
+          sentence: "Örnek Yapı A.Ş. teminat mektubu tutarı",
+          passages: [{ ref: "p1", quote: "Örnek Yapı A.Ş. teminat mektubu tutarı" }],
+        },
+      ],
+      byRef,
+      new Map([["p1", p]]),
+    );
     expect(r.refused[0]?.why).toBe("passage holds a replaced fact");
-    // a retired quote of fewer than 3 words is not compared
-    const tiny = { ...p1, retired: ["teminat mektubu"] };
-    expect(codeChecks([good], byRef, new Map([["p1", tiny]])).kept).toHaveLength(1);
+  });
+  it("facts first only hands the sentence to a fact read from the same passage", () => {
+    const other = new Map([["f1", fact({ quote: TEXT, passageId: "another-passage" })]]);
+    const r = codeChecks([good], other, passages);
+    expect(r.kept[0]?.cited).toEqual([]);
+    expect(r.kept[0]?.quoted).toHaveLength(1);
+    const same = new Map([["f1", fact({ quote: TEXT, passageId: "id-p1" })]]);
+    expect(codeChecks([good], same, passages).kept[0]?.cited).toHaveLength(1);
   });
   it("factHolding finds nothing when no fact's quote holds it", () => {
     expect(
-      factHolding("teminat mektubu tutarı", [fact({ quote: "başka bir şey yazıyor burada" })]),
+      factHolding("teminat mektubu tutarı", [fact({ quote: "başka bir şey yazıyor burada" })], "p"),
     ).toBeNull();
   });
 });

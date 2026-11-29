@@ -22,6 +22,8 @@ export type SheetQuestion = {
   thinking: string | null;
   found: boolean | null;
   facts: { id: string; statement: string; date: string; quote: string | null }[];
+  /** The source text each passage sentence rests on: the record's title and the exact quote. */
+  passages?: { sentence: number; recordTitle: string; quote: string }[];
   note: string | null;
 };
 
@@ -73,6 +75,16 @@ export function renderSheet(input: SheetInput): string {
         `        date: ${q(f.date)}`,
         `        quote: ${f.quote === null ? "null" : q(f.quote)}`,
       );
+    }
+    if (x.passages && x.passages.length > 0) {
+      out.push("    passages_used:");
+      for (const p of x.passages) {
+        out.push(
+          `      - sentence: ${p.sentence}`,
+          `        source: ${q(p.recordTitle)}`,
+          `        quote: ${q(p.quote)}`,
+        );
+      }
     }
     out.push('    mark: ""', "    made_up: false", "    leak: false", '    why: ""');
   }

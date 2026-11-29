@@ -5,6 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { workersSync } from "../../src/cli/workers-sync.js";
+import { createExamData } from "../../src/data/exam.js";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
@@ -902,6 +903,11 @@ export function answerTests() {
       });
       expect(used(r)).toEqual([]);
       expect(seen(r).map((x) => x.claim_id)).toEqual([src.claim]);
+      // The exam sheet's data carries the same source: the record's title and the quote.
+      const forExam = await createExamData(pool).answerOfTask(brain, r.task);
+      expect(forExam?.passages).toEqual([
+        { sentence: 0, passage_id: src.passage, quote: QUOTE, record_title: "Örnek belge" },
+      ]);
       const view = await data.answerOfTask(brain, r.task);
       expect(view?.passages).toEqual([
         { sentence: 0, passage_id: src.passage, quote: QUOTE, record_title: "Örnek belge" },
@@ -1115,12 +1121,22 @@ export function answerTests() {
       await reset();
       for (let i = 0; i < 8; i++) await lone(`Örnek rapor ${i} ambar sayımı tamamlandı bugün.`);
       const long = `${"Örnek dolgu cümlesi burada devam eder. ".repeat(60)}Sonunda ambar sayımı 7 bin adet çıktı.`;
-      await lone(long);
+      const longOne = await lone(long);
+      // A newer record date: the long passage is always among the 6 that are sent.
+      await asOwner(
+        "update record set doc_date = '2026-06-01' where id = $1",
+        [longOne.record],
+        true,
+      );
       said = { sort: { names: [], words: ["ambar", "sayımı"], kind: "lookup" } };
       const r = await ask({ question: "Ambar sayımı nedir?" });
       const sent = packetOf().passages;
       expect(sent).toHaveLength(6);
       for (const p of sent) expect(p.text.length).toBeLessThanOrEqual(1000);
+      const mine = sent.find((p) => p.text.includes("ambar sayımı 7 bin"));
+      expect(mine, "the long passage is sent").toBeDefined();
+      expect(mine?.text.length).toBeLessThan(long.length);
+      expect(long).toContain(mine?.text ?? "never");
       expect(r.steps.some((s) => /9 passages found, the best 6 kept/.test(s.error ?? ""))).toBe(
         true,
       );
