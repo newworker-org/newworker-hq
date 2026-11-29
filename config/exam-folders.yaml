@@ -1,6 +1,8 @@
 # Folders the load never takes into a Brain (task E6, spec section 6, attack must-fix 1).
 # The exam's questions and their true answers live here. If one of these were loaded, the engine
 # would read the true answers and the exam would measure nothing.
+# "eval" (task Q1) holds the fixed test set, and the question sets that pnpm engine:measure
+# writes (they hold real company text).
 #
 # Each entry is a folder path of one or more names, with "/" between them. A path is refused when
 # those names come one after the other anywhere in it, so "product/proof" stops
@@ -9,4 +11,5 @@
 # Every command that loads a local file into a Brain reads this list (pnpm file:keep today).
 never_load:
   - exam
+  - eval
   - product/proof
