@@ -56,6 +56,7 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
+import { countPassages, findPassages } from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -115,6 +116,7 @@ export type {
   Warning,
   WrittenStep,
 } from "./money.js";
+export type { PacketPassage, PassageCounts } from "./passages.js";
 export type { KeptClaim, RecordInfo } from "./reading.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export type { OpenRun, RunChange, RunReport } from "./runs.js";
@@ -400,6 +402,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: Parameters<typeof findFacts>[2],
       search: Parameters<typeof findFacts>[3],
     ) => work(pool, (tx) => findFacts(tx, brainId, view, search)),
+    /** Passages beside facts (task S1a). Nothing calls it yet; the Answerer does in S1b. */
+    findPassages: (
+      brainId: string,
+      view: Parameters<typeof findPassages>[2],
+      search: Parameters<typeof findPassages>[3],
+    ) => work(pool, (tx) => findPassages(tx, brainId, view, search)),
+    countPassages: (brainId: string, view: Parameters<typeof countPassages>[2]) =>
+      work(pool, (tx) => countPassages(tx, brainId, view)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,
