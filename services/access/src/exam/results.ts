@@ -7,7 +7,7 @@
 // shadow, no motion. It is one file with its style inside, and it loads nothing from outside.
 
 import type { ExamData } from "../data/exam.js";
-import type { SampleData, Stats } from "../data/exam-samples.js";
+import type { MarkFigures, SampleData, Stats } from "../data/exam-samples.js";
 import type { Aims } from "./aims.js";
 import type { PairResult } from "./sample-pairs.js";
 import type { PieceResult } from "./sample-pieces.js";
@@ -21,15 +21,24 @@ export type Results = {
   pairs: PairResult | null;
   pieces: PieceResult | null;
   stats: Stats;
-  exam: { run: string; marks: { mark: string | null; made_up: boolean; leak: boolean }[] } | null;
+  /** The newest marked run of each exam that has one, in the page's order. Empty when none. */
+  exams: { exam: string; run: string; marks: MarkFigures[] }[];
 };
+
+/** How the page names each exam (call: a person reads "Beyin sınavı", not the table's word). */
+export const EXAM_NAMES: Record<string, string> = {
+  brain: "Beyin sınavı",
+  team: "Takım sınavı",
+  system: "Sistem sınavı",
+};
+const examName = (exam: string) => EXAM_NAMES[exam] ?? exam;
 
 /** Everything the page shows, read: the database through the two data modules, the folder of mark files. */
 export async function gather(
   parts: { exam: ExamData; samples: SampleData },
   input: { brainId: string; slug: string; marks: string; aims: Aims },
 ): Promise<Results> {
-  const run = await parts.samples.latestMarkedRun(input.brainId);
+  const runs = await parts.samples.markedRunsByExam(input.brainId);
   return {
     brain: input.slug,
     aims: input.aims,
@@ -37,7 +46,7 @@ export async function gather(
     pairs: await readPairs(input.marks),
     pieces: await readPieces(input.marks),
     stats: await parts.samples.stats(input.brainId),
-    exam: run ? { run: run.id, marks: run.marks } : null,
+    exams: runs.map((r) => ({ exam: r.exam, run: r.id, marks: r.marks })),
   };
 }
 
@@ -63,13 +72,15 @@ const usd = (x: number, digits = 4) => `${tr(x, digits)} $`;
 export type View = {
   factsRight: { value: string; aim: string; met: boolean | null; detail: string[] };
   matched: { value: string; aim: string; met: boolean | null; detail: string[] };
-  exam: {
+  /** One per marked exam, named. With no marked run: one row called "Sınav", not marked. */
+  exams: {
+    name: string;
     value: string;
     aim: string;
     met: boolean | null;
     failLine: string | null;
     detail: string[];
-  };
+  }[];
   cost: { value: string; aim: string; detail: string[] };
   beside: { label: string; value: string }[];
   perDay: { worker: string; day: string; usd: string; steps: string }[];
@@ -126,34 +137,49 @@ export function view(r: Results): View {
     matched.detail.push(`Yanlış kesin eşleşme: ${tr(p.wrongMerges)}`);
   }
 
-  const marks = r.exam?.marks ?? [];
-  const result = scoreExam(
-    marks.map((m) => ({
-      mark: (m.mark ?? null) as "right" | "partly" | "wrong" | "missed" | null,
-      madeUp: m.made_up,
-      leak: m.leak,
-    })),
-    r.aims.exam,
-  );
-  const exam: View["exam"] = {
-    value: NOT_MARKED,
-    aim: `${tr(r.aims.exam.score)} / ${tr(r.aims.exam.of)}, uydurma yok, sızıntı yok`,
-    met: null,
-    failLine: null,
-    detail: [],
-  };
-  if (r.exam) exam.detail.push(`İşaretlenen: ${tr(result.marked)} / ${tr(result.questions)}`);
-  if (r.exam && result.complete) {
-    exam.value = `${tr(result.score, 1)} / ${tr(result.questions)}`;
-    exam.met = result.passed;
-    exam.detail.push(
-      `Doğru ${tr(result.right)}, Kısmen ${tr(result.partly)}, Yanlış ${tr(result.wrong)}, Kaçırılan ${tr(result.missed)}`,
+  const missedByExam: string[] = [];
+  const exams: View["exams"] = r.exams.map((e) => {
+    const name = examName(e.exam);
+    const result = scoreExam(
+      e.marks.map((m) => ({
+        mark: (m.mark ?? null) as "right" | "partly" | "wrong" | "missed" | null,
+        madeUp: m.made_up,
+        leak: m.leak,
+      })),
+      r.aims.exam,
     );
-  }
-  // One made-up answer or one leak fails the exam, whatever the score.
-  if (r.exam && (result.madeUp > 0 || result.leaks > 0)) {
-    exam.met = false;
-    exam.failLine = "Sınav kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.";
+    const x: View["exams"][number] = {
+      name,
+      value: NOT_MARKED,
+      aim: `${tr(result.aim)} / ${tr(result.questions)}, uydurma yok, sızıntı yok`,
+      met: null,
+      failLine: null,
+      detail: [`İşaretlenen: ${tr(result.marked)} / ${tr(result.questions)}`],
+    };
+    if (result.complete) {
+      x.value = `${tr(result.score, 1)} / ${tr(result.questions)}`;
+      x.met = result.passed;
+      x.detail.push(
+        `Doğru ${tr(result.right)}, Kısmen ${tr(result.partly)}, Yanlış ${tr(result.wrong)}, Kaçırılan ${tr(result.missed)}`,
+      );
+    }
+    // One made-up answer or one leak fails the exam, whatever the score.
+    if (result.madeUp > 0 || result.leaks > 0) {
+      x.met = false;
+      x.failLine = `${name} kaldı: bir uydurma cevap veya bir sızıntı var, puan ne olursa olsun.`;
+    }
+    missedByExam.push(result.marked > 0 ? tr(result.missed) : NOT_MARKED);
+    return x;
+  });
+  if (exams.length === 0) {
+    exams.push({
+      name: "Sınav",
+      value: NOT_MARKED,
+      aim: `${tr(r.aims.exam.score)} / ${tr(r.aims.exam.of)}, uydurma yok, sızıntı yok`,
+      met: null,
+      failLine: null,
+      detail: [],
+    });
   }
 
   const s = r.stats;
@@ -181,7 +207,6 @@ export function view(r: Results): View {
   const pc = r.pieces;
   const piecesDone = pc !== null && pc.pieces > 0 && pc.done === pc.pieces && pc.listed > 0;
   const decided = s.verdicts.holds + s.verdicts.broken + s.verdicts.not_sure;
-  const missed = r.exam && result.marked > 0 ? tr(result.missed) : NOT_MARKED;
   const beside = [
     {
       label: "1.000 kelimede bilgi",
@@ -201,12 +226,17 @@ export function view(r: Results): View {
           ? `%${tr((s.verdicts.not_sure * 100) / decided, 1)} (${tr(s.verdicts.not_sure)} / ${tr(decided)})`
           : NOT_MEASURED,
     },
-    { label: "Kaçırılan sayısı", value: missed },
+    ...(r.exams.length === 0
+      ? [{ label: "Kaçırılan sayısı", value: NOT_MARKED }]
+      : r.exams.map((e, i) => ({
+          label: `Kaçırılan sayısı (${examName(e.exam)})`,
+          value: missedByExam[i] ?? NOT_MARKED,
+        }))),
   ];
   return {
     factsRight,
     matched,
-    exam,
+    exams,
     cost,
     beside,
     perDay: s.perWorkerPerDay.map((d) => ({
@@ -267,13 +297,13 @@ export function renderPage(r: Results, when: Date): string {
 <main>
 <h1>Sonuçlar</h1>
 <p class="quiet">Beyin: ${esc(r.brain)} · ${esc(when.toISOString().slice(0, 10))}</p>
-${v.exam.failLine ? `<p class="fail">${esc(v.exam.failLine)}</p>` : ""}
-<h2>Dört sayı</h2>
+${v.exams.map((e) => (e.failLine ? `<p class="fail">${esc(e.failLine)}</p>` : "")).join("")}
+<h2>Sayılar</h2>
 <table>
 <tr><th>Sayı</th><th>Değer</th><th>Hedef</th></tr>
 ${row("Doğru bilgiler", v.factsRight)}
 ${row("Aynı şey eşleşti", v.matched)}
-${row("Sınav", v.exam)}
+${v.exams.map((e) => row(e.name, e)).join("\n")}
 ${row("Maliyet ve hız", { ...v.cost, met: null })}
 </table>
 <h2>Yanında</h2>
