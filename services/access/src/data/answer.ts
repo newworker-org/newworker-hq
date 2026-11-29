@@ -28,7 +28,20 @@ export type PacketFact = {
   dateBasis: string | null;
   /** The day the Brain learned it. */
   learned: string;
-  /** Where it was found: 2 the thing's name, 2 exact words, 1 the words once Turkish letters are made plain, 1 a link one step out. */
+  /**
+   * How well it matches, higher is better (R7). Each distinct question word the fact holds adds
+   * its weight, ln(1 + N / df): N is the facts the asker may see, df how many of them hold the
+   * word, so a rarer word is worth more. A word found only once Turkish letters are made plain
+   * counts half. The thing's name adds 0.3 of all the words' weights, and a link one step out adds
+   * 0.3 of that. The name is held under 0.35 of "more than half the words, each as light as the
+   * lightest" (call: K). A fact with a bare majority of the words, all found only in plain
+   * letters, is worth at least 0.5 K. A fact that is both named and linked gets
+   * 0.35 K + 0.3 x 0.35 K = 0.455 K, which is under 0.5 K, so a name alone, or a name with a
+   * link, never beats a fact that holds most of the words. With no word found the name is 1 and
+   * the link 0.3. Only facts the asker may see are counted. The
+   * number has no unit: compare it, do not read it. Ties: a fact's own date (newer first, no date
+   * last), then the id. The time a fact was written never counts.
+   */
   score: number;
 };
 
@@ -42,7 +55,7 @@ const READABLE = `c.state = 'live' and c.trust in ('checked', 'confirmed')
   and c.kind not in ('gap', 'guess', 'idea')`;
 
 /**
- * Two roads, both inside the view. Names: things whose name or other name is close (pg_trgm),
+ * Two roads, both inside the view, scored by matched words (R7). Names: things whose name or other name is close (pg_trgm),
  * their merge group, and links one step out. Exact words: full text, "turkish", on statement and
  * quote. A claim is in when either road reaches it.
  */
@@ -100,6 +113,8 @@ export async function findFacts(
       [brainId, view.level, view.sections, ids],
     );
     const near = next.map((n) => n.id);
+    const words = [...new Set(search.words.map(fold))].filter((w) => w.length > 0);
+    const exact = foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9);
     const rows = await tx.query<{
       id: string;
       kind: string;
@@ -113,36 +128,71 @@ export async function findFacts(
       learned: string;
       score: number;
     }>(
-      `select id, kind, statement, quote, thing, section, true_from, true_to, date_basis, learned,
-              (case when named then 2 else 0 end
-               + case when worded then 2 when plain then 1 else 0 end
-               + case when linked then 1 else 0 end)::int as score
-         from (select c.id::text, c.kind, c.body as statement, c.quote, t.name as thing,
-                      c.section_code as section, c.true_from::text, c.true_to::text, c.date_basis,
-                      (c.created_at at time zone 'UTC')::date::text as learned,
-                      (c.about_id = any($4::uuid[]) or c.to_id = any($4::uuid[])) as named,
-                      exists (select 1 from unnest($6::text[]) as w(word)
-                               where to_tsvector('turkish', ${foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9)})
-                                     @@ plainto_tsquery('turkish', w.word)) as worded,
-                      exists (select 1 from unnest($6::text[]) as w(word)
-                               where to_tsvector('turkish', ${latinSql(foldSql("c.body || ' ' || coalesce(c.quote, '')", 8, 9), 10, 11)})
-                                     @@ plainto_tsquery('turkish', ${latinSql("w.word", 10, 11)})) as plain,
-                      (c.about_id = any($5::uuid[]) or c.to_id = any($5::uuid[])) as linked,
-                      c.created_at
-                 from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
-                        and t.sensitivity <= $2 and t.section_code = any($3::text[])
-                where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-                  and ${READABLE}) x
-        where named or worded or plain or linked
-        order by score desc, coalesce(true_from, learned) desc, created_at desc, id
-        limit $7`,
+      // q: the question's words, each tested on its own. m: one pass over the asker's facts, one
+      // word list for each fact (exact, and with plain letters; "offset 0" keeps each from being
+      // worked out again per word). wt: a word's weight from how many facts of the view hold it.
+      // b: the name and link bonus, kept under the sum of "most of the words" (see the comment above).
+      `with q as materialized (
+         select w.i, plainto_tsquery('turkish', w.word) as ex,
+                plainto_tsquery('turkish', ${latinSql("w.word", 10, 11)}) as pl
+           from unnest($6::text[]) with ordinality as w(word, i)),
+       n as (
+         select count(*)::float8 as n from claim c
+          where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
+            and ${READABLE}),
+       m as materialized (
+         select * from (
+           select c.id, c.true_from,
+                  (c.about_id = any($4::uuid[]) or c.to_id = any($4::uuid[])) as named,
+                  (c.about_id = any($5::uuid[]) or c.to_id = any($5::uuid[])) as linked,
+                  h.ex_hits, h.pl_hits
+             from claim c
+             cross join lateral (
+               select to_tsvector('turkish', s.f) as ev,
+                      to_tsvector('turkish', ${latinSql("s.f", 10, 11)}) as pv
+                 from (select case when cardinality($6::text[]) = 0 then '' else ${exact} end as f
+                        offset 0) s
+                offset 0) t
+             cross join lateral (
+               select coalesce(array_agg(q.i) filter (where t.ev @@ q.ex), '{}'::bigint[]) as ex_hits,
+                      coalesce(array_agg(q.i) filter (where t.pv @@ q.pl), '{}'::bigint[]) as pl_hits
+                 from q) h
+            where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
+              and ${READABLE}) x
+          where named or linked or cardinality(ex_hits) > 0 or cardinality(pl_hits) > 0),
+       df as (
+         select u.i, count(*)::float8 as df
+           from m cross join lateral (select distinct x as i from unnest(m.ex_hits || m.pl_hits) x) u
+          group by u.i),
+       wt as (select df.i, ln(1 + n.n / df.df) as w from df cross join n),
+       b as (
+         select case when s.cnt = 0 then 1.0
+                     else least(0.3 * s.total, 0.35 * (floor(s.cnt / 2.0) + 1) * s.minw) end as name
+           from (select count(*) as cnt, coalesce(sum(w), 0) as total, coalesce(min(w), 0) as minw
+                   from wt) s),
+       top as (
+         select m.id, m.true_from,
+                round((coalesce((select sum(wt.w * case when wt.i = any(m.ex_hits) then 1.0 else 0.5 end)
+                                   from wt where wt.i = any(m.ex_hits || m.pl_hits)), 0)
+                       + case when m.named then b.name else 0 end
+                       + case when m.linked then 0.3 * b.name else 0 end)::numeric, 6)::float8 as score
+           from m cross join b
+          order by score desc, m.true_from desc nulls last, m.id
+          limit $7)
+       select c.id::text, c.kind, c.body as statement, c.quote, t.name as thing,
+              c.section_code as section, c.true_from::text, c.true_to::text, c.date_basis,
+              (c.created_at at time zone 'UTC')::date::text as learned, top.score
+         from top join claim c on c.brain_id = $1 and c.id = top.id
+         left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+              and t.sensitivity <= $2 and t.section_code = any($3::text[])
+        order by top.score desc, top.true_from desc nulls last, top.id`,
       [
         brainId,
         view.level,
         view.sections,
         ids,
         near,
-        search.words.map(fold),
+        words,
         FETCH_CAP,
         CAPITALS,
         SMALLS,

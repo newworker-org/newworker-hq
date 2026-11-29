@@ -168,21 +168,25 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       for (let i = 0; i < 45; i++) await fact(`Toplantı ${i} sorunsuz oldu.`, null, 1);
       const top = await top40(["ölüm"]);
       expect(top.map((f) => f.id)).toContain(real);
-      expect(top.find((f) => f.id === real)?.score).toBe(2);
+      expect(top.find((f) => f.id === real)?.score).toBeGreaterThan(0);
+      expect(top[0]?.id).toBe(real);
     });
     it("the real fact of dış stays in the top 40 with 45 newer facts that say diş", async () => {
       const real = await fact("Dış ticaret kaydı.", null, 30);
       for (let i = 0; i < 45; i++) await fact(`Diş kliniği ${i}.`, null, 1);
       const top = await top40(["dış"]);
       expect(top.map((f) => f.id)).toContain(real);
-      expect(top.find((f) => f.id === real)?.score).toBe(2);
+      expect(top.find((f) => f.id === real)?.score).toBeGreaterThan(0);
+      expect(top[0]?.id).toBe(real);
     });
-    it("a plain-letter hit alone scores 1 and a Turkish hit scores 2", async () => {
+    it("a plain-letter hit alone scores half of a Turkish hit", async () => {
       const plain = await fact("Kayıt: yeni sirket kuruldu.");
       const turkish = await fact("Kayıt: yeni şirket kuruldu.");
       const found = (await data.findFacts(brain, view, { names: [], words: ["şirket"] })).facts;
-      expect(found.find((f) => f.id === plain)?.score).toBe(1);
-      expect(found.find((f) => f.id === turkish)?.score).toBe(2);
+      const plainScore = found.find((f) => f.id === plain)?.score ?? 0;
+      const turkishScore = found.find((f) => f.id === turkish)?.score ?? 0;
+      expect(plainScore).toBeGreaterThan(0);
+      expect(turkishScore).toBeCloseTo(plainScore * 2, 4);
     });
   });
 
