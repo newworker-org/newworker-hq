@@ -16,7 +16,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { reader } from "../work/reader.js";
-import { refuseWhenRunFull, stopIfNotTaken, tick } from "../work/run.js";
+import { refuseWhenRunFull, refuseWithoutRun, stopIfNotTaken, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -29,7 +29,7 @@ export async function engineRead(
 ): Promise<number> {
   const recordId = args.find((a) => !a.startsWith("--")) ?? "";
   if (!ID.test(recordId)) {
-    say("Usage: pnpm engine:read <record id> [--dry-run] [--budget <usd>]");
+    say("Usage: pnpm engine:read <record id> [--dry-run] [--budget <usd>] [--no-run]");
     return 2;
   }
   const dryRun = args.includes("--dry-run");
@@ -58,6 +58,7 @@ export async function engineRead(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWithoutRun(data, say, args.includes("--no-run"))) return 1;
     if (await refuseWhenRunFull(data, say)) return 1;
     if (!(await data.currentCard("reader"))) {
       say("The Reader has no current card in the database. Run: pnpm workers:sync");

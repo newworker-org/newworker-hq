@@ -14,7 +14,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { readLoopCard } from "../work/card.js";
 import { HANDLERS } from "../work/handlers.js";
-import { refuseWhenRunFull, stopIfNotTaken, tick } from "../work/run.js";
+import { refuseWhenRunFull, refuseWithoutRun, stopIfNotTaken, tick } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -27,9 +27,11 @@ export async function engineCheck(
 ): Promise<number> {
   const at = args.indexOf("--brain");
   const slug = at >= 0 ? args[at + 1] : undefined;
-  const recordId = args.filter((a, i) => a !== "--brain" && i !== at + 1 && at !== i)[0];
+  const recordId = args.filter(
+    (a, i) => a !== "--brain" && a !== "--no-run" && i !== at + 1 && at !== i,
+  )[0];
   if (!recordId || !UUID.test(recordId) || (at >= 0 && !slug)) {
-    say("Use: pnpm engine:check <record id> [--brain <slug>]");
+    say("Use: pnpm engine:check <record id> [--brain <slug>] [--no-run]");
     return 2;
   }
   const settings = readModelSettings(env);
@@ -46,6 +48,7 @@ export async function engineCheck(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWithoutRun(data, say, args.includes("--no-run"))) return 1;
     if (await refuseWhenRunFull(data, say)) return 1;
     const brain = slug ? (await data.brainBySlug(slug))?.id : await data.ownBrainId();
     if (!brain) {

@@ -21,13 +21,14 @@ import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
+import { refuseWithoutRun } from "../work/run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
   "Use:",
-  "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>]",
-  "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>]",
-  "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>]",
+  "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
+  "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--no-run]",
+  "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
 ];
 const FLAGS = [
   "--brain",
@@ -47,7 +48,8 @@ export async function engineMeasure(
   say: (line: string) => void,
   provider?: (apiKey: string) => ModelProvider,
 ): Promise<number> {
-  const [command, ...tail] = args;
+  const noRun = args.includes("--no-run");
+  const [command, ...tail] = args.filter((a) => a !== "--no-run");
   const v = new Map<string, string>();
   for (let i = 0; i < tail.length; i += 2) {
     const k = tail[i] ?? "";
@@ -93,6 +95,7 @@ export async function engineMeasure(
   try {
     const data = createData(pool);
     await data.checkLogin();
+    if (await refuseWithoutRun(data, say, noRun)) return 1;
     const parts = { data, measure: createMeasureData(pool) };
     const key = settings.anthropicApiKey;
     const loop = {

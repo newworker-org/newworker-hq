@@ -916,12 +916,15 @@ export function examTests() {
       it("a run that fills during the exam: the questions left are not queued, and their marks say why", async () => {
         const brain = await newBrain();
         await load(brain, examFile({ lookup: 3, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        const lines: string[] = [];
         const name = unique("ornek-exam-run");
         await data.startRun({ name, capUsd: "5", personId: null, lockWaitMs: 5_000 });
         try {
           const stand = standInAnswerer(new Map());
           // The first answer fills the run, as a refusal by its cap would.
+          let calls = 0;
           const filling: Handler = async (task, card, tools) => {
+            calls += 1;
             const done = await stand(task, card, tools);
             await markFull(name);
             return done;
@@ -931,14 +934,120 @@ export function examTests() {
             { data, exam },
             loopOf({ answerer: filling }),
             { slug: brain.slug, by, outDir: dir, anyMix: true },
-            () => {},
+            say(lines),
           );
-          expect(out.code).toBe(0);
+          // It stops, says so, and exits non-zero: the first answer was paid, nothing after it.
+          expect(out.code).toBe(1);
+          expect(calls).toBe(1);
+          expect(lines.join("\n")).toContain("stopped at the run's cap: 1 of 3 answered");
           expect(await tasksOf(brain.id)).toEqual([{ state: "done" }]);
           const sheet = readFileSync(out.sheet ?? "", "utf8");
+          expect(sheet).toContain("# STOPPED AT THE RUN'S CAP: 1 of 3 answered.");
           expect(sheet.match(/task not_taken: run cap reached/g)).toHaveLength(2);
         } finally {
           await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        }
+      });
+
+      it("a run closed during the exam stops it the same way, and says the run was closed", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 3, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        const name = unique("ornek-exam-run");
+        await data.startRun({ name, capUsd: "5", personId: null, lockWaitMs: 5_000 });
+        const lines: string[] = [];
+        let calls = 0;
+        const stand = standInAnswerer(new Map());
+        const closing: Handler = async (task, card, tools) => {
+          calls += 1;
+          const done = await stand(task, card, tools);
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+          return done;
+        };
+        const out = await runExam(
+          { data, exam },
+          loopOf({ answerer: closing }),
+          { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+          say(lines),
+        );
+        expect(out.code).toBe(1);
+        expect(calls).toBe(1);
+        expect(lines).toContain("stopped, the run was closed: 1 of 3 answered");
+        expect(readFileSync(out.sheet ?? "", "utf8")).toContain(
+          "# STOPPED BECAUSE THE RUN WAS CLOSED: 1 of 3",
+        );
+      });
+
+      it("a call the cap refuses in the middle of the exam: the sheet and key-mark's count agree (N1)", async () => {
+        const brain = await newBrain();
+        await load(brain, examFile({ lookup: 3, count: 0, across: 0, over_time: 0, refuse: 0 }));
+        const MODEL = "ornek-model-cut";
+        const was = await asOwner<{ model: string }>(
+          "select model from model_route where job = 'answer'",
+        );
+        await asOwner(
+          "insert into model_route (job, model) values ('answer', $1) on conflict (job) do update set model = excluded.model",
+          [MODEL],
+        );
+        // 10,000 dollars per million tokens: one cent a token. A call holds 0.12 and costs 0.06.
+        await asOwner(
+          `insert into model_price (model, valid_from, source, usd_in, usd_out)
+           values ($1, '2026-11-01', 'https://ornek.example.com/prices', 10000, 10000)
+           on conflict do nothing`,
+          [MODEL],
+        );
+        fake.count = 10;
+        fake.usage = { input_tokens: 5, output_tokens: 1 };
+        await data.releaseDeadHolds();
+        const probe = await data.startRun({
+          name: unique("ornek-cut"),
+          capUsd: "1",
+          personId: null,
+          lockWaitMs: 5_000,
+        });
+        const base = probe.kind === "opened" ? probe.run.heldUsd : "0";
+        await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        // Room for the first call (0.06 spent) and the worst case of a second (0.12): 0.18 passes, 0.17 does not.
+        const cap = (
+          await asOwner<{ usd: string }>("select ($1::numeric + 0.17)::text as usd", [base])
+        )[0]?.usd as string;
+        await data.startRun({
+          name: unique("ornek-cut"),
+          capUsd: cap,
+          personId: null,
+          lockWaitMs: 5_000,
+        });
+        const stand = standInAnswerer(new Map());
+        const asking: Handler = async (task, card, tools) => {
+          await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 1 });
+          return stand(task, card, tools);
+        };
+        const lines: string[] = [];
+        try {
+          const out = await runExam(
+            { data, exam },
+            loopOf({ answerer: asking }),
+            { slug: brain.slug, by, outDir: outDir(), anyMix: true },
+            say(lines),
+          );
+          expect(out.code).toBe(1);
+          expect(fake.sent).toHaveLength(1);
+          expect(lines).toContain("stopped at the run's cap: 1 of 3 answered");
+          // The refused call's reason says "Stopped: run cap reached", and key-mark counts the same.
+          expect(await exam.cutOfRun(brain.id, out.runId ?? "")).toEqual({
+            cut: 2,
+            answered: 1,
+            total: 3,
+          });
+        } finally {
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+          if (was[0]) {
+            await asOwner("update model_route set model = $2 where job = $1", [
+              "answer",
+              was[0].model,
+            ]);
+          } else {
+            await asOwner("delete from model_route where job = 'answer'");
+          }
         }
       });
     });
@@ -1092,11 +1201,13 @@ export function examTests() {
       const one = { lookup: 2, count: 0, across: 0, over_time: 0, refuse: 0 };
       const outDir = () => join(mkdtempSync(join(tmpdir(), "hq-sheet-")), "exam");
       /** The command as a person types it. The file is written to a temp folder first. */
-      async function cli(args: string[], text?: string) {
+      async function cli(args: string[], text?: string, noFlag = false) {
         const lines: string[] = [];
         const file = join(mkdtempSync(join(tmpdir(), "hq-file-")), "sorular.yaml");
         if (text !== undefined) writeFileSync(file, text);
         const argv = args.map((a) => (a === "FILE" ? file : a));
+        // No run is open in these tests: "run" needs --no-run (the no-run rule has its own test).
+        if (argv[0] === "run" && !noFlag) argv.push("--no-run");
         const code = await engineExam(
           env,
           argv,
@@ -1238,6 +1349,21 @@ export function examTests() {
         expect(out.code).toBe(1);
         expect(out.text).toMatch(/does not have its mix/);
         expect(await marked(brain.id)).toEqual([]);
+      });
+
+      it("run with no run open refuses to start, asks nothing and writes no sheet (N1)", async () => {
+        const brain = await twoSets();
+        const dir = outDir();
+        const out = await cli(
+          ["run", "--brain", brain.slug, "--by", by, "--out", dir, "--any-mix"],
+          undefined,
+          true,
+        );
+        expect(out.code).toBe(1);
+        expect(out.text).toMatch(/No run is open/);
+        expect(out.text).toMatch(/--no-run/);
+        expect(await marked(brain.id)).toEqual([]);
+        expect(fake.sent).toHaveLength(0);
       });
 
       it("run with no --exam still runs brain", async () => {

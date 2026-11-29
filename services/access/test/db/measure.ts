@@ -324,6 +324,86 @@ export function measureTests() {
       expect(out.used.summary.said_something).toBe(0);
       expect(out.used.summary.together.of).toBeGreaterThan(0);
     });
+
+    describe("the run's cap and its end stop the measures (N1)", () => {
+      const markFull = (name: string) =>
+        asOwner("insert into audit (action, object, detail) values ('run.full', $1, '{}')", [
+          `run:${name}`,
+        ]);
+      /** Opens a run, then lets "react" happen once, during the first model call. */
+      async function underRun(
+        react: (name: string) => Promise<unknown>,
+        go: () => Promise<number>,
+      ) {
+        const name = unique("ornek-n1");
+        const opened = await data.startRun({
+          name,
+          capUsd: "50",
+          personId: null,
+          lockWaitMs: 5_000,
+        });
+        if (opened.kind !== "opened") throw new Error("no run");
+        fake.during = async () => {
+          fake.during = null;
+          await react(name);
+        };
+        try {
+          return await go();
+        } finally {
+          fake.during = null;
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        }
+      }
+
+      it("found stops taking questions after the first refusal and exits 1", async () => {
+        const before = sent("SORT").length;
+        const say: string[] = [];
+        const code = await underRun(markFull, () =>
+          found(parts, deps, { slug: slug.current, file, ...room }, (l) => say.push(l)),
+        );
+        expect(code).toBe(1);
+        expect(sent("SORT").length - before).toBe(1);
+        const total = readQuestions(file).questions.length;
+        expect(say).toContain(`stopped at the run's cap: 1 of ${total} answered`);
+      });
+
+      it("make stops taking facts after the first refusal, exits 1 and says so", async () => {
+        const before = sent("QUESTION").length;
+        const say: string[] = [];
+        const out = join(dir, `make-cut-${unique("n")}.yaml`);
+        const code = await underRun(markFull, () =>
+          make(parts, deps, { slug: slug.current, out, seed: 1, count: 4, ...room }, (l) =>
+            say.push(l),
+          ),
+        );
+        expect(code).toBe(1);
+        expect(sent("QUESTION").length - before).toBe(1);
+        expect(say.join("\n")).toMatch(/stopped at the run's cap: 1 of \d+ answered/);
+      });
+
+      it("used stops after the first refusal and exits 1", async () => {
+        const before = fake.sent.length;
+        const say: string[] = [];
+        const code = await underRun(markFull, () =>
+          used(parts, deps, { slug: slug.current, file, n: 4, ...room }, (l) => say.push(l)),
+        );
+        expect(code).toBe(1);
+        expect(fake.sent.length - before).toBe(1);
+        expect(say.join("\n")).toMatch(/stopped at the run's cap: \d of 4 answered/);
+      });
+
+      it("found stops the same way when its run is closed while it goes, and says so", async () => {
+        const before = sent("SORT").length;
+        const say: string[] = [];
+        const code = await underRun(
+          () => data.stopRun({ personId: null, lockWaitMs: 5_000 }),
+          () => found(parts, deps, { slug: slug.current, file, ...room }, (l) => say.push(l)),
+        );
+        expect(code).toBe(1);
+        expect(sent("SORT").length - before).toBe(1);
+        expect(say.join("\n")).toMatch(/stopped, the run was closed: 1 of \d+ answered/);
+      });
+    });
   });
 }
 

@@ -19,6 +19,7 @@ import {
   refuseWhenRunFull,
   runCapReached,
   stopIfNotTaken,
+  stopLine,
   tick,
 } from "../work/run.js";
 import { DEFAULT_COUNT, drawFacts } from "./draw.js";
@@ -37,6 +38,16 @@ import { SKIPS } from "./write.js";
 export type Parts = { data: Data; measure: MeasureData };
 type Say = (line: string) => void;
 export const DEFAULT_USED = 40;
+
+/** True when a task ended because the open run's cap refused a call (src/work/run.ts words it). */
+const isCapStop = (why: string) => why.includes("run cap reached");
+/** The one line a command says when the cap stopped it. Its exit code is 1. */
+const capStop = (say: Say, why: string, answered: number, of: number) => {
+  say(stopLine(why, answered, of));
+  return 1;
+};
+const answeredOf = (rows: { hit: boolean | null }[]) => rows.filter((r) => r.hit !== null).length;
+const sortedOf = (rows: { error?: string }[]) => rows.filter((r) => r.error === undefined).length;
 
 /** What every step needs: the Brain, the loop with the measurer in it, and a way to run one item. */
 async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
@@ -59,10 +70,16 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   const plan = newPlan(answerCard.instructions);
   const deps: LoopDeps = { ...loop, handlers: { ...loop.handlers, measurer: measurer(plan) } };
   const tasks: string[] = [];
+  /** Set once the run's cap refused something: from then on nothing more is asked. */
+  const state: { stopped: string | null } = { stopped: null };
+  const startedUnder = (await parts.data.openRun())?.openId;
   /** One item through the loop. Null with a reason when no result came. */
   const run = async (job: MeasureJob): Promise<{ result: MeasureResult | null; why: string }> => {
-    const reached = await runCapReached(parts.data);
-    if (reached !== null) return { result: null, why: reached };
+    const reached = state.stopped ?? (await runCapReached(parts.data, startedUnder));
+    if (reached !== null) {
+      state.stopped = reached;
+      return { result: null, why: reached };
+    }
     const item = crypto.randomUUID();
     plan.jobs.set(item, job);
     const task = await parts.measure.queue(brain.id, item, budget);
@@ -71,12 +88,15 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
     await stopIfNotTaken(parts.data, task, done);
     const result = plan.results.get(item) ?? null;
     const why = done.kind === "ran" ? done.why : (done.why ?? "the task was not taken");
+    if (isCapStop(why)) state.stopped = why;
     return { result, why };
   };
   return {
     brain,
     deps,
     tasks,
+    state,
+    startedUnder,
     run,
     answerBudget: String(answerCard.budgetUsd ?? "0"),
     cost: async () => parts.measure.cost(tasks),
@@ -127,13 +147,16 @@ export async function make(
     [...SKIPS, "not_run"].map((k) => [k, 0]),
   );
   const questions: Question[] = [];
+  let ran = 0;
   for (const [i, f] of picked.entries()) {
+    if (s.state.stopped) break;
     const { result, why } = await s.run({
       kind: "write",
       mode: f.mode,
       fact: { statement: f.statement, quote: f.quote, thing: f.thing, true_from: f.true_from },
     });
     const w = result?.kind === "write" ? result.written : null;
+    if (w) ran += 1;
     if (w?.ok) {
       questions.push({
         id: `q${String(questions.length + 1).padStart(3, "0")}`,
@@ -164,6 +187,7 @@ export async function make(
     drawn: picked.length,
     skipped,
     cost_usd: cost,
+    ...(s.state.stopped ? { stopped_at_cap: { answered: ran, of: picked.length } } : {}),
     questions,
   });
   const n = (m: string) => questions.filter((q) => q.mode === m).length;
@@ -177,7 +201,7 @@ export async function make(
   );
   say(`Money spent: $${cost}. File: ${input.out}`);
   say("It holds real company text. Keep it out of the repository and out of any Brain.");
-  return 0;
+  return s.state.stopped ? capStop(say, s.state.stopped, ran, picked.length) : 0;
 }
 
 // ---------------------------------------------------------------- found
@@ -236,6 +260,7 @@ export async function found(
     error?: string;
   }[] = [];
   for (const [i, q] of file.questions.entries()) {
+    if (s.state.stopped) break;
     const { result, why } = await s.run({ kind: "sort", question: q.question });
     if (result?.kind !== "sort") {
       rows.push({
@@ -309,7 +334,16 @@ export async function found(
   await writeYaml(out, {
     ...readResults(out),
     questions_file: input.file,
-    found: { asker, max_facts: MAX_FACTS, summary, cost_usd: cost, results: rows },
+    found: {
+      asker,
+      max_facts: MAX_FACTS,
+      summary,
+      cost_usd: cost,
+      ...(s.state.stopped
+        ? { stopped_at_cap: { answered: sortedOf(rows), of: file.questions.length } }
+        : {}),
+      results: rows,
+    },
   });
   say(`Found (the source fact is among the ${MAX_FACTS} sent):`);
   say(`  ${sayTally("own words", t.own_words)}`);
@@ -333,7 +367,7 @@ export async function found(
     `  Missed, but fetched past place ${MAX_FACTS}: ${beyond}. Not scored (the sort did not run): ${t.not_scored}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
-  return 0;
+  return s.state.stopped ? capStop(say, s.state.stopped, sortedOf(rows), file.questions.length) : 0;
 }
 
 // ---------------------------------------------------------------- used
@@ -384,10 +418,10 @@ export async function used(
     error?: string;
   }[] = [];
   for (const [i, q] of subset.entries()) {
-    const reached = await runCapReached(parts.data);
+    const reached = s.state.stopped ?? (await runCapReached(parts.data, s.startedUnder));
     if (reached !== null) {
-      rows.push({ id: q.id, mode: q.mode, hit: null, said_known: null, known: 0, error: reached });
-      continue;
+      s.state.stopped = reached;
+      break;
     }
     const queued = await parts.data.queueAnswer(
       s.brain.id,
@@ -397,6 +431,7 @@ export async function used(
     s.tasks.push(queued.task);
     const done = await tick(s.deps, queued.task);
     await stopIfNotTaken(parts.data, queued.task, done);
+    if (done.why && isCapStop(done.why)) s.state.stopped = done.why;
     const answer = await parts.data.answerOfTask(s.brain.id, queued.task);
     if (!answer || answer.ms_total === null) {
       rows.push({
@@ -407,6 +442,7 @@ export async function used(
         known: 0,
         error: done.kind === "ran" ? done.why : (done.why ?? "the task was not taken"),
       });
+      if (s.state.stopped) break;
       continue;
     }
     // Only a sentence the checks let through is Known. What failed is in Thinking, and never counts.
@@ -430,6 +466,9 @@ export async function used(
     used: {
       asker,
       asked: subset.length,
+      ...(s.state.stopped
+        ? { stopped_at_cap: { answered: answeredOf(rows), of: subset.length } }
+        : {}),
       summary: {
         own_words: t.own_words,
         reworded: t.reworded,
@@ -449,5 +488,5 @@ export async function used(
     `  The answer said something (a Known sentence): ${said} of ${rows.length - t.not_scored}. Not scored (the answer did not finish): ${t.not_scored}.`,
   );
   say(`Money spent: $${cost}. Results: ${out}`);
-  return 0;
+  return s.state.stopped ? capStop(say, s.state.stopped, answeredOf(rows), subset.length) : 0;
 }

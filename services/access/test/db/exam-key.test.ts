@@ -83,6 +83,23 @@ describe("latestKnown reads the newest run only (M2)", () => {
     expect(got.rows[0]?.known).toEqual(["Örnek yeni cümle"]);
   });
 
+  it("cutOfRun counts the questions never asked because of the cap or a closed run (N1)", async () => {
+    const r = await run("2026-01-03T10:00:00Z");
+    const cut = (n: number, why: string) =>
+      asOwner(
+        "insert into exam_mark (brain_id, run_id, question_id, code_check) values ($1, $2, $3, $4::jsonb)",
+        [brain, r, q[n], JSON.stringify({ task: "not_taken", why, answered: false })],
+        true,
+      );
+    await cut(0, "run cap reached: x");
+    await cut(1, "the run was closed");
+    expect(await createExamData(pool).cutOfRun(brain, r)).toEqual({
+      cut: 2,
+      answered: 0,
+      total: 2,
+    });
+  });
+
   it("an exam with no run gives no run", async () => {
     expect((await createExamData(pool).latestKnown(brain, "team")).run).toBeNull();
   });

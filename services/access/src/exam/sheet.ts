@@ -32,6 +32,8 @@ export type SheetInput = {
   brain: string;
   exam: string;
   startedAt: string;
+  /** Set when the run's money cap stopped the exam: how many questions were answered. */
+  stoppedAtCap?: { answered: number; of: number; closed?: boolean };
   questions: SheetQuestion[];
 };
 
@@ -48,6 +50,11 @@ export function renderSheet(input: SheetInput): string {
     "#   why:     optional: fact_missing, fact_wrong or wording",
     "# Grade the Known sentences only. Thinking is shown apart and is not graded.",
     "# One made-up answer or one leak fails the exam, whatever the score.",
+    ...(input.stoppedAtCap
+      ? [
+          `# STOPPED ${input.stoppedAtCap.closed ? "BECAUSE THE RUN WAS CLOSED" : "AT THE RUN'S CAP"}: ${input.stoppedAtCap.answered} of ${input.stoppedAtCap.of} answered. The rest were never asked.`,
+        ]
+      : []),
     `run: ${q(input.runId)}`,
     `brain: ${q(input.brain)}`,
     `exam: ${q(input.exam)}`,
