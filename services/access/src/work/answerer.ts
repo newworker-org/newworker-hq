@@ -333,9 +333,17 @@ export const answerer: Handler = async (task, card, tools) => {
   const sorted = await sortQuestion(tools, card.instructions, question);
 
   // 2. Fetch, inside the asker's view. 3. Trim.
+  // Search by meaning beside the words, when it is set up. If it cannot be used, the words alone do the work
+  // and a step says why (nothing is dropped in silence).
+  const meant = await tools.brain.answers.meaningOf(question);
+  if ("why" in meant && meant.why !== "off") {
+    await note(tools, "question", `search by meaning was not used, words only: ${meant.why}`);
+  }
+  const meaning = "vector" in meant ? meant.vector : null;
   const fetched = await tools.brain.answers.find(view, {
     names: sorted.names,
     words: sorted.words,
+    meaning,
   });
   const packet = trimFacts(fetched.facts);
   if (fetched.facts.length > packet.length) {
@@ -351,7 +359,10 @@ export const answerer: Handler = async (task, card, tools) => {
   // 3b. Source text beside the facts: the same words, the passages inside the same view. The
   // names count by their words too (a passage has no thing to name).
   const searchWords = passageWords(sorted);
-  const fetchedPassages = await tools.brain.answers.findPassages(view, { words: searchWords });
+  const fetchedPassages = await tools.brain.answers.findPassages(view, {
+    words: searchWords,
+    meaning,
+  });
   const sentPassages = trimPassages(fetchedPassages.passages, byRef, searchWords);
   if (fetchedPassages.passages.length > sentPassages.length) {
     await note(

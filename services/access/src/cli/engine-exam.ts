@@ -25,6 +25,7 @@ import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
 import type { Handler } from "../work/run.js";
 import { refuseWithoutRun } from "../work/run.js";
+import { meaningFromEnv } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
@@ -155,6 +156,7 @@ export async function engineExam(
           clock: nodeClock,
           log: say,
           handlers: handlers ?? createHandlers(data),
+          meaning: meaningFromEnv(env),
         },
         {
           slug: brain,

@@ -1,0 +1,5 @@
+# The meaning server's packages. Ready-made wheels only (serve.sh installs with --only-binary :all:), so
+# installing one never runs its code. Each version was released more than 7 days before it was chosen.
+onnxruntime==1.32.0
+tokenizers==0.23.3
+numpy==2.5.3

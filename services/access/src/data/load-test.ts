@@ -102,6 +102,36 @@ export function createLoadTestData(pool: DbPool) {
     addFacts: (brainId: string, facts: NewFact[]) =>
       work(pool, (tx) => inBrain(tx, brainId, () => insertFacts(tx, brainId, facts))),
 
+    /**
+     * Made-up meanings (the loader's own, never the model's): every fact with none gets seeded random
+     * numbers, in one piece of work. The search then has a meaning to read for every row.
+     */
+    giveMeanings: (brainId: string, seed: number) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          await tx.query("select setseed($1::float8)", [(seed % 1000) / 1000]);
+          const done = await tx.query<{ id: string }>(
+            `update claim set meaning = (array(select random() - 0.5 from generate_series(1, 1024)))::vector
+              where brain_id = $1 and meaning is null returning id`,
+            [brainId],
+          );
+          return done.length;
+        }),
+      ),
+
+    /** Sets the meaning of the named facts (the planted ones), as "[0.1,...]" each. */
+    setMeanings: (brainId: string, rows: { id: string; vector: string }[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          for (const r of rows) {
+            await tx.query(
+              "update claim set meaning = $3::vector where brain_id = $1 and id = $2",
+              [brainId, r.id, r.vector],
+            );
+          }
+        }),
+      ),
+
     /** How many facts the Brain holds. */
     countFacts: (brainId: string) =>
       work(pool, (tx) =>
@@ -134,7 +164,7 @@ export function createLoadTestData(pool: DbPool) {
     find: async (
       brainId: string,
       view: AskerView,
-      search: { names: string[]; words: string[] },
+      search: { names: string[]; words: string[]; meaning?: string | null },
       cutMs: number,
     ): Promise<FindOutcome> => {
       const started = performance.now();

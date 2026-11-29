@@ -22,6 +22,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
 import { refuseWithoutRun } from "../work/run.js";
+import { meaningFromEnv } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
@@ -104,6 +105,7 @@ export async function engineMeasure(
       clock: nodeClock,
       log: say,
       handlers: createHandlers(data),
+      meaning: meaningFromEnv(env),
     };
     if (command === "make" && out) {
       return await make(

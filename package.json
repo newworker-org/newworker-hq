@@ -29,6 +29,8 @@
     "record:run": "uv run --project services/record python -m record_service.runner",
     "model:try": "tsx services/access/src/cli/model-try.ts",
     "meaning:fill": "tsx services/access/src/cli/meaning-fill.ts",
+    "meaning:serve": "bash infra/meaning/serve.sh",
+    "meaning:fetch": "bash infra/meaning/fetch.sh",
     "workers:sync": "tsx services/access/src/cli/workers-sync.ts",
     "work:run": "tsx services/access/src/cli/work-run.ts",
     "engine:check": "tsx services/access/src/cli/engine-check.ts",

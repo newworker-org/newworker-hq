@@ -1,5 +1,5 @@
 // pnpm engine:load-test --database <name> [--facts 200000] [--small 2000] [--planted 20]
-//   [--no-match 5] [--runs 5] [--cut 60] [--seed 1] [--keep] [--out <file>]
+//   [--no-match 5] [--runs 5] [--cut 60] [--seed 1] [--meaning] [--keep] [--out <file>]
 //
 // Task L1: measures today's search (findFacts) on a Brain of 200,000 made-up "Örnek" facts and one
 // of 2,000, as hq_app. No model call, no money, no change to the search. It makes a database of its
@@ -47,7 +47,7 @@ function args(list: string[]) {
   const flags = new Set<string>();
   for (let i = 0; i < list.length; i++) {
     const a = list[i] ?? "";
-    if (a === "--keep") flags.add(a);
+    if (a === "--keep" || a === "--meaning") flags.add(a);
     else if (a.startsWith("--") && list[i + 1] !== undefined) values.set(a, list[++i] as string);
     else throw new Error(`cannot read "${a}"`);
   }
@@ -73,6 +73,7 @@ async function main() {
     runs: num(values.get("--runs"), 5),
     cutMs: num(values.get("--cut"), 60) * 1000,
     seed: num(values.get("--seed"), 1),
+    meaning: flags.has("--meaning"),
     tag: database,
     log: (line) => console.log(line),
   };

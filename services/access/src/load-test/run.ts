@@ -3,6 +3,7 @@
 // scripts/engine-load-test.ts; the test is test/db/load-test.test.ts.
 
 import type { LoadTestData, NewFact } from "../data/load-test.js";
+import { vectorText } from "../model/meaning.js";
 import { MAX_FACTS } from "../work/answerer.js";
 import {
   ASKER,
@@ -26,6 +27,8 @@ export type Options = {
   runs: number;
   cutMs: number;
   seed: number;
+  /** Give every fact made-up meanings, and the planted questions meanings near their fact. */
+  meaning?: boolean;
   /** A word for the Brains' slugs, so two runs never meet. */
   tag: string;
   log: (line: string) => void;
@@ -35,6 +38,8 @@ export type Question = {
   label: string;
   planted: number | null;
   search: { names: string[]; words: string[] };
+  /** The question's made-up meaning (only with Options.meaning). */
+  meaning?: string;
 };
 
 export type Loaded = {
@@ -49,6 +54,19 @@ export type Loaded = {
 };
 
 const BATCH = 5000;
+
+/** Seeded points of 1,024 numbers (mulberry32), so a run with the same seed makes the same meanings. */
+function pointMaker(seed: number) {
+  let a = seed >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5;
+  };
+  return () => Array.from({ length: 1024 }, next);
+}
 
 async function loadBrain(
   data: LoadTestData,
@@ -123,6 +141,21 @@ export async function load(data: LoadTestData, o: Options): Promise<Loaded> {
       search,
     })),
   ];
+  if (o.meaning) {
+    // Planted facts get a point of their own, and their question a point close to it. The rest are random.
+    const point = pointMaker(o.seed);
+    for (const [i, id] of b.plantedIds.entries()) {
+      const p = point();
+      await data.setMeanings(bigId, [{ id, vector: vectorText(p) }]);
+      const q = questions[i];
+      const noise = point();
+      if (q) q.meaning = vectorText(p.map((x, k) => x + (noise[k] ?? 0) * 0.05));
+    }
+    for (const q of questions) q.meaning ??= vectorText(point());
+    o.log(
+      `made-up meanings: ${(await data.giveMeanings(bigId, o.seed)) + (await data.giveMeanings(smallId, o.seed))} facts`,
+    );
+  }
   return {
     bigId,
     smallId,
@@ -162,7 +195,12 @@ export async function timeBrain(
     const runs: Timing["runs"] = [];
     let ids: string[] = [];
     for (let r = 0; r < o.runs; r++) {
-      const got = await data.find(brainId, ASKER, q.search, o.cutMs);
+      const got = await data.find(
+        brainId,
+        ASKER,
+        q.meaning ? { ...q.search, meaning: q.meaning } : q.search,
+        o.cutMs,
+      );
       runs.push({ ms: got.ms, over: got.over });
       if (!got.over && ids.length === 0) ids = got.facts.map((f) => f.id);
     }

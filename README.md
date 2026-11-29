@@ -230,7 +230,13 @@ says what was billed, and its hold stays counted.
 
 Needs pgvector in PostgreSQL (migration 0009). `scripts/db-local.sh start` makes the extension; Docker and CI use the image `pgvector/pgvector:pg16`. The plain owner cannot create it, so on a server you set up yourself run once, as the server's own account: `create extension vector` in the database and in `template1`.
 
-`pnpm meaning:fill --brain <slug>` gives a Brain's facts and passages their meaning with the model server at `HQ_MEANING_URL`. It is safe to repeat. The server itself comes in the next pull request.
+```sh
+pnpm meaning:fetch                       # once: BGE-M3 (2.3 GB) from Hugging Face, checked by sha256
+pnpm meaning:serve                       # the model on 127.0.0.1:8790 (HQ_MEANING_URL in .env)
+pnpm meaning:fill --brain <slug>         # give a Brain's facts and passages their meaning. Safe to repeat
+```
+
+The Answerer uses meaning when `HQ_MEANING_URL` is set and `config/search.yaml` says `meaning: true`. Otherwise it searches by words alone.
 
 ### Read one file
 
