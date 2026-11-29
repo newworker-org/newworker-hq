@@ -409,7 +409,13 @@ export function amountsOf(text: string): Amount[] {
     )
       scale = "milyon";
     // The code TRY, in capitals, before or after the number.
-    if (currency === null && (/^\s*TRY(?![\p{L}])/u.test(tail) || /(?:^|[^\p{L}])TRY$/u.test(lead)))
+    if (
+      currency === null &&
+      (/^\s*TRY(?![\p{L}])/u.test(tail) ||
+        /(?:^|[^\p{L}])TRY$/u.test(lead) ||
+        // "5 million TRY": the code after a scale word.
+        (scale !== "" && /^\s*\p{L}+\s+TRY(?![\p{L}])/u.test(tail)))
+    )
       currency = "TRY";
     const base = scaled(num);
     const n = Number(num);

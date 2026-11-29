@@ -202,4 +202,25 @@ describe("units in the number test", () => {
       run("Örnek A.Ş. 5m yüksekliğinde duvar yaptı.", "Örnek A.Ş. 5 milyon TL harcadı."),
     ).toEqual(refused("unit_not_in_quote"));
   });
+
+  it("reads TRY after a scale word in a statement", () => {
+    expect(
+      run("Örnek Ltd. was fined 5 million USD last year.", "Örnek Ltd. was fined 5 million TRY."),
+    ).toEqual(refused("unit_differs"));
+    expect(
+      run("Örnek Ltd. was fined 5 million TL last year.", "Örnek Ltd. was fined 5 million TRY.").ok,
+    ).toBe(true);
+  });
+  it("refuses a currency that drops the scale word the quote carries", () => {
+    expect(run("Örnek A.Ş. 5 milyon TL ödedi geçen yıl.", "Örnek A.Ş. 5 TL ödedi.")).toEqual(
+      refused("unit_differs"),
+    );
+    expect(run("Örnek A.Ş. 5 milyar dolar ödedi geçen yıl.", "Örnek A.Ş. 5 dolar ödedi.")).toEqual(
+      refused("unit_differs"),
+    );
+    // No unit at all stays as before; a quote that has the bare number as well passes.
+    expect(run("Örnek A.Ş. 5 milyon TL ödedi geçen yıl.", "Örnek A.Ş. 5 ödedi.").ok).toBe(true);
+    expect(run("Örnek A.Ş. 5 TL ve 5 milyon TL ödedi.", "Örnek A.Ş. 5 TL ödedi.").ok).toBe(true);
+    expect(run("Örnek A.Ş. 5 TL ödedi geçen yıl.", "Örnek A.Ş. 5 TL ödedi.").ok).toBe(true);
+  });
 });

@@ -44,6 +44,10 @@ export function unitProblem(statement: string, evidence: string): UnitProblem | 
   for (const a of amountsOf(statement)) {
     const there = have.filter((h) => h.num === a.num);
     if (there.length === 0) continue;
+    // A currency with the scale word dropped is another amount ("5 TL" for "5 milyon TL"). A number
+    // with no unit at all is left to the Checker.
+    if (unitOf(a, "currency") !== "" && a.scale === "" && there.every((h) => h.scale !== ""))
+      return "unit_differs";
     for (const family of FAMILIES) {
       const said = unitOf(a, family);
       if (said === "") continue;
