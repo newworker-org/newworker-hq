@@ -15,7 +15,7 @@ const passage = (text: string, ref = "p1"): SentPassage => ({
   recordDate: null,
   text,
   facts: [],
-  anchor: "anchor",
+  anchors: ["anchor"],
 });
 const TEXT = "Örnek Yapı A.Ş. teminat mektubu tutarı 2.500.000 TL olarak belirlendi.";
 const fact = (over: Partial<PacketFact> = {}): PacketFact => ({

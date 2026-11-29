@@ -252,7 +252,7 @@ export type AnswerPacket = {
   /** Every fact the model was shown. */
   seen: string[];
   /**
-   * The highest-level fact of the record of each passage the model saw, put in as "seen" so the
+   * Every fact of the record of each passage the model saw, put in as "seen" so the
    * answer's level, worked out from the facts of the packet, is never below the passage's.
    */
   anchors?: string[];

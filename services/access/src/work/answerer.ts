@@ -520,7 +520,7 @@ export const answerer: Handler = async (task, card, tools) => {
     },
     {
       seen: packet.map((f) => f.id),
-      anchors: sentPassages.map((p) => p.anchor),
+      anchors: sentPassages.flatMap((p) => p.anchors),
       used,
       gap,
     },

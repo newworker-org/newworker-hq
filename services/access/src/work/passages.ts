@@ -17,7 +17,8 @@ export type SentPassage = {
   text: string;
   /** The refs of the sent facts that were read from this passage. */
   facts: string[];
-  anchor: string;
+  /** Every fact of the passage's record: they go in the packet as seen (see data/passages.ts). */
+  anchors: string[];
 };
 
 /** A quote of a passage must hold at least this many words (call: a lone word proves little). */
@@ -68,7 +69,7 @@ export function trimPassages(
     recordDate: p.recordDate,
     text: windowOf(p.body, words),
     facts: [...facts].filter(([, f]) => f.passageId === p.id).map(([ref]) => ref),
-    anchor: p.anchor,
+    anchors: p.anchors,
   }));
 }
 

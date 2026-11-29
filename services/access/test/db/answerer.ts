@@ -621,7 +621,8 @@ export function answerTests() {
         await fact(`Örnek Kalabalık A.Ş. ${i + 1} numaralı depoyu açtı.`, { thing: t });
       said = { sort: { names: ["Örnek Kalabalık A.Ş."], words: [], kind: "count" } };
       const r = await ask({ question: "Örnek Kalabalık A.Ş. kaç depo açtı?" });
-      expect(seen(r)).toHaveLength(40);
+      // S1: the passages of the record add every fact of it as "seen" (45 rows here, one record).
+      expect(seen(r)).toHaveLength(45);
       const body = sentOf("ANSWER")[0] ?? "";
       const packet = JSON.parse(
         body.slice(body.indexOf("<data>") + 6, body.indexOf("</data>")),
@@ -721,7 +722,12 @@ export function answerTests() {
       });
       said = { sort: { names: ["Örnek Merkez A.Ş."], words: [], kind: "lookup" } };
       const low = await ask({ level: 2 });
-      expect(seen(low).map((x) => x.claim_id)).toEqual([own]);
+      // (S1: "seen" also holds every fact of the record of a passage that was sent, so the packet
+      // of facts is read from the request.)
+      expect(packetOf().facts.map((f) => f.statement)).toEqual([
+        "Örnek Merkez A.Ş. Sivas'ta depo açtı.",
+      ]);
+      expect(seen(low).map((x) => x.claim_id)).not.toContain(link);
       fake.sent.length = 0;
       said = { sort: { names: ["Örnek Merkez A.Ş."], words: [], kind: "lookup" } };
       const high = await ask({ level: 4 });
@@ -921,6 +927,23 @@ export function answerTests() {
       said = { sort: { names: [], words: ["abonelik"], kind: "lookup" } };
       const b = await ask({ level: 4, question: "Abonelik bedeli?" });
       expect(b.answer?.sensitivity).toBe(3);
+    });
+
+    it("S1: a later rise of any fact of the record, not only the highest, raises the answer", async () => {
+      await reset();
+      const src = await lone("Örnek kira artışı açıklandı: yüzde 10 olarak yazıldı.");
+      const other = await fact("Örnek ek kayıt başka bir şey söyler.", { record: src.record });
+      said = { sort: { names: [], words: ["kira"], kind: "lookup" } };
+      const a = await ask({ level: 4, question: "Kira artışı?" });
+      expect(a.answer?.sensitivity).toBe(2);
+      expect(seen(a).map((x) => x.claim_id)).toEqual(expect.arrayContaining([src.claim, other]));
+      await asOwner("update claim set sensitivity_stated = 4 where id = $1", [other], true);
+      const now = await asOwner<{ sensitivity: number }>(
+        "select sensitivity::int from answer where id = $1",
+        [a.answer?.id],
+        true,
+      );
+      expect(now[0]?.sensitivity).toBe(4);
     });
 
     it("S1: a passage above the asker's level, or with a fact outside their view, is never sent", async () => {
