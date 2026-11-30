@@ -136,4 +136,32 @@ describe("counting and picking", () => {
     expect(pick(r, all).picked).toBe(lowSimple);
     expect(plain).not.toBe(lowSimple);
   });
+
+  it("the line for own-words facts is 147: a cell at 147 may be picked when the plain cell has 148, one at 146 may not", () => {
+    const winner = all.findIndex(
+      (c) => c.wordWeight === 1 && c.k === 20 && c.rewrites === "meaning+words" && !c.cut,
+    );
+    const mk = (factOwn: number) => {
+      // 148 own-words questions: the plain cell finds all 148 facts, the cell under test finds `factOwn`; it finds every
+      // passage in the best 20, the plain cell finds the same own-words passages but fewer reworded ones.
+      const own = Array.from({ length: 148 }, (_, q) =>
+        all.map((_c, i) => ({
+          mode: "own_words" as const,
+          fact: i === winner && q >= factOwn ? 50 : 1,
+          passage: 1,
+        })),
+      );
+      const reworded = Array.from({ length: 10 }, () =>
+        all.map((_c, i) => ({
+          mode: "reworded" as const,
+          fact: 1,
+          passage: i === winner ? 1 : 30,
+        })),
+      );
+      return rows([...own, ...reworded]);
+    };
+    expect(count(mk(148), plain, "fact", 40).own_words.hit).toBe(148);
+    expect(pick(mk(147), all).picked).toBe(winner);
+    expect(pick(mk(146), all).picked).not.toBe(winner);
+  });
 });

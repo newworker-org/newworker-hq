@@ -770,6 +770,14 @@ export function answerTests() {
       expect(filled.ok).toBe(true);
       const saved = deps;
       try {
+        // No meaning server: the setting says rewrites, but no rewrite call is made (it would be paid for, never used).
+        deps = { ...deps, search: { ...PLAIN_SEARCH, rewrites: true, rewriteWords: true } };
+        fake.sent.length = 0;
+        said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" } };
+        const none = await ask({ question: "Dinlenme hakkı nedir?" });
+        expect(none.ran).toMatchObject({ kind: "ran", state: "done" });
+        expect(fake.sent.map(userText).filter((t) => t.startsWith("REWRITE:"))).toHaveLength(0);
+        deps = saved;
         deps = {
           ...deps,
           clock: meaningDay,

@@ -431,7 +431,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     log,
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
   });
-  const searchConfig = deps.search ?? PLAIN_SEARCH;
+  // With no meaning server the rewrites would be paid for and never searched: they are off.
+  const asked = deps.search ?? PLAIN_SEARCH;
+  const searchConfig: SearchConfig = deps.meaning
+    ? asked
+    : { ...asked, rewrites: false, rewriteWords: false };
   const meaning = deps.meaning
     ? createMeaning({ data, provider: deps.meaning, cards, clock, log })
     : null;

@@ -237,5 +237,7 @@ describe("search by meaning (V1)", () => {
     expect(lists.words.map((p) => p.id)).not.toContain(byCut);
     expect(lists.cut.map((p) => p.id)).toContain(byCut);
     expect(lists.cut.map((p) => p.id)).not.toContain(hidden);
+    // The meaning lists are inside the view too: the hidden passage takes no place in them.
+    expect(lists.meanings.flat()).not.toContain(hidden);
   });
 });
