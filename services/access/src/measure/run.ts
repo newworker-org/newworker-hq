@@ -34,6 +34,7 @@ import {
   writeYaml,
 } from "./file.js";
 import { foundIn, named, rankSpread, type Source, say as sayTally, tally } from "./score.js";
+import { addKinds, countKinds, readTags, refusedTags, type Tags } from "./tags.js";
 import { SKIPS } from "./write.js";
 
 export type Parts = { data: Data; measure: MeasureData };
@@ -244,12 +245,32 @@ export const asSource = (q: Question): Source => ({
   hash: q.file_hash,
 });
 
+/** The tag list given with --tags, or null. A list that is in the repository or unreadable stops the command (text says why). */
+export function tagsFrom(path: string | undefined, say: Say): Tags | null | "stop" {
+  if (!path) return null;
+  const refused = refusedTags(path);
+  if (refused) {
+    say(refused);
+    return "stop";
+  }
+  try {
+    return readTags(path);
+  } catch (e) {
+    say(
+      `The tag list could not be read: ${e instanceof Error ? e.message.slice(0, 200) : "unknown"}`,
+    );
+    return "stop";
+  }
+}
+
 export async function found(
   parts: Parts,
   loop: LoopDeps,
-  input: { slug: string; file: string; level?: number; sections?: string[] },
+  input: { slug: string; file: string; level?: number; sections?: string[]; tags?: string },
   say: Say,
 ): Promise<number> {
+  const tags = tagsFrom(input.tags, say);
+  if (tags === "stop") return 1;
   const out = resultsPathOf(input.file);
   const refused = refusedPath(out);
   if (refused) {
@@ -285,6 +306,8 @@ export async function found(
     passage_via?: string | null;
     /** Facts the words alone put in the best 40 that the mix pushed out of it. */
     pushed_out?: number;
+    /** With a tag list: how many of the passages sent came from each kind of record. */
+    sent_kinds?: Record<string, number>;
     error?: string;
   }[] = [];
   for (const [i, q] of file.questions.entries()) {
@@ -370,6 +393,14 @@ export async function found(
       passage_via:
         passageHit === true ? (sent.find((p) => p.id === sourcePassage)?.via ?? null) : null,
       pushed_out: pushedOut,
+      ...(tags
+        ? {
+            sent_kinds: countKinds(
+              sent.map((p) => p.recordId),
+              tags,
+            ),
+          }
+        : {}),
     });
     if ((i + 1) % 25 === 0) say(`  ${i + 1} of ${file.questions.length} questions sorted`);
   }
@@ -397,6 +428,17 @@ export async function found(
     meaning_questions: meaningRows,
     found_by: viaTally,
     word_hits_pushed_out_of_best_40: rows.reduce((n, r) => n + (r.pushed_out ?? 0), 0),
+    ...(tags
+      ? {
+          passages_sent_by_kind: rows.reduce(
+            (all, r) => addKinds(all, r.sent_kinds ?? {}),
+            {} as Record<string, number>,
+          ),
+          questions_with_a_look_alike_sent: rows.filter(
+            (r) => (r.sent_kinds?.["look-alike"] ?? 0) > 0,
+          ).length,
+        }
+      : {}),
   };
   await writeYaml(out, {
     ...readResults(out),
@@ -472,7 +514,14 @@ export function usedSubset(questions: readonly Question[], n: number, seed: numb
 export async function used(
   parts: Parts,
   loop: LoopDeps,
-  input: { slug: string; file: string; n?: number; level?: number; sections?: string[] },
+  input: {
+    slug: string;
+    file: string;
+    n?: number;
+    level?: number;
+    sections?: string[];
+    tags?: string;
+  },
   say: Say,
 ): Promise<number> {
   const out = resultsPathOf(input.file);
@@ -481,6 +530,8 @@ export async function used(
     say(refused);
     return 1;
   }
+  const tags = tagsFrom(input.tags, say);
+  if (tags === "stop") return 1;
   const file = readQuestions(input.file);
   const s = await start(parts, loop, input.slug, say);
   if (!s) return 1;
@@ -496,6 +547,8 @@ export async function used(
     hit: boolean | null;
     said_known: boolean | null;
     known: number;
+    /** With a tag list: how many of the records the Known sentences cite are of each kind. */
+    cited_kinds?: Record<string, number>;
     error?: string;
   }[] = [];
   for (const [i, q] of subset.entries()) {
@@ -550,6 +603,7 @@ export async function used(
       hit: named(asSource(q), named_, own.has(q.fact)),
       said_known: answer.known.length > 0,
       known: answer.known.length,
+      ...(tags ? { cited_kinds: countKinds([...new Set(named_.map((d) => d.record))], tags) } : {}),
     });
     if ((i + 1) % 10 === 0) say(`  ${i + 1} of ${subset.length} answers done`);
   }
@@ -580,6 +634,17 @@ export async function used(
         together: t.together,
         not_scored: t.not_scored,
         said_something: said,
+        ...(tags
+          ? {
+              answers_citing_a_look_alike: rows.filter(
+                (r) => (r.cited_kinds?.["look-alike"] ?? 0) > 0,
+              ).length,
+              cited_records_by_kind: rows.reduce(
+                (all, r) => addKinds(all, r.cited_kinds ?? {}),
+                {} as Record<string, number>,
+              ),
+            }
+          : {}),
       },
       cost_usd: cost,
       results: rows,

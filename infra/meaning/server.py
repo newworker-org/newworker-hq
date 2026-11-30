@@ -27,6 +27,7 @@ MAX_BODY = 1_000_000
 MAX_TOKENS = 512
 DIM = 1024
 
+BUILD = (Path(__file__).parent / "BUILD.txt").read_text(encoding="utf-8").strip()
 folder = Path(os.environ.get("HQ_MEANING_DIR", Path.home() / ".cache" / "hq-meaning")) / "bge-m3"
 tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
 tokenizer.enable_padding(pad_id=1, pad_token="<pad>")
@@ -57,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
-            self.reply(200, {"ok": True})
+            self.reply(200, {"ok": True, "build": BUILD})
         else:
             self.reply(404, {"error": "not found"})
 

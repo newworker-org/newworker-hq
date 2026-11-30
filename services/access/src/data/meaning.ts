@@ -38,6 +38,21 @@ export async function rowsWithoutMeaning(
   );
 }
 
+/** The text the model is given for each of these passages of the Brain (a passage of another Brain is not answered). */
+export async function passageTexts(
+  tx: Tx,
+  brainId: string,
+  ids: string[],
+): Promise<{ id: string; text: string }[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<{ id: string; text: string }>(
+      `select c.id::text as id, left(c.body, $3) as text
+         from passage c where c.brain_id = $1 and c.id = any($2::uuid[])`,
+      [brainId, ids, MEANING_TEXT_CHARS],
+    ),
+  );
+}
+
 /** Gives each row its meaning. A row of another Brain is not touched. Answers how many rows changed. */
 export async function writeMeanings(
   tx: Tx,

@@ -16,6 +16,7 @@ from db_support import (
     in_db,
     one,
     owner,
+    record_row,
     steps_of,
     task_row,
     unique,
@@ -363,3 +364,25 @@ async def test_a_task_with_no_brain_still_numbers_its_steps(h: Harness) -> None:
     row = await one("select count(*) as n from run_step where task_id = $1", task.id)
     assert row["n"] == 3
     assert await h.data.end_task(task, "failed", "Örnek")
+
+
+@in_db
+async def test_a_file_kept_for_passages_only_starts_no_follow_up(h: Harness) -> None:
+    """B3: the bulk of a big Brain is read into passages and no Reader follows it. The mark is
+    record.meta.passages_only = "yes". The same file kept without the mark does start one."""
+    cards = h.store.root.parent / "workers"
+    sorter = unique("ornek-sirala")
+    card_file(cards, sorter, ["record.parsed"])
+    await card_row(sorter, ["record.parsed"])
+    brain = await h.brain()
+    bulk = await h.drop(brain, "toplu.txt", NOTE, meta={"passages_only": "yes"})
+    plain = await h.drop(brain, "tek.txt", NOTE + b"2")
+    bulk_task, plain_task = await h.task(brain, bulk), await h.task(brain, plain)
+    assert await h.runner(workers_dir=cards).run_once()
+    assert await h.runner(workers_dir=cards).run_once()
+    for record in (bulk, plain):
+        assert (await record_row(record))["state"] == "parsed"
+        assert await one("select count(*)::int as n from passage where record_id = $1", record)
+    assert await follow_ups_of(bulk_task) == []
+    assert [f["worker"] for f in await follow_ups_of(plain_task)] == [sorter]
+    assert "queued" not in [s["verb"] for s in await steps_of(bulk_task)]

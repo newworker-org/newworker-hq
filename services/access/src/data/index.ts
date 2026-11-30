@@ -27,6 +27,7 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
+import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { liveSteps } from "./live.js";
@@ -47,7 +48,13 @@ import {
   queueMatchTask,
   undoMerge,
 } from "./match.js";
-import { type MeaningKind, meaningCounts, rowsWithoutMeaning, writeMeanings } from "./meaning.js";
+import {
+  type MeaningKind,
+  meaningCounts,
+  passageTexts,
+  rowsWithoutMeaning,
+  writeMeanings,
+} from "./meaning.js";
 import {
   busyLock,
   type Hold,
@@ -441,6 +448,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     writeMeanings: (brainId: string, kind: MeaningKind, rows: { id: string; vector: string }[]) =>
       work(pool, (tx) => writeMeanings(tx, brainId, kind, rows)),
     meaningCounts: (brainId: string) => work(pool, (tx) => meaningCounts(tx, brainId)),
+    staleFileRecords: (brainId: string) => work(pool, (tx) => staleFileRecords(tx, brainId)),
+    passageTexts: (brainId: string, ids: string[]) =>
+      work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */
     findPassages: (
       brainId: string,

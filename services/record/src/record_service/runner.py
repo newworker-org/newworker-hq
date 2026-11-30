@@ -106,6 +106,11 @@ def handover_for(reading: Reading) -> str:
     return f"Not read: {reading.reason}."
 
 
+PASSAGES_ONLY = "passages_only"
+"""The record.meta key that pnpm file:keep --passages-only sets. Value "yes": the record is read
+into passages and no worker is started after it (no Reader)."""
+
+
 class Runner:
     def __init__(
         self,
@@ -372,13 +377,15 @@ class Runner:
         )
         if key is not None:
             await keep_text(self.storage, key, outcome.text)
+        # A file kept with "passages only" (record.meta) is read into passages and starts no Reader.
+        passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
         written, started = await self.data.write_reading(
             task,
             record.id,
             outcome,
             text_key=key,
             handover=handover_for(outcome),
-            follow_ups=self.follow_ups,
+            follow_ups=() if passages_only else self.follow_ups,
         )
         if written == "written":
             await self.data.add_step(
