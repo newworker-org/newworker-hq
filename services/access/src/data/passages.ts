@@ -49,18 +49,43 @@ export type PacketPassage = {
   via?: Via;
 };
 
-/** The passages the asker may see: the rule above. Takes $1 brain, $2 level, $3 areas. */
-const VISIBLE = `select p.id, p.record_id, p.body, p.words, p.words_plain, r.title, r.doc_date,
-         (select array_agg(c.id::text order by c.id) from claim c
-           where c.brain_id = $1 and c.record_id = p.record_id) as anchors
-    from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
-   where p.brain_id = $1 and p.sensitivity <= $2
+/** The rule above, as a condition on passage p. Takes $1 brain, $2 level, $3 areas. */
+const SEEN = `p.brain_id = $1 and p.sensitivity <= $2
      and exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id)
      and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id
                         and not coalesce(c.sensitivity <= $2 and c.section_code = any($3::text[]), false))
      and not exists (select 1 from claim c join thing t on t.brain_id = c.brain_id and t.id in (c.about_id, c.to_id)
                       where c.brain_id = $1 and c.record_id = p.record_id
                         and not coalesce(t.sensitivity <= $2 and t.section_code = any($3::text[]), false))`;
+
+const COLUMNS = `p.id, p.record_id, p.body, p.words, p.words_plain, r.title, r.doc_date,
+         (select array_agg(c.id::text order by c.id) from claim c
+           where c.brain_id = $1 and c.record_id = p.record_id) as anchors
+    from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id`;
+
+/** The passages the asker may see: the rule above. Takes $1 brain, $2 level, $3 areas. */
+const VISIBLE = `select ${COLUMNS} where ${SEEN}`;
+
+/** The statements share one list of parameters; this names $2 and $3 so the database knows their types. */
+const ASKER_PARAMS = "$2::int is not null and $3::text[] is not null";
+
+/**
+ * The same passages, from their ids. A search sends several statements; the rule is worked out once, for the
+ * ids ("visibleIds"), and each statement reads the passages of those ids, which are the visible ones and no
+ * other. The ids are parameter number n (an array).
+ */
+const visibleOf = (n: number) =>
+  `select ${COLUMNS} where p.brain_id = $1 and p.id = any($${n}::uuid[]) and ${ASKER_PARAMS}`;
+
+/** The ids of the passages the asker may see (the rule above), worked out once for one search. */
+async function visibleIds(tx: Tx, brainId: string, view: AskerView): Promise<string[]> {
+  const rows = await tx.query<{ id: string }>(`select p.id::text from passage p where ${SEEN}`, [
+    brainId,
+    view.level,
+    view.sections,
+  ]);
+  return rows.map((r) => r.id);
+}
 
 type PassageRow = {
   id: string;
@@ -104,6 +129,8 @@ export type PassageLists = {
   meanings: string[][];
   /** The passages the question's words cut to their first letters reach (only when asked: the grid's retest). */
   cut: PacketPassage[];
+  /** The ids of every passage the asker may see: the rule, worked out once for this search. */
+  visible: string[];
 };
 
 /** The passages one set of words reaches, best first, inside the asker's view (the rule above). */
@@ -111,6 +138,7 @@ async function wordRoad(
   tx: Tx,
   brainId: string,
   view: AskerView,
+  ids: string[],
   terms: string[],
   cut: number | null = null,
 ): Promise<PacketPassage[]> {
@@ -119,14 +147,14 @@ async function wordRoad(
     (w) => w.length > 0,
   );
   if (words.length === 0) return [];
-  const q = wordQueries("w.word", latinSql("w.word", 6, 7), cut === null ? null : 8);
+  const q = wordQueries("w.word", latinSql("w.word", 6, 7), cut === null ? null : 9);
   const rows = await tx.query<PassageRow>(
     // q: the question's words, each on its own. m: one pass over the passages in view, the
     // words each holds (exact, and in plain letters). wt: a word's weight from how many hold it.
     `with q as materialized (
          select w.i, ${q.ex} as ex, ${q.pl} as pl
            from unnest($4::text[]) with ordinality as w(word, i)),
-       v as materialized (${VISIBLE}),
+       v as materialized (${visibleOf(8)}),
        n as (select count(*)::float8 as n from v),
        m as materialized (
          select * from (
@@ -160,6 +188,7 @@ async function wordRoad(
       PASSAGE_FETCH_CAP,
       LATIN_FROM,
       LATIN_TO,
+      ids,
       ...(cut === null ? [] : [cut]),
     ],
   );
@@ -175,9 +204,11 @@ async function listsOf(
   // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
   // Off for this transaction only.
   await tx.query("select set_config('jit', 'off', true)");
-  const words = await wordRoad(tx, brainId, view, search.words);
+  const ids = await visibleIds(tx, brainId, view);
+  const words = await wordRoad(tx, brainId, view, ids, search.words);
   const also: PacketPassage[][] = [];
-  for (const terms of search.alsoWords ?? []) also.push(await wordRoad(tx, brainId, view, terms));
+  for (const terms of search.alsoWords ?? [])
+    also.push(await wordRoad(tx, brainId, view, ids, terms));
   // The nearest passages inside the same rule (exact order, no index), for each vector. A passage with no
   // meaning is in the word lists only.
   const vectors = asVectors(search.meaning);
@@ -185,15 +216,17 @@ async function listsOf(
   if (vectors.length > 0) {
     const nearest = await tx.query<{ i: number; id: string }>(
       nearestSql(
-        `with v as materialized (${VISIBLE}),`,
+        `with v as materialized (select p.id from passage p where p.brain_id = $1 and p.id = any($6::uuid[]) and ${ASKER_PARAMS}),`,
         "(select p.id, p.meaning from v join passage p on p.brain_id = $1 and p.id = v.id)",
       ),
-      [brainId, view.level, view.sections, vectors, MEANING_DEPTH],
+      [brainId, view.level, view.sections, vectors, MEANING_DEPTH, ids],
     );
     for (const r of nearest) meanings[r.i - 1]?.push(r.id);
   }
-  const cut = search.cutTo ? await wordRoad(tx, brainId, view, search.words, search.cutTo) : [];
-  return { words, also, meanings, cut };
+  const cut = search.cutTo
+    ? await wordRoad(tx, brainId, view, ids, search.words, search.cutTo)
+    : [];
+  return { words, also, meanings, cut, visible: ids };
 }
 
 /** The lists of one search, in the asker's view. */
@@ -231,10 +264,10 @@ export async function findPassages(
     const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
     if (missing.length > 0) {
       const more = await tx.query<PassageRow>(
-        `with v as materialized (${VISIBLE})
+        `with v as materialized (${visibleOf(5)})
          select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchors, 0::float8 as score
            from v where v.id = any($4::uuid[])`,
-        [brainId, view.level, view.sections, missing],
+        [brainId, view.level, view.sections, missing, lists.visible],
       );
       for (const r of more) have.set(r.id, toPassage(r));
     }
