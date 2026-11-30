@@ -190,7 +190,17 @@ export function readCited(
     const wide = cites.map((c) => `${c.title} ${bodyWithoutReplaced(c)}`).join(" ");
     const against = (text: string) =>
       sentenceMismatch({ sentence: lowerFirst(sentence, text), facts: [evidence(text)] });
-    const hard = (p: Problem | null) => p !== null && !SOFT.has(problemKind(p.why));
+    // Only a name or a denial is soft. A dropped hedge reads like a denial in problemKind, but the
+    // check says it is a hedge, and that refuses.
+    const hard = (p: Problem | null) =>
+      p !== null && !(p.kind === "other" && SOFT.has(problemKind(p.why)));
+    // The old name of a refusal by its kind of check: number or date.
+    const label = (p: Problem) =>
+      p.kind === "other" || p.kind === "sum"
+        ? problemKind(p.why)
+        : p.kind.startsWith("date")
+          ? "date"
+          : "number";
     let found = against(held);
     if (hard(found)) found = against(wide);
     if (found !== null && !hard(found)) {
@@ -199,7 +209,7 @@ export function readCited(
       found = null;
     }
     if (found !== null) {
-      const kind = problemKind(found.why);
+      const kind = label(found);
       counts.refused[kind] = (counts.refused[kind] ?? 0) + 1;
       counts.refused_why[found.kind] = (counts.refused_why[found.kind] ?? 0) + 1;
       out.refused.push({ sentence, why: `code check (${kind}): ${found.why}` });

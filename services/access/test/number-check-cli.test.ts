@@ -42,6 +42,26 @@ describe("pnpm engine:number-check sheet", () => {
     expect(shapeOf('the number word "bes" is not in its fact').shape).toBe("number_word");
     expect(shapeOf("the date 2027-02-01 is not in its fact").couldClear).toBe(false);
   });
+  it("q1 refuses a cap above $0.50, and a missing database login, before anything else", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "n2-"));
+    const file = join(dir, "q.yaml");
+    writeFileSync(file, "questions: []\n");
+    const base = [
+      "q1",
+      "--file",
+      file,
+      "--brain",
+      "örnek",
+      "--by",
+      "a@örnek.example",
+      "--out",
+      dir,
+    ];
+    expect(await engineNumberCheck({}, [...base, "--cap-usd", "0.6"], () => {})).toBe(2);
+    const lines: string[] = [];
+    expect(await engineNumberCheck({}, base, (l) => lines.push(l))).toBe(2);
+    expect(lines.join("\n")).toMatch(/ACCESS_DATABASE_URL/);
+  });
   it("refuses a path that is not there", async () => {
     expect(await engineNumberCheck({}, ["sheet", "/nowhere/x.yaml"], () => {})).toBe(1);
   });

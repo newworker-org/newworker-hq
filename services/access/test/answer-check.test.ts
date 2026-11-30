@@ -587,7 +587,7 @@ describe("round 1 of the review: the attacks that passed", () => {
   describe("number words", () => {
     it("refuses a number word the fact does not have, takes the same one", () => {
       expect(pair("Örnek A.Ş. üç ofis açtı.", "Örnek A.Ş. iki ofis açtı.")).toMatch(
-        /number word "iki"/,
+        /number 2 is not/,
       );
       expect(pair("Örnek A.Ş. üç ofis açtı.", "Örnek A.Ş. üç ofis açtı.")).toBeNull();
       expect(pair("Örnek A.Ş. ikinci ofisi açtı.", "Örnek A.Ş. üçüncü ofisi açtı.")).toMatch(
@@ -758,7 +758,7 @@ describe("round 2 of the review: endings, units and number words", () => {
         pair("Örnek A.Ş. ortaklarından üçü ayrıldı.", "Örnek A.Ş. ortaklarından ikisi ayrıldı."),
       ).toMatch(/number word/);
       expect(pair("Örnek A.Ş. üçer kişi gönderdi.", "Örnek A.Ş. ikişer kişi gönderdi.")).toMatch(
-        /number word/,
+        /number 2 is not/,
       );
       expect(pair("Örnek A.Ş. üçü ayrıldı.", "Örnek A.Ş. üçü ayrıldı.")).toBeNull();
       expect(pair("Örnek A.Ş. üç ortak ayrıldı.", "Örnek A.Ş. üçü ayrıldı.")).toBeNull();
