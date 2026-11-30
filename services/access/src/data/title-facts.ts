@@ -1,0 +1,72 @@
+// One true fact for each passages-only record (task B3b, the test Brain only).
+//
+// A record kept with --passages-only has passages and no fact, and the rule for who sees a passage
+// (data/passages.ts, rule 2) hides a record with no fact. So the loader gives each such record ONE fact made by
+// code, with no model call: its title line, quoted word for word from its first passage. The fact is written in
+// the same tables and the same way as any other (a claim of the record's Brain; the database works out its level
+// from its record, so a record at a hidden level gives a fact at that level and stays hidden from a lower asker).
+// It is a draft: nothing checked it, and it is never shown as checked. SQL takes parameters only.
+
+import { inBrain, type Tx } from "./tx.js";
+
+export const TITLE_FACT_MARK = "passages_only";
+/** The longest title line taken, in characters. The quote is cut here, so it is still a piece of the passage. */
+export const TITLE_MAX = 160;
+
+export type TitleFactSource = { recordId: string; passageId: string; body: string };
+
+/**
+ * The title line of a passage: its first line that holds a letter or a digit, without leading "#" marks, cut at
+ * TITLE_MAX. A piece of the passage word for word (null when the passage has no such line).
+ */
+export function titleLine(body: string): string | null {
+  for (const raw of body.split("\n")) {
+    const line = raw.replace(/^\s*#{1,6}\s+/, "").trim();
+    if (/[\p{L}\p{N}]/u.test(line)) {
+      const cut = line.length > TITLE_MAX ? line.slice(0, TITLE_MAX).trimEnd() : line;
+      return body.includes(cut) ? cut : null;
+    }
+  }
+  return null;
+}
+
+/** Up to "limit" passages-only records of the Brain with no fact yet, each with its first passage (id order). */
+export async function recordsWithoutFact(
+  tx: Tx,
+  brainId: string,
+  limit: number,
+): Promise<TitleFactSource[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<TitleFactSource>(
+      `select r.id::text as "recordId", p.id::text as "passageId", p.body
+         from record r
+         join lateral (select id, body from passage q where q.brain_id = $1 and q.record_id = r.id
+                        order by q.page nulls first, q.start_char nulls first, q.id limit 1) p on true
+        where r.brain_id = $1 and r.meta ->> $3 = 'yes'
+          and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = r.id)
+        order by r.id limit $2`,
+      [brainId, limit, TITLE_FACT_MARK],
+    ),
+  );
+}
+
+/** Writes the facts: a fact of kind "fact", origin "import", about the Brain's own subject, in one area. */
+export async function writeTitleFacts(
+  tx: Tx,
+  brainId: string,
+  section: string,
+  facts: { recordId: string; passageId: string; title: string }[],
+): Promise<number> {
+  return inBrain(tx, brainId, async () => {
+    let written = 0;
+    for (const f of facts) {
+      const rows = await tx.query<{ id: string }>(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote)
+         values ($1, 'fact', $2, left($3, 48), $3, 'import', $4, $5, $3) returning id::text`,
+        [brainId, section, f.title, f.recordId, f.passageId],
+      );
+      written += rows.length;
+    }
+    return written;
+  });
+}
