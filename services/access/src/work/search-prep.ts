@@ -1,6 +1,6 @@
 // What an answer prepares before it searches (task S2): the sort of the question and three rewrites of it,
-// asked at the same time (neither waits for the other), then one call to the meaning door for the numbers of the
-// question and of each rewrite. One function, so the measure (task Q1) prepares exactly what an answer does.
+// asked at the same time (neither waits for the other). The question's own numbers come from the meaning door at the
+// same moment; the rewrites' numbers come in a second call, once the rewrites are read (task P2). One function, so the measure (task Q1) prepares exactly what an answer does.
 // The rewrite call has the job "sort" (the small model by route): no new job. The question goes in a data block.
 
 import { z } from "zod";
@@ -82,19 +82,51 @@ export async function rewriteQuestion(
 export const wordsOf = (t: string) =>
   [...new Set(t.match(/[\p{L}\p{N}]{4,}/gu) ?? [])].slice(0, REWRITE_WORDS);
 
+/** Milliseconds by part of the preparation (task P2). Null for a part that did not run. */
+export type PrepareMs = {
+  total: number;
+  sort: number;
+  rewrites: number | null;
+  /** The question's own meaning call, and the rewrites' (after the rewrites are read). */
+  meaningQuestion: number;
+  meaningRewrites: number | null;
+};
+
+const timed = async <T>(run: () => Promise<T>): Promise<{ value: T; ms: number }> => {
+  const from = Date.now();
+  const value = await run();
+  return { value, ms: Date.now() - from };
+};
+
 export async function prepareSearch(
   tools: Pick<Tools, "ask" | "step" | "brain">,
   instructions: string,
   question: string,
   search: SearchConfig,
-): Promise<Prepared> {
-  // Both calls are needed before the search and neither needs the other: sent together.
-  const [sorted, rewrites] = await Promise.all([
-    sortQuestion(tools, instructions, question),
-    search.meaning && search.rewrites ? rewriteQuestion(tools, question) : Promise.resolve([]),
+): Promise<Prepared & { ms: PrepareMs }> {
+  const from = Date.now();
+  // The sort, the rewrites and the question's own numbers need nothing from each other: all three start now
+  // (coordinator's call, task P2). The rewrites' numbers wait for the rewrites.
+  const [sort, rewritten, own] = await Promise.all([
+    timed(() => sortQuestion(tools, instructions, question)),
+    search.meaning && search.rewrites
+      ? timed(() => rewriteQuestion(tools, question))
+      : Promise.resolve(null),
+    timed(() => tools.brain.answers.meaningOf([question])),
   ]);
-  // One call for all the texts. The question is first: when the server is off or refuses, nothing is added.
-  const meant = await tools.brain.answers.meaningOf([question, ...rewrites]);
+  const sorted = sort.value;
+  const rewrites = rewritten?.value ?? [];
+  let meant = own.value;
+  let msRewrites: number | null = null;
+  // The question is first: when the server is off or refuses for it, nothing is added.
+  if (!("why" in meant) && rewrites.length > 0) {
+    const more = await timed(() => tools.brain.answers.meaningOf(rewrites));
+    msRewrites = more.ms;
+    // One refusal drops every meaning, as when one call made all the numbers: the words alone do the work and the
+    // step below says why (control thread's ruling, task P2).
+    if ("why" in more.value) meant = more.value;
+    else meant = { vector: meant.vector, vectors: [...meant.vectors, ...more.value.vectors] };
+  }
   if ("why" in meant && meant.why !== "off") {
     await tools.step({
       kind: "note",
@@ -109,5 +141,12 @@ export async function prepareSearch(
     rewrites,
     vectors: "vectors" in meant ? meant.vectors : null,
     alsoWords: "vectors" in meant && search.rewriteWords ? rewrites.map((r) => wordsOf(r)) : [],
+    ms: {
+      total: Date.now() - from,
+      sort: sort.ms,
+      rewrites: rewritten?.ms ?? null,
+      meaningQuestion: own.ms,
+      meaningRewrites: msRewrites,
+    },
   };
 }

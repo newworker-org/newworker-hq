@@ -126,7 +126,14 @@ const quartile = (xs: number[], q: number) => {
 export async function grid(
   parts: Parts,
   loop: LoopDeps,
-  input: { slug: string; file: string; level?: number; sections?: string[] },
+  input: {
+    slug: string;
+    file: string;
+    level?: number;
+    sections?: string[];
+    /** False: the question's passage word list is empty (task P2: are the sort's search words still needed?). */
+    sortWords?: boolean;
+  },
   say: Say,
 ): Promise<number> {
   const out = resultsPathOf(input.file);
@@ -168,7 +175,7 @@ export async function grid(
       cutTo: CUT_TO,
     });
     const passages = await parts.data.passageLists(s.brain.id, asker, {
-      words: passageWords(result.sorted),
+      words: input.sortWords === false ? [] : passageWords(result.sorted),
       meaning: result.vectors,
       alsoWords: result.alsoWords,
       cutTo: CUT_TO,
@@ -222,6 +229,7 @@ export async function grid(
     questions_file: input.file,
     grid: {
       asker,
+      sort_words: input.sortWords === false ? "off" : "on",
       questions_scored: rows.length,
       rewrites_unreadable: unread,
       plain_cell: nameOf(all[chosen.plain] as Cell),
@@ -237,7 +245,9 @@ export async function grid(
     },
   });
   const pct = (t: { of: number; hit: number }) => `${t.hit}/${t.of}`;
-  say(`Grid over ${rows.length} of ${file.questions.length} questions (counts only):`);
+  say(
+    `Grid over ${rows.length} of ${file.questions.length} questions (counts only), sort words ${input.sortWords === false ? "off" : "on"}:`,
+  );
   say(
     "cell | passage best 20 all, own, reworded | passage best 5 all | fact best 40 own, reworded",
   );

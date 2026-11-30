@@ -17,6 +17,7 @@ import { FIXED_SEED } from "../exam/random.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { DEFAULT_USED, found, make, used } from "../measure/run.js";
+import { timeAnswers } from "../measure/time.js";
 import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
@@ -30,7 +31,8 @@ const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--no-run]",
-  "  pnpm engine:measure grid  --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--no-run]",
+  "  pnpm engine:measure grid  --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--sort-words on|off] [--no-run]",
+  "  pnpm engine:measure time  --brain <slug> --questions <file> [--count <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
 ];
 const FLAGS = [
@@ -43,6 +45,7 @@ const FLAGS = [
   "--used",
   "--level",
   "--sections",
+  "--sort-words",
 ];
 
 export async function engineMeasure(
@@ -79,8 +82,16 @@ export async function engineMeasure(
     brain &&
     whole &&
     ((command === "make" && out) ||
-      ((command === "found" || command === "grid" || command === "used") && questions));
-  if (!ok || (level !== undefined && (level < 1 || level > 4))) return usage(say);
+      ((command === "found" || command === "grid" || command === "time" || command === "used") &&
+        questions));
+  const sortWordsFlag = v.get("--sort-words");
+  if (
+    !ok ||
+    (level !== undefined && (level < 1 || level > 4)) ||
+    (sortWordsFlag !== undefined && sortWordsFlag !== "on" && sortWordsFlag !== "off") ||
+    (command === "time" && count < 1)
+  )
+    return usage(say);
   const settings = readModelSettings(env);
   if (settings.anthropicApiKey === null) {
     say(`${settings.missing} No call was made. Put your Claude API key in .env, then try again.`);
@@ -123,7 +134,21 @@ export async function engineMeasure(
       return await found(parts, loop, { slug: brain, file: questions, level, sections }, say);
     }
     if (command === "grid" && questions) {
-      return await grid(parts, loop, { slug: brain, file: questions, level, sections }, say);
+      const sortWords = sortWordsFlag !== "off";
+      return await grid(
+        parts,
+        loop,
+        { slug: brain, file: questions, level, sections, sortWords },
+        say,
+      );
+    }
+    if (command === "time" && questions) {
+      return await timeAnswers(
+        parts,
+        loop,
+        { slug: brain, file: questions, count: int("--count", 10), level, sections },
+        say,
+      );
     }
     if (command === "used" && questions) {
       return await used(parts, loop, { slug: brain, file: questions, n, level, sections }, say);

@@ -686,6 +686,26 @@ export function namedRunTests() {
                 () => fake,
               ),
           ],
+          [
+            "grid",
+            (s) =>
+              engineMeasure(
+                env,
+                ["grid", "--brain", "ornek-none", "--questions", questions],
+                s,
+                () => fake,
+              ),
+          ],
+          [
+            "time",
+            (s) =>
+              engineMeasure(
+                env,
+                ["time", "--brain", "ornek-none", "--questions", questions, "--count", "1"],
+                s,
+                () => fake,
+              ),
+          ],
         ];
         for (const [label, run] of commands) {
           const said: string[] = [];

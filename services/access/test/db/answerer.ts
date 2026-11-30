@@ -219,11 +219,29 @@ export function answerTests() {
         error: string | null;
       }>("select verb, target, state, error from run_step where task_id = $1 order by n", [task]);
       // The passages sent: one step, verb "sent", the ids in its message.
-      const sent = await asOwner<{ message: { passages: string[] } | null }>(
+      const sent = await asOwner<{
+        message: {
+          passages: string[];
+          meaning?: boolean;
+        } | null;
+      }>(
         "select message from run_step where task_id = $1 and verb = 'sent' and target = 'passages'",
         [task],
       );
-      return { task, ran, answer, rows, steps, sentIds: sent[0]?.message?.passages ?? [] };
+      const timed = await asOwner<{ ms: number | null; message: Record<string, unknown> | null }>(
+        "select ms, message from run_step where task_id = $1 and verb = 'timed'",
+        [task],
+      );
+      return {
+        task,
+        ran,
+        answer,
+        rows,
+        steps,
+        timed,
+        sentIds: sent[0]?.message?.passages ?? [],
+        sentMessage: sent[0]?.message ?? null,
+      };
     }
     type Row = { claim_id: string; use: string; sentence: number | null };
     const seen = (r: { rows: Row[] }) => r.rows.filter((x) => x.use === "seen");
@@ -322,6 +340,16 @@ export function answerTests() {
         { n: 0, sentence: SRC, facts: [f], passages: [{ id: expect.any(String), quote: SRC }] },
       ]);
       expect(r.answer?.asked_by).toBe(by);
+      // Where the seconds went (task P2): one `timed` step, numbers only, with the parts that ran.
+      expect(r.timed).toHaveLength(1);
+      // `ms` is empty: the exam adds up run_step.ms of every step of an answer, and the whole would count twice.
+      expect(r.timed[0]?.ms).toBeNull();
+      expect(Object.keys(r.timed[0]?.message ?? {})).toEqual(
+        expect.arrayContaining(["prepare", "sort", "search", "answer_call", "write", "total"]),
+      );
+      expect(
+        Object.values(r.timed[0]?.message ?? {}).every((v) => v === null || typeof v === "number"),
+      ).toBe(true);
       // The uncited blocks are Thinking, not checked, and their number beside a cited one is a step.
       expect(r.answer?.thinking).toContain("Başka bir şey bilmiyorum.");
       expect(
@@ -401,6 +429,13 @@ export function answerTests() {
       expect(r.rows).toEqual([]);
       expect(answerCalls()).toEqual([]);
       expect(sentStep(r)).toEqual([]);
+      // Not found is timed too: one step, numbers only, no answer call.
+      expect(r.timed).toHaveLength(1);
+      expect(r.timed[0]?.ms).toBeNull();
+      expect(r.timed[0]?.message?.answer_call).toBeUndefined();
+      expect(
+        Object.values(r.timed[0]?.message ?? {}).every((v) => v === null || typeof v === "number"),
+      ).toBe(true);
       const gaps = await asOwner<{ kind: string; origin: string; trust: string; short: string }>(
         "select kind, origin, trust, short from claim where task_id = $1",
         [r.task],
@@ -724,7 +759,7 @@ export function answerTests() {
       }
     });
 
-    it("rewrites (S2): the sort and the rewrite are asked together, four texts get a meaning in one call, a rewrite finds a passage the question does not, an unreadable one adds nothing", async () => {
+    it("rewrites (S2): the sort and the rewrite are asked together, the question and then three rewrites get a meaning, a rewrite finds a passage the question does not, an unreadable one adds nothing", async () => {
       await reset();
       const holiday = await lone("Örnek Yapı yıllık izin on gün verir ve sene başında yazılır.");
       for (let i = 0; i < 3; i++)
@@ -795,12 +830,14 @@ export function answerTests() {
         fake.sent.length = 0;
         const on = await ask({ question: "Dinlenme hakkı nedir?" });
         expect(on.ran).toMatchObject({ kind: "ran", state: "done" });
-        expect(embedded).toEqual([4]);
+        // Two embed calls (task P2): the question alone, then the three rewrites.
+        expect(embedded).toEqual([1, 3]);
         const starts = (p: string) => fake.sent.map(userText).filter((t) => t.startsWith(p));
         expect(starts("SORT:")).toHaveLength(1);
         expect(starts("REWRITE:")).toHaveLength(1);
         // Weight 0 and the rewrite's meaning: the passage about leave comes first, though the question shares no word.
         expect(sentStep(on)[0]).toBe(holiday.passage);
+        expect(on.sentMessage).toMatchObject({ meaning: true });
         // An unreadable rewrite reply: the question's own lists still run, and a step says so.
         said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" }, rewrite: "no json" };
         embedded.length = 0;
@@ -808,6 +845,26 @@ export function answerTests() {
         expect(bad.ran).toMatchObject({ kind: "ran", state: "done" });
         expect(embedded).toEqual([1]);
         expect(bad.steps.some((x) => /rewrites were not used/.test(x.error ?? ""))).toBe(true);
+        expect(bad.sentMessage).toMatchObject({ meaning: true });
+        // The rewrites' meaning call fails: no meaning is used at all.
+        deps = {
+          ...deps,
+          meaning: {
+            ...concept,
+            embed: async (texts: string[]) => {
+              if (texts.length > 1) throw new Error("Örnek: the meaning server stopped");
+              return concept.embed(texts);
+            },
+          } as typeof concept,
+        };
+        said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" } };
+        const half = await ask({ question: "Dinlenme hakkı nedir?" });
+        expect(half.ran).toMatchObject({ kind: "ran", state: "done" });
+        // Words only, as before (control thread's ruling): the `sent` step says meaning false and a step says why.
+        expect(half.sentMessage).toMatchObject({ meaning: false });
+        expect(
+          half.steps.some((x) => /search by meaning was not used, words only/.test(x.error ?? "")),
+        ).toBe(true);
       } finally {
         deps = saved;
       }
@@ -925,6 +982,31 @@ export function answerTests() {
           ),
         ).toBe(true);
         expect(r.answer).toMatchObject({ found: false, known: [] });
+        // An answer call that failed is timed too: one step, the answer call among its parts.
+        expect(r.timed).toHaveLength(1);
+        expect(typeof r.timed[0]?.message?.answer_call).toBe("number");
+        expect(
+          Object.values(r.timed[0]?.message ?? {}).every(
+            (v) => v === null || typeof v === "number",
+          ),
+        ).toBe(true);
+      });
+      it("a step that cannot be written after the answer does not fail the answer", async () => {
+        await setup();
+        const write = data.writeStep;
+        // Every argument goes on: the money wrapper passes the hold to release with a model call's step.
+        data.writeStep = async (...args: Parameters<Data["writeStep"]>) => {
+          if (args[0].verb === "timed") throw new Error("Örnek: the step could not be written");
+          return write(...args);
+        };
+        try {
+          const r = await ask({ question: "Teminat mektubu tutarı nedir?" });
+          expect(r.ran).toMatchObject({ kind: "ran", state: "done" });
+          expect(r.answer).toMatchObject({ found: true });
+          expect(r.timed).toEqual([]);
+        } finally {
+          data.writeStep = write;
+        }
       });
       it("a sort cut twice: the question's own words are used", async () => {
         await setup();

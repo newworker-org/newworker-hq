@@ -9,12 +9,13 @@ import { PLAIN_SEARCH, type SearchConfig } from "../src/work/search-setting.js";
 const ON: SearchConfig = { ...PLAIN_SEARCH, rewrites: true };
 
 type Call = { system: string; content: string };
-function fakeTools(reply: (c: Call) => unknown) {
+function fakeTools(reply: (c: Call) => unknown, refuseRewriteMeaning = false) {
   const calls: Call[] = [];
   const steps: { error?: string | null; verb: string }[] = [];
   const embedded: string[][] = [];
   let open = 0;
   let together = 0;
+  const openAtEmbed: number[] = [];
   const tools = {
     async ask(input: { system?: unknown; messages: { content: unknown }[] }) {
       const call = { system: String(input.system), content: String(input.messages[0]?.content) };
@@ -43,13 +44,16 @@ function fakeTools(reply: (c: Call) => unknown) {
         async meaningOf(texts: string | string[]) {
           const t = Array.isArray(texts) ? texts : [texts];
           embedded.push(t);
+          // Records whether a sort or rewrite call was still open when this embed started.
+          openAtEmbed.push(open);
+          if (refuseRewriteMeaning && t.length > 1) return { why: "refused: cap" };
           const vectors = t.map((_, i) => `[${i}]`);
           return { vector: vectors[0], vectors };
         },
       },
     },
   } as unknown as Tools;
-  return { tools, calls, steps, embedded, together: () => together };
+  return { tools, calls, steps, embedded, openAtEmbed, together: () => together };
 }
 
 const sortOk = { names: [], words: ["izin"], kind: "lookup" };
@@ -61,14 +65,34 @@ const rewrites = {
 const answerFor = (c: Call) => (c.system === REWRITE_INSTRUCTIONS ? rewrites : sortOk);
 
 describe("prepareSearch", () => {
-  it("asks the sort and the rewrites together, then one meaning call for four texts", async () => {
+  it("asks the sort, the rewrites and the question's own numbers together, then the rewrites' numbers", async () => {
     const f = fakeTools(answerFor);
     const p = await prepareSearch(f.tools, "SORT card", "Örnek izin kaç gün?", ON);
     expect(f.together()).toBe(2);
-    expect(f.embedded).toEqual([["Örnek izin kaç gün?", ...Object.values(rewrites)]]);
+    expect(f.embedded).toEqual([["Örnek izin kaç gün?"], Object.values(rewrites)]);
+    // The question's own embed started while the sort and the rewrites were still open.
+    expect(f.openAtEmbed[0]).toBe(2);
+    expect(f.openAtEmbed[1]).toBe(0);
+    // The vectors are the question's, then the rewrites', as when one call made them.
+    expect(p.vectors).toEqual(["[0]", "[0]", "[1]", "[2]"]);
     expect(p.vectors).toHaveLength(4);
+    expect(p.ms.total).toBeGreaterThanOrEqual(0);
+    expect(p.ms.meaningRewrites).not.toBeNull();
     expect(p.rewrites).toHaveLength(3);
     expect(p.alsoWords).toEqual([]);
+  });
+
+  it("when the rewrites' numbers are refused, no meaning is used (words only) and a step says so", async () => {
+    const f = fakeTools(answerFor, true);
+    const p = await prepareSearch(f.tools, "SORT card", "Örnek izin?", {
+      ...ON,
+      rewriteWords: true,
+    });
+    expect(p.vectors).toBeNull();
+    expect(p.alsoWords).toEqual([]);
+    expect(
+      f.steps.some((s) => /search by meaning was not used, words only/.test(s.error ?? "")),
+    ).toBe(true);
   });
 
   it("gives each rewrite's words only when the setting asks", async () => {
