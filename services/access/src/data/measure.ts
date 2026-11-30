@@ -89,6 +89,19 @@ export function createMeasureData(pool: DbPool) {
         return rows[0] ? (rows[0].error ?? "the meaning call did not give a meaning") : null;
       }),
 
+    /** The `timed` step of an answer task (task P2): milliseconds in all, and by part. Null when there is none. */
+    timedOf: (taskId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{
+          ms: number | null;
+          message: Record<string, number | null> | null;
+        }>(
+          "select ms, message from run_step where task_id = $1 and verb = 'timed' order by n limit 1",
+          [taskId],
+        );
+        return rows[0] ? { ms: rows[0].ms, parts: rows[0].message ?? {} } : null;
+      }),
+
     /** The money these tasks spent, in dollars as text. */
     cost: (taskIds: string[]) =>
       work(pool, async (tx) => {

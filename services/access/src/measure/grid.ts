@@ -126,7 +126,14 @@ const quartile = (xs: number[], q: number) => {
 export async function grid(
   parts: Parts,
   loop: LoopDeps,
-  input: { slug: string; file: string; level?: number; sections?: string[] },
+  input: {
+    slug: string;
+    file: string;
+    level?: number;
+    sections?: string[];
+    /** False: the question's passage word list is empty (task P2: are the sort's search words still needed?). */
+    sortWords?: boolean;
+  },
   say: Say,
 ): Promise<number> {
   const out = resultsPathOf(input.file);
@@ -168,7 +175,7 @@ export async function grid(
       cutTo: CUT_TO,
     });
     const passages = await parts.data.passageLists(s.brain.id, asker, {
-      words: passageWords(result.sorted),
+      words: input.sortWords === false ? [] : passageWords(result.sorted),
       meaning: result.vectors,
       alsoWords: result.alsoWords,
       cutTo: CUT_TO,

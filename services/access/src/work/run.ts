@@ -72,6 +72,8 @@ export type StepInput = {
   costUsd?: string;
   /** Data kept with the step (run_step.message, jsonb): never a model's message here, only what a handler names. */
   message?: unknown;
+  /** Milliseconds the step stands for, when the handler timed it (task P2). Model and meaning steps set their own. */
+  ms?: number;
 };
 
 export type ClaimsWritten = {
@@ -454,7 +456,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     tokensCacheWrite: null,
     tokensCacheWrite1h: null,
     costUsd: input.costUsd ?? "0",
-    ms: null,
+    ms: input.ms ?? null,
     error: input.error ? cut(input.error) : null,
     message: input.message ?? null,
     at: clock.now(),

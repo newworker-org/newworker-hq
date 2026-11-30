@@ -223,7 +223,11 @@ export function answerTests() {
         "select message from run_step where task_id = $1 and verb = 'sent' and target = 'passages'",
         [task],
       );
-      return { task, ran, answer, rows, steps, sentIds: sent[0]?.message?.passages ?? [] };
+      const timed = await asOwner<{ ms: number | null; message: Record<string, unknown> | null }>(
+        "select ms, message from run_step where task_id = $1 and verb = 'timed'",
+        [task],
+      );
+      return { task, ran, answer, rows, steps, timed, sentIds: sent[0]?.message?.passages ?? [] };
     }
     type Row = { claim_id: string; use: string; sentence: number | null };
     const seen = (r: { rows: Row[] }) => r.rows.filter((x) => x.use === "seen");
@@ -322,6 +326,15 @@ export function answerTests() {
         { n: 0, sentence: SRC, facts: [f], passages: [{ id: expect.any(String), quote: SRC }] },
       ]);
       expect(r.answer?.asked_by).toBe(by);
+      // Where the seconds went (task P2): one `timed` step, numbers only, with the parts that ran.
+      expect(r.timed).toHaveLength(1);
+      expect(r.timed[0]?.ms).toBeGreaterThanOrEqual(0);
+      expect(Object.keys(r.timed[0]?.message ?? {})).toEqual(
+        expect.arrayContaining(["prepare", "sort", "search", "answer_call", "write"]),
+      );
+      expect(
+        Object.values(r.timed[0]?.message ?? {}).every((v) => v === null || typeof v === "number"),
+      ).toBe(true);
       // The uncited blocks are Thinking, not checked, and their number beside a cited one is a step.
       expect(r.answer?.thinking).toContain("Başka bir şey bilmiyorum.");
       expect(
@@ -724,7 +737,7 @@ export function answerTests() {
       }
     });
 
-    it("rewrites (S2): the sort and the rewrite are asked together, four texts get a meaning in one call, a rewrite finds a passage the question does not, an unreadable one adds nothing", async () => {
+    it("rewrites (S2): the sort and the rewrite are asked together, the question and then three rewrites get a meaning, a rewrite finds a passage the question does not, an unreadable one adds nothing", async () => {
       await reset();
       const holiday = await lone("Örnek Yapı yıllık izin on gün verir ve sene başında yazılır.");
       for (let i = 0; i < 3; i++)
@@ -795,7 +808,8 @@ export function answerTests() {
         fake.sent.length = 0;
         const on = await ask({ question: "Dinlenme hakkı nedir?" });
         expect(on.ran).toMatchObject({ kind: "ran", state: "done" });
-        expect(embedded).toEqual([4]);
+        // Two embed calls (task P2): the question alone, then the three rewrites.
+        expect(embedded).toEqual([1, 3]);
         const starts = (p: string) => fake.sent.map(userText).filter((t) => t.startsWith(p));
         expect(starts("SORT:")).toHaveLength(1);
         expect(starts("REWRITE:")).toHaveLength(1);
