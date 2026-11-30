@@ -109,7 +109,8 @@ describe("a Known sentence against its fact", () => {
     it("reads Turkish decimal marks: 12,50 is not 1.250", () => {
       expect(one("Örnek A.Ş. hisse başına 12,50 TL dağıttı.", pay)).toBeNull();
       expect(one("Örnek A.Ş. hisse başına 1.250 TL dağıttı.", pay)).toMatch(/number 1250/);
-      expect(one("Örnek A.Ş. hisse başına 12,5 TL dağıttı.", pay)).toMatch(/number/);
+      expect(one("Örnek A.Ş. hisse başına 12,5 TL dağıttı.", pay)).toBeNull(); // zeros at the end say nothing (N2)
+      expect(one("Örnek A.Ş. hisse başına 12 TL dağıttı.", pay)).toMatch(/number 12/);
     });
     it("reads thousands: 1.250 is 1250, and 1,250 is only itself", () => {
       const f = fact("Örnek A.Ş. 1.250 adet sipariş verdi.");

@@ -77,6 +77,25 @@ function monthNo(word: string): string | null {
   return null;
 }
 
+/** The short month names, read only inside "1 Şub 2027" (digits on both sides), never as plain words. */
+const SHORT_MONTHS: Record<string, string> = {
+  oca: "01",
+  sub: "02",
+  şub: "02",
+  mar: "03",
+  nis: "04",
+  may: "05",
+  haz: "06",
+  tem: "07",
+  agu: "08",
+  ağu: "08",
+  eyl: "09",
+  eki: "10",
+  kas: "11",
+  ara: "12",
+};
+const monthOrShort = (word: string) => monthNo(word) ?? SHORT_MONTHS[lower(word)] ?? null;
+
 function isDate(y: string, m: string, d: string): boolean {
   const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
   return (
@@ -122,8 +141,16 @@ export function readDates(text: string): Dates {
     out.iso.add(`${m[3]}-${two(m[2] as string)}-${two(m[1] as string)}`);
     return true;
   });
-  take(/(?<![\d.,])(\d{1,2})\s+(\p{L}+)\s+(\d{4})(?!\d)/gu, (m) => {
-    const month = monthNo(m[2] as string);
+  // A month and a year in numbers: "02.2027" (N2).
+  take(/(?<![\d.,])(\d{1,2})[./](\d{4})(?!\d)/g, (m) => {
+    const month = Number(m[1]);
+    const year = Number(m[2]);
+    if (month < 1 || month > 12 || year < 1900 || year > 2100) return false;
+    out.ym.add(`${m[2]}-${two(m[1] as string)}`);
+    return true;
+  });
+  take(/(?<![\d.,])(\d{1,2})\s+(\p{L}+)\.?\s+(\d{4})(?!\d)/gu, (m) => {
+    const month = monthOrShort(m[2] as string);
     if (!month || !isDate(m[3] as string, month, m[1] as string)) return false;
     out.iso.add(`${m[3]}-${month}-${two(m[1] as string)}`);
     return true;
@@ -329,6 +356,9 @@ function hedgesOf(words: string[]): string {
   return [...out].sort().join(",");
 }
 
+/** "arası", "arasında", "arada": they join two numbers of a range. */
+const RANGE_WORD = /^(arasi\w*|arada|arayla)$/;
+
 const FILLER = new Set(
   "ve ile de da ki bir bu su o icin olarak toplam toplami adet tane her ayrica gibi ise ama fakat veya hem".split(
     " ",
@@ -338,8 +368,17 @@ const FILLER = new Set(
 /** One word each side of a number (not across a mark), skipping units, hedges, number words, filler. */
 function nearWords(beforeText: string, afterText: string): string[] {
   const out: string[] = [];
+  // A weight is the counted word under its short name ("kilogram" is "kg"), "TRY" and "M" are a
+  // unit and a scale written in capitals, and a range word is no counted word (N2).
+  const counted = (w: string) => unitWord(w)?.weight ?? w;
   const skip = (w: string) =>
-    FILLER.has(w) || oldUnitWord(w) !== null || HEDGES.test(w) || numberRoot(w) !== null;
+    FILLER.has(w) ||
+    oldUnitWord(w) !== null ||
+    w === "try" ||
+    w === "m" ||
+    RANGE_WORD.test(w) ||
+    HEDGES.test(w) ||
+    numberRoot(w) !== null;
   // Walk back over endings ('nin) and skipped words to the counted word, or stop at a mark.
   const back = [...beforeText.matchAll(/(['’]?)(\p{L}+)|[,.;:!?()]/gu)];
   for (let i = back.length - 1; i >= 0; i--) {
@@ -350,7 +389,7 @@ function nearWords(beforeText: string, afterText: string): string[] {
     if (skip(w)) continue;
     // A mark between the word and the number ends the walk.
     if (/[,.;:!?()]/.test(beforeText.slice((t.index ?? 0) + t[0].length))) break;
-    out.push(w);
+    out.push(counted(w));
     break;
   }
   for (const t of afterText.matchAll(/(['’]?)(\p{L}+)|[,.;:!?()]/gu)) {
@@ -358,10 +397,29 @@ function nearWords(beforeText: string, afterText: string): string[] {
     if (t[1]) continue;
     const w = plain(t[2]);
     if (skip(w)) continue;
-    out.push(w);
+    out.push(counted(w));
     break;
   }
   return out;
+}
+
+/** The hedges and the counted words around the text at start..end: the same reading for a digit number and a number word. */
+function contextOf(joined: string, start: number, end: number): { hedge: string; near: string[] } {
+  const nextDigit = joined.slice(end).search(/\d/);
+  const afterText = joined.slice(end, nextDigit < 0 ? undefined : end + nextDigit);
+  const beforeText = joined.slice(0, start).split(/\d/).pop() ?? "";
+  const hedge = hedgesOf([
+    ...beforeText
+      .split(/[^\p{L}]+/u)
+      .filter(Boolean)
+      .slice(-4),
+    "|",
+    ...afterText
+      .split(/[^\p{L}]+/u)
+      .filter(Boolean)
+      .slice(0, 6),
+  ]);
+  return { hedge, near: nearWords(beforeText, afterText) };
 }
 
 const sameStem = (a: string, b: string) =>
@@ -419,31 +477,11 @@ export function amountsOf(text: string): Amount[] {
       currency = "TRY";
     const base = scaled(num);
     const n = Number(num);
-    const nextDigit = joined.slice((m.index ?? 0) + written.length).search(/\d/);
-    const afterText = joined.slice(
-      (m.index ?? 0) + written.length,
-      nextDigit < 0 ? undefined : (m.index ?? 0) + written.length + nextDigit,
-    );
-    const beforeText =
-      joined
-        .slice(0, m.index ?? 0)
-        .split(/\d/)
-        .pop() ?? "";
-    const hedge = hedgesOf([
-      ...beforeText
-        .split(/[^\p{L}]+/u)
-        .filter(Boolean)
-        .slice(-4),
-      "|",
-      ...afterText
-        .split(/[^\p{L}]+/u)
-        .filter(Boolean)
-        .slice(0, 6),
-    ]);
+    const { hedge, near } = contextOf(joined, m.index ?? 0, (m.index ?? 0) + written.length);
     out.push({
       num,
       hedge,
-      near: nearWords(beforeText, afterText),
+      near,
       value: base === null ? null : base * (SCALES[scale] ?? 1n),
       scale,
       currency,
@@ -492,6 +530,86 @@ export function numberRoot(word: string): string | null {
     }
   }
   return best;
+}
+
+/**
+ * The value of the simple number words (N2, call: the coordinator). "bir" is not here: it is mostly
+ * "a". "yüz" and "on" count only as the whole word (numberRoot never reads "yüzü" or "önü" as one).
+ */
+const WORD_VALUE: Record<string, number> = Object.fromEntries(
+  Object.entries({
+    iki: 2,
+    üç: 3,
+    dört: 4,
+    beş: 5,
+    altı: 6,
+    yedi: 7,
+    sekiz: 8,
+    dokuz: 9,
+    on: 10,
+    yirmi: 20,
+    otuz: 30,
+    kırk: 40,
+    elli: 50,
+    altmış: 60,
+    yetmiş: 70,
+    seksen: 80,
+    doksan: 90,
+    yüz: 100,
+  }).map(([k, v]) => [plain(k), v]),
+);
+
+/** One number written in words: its roots, its value (null for ordinals, "yarım", "çeyrek") and where it stands. */
+export type WordNumber = { roots: string[]; value: number | null; start: number; end: number };
+
+/** Whether the next word continues a number: "on iki", "yirmi beş", "iki yüz", "yüz elli". */
+function joins(values: number[], next: number): boolean {
+  const last = values[values.length - 1] as number;
+  if (next === 100) return values.length === 1 && last >= 2 && last <= 9;
+  if (last === 100) return next < 100;
+  return last >= 10 && last < 100 && next >= 2 && next <= 9;
+}
+
+/** The numbers written in words in a text, adjacent words joined into one number. */
+export function wordNumbers(text: string): WordNumber[] {
+  const toks = [...text.matchAll(/\p{L}+/gu)].map((m) => ({
+    root: numberRoot(m[0]),
+    start: m.index ?? 0,
+    end: (m.index ?? 0) + m[0].length,
+  }));
+  const out: WordNumber[] = [];
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (!t || t.root === null) continue;
+    const first = WORD_VALUE[t.root];
+    const roots = [t.root];
+    if (first === undefined) {
+      out.push({ roots, value: null, start: t.start, end: t.end });
+      continue;
+    }
+    const values = [first];
+    let end = t.end;
+    for (;;) {
+      const n = toks[i + 1];
+      const v = n?.root == null ? undefined : WORD_VALUE[n.root];
+      if (!n || n.root === null || v === undefined || n.start !== end + 1 || !joins(values, v))
+        break;
+      values.push(v);
+      roots.push(n.root);
+      end = n.end;
+      i += 1;
+    }
+    let total = 0;
+    let seg = 0;
+    for (const v of values) {
+      if (v === 100) {
+        total += (seg || 1) * 100;
+        seg = 0;
+      } else seg += v;
+    }
+    out.push({ roots, value: total + seg, start: t.start, end });
+  }
+  return out;
 }
 
 // ---------- denials ----------
@@ -574,10 +692,29 @@ type Held = {
   /** Scale, money and percent words, by what they are (milyonluk is milyon, liraya is lira). */
   units: Set<string>;
   amounts: Amount[];
+  /** The digits of each "1,250" the text writes, as typed (to tell a mark from another number). */
+  ambiguousDigits: string[];
+  /** The numbers written in words, each with its counted word. */
+  wordNumbers: (WordNumber & { near: string[] })[];
 };
 
-function hold(dates: Dates): Held {
+/** "1,250": one comma and three digits. Turkish reads it 1,25, English 1250. */
+const AMBIGUOUS = /(?<![\p{L}\p{N}.,])(\d{1,3}),(\d{3})(?!\d|[.,]\d)/gu;
+function ambiguous(text: string) {
+  return [...squashed(text).matchAll(AMBIGUOUS)].flatMap((m) => {
+    const [first, last] = [m[1] as string, m[2] as string];
+    if (first.startsWith("0") || last === "000") return [];
+    return [{ typed: m[0], turkish: `${first}.${last.replace(/0+$/, "")}` }];
+  });
+}
+const squashed = (text: string) => text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, "$1");
+
+function hold(dates: Dates, side: "fact" | "said"): Held {
   const rest = dates.rest;
+  const words = wordNumbers(rest).map((w) => ({
+    ...w,
+    ...contextOf(rest, w.start, w.end),
+  }));
   const held: Held = {
     dates,
     numbers: new Set(numbersOf(rest)),
@@ -603,7 +740,34 @@ function hold(dates: Dates): Held {
       }),
     ),
     amounts: amountsOf(rest),
+    wordNumbers: words,
+    ambiguousDigits: ambiguous(rest).map((a) => digitsOf(a.typed)),
   };
+  // "1,250" is two numbers in the fact (1,25 and 1250). In the sentence it is the Turkish one.
+  for (const a of ambiguous(rest)) {
+    if (side === "fact") held.numbers.add(a.turkish);
+    else {
+      held.numbers.delete(a.typed);
+      held.numbers.add(a.turkish);
+    }
+  }
+  // A number written in words is its value too, with the counted word next to it.
+  if (side === "fact") {
+    for (const w of words) {
+      if (w.value === null) continue;
+      held.numbers.add(String(w.value));
+      held.amounts.push({
+        num: String(w.value),
+        value: BigInt(w.value) * 1_000_000n,
+        scale: "",
+        currency: null,
+        weight: "",
+        year: false,
+        hedge: w.hedge,
+        near: w.near,
+      });
+    }
+  }
   return held;
 }
 
@@ -611,7 +775,7 @@ function hold(dates: Dates): Held {
 function holdFact(f: FactText): Held {
   const text = `${f.statement}\n${f.quote ?? ""}\n${f.thing ?? ""}`;
   const dates = readDates(text);
-  const held = hold(dates);
+  const held = hold(dates, "fact");
   for (const [k, v] of capitalised(f.thing ?? "")) held.caps.set(k, v);
   const own = [f.trueFrom, f.trueTo].filter(
     (d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d),
@@ -734,6 +898,48 @@ function sumProblem(s: Sentence, facts: Held[]): string | Shared {
   return shared;
 }
 
+/**
+ * The kinds of mismatch, to count (N2). Fixed list, no text. "other" is a name, a denial or a
+ * sentence that is badly formed.
+ */
+export type Mismatch =
+  | "not_in_passage"
+  | "mark"
+  | "scale_word"
+  | "unit"
+  | "near_word"
+  | "hedge"
+  | "number_word"
+  | "date_value"
+  | "date_part"
+  | "sum"
+  | "other";
+
+export type Problem = { why: string; kind: Mismatch };
+const no = (kind: Mismatch, why: string): Problem => ({ kind, why });
+
+const digitsOf = (n: string) => n.replace(/\D/g, "");
+
+/**
+ * Two amounts that say the same thing in other words (N2): the same value (digits times scale),
+ * and the same unit. A bare sentence number may leave out the currency; a weight must match. The
+ * value is never enough alone: "3 milyon TL" is not "3.000.000 dolar".
+ */
+function twin(a: Amount, b: Amount): boolean {
+  return (
+    a.value !== null &&
+    a.value === b.value &&
+    !a.year &&
+    !b.year &&
+    (a.currency === null || a.currency === b.currency) &&
+    a.weight === b.weight
+  );
+}
+
+/** The held amounts a said amount stands for: the same digits and scale, or a twin. */
+const standsFor = (a: Amount, held: Held) =>
+  held.amounts.filter((b) => (b.num === a.num && b.scale === a.scale) || twin(a, b));
+
 /** Why a sentence says something the fact does not, or null. "shared" is not held against the fact. */
 function againstFact(
   said: Held,
@@ -741,124 +947,191 @@ function againstFact(
   fact: FactText,
   held: Held,
   shared: Shared,
-): string | null {
+): Problem | null {
   for (const day of said.dates.iso) {
-    if (!held.dates.iso.has(day)) return `the date ${day} is not in its fact`;
+    if (!held.dates.iso.has(day)) return no("date_value", `the date ${day} is not in its fact`);
   }
   for (const ym of said.dates.ym)
-    if (!held.dates.ym.has(ym)) return `the month ${ym} is not in its fact`;
+    if (!held.dates.ym.has(ym)) return no("date_part", `the month ${ym} is not in its fact`);
   for (const md of said.dates.md)
-    if (!held.dates.md.has(md)) return `the day ${md} is not in its fact`;
+    if (!held.dates.md.has(md)) return no("date_part", `the day ${md} is not in its fact`);
   for (const n of said.numbers) {
-    if (!held.numbers.has(n) && !shared.numbers.has(n)) return `the number ${n} is not in its fact`;
+    if (held.numbers.has(n) || shared.numbers.has(n)) continue;
+    const mine = said.amounts.filter((a) => a.num === n);
+    // The sentence writes the amount in other words (scale word, number word): its twin is enough.
+    if (mine.length > 0 && mine.every((a) => standsFor(a, held).length > 0)) continue;
+    const sameValue = mine.some(
+      (a) => a.value !== null && held.amounts.some((b) => b.value === a.value),
+    );
+    const sameDigits = [...held.numbers].some(
+      (h) => digitsOf(h) === digitsOf(n) || said.ambiguousDigits.includes(digitsOf(h)),
+    );
+    const scaled = mine.some((a) => a.scale !== "") || held.amounts.some((b) => b.scale !== "");
+    const kind: Mismatch = sameValue
+      ? "unit"
+      : sameDigits
+        ? scaled
+          ? "scale_word"
+          : "mark"
+        : "not_in_passage";
+    return no(kind, `the number ${n} is not in its fact`);
   }
-  for (const m of said.months) if (!held.months.has(m)) return `the month ${m} is not in its fact`;
+  for (const m of said.months)
+    if (!held.months.has(m)) return no("date_part", `the month ${m} is not in its fact`);
   for (const a of said.amounts) {
     if (a.year || (a.scale === "" && a.currency === null)) continue;
     if (a.value !== null && shared.values.has(a.value)) continue;
     const ok = held.amounts.some(
       (b) =>
-        b.num === a.num &&
-        b.scale === a.scale &&
-        (a.currency === null || b.currency === a.currency),
+        twin(a, b) ||
+        (b.num === a.num &&
+          b.scale === a.scale &&
+          (a.currency === null || b.currency === a.currency)),
     );
-    if (!ok)
-      return `the amount ${a.num} ${a.scale} ${a.currency ?? ""} is not in its fact`.replace(
-        / +/g,
-        " ",
+    if (!ok) {
+      const sameNum = held.amounts.filter((b) => b.num === a.num);
+      const kind: Mismatch =
+        sameNum.length === 0
+          ? "not_in_passage"
+          : sameNum.some((b) => b.scale !== a.scale)
+            ? "scale_word"
+            : "unit";
+      return no(
+        kind,
+        `the amount ${a.num} ${a.scale} ${a.currency ?? ""} is not in its fact`.replace(/ +/g, " "),
       );
+    }
+  }
+  // A weight belongs to its number: 50 kg is not 50 ton, also when the fact holds both words.
+  for (const a of said.amounts) {
+    if (a.weight === "" || shared.numbers.has(a.num)) continue;
+    if (a.value !== null && shared.values.has(a.value)) continue;
+    if (!held.amounts.some((b) => b.weight === a.weight && standsFor(a, held).includes(b))) {
+      return no("unit", `the number ${a.num} has the weight "${a.weight}" and its fact does not`);
+    }
   }
   // A hedge on a number belongs to it: the sentence and the fact carry the same hedges.
   for (const a of said.amounts) {
     if (a.year || shared.numbers.has(a.num)) continue;
     if (a.value !== null && shared.values.has(a.value)) continue;
-    const same = held.amounts.filter((b) => b.num === a.num && b.scale === a.scale);
+    const same = standsFor(a, held);
     if (same.length > 0 && !same.some((b) => b.hedge === a.hedge)) {
       const f = same[0]?.hedge ?? "";
-      return a.hedge === ""
-        ? `the number ${a.num} has a hedge in its fact (${f}) and the sentence dropped it`
-        : `the number ${a.num} has a hedge (${a.hedge}) the fact does not have`;
+      return no(
+        "hedge",
+        a.hedge === ""
+          ? `the number ${a.num} has a hedge in its fact (${f}) and the sentence dropped it`
+          : `the number ${a.num} has a hedge (${a.hedge}) the fact does not have`,
+      );
     }
     // The word next to the number belongs to it too: "5 milyon TL gelir" is not "5 milyon TL yatırım".
     for (const w of a.near) {
       if (same.length > 0 && !same.some((b) => b.near.some((x) => sameStem(x, w)))) {
-        return `the word "${w}" next to ${a.num} is not next to it in its fact`;
+        return no("near_word", `the word "${w}" next to ${a.num} is not next to it in its fact`);
       }
     }
   }
   for (const u of said.units) {
-    if (!held.units.has(u)) return `the word "${u}" is not in its fact`;
+    if (held.units.has(u)) continue;
+    // A scale word is also said by its value: "3 milyon" for "3.000.000" (checked above).
+    const said3 = said.amounts.filter((a) => a.scale === u);
+    if (said3.length > 0 && said3.every((a) => held.amounts.some((b) => twin(a, b)))) continue;
+    return no("unit", `the word "${u}" is not in its fact`);
   }
-  for (const r of said.numberWords) {
-    if (!held.numberWords.has(r)) return `the number word "${r}" is not in its fact`;
+  // A number word is in the fact as the word, or as its value with the same counted word.
+  for (const w of said.wordNumbers) {
+    if (w.roots.every((r) => held.numberWords.has(r))) continue;
+    const root = w.roots.join(" ");
+    if (w.value === null || !held.numbers.has(String(w.value))) {
+      return no("number_word", `the number word "${root}" is not in its fact`);
+    }
+    const twins = held.amounts.filter((b) => b.value === BigInt(w.value as number) * 1_000_000n);
+    for (const x of w.near) {
+      if (twins.length > 0 && !twins.some((b) => b.near.some((y) => sameStem(y, x)))) {
+        return no("near_word", `the word "${x}" next to "${root}" is not next to it in its fact`);
+      }
+    }
   }
   // A proper name is a capital-letter word of the sentence. The fact must write it with a capital
   // too: "Enerji" is not the fact's "enerji". The first word of the sentence is not excused.
   for (const [key, shown] of said.caps) {
     const month = monthNo(key);
     if (month !== null && said.monthTimes.has(month) && held.months.has(month)) continue;
-    if (!held.caps.has(key)) return `the name "${shown}" is not in its fact (as a name)`;
+    if (!held.caps.has(key))
+      return no("other", `the name "${shown}" is not in its fact (as a name)`);
   }
   // A denial in one is in the other, and it sits on the same verbs.
   const factNeg = negationOf(fact.statement);
   for (const root of saidNeg.roots) {
-    if (!factNeg.roots.has(root)) return `"${root}" is in the sentence and not in its fact`;
+    if (!factNeg.roots.has(root))
+      return no("other", `"${root}" is in the sentence and not in its fact`);
   }
   for (const root of factNeg.roots) {
-    if (!saidNeg.roots.has(root)) return `"${root}" is in its fact and the sentence dropped it`;
+    if (!saidNeg.roots.has(root))
+      return no("other", `"${root}" is in its fact and the sentence dropped it`);
   }
   if (saidNeg.stems.join(",") !== factNeg.stems.join(",")) {
-    return factNeg.stems.length === 0
-      ? "the sentence has a denied verb and its fact has none"
-      : saidNeg.stems.length === 0
-        ? "its fact has a denied verb and the sentence has none"
-        : `the denied verbs differ: ${saidNeg.stems.join(", ")} against ${factNeg.stems.join(", ")}`;
+    return no(
+      "other",
+      factNeg.stems.length === 0
+        ? "the sentence has a denied verb and its fact has none"
+        : saidNeg.stems.length === 0
+          ? "its fact has a denied verb and the sentence has none"
+          : `the denied verbs differ: ${saidNeg.stems.join(", ")} against ${factNeg.stems.join(", ")}`,
+    );
   }
   if (saidNeg.neNe !== factNeg.neNe)
-    return `"ne ... ne" is in only one of the sentence and its fact`;
+    return no("other", `"ne ... ne" is in only one of the sentence and its fact`);
   return null;
 }
 
 /** Why a Known sentence fails the code checks, or null when it passes. */
-export function sentenceProblem(s: Sentence): string | null {
+export function sentenceMismatch(s: Sentence): Problem | null {
   const sentence = s.sentence.trim();
-  if (sentence === "") return "the sentence is empty";
-  if (s.facts.length === 0) return "it names no fact";
+  if (sentence === "") return no("other", "the sentence is empty");
+  if (s.facts.length === 0) return no("other", "it names no fact");
   const counting = s.count !== undefined || s.sum !== undefined;
   if (!counting && s.facts.length !== 1) {
-    return `it names ${s.facts.length} facts and does not count them: a sentence names one fact`;
+    return no(
+      "other",
+      `it names ${s.facts.length} facts and does not count them: a sentence names one fact`,
+    );
   }
   const held = s.facts.map(holdFact);
   let shared: Shared = { numbers: new Set(), values: new Set() };
 
   if (s.count !== undefined) {
-    if (!Number.isInteger(s.count) || s.count < 1) return `its count ${s.count} is not a count`;
+    if (!Number.isInteger(s.count) || s.count < 1)
+      return no("sum", `its count ${s.count} is not a count`);
     if (s.count !== s.facts.length) {
-      return `it says ${s.count} but code counts ${s.facts.length} facts it names`;
+      return no("sum", `it says ${s.count} but code counts ${s.facts.length} facts it names`);
     }
     shared.numbers.add(String(s.count));
   }
   if (s.sum !== undefined) {
     const out = sumProblem(s, held);
-    if (typeof out === "string") return out;
+    if (typeof out === "string") return no("sum", out);
     shared = {
       numbers: new Set([...shared.numbers, ...out.numbers]),
       values: new Set([...shared.values, ...out.values]),
     };
   }
   const dates = readDates(sentence);
-  const said = hold(dates);
+  const said = hold(dates, "said");
   if (s.count !== undefined && !said.numbers.has(String(s.count))) {
-    return "the sentence does not state its count";
+    return no("sum", "the sentence does not state its count");
   }
   const saidNeg = negationOf(sentence);
   // Each fact the sentence names must hold all of it, except the count, the total and the parts.
   for (const [i, fact] of s.facts.entries()) {
-    const why = againstFact(said, saidNeg, fact, held[i] as Held, shared);
-    if (why)
+    const found = againstFact(said, saidNeg, fact, held[i] as Held, shared);
+    if (found)
       return counting && s.facts.length > 1
-        ? `${why} (in fact ${i + 1} of ${s.facts.length})`
-        : why;
+        ? { ...found, why: `${found.why} (in fact ${i + 1} of ${s.facts.length})` }
+        : found;
   }
   return null;
 }
+
+/** Why a Known sentence fails the code checks, or null when it passes. */
+export const sentenceProblem = (s: Sentence): string | null => sentenceMismatch(s)?.why ?? null;

@@ -128,8 +128,8 @@ function numberValue(token: string, lang: Lang = "unknown"): string {
     return mark === "," ? token : first + last;
   }
   if (rest.length >= 2 && lead && rest.every((p) => p.length === 3)) return first + rest.join("");
-  // With no language the tail is kept as written, as the Answerer's check reads it too.
-  const tail = lang === "unknown" ? last : trimZeros(last);
+  // Zeros at the end of a decimal part say nothing: "12,50" is "12,5" (N2).
+  const tail = trimZeros(last);
   const whole = `${first}${rest.slice(0, -1).join("")}`;
   return tail === "" ? whole : `${whole}.${tail}`;
 }

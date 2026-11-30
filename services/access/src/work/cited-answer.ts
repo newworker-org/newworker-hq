@@ -4,7 +4,7 @@
 // citations is good. Blocks are never joined: an uncited lead-in would become Known by proxy.
 
 import type { PassageFact } from "../data/answer-facts.js";
-import { type FactText, sentenceProblem } from "./answer-check.js";
+import { type FactText, type Mismatch, type Problem, sentenceMismatch } from "./answer-check.js";
 import {
   bodyWithoutReplaced,
   type Citation,
@@ -67,6 +67,8 @@ export type ReadCounts = {
   bad: Record<string, number>;
   /** Sentences code refused, by the kind of check (numbers and dates only). */
   refused: Record<string, number>;
+  /** The same refusals by the kind of mismatch (N2): a fixed list of names, no text. */
+  refused_why: Partial<Record<Mismatch, number>>;
   /** Names and denials the sentence does not match: counted, never a refusal (call: the coordinator). */
   soft: Record<string, number>;
   known: number;
@@ -130,6 +132,7 @@ export function readCited(
     good: 0,
     bad: {},
     refused: {},
+    refused_why: {},
     soft: {},
     known: 0,
     uncited_only: false,
@@ -186,19 +189,20 @@ export function readCited(
     // The places of replaced facts are left out: a number of an old statement makes nothing Known.
     const wide = cites.map((c) => `${c.title} ${bodyWithoutReplaced(c)}`).join(" ");
     const against = (text: string) =>
-      sentenceProblem({ sentence: lowerFirst(sentence, text), facts: [evidence(text)] });
-    const hard = (why: string | null) => why !== null && !SOFT.has(problemKind(why));
-    let why = against(held);
-    if (hard(why)) why = against(wide);
-    if (why !== null && !hard(why)) {
-      const kind = problemKind(why);
+      sentenceMismatch({ sentence: lowerFirst(sentence, text), facts: [evidence(text)] });
+    const hard = (p: Problem | null) => p !== null && !SOFT.has(problemKind(p.why));
+    let found = against(held);
+    if (hard(found)) found = against(wide);
+    if (found !== null && !hard(found)) {
+      const kind = problemKind(found.why);
       counts.soft[kind] = (counts.soft[kind] ?? 0) + 1;
-      why = null;
+      found = null;
     }
-    if (why !== null) {
-      const kind = problemKind(why);
+    if (found !== null) {
+      const kind = problemKind(found.why);
       counts.refused[kind] = (counts.refused[kind] ?? 0) + 1;
-      out.refused.push({ sentence, why: `code check (${kind}): ${why}` });
+      counts.refused_why[found.kind] = (counts.refused_why[found.kind] ?? 0) + 1;
+      out.refused.push({ sentence, why: `code check (${kind}): ${found.why}` });
       continue;
     }
     const named: PassageFact[] = [];
