@@ -42,6 +42,8 @@
     "engine:results": "tsx services/access/src/cli/engine-results.ts",
     "engine:plant": "tsx services/access/src/cli/engine-plant.ts",
     "engine:ask": "tsx services/access/src/cli/engine-ask.ts",
+    "engine:reading-check": "tsx services/access/src/cli/engine-reading-check.ts",
+    "reading:cover": "uv run --project services/record python -m record_service.reader.cover",
     "engine:run": "tsx services/access/src/cli/engine-run.ts",
     "engine:load-test": "tsx scripts/engine-load-test.ts"
   },

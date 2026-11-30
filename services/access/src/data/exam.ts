@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import type { DbPool } from "../platform/types.js";
 import { quotedPassages } from "./answer.js";
 import { writeAudit } from "./audit.js";
+import { createScoreData } from "./exam-score.js";
 import { inBrain, type Tx, work } from "./tx.js";
 
 export type ExamKindName = "lookup" | "count" | "across" | "over_time" | "refuse";
@@ -100,6 +101,7 @@ export class FrozenQuestion extends Error {
 
 export function createExamData(pool: DbPool) {
   return {
+    ...createScoreData(pool),
     /** The exam's questions of one Brain, in the order they were loaded. */
     questions: (brainId: string, exam = "brain") =>
       work(pool, (tx) => questions(tx, brainId, exam)),
