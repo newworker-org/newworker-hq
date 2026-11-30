@@ -149,6 +149,8 @@ describe("the command", () => {
         rows: [...answers].map(([body, known]) => ({ body, known })),
       }),
       cutOfRun: async () => ({ cut: cutBy, answered: 1, total: 4 }),
+      scoredAnswers: async () => [],
+      passagesWithFile: async () => [],
     },
   } as never;
   const base = mkdtempSync(join(tmpdir(), "m2-"));

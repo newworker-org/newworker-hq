@@ -343,11 +343,11 @@ describe("no worker tool reads the exam's questions", () => {
   });
 
   it("no function of the Data object, whatever its name, reads the exam's tables", () => {
-    // A worker tool reaches only what createData builds. Every file of src/data except the two
+    // A worker tool reaches only what createData builds. Every file of src/data except the ones
     // that belong to the exam and its samples is read as text, so a function named anything at all
     // that touches exam_question, exam_run, exam_mark or the true answers is found.
     const dir = join(SRC, "data");
-    const own = new Set(["exam.ts", "exam-samples.ts"]);
+    const own = new Set(["exam.ts", "exam-samples.ts", "exam-score.ts"]);
     const hits = files(dir)
       .filter((f) => !own.has(f.slice(dir.length + 1)))
       .filter((f) =>
