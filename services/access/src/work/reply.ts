@@ -39,21 +39,24 @@ export type Asked =
 
 export const cutText = (tokens: number) => `cut at its cap: ${tokens} output tokens`;
 
+/** A whole reply (its content blocks, citations included), or why there is none. */
+export type AskedMessage = { ok: true; message: Message } | Exclude<Asked, { ok: true }>;
+
 /**
- * One call and its reply's text. On a cut: a failed step, then one more call with the cap
+ * One call and its whole reply. On a cut: a failed step, then one more call with the cap
  * doubled, up to MAX_TOKENS_LIMIT. A cap already at the limit has no room to grow: no second call.
  */
-export async function askForText(
+export async function askForMessage(
   tools: Pick<Tools, "ask" | "step">,
   input: Parameters<Tools["ask"]>[0],
   step: Pick<StepInput, "target">,
-): Promise<Asked> {
+): Promise<AskedMessage> {
   let maxTokens = input.maxTokens;
   for (let attempt = 1; ; attempt += 1) {
     const answer = await tools.ask({ ...input, maxTokens });
     if (!answer.ok) return { ok: false, why: "refused" };
     const got = readReply(answer.message);
-    if (got.kind === "text") return { ok: true, text: got.text };
+    if (got.kind === "text") return { ok: true, message: answer.message };
     if (got.kind === "empty") {
       await tools.step({
         verb: "failed",
@@ -76,4 +79,16 @@ export async function askForText(
     if (!again) return { ok: false, why: "cut", tokens: got.tokens };
     maxTokens = bigger;
   }
+}
+
+/** One call and its reply's text. */
+export async function askForText(
+  tools: Pick<Tools, "ask" | "step">,
+  input: Parameters<Tools["ask"]>[0],
+  step: Pick<StepInput, "target">,
+): Promise<Asked> {
+  const got = await askForMessage(tools, input, step);
+  if (!got.ok) return got;
+  const read = readReply(got.message);
+  return { ok: true, text: read.kind === "text" ? read.text : "" };
 }

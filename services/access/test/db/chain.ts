@@ -18,7 +18,7 @@ import { loadExam, runExam, writeMarks } from "../../src/exam/run.js";
 import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
-import { FakeModel, reply } from "../support/model.js";
+import { answerWithCitations, FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { answererCard, checkedFact, examFile, newBrain, standInAnswerer } from "./exam.js";
 import { ACCESS_URL, addPerson, asOwner, unique } from "./support.js";
@@ -229,18 +229,14 @@ export function chainTests() {
         if (text.startsWith("SORT:")) {
           return JSON.stringify({ names: ["Örnek Yapı A.Ş."], words: [], kind: "lookup" });
         }
-        if (text.startsWith("ANSWER:")) {
-          const ref = (data().facts as { ref: string; statement: string }[]).find(
-            (f) => f.statement === wanted,
-          )?.ref;
-          return JSON.stringify({ known: [{ sentence: wanted, facts: [ref] }], thinking: "" });
-        }
-        const refs = (data().items[0].facts as { ref: string }[]).map((f) => ({
-          ref: f.ref,
-          says: true,
-        }));
-        return JSON.stringify({ results: [{ n: 0, says: true, facts: refs }] });
+        throw new Error("a call the Answerer no longer makes");
       };
+      answerWithCitations(fake, (results) => [
+        {
+          text: wanted,
+          result: results.findIndex((r) => r.content.some((c) => c.text.includes("Ankara'da"))),
+        },
+      ]);
       const asked = (
         await data.queueAnswer(
           brain,
@@ -254,6 +250,7 @@ export function chainTests() {
       ).task;
       const answered = await tick(deps, asked);
       fake.script = null;
+      fake.intercept = null;
       expect(answered).toMatchObject({ kind: "ran", state: "done" });
       const answer = await asOwner<{
         found: boolean;

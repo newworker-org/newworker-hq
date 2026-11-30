@@ -1,26 +1,28 @@
-// Source text beside facts in an answer (task S1b). Pure. A passage goes to the model as a window
-// of its own text (at most PASSAGE_WINDOW characters, exact text, the stretch that holds most of
-// the question's words). A Known sentence that rests on a passage quotes it; the quote must be
-// found in the window that was sent, by the one quote finder the Reader and the Checker use.
+// Source text in an answer (tasks S1b, A6). Pure. The best passages go to the answer model WHOLE,
+// each as one `search_result` block of sentence-sized text blocks, with citations on. A Known
+// sentence rests on a citation: the model names a block range, and the text of it must be found
+// word for word in our passage by the one quote finder the Reader and the Checker use. The quote
+// that is stored is cut from our passage, never the model's copy.
 
 import type { PacketFact } from "../data/answer.js";
-import { PASSAGE_WINDOW, PASSAGES_SENT, type PacketPassage } from "../data/passages.js";
-import { fold, unmark } from "./fold.js";
+import type { PacketPassage } from "../data/passages.js";
 import { findAll } from "./quote.js";
 
-/** A passage as the model saw it: the ref it was given and the exact text that was sent. */
+/** How many passages go to the answer model (call: the control thread). */
+export const PASSAGES_ANSWERED = 20;
+
+/** A passage as the model saw it: its place among the blocks sent and its text, whole. */
 export type SentPassage = {
-  ref: string;
+  /** 0-based place among the search results of the request: what a citation names. */
+  index: number;
   id: string;
-  recordTitle: string;
-  recordDate: string | null;
-  text: string;
-  /** The whole text of the passage (NFC), and where the sent window starts in it. */
+  /** The block's title: the file name and the document's date. */
+  title: string;
+  /** The whole text of the passage (NFC). */
   body: string;
-  offset: number;
-  /** The refs of the sent facts that were read from this passage. */
-  facts: string[];
-  /** Every fact of the passage's record: they go in the packet as seen (see data/passages.ts). */
+  /** The sentence blocks, in order. Each is an exact piece of `body`. */
+  blocks: string[];
+  /** Every fact of the passage's record: they go in the packet as seen (data/passages.ts). */
   anchors: string[];
   /** Quotes of retired or replaced facts read from this passage. Compared in code, never sent. */
   retired: string[];
@@ -28,6 +30,8 @@ export type SentPassage = {
 
 /** A quote of a passage must hold at least this many words (call: a lone word proves little). */
 export const MIN_QUOTE_WORDS = 3;
+/** A block is at least this long: a shorter piece is joined to its neighbour (the try-out's rule). */
+export const MIN_BLOCK = 40;
 
 /**
  * Words are the pieces between spaces that hold a letter or a digit: "A.Ş." and "2.500.000" are one
@@ -37,118 +41,154 @@ const wordCount = (text: string) =>
   text.split(/\s+/u).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /**
- * At most `max` characters of the body, cut at white space, from the start that holds the most of
- * the question's words (a word counts when its first letters, all but the last two, are in the
- * window, with no word border; windows start every 100 characters; the earlier start wins a tie).
- * A body that fits is returned whole. "offset" is where the text starts in the body.
+ * The text cut into sentence blocks: at a sentence end followed by white space, and at a new line.
+ * A piece shorter than MIN_BLOCK is joined to the one before it (the last one too). Every block
+ * is an exact piece of the text, so a cited block is exact text of the passage.
  */
-export function windowAt(
-  body: string,
-  words: string[],
-  max = PASSAGE_WINDOW,
-): { text: string; offset: number } {
-  if (body.length <= max) return { text: body, offset: 0 };
-  const stems = [...new Set(words.flatMap((w) => unmark(fold(w)).split(/\s+/)))]
-    .filter((w) => w.length > 0)
-    .map((w) => w.slice(0, Math.max(3, w.length - 2)));
-  const starts = [0];
-  for (let s = 100; s < body.length; s += 100) {
-    const gap = body.slice(s).search(/\s/u);
-    if (gap >= 0 && s + gap + 1 < body.length) starts.push(s + gap + 1);
+export function sentenceBlocks(body: string): string[] {
+  const pieces: [number, number][] = [];
+  let from = 0;
+  for (const m of body.matchAll(/(?<=[.!?])\s+|\n+/gu)) {
+    pieces.push([from, m.index]);
+    from = m.index + m[0].length;
   }
-  let best = { text: "", offset: 0, score: -1 };
-  for (const s of starts) {
-    let text = body.slice(s, s + max);
-    if (s + max < body.length) {
-      const cut = text.search(/\s\S*$/u);
-      if (cut > 0) text = text.slice(0, cut);
-    }
-    const lead = text.length - text.trimStart().length;
-    text = text.trim();
-    const low = fold(text);
-    const score = stems.filter((w) => low.includes(w)).length;
-    if (score > best.score) best = { text, offset: s + lead, score };
+  pieces.push([from, body.length]);
+  const out: [number, number][] = [];
+  for (const [a, b] of pieces) {
+    if (body.slice(a, b).trim() === "") continue;
+    const last = out[out.length - 1];
+    if (last && last[1] - last[0] < MIN_BLOCK) last[1] = b;
+    else out.push([a, b]);
   }
-  return { text: best.text, offset: best.offset };
+  const tail = out[out.length - 1];
+  const before = out[out.length - 2];
+  if (tail && before && tail[1] - tail[0] < MIN_BLOCK) {
+    before[1] = tail[1];
+    out.pop();
+  }
+  return out.map(([a, b]) => body.slice(a, b).trim()).filter((t) => t !== "");
 }
 
-export const windowOf = (body: string, words: string[], max = PASSAGE_WINDOW): string =>
-  windowAt(body, words, max).text;
-
-/** The passages that go to the model: the best PASSAGES_SENT, each as its window, with refs p1, p2, ... */
-export function trimPassages(
-  found: PacketPassage[],
-  facts: Map<string, PacketFact>,
-  words: string[],
-): SentPassage[] {
-  return found.slice(0, PASSAGES_SENT).map((p, i) => {
+/** The passages that go to the model: the best PASSAGES_ANSWERED, whole. A passage with no text is left out. */
+export function sendPassages(found: PacketPassage[], max = PASSAGES_ANSWERED): SentPassage[] {
+  const out: SentPassage[] = [];
+  for (const p of found) {
+    if (out.length === max) break;
     const body = p.body.normalize("NFC");
-    const w = windowAt(body, words);
-    return {
-      ref: `p${i + 1}`,
+    const blocks = sentenceBlocks(body);
+    if (blocks.length === 0) continue;
+    out.push({
+      index: out.length,
       id: p.id,
-      recordTitle: p.recordTitle,
-      recordDate: p.recordDate,
-      text: w.text,
+      title: p.recordDate ? `${p.recordTitle}, ${p.recordDate}` : p.recordTitle,
       body,
-      offset: w.offset,
-      facts: [...facts].filter(([, f]) => f.passageId === p.id).map(([ref]) => ref),
+      blocks,
       anchors: p.anchors,
       retired: [],
-    };
-  });
+    });
+  }
+  return out;
 }
 
-/**
- * A quote of a passage, checked. Answers the text cut from the passage (the form the Known
- * sentence keeps, never the model's own copy) and its place in the whole body, or why not. Exact,
- * letter for letter after the fold of quote.ts, in the window that was sent. The words are counted
- * on the cut text, so quote marks cannot make a short quote long enough.
- */
-export function passageQuote(
-  passage: SentPassage,
-  quote: string,
-): { ok: true; text: string; start: number; end: number } | { ok: false; why: string } {
-  const hit = findAll(passage.text, quote)[0];
-  if (!hit) {
-    return {
-      ok: false,
-      why: `passage quote not found: "${quote.slice(0, 80)}" is not in ${passage.ref} letter for letter`,
-    };
-  }
-  if (wordCount(hit.text) < MIN_QUOTE_WORDS) {
-    return {
-      ok: false,
-      why: `passage quote not found: the quote is shorter than ${MIN_QUOTE_WORDS} words`,
-    };
-  }
+/** What a passage's `source` says: its id. A citation names it back and code compares them. */
+export const sourceOf = (p: Pick<SentPassage, "id">) => `passage:${p.id}`;
+
+/** The `search_result` block of a passage, citations on. */
+export function searchResultBlock(p: SentPassage) {
   return {
-    ok: true,
-    text: hit.text,
-    start: passage.offset + hit.start,
-    end: passage.offset + hit.end,
+    type: "search_result" as const,
+    source: sourceOf(p),
+    title: p.title,
+    content: p.blocks.map((text) => ({ type: "text" as const, text })),
+    citations: { enabled: true },
   };
 }
 
+/** What a citation of the reply says that code needs (the SDK's `search_result_location`). */
+export type Citation = {
+  type: string;
+  cited_text?: string;
+  search_result_index?: number;
+  start_block_index?: number;
+  end_block_index?: number;
+  source?: string;
+};
+
+export type CitedQuote =
+  | { ok: true; passage: SentPassage; text: string; start: number; end: number }
+  | { ok: false; why: string };
+
+const strip = (t: string) => t.replace(/\s+/gu, "");
+
 /**
- * Facts first: the first sent fact read from this same passage whose own quote holds this quote,
- * or null. A fact of another passage never takes the sentence over.
+ * One citation, checked. Good only when it is a search-result citation of a passage that was sent
+ * (place and source agree), its block range is real, and its cited text is found in that passage
+ * letter for letter after the one fold (case, white space, quote marks), in at least
+ * MIN_QUOTE_WORDS words. When the provider joined two blocks without a space, the text of our own
+ * blocks of that range stands in (it is ours, and the same letters). The answer is the text cut
+ * from our passage and its place in the body, never the model's copy.
  */
-export function factHolding(
-  quote: string,
-  facts: Iterable<PacketFact>,
-  passageId: string,
-): PacketFact | null {
-  for (const f of facts) {
-    if (f.passageId === passageId && f.quote && findAll(f.quote, quote).length > 0) return f;
+export function citedQuote(sent: readonly SentPassage[], c: Citation): CitedQuote {
+  if (c.type !== "search_result_location") {
+    return { ok: false, why: `citation not usable: its type is "${c.type}"` };
   }
-  return null;
+  const passage = sent[c.search_result_index ?? -1];
+  if (!passage) {
+    return {
+      ok: false,
+      why: `citation to a block that was not sent: search result ${c.search_result_index}`,
+    };
+  }
+  if (c.source !== sourceOf(passage)) {
+    return {
+      ok: false,
+      why: `citation to a block that was not sent: its source is not the one of search result ${passage.index}`,
+    };
+  }
+  const from = c.start_block_index ?? -1;
+  const to = c.end_block_index ?? -1;
+  if (!(from >= 0 && to > from && to <= passage.blocks.length)) {
+    return { ok: false, why: `citation to a block that was not sent: blocks ${from} to ${to}` };
+  }
+  const cited = c.cited_text ?? "";
+  let hit = findAll(passage.body, cited)[0];
+  if (!hit) {
+    const range = passage.blocks.slice(from, to).join(" ");
+    if (cited.trim() !== "" && strip(range) === strip(cited)) hit = findAll(passage.body, range)[0];
+  }
+  if (!hit) {
+    return {
+      ok: false,
+      why: `cited text not found: "${cited.slice(0, 80)}" is not in the passage letter for letter`,
+    };
+  }
+  if (wordCount(hit.text) < MIN_QUOTE_WORDS) {
+    return { ok: false, why: `cited text not found: it is shorter than ${MIN_QUOTE_WORDS} words` };
+  }
+  return { ok: true, passage, text: hit.text, start: hit.start, end: hit.end };
+}
+
+/**
+ * The fact a quote of a passage names, or null. Facts read from this same passage only. First the
+ * fact whose own quote holds the quote (the sentence is that fact's). Else the one fact whose own
+ * quote lies inside the quote (the cited block says it and more); two or more of them name none,
+ * because a sentence that rests on one of them must not name them all.
+ */
+export function factHolding<F extends Pick<PacketFact, "id" | "passageId" | "quote">>(
+  quote: string,
+  facts: Iterable<F>,
+  passageId: string,
+): F | null {
+  const own = [...facts].filter((f) => f.passageId === passageId && f.quote);
+  const holds = own.find((f) => findAll(f.quote as string, quote).length > 0);
+  if (holds) return holds;
+  const inside = own.filter((f) => findAll(quote, f.quote as string).length > 0);
+  return inside.length === 1 ? (inside[0] as F) : null;
 }
 
 /**
  * Whether the quote's place in the passage overlaps the place of a retired or replaced fact's
- * quote, by even one word: an old statement (call: coordinator's ruling). The retired quotes are
- * looked up in the whole body, so one that the window edge cuts still counts.
+ * quote, by even one word: an old statement (call: coordinator's ruling).
  */
 export function holdsReplacedFact(passage: SentPassage, start: number, end: number): boolean {
   return passage.retired.some((r) =>

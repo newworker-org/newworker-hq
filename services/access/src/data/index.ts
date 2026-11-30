@@ -21,6 +21,7 @@ import {
   retiredQuotes,
   writeAnswer,
 } from "./answer.js";
+import { factsOfPassages, notesOfTask } from "./answer-facts.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
@@ -102,6 +103,7 @@ export type {
   FoundFacts,
   PacketFact,
 } from "./answer.js";
+export type { PassageFact } from "./answer-facts.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
 export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
@@ -443,6 +445,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         if (!done.already) await writeStep(tx, { ...step, claims: packet.gap ? 1 : 0 });
         return done;
       }),
+    notesOfTask: (taskId: string) => work(pool, (tx) => notesOfTask(tx, taskId)),
+    factsOfPassages: (brainId: string, passageIds: string[]) =>
+      work(pool, (tx) => factsOfPassages(tx, brainId, passageIds)),
     retiredQuotes: (brainId: string, passageIds: string[]) =>
       work(pool, (tx) => retiredQuotes(tx, brainId, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>
