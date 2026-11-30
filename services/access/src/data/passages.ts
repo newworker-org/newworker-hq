@@ -54,7 +54,7 @@ export type PacketPassage = {
  * pass (grouped), and a record holds the rule only when every one of its facts, and every thing they name, is in
  * the asker's view. A record with many passages and many facts costs one check, not one per passage (task P2:
  * the per-passage form took 2.1 s for 2,598 passages of 4,462 facts). The same condition, the same parameters.
- * Takes $1 brain, $2 level, $3 areas. Yields "p" with the passage columns named in the select.
+ * Takes $1 brain, $2 level, $3 areas. Yields "record_id" for each record that holds the rule.
  */
 const SEEN_RECORDS = `select c.record_id from claim c where c.brain_id = $1
       group by c.record_id

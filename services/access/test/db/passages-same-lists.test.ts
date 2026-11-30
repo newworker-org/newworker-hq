@@ -178,7 +178,7 @@ describe("passage search: same lists as the old statements", () => {
             rec.id,
             passages[f % passages.length],
             f % 4 === 3 ? "draft" : "checked",
-            f % 6 === 5 ? "rejected" : "live",
+            f % 5 === 4 ? "rejected" : "live",
             f % 3 === 2 ? 1 + (r % 4) : null,
             about,
           ],
@@ -213,6 +213,53 @@ describe("passage search: same lists as the old statements", () => {
       );
       thingRecords[name] = p.id;
     }
+    // A relation fact about a thing in view that points to a thing out of view (area P): only `to_id` hides the record.
+    const link = await insert<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, state, sensitivity)
+       values ($1,'note','typed','Örnek belge ilişki','parsed',1) returning id::text`,
+      [brain],
+    );
+    const linkText = "Örnek teklif sözleşme ödeme ilişki notu.";
+    const linkPassage = await insert<{ id: string }>(
+      `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+       values ($1,$2,1,0,$3,$4,1) returning id::text`,
+      [link.id, brain, linkText.length, linkText],
+    );
+    await insert(
+      `insert into claim (brain_id, kind, about_id, to_id, relation, section_code, short, body, origin, record_id,
+                          passage_id, worker, worker_version, quote, trust, state, check_verdict,
+                          checked_by_worker, checked_by_version, checked_at)
+       values ($1,'relation',$2,$3,'owns','B','Örnek','Örnek bilgi.','worker',$4,$5,'ornek-reader',1,'Örnek bilgi.',
+               'checked','live','holds','ornek-checker',1,now())`,
+      [brain, shown, hidden, link.id, linkPassage.id],
+    );
+    thingRecords["ilişki"] = linkPassage.id;
+    // A replaced fact above the asker's level: the rule says any state, so it hides the record from a level-3 asker.
+    const old = await insert<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, state, sensitivity)
+       values ($1,'note','typed','Örnek belge eski','parsed',1) returning id::text`,
+      [brain],
+    );
+    const oldText = "Örnek teklif sözleşme ödeme eski notu.";
+    const oldPassage = await insert<{ id: string }>(
+      `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+       values ($1,$2,1,0,$3,$4,1) returning id::text`,
+      [old.id, brain, oldText.length, oldText],
+    );
+    for (const [state, level] of [
+      ["live", null],
+      ["superseded", 4],
+    ] as const) {
+      await insert(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id,
+                            worker, worker_version, quote, trust, state, sensitivity_stated, check_verdict,
+                            checked_by_worker, checked_by_version, checked_at)
+         values ($1,'fact','B','Örnek','Örnek bilgi.','worker',$2,$3,'ornek-reader',1,'Örnek bilgi.',
+                 'checked',$4,$5,'holds','ornek-checker',1,now())`,
+        [brain, old.id, oldPassage.id, state, level],
+      );
+    }
+    thingRecords["eski"] = oldPassage.id;
   }, 120_000);
   afterAll(() => pool?.end());
 
@@ -355,5 +402,11 @@ describe("passage search: same lists as the old statements", () => {
       .visible;
     expect(top).toContain(thingRecords["alan"]);
     expect(top).toContain(thingRecords["seviye"]);
+    // Only the fact's `to_id` is out of view (area P): the record is hidden from this asker too.
+    expect(seen).not.toContain(thingRecords["ilişki"]);
+    expect(top).toContain(thingRecords["ilişki"]);
+    // Only a replaced fact at level 4 is out of view: the rule counts every state.
+    expect(seen).not.toContain(thingRecords["eski"]);
+    expect(top).toContain(thingRecords["eski"]);
   });
 });
