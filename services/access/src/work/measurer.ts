@@ -4,7 +4,9 @@
 // It writes nothing to a Brain. The results are handed back through `plan`.
 
 import { z } from "zod";
+import { type Entity, listNames } from "../lookalike/names.js";
 import type { Mode } from "../measure/draw.js";
+import { type ShortWritten, shortQuestion } from "../measure/typed.js";
 import { type QuestionFact, type Written, writeQuestion } from "../measure/write.js";
 import type { Sorted } from "./answerer.js";
 import { askForText } from "./reply.js";
@@ -13,10 +15,16 @@ import { prepareSearch } from "./search-prep.js";
 
 export type MeasureJob =
   | { kind: "write"; fact: QuestionFact; mode: Mode }
+  /** Task B1b: the question as a person types it into a search box (3 to 6 words). */
+  | { kind: "short"; question: string }
+  /** Task B1b: the names in one file's text, as a list. */
+  | { kind: "names"; text: string }
   /** "rewrites": also ask the small model for three rewrites and give their meaning (the grid, task S2). */
   | { kind: "sort"; question: string; rewrites?: boolean };
 export type MeasureResult =
   | { kind: "write"; written: Written }
+  | { kind: "short"; written: ShortWritten }
+  | { kind: "names"; entities: Entity[]; pieces: number; failed: number; dropped: number }
   | {
       kind: "sort";
       sorted: Sorted;
@@ -46,6 +54,8 @@ export const newPlan = (sortInstructions: string): MeasurePlan => ({
 
 const Input = z.object({ item: z.string().uuid() });
 const WRITE_MAX_TOKENS = 1500;
+/** The list of names of one piece of a file: a few hundred names at most. */
+const NAMES_MAX_TOKENS = 8000;
 
 export const measurer = (plan: MeasurePlan): Handler =>
   async function run(task, card, tools) {
@@ -73,6 +83,40 @@ export const measurer = (plan: MeasurePlan): Handler =>
         rewrites: prepared.rewrites.length,
       });
       return { handover: "Sorted one test question." };
+    }
+    const modelText = async (content: string, maxTokens: number, target: string) => {
+      const call = await askForText(
+        tools,
+        {
+          job: "read",
+          target,
+          system: card.instructions,
+          messages: [{ role: "user", content }],
+          maxTokens,
+        },
+        { target },
+      );
+      return call.ok ? call.text : null;
+    };
+    if (job.kind === "short") {
+      const written = await shortQuestion(
+        (content) => modelText(content, WRITE_MAX_TOKENS, "question"),
+        job.question,
+      );
+      plan.results.set(item, { kind: "short", written });
+      return {
+        handover: written.ok
+          ? "Wrote one short question."
+          : `Skipped the question: ${written.why}.`,
+      };
+    }
+    if (job.kind === "names") {
+      const listed = await listNames(
+        (content) => modelText(content, NAMES_MAX_TOKENS, "file"),
+        job.text,
+      );
+      plan.results.set(item, { kind: "names", ...listed });
+      return { handover: `Listed ${listed.entities.length} names in ${listed.pieces} piece(s).` };
     }
     const written = await writeQuestion(
       async (content) => {
