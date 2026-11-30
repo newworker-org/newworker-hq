@@ -171,6 +171,7 @@ async function wordRoads(
   const q = wordQueries("w.word", latinSql("w.word", 6, 7), cut === null ? null : 10);
   const rows = await tx.query<PassageRow & { k: number }>(
     // q: every word of every set, each on its own ("k" is its set, "i" its place). v: the passages in view, light.
+    // n, df and wt are materialized: left open, the planner works them out again for every passage (13,600 passages: over 60 s).
     // m: for each passage and set, the words it holds (exact, and in plain letters). wt: a word's weight from how
     // many passages hold it. top: each set's best passages. The last select reads those whole.
     `with q as materialized (
@@ -180,7 +181,7 @@ async function wordRoads(
          select p.id, p.words, p.words_plain, r.doc_date
            from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
           where p.brain_id = $1 and p.id = any($8::uuid[]) and ${ASKER_PARAMS}),
-       n as (select count(*)::float8 as n from v),
+       n as materialized (select count(*)::float8 as n from v),
        m as materialized (
          select * from (
            select v.id, v.doc_date, h.k, h.ex_hits, h.pl_hits
@@ -191,11 +192,11 @@ async function wordRoads(
                       coalesce(array_agg(q.i) filter (where v.words_plain @@ q.pl), '{}'::bigint[]) as pl_hits
                  from q group by q.k) h) x
           where cardinality(ex_hits) > 0 or cardinality(pl_hits) > 0),
-       df as (
+       df as materialized (
          select u.i, count(*)::float8 as df
            from m cross join lateral (select distinct x as i from unnest(m.ex_hits || m.pl_hits) x) u
           group by u.i),
-       wt as (select df.i, ln(1 + n.n / df.df) as w from df cross join n),
+       wt as materialized (select df.i, ln(1 + n.n / df.df) as w from df cross join n),
        scored as (
          select m.k, m.id, m.doc_date,
                 round(coalesce((select sum(wt.w * case when wt.i = any(m.ex_hits) then 1.0 else 0.5 end)
