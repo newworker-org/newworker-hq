@@ -13,7 +13,7 @@ import {
   keyMarkOne,
   keyMarks,
 } from "../src/exam/key.js";
-import { readAnswers, remark, remarkCommand } from "../src/exam/key-remark.js";
+import { compareStored, readAnswers, remark, remarkCommand } from "../src/exam/key-remark.js";
 import { keyMarkCommand } from "../src/exam/key-run.js";
 import { readQuestionFile } from "../src/exam/questions.js";
 
@@ -436,6 +436,19 @@ describe("key-remark", () => {
     expect(r.new.wrong_when_answered).toBe(1);
     expect(r.gained).toEqual({ one_letter: 0, chain: 1, soften: 1, english: 0 });
     expect(r.forms_under_floor).toBe(1);
+  });
+  it("compares the old matcher with stored marks, by kind and direction", () => {
+    const a = readAnswers(join(dir, "sheets"));
+    const same = compareStored(qs, a, [
+      { id: "a1", mark: "wrong", found_items: [] },
+      { id: "a2", mark: "wrong", found_items: [] },
+      { id: "a3", mark: "right", found_items: [] },
+    ]);
+    expect(same).toEqual({
+      agree: 2,
+      disagree: { "stored right / old matcher wrong, kind absent": 1 },
+      missing: 0,
+    });
   });
   it("prints counts only", () => {
     const lines: string[] = [];

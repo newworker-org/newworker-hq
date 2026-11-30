@@ -154,9 +154,41 @@ export function remark(file: ExamFile, answers: Map<string, string[]>): RemarkRe
 const t = (x: Tallies) =>
   `right ${x.right}, partly ${x.partly}, wrong when answered ${x.wrong_when_answered}, not key-marked ${x.not_key_marked}, refused rightly ${x.refused_rightly}, answered an absent ${x.answered_absent}`;
 
+export type Compare = { agree: number; disagree: Record<string, number>; missing: number };
+
+/** The OLD matcher's mark against the stored marks (key-marks.json), question by question. Counts only. */
+export function compareStored(
+  file: ExamFile,
+  answers: Map<string, string[]>,
+  stored: { id: string; mark: string; found_items?: number[] }[],
+): Compare {
+  const byId = new Map(stored.map((m) => [m.id, m]));
+  const c: Compare = { agree: 0, disagree: {}, missing: 0 };
+  file.questions.forEach((q, i) => {
+    const id = q.id ?? `q${i + 1}`;
+    const s = byId.get(id);
+    if (!s) {
+      c.missing += 1;
+      return;
+    }
+    const known = answers.get(id) ?? answers.get(`text:${q.question}`) ?? null;
+    const o = keyMarkOne(q, known, formFoundExact);
+    const sameItems =
+      JSON.stringify(s.found_items ?? o.found_items) === JSON.stringify(o.found_items);
+    if (o.mark === s.mark && sameItems) c.agree += 1;
+    else {
+      const k = `stored ${s.mark} / old matcher ${o.mark}, kind ${q.file_kind}`;
+      c.disagree[k] = (c.disagree[k] ?? 0) + 1;
+    }
+  });
+  return c;
+}
+
 export function remarkLines(name: string, r: RemarkResult): string[] {
+  const counted = (x: Tallies) => x.right + x.refused_rightly;
   const out = [
     `${name}: questions matched to an answer ${r.matched} of ${r.total}.`,
+    `${name}: "right" as the stored scoreboards count it (right plus refused rightly): old ${counted(r.old)}, new ${counted(r.new)}. The lines below keep them apart.`,
     `${name}: OLD matcher: ${t(r.old)}.`,
     `${name}: NEW matcher: ${t(r.new)}.`,
   ];
@@ -198,6 +230,19 @@ export function remarkCommand(
     }
     for (const l of remarkLines(run.name, remark(read.file, answers))) say(l);
     if (input.scores) {
+      try {
+        const board = JSON.parse(
+          readFileSync(join(input.scores, run.name, "key-marks.json"), "utf8"),
+        );
+        const c = compareStored(read.file, answers, board.marks);
+        const d = Object.entries(c.disagree).sort();
+        say(
+          `${run.name}: OLD matcher against the stored marks: agree ${c.agree} of ${read.file.questions.length}, disagree ${d.reduce((a, [, n]) => a + n, 0)}, no stored mark ${c.missing}.`,
+        );
+        for (const [k, n] of d) say(`  ${run.name}: ${k}: ${n}`);
+      } catch {
+        say(`${run.name}: no stored marks to compare with.`);
+      }
       try {
         const board = JSON.parse(
           readFileSync(join(input.scores, run.name, "key-marks.json"), "utf8"),
