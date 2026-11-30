@@ -67,21 +67,8 @@ const SEEN_RECORDS = `select c.record_id from claim c where c.brain_id = $1
 const SEEN_IDS = `select p.id from passage p join (${SEEN_RECORDS}) r on r.record_id = p.record_id
      where p.brain_id = $1 and p.sensitivity <= $2`;
 
-const COLUMNS = `p.id, p.record_id, p.body, p.words, p.words_plain, r.title, r.doc_date,
-         (select array_agg(c.id::text order by c.id) from claim c
-           where c.brain_id = $1 and c.record_id = p.record_id) as anchors
-    from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id`;
-
 /** The statements share one list of parameters; this names $2 and $3 so the database knows their types. */
 const ASKER_PARAMS = "$2::int is not null and $3::text[] is not null";
-
-/**
- * The same passages, from their ids. A search sends several statements; the rule is worked out once, for the
- * ids ("visibleIds"), and each statement reads the passages of those ids, which are the visible ones and no
- * other. The ids are parameter number n (an array).
- */
-const visibleOf = (n: number) =>
-  `select ${COLUMNS} where p.brain_id = $1 and p.id = any($${n}::uuid[]) and ${ASKER_PARAMS}`;
 
 /** The ids of the passages the asker may see (the rule above), worked out once for one search. */
 async function visibleIds(tx: Tx, brainId: string, view: AskerView): Promise<string[]> {
@@ -301,9 +288,12 @@ export async function findPassages(
     const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
     if (missing.length > 0) {
       const more = await tx.query<PassageRow>(
-        `with v as materialized (${visibleOf(5)})
-         select v.id::text, v.record_id::text, v.title, v.doc_date::text, v.body, v.anchors, 0::float8 as score
-           from v where v.id = any($4::uuid[])`,
+        // Only the passages the mix asks for, read whole; each is one of the visible ids (the rule above).
+        `select p.id::text, p.record_id::text, r.title, r.doc_date::text, p.body,
+                (select array_agg(c.id::text order by c.id) from claim c
+                  where c.brain_id = $1 and c.record_id = p.record_id) as anchors, 0::float8 as score
+           from passage p join record r on r.brain_id = p.brain_id and r.id = p.record_id
+          where p.brain_id = $1 and p.id = any($4::uuid[]) and p.id = any($5::uuid[]) and ${ASKER_PARAMS}`,
         [brainId, view.level, view.sections, missing, lists.visible],
       );
       for (const r of more) have.set(r.id, toPassage(r));
