@@ -310,3 +310,38 @@ describe("the fact a quote names", () => {
     ).toBeNull();
   });
 });
+
+describe("the counts of a reading", () => {
+  const [p] = sent() as [SentPassage];
+  it("count blocks, citations, good and bad by rule, refusals by kind, and an uncited reply", () => {
+    const r = readCited(
+      [
+        text("Depo Ankara'da açılmadı, İzmir'de açıldı.", [
+          cite(p, 2, 3),
+          { ...cite(p, 2, 3), search_result_index: 5 },
+        ]),
+        text("Teminat mektubu tutarı 4.000.000 TL olarak belirlendi.", [cite(p, 0, 1)]),
+        text("Başka bir şey yok."),
+      ],
+      [p],
+      [],
+    );
+    expect(r.counts).toMatchObject({
+      text_blocks: 3,
+      cited_blocks: 2,
+      citations: 3,
+      good: 2,
+      bad: { "citation to a block that was not sent": 1 },
+      refused: { number: 1 },
+      known: 1,
+      uncited_only: false,
+    });
+    const none = readCited([text("Dosyalar bunu söylemiyor.")], [p], []);
+    expect(none.counts).toMatchObject({
+      uncited_only: true,
+      says_files_do_not_say: true,
+      known: 0,
+    });
+    expect(readCited([text("Teminat 5 TL.")], [p], []).counts.says_files_do_not_say).toBe(false);
+  });
+});

@@ -67,6 +67,21 @@ export async function engineAnswerCheck(
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
     return 2;
   }
+  // Without search by meaning the passages are found by words alone, and the counts below would not
+  // show the Answerer: stop here (round 1 of PR 67).
+  const meaningServer = meaningFromEnv(env);
+  if (!meaningServer) {
+    say(
+      "Search by meaning is off (HQ_MEANING_URL is not set, or config/search.yaml says false). The check would find passages by words alone. No call was made.",
+    );
+    return 2;
+  }
+  try {
+    await meaningServer.embed(["deneme"]);
+  } catch {
+    say("The meaning server does not answer at HQ_MEANING_URL. No call was made.");
+    return 2;
+  }
   let qfile: ReturnType<typeof readQuestions>;
   try {
     qfile = readQuestions(file);
@@ -96,6 +111,7 @@ export async function engineAnswerCheck(
     say(`Answerer card version ${row.n}. Questions: ${questions.length}.`);
     const reasons = new Map<string, number>();
     let known = 0;
+    let meaningUsed = 0;
     let usd = 0;
     for (const [i, q] of questions.entries()) {
       const queued = await data.queueAnswer(
@@ -110,7 +126,7 @@ export async function engineAnswerCheck(
           clock: nodeClock,
           log: () => {},
           handlers: HANDLERS,
-          meaning: meaningFromEnv(env),
+          meaning: meaningServer,
         },
         queued.task,
       );
@@ -121,14 +137,26 @@ export async function engineAnswerCheck(
         const why = reasonOf(nt.verb, nt.error);
         if (why) reasons.set(why, (reasons.get(why) ?? 0) + 1);
       }
-      const sent = notes.filter((x) => x.verb === "sent" && x.target === "passages").length;
+      const sentNote = notes.filter((x) => x.verb === "sent" && x.target === "passages");
+      const sent = sentNote.length;
+      const used = (sentNote[0]?.message as { meaning?: boolean } | null)?.meaning === true;
+      if (used) meaningUsed += 1;
+      const counts = notes.find((x) => x.verb === "read" && x.target === "answer")?.message as
+        | Record<string, unknown>
+        | undefined;
       const cost = Number(a?.cost_usd ?? 0);
       usd += cost;
       if (a?.found) known += 1;
       say(
-        `${i + 1}. ${done.kind === "ran" ? done.state : "not run"}: ${a?.found ? "Known filled" : "no Known"} (${a?.known.length ?? 0} sentence(s)), $${cost.toFixed(4)}, ${((a?.ms_total ?? 0) / 1000).toFixed(1)} s, passage list written: ${sent === 1 ? "yes" : "no"}`,
+        `${i + 1}. ${done.kind === "ran" ? done.state : "not run"}: ${a?.found ? "Known filled" : "no Known"} (${a?.known.length ?? 0} sentence(s)), $${cost.toFixed(4)}, ${((a?.ms_total ?? 0) / 1000).toFixed(1)} s, passage list written: ${sent === 1 ? "yes" : "no"}, meaning used: ${used ? "yes" : "no"}`,
       );
+      if (counts) {
+        say(
+          `   blocks ${counts.text_blocks}, cited blocks ${counts.cited_blocks}, citations ${counts.citations} (good ${counts.good}, bad ${JSON.stringify(counts.bad)}), code refusals ${JSON.stringify(counts.refused)}, only uncited: ${counts.uncited_only}, says files do not say: ${counts.says_files_do_not_say}`,
+        );
+      }
     }
+    say(`Meaning used in ${meaningUsed} of ${questions.length} answers.`);
     say(`Known filled: ${known} of ${questions.length}. Cost: $${usd.toFixed(4)}.`);
     say("Refused or noted, by reason (counts only):");
     if (reasons.size === 0) say("  none");

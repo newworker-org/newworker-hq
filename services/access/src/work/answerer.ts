@@ -157,7 +157,8 @@ export const answerer: Handler = async (task, card, tools) => {
     state: "ok",
     // The ids of the passages the model was given, in order: the scoreboard (C1) counts "right
     // passage found" from them. In `message`, because `error` is cut at 500 characters.
-    message: { passages: sent.map((p) => p.id) },
+    // "meaning" says whether search by meaning made the list (false: words alone).
+    message: { passages: sent.map((p) => p.id), meaning: meaning !== null },
   });
   const old = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
   for (const p of sent) p.retired = old.get(p.id) ?? [];
@@ -194,6 +195,14 @@ export const answerer: Handler = async (task, card, tools) => {
     if (call.ok) {
       // 5. Read it: each text block alone, Known only with a good citation, then the code checks.
       const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts);
+      // One step per answer, with counts only: why an answer is empty, without reading any text.
+      await tools.step({
+        kind: "note",
+        verb: "read",
+        target: "answer",
+        state: "ok",
+        message: read.counts,
+      });
       uncited.push(...read.uncited);
       failed.push(...read.refused);
       for (const why of read.badCitations) await note(tools, "citation", `refused: ${why}`);

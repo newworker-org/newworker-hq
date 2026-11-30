@@ -53,7 +53,29 @@ export type Reading = {
   badCitations: string[];
   /** Uncited blocks that sit next to a cited one (does joining blocks matter? C1 reads this). */
   uncitedBeside: number;
+  /** Counts of the reading, for one step per answer: no text of the reply, only numbers and rule names. */
+  counts: ReadCounts;
 };
+
+export type ReadCounts = {
+  text_blocks: number;
+  cited_blocks: number;
+  citations: number;
+  good: number;
+  /** Bad citations by the rule that refused them. */
+  bad: Record<string, number>;
+  /** Sentences code refused, by the kind of check. */
+  refused: Record<string, number>;
+  known: number;
+  /** True when the reply has no cited block at all. */
+  uncited_only: boolean;
+  /** True when the reply says the files do not say it (a plain pattern, Turkish or English). */
+  says_files_do_not_say: boolean;
+};
+
+/** The reply's plain "the files do not say" in Turkish or English (call: a pattern, not a promise). */
+const NO_SAY =
+  /(dosya|belge|kaynak)\S*[^.]{0,60}(söylemiyor|belirtmiyor|içermiyor|bulunmuyor|yer almıyor)|files do not say/iu;
 
 /** The kind of a code check's reason, to count them apart. */
 export function problemKind(why: string): "number" | "date" | "name" | "denial" | "other" {
@@ -95,19 +117,46 @@ export function readCited(
   sent: readonly SentPassage[],
   facts: readonly PassageFact[],
 ): Reading {
-  const out: Reading = { known: [], uncited: [], refused: [], badCitations: [], uncitedBeside: 0 };
+  const counts: ReadCounts = {
+    text_blocks: 0,
+    cited_blocks: 0,
+    citations: 0,
+    good: 0,
+    bad: {},
+    refused: {},
+    known: 0,
+    uncited_only: false,
+    says_files_do_not_say: false,
+  };
+  const out: Reading = {
+    known: [],
+    uncited: [],
+    refused: [],
+    badCitations: [],
+    uncitedBeside: 0,
+    counts,
+  };
+  const bad = (why: string) => {
+    out.badCitations.push(why);
+    const rule = why.split(":")[0] ?? why;
+    counts.bad[rule] = (counts.bad[rule] ?? 0) + 1;
+  };
   const texts = content.filter((b) => b.type === "text" && (b.text ?? "").trim() !== "");
   const cited: boolean[] = [];
   for (const b of texts) {
     const sentence = (b.text ?? "").trim();
     const good: Extract<CitedQuote, { ok: true }>[] = [];
+    counts.text_blocks += 1;
+    if ((b.citations ?? []).length > 0) counts.cited_blocks += 1;
     for (const c of b.citations ?? []) {
+      counts.citations += 1;
       const q = citedQuote(sent, c);
       if (!q.ok) {
-        out.badCitations.push(q.why);
+        bad(q.why);
       } else if (holdsReplacedFact(q.passage, q.start, q.end)) {
-        out.badCitations.push("passage holds a replaced fact");
+        bad("passage holds a replaced fact");
       } else {
+        counts.good += 1;
         good.push(q);
       }
     }
@@ -124,7 +173,9 @@ export function readCited(
     const held = quotes.map((q) => q.text).join(" ");
     const why = sentenceProblem({ sentence: lowerFirst(sentence, held), facts: [evidence(held)] });
     if (why !== null) {
-      out.refused.push({ sentence, why: `code check (${problemKind(why)}): ${why}` });
+      const kind = problemKind(why);
+      counts.refused[kind] = (counts.refused[kind] ?? 0) + 1;
+      out.refused.push({ sentence, why: `code check (${kind}): ${why}` });
       continue;
     }
     const named: PassageFact[] = [];
@@ -134,6 +185,9 @@ export function readCited(
     }
     out.known.push({ sentence, quotes, facts: named });
   }
+  counts.known = out.known.length;
+  counts.uncited_only = texts.length > 0 && counts.cited_blocks === 0;
+  counts.says_files_do_not_say = texts.some((b) => NO_SAY.test(b.text ?? ""));
   out.uncitedBeside = cited.filter(
     (c, i) => !c && (cited[i - 1] === true || cited[i + 1] === true),
   ).length;

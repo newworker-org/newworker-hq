@@ -53,9 +53,11 @@ export async function factsOfPassages(
 export async function notesOfTask(
   tx: Tx,
   taskId: string,
-): Promise<{ verb: string; target: string | null; state: string; error: string | null }[]> {
+): Promise<
+  { verb: string; target: string | null; state: string; error: string | null; message: unknown }[]
+> {
   return tx.query(
-    `select verb, target, state, error from run_step
+    `select verb, target, state, error, message from run_step
       where task_id = $1 and kind = 'note' order by n`,
     [taskId],
   );

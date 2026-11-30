@@ -350,6 +350,19 @@ export function answerTests() {
       // The money wrapper counted the request with its blocks, and wrote the sent passages.
       expect(JSON.stringify(fake.counted.find(isAnswer))).toContain("search_result");
       expect(sentStep(r)).toHaveLength(1);
+      // The sent step says the list was made by words alone (no meaning server here), and one
+      // counts step says what the reply held.
+      const kept = await asOwner<{ verb: string; message: Record<string, unknown> }>(
+        "select verb, message from run_step where task_id = $1 and verb in ('sent', 'read') order by n",
+        [r.task],
+      );
+      expect(kept[0]?.message).toMatchObject({ meaning: false });
+      expect(kept[1]?.message).toMatchObject({
+        text_blocks: 3,
+        cited_blocks: 1,
+        good: 1,
+        known: 1,
+      });
       expect(r.answer?.ms_total).toBeGreaterThanOrEqual(0);
     });
 
