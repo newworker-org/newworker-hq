@@ -115,6 +115,8 @@ export type Dates = {
   md: Set<string>;
   /** The text with each date taken out, so its parts are not read as numbers or names. */
   rest: string;
+  /** The new forms an answer may write ("02.2027", "1 Şub 2027"): the date they make, and how they are written. */
+  newForms: Map<string, Set<string>>;
 };
 
 /**
@@ -124,7 +126,15 @@ export type Dates = {
  * date and stays in "rest", so its numbers are checked as numbers.
  */
 export function readDates(text: string, answer = false): Dates {
-  const out: Dates = { iso: new Set(), ym: new Set(), md: new Set(), rest: "" };
+  const out: Dates = {
+    iso: new Set(),
+    ym: new Set(),
+    md: new Set(),
+    rest: "",
+    newForms: new Map(),
+  };
+  const form = (key: string, raw: string) =>
+    out.newForms.set(key, (out.newForms.get(key) ?? new Set()).add(raw.toLowerCase()));
   let rest = text.normalize("NFC").replace(NO_BREAK, " ");
   const take = (re: RegExp, keep: (m: string[]) => boolean) => {
     rest = rest.replace(re, (...args) => {
@@ -149,12 +159,15 @@ export function readDates(text: string, answer = false): Dates {
     const year = Number(m[2]);
     if (month < 1 || month > 12 || year < 1900 || year > 2100) return false;
     out.ym.add(`${m[2]}-${two(m[1] as string)}`);
+    form(`${m[2]}-${two(m[1] as string)}`, m[0] as string);
     return true;
   });
   take(/(?<![\d.,])(\d{1,2})\s+(\p{L}+)\.?\s+(\d{4})(?!\d)/gu, (m) => {
     const month = answer ? monthOrShort(m[2] as string) : monthNo(m[2] as string);
     if (!month || !isDate(m[3] as string, month, m[1] as string)) return false;
     out.iso.add(`${m[3]}-${month}-${two(m[1] as string)}`);
+    if (answer && monthNo(m[2] as string) === null)
+      form(`${m[3]}-${month}-${two(m[1] as string)}`, m[0] as string);
     return true;
   });
   // Year first: "2027 Şubat", "2027 yılı Şubat ayında", "2027'nin Şubat ayı".
@@ -560,63 +573,121 @@ const WORD_VALUE: Record<string, number> = Object.fromEntries(
   }).map(([k, v]) => [plain(k), v]),
 );
 
-/** One number written in words: its roots, its value (null for ordinals, "yarım", "çeyrek") and where it stands. */
-export type WordNumber = { roots: string[]; value: number | null; start: number; end: number };
+/**
+ * One run of number words: its roots, its value and where it stands. The value is null for a run
+ * that cannot be read to one number (an ordinal, "dörtte", "yarım", "iki bin beş yüz"); nothing
+ * inside such a run is a number on its own. "key" is the run's words, "multi" says it has more
+ * than one.
+ */
+export type WordNumber = {
+  roots: string[];
+  value: number | null;
+  start: number;
+  end: number;
+  key: string;
+  multi: boolean;
+};
 
-/** Whether the next word continues a number: "on iki", "yirmi beş", "iki yüz", "yüz elli". */
+/** Whether the next word continues a number: "on iki", "yirmi beş", "yüz bir", "iki yüz", "yüz elli". */
 function joins(values: number[], next: number): boolean {
   const last = values[values.length - 1] as number;
   if (next === 100) return values.length === 1 && last >= 2 && last <= 9;
   if (last === 100) return next < 100;
-  return last >= 10 && last < 100 && next >= 2 && next <= 9;
+  return last >= 10 && last < 100 && next >= 1 && next <= 9;
 }
 
-/** The numbers written in words in a text, adjacent words joined into one number. */
+/** Ordinals written out: birinci, ikinci, otuz beşinci's last word ... (plain letters). */
+const ORDINAL =
+  /^(bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|bin)(inci|nci|uncu|ncu)$/;
+
+type Tok = {
+  kind: "num" | "bir" | "ord" | "scale" | "other";
+  root: string | null;
+  exact: boolean;
+  plain: string;
+  start: number;
+  end: number;
+};
+
+/**
+ * The numbers written in words in a text. A run of adjacent number words (with "bir", ordinals and
+ * scale words inside it) is read whole. It has a value only when it is one number: words that
+ * join ("on iki", "yüz bir"), and at most one scale word at the end ("iki milyon"). Any other run
+ * has no value (when unsure, refuse: the coordinator).
+ */
 export function wordNumbers(text: string): WordNumber[] {
-  const toks = [...text.matchAll(/\p{L}+/gu)].map((m) => {
+  const toks: Tok[] = [...text.matchAll(/\p{L}+/gu)].map((m) => {
     const root = numberRoot(m[0]);
     const w = plain(m[0]);
     // Only the bare word (or "beşer", five each) has a value. "dörtte" (in four), "ikisi" (the two
-    // of them) and any other ending do not: when unsure, refuse (call: the coordinator).
+    // of them) and any other ending do not.
     const exact = root !== null && (w === root || /^(er|ar|ser|sar)$/.test(w.slice(root.length)));
-    return {
-      root,
-      exact,
-      start: m.index ?? 0,
-      end: (m.index ?? 0) + m[0].length,
-    };
+    const kind: Tok["kind"] =
+      root !== null
+        ? "num"
+        : w === "bir"
+          ? "bir"
+          : ORDINAL.test(w)
+            ? "ord"
+            : w.length > 1 && unitWord(m[0])?.scale
+              ? "scale"
+              : "other";
+    return { kind, root, exact, plain: w, start: m.index ?? 0, end: (m.index ?? 0) + m[0].length };
   });
   const out: WordNumber[] = [];
-  for (let i = 0; i < toks.length; i++) {
-    const t = toks[i];
-    if (!t || t.root === null) continue;
-    const first = t.exact ? WORD_VALUE[t.root] : undefined;
-    const roots = [t.root];
-    if (first === undefined) {
-      out.push({ roots, value: null, start: t.start, end: t.end });
+  let i = 0;
+  while (i < toks.length) {
+    if ((toks[i] as Tok).kind === "other") {
+      i += 1;
       continue;
     }
-    const values = [first];
-    let end = t.end;
-    for (;;) {
-      const n = toks[i + 1];
-      const v = n?.root == null || !n.exact ? undefined : WORD_VALUE[n.root];
-      if (!n || n.root === null || v === undefined || n.start !== end + 1 || !joins(values, v))
-        break;
+    let j = i + 1;
+    while (
+      j < toks.length &&
+      (toks[j] as Tok).kind !== "other" &&
+      (toks[j] as Tok).start === (toks[j - 1] as Tok).end + 1
+    )
+      j += 1;
+    const run = toks.slice(i, j);
+    i = j;
+    if (!run.some((t) => t.kind === "num" || t.kind === "ord")) continue;
+    const first = run[0] as Tok;
+    const last = run[run.length - 1] as Tok;
+    const whole = {
+      start: first.start,
+      end: last.end,
+      key: run.map((t) => t.plain).join(" "),
+      multi: run.length > 1,
+    };
+    const roots = run.flatMap((t) => (t.root === null ? [] : [t.root]));
+    // Try to read the run as one number: joined words, then at most one scale word.
+    const values: number[] = [];
+    let pos = 0;
+    for (; pos < run.length; pos++) {
+      const t = run[pos] as Tok;
+      const v = t.kind === "bir" ? 1 : t.exact && t.root !== null ? WORD_VALUE[t.root] : undefined;
+      if (v === undefined) break;
+      if (values.length === 0 ? t.kind === "bir" : !joins(values, v)) break;
       values.push(v);
-      roots.push(n.root);
-      end = n.end;
-      i += 1;
     }
-    let total = 0;
-    let seg = 0;
-    for (const v of values) {
-      if (v === 100) {
-        total += (seg || 1) * 100;
-        seg = 0;
-      } else seg += v;
+    const rest = run.slice(pos);
+    if (
+      values.length > 0 &&
+      (rest.length === 0 || (rest.length === 1 && rest[0]?.kind === "scale"))
+    ) {
+      let total = 0;
+      let seg = 0;
+      for (const v of values) {
+        if (v === 100) {
+          total += (seg || 1) * 100;
+          seg = 0;
+        } else seg += v;
+      }
+      const end = (run[pos - 1] as Tok).end;
+      out.push({ ...whole, end, roots: roots.slice(0, pos), value: total + seg, multi: pos > 1 });
+    } else {
+      out.push({ ...whole, roots, value: null });
     }
-    out.push({ roots, value: total + seg, start: t.start, end });
   }
   return out;
 }
@@ -703,6 +774,10 @@ type Held = {
   amounts: Amount[];
   /** The numbers written in words. A valued one is read as digits (see hold); the rest need their word. */
   wordNumbers: WordNumber[];
+  /** The new date forms the text writes, read for a copy only (see Dates.newForms). */
+  forms: Map<string, Set<string>>;
+  /** The words of each multi-word run that has no value: a copy of the run is the only match. */
+  runKeys: Set<string>;
   /** Values that only a number word gave ("beş" is 5), never a digit. */
   wordOnly: Set<string>;
   /** Digit numbers written as an ordinal ("2. çalışan"). */
@@ -732,6 +807,11 @@ function hold(dates: Dates): Held {
     wordValues.add(String(w.value));
     digits = `${digits.slice(0, w.start)}${w.value}${digits.slice(w.end)}`;
   }
+  // "2 bin 500" is one number, 2500 (not 2 bin and 500).
+  digits = digits.replace(
+    /(?<![\p{L}\p{N}.,])(\d{1,3}) bin (\d{1,3})(?![\d.,])/gu,
+    (_m, n: string, r: string) => String(Number(n) * 1000 + Number(r)),
+  );
   const written = new Set(numbersOf(rest));
   // Ranges: the pair is one thing, and an end of it alone is not the range.
   let free = digits;
@@ -772,6 +852,8 @@ function hold(dates: Dates): Held {
     ),
     amounts: amountsOf(digits),
     wordNumbers: words,
+    forms: dates.newForms,
+    runKeys: new Set(words.filter((w) => w.value === null && w.multi).map((w) => w.key)),
     wordOnly: new Set([...wordValues].filter((v) => !written.has(v))),
     ordinals: new Set(
       [...rest.matchAll(/(?<![\p{L}\p{N}.,])(\d+)\.(?=\s+\p{Ll})/gu)].map((m) => m[1] as string),
@@ -788,6 +870,8 @@ function holdFact(f: FactText): Held {
   const text = `${f.statement}\n${f.quote ?? ""}\n${f.thing ?? ""}`;
   const dates = readDates(text);
   const held = hold(dates);
+  // A passage's "02.2027" or "1 Şub 2027" is no date, but a word-for-word copy of it passes.
+  held.forms = readDates(text, true).newForms;
   for (const [k, v] of capitalised(f.thing ?? "")) held.caps.set(k, v);
   const own = [f.trueFrom, f.trueTo].filter(
     (d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d),
@@ -960,11 +1044,15 @@ function againstFact(
   held: Held,
   shared: Shared,
 ): Problem | null {
+  const copied = (key: string) =>
+    [...(said.forms.get(key) ?? [])].some((raw) => held.forms.get(key)?.has(raw));
   for (const day of said.dates.iso) {
-    if (!held.dates.iso.has(day)) return no("date_value", `the date ${day} is not in its fact`);
+    if (!held.dates.iso.has(day) && !copied(day))
+      return no("date_value", `the date ${day} is not in its fact`);
   }
   for (const ym of said.dates.ym)
-    if (!held.dates.ym.has(ym)) return no("date_part", `the month ${ym} is not in its fact`);
+    if (!held.dates.ym.has(ym) && !copied(ym))
+      return no("date_part", `the month ${ym} is not in its fact`);
   for (const md of said.dates.md)
     if (!held.dates.md.has(md)) return no("date_part", `the day ${md} is not in its fact`);
   for (const n of said.numbers) {
@@ -1076,8 +1164,9 @@ function againstFact(
   // A number word with no value (an ordinal, "dörtte", "yarım") is in the fact as that word. One
   // with a value was read as digits above.
   for (const w of said.wordNumbers) {
-    if (w.value !== null || w.roots.every((r) => held.numberWords.has(r))) continue;
-    return no("number_word", `the number word "${w.roots.join(" ")}" is not in its fact`);
+    if (w.value !== null) continue;
+    if (w.multi ? held.runKeys.has(w.key) : w.roots.every((r) => held.numberWords.has(r))) continue;
+    return no("number_word", `the number word "${w.key}" is not in its fact`);
   }
   // A proper name is a capital-letter word of the sentence. The fact must write it with a capital
   // too: "Enerji" is not the fact's "enerji". The first word of the sentence is not excused.

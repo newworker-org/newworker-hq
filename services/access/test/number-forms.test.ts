@@ -195,6 +195,45 @@ describe("percent in words", () => {
   });
 });
 
+describe("a run of number words is read whole (round 2)", () => {
+  it("refuses the first part of a compound said alone", () => {
+    FAIL("Örnek Ltd. on bir kişi aldı.", "Örnek Ltd. 10 kişi aldı.");
+    FAIL("Örnek Ltd. on bir kişi aldı.", "Örnek Ltd. on kişi aldı.");
+    FAIL("Örnek Ltd. yirmi bir şube açtı.", "Örnek Ltd. 20 şube açtı.");
+    FAIL("Örnek Ltd. yüz bir kişi aldı.", "Örnek Ltd. 100 kişi aldı.");
+    FAIL("Örnek Ltd. otuz beşinci şubesini açtı.", "Örnek Ltd. 30 şube açtı.");
+    FAIL("Örnek Ltd. on birinci katı aldı.", "Örnek Ltd. 10 katı aldı.");
+    FAIL("Örnek Ltd. iki bin beş yüz kişi aldı.", "Örnek Ltd. 500 kişi aldı.");
+    FAIL("Örnek Ltd. iki bin beş yüz kişi aldı.", "Örnek Ltd. 2 kişi aldı.");
+    FAIL("Örnek Ltd. 2 bin 500 kişi aldı.", "Örnek Ltd. 500 kişi aldı.");
+  });
+  it("still reads a whole compound, and a copy of one it cannot read", () => {
+    expect(run("Örnek Ltd. on bir kişi aldı.", "Örnek Ltd. 11 kişi aldı.")).toBeNull();
+    expect(run("Örnek Ltd. 21 şube açtı.", "Örnek Ltd. yirmi bir şube açtı.")).toBeNull();
+    expect(run("Örnek Ltd. yüz bir kişi aldı.", "Örnek Ltd. 101 kişi aldı.")).toBeNull();
+    expect(run("Örnek Ltd. 2 bin 500 kişi aldı.", "Örnek Ltd. 2.500 kişi aldı.")).toBeNull();
+    expect(
+      run("Örnek Ltd. otuz beşinci şubeyi açtı.", "Örnek Ltd. otuz beşinci şubeyi açtı."),
+    ).toBeNull();
+    expect(run("Örnek Ltd. iki yüz bin TL ödedi.", "Örnek Ltd. 200.000 TL ödedi.")).toBeNull();
+  });
+});
+
+describe("a copy of the new date forms passes (round 2)", () => {
+  it("takes 02.2027 and 1 Şub 2027 word for word, not as another form", () => {
+    expect(
+      run("Örnek Ltd. 02.2027 döneminde açıldı.", "Örnek Ltd. 02.2027 döneminde açıldı."),
+    ).toBeNull();
+    expect(
+      run("Örnek Ltd. 1 Şub 2027 tarihinde açıldı.", "Örnek Ltd. 1 Şub 2027 tarihinde açıldı."),
+    ).toBeNull();
+    FAIL(
+      "Örnek Ltd. sözleşmenin 2 eki 2027 yılında imzalandı.",
+      "Örnek Ltd. 2 Ekim 2027'de imzalandı.",
+    );
+  });
+});
+
 describe("a weight does not take the place of the counted word", () => {
   it("refuses another noun after the same weight, in either spelling", () => {
     FAIL("Örnek Ltd. 50 kilogram un aldı.", "Örnek Ltd. 50 kg şeker aldı.", "near_word");
