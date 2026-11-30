@@ -11,16 +11,24 @@ export type ScoredAnswer = {
   body: string;
   ms: number | null;
   cost: number;
-  /** The ids named by the answer's latest "sent" step, or null when it has none. */
+  /** The ids in the answer's latest "sent" step, or null when it has none or not in the shape. */
   sentIds: string[] | null;
 };
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The passage ids in the text of a step (a comma list in its error, or in its message). */
-export const idsIn = (text: string): string[] => [
-  ...new Set((text.match(UUID) ?? []).map((id) => id.toLowerCase())),
-];
+/**
+ * The passage ids of a "sent" step: its `message` must be `{ passages: [id, ...] }` with every id
+ * a uuid. Any other shape is "no sent step" (null), never a guess from other text. The Answerer
+ * writes them in `message` because `error` is cut at 500 characters.
+ */
+export function sentIdsOf(message: unknown): string[] | null {
+  if (typeof message !== "object" || message === null) return null;
+  const list = (message as { passages?: unknown }).passages;
+  if (!Array.isArray(list)) return null;
+  if (!list.every((id) => typeof id === "string" && UUID.test(id))) return null;
+  return [...new Set((list as string[]).map((id) => id.toLowerCase()))];
+}
 
 export function createScoreData(pool: DbPool) {
   return {
@@ -32,16 +40,16 @@ export function createScoreData(pool: DbPool) {
             body: string;
             ms: number | null;
             cost: string;
-            note: string | null;
+            message: unknown;
           }>(
             `select q.body, a.ms_total as ms,
                     (select coalesce(sum(s.cost_usd), 0)::text from run_step s
                       where s.task_id = a.task_id) as cost,
-                    (select coalesce(s.error, '') || ' ' || coalesce(s.message::text, '')
+                    (select s.message
                        from run_step s
                       where s.task_id = a.task_id and s.kind = 'note'
                         and s.verb = 'sent' and s.target = 'passages'
-                      order by s.n desc limit 1) as note
+                      order by s.n desc limit 1) as message
                from exam_mark m
                join exam_question q on q.brain_id = m.brain_id and q.id = m.question_id
                join answer a on a.brain_id = m.brain_id and a.id = m.answer_id
@@ -52,7 +60,7 @@ export function createScoreData(pool: DbPool) {
             body: r.body,
             ms: r.ms,
             cost: Number(r.cost),
-            sentIds: r.note === null ? null : idsIn(r.note),
+            sentIds: sentIdsOf(r.message),
           }));
         }),
       ),

@@ -69,15 +69,29 @@ describe("scoredAnswers and passagesWithFile (C1)", () => {
       target: string,
       error: string | null,
       cost: string,
+      message: unknown = null,
     ) =>
       asOwner(
-        `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, error, cost_usd)
-         values ($1, $2, $3, 'answerer', $4, $5, $6, $7, $8)`,
-        [task, n, brain, kind, verb, target, error, cost],
+        `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, error, cost_usd, message)
+         values ($1, $2, $3, 'answerer', $4, $5, $6, $7, $8, $9::jsonb)`,
+        [
+          task,
+          n,
+          brain,
+          kind,
+          verb,
+          target,
+          error,
+          cost,
+          message === null ? null : JSON.stringify(message),
+        ],
         true,
       );
-    await step(1, "note", "sent", "passages", "00000000-0000-4000-8000-000000000001", "0");
-    await step(2, "note", "sent", "passages", `${passage}, ${foreign}`, "0");
+    // an older step, and one with the ids in error (the old guess): neither is the shape
+    await step(1, "note", "sent", "passages", "00000000-0000-4000-8000-000000000001", "0", {
+      passages: ["00000000-0000-4000-8000-000000000001"],
+    });
+    await step(2, "note", "sent", "passages", null, "0", { passages: [passage, foreign] });
     await step(3, "model", "call", "answer", null, "0.25");
     await step(4, "model", "call", "check", null, "0.0125");
     const answer = await one(
@@ -93,7 +107,7 @@ describe("scoredAnswers and passagesWithFile (C1)", () => {
   });
   afterAll(() => pool?.end());
 
-  it("gives time, the sum of the task's step costs, and the ids of the latest sent step", async () => {
+  it("gives time, the sum of the task's step costs, and the ids in the message of the latest sent step", async () => {
     const got = await createExamData(pool).scoredAnswers(brain, run, "system");
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ body: "Örnek soru?", ms: 3400 });

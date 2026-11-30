@@ -2,7 +2,7 @@
 // src/exam/scoreboard.ts or src/data/exam-score.ts.
 
 import { describe, expect, it } from "vitest";
-import { idsIn } from "../src/data/exam-score.js";
+import { sentIdsOf } from "../src/data/exam-score.js";
 import type { KeyRow } from "../src/exam/key.js";
 import {
   ASKED_PASSAGES,
@@ -21,18 +21,32 @@ const A = pass("p1", "ornek-a.md", "Örnek A.Ş. 2019 yılında kuruldu. Merkezi
 const B = pass("p2", "ornek-b.md", "Depo sayısı üç olarak açıklandı ve yıl sonunda dört oldu.");
 
 describe("pieces of a source quote", () => {
-  it("cuts at an ellipsis of every form and at a bar, and drops one-word scraps", () => {
+  it("cuts at an ellipsis of every form and nowhere else: not at a line break or a bar", () => {
     expect(quotePieces("Örnek birinci parça … Örnek ikinci parça")).toEqual([
       "Örnek birinci parça",
       "Örnek ikinci parça",
     ]);
-    expect(quotePieces("bir iki ... üç dört [...] beş altı | yedi sekiz")).toHaveLength(4);
-    expect(quotePieces("Örnek parça … tek")).toEqual(["Örnek parça"]);
+    expect(quotePieces("bir iki üç ... dört beş altı [...] yedi sekiz dokuz")).toHaveLength(3);
+    expect(quotePieces("Örnek bir satır\nikinci satır | sütun burada")).toEqual([
+      "Örnek bir satır\nikinci satır | sütun burada",
+    ]);
   });
-  it("a quote with no ellipsis is one piece, even a short one", () => {
+  it("a piece under 3 words is joined to the next, never dropped, never alone", () => {
+    expect(quotePieces("Örnek 2019 … yılında kuruldu burada")).toEqual([
+      "Örnek 2019 yılında kuruldu burada",
+    ]);
+    expect(quotePieces("bir … iki … üç dört beş")).toEqual(["bir iki üç dört beş"]);
+  });
+  it("a short last piece is joined to the one before it", () => {
+    expect(quotePieces("Örnek A.Ş. 2019 yılında kuruldu … 2020")).toEqual([
+      "Örnek A.Ş. 2019 yılında kuruldu 2020",
+    ]);
+  });
+  it("a quote under 3 words in all is not checkable", () => {
+    expect(quotePieces("tek")).toBeNull();
+    expect(quotePieces("iki … söz")).toBeNull();
+    expect(quotePieces("   ")).toBeNull();
     expect(quotePieces("Örnek tam cümle burada.")).toEqual(["Örnek tam cümle burada."]);
-    expect(quotePieces("tek")).toEqual(["tek"]);
-    expect(quotePieces("   ")).toEqual([]);
   });
   it("the file field is cut at a plus", () => {
     expect(sourceFiles("a.md + b.pdf")).toEqual(["a.md", "b.pdf"]);
@@ -46,21 +60,53 @@ describe("right passage found", () => {
       file: "ornek-a.md",
       quote: "Örnek A.Ş. 2019 yılında kuruldu … Merkezi Örnek şehrindedir",
     };
-    expect(piecesFound(src, [A])).toEqual({ pieces: 2, found: 2 });
-    // matched as one string it would be lost: this is the rule that stops the false loss
+    expect(piecesFound(src, [A])).toEqual({ pieces: 2, found: 2, checkable: true });
     expect(A.body.includes(src.quote)).toBe(false);
   });
+  it("a short piece is not dropped: the fact after the ellipsis must be there, next to its words", () => {
+    // "2019" alone would be found; joined to the next piece it must stand as one stretch
+    const src = { file: "ornek-a.md", quote: "Örnek A.Ş. 2019 yılında kuruldu … 2031" };
+    expect(piecesFound(src, [A])).toEqual({ pieces: 1, found: 0, checkable: true });
+  });
+  it("a line break inside a quote is a space, not a cut", () => {
+    const src = { file: "ornek-a.md", quote: "kuruldu.\nMerkezi Örnek şehrindedir" };
+    expect(piecesFound(src, [A])).toEqual({ pieces: 1, found: 1, checkable: true });
+    const missing = { file: "ornek-a.md", quote: "kuruldu.\nBaşka bir yerde yazmıyor" };
+    expect(piecesFound(missing, [A])).toEqual({ pieces: 1, found: 0, checkable: true });
+  });
   it("two files joined by a plus: pieces may sit in different files", () => {
-    const src = { file: "ornek-a.md + ornek-b.md", quote: "yılında kuruldu … üç olarak açıklandı" };
-    expect(piecesFound(src, [A, B])).toEqual({ pieces: 2, found: 2 });
+    const src = {
+      file: "ornek-a.md + ornek-b.md",
+      quote: "yılında kuruldu burada … üç olarak açıklandı",
+    };
+    expect(
+      piecesFound({ ...src, quote: "Örnek A.Ş. 2019 yılında kuruldu … Depo sayısı üç olarak" }, [
+        A,
+        B,
+      ]),
+    ).toEqual({
+      pieces: 2,
+      found: 2,
+      checkable: true,
+    });
   });
   it("a passage of another file does not count, even with the words", () => {
-    const src = { file: "ornek-a.md", quote: "üç olarak açıklandı" };
-    expect(piecesFound(src, [B])).toEqual({ pieces: 1, found: 0 });
+    const src = { file: "ornek-a.md", quote: "Depo sayısı üç olarak açıklandı" };
+    expect(piecesFound(src, [B])).toEqual({ pieces: 1, found: 0, checkable: true });
   });
   it("a piece that is nowhere is not found; the others still count", () => {
-    const src = { file: "ornek-a.md", quote: "yılında kuruldu … hiç yazılmamış bir cümle" };
-    expect(piecesFound(src, [A])).toEqual({ pieces: 2, found: 1 });
+    const src = {
+      file: "ornek-a.md",
+      quote: "Örnek A.Ş. 2019 yılında kuruldu … hiç yazılmamış bir cümle",
+    };
+    expect(piecesFound(src, [A])).toEqual({ pieces: 2, found: 1, checkable: true });
+  });
+  it("a source under 3 words is not checkable", () => {
+    expect(piecesFound({ file: "ornek-a.md", quote: "2019" }, [A])).toEqual({
+      pieces: 0,
+      found: 0,
+      checkable: false,
+    });
   });
 });
 
@@ -91,22 +137,35 @@ describe("the numbers", () => {
   const inputs: ScoreInput[] = [
     {
       row: row("1", "lookup", "right", true),
-      source: { file: "ornek-a.md", quote: "yılında kuruldu" },
+      source: { file: "ornek-a.md", quote: "A.Ş. 2019 yılında kuruldu" },
       answer: ans(2000, 0.1, [A, ...twenty.slice(1)]),
     },
     {
       row: row("2", "lookup", "wrong", true),
-      source: { file: "ornek-a.md", quote: "yılında kuruldu … yok böyle söz" },
+      source: { file: "ornek-a.md", quote: "A.Ş. 2019 yılında kuruldu … yok böyle söz burada" },
       answer: ans(4000, 0.3, [A]),
     },
     { row: row("3", "lookup", "wrong", false), source: null, answer: ans(6000, 0.2, twenty) },
     { row: row("4", "absent", "right", false), source: null, answer: ans(10000, 0.1, twenty) },
     { row: row("5", "absent", "wrong", true, true), source: null, answer: ans(8000, 0.1, null) },
     { row: row("6", "lookup", "partly", true), source: null, answer: null },
+    // filled, the key did not mark it, and its source has under 3 words
+    {
+      row: row("7", "lookup", "not_key_marked", true),
+      source: { file: "ornek-a.md", quote: "2019" },
+      answer: ans(2000, 0, [A]),
+    },
   ];
   const t = scoreOne(inputs);
-  it("right, partly, and wrong when answered out of filled (an empty answer is not 'wrong when answered')", () => {
-    expect(t).toMatchObject({ n: 6, right: 2, partly: 1, filled: 4, wrong_when_answered: 2 });
+  it("right, partly, wrong when answered out of filled; a filled answer the key did not mark counts as wrong and is shown", () => {
+    expect(t).toMatchObject({
+      n: 7,
+      right: 2,
+      partly: 1,
+      filled: 5,
+      wrong_when_answered: 3,
+      wrong_not_key_marked: 1,
+    });
   });
   it("refused rightly out of absent, and absent answered", () => {
     expect(t).toMatchObject({ absent: 2, refused_rightly: 1, absent_answered: 1 });
@@ -117,10 +176,11 @@ describe("the numbers", () => {
       passage_strict: 1,
       passage_loose: 2,
       no_sent_step: 1,
+      not_checkable: 1,
     });
   });
   it("short searches: fewer than asked, counted over answers with a sent step; the count of ids rules", () => {
-    expect(t).toMatchObject({ searched: 4, short_searches: 1 });
+    expect(t).toMatchObject({ searched: 5, short_searches: 2 });
     const gone = scoreOne([
       { row: row("1", "lookup", "right", true), source: null, answer: ans(1, 0, [], 20) },
     ]);
@@ -132,17 +192,20 @@ describe("the numbers", () => {
     expect(asked.short_searches).toBe(1);
   });
   it("seconds: middle and slowest; dollars an answer from the steps", () => {
-    expect(t.seconds_median).toBe(6);
+    expect(t.seconds_median).toBe(5);
     expect(t.seconds_slowest).toBe(10);
     expect(t.dollars_total).toBeCloseTo(0.8);
-    expect(t.dollars_per_answer).toBeCloseTo(0.16);
+    expect(t.dollars_per_answer).toBeCloseTo(0.8 / 6);
   });
   it("by kind, and the screen holds counts only", () => {
     const b = scoreboard(inputs);
     expect(Object.keys(b.by_kind)).toEqual(["absent", "lookup"]);
     expect(b.by_kind.absent).toMatchObject({ n: 2, refused_rightly: 1 });
     const text = scoreboardLines(b).join("\n");
-    expect(text).toContain("wrong when answered 2 of 4 filled");
+    expect(text).toContain(
+      "wrong when answered 3 of 5 filled (1 of them not key-marked, counted wrong)",
+    );
+    expect(text).toContain("1 not checkable (under 3 words); 2 judged");
     expect(text).toContain("all pieces 1 of 2; at least one piece 2 of 2");
     expect(text).toContain('1 answer(s) have no "sent" step');
     expect(text).not.toContain("kuruldu");
@@ -156,10 +219,18 @@ describe("the numbers", () => {
 });
 
 describe("the ids of the sent step", () => {
-  it("reads a comma list, once each, in lower case", () => {
-    const a = "0a1b2c3d-0000-4000-8000-000000000001";
-    const b = "0A1B2C3D-0000-4000-8000-000000000002";
-    expect(idsIn(`${a}, ${b},${a} `)).toEqual([a, b.toLowerCase()]);
-    expect(idsIn("no ids here")).toEqual([]);
+  const a = "0a1b2c3d-0000-4000-8000-000000000001";
+  const b = "0A1B2C3D-0000-4000-8000-000000000002";
+  it("reads the passages list of the message, once each, in lower case", () => {
+    expect(sentIdsOf({ passages: [a, b, a] })).toEqual([a, b.toLowerCase()]);
+    expect(sentIdsOf({ passages: [] })).toEqual([]);
+  });
+  it("any other shape is no sent step: ids in other keys, text, or a bad id are never read", () => {
+    expect(sentIdsOf(null)).toBeNull();
+    expect(sentIdsOf(`${a}, ${b}`)).toBeNull();
+    expect(sentIdsOf({ call: a, task: b })).toBeNull();
+    expect(sentIdsOf({ passages: `${a},${b}` })).toBeNull();
+    expect(sentIdsOf({ passages: [a, "not an id"] })).toBeNull();
+    expect(sentIdsOf({ passages: [a, 5] })).toBeNull();
   });
 });

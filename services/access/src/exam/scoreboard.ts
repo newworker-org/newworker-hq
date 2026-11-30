@@ -4,14 +4,18 @@
 //
 // Seven numbers, each also by kind (the file's kind):
 //  1. right (key-right), and partly apart
-//  2. wrong when answered: filled (Known not empty) and neither right nor partly, out of filled
-//     (a filled answer to an absent question is wrong, as in key.ts)
+//  2. wrong when answered: filled (Known not empty) and neither right nor partly, out of filled.
+//     A filled answer the key did not mark counts as wrong (conservative); how many were that is
+//     printed beside it. A filled answer to an absent question is wrong, as in key.ts.
 //  3. refused rightly: an absent question with no Known sentence, out of the absent ones,
 //     and the reverse: absent questions that were answered
 //  4. right passage found: a passage with the source's words was among those sent. A source quote
-//     may be pieces joined by an ellipsis ("…", "...", "[...]") or " | ", and its file field may
-//     name several files joined by "+". Strict (the headline): every piece is found in some sent
-//     passage of the named files. Loose: at least one piece is.
+//     may be pieces joined by an ellipsis ("…", "...", "[...]"), and its file field may name
+//     several files joined by "+". A line break does not cut a quote. A piece under 3 words is
+//     never dropped and never looked for alone: it is joined to the next piece (the previous one
+//     if it is last). A quote under 3 words in all is not checkable and counted apart.
+//     Strict (the headline): every piece is found in some sent passage of the named files.
+//     Loose: at least one piece is.
 //  5. seconds: middle and slowest per answer
 //  6. dollars an answer, from the run's steps
 //  7. short searches: answers sent fewer passages than were asked for
@@ -42,17 +46,40 @@ export type ScoreInput = {
   answer: AnswerFacts | null;
 };
 
-const PIECE_BREAK = /\s*(?:\[\s*(?:…|\.\.\.)\s*\]|…|\.{3}|\n+|\s\|\s)\s*/u;
+const PIECE_BREAK = /\s*(?:\[\s*(?:…|\.\.\.)\s*\]|…|\.{3})\s*/u;
+/** A piece needs this many words to be looked for alone. */
+export const MIN_PIECE_WORDS = 3;
 const wordsOf = (text: string) => text.split(/\s+/u).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /**
- * The pieces of a source quote that are looked for one by one. At least two words each; a quote
- * with no piece that long is looked for whole.
+ * The pieces of a source quote that are looked for one by one, cut at the ellipsis only. A piece
+ * under MIN_PIECE_WORDS words is joined to the next piece (the previous one if it is last), so
+ * nothing is dropped and nothing short is matched alone. A joined piece must stand in the text
+ * as one stretch. Null when the whole quote is under MIN_PIECE_WORDS words: not checkable.
  */
-export function quotePieces(quote: string): string[] {
-  const whole = quote.trim();
-  const pieces = whole.split(PIECE_BREAK).filter((p) => wordsOf(p) >= 2);
-  return pieces.length > 0 ? pieces : whole === "" ? [] : [whole];
+export function quotePieces(quote: string): string[] | null {
+  const raw = quote
+    .split(PIECE_BREAK)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  if (
+    raw
+      .join(" ")
+      .split(/\s+/u)
+      .filter((w) => /[\p{L}\p{N}]/u.test(w)).length < MIN_PIECE_WORDS
+  )
+    return null;
+  const pieces: string[] = [];
+  let carry = "";
+  for (const piece of raw) {
+    const joined = carry === "" ? piece : `${carry} ${piece}`;
+    if (wordsOf(joined) >= MIN_PIECE_WORDS) {
+      pieces.push(joined);
+      carry = "";
+    } else carry = joined;
+  }
+  if (carry !== "") pieces[pieces.length - 1] = `${pieces[pieces.length - 1]} ${carry}`;
+  return pieces;
 }
 
 /** The files a source names: the field cut at "+". */
@@ -62,7 +89,7 @@ export const sourceFiles = (file: string): string[] =>
     .map((f) => f.trim())
     .filter((f) => f !== "");
 
-export type Found = { pieces: number; found: number };
+export type Found = { pieces: number; found: number; checkable: boolean };
 
 /** How many pieces of the quote some sent passage of the named files holds (the one finder). */
 export function piecesFound(
@@ -72,8 +99,9 @@ export function piecesFound(
   const files = new Set(sourceFiles(source.file));
   const bodies = sent.filter((p) => p.file !== null && files.has(p.file)).map((p) => p.body);
   const pieces = quotePieces(source.quote);
+  if (pieces === null) return { pieces: 0, found: 0, checkable: false };
   const found = pieces.filter((piece) => bodies.some((b) => findAll(b, piece).length > 0)).length;
-  return { pieces: pieces.length, found };
+  return { pieces: pieces.length, found, checkable: true };
 }
 
 export type Tally = {
@@ -83,12 +111,18 @@ export type Tally = {
   right: number;
   partly: number;
   wrong_when_answered: number;
+  /** of those, filled answers the key did not mark */
+  wrong_not_key_marked: number;
   absent: number;
   refused_rightly: number;
   absent_answered: number;
   with_source: number;
   /** answers with a source and a "sent" step: the base of the two numbers below */
   judged_passage: number;
+  /** sources of under 3 words: left out of the base */
+  not_checkable: number;
+  /** with a source but no answer row */
+  source_no_answer: number;
   passage_strict: number;
   passage_loose: number;
   no_sent_step: number;
@@ -108,6 +142,7 @@ export type AnswerLine = {
   sent: number | null;
   pieces: number | null;
   found: number | null;
+  checkable: boolean | null;
 };
 
 const median = (xs: number[]): number | null => {
@@ -125,11 +160,14 @@ export function scoreOne(inputs: ScoreInput[], asked = ASKED_PASSAGES): Tally {
     right: 0,
     partly: 0,
     wrong_when_answered: 0,
+    wrong_not_key_marked: 0,
     absent: 0,
     refused_rightly: 0,
     absent_answered: 0,
     with_source: 0,
     judged_passage: 0,
+    not_checkable: 0,
+    source_no_answer: 0,
     passage_strict: 0,
     passage_loose: 0,
     no_sent_step: 0,
@@ -150,22 +188,31 @@ export function scoreOne(inputs: ScoreInput[], asked = ASKED_PASSAGES): Tally {
     if (row.filled) t.filled += 1;
     if (row.mark === "right") t.right += 1;
     if (row.mark === "partly") t.partly += 1;
-    if (row.filled && row.mark === "wrong") t.wrong_when_answered += 1;
+    if (row.filled && row.mark !== "right" && row.mark !== "partly") {
+      t.wrong_when_answered += 1;
+      if (row.mark === "not_key_marked") t.wrong_not_key_marked += 1;
+    }
     if (row.kind === "absent") {
       t.absent += 1;
       if (answer && !row.filled) t.refused_rightly += 1;
       if (row.answered_absent) t.absent_answered += 1;
     }
-    if (source) t.with_source += 1;
+    if (source) {
+      t.with_source += 1;
+      if (!answer) t.source_no_answer += 1;
+    }
     if (answer && answer.sent === null) t.no_sent_step += 1;
     if (answer?.sent) {
       t.searched += 1;
       if ((answer.sentCount ?? answer.sent.length) < asked) t.short_searches += 1;
       if (source) {
-        t.judged_passage += 1;
         const f = piecesFound(source, answer.sent);
-        if (f.pieces > 0 && f.found === f.pieces) t.passage_strict += 1;
-        if (f.found > 0) t.passage_loose += 1;
+        if (!f.checkable) t.not_checkable += 1;
+        else {
+          t.judged_passage += 1;
+          if (f.found === f.pieces) t.passage_strict += 1;
+          if (f.found > 0) t.passage_loose += 1;
+        }
       }
     }
   }
@@ -189,6 +236,7 @@ export function scoreboard(inputs: ScoreInput[], asked = ASKED_PASSAGES): Scoreb
       sent: answer?.sent ? (answer.sentCount ?? answer.sent.length) : null,
       pieces: f ? f.pieces : null,
       found: f ? f.found : null,
+      checkable: f ? f.checkable : null,
     };
   });
   const by_kind: Record<string, Tally> = {};
@@ -208,13 +256,16 @@ const usd = (x: number | null) => (x === null ? "none" : `$${x.toFixed(4)}`);
 export function scoreLines(name: string, t: Tally): string[] {
   const lines = [
     `${name}: right ${t.right} (partly ${t.partly}) of ${t.n}.`,
-    `${name}: wrong when answered ${of(t.wrong_when_answered, t.filled)} filled.`,
+    `${name}: wrong when answered ${of(t.wrong_when_answered, t.filled)} filled (${t.wrong_not_key_marked} of them not key-marked, counted wrong).`,
     `${name}: refused rightly ${of(t.refused_rightly, t.absent)} absent; absent answered ${t.absent_answered}.`,
     `${name}: right passage found, all pieces ${of(t.passage_strict, t.judged_passage)}; at least one piece ${of(t.passage_loose, t.judged_passage)}.`,
     `${name}: seconds an answer, middle ${sec(t.seconds_median)}, slowest ${sec(t.seconds_slowest)}.`,
     `${name}: dollars an answer ${usd(t.dollars_per_answer)}, in all ${usd(t.dollars_total)}.`,
     `${name}: short searches ${of(t.short_searches, t.searched)} answers searched.`,
   ];
+  lines.push(
+    `${name}: passage base: ${t.with_source} with a source, ${t.source_no_answer} with no answer, ${t.no_sent_step} with no "sent" step, ${t.not_checkable} not checkable (under 3 words); ${t.judged_passage} judged.`,
+  );
   if (t.no_sent_step > 0)
     lines.push(
       `${name}: ${t.no_sent_step} answer(s) have no "sent" step; left out of passage numbers.`,
