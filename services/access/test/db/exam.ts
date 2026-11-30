@@ -27,7 +27,7 @@ import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import { reader } from "../../src/work/reader.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
-import { FakeModel, reply } from "../support/model.js";
+import { answerWithCitations, FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, unique } from "./support.js";
 
@@ -551,31 +551,40 @@ export function examTests() {
           "insert into budget (scope, usd) values ('month', '1000') on conflict (scope) do update set usd = excluded.usd",
         );
         expect(await workersSync({ ACCESS_DATABASE_URL: ACCESS_URL }, () => {})).toBe(0);
-        const { brain, questions, visible } = await ready();
+        const { brain, questions } = await ready();
+        // The Answerer answers from passages: one passage in view, one fact read from it.
+        const rec = await passage(brain.id, "Örnek A.Ş. mart ayında depo açtı.");
+        const pid = (
+          await asOwner<{ id: string }>(
+            "select id::text from passage where brain_id = $1 and record_id = $2",
+            [brain.id, rec],
+            true,
+          )
+        )[0]?.id;
+        const visible = (
+          await asOwner<{ id: string }>(
+            `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id,
+                                worker, worker_version, quote, trust, state, check_verdict,
+                                checked_by_worker, checked_by_version, checked_at)
+             values ($1, 'fact', 'B', 'Örnek', 'Örnek A.Ş. mart ayında depo açtı.', 'worker', $2, $3,
+                     'ornek-reader', 1, 'Örnek A.Ş. mart ayında depo açtı.', 'checked', 'live', 'holds',
+                     'ornek-checker', 1, now())
+             returning id::text`,
+            [brain.id, rec, pid],
+            true,
+          )
+        )[0]?.id;
+
         const text = (req: { messages: { content: unknown }[] }) =>
           String(req.messages[0]?.content ?? "");
         fake.script = (req) => {
-          const t = text(req);
-          if (t.startsWith("SORT:"))
+          if (text(req).startsWith("SORT:"))
             return JSON.stringify({ names: [], words: ["depo"], kind: "lookup" });
-          if (t.startsWith("ANSWER:"))
-            return JSON.stringify({
-              known: [{ sentence: "Örnek A.Ş. mart ayında depo açtı.", facts: ["f1"] }],
-              thinking: "",
-            });
-          const items = (
-            JSON.parse(t.slice(t.indexOf("<data>") + 6, t.indexOf("</data>"))) as {
-              items: { n: number; facts: { ref: string }[] }[];
-            }
-          ).items;
-          return JSON.stringify({
-            results: items.map((i) => ({
-              n: i.n,
-              says: true,
-              facts: i.facts.map((f) => ({ ref: f.ref, says: true })),
-            })),
-          });
+          throw new Error("a call the Answerer no longer makes");
         };
+        answerWithCitations(fake, (results) => [
+          { text: "Örnek A.Ş. mart ayında depo açtı.", result: results.length > 0 ? 0 : undefined },
+        ]);
         const lines: string[] = [];
         const out = await runExam(
           { data, exam },
@@ -612,7 +621,8 @@ export function examTests() {
           true,
         );
         expect(used).toEqual([{ claim_id: visible }]);
-        expect(fake.sent.length).toBeGreaterThanOrEqual(questions.length * 3);
+        fake.intercept = null;
+        expect(fake.sent.length).toBeGreaterThanOrEqual(questions.length * 2);
       });
 
       it("a fact above the asker's view in an answer is flagged for a leak", async () => {

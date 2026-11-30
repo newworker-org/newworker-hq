@@ -17,7 +17,7 @@ import { nodePool } from "../../src/platform/node.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import { fillMeanings } from "../../src/work/meaning-fill.js";
 import type { LoopDeps } from "../../src/work/run.js";
-import { FakeModel, fakeCards } from "../support/model.js";
+import { answerWithCitations, FakeModel, fakeCards } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -44,7 +44,7 @@ export function measureTests() {
     const block = (t: string) => JSON.parse(t.slice(t.indexOf("<data>") + 6, t.indexOf("</data>")));
     const sent = (kind: string) => fake.sent.map(user).filter((t) => t.startsWith(`${kind}:`));
     /** What the fake check says about every sentence. */
-    let checkSays = true;
+    let sentenceHolds = true;
 
     /** The same six facts in a new Brain: new ids, the same files and quotes. */
     async function newBrain(base = 1) {
@@ -162,24 +162,16 @@ export function measureTests() {
             kind: "lookup",
           });
         }
-        if (t.startsWith("ANSWER:")) {
-          const hit = (b.facts as { ref: string; statement: string }[]).find((f) =>
-            (b.question as string).includes(f.statement.replace(/\.$/, "")),
-          );
-          return JSON.stringify({
-            known: hit ? [{ sentence: hit.statement, facts: [hit.ref] }] : [],
-            thinking: "",
-          });
-        }
-        const items = (b as { items: { n: number; facts: { ref: string }[] }[] }).items;
-        return JSON.stringify({
-          results: items.map((i) => ({
-            n: i.n,
-            says: checkSays,
-            facts: i.facts.map((f) => ({ ref: f.ref, says: checkSays })),
-          })),
-        });
+        throw new Error("a call the Answerer no longer makes");
       };
+      answerWithCitations(fake, (results, question) => {
+        const at = results.findIndex((r) =>
+          question.includes((r.content[0]?.text ?? "x").replace(/\.$/, "")),
+        );
+        const text = results[at]?.content[0]?.text ?? "";
+        // sentenceHolds false: the sentence adds a number the quote does not hold, so code refuses it.
+        return at < 0 ? [] : [{ text: sentenceHolds ? text : `${text} 987654 TL`, result: at }];
+      });
     });
     afterAll(() => pool.end());
 
@@ -468,7 +460,7 @@ export function measureTests() {
     });
 
     it("used: a source named under a Known sentence counts", async () => {
-      checkSays = true;
+      sentenceHolds = true;
       expect(await used(parts, deps, { slug: slug.current, file, n: 4, ...room }, () => {})).toBe(
         0,
       );
@@ -487,8 +479,8 @@ export function measureTests() {
       expect(out.used.summary.said_something).toBe(own);
     });
 
-    it("used: a sentence the check refuses is not Known, so the source is not used", async () => {
-      checkSays = false;
+    it("used: a sentence code refuses is not Known, so the source is not used", async () => {
+      sentenceHolds = false;
       expect(await used(parts, deps, { slug: slug.current, file, n: 4, ...room }, () => {})).toBe(
         0,
       );

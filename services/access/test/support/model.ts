@@ -3,6 +3,7 @@
 
 import type { ModelReply, ModelUsage } from "../../src/model/provider.js";
 import type { ModelProvider, ModelRequest, WorkerCard } from "../../src/platform/types.js";
+import { ANSWER_SYSTEM } from "../../src/work/cited-answer.js";
 import type { TestClock } from "./platform.js";
 
 export type FakeUsage = Partial<ModelUsage>;
@@ -120,4 +121,60 @@ export function cutReply(model: string, outputTokens: number) {
     content: [{ type: "thinking", thinking: "Örnek düşünce, bitmedi.", signature: "ornek" }],
     stop_reason: "max_tokens",
   } as unknown as ModelReply;
+}
+
+/** One search result of an answer request (a passage), as the fake reads it. */
+export type SearchResult = { source: string; title: string; content: { text: string }[] };
+
+/**
+ * Makes the fake answer the Answerer's answer call (its system text is ANSWER_SYSTEM) with text
+ * blocks and citations built from the search results the request held. `make` gets the results and the
+ * question and answers pieces: the sentence and the result (and block range) it cites; a piece with no
+ * `result` has no citation. Other calls (the sort) go on to `script`.
+ */
+export function answerWithCitations(
+  fake: FakeModel,
+  make: (
+    results: SearchResult[],
+    question: string,
+  ) => { text: string; result?: number; from?: number; to?: number }[],
+): void {
+  fake.intercept = (req) => {
+    if (req.system !== ANSWER_SYSTEM) return null;
+    const content = (req.messages[0]?.content ?? []) as {
+      type: string;
+      text?: string;
+      source?: string;
+      title?: string;
+      content?: { text: string }[];
+    }[];
+    const results = content.filter((b) => b.type === "search_result") as unknown as SearchResult[];
+    const question = (content.at(-1)?.text ?? "").replace(/^Question: /, "");
+    const pieces = make(results, question).map((p) => {
+      const r = p.result === undefined ? undefined : results[p.result];
+      const from = p.from ?? 0;
+      const to = p.to ?? from + 1;
+      return {
+        type: "text",
+        text: p.text,
+        citations: r
+          ? [
+              {
+                type: "search_result_location",
+                search_result_index: p.result,
+                source: r.source,
+                title: r.title,
+                start_block_index: from,
+                end_block_index: to,
+                cited_text: r.content
+                  .slice(from, to)
+                  .map((c) => c.text)
+                  .join(" "),
+              },
+            ]
+          : null,
+      };
+    });
+    return { ...reply(req.model, fake.usage, ""), content: pieces } as unknown as ModelReply;
+  };
 }

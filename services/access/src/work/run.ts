@@ -26,6 +26,7 @@ import type {
   FoundFacts,
   NewStep,
   PacketPassage,
+  PassageFact,
   PassageRow,
   TakenTask,
   Verdict,
@@ -66,6 +67,8 @@ export type StepInput = {
   state?: "ok" | "failed" | "skipped" | "blocked";
   error?: string | null;
   costUsd?: string;
+  /** Data kept with the step (run_step.message, jsonb): never a model's message here, only what a handler names. */
+  message?: unknown;
 };
 
 export type ClaimsWritten = {
@@ -93,6 +96,8 @@ export type AnswerTools = {
     view: AskerView,
     search: { words: string[]; meaning?: string | null },
   ): Promise<{ passages: PacketPassage[] }>;
+  /** The live checked facts read from these passages. Never sent to the model (task A6). */
+  factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
   retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
   /** The question in the answer row the task's maker wrote. */
@@ -442,7 +447,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     costUsd: input.costUsd ?? "0",
     ms: null,
     error: input.error ? cut(input.error) : null,
-    message: null,
+    message: input.message ?? null,
     at: clock.now(),
     ...more,
   });
@@ -560,6 +565,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           });
           if (!got.ok) return { why: `${got.why}: ${got.reason}` };
           return { vector: vectorText(got.vectors[0] ?? []) };
+        },
+        async factsOfPassages(passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.factsOfPassages(brainId(), passageIds);
         },
         async retiredQuotes(passageIds) {
           await ready();

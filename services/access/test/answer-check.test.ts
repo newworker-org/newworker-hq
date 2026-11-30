@@ -12,7 +12,7 @@ import {
   readDates,
   sentenceProblem,
 } from "../src/work/answer-check.js";
-import { codeChecks, fallbackSort, MAX_FACTS, trimFacts } from "../src/work/answerer.js";
+import { fallbackSort, MAX_FACTS, trimFacts } from "../src/work/answerer.js";
 import { readLoopCard } from "../src/work/card.js";
 
 const fact = (statement: string, more: Partial<PacketFact> = {}) => ({
@@ -363,68 +363,6 @@ describe("a count and a sum are counted and added again by code", () => {
     expect(
       sentenceProblem({ sentence: "Örnek A.Ş. 2 fatura kesti.", facts: [a, n], count: 2 }),
     ).toMatch(/denied verb/);
-  });
-});
-
-describe("the reply of the answer call, checked by code", () => {
-  const f1: PacketFact = {
-    id: "id-1",
-    kind: "fact",
-    statement: "Örnek Yapı A.Ş. Ankara'da depo açtı.",
-    quote: null,
-    thing: null,
-    section: "B",
-    passageId: null,
-    trueFrom: "2027-01-10",
-    trueTo: null,
-    dateBasis: "stated",
-    learned: "2027-03-01",
-    score: 4,
-  };
-  const f2: PacketFact = {
-    ...f1,
-    id: "id-2",
-    statement: "Örnek Yapı A.Ş. Konya'da depo açtı.",
-    trueFrom: "2026-05-01",
-  };
-  const by = new Map([
-    ["f1", f1],
-    ["f2", f2],
-  ]);
-
-  it("keeps a sentence that names a fact of the packet", () => {
-    const r = codeChecks([{ sentence: "Örnek Yapı A.Ş. Ankara'da depo açtı.", facts: ["f1"] }], by);
-    expect(r.kept).toHaveLength(1);
-    expect(r.refused).toEqual([]);
-  });
-  it("refuses a fact id that is not in the packet, a fact named twice, and a reply out of form", () => {
-    const r = codeChecks(
-      [
-        { sentence: "Örnek Yapı A.Ş. Ankara'da depo açtı.", facts: ["f9"] },
-        { sentence: "Örnek Yapı A.Ş. Ankara'da depo açtı.", facts: ["f1", "f1"], count: 2 },
-        { sentence: "Örnek.", facts: [] },
-        "bir cümle",
-      ],
-      by,
-    );
-    expect(r.kept).toEqual([]);
-    expect(r.refused.map((x) => x.why)).toEqual([
-      expect.stringContaining("no fact of the packet"),
-      expect.stringContaining("twice"),
-      "not in the fixed form",
-      "not in the fixed form",
-    ]);
-  });
-  it("names an older fact only when it is older, with its date", () => {
-    const r = codeChecks(
-      [
-        { sentence: "Örnek Yapı A.Ş. Ankara'da depo açtı.", facts: ["f1"], older: ["f2"] },
-        { sentence: "Örnek Yapı A.Ş. Konya'da depo açtı.", facts: ["f2"], older: ["f1"] },
-      ],
-      by,
-    );
-    expect(r.kept[0]?.older).toEqual([f2]);
-    expect(r.kept[1]?.older).toEqual([]);
   });
 });
 
