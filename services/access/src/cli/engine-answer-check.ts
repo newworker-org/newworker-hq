@@ -1,16 +1,16 @@
 // pnpm engine:answer-check --file <questions.yaml> [--brain <slug>] [--n <count>]
 //
 // The live check of the Answerer that answers from passages (task A6). Asks the first n questions of
-// a question file (the exam's file form) of one Brain, each as its own asker, with the real model,
+// a measure question file (task Q1) of one Brain, each as its own asker, with the real model,
 // and prints COUNTS ONLY: how many got a Known sentence, the cost and the seconds of each answer,
 // and the refused steps counted by reason. It never prints a question, an answer, a source or a
 // quote. Needs an open run (pnpm engine:run start), the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY) and
 // ACCESS_DATABASE_URL.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
-import { readQuestionFile } from "../exam/questions.js";
+import { readQuestions } from "../measure/file.js";
 import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
@@ -67,19 +67,21 @@ export async function engineAnswerCheck(
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
     return 2;
   }
-  const read = readQuestionFile(readFileSync(file, "utf8"));
-  if (!read.ok) {
-    say(`The question file is not valid (${read.problems.length} problem(s)); none is shown.`);
+  let qfile: ReturnType<typeof readQuestions>;
+  try {
+    qfile = readQuestions(file);
+  } catch {
+    say("The question file is not a measure question file (task Q1); none of it is shown.");
     return 2;
   }
-  const questions = read.file.questions.slice(0, n);
+  const questions = qfile.questions.slice(0, n);
   const pool = nodePool(url, say);
   try {
     const data = createData(pool);
     await data.checkLogin();
     if (await refuseWithoutRun(data, say, false)) return 1;
     if (await refuseWhenRunFull(data, say)) return 1;
-    const slug = flags.get("--brain");
+    const slug = flags.get("--brain") ?? qfile.brain;
     const brain = slug ? (await data.brainBySlug(slug))?.id : await data.ownBrainId();
     if (!brain) {
       say("There is no such Brain.");
@@ -98,7 +100,7 @@ export async function engineAnswerCheck(
     for (const [i, q] of questions.entries()) {
       const queued = await data.queueAnswer(
         brain,
-        { question: q.question, asked_by: null, asked_as: q.asked_as },
+        { question: q.question, asked_by: null, asked_as: qfile.asker },
         String(card.budgetUsd ?? "0"),
       );
       const done = await tick(
