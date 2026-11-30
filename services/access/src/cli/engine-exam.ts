@@ -2,6 +2,7 @@
 // pnpm engine:exam guard --brain <slug> [--exam <name>]
 // pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix]
 // pnpm engine:exam key-mark --brain <slug> --exam <name> --file <questions.yaml> --out <folder>
+// pnpm engine:exam key-remark --file <questions.yaml> --run <name>=<folder or file> ... [--scores <folder>]
 // pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]
 //
 // The exam (task E6, spec sections 6 and 7). "load" writes the questions, frozen. "guard" checks
@@ -15,6 +16,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createExamData } from "../data/exam.js";
 import { createData } from "../data/index.js";
+import { remarkCommand } from "../exam/key-remark.js";
 import { keyMarkCommand } from "../exam/key-run.js";
 import { EXAM_NAMES } from "../exam/questions.js";
 import { guardCommand, loadExam, runExam, writeMarks } from "../exam/run.js";
@@ -35,6 +37,7 @@ const USAGE = [
   "  pnpm engine:exam run --brain <slug> [--exam <name>] [--by <person e-mail>] [--out <folder>] [--any-mix] [--no-run]",
   `  <name> is one of: ${EXAM_NAMES.join(", ")}. The default is brain (for load: the file's own exam line).`,
   "  pnpm engine:exam key-mark --brain <slug> --exam <name> --file <questions.yaml> --out <folder>",
+  "  pnpm engine:exam key-remark --file <questions.yaml> --run <name>=<folder or file> ... [--scores <folder>]",
   "  --quiet (guard, run): counts only on screen, no words of any true answer.",
   "  pnpm engine:exam marks <sheet file> --by <person e-mail> [--again]",
 ];
@@ -58,6 +61,34 @@ function parse(args: string[], withValue: string[], flags: string[]) {
   return { values, on, rest };
 }
 
+/** key-remark needs no database and no key: it reads files and prints counts. "--run" repeats. */
+function keyRemark(args: string[], say: (line: string) => void): number {
+  const runs: { name: string; path: string }[] = [];
+  let file: string | undefined;
+  let scores: string | undefined;
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i];
+    const v = args[i + 1];
+    if (v === undefined || v.startsWith("--")) {
+      file = undefined;
+      break;
+    }
+    if (flag === "--file") file = v;
+    else if (flag === "--scores") scores = v;
+    else if (flag === "--run" && v.includes("=")) {
+      runs.push({ name: v.slice(0, v.indexOf("=")), path: v.slice(v.indexOf("=") + 1) });
+    } else {
+      file = undefined;
+      break;
+    }
+  }
+  if (!file || runs.length === 0) {
+    for (const line of USAGE) say(line);
+    return 2;
+  }
+  return remarkCommand({ file, runs, scores }, say);
+}
+
 export async function engineExam(
   env: NodeJS.ProcessEnv,
   args: string[],
@@ -66,6 +97,7 @@ export async function engineExam(
   handlers?: Record<string, Handler>,
 ): Promise<number> {
   const [command, ...tail] = args;
+  if (command === "key-remark") return keyRemark(tail, say);
   const p = parse(
     tail,
     ["--brain", "--by", "--out", "--exam", "--file"],
