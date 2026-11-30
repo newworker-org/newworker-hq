@@ -210,3 +210,26 @@ export function bodyWithoutReplaced(passage: SentPassage): string {
   }
   return out + passage.body.slice(at);
 }
+
+/**
+ * The `message` of the "sent" step (task B2, the short-search alarm): the ids sent, whether search by meaning ran,
+ * "asked" (what the Answerer asks for), "visible" (the passages the asker may see), and "short": true when search by
+ * meaning ran and fewer than min(asked, visible) were sent. A words-only search is short only by nature, so it is
+ * never flagged. "meaning_path" and "index_fallbacks" say how the meaning lists were made.
+ */
+export function sentMessage(
+  ids: string[],
+  meaning: boolean,
+  found: { visible?: number; meaningPath?: string; fallbacks?: number },
+) {
+  const visible = found.visible ?? null;
+  return {
+    passages: ids,
+    meaning,
+    asked: PASSAGES_ANSWERED,
+    visible,
+    short: meaning && visible !== null && ids.length < Math.min(PASSAGES_ANSWERED, visible),
+    meaning_path: found.meaningPath ?? null,
+    index_fallbacks: found.fallbacks ?? 0,
+  };
+}

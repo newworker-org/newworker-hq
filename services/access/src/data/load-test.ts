@@ -63,6 +63,13 @@ async function insertFacts(tx: Tx, brainId: string, facts: NewFact[]): Promise<s
 
 export type FindOutcome = { ms: number; over: boolean; facts: PacketFact[] };
 export type FindPassagesOutcome = { ms: number; over: boolean; passages: PacketPassage[] };
+export type FindPartsOutcome = FindPassagesOutcome & {
+  rule: number;
+  words: number;
+  meaning: number;
+  mix: number;
+  lists: string[][];
+};
 
 /** Rows of a statement that PostgreSQL says it cut at the time limit (57014). */
 const isCut = (e: unknown) => (e as { code?: string } | null)?.code === "57014";
@@ -190,15 +197,28 @@ export function createLoadTestData(pool: DbPool) {
     addPassages: (brainId: string, count: number, meaning: boolean, seed: number) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, async () => {
+          // JIT off for this piece of work: on the local server the vector extension's compiled helper file
+          // is from another compiler, and a big statement that starts JIT ends the connection (FATAL: failed to load summary).
+          await tx.query("select set_config('jit', 'off', true)");
           await tx.query("select setseed($1::float8)", [(seed % 1000) / 1000]);
+          // Eight facts of text for each passage. While the Brain has eight facts for every passage, the windows
+          // do not touch (the first form of this test). With more passages than that the windows slide by fewer
+          // facts and overlap, so a Brain can hold about as many passages as facts (a real Brain: 0.58 a fact).
+          // Each passage's record gets one fact of its own: the window's first.
           const made = await tx.query<{ id: string; first: string }>(
             `with f as (
-               select c.id, c.body, row_number() over (order by c.id) as rn
-                 from claim c where c.brain_id = $1 and c.record_id is null and c.sensitivity <= 2
-                  order by c.id limit $2::int * 8),
+               select c.id, c.body, row_number() over (order by c.id) - 1 as rn
+                 from claim c where c.brain_id = $1 and c.record_id is null and c.sensitivity <= 2),
+             cfg as (
+               select count(*)::int as n,
+                      case when $2::int * 8 <= count(*) then 8 else greatest(1, count(*)::int / greatest($2::int, 1)) end as stride,
+                      least($2::int, count(*)::int) as cnt
+                 from f),
              g as (
-               select (rn - 1) / 8 as g, string_agg(body, ' ' order by rn) as body, (array_agg(id order by rn))[1] as first
-                 from f group by (rn - 1) / 8),
+               select g.g, string_agg(f.body, ' ' order by k.k) as body, (array_agg(f.id order by k.k))[1] as first
+                 from cfg cross join generate_series(0, cfg.cnt - 1) g(g) cross join generate_series(0, 7) k(k)
+                 join f on f.rn = (g.g::bigint * cfg.stride + k.k) % cfg.n
+                group by g.g),
              r as (
                insert into record (brain_id, kind, origin, title, state, sensitivity)
                select $1, 'note', 'typed', 'Örnek belge ' || g.g, 'parsed', 1 from g order by g.g
@@ -218,6 +238,91 @@ export function createLoadTestData(pool: DbPool) {
           return made.length;
         }),
       ),
+
+    /**
+     * Gives one passage that holds each statement a meaning of its own (the planted facts' points), so the
+     * planted question's meaning is near a passage. Answers each passage id (null when none holds the text).
+     */
+    setPassageMeanings: (brainId: string, rows: { statement: string; vector: string }[]) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          const ids: (string | null)[] = [];
+          for (const r of rows) {
+            const done = await tx.query<{ id: string }>(
+              `update passage set meaning = $3::vector
+                where brain_id = $1 and id = (select p.id from passage p where p.brain_id = $1
+                                                and strpos(p.body, $2) > 0 order by p.id limit 1)
+                returning id::text`,
+              [brainId, r.statement, r.vector],
+            );
+            ids.push(done[0]?.id ?? null);
+          }
+          return ids;
+        }),
+      ),
+
+    /**
+     * findPassages as an answer calls it, and the seconds by part: the rule for who sees a passage, the word
+     * lists, the meaning pass, and what is left (the mix and the reading of the best). A thin Tx times the three
+     * statements and passes everything through as it is. Also answers the meaning lists' ids (nearest first),
+     * each as the pass returned it, so a list shorter than asked is seen ("asked": MEANING_DEPTH or the visible
+     * passages that hold a meaning, whichever is smaller; "short": lists with fewer).
+     */
+    findPParts: async (
+      brainId: string,
+      view: AskerView,
+      search: PassageSearch,
+      cutMs: number,
+    ): Promise<FindPartsOutcome> => {
+      const started = performance.now();
+      const parts = { rule: 0, words: 0, meaning: 0 };
+      const lists: string[][] = [];
+      try {
+        const found = await work(pool, async (tx) => {
+          await tx.query("select set_config('statement_timeout', $1, true)", [`${cutMs}ms`]);
+          const spy: Tx = {
+            query: async <R>(sql: string, values?: unknown[]) => {
+              const t0 = performance.now();
+              const rows = await tx.query<R>(sql, values);
+              const dt = performance.now() - t0;
+              const head = sql.trimStart();
+              if (head.startsWith("select x.id::text from (")) parts.rule += dt;
+              else if (head.startsWith("with q as materialized")) parts.words += dt;
+              else if (sql.includes(".meaning <=>")) {
+                parts.meaning += dt;
+                for (const r of rows as { i: number; id: string }[])
+                  (lists[r.i - 1] ??= []).push(r.id);
+              }
+              return rows;
+            },
+          };
+          return findPassages(spy, brainId, view, search);
+        });
+        const ms = performance.now() - started;
+        return {
+          ms,
+          over: false,
+          passages: found.passages,
+          rule: parts.rule,
+          words: parts.words,
+          meaning: parts.meaning,
+          mix: ms - parts.rule - parts.words - parts.meaning,
+          lists,
+        };
+      } catch (cause) {
+        if (!isCut(cause)) throw cause;
+        return {
+          ms: performance.now() - started,
+          over: true,
+          passages: [],
+          rule: parts.rule,
+          words: parts.words,
+          meaning: parts.meaning,
+          mix: 0,
+          lists,
+        };
+      }
+    },
 
     /** findPassages as an answer calls it, with the same time limit as "find". */
     findP: async (

@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
+import { MEANING_DEPTH } from "../services/access/src/data/fuse.js";
 import { createLoadTestData } from "../services/access/src/data/load-test.js";
 import {
   load,
@@ -189,6 +190,35 @@ async function main() {
     if (o.passages) {
       say("big Brain, passages (findPassages):");
       passageT = await timeBrain(data, loaded.bigId, loaded.questions, o, "passages");
+    }
+    if (passageT.length > 0) {
+      const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+      const sec = (ms: number) => (ms / 1000).toFixed(2);
+      say("big Brain, passages, seconds by part (middle of the questions' middles / slowest):");
+      for (const part of ["rule", "words", "meaning", "mix"] as const) {
+        const per = passageT.map((t) => mid((t.parts ?? []).map((x) => x[part])));
+        say(`  ${part}: ${sec(mid(per))} / ${sec(Math.max(...per))}`);
+      }
+      // Meaning lists with fewer passages than asked: the pass asks MEANING_DEPTH for each vector.
+      const short = passageT.flatMap((t) => (t.lists ?? []).filter((l) => l.length < MEANING_DEPTH));
+      say(
+        `  meaning lists with fewer than ${MEANING_DEPTH} passages (short searches): ${short.length} of ${passageT.reduce((n, t) => n + (t.lists ?? []).length, 0)}`,
+      );
+      const pp = loaded.plantedPassageIds;
+      if (o.meaning && pp.some((x) => x !== null)) {
+        const found = loaded.planted.map((_, i) => {
+          const id = pp[i];
+          const t = passageT[i];
+          return id !== null && id !== undefined && t !== undefined && t.ids.slice(0, 40).includes(id);
+        });
+        const inMeaning = loaded.planted.map((_, i) => {
+          const id = pp[i];
+          return id !== null && id !== undefined && (passageT[i]?.lists?.[0] ?? []).slice(0, 40).includes(id);
+        });
+        say(
+          `  planted passages in the best 40: mixed ${found.filter(Boolean).length} of ${o.planted}, meaning list of the question ${inMeaning.filter(Boolean).length} of ${o.planted}`,
+        );
+      }
     }
     summarize("big", bigT);
     if (passageT.length > 0) summarize("big passages", passageT);
