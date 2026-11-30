@@ -2,8 +2,9 @@
 // Each test fails when its rule is taken out of src/data/title-facts.ts or src/load/title-facts.ts.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { titleFacts } from "../../src/cli/title-facts.js";
 import { createData, type Data } from "../../src/data/index.js";
-import { titleLine } from "../../src/data/title-facts.js";
+import { TITLE_MAX, titleLine } from "../../src/data/title-facts.js";
 import { loadTitleFacts } from "../../src/load/title-facts.js";
 import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -149,5 +150,84 @@ describe("a title fact for each passages-only record (B3b)", () => {
     expect(fetcher).not.toHaveBeenCalled();
     fetcher.mockRestore();
     expect((await steps())[0]?.n).toBe(before);
+  });
+
+  describe("the data function checks for itself (B3b review)", () => {
+    const write = (recordId: string, passageId: string, title: string) =>
+      data.writeTitleFacts(brain, "I", [{ recordId, passageId, title }]);
+    const firstPassage = async (recordId: string) =>
+      (
+        await asOwner<{ id: string }>(
+          "select id::text from passage where record_id = $1 order by page, start_char limit 1",
+          [recordId],
+          true,
+        )
+      )[0]?.id as string;
+
+    it("writes a good fact, and refuses a title that is not in the passage", async () => {
+      const id = await record(1, true, [
+        { page: 1, at: 0, body: "# Örnek gerçek başlık\n\nmetin" },
+      ]);
+      const pid = await firstPassage(id);
+      expect(await write(id, pid, "Örnek uydurma cümle")).toBe(0);
+      expect(await factsOf(id)).toEqual([]);
+      expect(await write(id, pid, "Örnek gerçek başlık")).toBe(1);
+    });
+
+    it("refuses a plain record (not kept passages-only)", async () => {
+      const id = await record(1, false, [{ page: 1, at: 0, body: "# Örnek düz başlık\n\nmetin" }]);
+      expect(await write(id, await firstPassage(id), "Örnek düz başlık")).toBe(0);
+    });
+
+    it("refuses a record that has a fact already", async () => {
+      const id = await record(1, true, [{ page: 1, at: 0, body: "# Örnek dolu başlık\n\nmetin" }]);
+      const pid = await firstPassage(id);
+      expect(await write(id, pid, "Örnek dolu başlık")).toBe(1);
+      expect(await write(id, pid, "Örnek dolu başlık")).toBe(0);
+      expect(await factsOf(id)).toHaveLength(1);
+    });
+
+    it("refuses a passage of another record, and a passage that is not the record's first", async () => {
+      const a = await record(1, true, [
+        { page: 1, at: 0, body: "# Örnek birinci belge\n\nmetin" },
+        { page: 2, at: 40, body: "# Örnek ikinci sayfa\n\nmetin" },
+      ]);
+      const b = await record(1, true, [{ page: 1, at: 0, body: "# Örnek öteki belge\n\nmetin" }]);
+      const second = (
+        await asOwner<{ id: string }>(
+          "select id::text from passage where record_id = $1 and page = 2",
+          [a],
+          true,
+        )
+      )[0]?.id as string;
+      expect(await write(a, await firstPassage(b), "Örnek öteki belge")).toBe(0);
+      expect(await write(a, second, "Örnek ikinci sayfa")).toBe(0);
+      expect(await factsOf(a)).toEqual([]);
+      expect(await write(a, await firstPassage(a), "Örnek birinci belge")).toBe(1);
+    });
+  });
+
+  it("cuts a long title at a whole character: no emoji or letter is split", () => {
+    const body = `# ${"a".repeat(TITLE_MAX - 1)}😀 sonra`;
+    const cut = titleLine(body) as string;
+    expect(cut).toBe("a".repeat(TITLE_MAX - 1));
+    expect(cut.length).toBeLessThanOrEqual(TITLE_MAX);
+    const accent = `# ${"a".repeat(TITLE_MAX - 1)}e\u0301 sonra`;
+    expect(titleLine(accent)).toBe("a".repeat(TITLE_MAX - 1));
+    expect(body.includes(cut)).toBe(true);
+  });
+
+  it("the command needs --test-brain naming the same Brain", async () => {
+    const say: string[] = [];
+    const env = { ACCESS_DATABASE_URL: ACCESS_URL };
+    expect(await titleFacts(env, ["ornek-yok"], (l) => say.push(l))).toBe(2);
+    expect(await titleFacts(env, ["ornek-yok", "--test-brain", "baska"], (l) => say.push(l))).toBe(
+      2,
+    );
+    expect(say.at(-1)).toMatch(/must name the same Brain/);
+    expect(
+      await titleFacts(env, ["ornek-yok", "--test-brain", "ornek-yok"], (l) => say.push(l)),
+    ).toBe(2);
+    expect(say.at(-1)).toMatch(/no Brain|There is no Brain/);
   });
 });

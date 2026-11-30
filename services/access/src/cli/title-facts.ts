@@ -1,6 +1,6 @@
-// pnpm file:title-facts <brain-slug> [--section <code>]
+// pnpm file:title-facts <brain-slug> --test-brain <brain-slug> [--section <code>]
 //
-// For the test Brain only: gives each passages-only record (pnpm file:keep --passages-only) ONE fact, its title
+// For the test Brain only (the slug must be given twice, so a customer's Brain is never done by a slip): gives each passages-only record (pnpm file:keep --passages-only) ONE fact, its title
 // line quoted word for word from its first passage, so that the rule for who sees a passage shows it. Made by
 // code. No model call, no money. Run again at any time: a record that has a fact gets no second one.
 
@@ -21,8 +21,13 @@ export async function titleFacts(
   const at = argv.indexOf("--section");
   const section = at >= 0 ? argv[at + 1] : undefined;
   const url = env.ACCESS_DATABASE_URL?.trim();
-  if (!slug || slug.startsWith("--") || (at >= 0 && !section)) {
-    say("Use: pnpm file:title-facts <brain-slug> [--section <code>]");
+  const tb = argv.indexOf("--test-brain");
+  if (!slug || slug.startsWith("--") || (at >= 0 && !section) || tb < 0 || !argv[tb + 1]) {
+    say("Use: pnpm file:title-facts <brain-slug> --test-brain <brain-slug> [--section <code>]");
+    return 2;
+  }
+  if (argv[tb + 1] !== slug) {
+    say(`--test-brain must name the same Brain as the first word ("${slug}"). Nothing was done.`);
     return 2;
   }
   if (!url) {
