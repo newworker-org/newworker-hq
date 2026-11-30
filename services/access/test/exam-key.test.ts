@@ -5,7 +5,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { formFound, keyLines, keyMarkOne, keyMarks } from "../src/exam/key.js";
+import {
+  formFound,
+  formFoundExact,
+  formHow,
+  keyLines,
+  keyMarkOne,
+  keyMarks,
+} from "../src/exam/key.js";
+import { compareStored, readAnswers, remark, remarkCommand } from "../src/exam/key-remark.js";
 import { keyMarkCommand } from "../src/exam/key-run.js";
 import { readQuestionFile } from "../src/exam/questions.js";
 
@@ -312,5 +320,158 @@ describe("no text on load and guard (M2 fix 1)", () => {
     expect(text(loud)).toMatch(/WARNING: question q1.*"[^"]+"/);
     expect(text(quiet)).not.toMatch(/bir iki|"[^"]+"/);
     expect(text(quiet)).toContain("WARNING: 1 place");
+  });
+});
+
+describe("word endings (M3): the table, old matcher and new matcher", () => {
+  // [key form, answer text, old matcher, new matcher]
+  const table: [string, string, boolean, boolean][] = [
+    ["Örnek depo", "Örnek deposunda üç kişi çalışır.", false, true],
+    ["teslimat", "Örnek teslimatları pazartesi yapılır.", false, true],
+    ["sözleşme", "Örnek sözleşmenin süresi bir yıldır.", false, true],
+    ["fatura", "Örnek faturalar aylık gelir.", false, true],
+    ["depo", "Örnek depolarındaki stok", false, true],
+    ["depo", "Örnek depodan çıktı", false, true],
+    ["gelir", "Örnek gelirler arttı", false, true],
+    ["warehouse", "Örnek has two warehouses.", false, true],
+    ["2025", "Örnek 2025'te kuruldu.", true, true],
+    ["2025", "Örnek 2025’te kuruldu.", true, true],
+    ["%12", "Payı %12'si kadardır.", true, true],
+    ["Örnek", "Örnek'in ofisi küçüktür.", true, true],
+    ["on", "Örnek onay verdi.", false, false],
+    ["yok", "Örnek yoksa gelmez.", false, false],
+    ["kar", "Örnek kargo gönderdi.", false, false],
+    ["ana", "Örnek anahtar teslim etti.", false, false],
+    ["15", "Örnek 150 kişidir.", false, false],
+    ["15", "Örnek oranı 15,5 olur.", false, false],
+    ["15", "Örnek 15cm sürer.", false, false],
+    ["ay", "Örnek ayrıca ödedi.", false, false],
+    ["teslim", "Örnek teslimat yaptı", false, false],
+    ["fatura", "Örnek faturacı geldi", false, false],
+    ["sözleşme", "Örnek sözleşmeli çalışır", false, false],
+    ["kdv", "Örnek kdvsi yüksek.", false, false],
+    ["kdv", "Örnek kdv'si yüksek.", true, true],
+    // "-sa/-se" stays off the list for a 4+ letter word (fails if it is added)
+    ["evet", "Örnek evetse gelir.", false, false],
+    ["evet", "Örnek evetsa gelir.", false, false],
+    // a digit right after the ending refuses the match (fails if that check is removed)
+    ["fatura", "Örnek faturası2 geldi", false, false],
+    ["fatura", "Örnek faturası geldi", false, true],
+    // first-person endings are off the list (coordinator's call): a verb is not its negative
+    ["kapat", "Örnek kapatma kararı", false, false],
+    ["kapat", "Örnek kapatmadı", false, false],
+    ["imzala", "Örnek imzalamadı", false, false],
+    ["kale", "Örnek kalem aldı.", false, false],
+    ["kale", "Örnek kalemi aldı.", false, false],
+    ["kale", "Örnek kalesi büyük.", false, true],
+    // softening (coordinator's call)
+    ["kitap", "Örnek kitabı aldı.", false, true],
+    ["renk", "Örnek rengi mavidir.", false, true],
+    ["ağaç", "Örnek ağacı büyük.", false, true],
+    ["yurt", "Örnek yurdunda kaldı.", false, true],
+    ["kitap", "Örnek kitapta yazar.", false, true],
+    ["kitap", "Örnek kitabda yazar.", false, false],
+    ["kart", "Örnek kardeş geldi.", false, false],
+    ["renk", "Örnek rengarenk giyindi.", false, false],
+    ["kitap", "Örnek kitabevi açıldı.", false, false],
+    // the known leak: a different word that is the stem plus a vowel
+    ["bank", "Örnek banka açtı.", false, true],
+  ];
+  it.each(table)("%s in %s: old %s, new %s", (form, text, o, n) => {
+    expect(formFoundExact(form, text)).toBe(o);
+    expect(formFound(form, text)).toBe(n);
+  });
+  it("says how a form was found", () => {
+    expect(formHow("depo", "depo var")).toBe("exact");
+    expect(formHow("bank", "banka")).toBe("one_letter");
+    expect(formHow("depo", "depolarındaki")).toBe("chain");
+    expect(formHow("kitap", "kitabı")).toBe("soften");
+    expect(formHow("warehouse", "warehouses")).toBe("english");
+    expect(formHow("kar", "kargo")).toBeNull();
+  });
+  it("İ, ı and capitals are folded before the list", () => {
+    expect(formFound("İşletme", "IŞLETMELER büyür")).toBe(false); // I is ı, not i
+    expect(formFound("İşletme", "İŞLETMELER büyür")).toBe(true);
+    expect(formFound("ılık su", "ILIK SULAR")).toBe(false); // "su" is only a stem here
+  });
+  it("keeps a digit inside a bigger number refused, and an ending after it", () => {
+    for (const t of ["150 kişi", "1.150 kişi", "15,5 kişi", "15te", "yıl 2015"])
+      expect(formFound("15", t)).toBe(false);
+    expect(formFound("15", "15'te")).toBe(true);
+  });
+  it("marks: an ending makes an item found; a different word does not", () => {
+    expect(one({ answer_key: [["teslimat"]] }, ["Teslimatlar geç."]).mark).toBe("right");
+    expect(one({ answer_key: [["teslim"]] }, ["Teslimatlar geç."]).mark).toBe("wrong");
+    expect(one({ answer_key: [["depo"], ["fatura"]] }, ["Depolar büyük."])).toMatchObject({
+      mark: "partly",
+      found_items: [1],
+    });
+    expect(one({ kind: "absent" }, ["Örnek depolar"]).mark).toBe("wrong");
+  });
+});
+
+describe("key-remark", () => {
+  const dir = mkdtempSync(join(tmpdir(), "m3-"));
+  const qs = parse([
+    asked({ id: "a1", question: "Örnek bir?", answer_key: [["depo"], ["kitap"]] }),
+    asked({ id: "a2", question: "Örnek iki?", answer_key: [["kdv"]] }),
+    asked({ id: "a3", question: "Örnek üç?", kind: "absent" }),
+  ]);
+  const qpath = join(dir, "q.yaml");
+  writeFileSync(
+    qpath,
+    JSON.stringify({
+      questions: qs.questions.map((q) => ({ ...q, kind: q.file_kind, file_kind: undefined })),
+    }),
+  );
+  mkdirSync(join(dir, "sheets"));
+  writeFileSync(
+    join(dir, "sheets", "s1.yaml"),
+    '- id: a1\n  known: ["Örnek depoları kitabı"]\n- id: a2\n  known: [{text: "Örnek kdvsi"}]\n',
+  );
+  writeFileSync(join(dir, "a.jsonl"), `${JSON.stringify({ id: "a3", known: [] })}\n`);
+  it("reads yaml sheets and jsonl lines by id", () => {
+    expect([...readAnswers(join(dir, "sheets")).keys()]).toEqual(["a1", "a2"]);
+    expect([...readAnswers(join(dir, "a.jsonl")).keys()]).toEqual(["a3"]);
+  });
+  it("falls back to the question text when the sheet's ids are not the file's", () => {
+    const m = new Map([
+      ["u-1", ["Örnek depolar"]],
+      ["text:Örnek bir?", ["Örnek depolar kitabı"]],
+    ]);
+    expect(remark(qs, m).matched).toBe(1);
+  });
+  it("counts old and new side by side, and how the new items were found", () => {
+    const r = remark(qs, readAnswers(join(dir, "sheets")));
+    expect(r.matched).toBe(2);
+    expect(r.old.right).toBe(0);
+    expect(r.new.right).toBe(1);
+    expect(r.new.wrong_when_answered).toBe(1);
+    expect(r.gained).toEqual({ one_letter: 0, chain: 1, soften: 1, english: 0 });
+    expect(r.forms_under_floor).toBe(1);
+  });
+  it("compares the old matcher with stored marks, by kind and direction", () => {
+    const a = readAnswers(join(dir, "sheets"));
+    const same = compareStored(qs, a, [
+      { id: "a1", mark: "wrong", found_items: [] },
+      { id: "a2", mark: "wrong", found_items: [] },
+      { id: "a3", mark: "right", found_items: [] },
+    ]);
+    expect(same).toEqual({
+      agree: 2,
+      disagree: { "stored right / old matcher wrong, kind absent": 1 },
+      missing: 0,
+    });
+  });
+  it("prints counts only", () => {
+    const lines: string[] = [];
+    const code = remarkCommand(
+      { file: qpath, runs: [{ name: "r1", path: join(dir, "sheets") }] },
+      (l) => lines.push(l),
+    );
+    expect(code).toBe(0);
+    const screen = lines.join("\n");
+    expect(screen).toContain("r1: NEW matcher: right 1");
+    for (const text of ["depo", "kitap", "kdvsi", "Örnek bir"]) expect(screen).not.toContain(text);
   });
 });
