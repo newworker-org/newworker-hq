@@ -297,8 +297,12 @@ export function createLoadTestData(pool: DbPool) {
                 sql.includes("hnsw.")
               ) {
                 parts.meaning += dt;
-                for (const r of rows as { i: number; id: string }[])
-                  (lists[r.i - 1] ??= []).push(r.id);
+                for (const r of rows as { i?: number; id?: string }[]) {
+                  if (r.i === undefined || r.id === undefined) continue;
+                  const list = lists[r.i - 1] ?? [];
+                  list.push(r.id);
+                  lists[r.i - 1] = list;
+                }
               }
               return rows;
             },

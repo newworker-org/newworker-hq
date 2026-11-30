@@ -14,7 +14,6 @@ import { findPassages, meaningIndexName } from "../../src/data/passages.js";
 import { type Tx, work } from "../../src/data/tx.js";
 import { vectorText } from "../../src/model/meaning.js";
 import { nodePool } from "../../src/platform/node.js";
-import type { DbPool } from "../../src/platform/types.js";
 import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
 
 const DIM = 1024;
