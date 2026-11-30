@@ -113,14 +113,17 @@ export function createLoadTestData(pool: DbPool) {
 
     /**
      * Made-up meanings (the loader's own, never the model's): every fact with none gets seeded random
-     * numbers, in one piece of work. The search then has a meaning to read for every row.
+     * numbers, in one piece of work. The search then has a meaning to read for every row. The numbers depend on the
+     * row (hashtext * 0): written without that, the database works the array out once and gives every row the same
+     * point (found in B2: L1 and P2's "random points" were one point).
      */
     giveMeanings: (brainId: string, seed: number) =>
       work(pool, (tx) =>
         inBrain(tx, brainId, async () => {
+          await tx.query("select set_config('jit', 'off', true)"); // see addPassages
           await tx.query("select setseed($1::float8)", [(seed % 1000) / 1000]);
           const done = await tx.query<{ id: string }>(
-            `update claim set meaning = (array(select random() - 0.5 from generate_series(1, 1024)))::vector
+            `update claim set meaning = (array(select random() - 0.5 + 0 * hashtext(claim.id::text) from generate_series(1, 1024)))::vector
               where brain_id = $1 and meaning is null returning id`,
             [brainId],
           );
@@ -226,7 +229,7 @@ export function createLoadTestData(pool: DbPool) {
              , p as (
                insert into passage (record_id, brain_id, body, sensitivity, meaning)
                select r.id, $1, g.body, 1,
-                      case when $3::boolean then (array(select random() - 0.5 from generate_series(1, 1024)))::vector end
+                      case when $3::boolean then (array(select random() - 0.5 + 0 * hashtext(g.g::text) from generate_series(1, 1024)))::vector end
                  from g join r on r.title = 'Örnek belge ' || g.g
                returning record_id)
              update claim c set record_id = r.id
@@ -288,7 +291,11 @@ export function createLoadTestData(pool: DbPool) {
               const head = sql.trimStart();
               if (head.startsWith("select x.id::text from (")) parts.rule += dt;
               else if (head.startsWith("with q as materialized")) parts.words += dt;
-              else if (sql.includes(".meaning <=>")) {
+              else if (
+                sql.includes(".meaning <=>") ||
+                sql.includes("halfvec(1024)") ||
+                sql.includes("hnsw.")
+              ) {
                 parts.meaning += dt;
                 for (const r of rows as { i: number; id: string }[])
                   (lists[r.i - 1] ??= []).push(r.id);

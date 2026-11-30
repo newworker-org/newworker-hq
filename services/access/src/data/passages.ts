@@ -322,6 +322,9 @@ async function meaningLists(
   scan: PassageSearch["scan"],
 ): Promise<{ lists: string[][]; path: "exact" | "index" | "none"; fallbacks: number }> {
   if (vectors.length === 0) return { lists: [], path: "none", fallbacks: 0 };
+  // JIT off for this transaction, again here: on the local server a vector statement that starts JIT ends the connection
+  // (the extension's compiled helper file is from another compiler). Fact search sets it in listsOf (data/answer.ts).
+  await tx.query("select set_config('jit', 'off', true)");
   const line = scan?.exactUnder ?? MEANING_EXACT_UNDER;
   if (ids.length < line || !(await hasMeaningIndex(tx, brainId))) {
     return {
