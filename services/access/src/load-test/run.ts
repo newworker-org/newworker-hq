@@ -29,6 +29,8 @@ export type Options = {
   seed: number;
   /** Give every fact made-up meanings, and the planted questions meanings near their fact. */
   meaning?: boolean;
+  /** Passages to make in the big Brain (records with one fact each linked), for the passage search. 0: none. */
+  passages?: number;
   /** A word for the Brains' slugs, so two runs never meet. */
   tag: string;
   log: (line: string) => void;
@@ -40,6 +42,8 @@ export type Question = {
   search: { names: string[]; words: string[] };
   /** The question's made-up meaning (only with Options.meaning). */
   meaning?: string;
+  /** The question's meaning, then three made-up rewrites' (only with Options.meaning): four meaning lists. */
+  meanings?: string[];
 };
 
 export type Loaded = {
@@ -151,10 +155,16 @@ export async function load(data: LoadTestData, o: Options): Promise<Loaded> {
       const noise = point();
       if (q) q.meaning = vectorText(p.map((x, k) => x + (noise[k] ?? 0) * 0.05));
     }
-    for (const q of questions) q.meaning ??= vectorText(point());
+    for (const q of questions) {
+      q.meaning ??= vectorText(point());
+      q.meanings = [q.meaning, vectorText(point()), vectorText(point()), vectorText(point())];
+    }
     o.log(
       `made-up meanings: ${(await data.giveMeanings(bigId, o.seed)) + (await data.giveMeanings(smallId, o.seed))} facts`,
     );
+  }
+  if (o.passages) {
+    o.log(`passages: ${await data.addPassages(bigId, o.passages, o.meaning === true, o.seed)}`);
   }
   return {
     bigId,
@@ -189,20 +199,34 @@ export async function timeBrain(
   brainId: string,
   questions: Question[],
   o: Pick<Options, "runs" | "cutMs" | "log">,
+  kind: "facts" | "passages" = "facts",
 ): Promise<Timing[]> {
   const out: Timing[] = [];
   for (const q of questions) {
     const runs: Timing["runs"] = [];
     let ids: string[] = [];
     for (let r = 0; r < o.runs; r++) {
-      const got = await data.find(
-        brainId,
-        ASKER,
-        q.meaning ? { ...q.search, meaning: q.meaning } : q.search,
-        o.cutMs,
-      );
+      // The meaning: the question's and its three rewrites' (four lists) when the run has them.
+      const meaning = q.meanings ?? q.meaning;
+      const search = meaning ? { ...q.search, meaning } : q.search;
+      const got =
+        kind === "facts"
+          ? await data.find(brainId, ASKER, search, o.cutMs)
+          : await data.findP(
+              brainId,
+              ASKER,
+              {
+                ...search,
+                words: [
+                  ...q.search.words,
+                  ...q.search.names.flatMap((n) => n.match(/[\p{L}\p{N}]{4,}/gu) ?? []),
+                ],
+              },
+              o.cutMs,
+            );
       runs.push({ ms: got.ms, over: got.over });
-      if (!got.over && ids.length === 0) ids = got.facts.map((f) => f.id);
+      const found = "facts" in got ? got.facts : got.passages;
+      if (!got.over && ids.length === 0) ids = found.map((f) => f.id);
     }
     const ms = runs.map((r) => (r.over ? o.cutMs : r.ms));
     const t = {

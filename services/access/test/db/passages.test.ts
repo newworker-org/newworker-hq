@@ -282,5 +282,5 @@ describe("passages: who sees them, and the search", () => {
       await factOf(s);
     }
     expect(await find(2, ["B"], ["bütçe"])).toHaveLength(PASSAGE_FETCH_CAP);
-  });
+  }, 30_000);
 });

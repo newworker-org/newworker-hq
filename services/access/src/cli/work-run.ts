@@ -15,7 +15,7 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
 import { type Handler, tick } from "../work/run.js";
-import { meaningFromEnv } from "../work/search-config.js";
+import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 /** How long the loop sleeps when nothing is due. */
@@ -63,6 +63,7 @@ export async function workRun(
       log: say,
       handlers: options.handlers ?? createHandlers(data),
       meaning: meaningFromEnv(env),
+      search: readSearchConfig(),
     };
     let ticks = 0;
     let saidCap: string | null = null;

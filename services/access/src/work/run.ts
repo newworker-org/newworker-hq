@@ -23,11 +23,13 @@ import type {
   AskerView,
   Data,
   DraftView,
+  FactSearch,
   FoundFacts,
   NewStep,
   PacketPassage,
   PassageFact,
   PassageRow,
+  PassageSearch,
   TakenTask,
   Verdict,
   VerdictResult,
@@ -48,6 +50,7 @@ import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
 import { queueFollowUps } from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
+import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 
 /** The lease a take starts with, before the card says how long the run may take. */
 export const TAKE_LEASE_SECONDS = 60;
@@ -82,20 +85,17 @@ export type ClaimsWritten = {
 
 export type AnswerTools = {
   /** The checked facts of the asker's view for these names and words. Nothing above it is read. */
-  find(
-    view: AskerView,
-    search: { names: string[]; words: string[]; meaning?: string | null },
-  ): Promise<FoundFacts>;
+  find(view: AskerView, search: FactSearch): Promise<FoundFacts>;
   /**
-   * The question's meaning for the search ("[0.1,...]"), by one call through the meaning door (a step at price 0).
-   * "why" says it was not used: not set up (then "off", no note) or refused or failed (then a note says why).
+   * The meaning of the question, and of each rewrite of it, for the search ("[0.1,...]" each, in the order of the
+   * texts), by one call through the meaning door (a step at price 0). "vector" is the first.
+   * "why" says it was not used: not set up (then "off", no note) or refused or failed (the caller writes a note).
    */
-  meaningOf(question: string): Promise<{ vector: string } | { why: string }>;
+  meaningOf(
+    texts: string | string[],
+  ): Promise<{ vector: string; vectors: string[] } | { why: string }>;
   /** The passages the asker may see for these words (src/data/passages.ts). */
-  findPassages(
-    view: AskerView,
-    search: { words: string[]; meaning?: string | null },
-  ): Promise<{ passages: PacketPassage[] }>;
+  findPassages(view: AskerView, search: PassageSearch): Promise<{ passages: PacketPassage[] }>;
   /** The live checked facts read from these passages. Never sent to the model (task A6). */
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
@@ -112,6 +112,8 @@ export type AnswerTools = {
 
 /** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
 export type Tools = {
+  /** The search setting of this run (config/search.yaml). */
+  search: SearchConfig;
   /**
    * One model call through the money wrapper: one step, with its call id. "job" is the card's
    * job, or one of its more_jobs; any other is refused with a reason. All calls share the card's
@@ -157,6 +159,8 @@ export type LoopDeps = {
   handlers: Record<string, Handler>;
   /** The meaning server, when search by meaning is on (config/search.yaml, HQ_MEANING_URL). Null or left out: words only. */
   meaning?: MeaningProvider | null;
+  /** config/search.yaml: the mix and the rewrites. Left out: equal weights, no rewrites (PLAIN_SEARCH). */
+  search?: SearchConfig;
   /** Tests make these short. */
   settleMs?: number;
   lockWaitMs?: number;
@@ -427,6 +431,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     log,
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
   });
+  const searchConfig = deps.search ?? PLAIN_SEARCH;
   const meaning = deps.meaning
     ? createMeaning({ data, provider: deps.meaning, cards, clock, log })
     : null;
@@ -459,6 +464,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   const reading = readingTools({ data, brainId, own, dryRun: task.dryRun, ready, track });
   const tools: Tools = {
     signal: abort.signal,
+    search: searchConfig,
     async ask(input) {
       await ready();
       if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
@@ -546,25 +552,26 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
         async find(view, search) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.findFacts(brainId(), view, search);
+          return data.findFacts(brainId(), view, { mix: searchConfig.facts, ...search });
         },
         async findPassages(view, search) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.findPassages(brainId(), view, search);
+          return data.findPassages(brainId(), view, { mix: searchConfig.passages, ...search });
         },
-        async meaningOf(question) {
+        async meaningOf(texts) {
           // Any card may ask: the Answerer for an answer, the measurer for a test question. It is one step at price 0.
           await ready();
           if (!meaning) return { why: "off" };
           const got = await meaning.embed({
             task: { id: taskId, brainId: brainId(), worker },
             target: "meaning:question",
-            texts: [question.slice(0, 4000)],
+            texts: (Array.isArray(texts) ? texts : [texts]).map((t) => t.slice(0, 4000)),
             onRefusal: "carry_on",
           });
           if (!got.ok) return { why: `${got.why}: ${got.reason}` };
-          return { vector: vectorText(got.vectors[0] ?? []) };
+          const vectors = got.vectors.map(vectorText);
+          return { vector: vectors[0] ?? "", vectors };
         },
         async factsOfPassages(passageIds) {
           await ready();

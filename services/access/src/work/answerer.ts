@@ -11,6 +11,7 @@ import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
 import { type SentPassage, searchResultBlock, sendPassages } from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
+import { prepareSearch } from "./search-prep.js";
 
 /** At most this many facts go to the model (call). */
 export const MAX_FACTS = 40;
@@ -134,18 +135,18 @@ export const answerer: Handler = async (task, card, tools) => {
   const { answer_id: answerId, asked_as: view } = input.data;
   const question = await tools.brain.answers.question(answerId);
 
-  // 1. Sort (S2 owns it).
-  const sorted = await sortQuestion(tools, card.instructions, question);
+  // 1. Sort the question and write three rewrites of it, at the same time (./search-prep.ts). The question's own
+  // numbers and each rewrite's come from one call to the meaning door. If meaning cannot be used, the words
+  // alone do the work and a step says why (nothing is dropped in silence).
+  const prepared = await prepareSearch(tools, card.instructions, question, tools.search);
+  const { sorted } = prepared;
 
-  // 2. Search, inside the asker's view: the passages for the sort's words and the question's meaning.
-  const meant = await tools.brain.answers.meaningOf(question);
-  if ("why" in meant && meant.why !== "off") {
-    await note(tools, "question", `search by meaning was not used, words only: ${meant.why}`);
-  }
-  const meaning = "vector" in meant ? meant.vector : null;
+  // 2. Search, inside the asker's view: the passages for the sort's words and the meaning of the question and of
+  // each rewrite (four lists of meaning).
   const fetchedPassages = await tools.brain.answers.findPassages(view, {
     words: passageWords(sorted),
-    meaning,
+    meaning: prepared.vectors,
+    alsoWords: prepared.alsoWords,
   });
 
   // 3. The best 20 go whole. Nothing above the asker's view is in the list (data/passages.ts).
@@ -158,7 +159,7 @@ export const answerer: Handler = async (task, card, tools) => {
     // The ids of the passages the model was given, in order: the scoreboard (C1) counts "right
     // passage found" from them. In `message`, because `error` is cut at 500 characters.
     // "meaning" says whether search by meaning made the list (false: words alone).
-    message: { passages: sent.map((p) => p.id), meaning: meaning !== null },
+    message: { passages: sent.map((p) => p.id), meaning: prepared.vectors !== null },
   });
   const old = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
   for (const p of sent) p.retired = old.get(p.id) ?? [];

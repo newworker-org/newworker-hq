@@ -1,5 +1,5 @@
 // pnpm engine:load-test --database <name> [--facts 200000] [--small 2000] [--planted 20]
-//   [--no-match 5] [--runs 5] [--cut 60] [--seed 1] [--meaning] [--keep] [--out <file>]
+//   [--no-match 5] [--runs 5] [--cut 60] [--seed 1] [--meaning] [--passages 20000] [--keep] [--out <file>]
 //
 // Task L1: measures today's search (findFacts) on a Brain of 200,000 made-up "Örnek" facts and one
 // of 2,000, as hq_app. No model call, no money, no change to the search. It makes a database of its
@@ -74,6 +74,7 @@ async function main() {
     cutMs: num(values.get("--cut"), 60) * 1000,
     seed: num(values.get("--seed"), 1),
     meaning: flags.has("--meaning"),
+    passages: num(values.get("--passages"), 0),
     tag: database,
     log: (line) => console.log(line),
   };
@@ -183,7 +184,12 @@ async function main() {
       );
     };
     say("");
+    const passageT = o.passages
+      ? (say("big Brain, passages (findPassages):"),
+        await timeBrain(data, loaded.bigId, loaded.questions, o, "passages"))
+      : [];
     summarize("big", bigT);
+    if (passageT.length > 0) summarize("big passages", passageT);
     summarize("small", smallT);
     for (const [name, ts] of [
       ["big", bigT],
@@ -225,12 +231,13 @@ async function main() {
       await c.query("begin");
       await c.query("set local hq.all_brains = 'on'");
       const r = await c.query(
-        "select (select count(*) from claim)::int as c, (select count(*) from thing)::int as t",
+        "select (select count(*) from claim)::int as c, (select count(*) from thing)::int as t, (select count(*) from record)::int as r, (select count(*) from passage)::int as p",
       );
       await c.query("rollback");
-      return r.rows[0] as { c: number; t: number };
+      return r.rows[0] as { c: number; t: number; r: number; p: number };
     });
-    const p07 = `${loadedRows.c + 15} 5 5 ${loadedRows.t + 6} 1 3`;
+    // The sample alone has 5 records and 5 passages; --passages adds records and passages of its own.
+    const p07 = `${loadedRows.c + 15} ${loadedRows.r + 5} ${loadedRows.p + 5} ${loadedRows.t + 6} 1 3`;
     const explained = answers.filter(
       (a) => !probePassed(a) && a.startsWith("p07 ") && a.endsWith(`got: ${p07}`),
     );
