@@ -185,10 +185,11 @@ async function main() {
       );
     };
     say("");
-    const passageT = o.passages
-      ? (say("big Brain, passages (findPassages):"),
-        await timeBrain(data, loaded.bigId, loaded.questions, o, "passages"))
-      : [];
+    let passageT: typeof bigT = [];
+    if (o.passages) {
+      say("big Brain, passages (findPassages):");
+      passageT = await timeBrain(data, loaded.bigId, loaded.questions, o, "passages");
+    }
     summarize("big", bigT);
     if (passageT.length > 0) summarize("big passages", passageT);
     summarize("small", smallT);
