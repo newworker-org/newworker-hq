@@ -1,4 +1,7 @@
-// pnpm file:keep <brain-slug> <file-or-folder>
+// pnpm file:keep <brain-slug> <file-or-folder> [--passages-only]
+//
+// With --passages-only the files are read into passages and no Reader task is started for them (the
+// bulk of a big Brain: the Answerer reads passages, not facts). The mark is record.meta.passages_only.
 //
 // Step 1 of a file drop (docs/contracts/intake.md), from a laptop: each file is kept exactly as
 // it is, under STORAGE_DIR, and gets a record (origin upload, level 3, state received) and a
@@ -33,7 +36,7 @@ import { rawKey } from "../storage-keys.js";
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 500;
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
-const USAGE = "usage: pnpm file:keep <brain-slug> <file-or-folder>";
+const USAGE = "usage: pnpm file:keep <brain-slug> <file-or-folder> [--passages-only]";
 
 type Found = { full: string; path: string | null; name: string; bytes: number; mtime: Date };
 type Walk = { files: Found[]; hidden: number; links: number; exam: number };
@@ -143,7 +146,8 @@ export async function fileKeep(
   say: (line: string) => void,
   store: FileStore = folderStore(storageDir(env)),
 ): Promise<number> {
-  const [command, slug, target, ...extra] = args;
+  const passagesOnly = args.includes("--passages-only");
+  const [command, slug, target, ...extra] = args.filter((a) => a !== "--passages-only");
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -227,6 +231,7 @@ export async function fileKeep(
             storageKey,
             batchId,
             fileDate,
+            passagesOnly,
           });
           if (result.kept) {
             kept += 1;

@@ -1,0 +1,1 @@
+bge-m3 onnx fp32 (BAAI/bge-m3 rev 5617a9f61b028005a4858fdac845db406aefb181; model.onnx f8425123, model.onnx_data 1eebfb28, tokenizer.json 6710678b)

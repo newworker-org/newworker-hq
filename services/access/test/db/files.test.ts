@@ -23,10 +23,16 @@ const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
-async function keep(slug: string, target: string, store: string, url = ACCESS_URL) {
+async function keep(
+  slug: string,
+  target: string,
+  store: string,
+  url = ACCESS_URL,
+  more: string[] = [],
+) {
   const lines: string[] = [];
   const status = await fileKeep(
-    ["keep", slug, target],
+    ["keep", slug, target, ...more],
     { ACCESS_DATABASE_URL: url, STORAGE_DIR: store },
     (line) => lines.push(line),
   );
@@ -284,8 +290,30 @@ describe("pnpm file:keep", () => {
       expect(await fileKeep(args, { ACCESS_DATABASE_URL: ACCESS_URL }, (l) => lines.push(l))).toBe(
         2,
       );
-      expect(lines).toEqual(["usage: pnpm file:keep <brain-slug> <file-or-folder>"]);
+      expect(lines).toEqual([
+        "usage: pnpm file:keep <brain-slug> <file-or-folder> [--passages-only]",
+      ]);
     }
+  });
+
+  it("marks a file kept with --passages-only so that no Reader follows it (B3)", async () => {
+    const brain = await newBrain();
+    const store = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const drop = mkdtempSync(join(tmpdir(), "hq-drop-"));
+    writeFileSync(join(drop, "örnek-toplu.txt"), `Örnek toplu ${unique()}`);
+    writeFileSync(join(drop, "örnek-tek.txt"), `Örnek tek ${unique()}`);
+    const bulk = await keep(brain.slug, join(drop, "örnek-toplu.txt"), store, ACCESS_URL, [
+      "--passages-only",
+    ]);
+    const plain = await keep(brain.slug, join(drop, "örnek-tek.txt"), store);
+    expect([bulk.status, plain.status]).toEqual([0, 0]);
+    const rows = await recordsOf(brain.id);
+    expect(rows.map((r) => [r.title, r.meta.passages_only ?? null])).toEqual([
+      ["örnek-tek.txt", null],
+      ["örnek-toplu.txt", "yes"],
+    ]);
+    // Both still get the parser's task: the flag changes only what follows the reading.
+    expect((await tasksOf(brain.id)).filter((t) => t.worker === "parser")).toHaveLength(2);
   });
 
   it("does not follow a link given as the file or folder to keep", async () => {
