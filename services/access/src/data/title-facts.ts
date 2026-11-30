@@ -64,7 +64,7 @@ export async function recordsWithoutFact(
  * Writes the facts: a fact of kind "fact", origin "import", about the Brain's own subject, in one area. Each
  * insert checks for itself, in the one statement: the record is in the Brain and marked passages-only, the
  * passage is that record's own FIRST passage, the title is found in that passage word for word, and the record
- * has no fact yet (the record row is locked meanwhile, so two runs at once cannot both write). A fact that fails
+ * has no fact yet (the record row is locked first, in its own statement, so two runs at once cannot both write). A fact that fails
  * any of these is not written. Answers how many were.
  */
 export async function writeTitleFacts(
@@ -76,6 +76,12 @@ export async function writeTitleFacts(
   return inBrain(tx, brainId, async () => {
     let written = 0;
     for (const f of facts) {
+      // The record is locked in a statement of its own, so a second run at the same moment waits here and then
+      // sees the first one's fact: the insert below takes its snapshot after the lock is won.
+      await tx.query("select id from record where brain_id = $1 and id = $2 for update", [
+        brainId,
+        f.recordId,
+      ]);
       const rows = await tx.query<{ id: string }>(
         `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote)
          select $1, 'fact', $2, left($3, 48), $3, 'import', r.id, p.id, $3
@@ -87,7 +93,6 @@ export async function writeTitleFacts(
                          order by q.page nulls first, q.start_char nulls first, q.id limit 1)
             and strpos(p.body, $3) > 0
             and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = r.id)
-            for update of r
          returning id::text`,
         [brainId, section, f.title, f.recordId, f.passageId, TITLE_FACT_MARK],
       );

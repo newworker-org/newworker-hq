@@ -1,13 +1,14 @@
 // B3b: one title fact for each passages-only record, made by code. Made-up "Örnek" text only.
 // Each test fails when its rule is taken out of src/data/title-facts.ts or src/load/title-facts.ts.
 
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { titleFacts } from "../../src/cli/title-facts.js";
 import { createData, type Data } from "../../src/data/index.js";
 import { TITLE_MAX, titleLine } from "../../src/data/title-facts.js";
 import { loadTitleFacts } from "../../src/load/title-facts.js";
 import { nodePool } from "../../src/platform/node.js";
-import { ACCESS_URL, asOwner, unique } from "./support.js";
+import { ACCESS_URL, asOwner, OWNER_URL, unique } from "./support.js";
 
 describe("a title fact for each passages-only record (B3b)", () => {
   let pool: ReturnType<typeof nodePool>;
@@ -172,6 +173,36 @@ describe("a title fact for each passages-only record (B3b)", () => {
       expect(await write(id, pid, "Örnek uydurma cümle")).toBe(0);
       expect(await factsOf(id)).toEqual([]);
       expect(await write(id, pid, "Örnek gerçek başlık")).toBe(1);
+    });
+
+    it("two runs at the same moment end with exactly one fact", async () => {
+      const id = await record(1, true, [
+        { page: 1, at: 0, body: "# Örnek yarış başlığı\n\nmetin" },
+      ]);
+      const pid = await firstPassage(id);
+      // The owner holds the record's row; both runs start and wait for it; then it is let go.
+      const holder = new pg.Client({ connectionString: OWNER_URL });
+      await holder.connect();
+      await holder.query("begin");
+      await holder.query("set local hq.all_brains = 'on'");
+      await holder.query("select id from record where id = $1 for update", [id]);
+      const runs = Promise.all([
+        write(id, pid, "Örnek yarış başlığı"),
+        write(id, pid, "Örnek yarış başlığı"),
+      ]);
+      // Go on only when both runs are waiting on a lock.
+      for (let i = 0; i < 100; i++) {
+        const waiting = await asOwner<{ n: number }>(
+          "select count(*)::int as n from pg_locks where not granted",
+        );
+        if ((waiting[0]?.n ?? 0) >= 2) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await holder.query("commit");
+      await holder.end();
+      const wrote = await runs;
+      expect(wrote[0] + wrote[1]).toBe(1);
+      expect(await factsOf(id)).toHaveLength(1);
     });
 
     it("refuses a plain record (not kept passages-only)", async () => {
