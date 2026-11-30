@@ -172,6 +172,13 @@ export async function workShare(input: {
       `the meaning server runs "${input.serverBuild}" but the share asks for "${header.build}". Nothing was done.`,
     );
   }
+  // Each line's text must still have the hash that was exported: a line that does not match is not worked out.
+  const bad = rows.filter((r) => textHash(r.text) !== r.hash);
+  if (bad.length > 0) {
+    throw new Error(
+      `${header.share}: ${bad.length} lines hold a text that does not match its hash (the first is passage ${bad[0]?.id}). Nothing was done.`,
+    );
+  }
   const sorted = [...rows].sort((a, b) => a.text.length - b.text.length || (a.id < b.id ? -1 : 1));
   const pieces = Math.ceil(sorted.length / PIECE_SIZE);
   const folder = join(input.outDir, header.share);

@@ -23,6 +23,21 @@ import { DEFAULT_MIX, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js"
 import { inBrain, type Tx } from "./tx.js";
 import { nearestSql, wordQueries } from "./word-query.js";
 
+/**
+ * Below this many visible passages the meaning pass is exact (every visible passage's distance, nothing missed). Above it,
+ * a Brain that has its own index (meaningIndexName) uses it. Exact at 20,000 passages is about 0.15 s (call; task B2).
+ */
+export const MEANING_EXACT_UNDER = 20_000;
+/** What the index holds the vector as (smaller than 32-bit numbers). The index is made with this same cast. */
+export const MEANING_INDEX_CAST = "halfvec(1024)";
+/** Settings of one index search (set for this transaction only): the list it keeps, and how far it may keep reading (calls; task B2). */
+export const INDEX_EF_SEARCH = 100;
+export const INDEX_MAX_SCAN_TUPLES = 100_000;
+
+/** The name of a Brain's own meaning index on passages: a partial index "where brain_id = <this Brain>". */
+export const meaningIndexName = (brainId: string) =>
+  `passage_meaning_${brainId.toLowerCase().replaceAll("-", "")}`;
+
 /** The most passages one fetch hands to the trim. Trimming to PASSAGES_SENT is the worker's. */
 export const PASSAGE_FETCH_CAP = 100;
 /** How many passages go to the Answerer, and the longest text of each (calls: coordinator, S1). */
@@ -110,6 +125,8 @@ export type PassageSearch = {
   mix?: Mix;
   /** Also rank by the words cut to this many letters, for the measure only; it is not mixed in here. */
   cutTo?: number;
+  /** For tests and the measure: the size line and the index's reading limit, instead of the constants above. */
+  scan?: { exactUnder?: number; maxScanTuples?: number };
 };
 
 /** The lists a passage search ranks, before they are mixed: the measure (task S2) mixes them its own ways. */
@@ -124,6 +141,10 @@ export type PassageLists = {
   cut: PacketPassage[];
   /** The ids of every passage the asker may see: the rule, worked out once for this search. */
   visible: string[];
+  /** How the meaning lists were made: "exact", "index", or "none" (no vector). */
+  meaningPath: "exact" | "index" | "none";
+  /** Lists that came back from the index with fewer passages than asked and were made again exactly. */
+  fallbacks: number;
 };
 
 /** The distinct, folded words of one list of terms (quote marks become spaces on both sides, see MARKS in work/fold.ts). */
@@ -333,6 +354,131 @@ async function wordRoads(
   return out;
 }
 
+/** The exact pass: every visible passage's distance to each vector, nearest first (no index). */
+async function exactMeaning(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+  vectors: string[],
+): Promise<string[][]> {
+  const lists: string[][] = vectors.map(() => []);
+  const nearest = await tx.query<{ i: number; id: string }>(
+    nearestSql(
+      `with v as materialized (select p.id from passage p where p.brain_id = $1 and p.id = any($6::uuid[]) and ${ASKER_PARAMS}),`,
+      "(select p.id, p.meaning from v join passage p on p.brain_id = $1 and p.id = v.id)",
+    ),
+    [brainId, view.level, view.sections, vectors, MEANING_DEPTH, ids],
+  );
+  for (const r of nearest) lists[r.i - 1]?.push(r.id);
+  return lists;
+}
+
+/** Whether the Brain has a finished meaning index of its own on passages (read from the catalog; no table of its own). */
+async function hasMeaningIndex(tx: Tx, brainId: string): Promise<boolean> {
+  const rows = await tx.query<{ ok: boolean }>(
+    `select (i.indisvalid and i.indisready) as ok
+       from pg_class c join pg_index i on i.indexrelid = c.oid
+      where c.relname = $1 and c.relkind = 'i'`,
+    [meaningIndexName(brainId)],
+  );
+  return rows[0]?.ok === true;
+}
+
+/**
+ * The index pass: the Brain's own index gives the nearest passages in order, and the asker's view is applied while
+ * it reads ("iterative scan", strict order: it keeps reading until it has MEANING_DEPTH passages the asker may see,
+ * or reaches the reading limit). One lateral read for each vector, the same ids and parameters as the exact pass.
+ * The test of the ids is written as coalesce(...) so the planner cannot take the primary key's index for it: the only
+ * ordered read left is the Brain's own index.
+ */
+async function indexMeaning(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+  vectors: string[],
+  maxScanTuples: number,
+): Promise<string[][]> {
+  // For this transaction only (like the Brain). Strict order: the mix reads ranks.
+  await tx.query(
+    `select set_config('hnsw.iterative_scan', 'strict_order', true),
+            set_config('hnsw.ef_search', $1, true), set_config('hnsw.max_scan_tuples', $2, true)`,
+    [String(INDEX_EF_SEARCH), String(maxScanTuples)],
+  );
+  const lists: string[][] = vectors.map(() => []);
+  const rows = await tx.query<{ i: number; id: string }>(
+    `with vs as materialized (select t.i, t.vec::${MEANING_INDEX_CAST} as vec from unnest($4::text[]) with ordinality as t(vec, i))
+     select vs.i::int as i, x.id::text as id
+       from vs cross join lateral (
+         select p.id from passage p
+          where p.brain_id = $1 and coalesce(p.id = any($6::uuid[]), false) and p.meaning is not null and ${ASKER_PARAMS}
+          order by p.meaning::${MEANING_INDEX_CAST} <=> vs.vec limit $5) x
+      order by vs.i`,
+    [brainId, view.level, view.sections, vectors, MEANING_DEPTH, ids],
+  );
+  for (const r of rows) lists[r.i - 1]?.push(r.id);
+  return lists;
+}
+
+/**
+ * The meaning lists, one per vector. Exact when the asker sees fewer than the size line (or the Brain has no finished
+ * index): never short, only slower. With an index: a list that comes back shorter than min(MEANING_DEPTH, the visible
+ * passages that hold a meaning) is made again exactly, and counted in "fallbacks", so a search is never short
+ * because of the index (the trap in product/field-check.md, point 1).
+ */
+async function meaningLists(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+  vectors: string[],
+  scan: PassageSearch["scan"],
+): Promise<{ lists: string[][]; path: "exact" | "index" | "none"; fallbacks: number }> {
+  if (vectors.length === 0) return { lists: [], path: "none", fallbacks: 0 };
+  // JIT off for this transaction, again here: on the local server a vector statement that starts JIT ends the connection
+  // (the extension's compiled helper file is from another compiler). Fact search sets it in listsOf (data/answer.ts).
+  await tx.query("select set_config('jit', 'off', true)");
+  const line = scan?.exactUnder ?? MEANING_EXACT_UNDER;
+  if (ids.length < line || !(await hasMeaningIndex(tx, brainId))) {
+    return {
+      lists: await exactMeaning(tx, brainId, view, ids, vectors),
+      path: "exact",
+      fallbacks: 0,
+    };
+  }
+  const lists = await indexMeaning(
+    tx,
+    brainId,
+    view,
+    ids,
+    vectors,
+    scan?.maxScanTuples ?? INDEX_MAX_SCAN_TUPLES,
+  );
+  const short = lists.flatMap((l, k) => (l.length < MEANING_DEPTH ? [k] : []));
+  if (short.length === 0) return { lists, path: "index", fallbacks: 0 };
+  // Fewer than asked: is that the truth (few visible passages hold a meaning) or the index's reach?
+  const held = await tx.query<{ n: number }>(
+    `select count(*)::int as n from (select 1 from passage p
+        where p.brain_id = $1 and p.id = any($4::uuid[]) and p.meaning is not null and ${ASKER_PARAMS} limit $5) x`,
+    [brainId, view.level, view.sections, ids, MEANING_DEPTH],
+  );
+  const want = Math.min(MEANING_DEPTH, held[0]?.n ?? 0);
+  const again = short.filter((k) => (lists[k]?.length ?? 0) < want);
+  if (again.length === 0) return { lists, path: "index", fallbacks: 0 };
+  const exact = await exactMeaning(
+    tx,
+    brainId,
+    view,
+    ids,
+    again.map((k) => vectors[k] as string),
+  );
+  again.forEach((k, j) => {
+    lists[k] = exact[j] ?? [];
+  });
+  return { lists, path: "index", fallbacks: again.length };
+}
+
 async function listsOf(
   tx: Tx,
   brainId: string,
@@ -350,24 +496,17 @@ async function listsOf(
     search.words,
     ...(search.alsoWords ?? []),
   ]);
-  // The nearest passages inside the same rule (exact order, no index), for each vector. A passage with no
-  // meaning is in the word lists only.
+  // The nearest passages inside the same rule, for each vector. A passage with no meaning is in the word lists only.
   const vectors = asVectors(search.meaning);
-  const meanings: string[][] = vectors.map(() => []);
-  if (vectors.length > 0) {
-    const nearest = await tx.query<{ i: number; id: string }>(
-      nearestSql(
-        `with v as materialized (select p.id from passage p where p.brain_id = $1 and p.id = any($6::uuid[]) and ${ASKER_PARAMS}),`,
-        "(select p.id, p.meaning from v join passage p on p.brain_id = $1 and p.id = v.id)",
-      ),
-      [brainId, view.level, view.sections, vectors, MEANING_DEPTH, ids],
-    );
-    for (const r of nearest) meanings[r.i - 1]?.push(r.id);
-  }
+  const {
+    lists: meanings,
+    path: meaningPath,
+    fallbacks,
+  } = await meaningLists(tx, brainId, view, ids, vectors, search.scan);
   const cut = search.cutTo
     ? ((await wordRoads(tx, brainId, view, ids, [search.words], search.cutTo))[0] ?? [])
     : [];
-  return { words, also, meanings, cut, visible: ids };
+  return { words, also, meanings, cut, visible: ids, meaningPath, fallbacks };
 }
 
 /** The lists of one search, in the asker's view. */
@@ -380,6 +519,16 @@ export async function passageLists(
   return inBrain(tx, brainId, () => listsOf(tx, brainId, view, search));
 }
 
+/** What a passage search gives back: the passages, and how the search went (for the notes of an answer). */
+export type PassageFound = {
+  passages: PacketPassage[];
+  /** How many passages the asker may see in the Brain; null when no search ran (no word and no meaning). */
+  visible: number | null;
+  meaningPath: "exact" | "index" | "none";
+  /** Meaning lists the index left short that were made again exactly. */
+  fallbacks: number;
+};
+
 /**
  * The best passages for the question's words and meaning, inside the asker's view, best first: the word lists
  * (the question's, and each rewrite's) and the meaning lists, mixed by weighted rank (./fuse.ts).
@@ -390,12 +539,18 @@ export async function findPassages(
   brainId: string,
   view: AskerView,
   search: PassageSearch,
-): Promise<{ passages: PacketPassage[] }> {
+): Promise<PassageFound> {
   const vectors = asVectors(search.meaning);
-  if (vectors.length === 0 && search.words.length === 0) return { passages: [] };
+  if (vectors.length === 0 && search.words.length === 0)
+    return { passages: [], visible: null, meaningPath: "none", fallbacks: 0 };
   return inBrain(tx, brainId, async () => {
     const lists = await listsOf(tx, brainId, view, search);
-    if (vectors.length === 0) return { passages: lists.words };
+    const info = {
+      visible: lists.visible.length,
+      meaningPath: lists.meaningPath,
+      fallbacks: lists.fallbacks,
+    };
+    if (vectors.length === 0) return { passages: lists.words, ...info };
     const mixed = fuse(
       [lists.words.map((p) => p.id), ...lists.also.map((l) => l.map((p) => p.id))],
       lists.meanings,
@@ -420,6 +575,7 @@ export async function findPassages(
         const p = have.get(m.id);
         return p ? [{ ...p, via: m.via }] : [];
       }),
+      ...info,
     };
   });
 }

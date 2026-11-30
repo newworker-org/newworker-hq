@@ -13,6 +13,8 @@ export type ScoredAnswer = {
   cost: number;
   /** The ids in the answer's latest "sent" step, or null when it has none or not in the shape. */
   sentIds: string[] | null;
+  /** How many passages the search could be asked to give: min(asked, visible) from the step, or null for a step from before B2. */
+  asked: number | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,6 +30,14 @@ export function sentIdsOf(message: unknown): string[] | null {
   if (!Array.isArray(list)) return null;
   if (!list.every((id) => typeof id === "string" && UUID.test(id))) return null;
   return [...new Set((list as string[]).map((id) => id.toLowerCase()))];
+}
+
+/** min(asked, visible) from a "sent" step's message, or null when it does not carry both as whole numbers. */
+export function askedOf(message: unknown): number | null {
+  if (typeof message !== "object" || message === null) return null;
+  const { asked, visible } = message as { asked?: unknown; visible?: unknown };
+  if (!Number.isInteger(asked) || !Number.isInteger(visible)) return null;
+  return Math.max(0, Math.min(asked as number, visible as number));
 }
 
 export function createScoreData(pool: DbPool) {
@@ -61,6 +71,7 @@ export function createScoreData(pool: DbPool) {
             ms: r.ms,
             cost: Number(r.cost),
             sentIds: sentIdsOf(r.message),
+            asked: askedOf(r.message),
           }));
         }),
       ),

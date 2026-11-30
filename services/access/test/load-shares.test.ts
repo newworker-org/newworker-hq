@@ -152,6 +152,57 @@ describe("the worker", () => {
     expect(existsSync(join(out, "share-001", "DONE"))).toBe(true);
   });
 
+  it("refuses a share with a line whose text does not match its hash, and writes nothing", async () => {
+    const { file, out } = prepare(5);
+    const all = readFileSync(file, "utf8").split("\n");
+    const row = JSON.parse(all[2] as string) as ShareLine;
+    all[2] = JSON.stringify({ ...row, text: `${row.text} değişti` });
+    writeFileSync(file, all.join("\n"));
+    await expect(
+      workShare({
+        shareFile: file,
+        outDir: out,
+        embed: fakeMeaning(),
+        serverBuild: META.build,
+        maxMs: 1e9,
+        say,
+      }),
+    ).rejects.toThrow(/does not match its hash/);
+    expect(existsSync(join(out, "share-001"))).toBe(false);
+  });
+
+  it("writes the same vectors as embedding the texts directly (cosine 1 to seven places)", async () => {
+    const { dir, file, out } = prepare(40);
+    await workShare({
+      shareFile: file,
+      outDir: out,
+      embed: fakeMeaning(),
+      serverBuild: META.build,
+      maxMs: 1e9,
+      say,
+    });
+    const texts = new Map(readShare(file).rows.map((r) => [r.id, r.text]));
+    let checked = 0;
+    for (const piece of readdirSync(join(out, "share-001")).filter((f) => f.endsWith(".jsonl"))) {
+      const lines = readFileSync(join(out, "share-001", piece), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .slice(1);
+      for (const l of lines) {
+        const { id, vector } = JSON.parse(l) as { id: string; vector: number[] };
+        const direct = (await fakeMeaning().embed([texts.get(id) as string]))
+          .vectors[0] as number[];
+        const dot = direct.reduce((a, x, i) => a + x * (vector[i] ?? 0), 0);
+        const na = Math.sqrt(direct.reduce((a, x) => a + x * x, 0));
+        const nb = Math.sqrt(vector.reduce((a, x) => a + x * x, 0));
+        expect(dot / (na * nb)).toBeGreaterThan(0.9999999);
+        checked++;
+      }
+    }
+    expect(checked).toBe(40);
+    expect(dir).toBeTruthy();
+  });
+
   it("refuses a meaning server that runs another build", async () => {
     const { file, out } = prepare(3);
     await expect(

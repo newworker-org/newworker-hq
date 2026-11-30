@@ -26,6 +26,7 @@
     "people:add": "tsx services/access/src/cli/people.ts add",
     "people:off": "tsx services/access/src/cli/people.ts off",
     "file:keep": "tsx services/access/src/cli/files.ts keep",
+    "file:title-facts": "tsx services/access/src/cli/title-facts.ts",
     "record:run": "uv run --project services/record python -m record_service.runner",
     "model:try": "tsx services/access/src/cli/model-try.ts",
     "meaning:fill": "tsx services/access/src/cli/meaning-fill.ts",

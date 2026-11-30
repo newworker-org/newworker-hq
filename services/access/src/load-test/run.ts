@@ -57,6 +57,8 @@ export type Loaded = {
   small: BrainShape;
   planted: Planted[];
   plantedIds: string[];
+  /** The passage that holds each planted fact and has the fact's meaning (only with meaning and passages). */
+  plantedPassageIds: (string | null)[];
   smallIds: string[];
   questions: Question[];
 };
@@ -149,11 +151,14 @@ export async function load(data: LoadTestData, o: Options): Promise<Loaded> {
       search,
     })),
   ];
+  const plantedPoints: number[][] = [];
+  let plantedPassageIds: (string | null)[] = [];
   if (o.meaning) {
     // Planted facts get a point of their own, and their question a point close to it. The rest are random.
     const point = pointMaker(o.seed);
     for (const [i, id] of b.plantedIds.entries()) {
       const p = point();
+      plantedPoints.push(p);
       await data.setMeanings(bigId, [{ id, vector: vectorText(p) }]);
       const q = questions[i];
       const noise = point();
@@ -178,6 +183,16 @@ export async function load(data: LoadTestData, o: Options): Promise<Loaded> {
   }
   if (o.passages) {
     o.log(`passages: ${await data.addPassages(bigId, o.passages, o.meaning === true, o.seed)}`);
+    if (o.meaning) {
+      // One passage that holds each planted fact takes the fact's own point, so the planted question is near it.
+      plantedPassageIds = await data.setPassageMeanings(
+        bigId,
+        planted.map((p, i) => ({
+          statement: p.statement,
+          vector: vectorText(plantedPoints[i] ?? []),
+        })),
+      );
+    }
   }
   return {
     bigId,
@@ -186,6 +201,7 @@ export async function load(data: LoadTestData, o: Options): Promise<Loaded> {
     small,
     planted,
     plantedIds: b.plantedIds,
+    plantedPassageIds,
     smallIds: s.made,
     questions,
   };
@@ -199,6 +215,9 @@ export type Timing = {
   anyOver: boolean;
   /** Facts returned by the first run that finished. */
   ids: string[];
+  /** Passage search only: the seconds of each part for each run, and the meaning lists of the first run that finished. */
+  parts?: { rule: number; words: number; meaning: number; mix: number }[];
+  lists?: string[][];
 };
 
 const middleOf = (xs: number[]) => {
@@ -218,6 +237,8 @@ export async function timeBrain(
   for (const q of questions) {
     const runs: Timing["runs"] = [];
     let ids: string[] = [];
+    const parts: NonNullable<Timing["parts"]> = [];
+    let lists: string[][] = [];
     for (let r = 0; r < o.runs; r++) {
       // The meaning: the question's and its three rewrites' (four lists) when the run has them.
       const meaning = q.meanings ?? q.meaning;
@@ -228,7 +249,7 @@ export async function timeBrain(
       const got =
         kind === "facts"
           ? await data.find(brainId, ASKER, search, o.cutMs)
-          : await data.findP(
+          : await data.findPParts(
               brainId,
               ASKER,
               {
@@ -241,6 +262,10 @@ export async function timeBrain(
               o.cutMs,
             );
       runs.push({ ms: got.ms, over: got.over });
+      if ("lists" in got && !got.over) {
+        parts.push({ rule: got.rule, words: got.words, meaning: got.meaning, mix: got.mix });
+        if (lists.length === 0) lists = got.lists;
+      }
       const found = "facts" in got ? got.facts : got.passages;
       if (!got.over && ids.length === 0) ids = found.map((f) => f.id);
     }
@@ -252,6 +277,7 @@ export async function timeBrain(
       slowest: Math.max(...ms),
       anyOver: runs.some((r) => r.over),
       ids,
+      ...(kind === "passages" ? { parts, lists } : {}),
     };
     o.log(
       `  ${q.label}: middle ${show(t.middle, t.anyOver && t.middle >= o.cutMs, o.cutMs)}, slowest ${show(t.slowest, t.anyOver, o.cutMs)}`,

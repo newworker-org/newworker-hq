@@ -86,6 +86,7 @@ async function scoreInputs(
             ms: a.ms,
             cost: a.cost,
             sentCount: a.sentIds === null ? null : a.sentIds.length,
+            asked: a.asked,
             sent:
               a.sentIds === null
                 ? null

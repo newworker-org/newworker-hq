@@ -2,7 +2,7 @@
 // src/exam/scoreboard.ts or src/data/exam-score.ts.
 
 import { describe, expect, it } from "vitest";
-import { sentIdsOf } from "../src/data/exam-score.js";
+import { askedOf, sentIdsOf } from "../src/data/exam-score.js";
 import type { KeyRow } from "../src/exam/key.js";
 import {
   ASKED_PASSAGES,
@@ -190,6 +190,19 @@ describe("the numbers", () => {
       25,
     );
     expect(asked.short_searches).toBe(1);
+    // B2: a Brain the asker sees only 3 passages of is not short when 3 were sent; 2 sent is short.
+    const three = (n: number) => ({ ...ans(1, 0, twenty.slice(0, n)), asked: 3 });
+    const small = (n: number) =>
+      scoreOne([{ row: row("1", "lookup", "right", true), source: null, answer: three(n) }]);
+    expect(small(3).short_searches).toBe(0);
+    expect(small(2).short_searches).toBe(1);
+  });
+  it("the step's asked and visible give min(asked, visible), and nothing when they are not whole numbers", () => {
+    expect(askedOf({ asked: 20, visible: 3 })).toBe(3);
+    expect(askedOf({ asked: 20, visible: 500 })).toBe(20);
+    expect(askedOf({ asked: 20 })).toBeNull();
+    expect(askedOf({ asked: "20", visible: 5 })).toBeNull();
+    expect(askedOf(null)).toBeNull();
   });
   it("seconds: middle and slowest; dollars an answer from the steps", () => {
     expect(t.seconds_median).toBe(5);
