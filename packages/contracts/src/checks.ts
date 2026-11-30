@@ -88,6 +88,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
   ],
   section: ["CHECK (((sensitivity_floor >= 1) AND (sensitivity_floor <= 4)))"],
+  // 0012. mirrored by recordSeen.level (1 to 4) and recordSeen.areas (never empty)
+  record_seen: ["CHECK (((level >= 1) AND (level <= 4)))", "CHECK ((cardinality(areas) > 0))"],
   // mirrored by runStep.cost_usd: never below zero, and a real number (not NaN, not infinite)
   run_step: ["CHECK (((cost_usd >= (0)::numeric) AND (cost_usd < 'Infinity'::numeric)))"],
   // mirrored by task.held_usd: never below zero, and a real number (not NaN, not infinite)

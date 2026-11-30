@@ -3,8 +3,8 @@
 //   2. a migration that fails leaves nothing behind, and an edited old migration is refused
 //   3. the seed loads, and a second run changes nothing
 //   4. the schemas in packages/contracts match the tables (the drift test), and the access
-//      service's own tests that need a database pass, signed in as hq_access, and so do the
-//      record service's, signed in as hq_record
+//      service's own tests that need a database pass, signed in as hq_access (and leave no drift
+//      in record_seen, migration 0012), and so do the record service's, signed in as hq_record
 //   5. the Brain seal holds: every leak probe in db/probes/seal.sql answers "ok"
 //   6. a database that already held rows comes out of migration 0002 closed, and of 0003 and 0004 right
 //   7. the three logins of the services cannot leave their own role
@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 169;
+const PROBES = 177;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -259,10 +259,22 @@ try {
       ...loginUrls(forAccess.url),
     });
     assert.equal(access, 0, "the access service's database tests failed");
+    // The drift check of 0012 over every Brain those tests left behind: stored rows equal the rule.
+    const drift = await run("pnpm", ["--silent", "db:seen-drift"], {
+      ...outerEnv,
+      DATABASE_URL: forAccess.url,
+      ...loginUrls(forAccess.url),
+    });
+    assert.equal(
+      drift,
+      0,
+      "pnpm db:seen-drift found drift after the access service's database tests",
+    );
   } finally {
     await forAccess.drop();
   }
   ok("the access service's database tests pass, signed in as hq_access");
+  ok("no drift in record_seen in any Brain the access service's tests left (pnpm db:seen-drift)");
 
   // The record service's tests that need a database: the runner, on one of its own.
   const forRecord = await createScratchDatabase(databaseUrl());

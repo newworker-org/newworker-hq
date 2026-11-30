@@ -85,6 +85,42 @@ describe("what the row rules say, against values.ts", () => {
     }
   });
 
+  it("record_seen (0012) is sealed like a knowledge table, the access service only reads it, and no role may write it", async () => {
+    const owner = String((await client.query("select current_user as u")).rows[0]?.u);
+    const names = rules
+      .filter((r) => r.tablename === "record_seen")
+      .map((r) => `${r.policyname} ${r.roles}`);
+    expect(names.sort()).toEqual([
+      "record_seen_app {hq_app}",
+      "record_seen_maint {hq_maint}",
+      "record_seen_maint_erase {hq_maint}",
+      `record_seen_owner {${owner}}`,
+    ]);
+    const kinds = (
+      await client.query<{ policyname: string; cmd: string }>(
+        "select policyname, cmd from pg_policies where tablename = 'record_seen' order by policyname",
+      )
+    ).rows.map((r) => `${r.policyname} ${r.cmd}`);
+    expect(kinds).toEqual([
+      "record_seen_app SELECT",
+      "record_seen_maint SELECT",
+      "record_seen_maint_erase DELETE",
+      "record_seen_owner ALL",
+    ]);
+    const grants = (
+      await client.query<{ grantee: string; privilege_type: string }>(
+        `select grantee, privilege_type from information_schema.role_table_grants
+          where table_name = 'record_seen' and grantee <> $1 order by 1, 2`,
+        [owner],
+      )
+    ).rows.map((r) => `${r.grantee} ${r.privilege_type}`);
+    expect(grants).toEqual(["hq_app SELECT", "hq_maint DELETE", "hq_maint SELECT"]);
+    const forced = await client.query(
+      "select relrowsecurity, relforcerowsecurity from pg_class where relname = 'record_seen'",
+    );
+    expect(forced.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+  });
+
   it("the record service's rules name RECORD_SERVICE_WORKERS and no other worker", () => {
     const ingest = rules.filter(
       (r) =>

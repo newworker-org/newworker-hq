@@ -5,6 +5,8 @@
 //   cloudflare  makes or puts right the Hyperdrive config "hq-access" (as hq_access, caching
 //               off), checks the Worker's settings the way the Worker does, and writes
 //               services/access/wrangler.deploy.jsonc for "wrangler deploy"
+//   seen-drift  after the logins: the drift check of migration 0012 (pnpm db:seen-drift) in every Brain,
+//               signed in as hq_access. Anything that differs stops the deploy
 //   person      adds one person who may sign in (pnpm people:add), from PERSON_EMAIL and
 //               PERSON_NAME, signed in as hq_access. Nothing to do when PERSON_EMAIL is empty
 //   record-secrets <file>
@@ -19,6 +21,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { modelTry } from "../services/access/src/cli/model-try.js";
 import { people } from "../services/access/src/cli/people.js";
+import { seenDriftCommand } from "../services/access/src/cli/seen-drift.js";
 import { REPO_ROOT } from "./lib/config.js";
 import {
   checkAccessInFront,
@@ -101,11 +104,13 @@ async function main(step: string | undefined, file: string | undefined): Promise
         throw new DeployError("Give both the person's e-mail and name, or neither.");
       return people(["add", email, name, "founder"], asAccess(), say);
     }
+    case "seen-drift":
+      return seenDriftCommand(asAccess(), [], say);
     case "model-try":
       return modelTry(asAccess(), say);
     default:
       console.error(
-        "usage: tsx scripts/deploy.ts address|cloudflare|person|record-secrets <file>|front|model-try",
+        "usage: tsx scripts/deploy.ts address|cloudflare|seen-drift|person|record-secrets <file>|front|model-try",
       );
       return 2;
   }

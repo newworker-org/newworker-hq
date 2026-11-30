@@ -450,6 +450,18 @@ export function thingMatchProblems(
 }
 
 /**
+ * 0012. What an asker needs to see a record's passages: the highest level among the record's facts and the things
+ * they name, and every area of those facts and things. One row per record that has a fact; no row means hidden.
+ * Only the database's triggers write it. The access service reads it in the Brain it named.
+ */
+export const recordSeen = z.object({
+  brain_id: uuid,
+  record_id: uuid,
+  level,
+  areas: z.array(text).min(1),
+});
+
+/**
  * One answer. Its steps, time, cost and model are the run_steps of its task. Its level is worked
  * out by the database: the highest level of the facts in its packet (answer_fact), never below 2.
  */
@@ -735,6 +747,7 @@ export const tables = {
   thing_match: thingMatch,
   answer,
   answer_fact: answerFact,
+  record_seen: recordSeen,
   exam_question: examQuestion,
   exam_run: examRun,
   exam_mark: examMark,
@@ -769,6 +782,7 @@ export type Audit = z.infer<typeof audit>;
 export type ThingMatch = z.infer<typeof thingMatch>;
 export type Answer = z.infer<typeof answer>;
 export type AnswerFact = z.infer<typeof answerFact>;
+export type RecordSeen = z.infer<typeof recordSeen>;
 export type ExamQuestion = z.infer<typeof examQuestion>;
 export type ExamRun = z.infer<typeof examRun>;
 export type ExamMark = z.infer<typeof examMark>;

@@ -65,22 +65,18 @@ export type PacketPassage = {
 };
 
 /**
- * The rule above, worked out once for each record and not once for each passage: a record's facts are read in one
- * pass (grouped), and a record holds the rule only when every one of its facts, and every thing they name, is in
- * the asker's view. A record with many passages and many facts costs one check, not one per passage (task P2:
- * the per-passage form took 2.1 s for 2,598 passages of 4,462 facts). The same condition, the same parameters.
- * Takes $1 brain, $2 level, $3 areas. Yields "record_id" for each record that holds the rule.
+ * The rule above, kept by the database (migration 0012): record_seen holds, for each record that has a fact, the
+ * highest level among its facts and the things they name, and every area of those facts and things. Its triggers
+ * keep it on every change of a fact or a thing, in the same statement; no code writes it. A record with no row is
+ * hidden. So a record holds the rule when its row's level is at most the asker's and each of its areas is one of
+ * the asker's; the passage's own level is still checked here. The same rule as the statement it replaces (kept in
+ * test/db/passages-same-lists.test.ts and services/access/src/data/seen-drift.ts as the reference), without reading
+ * every fact of the Brain for each search (0.89 s at 109,000 passages, task B2).
+ * Takes $1 brain, $2 level, $3 areas. Yields "id" for each passage the asker may see.
  */
-const SEEN_RECORDS = `select c.record_id from claim c where c.brain_id = $1
-      group by c.record_id
-     having bool_and(coalesce(c.sensitivity <= $2 and c.section_code = any($3::text[]), false))
-        and not exists (select 1 from claim c2 join thing t on t.brain_id = c2.brain_id and t.id in (c2.about_id, c2.to_id)
-                         where c2.brain_id = $1 and c2.record_id = c.record_id
-                           and not coalesce(t.sensitivity <= $2 and t.section_code = any($3::text[]), false))`;
-
-/** The passages of the records above whose own level is at most the asker's. Takes $1, $2, $3. */
-const SEEN_IDS = `select p.id from passage p join (${SEEN_RECORDS}) r on r.record_id = p.record_id
-     where p.brain_id = $1 and p.sensitivity <= $2`;
+const SEEN_IDS = `select p.id from passage p
+      join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
+     where p.brain_id = $1 and p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]`;
 
 /** The statements share one list of parameters; this names $2 and $3 so the database knows their types. */
 const ASKER_PARAMS = "$2::int is not null and $3::text[] is not null";
