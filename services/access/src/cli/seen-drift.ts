@@ -57,7 +57,7 @@ export async function seenDriftCommand(
     say(
       bad === 0
         ? `seen-drift: ${brains.length} Brains, no drift`
-        : `seen-drift: ${bad} of ${brains.length} Brains drifted. Nothing was changed.`,
+        : `seen-drift: ${bad} of ${brains.length} Brains drifted. Nothing was changed. The owner's repair is in docs/contracts/data.md ("Who may see a passage").`,
     );
     return bad === 0 ? 0 : 1;
   } finally {

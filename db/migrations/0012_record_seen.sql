@@ -20,8 +20,8 @@ set local hq.all_brains = 'on';
 --   get nothing. The owner passes only with hq.all_brains on, like every sealed table.
 -- - The passage's own level is not stored: it is always its record's level (passage_inherit, 0002), and
 --   the search still checks it on the passage.
--- - The triggers answer every change the rule reads: a fact added, changed (its Brain, record, level, area,
---   or the things it names) or erased, and a thing whose level or area changes. A record's level (sorting)
+-- - The triggers answer every change the rule reads: a fact added, changed (its id, Brain, record, level, area,
+--   or the things it names), erased or emptied by a truncate, and a thing whose level or area changes. A record's level (sorting)
 --   and a section's floor already rewrite the facts and things (0002), and so reach these triggers.
 --   A new thing is named by no fact yet. A thing that a fact names cannot be deleted.
 -- - They run once per statement (like 0010) and are "security definer": the record service and the erase
@@ -136,7 +136,7 @@ create trigger record_seen_facts_added after insert on claim
   referencing new table as record_seen_new_facts
   for each statement execute function record_seen_facts_added();
 
--- Changed facts: the record before and after of every fact whose Brain, record, level, area or things changed.
+-- Changed facts: the record before and after of every fact whose id, Brain, record, level, area or things changed.
 create function record_seen_facts_changed() returns trigger language plpgsql security definer
   set search_path = pg_catalog, public, pg_temp as $$
 declare
@@ -147,9 +147,12 @@ begin
   perform set_config('hq.all_brains', 'on', true);
   for b, recs in
     select x.brain_id, array_agg(distinct x.record_id)
+      -- A full join on the id: a fact whose id changed has a row before with no row after, and the other way
+      -- round, so both of its records are worked out again.
       from (select o.brain_id, o.record_id, n.brain_id as brain_after, n.record_id as record_after
-              from record_seen_old_facts o join record_seen_new_facts n on n.id = o.id
-             where (o.brain_id, o.record_id, o.sensitivity, o.section_code, o.about_id, o.to_id)
+              from record_seen_old_facts o full join record_seen_new_facts n on n.id = o.id
+             where o.id is null or n.id is null
+                or (o.brain_id, o.record_id, o.sensitivity, o.section_code, o.about_id, o.to_id)
                    is distinct from (n.brain_id, n.record_id, n.sensitivity, n.section_code, n.about_id, n.to_id)) d
       cross join lateral (values (d.brain_id, d.record_id), (d.brain_after, d.record_after)) x(brain_id, record_id)
      where x.record_id is not null
@@ -183,6 +186,21 @@ end $$;
 create trigger record_seen_facts_erased after delete on claim
   referencing old table as record_seen_old_facts
   for each statement execute function record_seen_facts_erased();
+
+-- All facts emptied at once (truncate, the owner only; a truncate of thing, passage or record with "cascade"
+-- empties claim too, and record_seen follows a record by its key). No fact is left, so no row may be left.
+create function record_seen_facts_emptied() returns trigger language plpgsql security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  delete from public.record_seen;
+  perform set_config('hq.all_brains', before, true);
+  return null;
+end $$;
+create trigger record_seen_facts_emptied after truncate on claim
+  for each statement execute function record_seen_facts_emptied();
 
 -- Things whose level or area changed (a stated level, a merge, a floor, a move): every record whose facts name them.
 create function record_seen_things_changed() returns trigger language plpgsql security definer

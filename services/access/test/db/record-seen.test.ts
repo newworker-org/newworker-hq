@@ -200,6 +200,35 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
     await noDrift();
   });
 
+  it("update: a fact whose id changes, in the same statement as its level and area, still moves the row", async () => {
+    await newBrain();
+    const s = await source(1);
+    const f = await fact(s.record);
+    await work(pool, (tx) =>
+      inBrain(tx, brain, () =>
+        tx.query(
+          "update claim set id = gen_random_uuid(), sensitivity_stated = 4, section_code = 'D' where brain_id = $1 and id = $2",
+          [brain, f],
+        ),
+      ),
+    );
+    expect(await row(s.record)).toBe("4 D");
+    expect(await seen(3, ALL)).toBe(0);
+    await noDrift();
+  });
+
+  it("delete: a whole record erased (its facts, its passage, then the record) leaves no row", async () => {
+    await newBrain();
+    const s = await source(1);
+    await fact(s.record);
+    await fact(s.record, { section: "D" });
+    await asMaint("delete from claim where record_id = $1", [s.record]);
+    await asMaint("delete from passage where record_id = $1", [s.record]);
+    await asMaint("delete from record where id = $1", [s.record]);
+    expect(await row(s.record)).toBe("none");
+    await noDrift();
+  });
+
   it("delete: erasing a record's high fact lowers its row; erasing its last fact removes the row", async () => {
     await newBrain();
     const s = await source(1);

@@ -10,7 +10,7 @@
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
 -- Probes 154 to 162 came with migration 0007 and stand together in part 6b.
 -- Probes 163 to 169 came with migration 0009 and stand together in part 6c.
--- Probes 170 to 177 came with migration 0012 and stand together in part 6d.
+-- Probes 170 to 178 came with migration 0012 and stand together in part 6d.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1197,6 +1197,28 @@ select pg_temp.all_fail('p177 no service role may run the functions that write r
   array[$q$select record_seen_rebuild('00000000-0000-0000-0000-00000000000a', array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$,
         $q$select record_seen_lock(array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$]);
 rollback to savepoint probe_seen;
+-- Truncate is the owner's only. Each of these empties claim (cascade), and no row of record_seen may stay behind.
+create function pg_temp.rows_after_truncate(tab text) returns text language plpgsql as $$
+declare
+  before bigint;
+  after bigint;
+begin
+  begin
+    perform set_config('hq.all_brains', 'on', true);
+    select count(*) into before from public.record_seen;
+    execute format('truncate public.%I cascade', tab);
+    select count(*) into after from public.record_seen;
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    if sqlstate <> 'HQOK1' then return tab || ' refused: ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return tab || ' ' || before || '>' || after;
+end $$;
+select pg_temp.same('p178 a truncate that empties the facts (claim, or thing, passage or record with cascade) leaves no row of record_seen',
+  pg_temp.rows_after_truncate('claim') || ', ' || pg_temp.rows_after_truncate('thing') || ', '
+  || pg_temp.rows_after_truncate('passage') || ', ' || pg_temp.rows_after_truncate('record'),
+  'claim 5>0, thing 5>0, passage 5>0, record 5>0');
+select set_config('hq.all_brains', 'off', true) as _;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
