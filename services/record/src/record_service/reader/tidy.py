@@ -13,14 +13,24 @@ around and fix where a number or a stop sits in such text, so they stay.
 """
 
 import re
+import unicodedata
 
 _JUNK = re.compile("[\x00-\x08\x0e-\x1f\x7f-\x9f\ufeff\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 
 
+# The ligature block of Unicode (U+FB00 to U+FB06): ff, fi, fl, ffi, ffl, long s t and st. A PDF
+# writes "fiyat" with the single letter "ﬁ"; a search for "fiyat" then finds nothing. Only these
+# seven are mapped, by Unicode's own compatibility mapping. A general NFKC would also change
+# superscripts, fractions, full-width letters and more, which are not ours to change.
+_LIGATURES = {
+    ord(char): unicodedata.normalize("NFKC", char) for char in map(chr, range(0xFB00, 0xFB07))
+}
+
+
 def tidy(text: str) -> str:
-    """One kind of line break and no control signs. Tabs and line breaks stay."""
+    """One kind of line break, no control signs, no ligature letters. Tabs and breaks stay."""
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\f", "\n\n").replace("\v", "\n")
-    return _JUNK.sub("", text)
+    return _JUNK.sub("", text).translate(_LIGATURES)
 
 
 def one_line(text: str) -> str:
