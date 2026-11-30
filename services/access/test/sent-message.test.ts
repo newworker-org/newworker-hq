@@ -27,6 +27,7 @@ describe("the sent step's short-search alarm", () => {
     expect(sentMessage(ids(2), false, { visible: 500 }).short).toBe(false);
     expect(sentMessage(ids(2), true, {}).short).toBe(false);
     expect(sentMessage(ids(2), true, {}).visible).toBeNull();
+    expect(sentMessage(ids(0), true, { visible: null }).short).toBe(false);
   });
 });
 

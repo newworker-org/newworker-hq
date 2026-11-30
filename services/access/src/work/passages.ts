@@ -220,7 +220,7 @@ export function bodyWithoutReplaced(passage: SentPassage): string {
 export function sentMessage(
   ids: string[],
   meaning: boolean,
-  found: { visible?: number; meaningPath?: string; fallbacks?: number },
+  found: { visible?: number | null; meaningPath?: string; fallbacks?: number },
 ) {
   const visible = found.visible ?? null;
   return {

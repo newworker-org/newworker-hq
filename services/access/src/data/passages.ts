@@ -405,8 +405,8 @@ export async function passageLists(
 /** What a passage search gives back: the passages, and how the search went (for the notes of an answer). */
 export type PassageFound = {
   passages: PacketPassage[];
-  /** How many passages the asker may see in the Brain. */
-  visible: number;
+  /** How many passages the asker may see in the Brain; null when no search ran (no word and no meaning). */
+  visible: number | null;
   meaningPath: "exact" | "index" | "none";
   /** Meaning lists the index left short that were made again exactly. */
   fallbacks: number;
@@ -425,7 +425,7 @@ export async function findPassages(
 ): Promise<PassageFound> {
   const vectors = asVectors(search.meaning);
   if (vectors.length === 0 && search.words.length === 0)
-    return { passages: [], visible: 0, meaningPath: "none", fallbacks: 0 };
+    return { passages: [], visible: null, meaningPath: "none", fallbacks: 0 };
   return inBrain(tx, brainId, async () => {
     const lists = await listsOf(tx, brainId, view, search);
     const info = {

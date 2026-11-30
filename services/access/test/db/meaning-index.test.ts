@@ -146,6 +146,26 @@ describe("meaning pass: exact and with a Brain's own index (B2)", () => {
     expect(r.got.visible).toBe(160);
   });
 
+  it("1b. below the line a Brain with an index gives the same meaning lists, in the same order, as one without", async () => {
+    // Two Brains with the same passages (160 each), one with its index. Both are under the line, so both are exact.
+    const withIndex = await search(big.brain);
+    const without = await search(plain.brain);
+    const bodies = (r: typeof withIndex) => r.got.passages.map((p) => p.body);
+    expect(withIndex.got.meaningPath).toBe("exact");
+    expect(bodies(withIndex)).toEqual(bodies(without));
+    expect(bodies(withIndex)).toHaveLength(100);
+    const area = { level: 4, sections: ["B"] };
+    expect(bodies(await search(big.brain, area))).toEqual(bodies(await search(plain.brain, area)));
+  });
+
+  it("1c. a search with no word and no meaning says the visible count is not known, not 0", async () => {
+    const none = await work(pool, (tx) =>
+      findPassages(tx, big.brain, FULL, { words: [], meaning: null }),
+    );
+    expect(none.visible).toBeNull();
+    expect(none.passages).toEqual([]);
+  });
+
   it("2. with an index and a Brain above the line, the same passages come back in the same order as exact", async () => {
     if (!supported) return console.warn("pgvector below 0.8: index test skipped");
     const exact = await search(big.brain);

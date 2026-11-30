@@ -280,6 +280,7 @@ export function createLoadTestData(pool: DbPool) {
       const started = performance.now();
       const parts = { rule: 0, words: 0, meaning: 0 };
       const lists: string[][] = [];
+      let meaningStatements = 0;
       try {
         const found = await work(pool, async (tx) => {
           await tx.query("select set_config('statement_timeout', $1, true)", [`${cutMs}ms`]);
@@ -297,6 +298,10 @@ export function createLoadTestData(pool: DbPool) {
                 sql.includes("hnsw.")
               ) {
                 parts.meaning += dt;
+                // Only the first meaning statement's lists (the index pass, or the exact one): a list made again
+                // exactly after a short index list is numbered within the redone lists only.
+                const lists_rows = (rows as { i?: number }[]).some((r) => r.i !== undefined);
+                if (lists_rows && ++meaningStatements > 1) return rows;
                 for (const r of rows as { i?: number; id?: string }[]) {
                   if (r.i === undefined || r.id === undefined) continue;
                   const list = lists[r.i - 1] ?? [];
