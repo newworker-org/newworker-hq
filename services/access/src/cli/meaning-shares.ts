@@ -1,0 +1,184 @@
+// pnpm meaning:shares export <brain-slug> --dir <meanings folder> [--shares <n>]
+// pnpm meaning:shares work   <share number> --dir <meanings folder> [--max-minutes <n>] [--url <meaning server>]
+// pnpm meaning:shares import <brain-slug> --dir <meanings folder>
+//
+// See load/shares.ts. "work" needs no database and no key: only the meaning server (pnpm meaning:serve) and the
+// share file. "export" and "import" sign in as the access service's own login (ACCESS_DATABASE_URL). No model
+// money is spent by any of the three.
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { createData } from "../data/index.js";
+import {
+  existingShares,
+  importVectors,
+  type ShareLine,
+  shareName,
+  textHash,
+  workShare,
+  writeShares,
+} from "../load/shares.js";
+import { httpMeaning } from "../model/meaning.js";
+import { nodePool } from "../platform/node.js";
+
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
+const USAGE = [
+  "Use:",
+  "  pnpm meaning:shares export <brain-slug> --dir <folder> [--shares <n>]",
+  "  pnpm meaning:shares work <share number> --dir <folder> [--max-minutes <n>] [--url <meaning server>]",
+  "  pnpm meaning:shares import <brain-slug> --dir <folder>",
+];
+const PAGE = 1000;
+
+/** The meaning model's name, from config/models.yaml (the one place a model is named). */
+export function meaningModel(): string {
+  const file = load(readFileSync(join(REPO_ROOT, "config", "models.yaml"), "utf8"), {
+    schema: CORE_SCHEMA,
+  }) as { routes?: Record<string, string> };
+  const name = file.routes?.meaning;
+  if (!name) throw new Error("config/models.yaml has no meaning route");
+  return name;
+}
+
+/** The build of the meaning model: the first line of infra/meaning/BUILD.txt. */
+export function meaningBuild(): string {
+  return (
+    readFileSync(join(REPO_ROOT, "infra", "meaning", "BUILD.txt"), "utf8")
+      .split("\n")[0]
+      ?.trim() ?? ""
+  );
+}
+
+export async function meaningShares(
+  env: NodeJS.ProcessEnv,
+  argv: string[],
+  say: (line: string) => void,
+): Promise<number> {
+  const flag = (name: string) => {
+    const i = argv.indexOf(name);
+    return i < 0 ? null : (argv[i + 1] ?? "");
+  };
+  const [command, what] = argv;
+  const dir = flag("--dir");
+  if (!command || !what || !dir || !["export", "work", "import"].includes(command)) {
+    for (const l of USAGE) say(l);
+    return 2;
+  }
+  if (command === "work") {
+    const k = Number(what);
+    const file = join(dir, "shares", `${shareName(k)}.jsonl`);
+    if (!Number.isInteger(k) || !existsSync(file)) {
+      say(`There is no share ${what} in ${join(dir, "shares")}.`);
+      return 1;
+    }
+    const url = flag("--url") ?? env.HQ_MEANING_URL?.trim() ?? "http://127.0.0.1:8790";
+    const minutes = Number(flag("--max-minutes") ?? "100");
+    if (!(minutes > 0)) {
+      say("--max-minutes must be a number above 0.");
+      return 2;
+    }
+    let serverBuild = "";
+    try {
+      const health = (await (await fetch(`${url.replace(/\/+$/, "")}/health`)).json()) as {
+        build?: string;
+      };
+      serverBuild = health.build ?? "";
+    } catch {
+      say(`The meaning server at ${url} does not answer. Start it with: pnpm meaning:serve`);
+      return 1;
+    }
+    try {
+      const done = await workShare({
+        shareFile: file,
+        outDir: join(dir, "vectors"),
+        embed: httpMeaning(url),
+        serverBuild,
+        maxMs: minutes * 60_000,
+        say,
+      });
+      say(
+        done.finished
+          ? `${done.share}: DONE. ${done.pieces} pieces, ${done.written} written in this launch, ${done.seconds} s.`
+          : `${done.share}: not finished (${done.piecesDone} of ${done.pieces} pieces). Run the same command again.`,
+      );
+      return done.finished ? 0 : 3;
+    } catch (cause) {
+      say(cause instanceof Error ? cause.message : String(cause));
+      return 1;
+    }
+  }
+
+  const accessUrl = env.ACCESS_DATABASE_URL?.trim();
+  if (!accessUrl) {
+    say("ACCESS_DATABASE_URL is not set (see .env.example). Nothing was done.");
+    return 2;
+  }
+  const pool = nodePool(accessUrl, say);
+  try {
+    const data = createData(pool);
+    await data.checkLogin();
+    const brain = await data.brainBySlug(what);
+    if (!brain) {
+      say(`There is no Brain "${what}".`);
+      return 2;
+    }
+    const model = meaningModel();
+    const build = meaningBuild();
+    if (command === "export") {
+      const shares = Number(flag("--shares") ?? "6");
+      const rows: ShareLine[] = [];
+      let empty = 0;
+      let after: string | null = null;
+      for (;;) {
+        const page = await data.rowsWithoutMeaning(brain.id, "passages", {
+          after,
+          limit: PAGE,
+          again: false,
+        });
+        if (page.length === 0) break;
+        after = page[page.length - 1]?.id ?? null;
+        for (const r of page) {
+          if (r.text.trim() === "") empty++;
+          else rows.push({ id: r.id, hash: textHash(r.text), text: r.text });
+        }
+      }
+      const known = existingShares(dir).ids.size;
+      const out = writeShares(dir, rows, shares, { model, build });
+      for (const w of out.written) say(`${w.share}: ${w.count} passages`);
+      say(
+        `${rows.length} passages without a meaning: ${out.written.reduce((n, w) => n + w.count, 0)} put in new shares, ` +
+          `${out.leftOut} already in a share (${known} in shares before), ${empty} empty and left out.`,
+      );
+      return 0;
+    }
+    const result = await importVectors({
+      dir,
+      model,
+      build,
+      texts: (ids) => data.passageTexts(brain.id, ids),
+      write: (rows) => data.writeMeanings(brain.id, "passages", rows),
+      say,
+    });
+    const r = result.refused;
+    say(
+      `${result.written} meanings written from ${result.pieces} pieces. Refused: ${r.model} (other model or build), ` +
+        `${r.hash} (text changed), ${r.gone} (passage gone), ${r.size} (bad vector).`,
+    );
+    return r.model + r.hash + r.gone + r.size === 0 ? 0 : 1;
+  } finally {
+    await pool.end();
+  }
+}
+
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
+  const envFile = join(REPO_ROOT, ".env");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  meaningShares(process.env, process.argv.slice(2), (l) => console.log(l)).then(
+    (status) => process.exit(status),
+    (cause: unknown) => {
+      console.error(cause instanceof Error ? cause.message : String(cause));
+      process.exit(1);
+    },
+  );
+}
