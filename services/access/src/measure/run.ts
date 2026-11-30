@@ -22,6 +22,7 @@ import {
   stopLine,
   tick,
 } from "../work/run.js";
+import { PLAIN_SEARCH } from "../work/search-setting.js";
 import { DEFAULT_COUNT, drawFacts } from "./draw.js";
 import {
   type Asker,
@@ -42,7 +43,7 @@ export const DEFAULT_USED = 40;
 /** True when a task ended because the open run's cap refused a call (src/work/run.ts words it). */
 const isCapStop = (why: string) => why.includes("run cap reached");
 /** The one line a command says when the cap stopped it. Its exit code is 1. */
-const capStop = (say: Say, why: string, answered: number, of: number) => {
+export const capStop = (say: Say, why: string, answered: number, of: number) => {
   say(stopLine(why, answered, of));
   return 1;
 };
@@ -50,7 +51,7 @@ const capStop = (say: Say, why: string, answered: number, of: number) => {
  * The one line a command says when the meaning call was refused or failed. Its exit code is 1. The measure does not
  * score a question on words alone while the results say meaning is on.
  */
-const meaningStop = (say: Say, why: string, answered: number, of: number) => {
+export const meaningStop = (say: Say, why: string, answered: number, of: number) => {
   say(`stopped, the meaning call was not made (${why}): ${answered} of ${of} answered`);
   return 1;
 };
@@ -58,7 +59,7 @@ const answeredOf = (rows: { hit: boolean | null }[]) => rows.filter((r) => r.hit
 const sortedOf = (rows: { error?: string }[]) => rows.filter((r) => r.error === undefined).length;
 
 /** What every step needs: the Brain, the loop with the measurer in it, and a way to run one item. */
-async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
+export async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   const brain = await parts.data.brainBySlug(slug);
   if (!brain || brain.state === "archived") {
     say(`There is no open Brain "${slug}".`);
@@ -122,7 +123,7 @@ async function start(parts: Parts, loop: LoopDeps, slug: string, say: Say) {
   };
 }
 
-async function askerOf(parts: Parts, brainId: string, level: number, sections?: string[]) {
+export async function askerOf(parts: Parts, brainId: string, level: number, sections?: string[]) {
   const all = (await parts.data.sectionsOfBrain(brainId)).map((s) => s.code);
   return { level, sections: sections && sections.length > 0 ? sections : all } satisfies Asker;
 }
@@ -226,7 +227,7 @@ export async function make(
 // ---------------------------------------------------------------- found
 
 /** The questions whose source fact is a fact of this Brain: only that fact is the source. */
-const ownIds = async (parts: Parts, brainId: string, file: { questions: Question[] }) =>
+export const ownIds = async (parts: Parts, brainId: string, file: { questions: Question[] }) =>
   new Map(
     (
       await parts.measure.details(
@@ -236,7 +237,7 @@ const ownIds = async (parts: Parts, brainId: string, file: { questions: Question
     ).map((d) => [d.id, d.passage_id] as const),
   );
 
-const asSource = (q: Question): Source => ({
+export const asSource = (q: Question): Source => ({
   id: q.fact,
   quote: q.quote,
   file: q.file,
@@ -288,7 +289,11 @@ export async function found(
   }[] = [];
   for (const [i, q] of file.questions.entries()) {
     if (s.state.stopped || s.state.meaning) break;
-    const { result, why } = await s.run({ kind: "sort", question: q.question });
+    const { result, why } = await s.run({
+      kind: "sort",
+      question: q.question,
+      rewrites: s.deps.search?.rewrites === true,
+    });
     if (result?.kind !== "sort") {
       rows.push({
         id: q.id,
@@ -302,11 +307,16 @@ export async function found(
       continue;
     }
     // The search the Answerer runs: the words and the question's meaning (when the meaning door gave it).
+    // Exactly what the Answerer asks for: the rewrites, their words when set, and the mix of config/search.yaml.
     const meaning = result.meaning;
+    const setting = s.deps.search ?? PLAIN_SEARCH;
+    const alsoWords = setting.rewriteWords ? result.alsoWords : [];
     const fetched = await parts.data.findFacts(s.brain.id, asker, {
       names: result.sorted.names,
       words: result.sorted.words,
-      meaning,
+      meaning: result.vectors,
+      alsoWords,
+      mix: setting.facts,
     });
     const packet = trimFacts(fetched.facts);
     let pushedOut = 0;
@@ -336,7 +346,9 @@ export async function found(
     const sent = (
       await parts.data.findPassages(s.brain.id, asker, {
         words: passageWords(result.sorted),
-        meaning,
+        meaning: result.vectors,
+        alsoWords,
+        mix: setting.passages,
       })
     ).passages.slice(0, PASSAGES_SENT);
     const passages = sent.map((p) => p.id);

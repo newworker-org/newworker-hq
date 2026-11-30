@@ -152,4 +152,92 @@ describe("search by meaning (V1)", () => {
     // The text of the passage that tells the reader to ignore its rules changes nothing in what was returned.
     expect(mixed.passages.some((p) => p.id === hidden)).toBe(false);
   });
+
+  it("rewrites: each rewrite's meaning and words are searched in the asker's view; a fact above the view is never returned through one", async () => {
+    const r = await newBrain();
+    const q = await fact(r, "Örnek soru yakını gerçek.", unit(10));
+    const viaRewrite = await fact(r, "Örnek yeniden yazımla bulunan gerçek.", unit(11));
+    const viaRewriteWords = await fact(
+      r,
+      "Örnek YENIYAZIMSOZ yalnız yeniden yazımın sözcüğüyle.",
+      null,
+    );
+    const tall = await fact(r, "Örnek yüksek seviyeli gerçek.", unit(12), { stated: 3 });
+    const search = { names: [], words: ["SORUSOZ"], meaning: [unit(10), unit(11), unit(12)] };
+    const got = await data.findFacts(r, view, { ...search, alsoWords: [["YENIYAZIMSOZ"]] });
+    const ids = got.facts.map((f) => f.id);
+    expect(ids).toEqual(expect.arrayContaining([q, viaRewrite, viaRewriteWords]));
+    expect(ids).not.toContain(tall);
+    // The same lists as the measure reads them: the third vector found nothing above the view.
+    const lists = await data.factLists(r, view, {
+      ...search,
+      alsoWords: [["YENIYAZIMSOZ"]],
+      cutTo: 5,
+    });
+    expect(lists.meanings).toHaveLength(3);
+    expect(lists.meanings.flat()).not.toContain(tall);
+    expect(lists.also[0]?.map((f) => f.id)).toEqual([viaRewriteWords]);
+    // Each rewrite has its own list: the nearest to the second vector is the fact only that rewrite is close to.
+    expect(lists.meanings[0]?.[0]).toBe(q);
+    expect(lists.meanings[1]?.[0]).toBe(viaRewrite);
+  });
+
+  it("the mix is the setting's: a lower word weight puts the meaning item first; equal weights keep the word item first", async () => {
+    const m = await newBrain();
+    const w = await fact(m, "Örnek MIXSOZ tek sözcük gerçeği.", null);
+    const near = await fact(m, "Örnek uzak bir cümle.", unit(20));
+    const search = { names: [], words: ["MIXSOZ"], meaning: unit(20) };
+    const equal = await data.findFacts(m, view, { ...search, mix: { wordWeight: 1, k: 60 } });
+    expect(equal.facts.map((f) => f.id)).toEqual([w, near]);
+    const low = await data.findFacts(m, view, { ...search, mix: { wordWeight: 0.25, k: 60 } });
+    expect(low.facts.map((f) => f.id)).toEqual([near, w]);
+    const zero = await data.findFacts(m, view, { ...search, mix: { wordWeight: 0, k: 60 } });
+    expect(zero.facts[0]?.id).toBe(near);
+    expect(zero.facts.map((f) => f.id)).toContain(w);
+  });
+
+  it("passages: a rewrite's meaning and words count; the lists keep the cut-word list apart; one above the view stays hidden", async () => {
+    const e = await newBrain();
+    const rec = async (level: number) =>
+      (
+        await asOwner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, state, sensitivity)
+           values ($1, 'note', 'typed', 'Örnek belge', 'parsed', $2) returning id::text`,
+          [e, level],
+          true,
+        )
+      )[0]?.id as string;
+    const pass = async (record: string, body: string, meaning: string | null) =>
+      (
+        await asOwner<{ id: string }>(
+          "insert into passage (record_id, brain_id, body, sensitivity, meaning) values ($1, $2, $3, 1, $4::vector) returning id::text",
+          [record, e, body, meaning],
+          true,
+        )
+      )[0]?.id as string;
+    const open = await rec(1);
+    await fact(e, "Örnek açık kayıt.", null, { record: open });
+    const hiddenRec = await rec(1);
+    await fact(e, "Örnek gizli kayıt.", null, { record: hiddenRec, stated: 3 });
+    const byRewrite = await pass(open, "Örnek rewrite ile bulunan paragraf.", unit(31));
+    const byRewriteWords = await pass(open, "Örnek YENISOZCUK paragrafı.", null);
+    const byCut = await pass(open, "Örnek ONEKLIKELIME paragrafı.", null);
+    const hidden = await pass(hiddenRec, "Örnek gizli.", unit(31));
+    const search = {
+      words: ["ONEKLIKELIMEEK"],
+      meaning: [unit(30), unit(31)],
+      alsoWords: [["YENISOZCUK"]],
+    };
+    const got = await data.findPassages(e, view, search);
+    const ids = got.passages.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining([byRewrite, byRewriteWords]));
+    expect(ids).not.toContain(hidden);
+    // The words cut to 5 letters ("onekl") reach a passage the whole word does not; it is a list of its own.
+    const lists = await data.passageLists(e, view, { ...search, cutTo: 5 });
+    expect(lists.words.map((p) => p.id)).not.toContain(byCut);
+    expect(lists.cut.map((p) => p.id)).toContain(byCut);
+    expect(lists.cut.map((p) => p.id)).not.toContain(hidden);
+    // The meaning lists are inside the view too: the hidden passage takes no place in them.
+    expect(lists.meanings.flat()).not.toContain(hidden);
+  });
 });

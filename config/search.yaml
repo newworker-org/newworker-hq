@@ -1,6 +1,19 @@
-# Search by meaning, beside the words (task V1, docs/decisions/0005-meaning.md).
-# The Answerer asks the meaning server (HQ_MEANING_URL) for the question's numbers, takes the nearest facts and
-# passages inside the asker's view, and mixes that list with the word list by rank (reciprocal rank fusion).
-# Words stay. With "meaning: false", or with no server, search is by words alone, exactly as before.
+# Search by meaning, beside the words (task V1, docs/decisions/0005-meaning.md; the mix, task S2).
+# The Answerer asks the meaning server (HQ_MEANING_URL) for the numbers of the question and of three rewrites of it,
+# takes the nearest facts and passages inside the asker's view, and mixes those lists with the word list by rank
+# (weighted reciprocal rank fusion, services/access/src/data/fuse.ts). Words stay: meaning leads.
+# With "meaning: false", or with no server, search is by words alone, exactly as before.
 meaning: true
-# The constant of the mix (60) and the depth of the meaning lists (50) are in services/access/src/data/fuse.ts.
+# Three rewrites of the question by the small model (job "sort"), each searched by meaning. Needs "meaning: true".
+rewrites: true
+# Each rewrite is also searched by its words (one more word list each, at the word weight). The Q1 grid
+# (reports/s2.md) picked: word weight 1, k 20, rewrites by meaning and by words, no cut-word list.
+rewrite_words: true
+# The mix, for facts and for passages each. A list's term is its weight / (k + rank). Meaning lists weigh 1;
+# "word_weight" is the weight of the word list. 1 = equal. 0 = meaning order only. k is the mix constant.
+facts:
+  word_weight: 1
+  k: 20
+passages:
+  word_weight: 1
+  k: 20

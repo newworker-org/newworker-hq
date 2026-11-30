@@ -4,14 +4,42 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import type { Mix } from "../data/fuse.js";
 import { httpMeaning, type MeaningProvider } from "../model/meaning.js";
+import type { SearchConfig } from "./search-setting.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
-const shape = z.object({ meaning: z.boolean() });
-export type SearchConfig = z.infer<typeof shape>;
+
+// A bad value is refused, not corrected: a word weight from 0 to 1 (0 = meaning order only), k a whole number
+// from 1 to 1000. An unknown key is refused too, so a misspelt setting is not silently ignored.
+const mix = z
+  .object({
+    word_weight: z.number().min(0).max(1),
+    k: z.number().int().min(1).max(1000),
+  })
+  .strict();
+const shape = z
+  .object({
+    meaning: z.boolean(),
+    rewrites: z.boolean(),
+    rewrite_words: z.boolean().default(false),
+    facts: mix,
+    passages: mix,
+  })
+  .strict();
+const asMix = (m: z.infer<typeof mix>): Mix => ({ wordWeight: m.word_weight, k: m.k });
+
+export { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 
 export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")): SearchConfig {
-  return shape.parse(load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA }));
+  const c = shape.parse(load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA }));
+  return {
+    meaning: c.meaning,
+    rewrites: c.rewrites,
+    rewriteWords: c.rewrite_words,
+    facts: asMix(c.facts),
+    passages: asMix(c.passages),
+  };
 }
 
 /** The meaning server for this run, or null: switched off in config/search.yaml, or no HQ_MEANING_URL. */

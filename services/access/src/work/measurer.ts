@@ -6,13 +6,15 @@
 import { z } from "zod";
 import type { Mode } from "../measure/draw.js";
 import { type QuestionFact, type Written, writeQuestion } from "../measure/write.js";
-import { type Sorted, sortQuestion } from "./answerer.js";
+import type { Sorted } from "./answerer.js";
 import { askForText } from "./reply.js";
 import type { Handler } from "./run.js";
+import { prepareSearch } from "./search-prep.js";
 
 export type MeasureJob =
   | { kind: "write"; fact: QuestionFact; mode: Mode }
-  | { kind: "sort"; question: string };
+  /** "rewrites": also ask the small model for three rewrites and give their meaning (the grid, task S2). */
+  | { kind: "sort"; question: string; rewrites?: boolean };
 export type MeasureResult =
   | { kind: "write"; written: Written }
   | {
@@ -21,6 +23,12 @@ export type MeasureResult =
       /** The question's meaning for the search, when the meaning door gave it. Otherwise "why" says it was not used. */
       meaning: string | null;
       meaningWhy: string | null;
+      /** The numbers of the question, then of each rewrite that could be read. Null: not used. */
+      vectors: string[] | null;
+      /** The words of each rewrite. */
+      alsoWords: string[][];
+      /** How many rewrites could be read: 0 or 3. */
+      rewrites: number;
     };
 
 export type MeasurePlan = {
@@ -47,14 +55,22 @@ export const measurer = (plan: MeasurePlan): Handler =>
     const job = plan.jobs.get(item);
     if (!job) throw new Error("this measure item is not in the plan");
     if (job.kind === "sort") {
-      const sorted = await sortQuestion(tools, plan.sortInstructions, job.question);
-      // As the Answerer does: the question's meaning, so that the search measured is the search that answers.
-      const meant = await tools.brain.answers.meaningOf(job.question);
+      // As the Answerer does (one function): the sort, the rewrites when asked, and the meaning of the texts.
+      const rewrites = job.rewrites === true;
+      const prepared = await prepareSearch(tools, plan.sortInstructions, job.question, {
+        ...tools.search,
+        meaning: true,
+        rewrites,
+        rewriteWords: rewrites,
+      });
       plan.results.set(item, {
         kind: "sort",
-        sorted,
-        meaning: "vector" in meant ? meant.vector : null,
-        meaningWhy: "why" in meant ? meant.why : null,
+        sorted: prepared.sorted,
+        meaning: prepared.vectors?.[0] ?? null,
+        meaningWhy: prepared.vectors === null ? "not used" : null,
+        vectors: prepared.vectors,
+        alsoWords: prepared.alsoWords,
+        rewrites: prepared.rewrites.length,
       });
       return { handover: "Sorted one test question." };
     }

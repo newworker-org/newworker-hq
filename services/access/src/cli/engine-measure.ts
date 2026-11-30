@@ -15,6 +15,7 @@ import { createData } from "../data/index.js";
 import { createMeasureData } from "../data/measure.js";
 import { FIXED_SEED } from "../exam/random.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
+import { grid } from "../measure/grid.js";
 import { DEFAULT_USED, found, make, used } from "../measure/run.js";
 import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
@@ -22,13 +23,14 @@ import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
 import { createHandlers } from "../work/handlers.js";
 import { refuseWithoutRun } from "../work/run.js";
-import { meaningFromEnv } from "../work/search-config.js";
+import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--no-run]",
+  "  pnpm engine:measure grid  --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
 ];
 const FLAGS = [
@@ -76,7 +78,8 @@ export async function engineMeasure(
   const ok =
     brain &&
     whole &&
-    ((command === "make" && out) || ((command === "found" || command === "used") && questions));
+    ((command === "make" && out) ||
+      ((command === "found" || command === "grid" || command === "used") && questions));
   if (!ok || (level !== undefined && (level < 1 || level > 4))) return usage(say);
   const settings = readModelSettings(env);
   if (settings.anthropicApiKey === null) {
@@ -106,6 +109,7 @@ export async function engineMeasure(
       log: say,
       handlers: createHandlers(data),
       meaning: meaningFromEnv(env),
+      search: readSearchConfig(),
     };
     if (command === "make" && out) {
       return await make(
@@ -117,6 +121,9 @@ export async function engineMeasure(
     }
     if (command === "found" && questions) {
       return await found(parts, loop, { slug: brain, file: questions, level, sections }, say);
+    }
+    if (command === "grid" && questions) {
+      return await grid(parts, loop, { slug: brain, file: questions, level, sections }, say);
     }
     if (command === "used" && questions) {
       return await used(parts, loop, { slug: brain, file: questions, n, level, sections }, say);

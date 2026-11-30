@@ -17,8 +17,9 @@ import {
   SMALLS,
   unmark,
 } from "../work/fold.js";
-import { FUSE_K, fuse, MEANING_DEPTH, type Via } from "./fuse.js";
+import { DEFAULT_MIX, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js";
 import { inBrain, type Tx } from "./tx.js";
+import { nearestSql, wordQueries } from "./word-query.js";
 
 /** What the asker may see: the highest level and the area codes (as exam_question.asked_as_*). */
 export type AskerView = { level: number; sections: string[] };
@@ -106,24 +107,96 @@ const FACT_SELECT = `select c.id::text, c.kind, c.body as statement, c.quote, t.
   left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
        and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
 
+/** What a fact search takes. "meaning": the question's vector, or its vector then its rewrites' (as "[0.1,...]"). */
+export type FactSearch = {
+  names: string[];
+  words: string[];
+  meaning?: string | string[] | null;
+  /** The words of each rewrite of the question: one more word list each, with no names (task S2). */
+  alsoWords?: string[][];
+  /** The mix of the lists. Left out: equal weights, k 60. */
+  mix?: Mix;
+  /** Also rank by the words cut to this many letters, for the measure only; it is not mixed in here. */
+  cutTo?: number;
+};
+
+/** The lists a fact search ranks, before they are mixed: the measure (task S2) mixes them its own ways. */
+export type FactLists = {
+  /** The facts the words and names reach, best first (R7), with their columns. */
+  words: PacketFact[];
+  /** The facts each rewrite's words reach, in the same form. */
+  also: PacketFact[][];
+  /** The ids of the nearest facts for each vector, nearest first. */
+  meanings: string[][];
+  /** The facts the question's words cut to their first letters reach (only when asked: the grid's retest). */
+  cut: PacketFact[];
+};
+
+export const asVectors = (meaning: string | string[] | null | undefined): string[] =>
+  meaning === null || meaning === undefined ? [] : Array.isArray(meaning) ? meaning : [meaning];
+
+/** The lists of one search, in the asker's view. */
+export async function factLists(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  search: FactSearch,
+): Promise<FactLists> {
+  return inBrain(tx, brainId, () => listsOf(tx, brainId, view, search));
+}
+
 /**
  * Two roads, both inside the view, scored by matched words (R7). Names: things whose name or other name is close (pg_trgm),
  * their merge group, and links one step out. Exact words: full text, "turkish", on statement and
- * quote. A claim is in when either road reaches it.
+ * quote. A claim is in when either road reaches it. Beside them, the nearest facts by meaning, for the question
+ * and for each rewrite of it; all the lists are mixed by weighted rank (./fuse.ts).
  */
 export async function findFacts(
   tx: Tx,
   brainId: string,
   view: AskerView,
-  search: { names: string[]; words: string[]; meaning?: string | null },
+  search: FactSearch,
 ): Promise<FoundFacts> {
   return inBrain(tx, brainId, async () => {
-    // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
-    // Off for this transaction only.
-    await tx.query("select set_config('jit', 'off', true)");
-    const seen = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
-    const group = await tx.query<{ id: string }>(
-      `with recursive hit as (
+    const lists = await listsOf(tx, brainId, view, search);
+    const vectors = asVectors(search.meaning);
+    if (vectors.length === 0) return { facts: lists.words };
+    const mixed = fuse(
+      [lists.words.map((f) => f.id), ...lists.also.map((l) => l.map((f) => f.id))],
+      lists.meanings,
+      search.mix ?? DEFAULT_MIX,
+    );
+    const have = new Map([...lists.words, ...lists.also.flat()].map((f) => [f.id, f]));
+    const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
+    if (missing.length > 0) {
+      const more = await tx.query<FactRow>(
+        `${FACT_SELECT} where c.brain_id = $1 and c.id = any($4::uuid[])
+            and c.sensitivity <= $2 and c.section_code = any($3::text[]) and ${READABLE}`,
+        [brainId, view.level, view.sections, missing],
+      );
+      for (const r of more) have.set(r.id, toFact(r));
+    }
+    return {
+      facts: mixed.flatMap((m) => {
+        const f = have.get(m.id);
+        return f ? [{ ...f, via: m.via }] : [];
+      }),
+    };
+  });
+}
+
+async function listsOf(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  search: FactSearch,
+): Promise<FactLists> {
+  // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
+  // Off for this transaction only.
+  await tx.query("select set_config('jit', 'off', true)");
+  const seen = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
+  const group = await tx.query<{ id: string }>(
+    `with recursive hit as (
          select t.id from thing t
           where ${seen}
             and exists (select 1 from unnest($4::text[]) as n(name)
@@ -147,39 +220,46 @@ export async function findFacts(
          union
          select t.id from thing t join down d on t.merged_into = d.id where ${seen})
        select id::text from down`,
-      [
-        brainId,
-        view.level,
-        view.sections,
-        search.names.map(fold),
-        CAPITALS,
-        SMALLS,
-        LATIN_FROM,
-        LATIN_TO,
-      ],
-    );
-    const ids = group.map((g) => g.id);
-    const next = await tx.query<{ id: string }>(
-      `select distinct (case when c.about_id = any($4::uuid[]) then c.to_id else c.about_id end)::text as id
+    [
+      brainId,
+      view.level,
+      view.sections,
+      search.names.map(fold),
+      CAPITALS,
+      SMALLS,
+      LATIN_FROM,
+      LATIN_TO,
+    ],
+  );
+  const ids = group.map((g) => g.id);
+  const next = await tx.query<{ id: string }>(
+    `select distinct (case when c.about_id = any($4::uuid[]) then c.to_id else c.about_id end)::text as id
          from claim c
         where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
           and c.kind = 'relation' and ${READABLE}
           and (c.about_id = any($4::uuid[]) or c.to_id = any($4::uuid[]))`,
-      [brainId, view.level, view.sections, ids],
-    );
-    const near = next.map((n) => n.id);
+    [brainId, view.level, view.sections, ids],
+  );
+  const near = next.map((n) => n.id);
+  // One run of the words road, for one set of words. The names (ids, near) are the question's alone.
+  const wordRoad = async (
+    terms: string[],
+    named: string[],
+    linked: string[],
+    cut: number | null = null,
+  ): Promise<PacketFact[]> => {
     // Quote marks become spaces on both sides (see MARKS), so “Örnek” is found by Örnek.
-    const words = [...new Set(search.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
+    const words = [...new Set(terms.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
       (w) => w.length > 0,
     );
+    const q = wordQueries("w.word", latinSql("w.word", 8, 9), cut === null ? null : 10);
     const rows = await tx.query<FactRow>(
       // q: the question's words, each tested on its own. v: one pass over the asker's facts (also what n counts), on the
       // word lists stored on each fact (claim.words, and claim.words_plain with plain letters; 0008).
       // wt: a word's weight from how many facts of the view hold it.
       // b: the name and link bonus, kept under the sum of "most of the words" (see the comment above).
       `with q as materialized (
-         select w.i, plainto_tsquery('turkish', w.word) as ex,
-                plainto_tsquery('turkish', ${latinSql("w.word", 8, 9)}) as pl
+         select w.i, ${q.ex} as ex, ${q.pl} as pl
            from unnest($6::text[]) with ordinality as w(word, i)),
        v as materialized (
            select c.id, c.true_from,
@@ -223,41 +303,45 @@ export async function findFacts(
          left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
               and t.sensitivity <= $2 and t.section_code = any($3::text[])
         order by top.score desc, top.true_from desc nulls last, top.id`,
-      [brainId, view.level, view.sections, ids, near, words, FETCH_CAP, LATIN_FROM, LATIN_TO],
+      [
+        brainId,
+        view.level,
+        view.sections,
+        named,
+        linked,
+        words,
+        FETCH_CAP,
+        LATIN_FROM,
+        LATIN_TO,
+        ...(cut === null ? [] : [cut]),
+      ],
     );
-    const facts = rows.map(toFact);
-    if (!search.meaning) return { facts };
-    // Search by meaning, beside the words: the nearest facts of the same view (exact order, no index), mixed
-    // with the word list by rank (./fuse.ts). A fact with no meaning is in the word list only.
-    const nearest = await tx.query<{ id: string }>(
-      `select c.id::text from claim c
-        where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
-          and ${READABLE} and c.meaning is not null
-        order by c.meaning <=> $4::vector, c.id limit $5`,
-      [brainId, view.level, view.sections, search.meaning, MEANING_DEPTH],
+    return rows.map(toFact);
+  };
+  const facts = await wordRoad(search.words, ids, near);
+  // A rewrite has no names, so it reaches facts by its words alone. No word, no list.
+  const also: PacketFact[][] = [];
+  for (const terms of search.alsoWords ?? []) {
+    also.push(terms.length === 0 ? [] : await wordRoad(terms, [], []));
+  }
+  // The nearest facts of the same view for each vector (exact order, no index). A fact with no meaning is
+  // in the word lists only.
+  const vectors = asVectors(search.meaning);
+  const meanings: string[][] = vectors.map(() => []);
+  if (vectors.length > 0) {
+    const nearest = await tx.query<{ i: number; id: string }>(
+      nearestSql(
+        "with",
+        `(select c.id, c.meaning from claim c
+          where c.brain_id = $1 and c.sensitivity <= $2 and c.section_code = any($3::text[])
+            and ${READABLE})`,
+      ),
+      [brainId, view.level, view.sections, vectors, MEANING_DEPTH],
     );
-    const mixed = fuse(
-      facts.map((f) => f.id),
-      nearest.map((n) => n.id),
-      FUSE_K,
-    );
-    const have = new Map(facts.map((f) => [f.id, f]));
-    const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
-    if (missing.length > 0) {
-      const more = await tx.query<FactRow>(
-        `${FACT_SELECT} where c.brain_id = $1 and c.id = any($4::uuid[])
-            and c.sensitivity <= $2 and c.section_code = any($3::text[]) and ${READABLE}`,
-        [brainId, view.level, view.sections, missing],
-      );
-      for (const r of more) have.set(r.id, toFact(r));
-    }
-    return {
-      facts: mixed.flatMap((m) => {
-        const f = have.get(m.id);
-        return f ? [{ ...f, via: m.via }] : [];
-      }),
-    };
-  });
+    for (const r of nearest) meanings[r.i - 1]?.push(r.id);
+  }
+  const cutFacts = search.cutTo ? await wordRoad(search.words, [], [], search.cutTo) : [];
+  return { words: facts, also, meanings, cut: cutFacts };
 }
 
 /**

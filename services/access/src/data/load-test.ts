@@ -5,7 +5,8 @@
 
 import type { DbPool } from "../platform/types.js";
 import { CAPITALS, foldSql, SMALLS } from "../work/fold.js";
-import { type AskerView, findFacts, type PacketFact } from "./answer.js";
+import { type AskerView, type FactSearch, findFacts, type PacketFact } from "./answer.js";
+import { findPassages, type PacketPassage, type PassageSearch } from "./passages.js";
 import { inBrain, type Tx, work } from "./tx.js";
 
 export type NewThing = { name: string; kind: string; section: string };
@@ -61,6 +62,7 @@ async function insertFacts(tx: Tx, brainId: string, facts: NewFact[]): Promise<s
 }
 
 export type FindOutcome = { ms: number; over: boolean; facts: PacketFact[] };
+export type FindPassagesOutcome = { ms: number; over: boolean; passages: PacketPassage[] };
 
 /** Rows of a statement that PostgreSQL says it cut at the time limit (57014). */
 const isCut = (e: unknown) => (e as { code?: string } | null)?.code === "57014";
@@ -164,7 +166,7 @@ export function createLoadTestData(pool: DbPool) {
     find: async (
       brainId: string,
       view: AskerView,
-      search: { names: string[]; words: string[]; meaning?: string | null },
+      search: FactSearch,
       cutMs: number,
     ): Promise<FindOutcome> => {
       const started = performance.now();
@@ -181,18 +183,70 @@ export function createLoadTestData(pool: DbPool) {
     },
 
     /**
+     * Passages for the load test (task S2): "count" records, each with one passage of the text of 8 facts
+     * in a row and one of those facts linked to it, so the rule that shows a passage sees a record with a fact.
+     * Made-up meanings (seeded random numbers) when "meaning" is true. Answers how many passages were made.
+     */
+    addPassages: (brainId: string, count: number, meaning: boolean, seed: number) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => {
+          await tx.query("select setseed($1::float8)", [(seed % 1000) / 1000]);
+          const made = await tx.query<{ id: string; first: string }>(
+            `with f as (
+               select c.id, c.body, row_number() over (order by c.id) as rn
+                 from claim c where c.brain_id = $1 and c.record_id is null and c.sensitivity <= 2
+                  order by c.id limit $2::int * 8),
+             g as (
+               select (rn - 1) / 8 as g, string_agg(body, ' ' order by rn) as body, (array_agg(id order by rn))[1] as first
+                 from f group by (rn - 1) / 8),
+             r as (
+               insert into record (brain_id, kind, origin, title, state, sensitivity)
+               select $1, 'note', 'typed', 'Örnek belge ' || g.g, 'parsed', 1 from g order by g.g
+               returning id, title)
+             , p as (
+               insert into passage (record_id, brain_id, body, sensitivity, meaning)
+               select r.id, $1, g.body, 1,
+                      case when $3::boolean then (array(select random() - 0.5 from generate_series(1, 1024)))::vector end
+                 from g join r on r.title = 'Örnek belge ' || g.g
+               returning record_id)
+             update claim c set record_id = r.id
+               from g join r on r.title = 'Örnek belge ' || g.g
+              where c.brain_id = $1 and c.id = g.first
+              returning c.id::text as id, g.first::text as first`,
+            [brainId, count, meaning],
+          );
+          return made.length;
+        }),
+      ),
+
+    /** findPassages as an answer calls it, with the same time limit as "find". */
+    findP: async (
+      brainId: string,
+      view: AskerView,
+      search: PassageSearch,
+      cutMs: number,
+    ): Promise<FindPassagesOutcome> => {
+      const started = performance.now();
+      try {
+        const found = await work(pool, async (tx) => {
+          await tx.query("select set_config('statement_timeout', $1, true)", [`${cutMs}ms`]);
+          return findPassages(tx, brainId, view, search);
+        });
+        return { ms: performance.now() - started, over: false, passages: found.passages };
+      } catch (cause) {
+        if (!isCut(cause)) throw cause;
+        return { ms: performance.now() - started, over: true, passages: [] };
+      }
+    },
+
+    /**
      * EXPLAIN (ANALYZE, BUFFERS) of the search statements findFacts sends, as hq_app, once: the words'
      * statement and, when the search has a meaning, the nearest-by-meaning statement. A thin Tx hands
      * findFacts everything as it is, except that these statements are sent behind
      * "explain (analyze, buffers)". findFacts itself is not changed. The question's vector is shortened
      * in the plan text (it would print 1,024 numbers).
      */
-    explain: (
-      brainId: string,
-      view: AskerView,
-      search: { names: string[]; words: string[]; meaning?: string | null },
-      limitMs: number,
-    ) =>
+    explain: (brainId: string, view: AskerView, search: FactSearch, limitMs: number) =>
       work(pool, async (tx) => {
         await tx.query("select set_config('statement_timeout', $1, true)", [`${limitMs}ms`]);
         const plan: string[] = [];
@@ -201,7 +255,7 @@ export function createLoadTestData(pool: DbPool) {
         const spy: Tx = {
           query: async <R>(sql: string, values?: unknown[]) => {
             const isWords = sql.trimStart().startsWith("with q as materialized");
-            const isMeaning = !isWords && sql.includes("c.meaning <=>");
+            const isMeaning = !isWords && sql.includes("n.meaning <=>") && meaning.length === 0;
             if (!isWords && !isMeaning) return tx.query<R>(sql, values);
             const rows = await tx.query<Record<string, string>>(
               `explain (analyze, buffers) ${sql}`,

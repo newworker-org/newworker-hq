@@ -15,6 +15,7 @@ import type { DbPool } from "../platform/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
 import {
   answerOfTask,
+  factLists,
   findFacts,
   questionOf,
   queueAnswer,
@@ -65,7 +66,7 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
-import { countPassages, findPassages } from "./passages.js";
+import { countPassages, findPassages, passageLists } from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -100,6 +101,8 @@ export type {
   AnswerView,
   AnswerWrite,
   AskerView,
+  FactLists,
+  FactSearch,
   FoundFacts,
   PacketFact,
 } from "./answer.js";
@@ -126,7 +129,7 @@ export type {
   Warning,
   WrittenStep,
 } from "./money.js";
-export type { PacketPassage, PassageCounts } from "./passages.js";
+export type { PacketPassage, PassageCounts, PassageLists, PassageSearch } from "./passages.js";
 export type { KeptClaim, RecordInfo } from "./reading.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export type { OpenRun, RunChange, RunReport } from "./runs.js";
@@ -412,6 +415,17 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: Parameters<typeof findFacts>[2],
       search: Parameters<typeof findFacts>[3],
     ) => work(pool, (tx) => findFacts(tx, brainId, view, search)),
+    /** The lists before they are mixed, for the measure (task S2). */
+    factLists: (
+      brainId: string,
+      view: Parameters<typeof factLists>[2],
+      search: Parameters<typeof factLists>[3],
+    ) => work(pool, (tx) => factLists(tx, brainId, view, search)),
+    passageLists: (
+      brainId: string,
+      view: Parameters<typeof passageLists>[2],
+      search: Parameters<typeof passageLists>[3],
+    ) => work(pool, (tx) => passageLists(tx, brainId, view, search)),
     // ---------- meaning (src/data/meaning.ts, migration 0009) ----------
     rowsWithoutMeaning: (
       brainId: string,

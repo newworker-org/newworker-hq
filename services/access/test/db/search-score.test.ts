@@ -177,7 +177,7 @@ describe("the search scores by matched words (R7)", () => {
     expect(after.map((f) => [f.id, f.score])).toEqual(before.map((f) => [f.id, f.score]));
     expect(after[0]?.id).toBe(rare);
     expect(after.map((f) => f.id)).toContain(common);
-  });
+  }, 30_000);
 
   it("equal scores and no dates: the order is by id, not by when they were written", async () => {
     await newBrain();

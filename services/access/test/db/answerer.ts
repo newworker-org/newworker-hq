@@ -15,6 +15,7 @@ import { createHandlers } from "../../src/work/handlers.js";
 import { fillMeanings } from "../../src/work/meaning-fill.js";
 import type { Handler, LoopDeps } from "../../src/work/run.js";
 import { tick } from "../../src/work/run.js";
+import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
 import { cutReply, FakeModel, fakeCards, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -27,6 +28,8 @@ type Reply = {
   sort?: unknown;
   /** The reply's text blocks, made from the search results the request held. No function: plain text, no citation. */
   answer?: (results: Result[]) => Piece[];
+  /** The rewrite call's reply: an object is sent as JSON, a string as it is. */
+  rewrite?: unknown;
 };
 
 /** A citation of block range [from, to) of result i, as the provider writes it. */
@@ -250,6 +253,14 @@ export function answerTests() {
       fake.script = (req) => {
         if (userText(req).startsWith("SORT:"))
           return JSON.stringify(said.sort ?? { names: [], words: [], kind: "lookup" });
+        if (userText(req).startsWith("REWRITE:")) {
+          const r = said.rewrite ?? {
+            turkish: "Yıllık izin on gündür.",
+            english: "Annual leave is ten days.",
+            keywords: "yıllık izin gün",
+          };
+          return typeof r === "string" ? r : JSON.stringify(r);
+        }
         throw new Error("a call the Answerer no longer makes");
       };
       // The answer call: the reply's blocks come from the search results the request held.
@@ -708,6 +719,95 @@ export function answerTests() {
         expect(down.ran).toMatchObject({ kind: "ran", state: "done" });
         expect(sentStep(down)).toEqual([]);
         expect(down.steps.some((x) => x.error?.includes("words only"))).toBe(true);
+      } finally {
+        deps = saved;
+      }
+    });
+
+    it("rewrites (S2): the sort and the rewrite are asked together, four texts get a meaning in one call, a rewrite finds a passage the question does not, an unreadable one adds nothing", async () => {
+      await reset();
+      const holiday = await lone("Örnek Yapı yıllık izin on gün verir ve sene başında yazılır.");
+      for (let i = 0; i < 3; i++)
+        await lone(`Örnek Yapı başka konu ${i} anlatır ve sözleşmede yazılıdır.`);
+      const embedded: number[] = [];
+      const concept: MeaningProvider = {
+        embed: async (texts) => {
+          embedded.push(texts.length);
+          const base = await fakeMeaning().embed(texts);
+          const point = new Array<number>(1024).fill(0);
+          point[0] = 1;
+          return {
+            tokens: base.tokens,
+            vectors: base.vectors.map((v, i) =>
+              /izin|leave/i.test(texts[i] ?? "") && !/Dinlenme/.test(texts[i] ?? "") ? point : v,
+            ),
+          };
+        },
+      };
+      const meaningDay = new TestClock(Date.parse("2026-11-29T09:00:00Z"));
+      const fillTask = await data.startTask({
+        brainId: brain,
+        worker: "ornek-fill",
+        kind: "manual",
+        trigger: "hand",
+        askedBy: null,
+        budgetUsd: "1",
+        dryRun: false,
+      });
+      const filled = await fillMeanings({
+        data,
+        meaning: createMeaning({
+          data,
+          provider: concept,
+          cards: fakeCards({}),
+          clock: meaningDay,
+          log: () => {},
+        }),
+        brainId: brain,
+        task: { id: fillTask, worker: "ornek-fill" },
+        say: () => {},
+      });
+      expect(filled.ok).toBe(true);
+      const saved = deps;
+      try {
+        // No meaning server: the setting says rewrites, but no rewrite call is made (it would be paid for, never used).
+        deps = { ...deps, search: { ...PLAIN_SEARCH, rewrites: true, rewriteWords: true } };
+        fake.sent.length = 0;
+        said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" } };
+        const none = await ask({ question: "Dinlenme hakkı nedir?" });
+        expect(none.ran).toMatchObject({ kind: "ran", state: "done" });
+        expect(fake.sent.map(userText).filter((t) => t.startsWith("REWRITE:"))).toHaveLength(0);
+        deps = saved;
+        deps = {
+          ...deps,
+          clock: meaningDay,
+          meaning: concept,
+          // Weight 0: the meaning order alone, so the rewrite's meaning decides the first place.
+          search: {
+            ...PLAIN_SEARCH,
+            rewrites: true,
+            facts: { wordWeight: 0, k: 60 },
+            passages: { wordWeight: 0, k: 60 },
+          },
+        };
+        said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" } };
+        embedded.length = 0;
+        fake.sent.length = 0;
+        const on = await ask({ question: "Dinlenme hakkı nedir?" });
+        expect(on.ran).toMatchObject({ kind: "ran", state: "done" });
+        expect(embedded).toEqual([4]);
+        const starts = (p: string) => fake.sent.map(userText).filter((t) => t.startsWith(p));
+        expect(starts("SORT:")).toHaveLength(1);
+        expect(starts("REWRITE:")).toHaveLength(1);
+        // Weight 0 and the rewrite's meaning: the passage about leave comes first, though the question shares no word.
+        expect(sentStep(on)[0]).toBe(holiday.passage);
+        // An unreadable rewrite reply: the question's own lists still run, and a step says so.
+        said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" }, rewrite: "no json" };
+        embedded.length = 0;
+        const bad = await ask({ question: "Dinlenme hakkı nedir?" });
+        expect(bad.ran).toMatchObject({ kind: "ran", state: "done" });
+        expect(embedded).toEqual([1]);
+        expect(bad.steps.some((x) => /rewrites were not used/.test(x.error ?? ""))).toBe(true);
       } finally {
         deps = saved;
       }
