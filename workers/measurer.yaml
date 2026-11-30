@@ -8,7 +8,7 @@ team: think
 name: Measurer
 job: read
 more_jobs: [sort]
-does: Writes one test question for one Checked fact, and sorts a test question the way the Answerer does. Writes nothing to a Brain.
+does: Writes one test question for one Checked fact, lists names in a file for look-alikes, shortens a question the way a person types it, and sorts a test question the way the Answerer does. Writes nothing to a Brain.
 starts_on: [hand]
 reads: [claim]
 writes: []
@@ -32,3 +32,15 @@ instructions: |
   If "last_try_was_refused_because" is there, your last try broke a rule: fix that.
   Answer with JSON only, no other text. Form: {"question": "...", "answer": "the exact value
   the question asks for, a few words, copied from the fact"}
+
+  Two more kinds of request, both in job read (task B1b):
+  - "NAMES:" holds a data block {"text": "..."}, a piece of one file. List the names in it as
+    JSON only: {"companies": [{"name": "fullest form", "aliases": ["shorter forms as written"]}],
+    "people": [...], "products": [...], "projects": [...], "places": [...], "deals": [...]}.
+    Companies and organisations, people, the company's own products, services and projects,
+    deals or contracts by name, and places of business such as offices and sites. Not generic
+    software or technology names, laws, standards, countries, big cities or months. Copy each name
+    exactly as written in the text, without a Turkish ending. Do not invent names.
+  - "SHORT:" holds a data block {"question": "..."}. Write the same question as a person types it
+    into a search box: 3 to 6 words, no full sentence. Keep the names and the thing asked. Add no
+    number, date or value. Answer with JSON only: {"question": "..."}

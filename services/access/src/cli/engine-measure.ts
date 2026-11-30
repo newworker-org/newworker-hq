@@ -18,6 +18,7 @@ import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { DEFAULT_USED, found, make, used } from "../measure/run.js";
 import { timeAnswers } from "../measure/time.js";
+import { typedByCode, typedKinds, typedShort } from "../measure/typed-run.js";
 import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
@@ -30,10 +31,11 @@ const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
-  "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--no-run]",
+  "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
   "  pnpm engine:measure grid  --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--sort-words on|off] [--no-run]",
   "  pnpm engine:measure time  --brain <slug> --questions <file> [--count <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
-  "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
+  "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
+  "  pnpm engine:measure typed --questions <file> [--only folded,caps,short] [--brain <slug>] [--no-run]   (--brain only for short)",
 ];
 const FLAGS = [
   "--brain",
@@ -46,6 +48,8 @@ const FLAGS = [
   "--level",
   "--sections",
   "--sort-words",
+  "--only",
+  "--tags",
 ];
 
 export async function engineMeasure(
@@ -76,12 +80,26 @@ export async function engineMeasure(
     .filter(Boolean);
   const brain = v.get("--brain");
   const questions = v.get("--questions");
+  const only = typedKinds(v.get("--only"));
+  let typedStatus = 0;
+  if (command === "typed") {
+    // Folded and caps are made by code alone: no key, no database. Short asks the small model.
+    if (!questions || !only) return usage(say);
+    if (!existsSync(questions)) {
+      say(`nothing at ${questions}`);
+      return 1;
+    }
+    typedStatus = await typedByCode(questions, only, say);
+    if (!only.includes("short")) return typedStatus;
+    if (!brain) return usage(say);
+  }
   const out = v.get("--out");
   const whole = [seed, count, n, ...(level === undefined ? [] : [level])].every(Number.isInteger);
   const ok =
     brain &&
     whole &&
     ((command === "make" && out) ||
+      (command === "typed" && questions) ||
       ((command === "found" || command === "grid" || command === "time" || command === "used") &&
         questions));
   const sortWordsFlag = v.get("--sort-words");
@@ -122,6 +140,10 @@ export async function engineMeasure(
       meaning: meaningFromEnv(env),
       search: readSearchConfig(),
     };
+    if (command === "typed" && questions) {
+      const code = await typedShort(parts, loop, { slug: brain, questions }, say);
+      return typedStatus === 0 ? code : 1;
+    }
     if (command === "make" && out) {
       return await make(
         parts,
@@ -131,7 +153,12 @@ export async function engineMeasure(
       );
     }
     if (command === "found" && questions) {
-      return await found(parts, loop, { slug: brain, file: questions, level, sections }, say);
+      return await found(
+        parts,
+        loop,
+        { slug: brain, file: questions, level, sections, tags: v.get("--tags") },
+        say,
+      );
     }
     if (command === "grid" && questions) {
       const sortWords = sortWordsFlag !== "off";
@@ -151,7 +178,12 @@ export async function engineMeasure(
       );
     }
     if (command === "used" && questions) {
-      return await used(parts, loop, { slug: brain, file: questions, n, level, sections }, say);
+      return await used(
+        parts,
+        loop,
+        { slug: brain, file: questions, n, level, sections, tags: v.get("--tags") },
+        say,
+      );
     }
     return usage(say);
   } finally {

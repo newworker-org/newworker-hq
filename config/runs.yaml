@@ -7,3 +7,7 @@
 runs:
   # The proof run on real documents (task E7b). Claude's estimate is a few dollars.
   proof: 20
+  # Look-alikes of our 70 files (task B1b, batch 16): the small model lists names, once per file.
+  b1b-lookalikes: 0.35
+  # The short questions typed as people type (task B1b): about 272 small-model calls.
+  b1b-short: 0.15
