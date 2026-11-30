@@ -78,6 +78,7 @@ describe("prepareSearch", () => {
     expect(p.vectors).toHaveLength(4);
     expect(p.ms.total).toBeGreaterThanOrEqual(0);
     expect(p.ms.meaningRewrites).not.toBeNull();
+    expect(p.rewritesMeaning).toBe(true);
     expect(p.rewrites).toHaveLength(3);
     expect(p.alsoWords).toEqual([]);
   });
@@ -89,7 +90,9 @@ describe("prepareSearch", () => {
       rewriteWords: true,
     });
     expect(p.vectors).toEqual(["[0]"]);
-    expect(p.alsoWords).toEqual([]);
+    expect(p.rewritesMeaning).toBe(false);
+    // The rewrites' words are still searched; only their meaning is missing.
+    expect(p.alsoWords).toHaveLength(3);
     expect(f.steps.some((s) => /not searched by meaning/.test(s.error ?? ""))).toBe(true);
   });
 

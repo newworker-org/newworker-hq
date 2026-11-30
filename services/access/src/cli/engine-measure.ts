@@ -84,7 +84,14 @@ export async function engineMeasure(
     ((command === "make" && out) ||
       ((command === "found" || command === "grid" || command === "time" || command === "used") &&
         questions));
-  if (!ok || (level !== undefined && (level < 1 || level > 4))) return usage(say);
+  const sortWordsFlag = v.get("--sort-words");
+  if (
+    !ok ||
+    (level !== undefined && (level < 1 || level > 4)) ||
+    (sortWordsFlag !== undefined && sortWordsFlag !== "on" && sortWordsFlag !== "off") ||
+    (command === "time" && count < 1)
+  )
+    return usage(say);
   const settings = readModelSettings(env);
   if (settings.anthropicApiKey === null) {
     say(`${settings.missing} No call was made. Put your Claude API key in .env, then try again.`);
@@ -127,7 +134,7 @@ export async function engineMeasure(
       return await found(parts, loop, { slug: brain, file: questions, level, sections }, say);
     }
     if (command === "grid" && questions) {
-      const sortWords = v.get("--sort-words") !== "off";
+      const sortWords = sortWordsFlag !== "off";
       return await grid(
         parts,
         loop,

@@ -229,6 +229,7 @@ export async function grid(
     questions_file: input.file,
     grid: {
       asker,
+      sort_words: input.sortWords === false ? "off" : "on",
       questions_scored: rows.length,
       rewrites_unreadable: unread,
       plain_cell: nameOf(all[chosen.plain] as Cell),
@@ -244,7 +245,9 @@ export async function grid(
     },
   });
   const pct = (t: { of: number; hit: number }) => `${t.hit}/${t.of}`;
-  say(`Grid over ${rows.length} of ${file.questions.length} questions (counts only):`);
+  say(
+    `Grid over ${rows.length} of ${file.questions.length} questions (counts only), sort words ${input.sortWords === false ? "off" : "on"}:`,
+  );
   say(
     "cell | passage best 20 all, own, reworded | passage best 5 all | fact best 40 own, reworded",
   );

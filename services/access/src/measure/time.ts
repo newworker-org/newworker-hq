@@ -3,13 +3,7 @@
 // or written. It makes real model calls (the sort, the rewrites and the answer: about $0.054 an answer), so it needs
 // an open run and its cap: `pnpm engine:run start proof --cap 0.65` for ten answers.
 
-import {
-  type LoopDeps,
-  refuseWhenRunFull,
-  runCapReached,
-  stopIfNotTaken,
-  tick,
-} from "../work/run.js";
+import { type LoopDeps, runCapReached, stopIfNotTaken, tick } from "../work/run.js";
 import { readQuestions } from "./file.js";
 import { askerOf, capStop, meaningStop, type Parts, start } from "./run.js";
 
@@ -60,9 +54,9 @@ export async function timeAnswers(
     }
     const timed = await parts.measure.timedOf(queued.task);
     if (!timed) continue;
-    if (timed.ms !== null) totals.push(timed.ms);
     for (const [part, ms] of Object.entries(timed.parts)) {
-      if (typeof ms === "number") byPart.set(part, [...(byPart.get(part) ?? []), ms]);
+      if (part === "total" && typeof ms === "number") totals.push(ms);
+      else if (typeof ms === "number") byPart.set(part, [...(byPart.get(part) ?? []), ms]);
     }
   }
   const sec = (ms: number) => (ms / 1000).toFixed(2);

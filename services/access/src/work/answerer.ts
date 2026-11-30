@@ -136,8 +136,8 @@ export const answerer: Handler = async (task, card, tools) => {
   const question = await tools.brain.answers.question(answerId);
 
   // 1. Sort the question and write three rewrites of it, at the same time (./search-prep.ts). The question's own
-  // numbers and each rewrite's come from one call to the meaning door. If meaning cannot be used, the words
-  // alone do the work and a step says why (nothing is dropped in silence).
+  // numbers come from the meaning door at the same moment, each rewrite's in a second call. If the question's
+  // meaning cannot be used, the words alone do the work and a step says why (nothing is dropped in silence).
   const prepared = await prepareSearch(tools, card.instructions, question, tools.search);
   const { sorted } = prepared;
   const timing: Record<string, number | null> = {
@@ -175,10 +175,15 @@ export const answerer: Handler = async (task, card, tools) => {
     state: "ok",
     // The ids of the passages the model was given, in order: the scoreboard (C1) counts "right
     // passage found" from them. In `message`, because `error` is cut at 500 characters.
-    // "meaning" says whether search by meaning made the list (false: words alone).
-    message: { passages: sent.map((p) => p.id), meaning: prepared.vectors !== null },
+    // "meaning" says whether search by meaning made the list (false: words alone). "rewrites_meaning": whether the
+    // rewrites were searched by meaning too (false: only the question was; null: no rewrite was searched by meaning).
+    message: {
+      passages: sent.map((p) => p.id),
+      meaning: prepared.vectors !== null,
+      rewrites_meaning: prepared.rewritesMeaning,
+    },
   });
-  const [old, facts] = await lap("passage_reads", async () => {
+  const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
     for (const p of sent) p.retired = o.get(p.id) ?? [];
     // Facts read from these passages: never sent. They name a Known quote in `used` and give it a date.
@@ -293,15 +298,21 @@ export const answerer: Handler = async (task, card, tools) => {
       { seen: [], anchors: sent.flatMap((p) => p.anchors), used, gap },
     ),
   );
-  // Where the seconds went (task P2): milliseconds by part, numbers only.
-  await tools.step({
-    kind: "note",
-    verb: "timed",
-    target: "answer",
-    state: "ok",
-    ms: Date.now() - started,
-    message: timing,
-  });
+  // Where the seconds went (task P2): milliseconds by part, numbers only. `ms` stays empty on purpose: the exam's
+  // "time per answer" adds up `run_step.ms` of every step of the task (data/exam-samples.ts), and the whole time
+  // would be counted twice. The whole time is `message.total`. The answer is written already: a step that cannot
+  // be written is said and never fails it.
+  try {
+    await tools.step({
+      kind: "note",
+      verb: "timed",
+      target: "answer",
+      state: "ok",
+      message: { ...timing, total: Date.now() - started },
+    });
+  } catch (cause) {
+    console.error(`the timed step of answer ${done.id} was not written: ${String(cause)}`);
+  }
   return {
     handover: found
       ? `Answer ${done.id}: ${known.length} Known sentence(s), ${failed.length} moved to Thinking.`
