@@ -136,18 +136,35 @@ export const answerer: Handler = async (task, card, tools) => {
   const question = await tools.brain.answers.question(answerId);
 
   // 1. Sort the question and write three rewrites of it, at the same time (./search-prep.ts). The question's own
-  // numbers and each rewrite's come from one call to the meaning door. If meaning cannot be used, the words
-  // alone do the work and a step says why (nothing is dropped in silence).
+  // numbers come from the meaning door at the same moment, each rewrite's in a second call. If the question's
+  // meaning cannot be used, the words alone do the work and a step says why (nothing is dropped in silence).
   const prepared = await prepareSearch(tools, card.instructions, question, tools.search);
   const { sorted } = prepared;
+  const timing: Record<string, number | null> = {
+    prepare: prepared.ms.total,
+    sort: prepared.ms.sort,
+    rewrites: prepared.ms.rewrites,
+    meaning_question: prepared.ms.meaningQuestion,
+    meaning_rewrites: prepared.ms.meaningRewrites,
+  };
+  const lap = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
+    const from = Date.now();
+    try {
+      return await run();
+    } finally {
+      timing[name] = Date.now() - from;
+    }
+  };
 
   // 2. Search, inside the asker's view: the passages for the sort's words and the meaning of the question and of
   // each rewrite (four lists of meaning).
-  const fetchedPassages = await tools.brain.answers.findPassages(view, {
-    words: passageWords(sorted),
-    meaning: prepared.vectors,
-    alsoWords: prepared.alsoWords,
-  });
+  const fetchedPassages = await lap("search", () =>
+    tools.brain.answers.findPassages(view, {
+      words: passageWords(sorted),
+      meaning: prepared.vectors,
+      alsoWords: prepared.alsoWords,
+    }),
+  );
 
   // 3. The best 20 go whole. Nothing above the asker's view is in the list (data/passages.ts).
   const sent: SentPassage[] = sendPassages(fetchedPassages.passages);
@@ -161,10 +178,12 @@ export const answerer: Handler = async (task, card, tools) => {
     // "meaning" says whether search by meaning made the list (false: words alone).
     message: { passages: sent.map((p) => p.id), meaning: prepared.vectors !== null },
   });
-  const old = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
-  for (const p of sent) p.retired = old.get(p.id) ?? [];
-  // Facts read from these passages: never sent. They name a Known quote in `used` and give it a date.
-  const facts = await tools.brain.answers.factsOfPassages(sent.map((p) => p.id));
+  const [, facts] = await lap("passage_reads", async () => {
+    const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
+    for (const p of sent) p.retired = o.get(p.id) ?? [];
+    // Facts read from these passages: never sent. They name a Known quote in `used` and give it a date.
+    return [o, await tools.brain.answers.factsOfPassages(sent.map((p) => p.id))] as const;
+  });
 
   // 4. Answer: free text with citations (a fixed form cannot be asked for beside citations).
   const known: KnownSentence[] = [];
@@ -172,27 +191,31 @@ export const answerer: Handler = async (task, card, tools) => {
   const failed: { sentence: string; why: string }[] = [];
   const uncited: string[] = [];
   let usedDates: string[] = [];
+  let readFrom: number | null = null;
   if (sent.length > 0) {
-    const call = await askForMessage(
-      tools,
-      {
-        job: "answer",
-        target: "question",
-        system: ANSWER_SYSTEM,
-        messages: [
-          {
-            role: "user",
-            content: [
-              ...sent.map(searchResultBlock),
-              { type: "text", text: `Question: ${question}` },
-            ],
-          },
-        ],
-        maxTokens: ANSWER_MAX_TOKENS,
-        effort: ANSWER_EFFORT,
-      },
-      { target: "question" },
+    const call = await lap("answer_call", () =>
+      askForMessage(
+        tools,
+        {
+          job: "answer",
+          target: "question",
+          system: ANSWER_SYSTEM,
+          messages: [
+            {
+              role: "user",
+              content: [
+                ...sent.map(searchResultBlock),
+                { type: "text", text: `Question: ${question}` },
+              ],
+            },
+          ],
+          maxTokens: ANSWER_MAX_TOKENS,
+          effort: ANSWER_EFFORT,
+        },
+        { target: "question" },
+      ),
     );
+    readFrom = Date.now();
     if (call.ok) {
       // 5. Read it: each text block alone, Known only with a good citation, then the code checks.
       const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts);
@@ -231,6 +254,7 @@ export const answerer: Handler = async (task, card, tools) => {
     }
   }
   usedDates = usedDates.sort();
+  timing.read = readFrom === null ? null : Date.now() - readFrom;
 
   // 6. Thinking: what the model wrote without a good citation, and each refused sentence.
   let thinking = uncited.join("\n");
@@ -256,17 +280,34 @@ export const answerer: Handler = async (task, card, tools) => {
               ? `Soru Beyin'de cevaplanamadı, hiç kayıt bulunamadı: ${question}`
               : `Soru Beyin'de cevaplanamadı, bulunan kayıtlar kontrolden geçmedi: ${question}`,
         };
-  const done = await tools.brain.answers.write(
-    answerId,
-    {
-      known,
-      thinking: found ? thinking : `${NOT_FOUND}.${thinking ? `\n${thinking}` : ""}`,
-      found,
-      msTotal: Date.now() - started,
-      oldestFact: usedDates[0] ?? null,
-    },
-    { seen: [], anchors: sent.flatMap((p) => p.anchors), used, gap },
+  const done = await lap("write", () =>
+    tools.brain.answers.write(
+      answerId,
+      {
+        known,
+        thinking: found ? thinking : `${NOT_FOUND}.${thinking ? `\n${thinking}` : ""}`,
+        found,
+        msTotal: Date.now() - started,
+        oldestFact: usedDates[0] ?? null,
+      },
+      { seen: [], anchors: sent.flatMap((p) => p.anchors), used, gap },
+    ),
   );
+  // Where the seconds went (task P2): milliseconds by part, numbers only. `ms` stays empty on purpose: the exam's
+  // "time per answer" adds up `run_step.ms` of every step of the task (data/exam-samples.ts), and the whole time
+  // would be counted twice. The whole time is `message.total`. The answer is written already: a step that cannot
+  // be written is said and never fails it.
+  try {
+    await tools.step({
+      kind: "note",
+      verb: "timed",
+      target: "answer",
+      state: "ok",
+      message: { ...timing, total: Date.now() - started },
+    });
+  } catch (cause) {
+    console.error(`the timed step of answer ${done.id} was not written: ${String(cause)}`);
+  }
   return {
     handover: found
       ? `Answer ${done.id}: ${known.length} Known sentence(s), ${failed.length} moved to Thinking.`
