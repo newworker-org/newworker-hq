@@ -42,7 +42,7 @@ const tidy = (text: string) =>
     .trim();
 const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Whether the form stands in the text on word edges, with no ending (the M2 rule). */
+/** Whether the form stands in the text on word edges, with no ending (the M2 rule; the one change is that the fold of this file also turns \u2019 and \u02bc into an apostrophe). */
 export function formFoundExact(form: string, known: string): boolean {
   const f = tidy(form);
   if (f === "") return false;
@@ -54,10 +54,12 @@ export function formFoundExact(form: string, known: string): boolean {
 // The endings, in folded form (ı, ş, ç, ü stay as they are). H is one of ı i u ü. Order in a
 // chain: plural, possessive, case, copula, "-ki". Vowel harmony is not enforced: names and loan
 // words break it. Left out on purpose: "-sa/-se", personal endings, and endings that make new
-// words (-li, -siz, -cı, -lik).
+// words (-li, -siz, -cı, -lik). (Coordinator's call, from a checker:) the first-person possessives
+// (-m, -Hm, -mHz, -HmHz, "my" and "our") are left out too: company answers do not say "my", and
+// with them a verb stem matched its own negative ("kapat" in "kapatmadı", "kale" in "kalem").
 const H = "[ıiuü]";
 const PLURAL = "(?:lar|ler)";
-const POSSESSIVE = `(?:${H}m|${H}n|${H}|s${H}|m|n|${H}m${H}z|m${H}z|${H}n${H}z|n${H}z)`;
+const POSSESSIVE = `(?:${H}n|${H}|s${H}|n|${H}n${H}z|n${H}z)`;
 const CASE = `(?:[ae]|y[ae]|n[ae]|${H}|y${H}|n${H}|[dt][ae]|nd[ae]|[dt][ae]n|nd[ae]n|${H}n|n${H}n|y?l[ae]|[cç][ae])`;
 const COPULA = `(?:[dt]${H}r|[dt]${H}|m${H}[şs]|y[dm]${H}[rş]?)`;
 const CHAIN = new RegExp(`^(?:${PLURAL}?${POSSESSIVE}?${CASE}?${COPULA}?(?:ki)?)$`, "u");

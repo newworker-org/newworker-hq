@@ -351,6 +351,19 @@ describe("word endings (M3): the table, old matcher and new matcher", () => {
     ["sözleşme", "Örnek sözleşmeli çalışır", false, false],
     ["kdv", "Örnek kdvsi yüksek.", false, false],
     ["kdv", "Örnek kdv'si yüksek.", true, true],
+    // "-sa/-se" stays off the list for a 4+ letter word (fails if it is added)
+    ["evet", "Örnek evetse gelir.", false, false],
+    ["evet", "Örnek evetsa gelir.", false, false],
+    // a digit right after the ending refuses the match (fails if that check is removed)
+    ["fatura", "Örnek faturası2 geldi", false, false],
+    ["fatura", "Örnek faturası geldi", false, true],
+    // first-person endings are off the list (coordinator's call): a verb is not its negative
+    ["kapat", "Örnek kapatma kararı", false, false],
+    ["kapat", "Örnek kapatmadı", false, false],
+    ["imzala", "Örnek imzalamadı", false, false],
+    ["kale", "Örnek kalem aldı.", false, false],
+    ["kale", "Örnek kalemi aldı.", false, false],
+    ["kale", "Örnek kalesi büyük.", false, true],
     // softening (coordinator's call)
     ["kitap", "Örnek kitabı aldı.", false, true],
     ["renk", "Örnek rengi mavidir.", false, true],
