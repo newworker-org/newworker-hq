@@ -64,8 +64,10 @@ export type ReadCounts = {
   good: number;
   /** Bad citations by the rule that refused them. */
   bad: Record<string, number>;
-  /** Sentences code refused, by the kind of check. */
+  /** Sentences code refused, by the kind of check (numbers and dates only). */
   refused: Record<string, number>;
+  /** Names and denials the sentence does not match: counted, never a refusal (call: the coordinator). */
+  soft: Record<string, number>;
   known: number;
   /** True when the reply has no cited block at all. */
   uncited_only: boolean;
@@ -102,6 +104,9 @@ function lowerFirst(sentence: string, quote: string): string {
   return first.charAt(0).toLocaleLowerCase("tr") + sentence.slice(first.charAt(0).length);
 }
 
+/** The checks that only count. */
+const SOFT = new Set(["name", "denial"]);
+
 const evidence = (text: string): FactText => ({
   statement: text,
   quote: text,
@@ -124,6 +129,7 @@ export function readCited(
     good: 0,
     bad: {},
     refused: {},
+    soft: {},
     known: 0,
     uncited_only: false,
     says_files_do_not_say: false,
@@ -171,7 +177,22 @@ export function readCited(
       .filter((g, i) => good.findIndex((h) => h.passage === g.passage && h.text === g.text) === i)
       .map((g) => ({ passage: g.passage, text: g.text }));
     const held = quotes.map((q) => q.text).join(" ");
-    const why = sentenceProblem({ sentence: lowerFirst(sentence, held), facts: [evidence(held)] });
+    // Numbers and dates must be in the text of the passages the sentence cites, or in their titles
+    // (the file name and the document's date): a model takes a date from the title or from a
+    // neighbouring sentence of the same passage, which is not made up. Names and denials are
+    // counted, not refused (call: the coordinator).
+    const cites = [...new Set(quotes.map((q) => q.passage))];
+    const wide = cites.map((c) => `${c.title} ${c.body}`).join(" ");
+    const against = (text: string) =>
+      sentenceProblem({ sentence: lowerFirst(sentence, text), facts: [evidence(text)] });
+    const hard = (why: string | null) => why !== null && !SOFT.has(problemKind(why));
+    let why = against(held);
+    if (hard(why)) why = against(wide);
+    if (why !== null && !hard(why)) {
+      const kind = problemKind(why);
+      counts.soft[kind] = (counts.soft[kind] ?? 0) + 1;
+      why = null;
+    }
     if (why !== null) {
       const kind = problemKind(why);
       counts.refused[kind] = (counts.refused[kind] ?? 0) + 1;

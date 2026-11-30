@@ -211,12 +211,63 @@ describe("a reply with citations, read", () => {
     expect(r.known).toEqual([]);
     expect(r.refused[0]?.why).toMatch(/^code check \(number\)/);
   });
-  it("a denial dropped is refused, and counted as a denial; a name is counted as a name", () => {
+  it("a denial dropped is only counted, and Known stays; so is a name", () => {
     const d = readCited([text("Depo Ankara'da açıldı.", [cite(p, 2, 3)])], [p], none);
-    expect(d.known).toEqual([]);
-    expect(problemKind(d.refused[0]?.why ?? "")).toBe("denial");
+    expect(d.known).toHaveLength(1);
+    expect(d.counts.soft).toEqual({ denial: 1 });
+    expect(d.counts.refused).toEqual({});
     expect(problemKind('the name "Veli" is not in its fact (as a name)')).toBe("name");
     expect(problemKind("the date 2027-01-01 is not in its fact")).toBe("date");
+  });
+  it("a number or a date found in no cited passage is refused; found in the whole passage or in the title it passes", () => {
+    // 2.500.000 is in block 0, not in the cited block 1: it is in the cited passage, so it passes.
+    const near = readCited(
+      [text("Mektup 2027 yılı sonunda iade edilecektir, tutar 2.500.000 TL.", [cite(p, 1, 2)])],
+      [p],
+      none,
+    );
+    expect(near.known).toHaveLength(1);
+    // 7.000.000 is in no cited passage.
+    const nowhere = readCited(
+      [text("Mektup 2027 yılı sonunda iade edilecektir, tutar 7.000.000 TL.", [cite(p, 1, 2)])],
+      [p],
+      none,
+    );
+    expect(nowhere.known).toEqual([]);
+    expect(nowhere.refused[0]?.why).toMatch(/^code check \(number\)/);
+    // A number of another sent passage does not count: only the passages the sentence cites.
+    const [a, b] = sendPassages([
+      found(BODY, "pid-a"),
+      found("Örnek başka belge: tutar 9.000.000 TL yazıldı ve saklandı.", "pid-b"),
+    ]) as [SentPassage, SentPassage];
+    const other = readCited(
+      [text("Mektup 2027 yılı sonunda iade edilecektir, tutar 9.000.000 TL.", [cite(a, 1, 2)])],
+      [a, b],
+      none,
+    );
+    expect(other.known).toEqual([]);
+    // A date only in the title (the document's date).
+    const dated = readCited(
+      [
+        text("Mektup 2027 yılı sonunda iade edilecektir, belge tarihi 2026-05-04.", [
+          cite(p, 1, 2),
+        ]),
+      ],
+      [p],
+      none,
+    );
+    expect(dated.known).toHaveLength(1);
+    expect(
+      readCited(
+        [
+          text("Mektup 2027 yılı sonunda iade edilecektir, belge tarihi 2026-06-04.", [
+            cite(p, 1, 2),
+          ]),
+        ],
+        [p],
+        none,
+      ).known,
+    ).toEqual([]);
   });
   it("a quote that overlaps a replaced fact's quote is refused", () => {
     const old: SentPassage = { ...p, retired: ["2.500.000 TL olarak belirlendi"] };
@@ -269,7 +320,7 @@ describe("a reply with citations, read", () => {
 
 describe("the first word of a sentence is not read as a name", () => {
   const [p] = sent() as [SentPassage];
-  it("'Mektup' from 'mektup' passes; a real name that the quote does not hold is still refused", () => {
+  it("'Mektup' from 'mektup' passes with no note; a real name the quote does not hold is only counted", () => {
     const ok = readCited(
       [text("Mektup 2027 yılı sonunda iade edilecektir.", [cite(p, 1, 2)])],
       [p],
@@ -281,8 +332,8 @@ describe("the first word of a sentence is not read as a name", () => {
       [p],
       [],
     );
-    expect(bad.known).toEqual([]);
-    expect(bad.refused[0]?.why).toMatch(/^code check \(name\)/);
+    expect(bad.known).toHaveLength(1);
+    expect(bad.counts.soft).toEqual({ name: 1 });
   });
 });
 

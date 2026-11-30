@@ -152,7 +152,7 @@ export async function engineAnswerCheck(
       );
       if (counts) {
         say(
-          `   blocks ${counts.text_blocks}, cited blocks ${counts.cited_blocks}, citations ${counts.citations} (good ${counts.good}, bad ${JSON.stringify(counts.bad)}), code refusals ${JSON.stringify(counts.refused)}, only uncited: ${counts.uncited_only}, says files do not say: ${counts.says_files_do_not_say}`,
+          `   blocks ${counts.text_blocks}, cited blocks ${counts.cited_blocks}, citations ${counts.citations} (good ${counts.good}, bad ${JSON.stringify(counts.bad)}), code refusals ${JSON.stringify(counts.refused)}, name/denial notes ${JSON.stringify(counts.soft)}, only uncited: ${counts.uncited_only}, says files do not say: ${counts.says_files_do_not_say}`,
         );
       }
     }
