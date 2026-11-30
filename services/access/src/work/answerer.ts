@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
-import { type SentPassage, searchResultBlock, sendPassages } from "./passages.js";
+import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
 import { prepareSearch } from "./search-prep.js";
@@ -176,7 +176,14 @@ export const answerer: Handler = async (task, card, tools) => {
     // The ids of the passages the model was given, in order: the scoreboard (C1) counts "right
     // passage found" from them. In `message`, because `error` is cut at 500 characters.
     // "meaning" says whether search by meaning made the list (false: words alone).
-    message: { passages: sent.map((p) => p.id), meaning: prepared.vectors !== null },
+    // The short-search alarm (task B2): "asked" is what the Answerer asks for, "visible" the passages the asker may
+    // see, "short" is true when search by meaning ran and fewer than min(asked, visible) were sent. "meaning_path"
+    // and "index_fallbacks" say how the meaning lists were made (an index list left short is made again exactly).
+    message: sentMessage(
+      sent.map((p) => p.id),
+      prepared.vectors !== null,
+      fetchedPassages,
+    ),
   });
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));

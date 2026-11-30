@@ -1,5 +1,5 @@
 // pnpm engine:load-test --database <name> [--facts 200000] [--small 2000] [--planted 20]
-//   [--no-match 5] [--runs 5] [--cut 60] [--seed 1] [--meaning] [--rewrite-words] [--passages 20000] [--keep] [--out <file>]
+//   [--no-match 5] [--runs 5] [--cut 60] [--seed 1] [--meaning] [--rewrite-words] [--passages 20000] [--keep] [--quick] [--out <file>]
 //
 // Task L1: measures today's search (findFacts) on a Brain of 200,000 made-up "Örnek" facts and one
 // of 2,000, as hq_app. No model call, no money, no change to the search. It makes a database of its
@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
+import { MEANING_DEPTH } from "../services/access/src/data/fuse.js";
 import { createLoadTestData } from "../services/access/src/data/load-test.js";
 import {
   load,
@@ -47,7 +48,8 @@ function args(list: string[]) {
   const flags = new Set<string>();
   for (let i = 0; i < list.length; i++) {
     const a = list[i] ?? "";
-    if (a === "--keep" || a === "--meaning" || a === "--rewrite-words") flags.add(a);
+    if (a === "--keep" || a === "--meaning" || a === "--rewrite-words" || a === "--quick")
+      flags.add(a);
     else if (a.startsWith("--") && list[i + 1] !== undefined) values.set(a, list[++i] as string);
     else throw new Error(`cannot read "${a}"`);
   }
@@ -190,6 +192,43 @@ async function main() {
       say("big Brain, passages (findPassages):");
       passageT = await timeBrain(data, loaded.bigId, loaded.questions, o, "passages");
     }
+    if (passageT.length > 0) {
+      const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+      const sec = (ms: number) => (ms / 1000).toFixed(2);
+      say("big Brain, passages, seconds by part (middle of the questions' middles / slowest):");
+      for (const part of ["rule", "words", "meaning", "mix"] as const) {
+        const per = passageT.map((t) => mid((t.parts ?? []).map((x) => x[part])));
+        say(`  ${part}: ${sec(mid(per))} / ${sec(Math.max(...per))}`);
+      }
+      // Meaning lists with fewer passages than asked: the pass asks MEANING_DEPTH for each vector.
+      const short = passageT.flatMap((t) =>
+        (t.lists ?? []).filter((l) => l.length < MEANING_DEPTH),
+      );
+      say(
+        `  meaning lists with fewer than ${MEANING_DEPTH} passages (short searches): ${short.length} of ${passageT.reduce((n, t) => n + (t.lists ?? []).length, 0)}`,
+      );
+      const pp = loaded.plantedPassageIds;
+      if (o.meaning && pp.some((x) => x !== null)) {
+        const found = loaded.planted.map((_, i) => {
+          const id = pp[i];
+          const t = passageT[i];
+          return (
+            id !== null && id !== undefined && t !== undefined && t.ids.slice(0, 40).includes(id)
+          );
+        });
+        const inMeaning = loaded.planted.map((_, i) => {
+          const id = pp[i];
+          return (
+            id !== null &&
+            id !== undefined &&
+            (passageT[i]?.lists?.[0] ?? []).slice(0, 40).includes(id)
+          );
+        });
+        say(
+          `  planted passages in the best 40: mixed ${found.filter(Boolean).length} of ${o.planted}, meaning list of the question ${inMeaning.filter(Boolean).length} of ${o.planted}`,
+        );
+      }
+    }
     summarize("big", bigT);
     if (passageT.length > 0) summarize("big passages", passageT);
     summarize("small", smallT);
@@ -218,6 +257,13 @@ async function main() {
     say(
       `seal, small Brain: ${seal.smallReturned} different facts came back over all questions; not its own: ${seal.smallNotSmall}; also found in the big Brain: ${seal.smallInBig}; big planted facts in the small Brain: ${seal.bigPlantedInSmall}`,
     );
+    if (flags.has("--quick")) {
+      // --quick: no seal probes and no EXPLAIN (the probes take over 10 minutes at 100,000 passages).
+      say("seal probes and EXPLAIN: not run (--quick)");
+      writeFileSync(out, `${lines.join("\n")}\n`);
+      console.log(`\nresults written to ${out}`);
+      return seal.smallNotSmall + seal.smallInBig + seal.bigPlantedInSmall === 0 ? 0 : 1;
+    }
     const probeSql = readFileSync(join(REPO_ROOT, "db", "probes", "seal.sql"), "utf8");
     const answers = await withClient(url, async (c) => {
       const results = (await c.query(probeSql)) as unknown as { rows: Record<string, unknown>[] }[];

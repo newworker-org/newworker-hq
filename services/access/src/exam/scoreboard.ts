@@ -38,6 +38,8 @@ export type AnswerFacts = {
   sent: SentPassage[] | null;
   /** How many ids the "sent" step names (more than `sent` if a passage is gone from the Brain). */
   sentCount?: number | null;
+  /** What the search could be asked to give for this answer (min of 20 and the passages the asker may see). Left out: 20. */
+  asked?: number | null;
 };
 export type ScoreInput = {
   row: KeyRow;
@@ -204,7 +206,7 @@ export function scoreOne(inputs: ScoreInput[], asked = ASKED_PASSAGES): Tally {
     if (answer && answer.sent === null) t.no_sent_step += 1;
     if (answer?.sent) {
       t.searched += 1;
-      if ((answer.sentCount ?? answer.sent.length) < asked) t.short_searches += 1;
+      if ((answer.sentCount ?? answer.sent.length) < (answer.asked ?? asked)) t.short_searches += 1;
       if (source) {
         const f = piecesFound(source, answer.sent);
         if (!f.checkable) t.not_checkable += 1;

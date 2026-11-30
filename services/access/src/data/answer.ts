@@ -447,19 +447,22 @@ export async function writeAnswer(
       if (done[0]) return { id: done[0].id, already: true };
       throw new Error("the task's answer row is not there");
     }
-    for (const claimId of new Set([...packet.seen, ...(packet.anchors ?? [])])) {
-      await tx.query(
-        "insert into answer_fact (brain_id, answer_id, claim_id, use) values ($1, $2, $3, 'seen')",
-        [brainId, id, claimId],
-      );
-    }
-    for (const u of packet.used) {
-      await tx.query(
-        `insert into answer_fact (brain_id, answer_id, claim_id, use, sentence)
-         values ($1, $2, $3, 'used', $4)`,
-        [brainId, id, u.claimId, u.sentence],
-      );
-    }
+    // One statement for every row (task B2): the rows are the same, in the same order. The statement-level trigger
+    // of a later migration then works the answer's level out once; today's row trigger still does it for each row.
+    const seen = [...new Set([...packet.seen, ...(packet.anchors ?? [])])];
+    await tx.query(
+      `insert into answer_fact (brain_id, answer_id, claim_id, use, sentence)
+       select $1, $2, r.claim_id, r.use, r.sentence
+         from unnest($3::uuid[], $4::text[], $5::int[]) with ordinality as r(claim_id, use, sentence, n)
+        order by r.n`,
+      [
+        brainId,
+        id,
+        [...seen, ...packet.used.map((u) => u.claimId)],
+        [...seen.map(() => "seen"), ...packet.used.map(() => "used")],
+        [...seen.map(() => null), ...packet.used.map((u) => u.sentence)],
+      ],
+    );
     if (packet.gap) {
       await tx.query(
         `insert into claim (brain_id, kind, section_code, short, body, origin, task_id, worker,

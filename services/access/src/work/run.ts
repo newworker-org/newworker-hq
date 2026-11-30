@@ -28,6 +28,7 @@ import type {
   NewStep,
   PacketPassage,
   PassageFact,
+  PassageFound,
   PassageRow,
   PassageSearch,
   TakenTask,
@@ -97,7 +98,10 @@ export type AnswerTools = {
     texts: string | string[],
   ): Promise<{ vector: string; vectors: string[] } | { why: string }>;
   /** The passages the asker may see for these words (src/data/passages.ts). */
-  findPassages(view: AskerView, search: PassageSearch): Promise<{ passages: PacketPassage[] }>;
+  findPassages(
+    view: AskerView,
+    search: PassageSearch,
+  ): Promise<{ passages: PacketPassage[] } & Partial<Omit<PassageFound, "passages">>>;
   /** The live checked facts read from these passages. Never sent to the model (task A6). */
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */

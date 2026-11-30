@@ -136,7 +136,13 @@ export type {
   Warning,
   WrittenStep,
 } from "./money.js";
-export type { PacketPassage, PassageCounts, PassageLists, PassageSearch } from "./passages.js";
+export type {
+  PacketPassage,
+  PassageCounts,
+  PassageFound,
+  PassageLists,
+  PassageSearch,
+} from "./passages.js";
 export type { KeptClaim, RecordInfo } from "./reading.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export type { OpenRun, RunChange, RunReport } from "./runs.js";
