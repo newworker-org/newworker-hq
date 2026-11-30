@@ -23,6 +23,8 @@ export const PASSAGE_AT = [5, 20] as const;
 export const FACT_AT = [5, 20, 40] as const;
 /** The cut word list: each word's first 5 letters. */
 export const CUT_TO = 5;
+/** Own-words facts found in the packet by today's search with meaning on (batch 14 brief: 147 of 148). */
+export const TODAY_OWN_FACTS = 147;
 
 export type Cell = {
   wordWeight: number;
@@ -93,7 +95,9 @@ export function pick(rows: Scored[], all: Cell[] = cells()) {
     (c) => c.wordWeight === 1 && c.k === 60 && c.rewrites === "none" && !c.cut,
   );
   const line = {
-    fact: count(rows, plain, "fact", 40).own_words.hit,
+    // The line the brief names for today's search with meaning on: 147 of 148 own-words facts. The plain cell of
+    // this pass is held to it, or to its own count when that is lower.
+    fact: Math.min(count(rows, plain, "fact", 40).own_words.hit, TODAY_OWN_FACTS),
     passage: count(rows, plain, "passage", 20).own_words.hit,
   };
   const ok = all

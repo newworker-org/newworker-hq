@@ -29,6 +29,8 @@ export type Options = {
   seed: number;
   /** Give every fact made-up meanings, and the planted questions meanings near their fact. */
   meaning?: boolean;
+  /** Each question also gets three made-up rewrites' word lists (the picked search has them). */
+  rewriteWords?: boolean;
   /** Passages to make in the big Brain (records with one fact each linked), for the passage search. 0: none. */
   passages?: number;
   /** A word for the Brains' slugs, so two runs never meet. */
@@ -44,6 +46,8 @@ export type Question = {
   meaning?: string;
   /** The question's meaning, then three made-up rewrites' (only with Options.meaning): four meaning lists. */
   meanings?: string[];
+  /** The words of three made-up rewrites (only with Options.rewriteWords): rotations of the question's words. */
+  alsoWords?: string[][];
 };
 
 export type Loaded = {
@@ -158,6 +162,15 @@ export async function load(data: LoadTestData, o: Options): Promise<Loaded> {
     for (const q of questions) {
       q.meaning ??= vectorText(point());
       q.meanings = [q.meaning, vectorText(point()), vectorText(point()), vectorText(point())];
+      if (o.rewriteWords) {
+        const w = q.search.words;
+        q.alsoWords = [1, 2, 3].map((n) =>
+          [...w.slice(n % Math.max(1, w.length)), ...w.slice(0, n % Math.max(1, w.length))].slice(
+            0,
+            4,
+          ),
+        );
+      }
     }
     o.log(
       `made-up meanings: ${(await data.giveMeanings(bigId, o.seed)) + (await data.giveMeanings(smallId, o.seed))} facts`,
@@ -208,7 +221,10 @@ export async function timeBrain(
     for (let r = 0; r < o.runs; r++) {
       // The meaning: the question's and its three rewrites' (four lists) when the run has them.
       const meaning = q.meanings ?? q.meaning;
-      const search = meaning ? { ...q.search, meaning } : q.search;
+      const search = {
+        ...(meaning ? { ...q.search, meaning } : q.search),
+        ...(q.alsoWords ? { alsoWords: q.alsoWords } : {}),
+      };
       const got =
         kind === "facts"
           ? await data.find(brainId, ASKER, search, o.cutMs)
