@@ -109,7 +109,8 @@ describe("a Known sentence against its fact", () => {
     it("reads Turkish decimal marks: 12,50 is not 1.250", () => {
       expect(one("Örnek A.Ş. hisse başına 12,50 TL dağıttı.", pay)).toBeNull();
       expect(one("Örnek A.Ş. hisse başına 1.250 TL dağıttı.", pay)).toMatch(/number 1250/);
-      expect(one("Örnek A.Ş. hisse başına 12,5 TL dağıttı.", pay)).toMatch(/number/);
+      expect(one("Örnek A.Ş. hisse başına 12,5 TL dağıttı.", pay)).toBeNull(); // zeros at the end say nothing (N2)
+      expect(one("Örnek A.Ş. hisse başına 12 TL dağıttı.", pay)).toMatch(/number 12/);
     });
     it("reads thousands: 1.250 is 1250, and 1,250 is only itself", () => {
       const f = fact("Örnek A.Ş. 1.250 adet sipariş verdi.");
@@ -586,7 +587,7 @@ describe("round 1 of the review: the attacks that passed", () => {
   describe("number words", () => {
     it("refuses a number word the fact does not have, takes the same one", () => {
       expect(pair("Örnek A.Ş. üç ofis açtı.", "Örnek A.Ş. iki ofis açtı.")).toMatch(
-        /number word "iki"/,
+        /number 2 is not/,
       );
       expect(pair("Örnek A.Ş. üç ofis açtı.", "Örnek A.Ş. üç ofis açtı.")).toBeNull();
       expect(pair("Örnek A.Ş. ikinci ofisi açtı.", "Örnek A.Ş. üçüncü ofisi açtı.")).toMatch(
@@ -757,7 +758,7 @@ describe("round 2 of the review: endings, units and number words", () => {
         pair("Örnek A.Ş. ortaklarından üçü ayrıldı.", "Örnek A.Ş. ortaklarından ikisi ayrıldı."),
       ).toMatch(/number word/);
       expect(pair("Örnek A.Ş. üçer kişi gönderdi.", "Örnek A.Ş. ikişer kişi gönderdi.")).toMatch(
-        /number word/,
+        /number 2 is not/,
       );
       expect(pair("Örnek A.Ş. üçü ayrıldı.", "Örnek A.Ş. üçü ayrıldı.")).toBeNull();
       expect(pair("Örnek A.Ş. üç ortak ayrıldı.", "Örnek A.Ş. üçü ayrıldı.")).toBeNull();

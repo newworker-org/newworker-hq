@@ -149,7 +149,13 @@ describe("units in the number test", () => {
       trueTo: null,
       dateBasis: null,
     };
-    expect(sentenceProblem({ sentence: "Örnek A.Ş. 500 ton üretti.", facts: [f] })).toBeNull();
+    // The weight itself is checked on its own (N2); the word after it is the counted word.
+    expect(
+      sentenceProblem({ sentence: "Örnek A.Ş. 500 ton üretim yaptı.", facts: [f] }),
+    ).toBeNull();
+    expect(sentenceProblem({ sentence: "Örnek A.Ş. 500 ton satış yaptı.", facts: [f] })).toMatch(
+      /word "satis"/,
+    );
   });
   it("reads percent in English and pounds as GBP / sterlin", () => {
     expect(

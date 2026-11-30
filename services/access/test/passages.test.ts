@@ -384,6 +384,7 @@ describe("the counts of a reading", () => {
       good: 2,
       bad: { "citation to a block that was not sent": 1 },
       refused: { number: 1 },
+      refused_why: { not_in_passage: 1 },
       known: 1,
       uncited_only: false,
     });
