@@ -10,6 +10,7 @@
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
 -- Probes 154 to 162 came with migration 0007 and stand together in part 6b.
 -- Probes 163 to 169 came with migration 0009 and stand together in part 6c.
+-- Probes 170 to 184 came with migration 0011 and stand together in part 6d.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1151,6 +1152,100 @@ select pg_temp.same('p169 a fact with no meaning is still found by its words',
 reset role;
 rollback to savepoint probe_meaning;
 
+-- ---------- 6d. the word table of the passages, since 0011 ----------
+-- passage_word holds the stored words of every passage, one row each, kept by the database. Brain B's passage
+-- ("Another sentence.") has words too, so a read that crossed Brains would see them. Everything here is undone.
+savepoint probe_words;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select pg_temp.same('p170 the access service in Brain A reads the words of Brain A''s passages, all of them, and none of Brain B''s',
+  ((select count(distinct passage_id) from passage_word) = (select count(*) from passage))::text
+  || ' ' || (select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000b3')
+  || ' ' || (select count(*) from passage_word where brain_id <> current_brain()),
+  'true 0 0');
+select set_config('hq.brain', '', true) as _;
+select pg_temp.same('p171 no Brain named, no words',
+  (select count(*) from passage_word)::text, '0');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p172 the owner with hq.all_brains on reads the words of both Brains',
+  (select count(distinct brain_id) from passage_word)::text, '2');
+select set_config('hq.all_brains', '', true) as _;
+select 'p173 the owner alone reads no word: ' || case
+  when (select rolsuper or rolbypassrls from pg_roles where rolname = current_user) then 'ok (not tested: this server lets the owner skip row rules)'
+  when (select count(*) from passage_word) = 0 then 'ok' else 'LEAK' end;
+select pg_temp.all_fail('p174 the access service cannot write the word table: the database keeps it', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into passage_word (brain_id, passage_id, word, weight) values (current_brain(), '00000000-0000-0000-0000-0000000000a3', 'örnek', 1)$q$,
+  $q$update passage_word set word = 'örnek' where passage_id = '00000000-0000-0000-0000-0000000000a3'$q$,
+  $q$delete from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a3'$q$]);
+select pg_temp.all_fail('p175 the record service cannot read or write the word table', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+  $q$select count(*) from passage_word$q$,
+  $q$insert into passage_word (brain_id, passage_id, word, weight) values (current_brain(), '00000000-0000-0000-0000-0000000000a3', 'örnek', 1)$q$,
+  $q$delete from passage_word$q$]);
+select pg_temp.must_fail('p176 a share link cannot read the word table', '42501', 'hq_share', '',
+  $q$select count(*) from passage_word$q$, 'good-token');
+-- The words of a passage are exactly the stored lists of its text: "words" with weight 1, "words_plain" with 0.5.
+create function pg_temp.words_differ() returns bigint language sql as $$
+  select count(*) from public.passage p
+   where (select array_agg(w.word order by w.word) from public.passage_word w where w.passage_id = p.id and w.weight = 1)
+           is distinct from (select array_agg(x order by x) from unnest(tsvector_to_array(p.words)) x)
+      or (select array_agg(w.word order by w.word) from public.passage_word w where w.passage_id = p.id and w.weight = 0.5)
+           is distinct from (select array_agg(x order by x) from unnest(tsvector_to_array(p.words_plain)) x)
+$$;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p177 every passage''s rows in the word table are its two stored word lists, word for word',
+  pg_temp.words_differ()::text, '0');
+select set_config('hq.all_brains', '', true) as _;
+-- The access service writes a passage and changes a text. The table follows, in the same statement, and the switch
+-- the trigger turns on for its own work is off again after it.
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into passage (id, record_id, body) values
+  ('00000000-0000-0000-0000-0000000000a8', '00000000-0000-0000-0000-0000000000a1', 'Örnek ölçüm cümlesi, yepyeni.');
+select pg_temp.same('p178 a new passage has its words at once, in its own Brain, and hq.all_brains is off again',
+  ((select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a8') > 0)::text
+  || ' ' || (select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a8' and brain_id <> current_brain())
+  || ' ' || coalesce(nullif(current_setting('hq.all_brains', true), ''), 'off'),
+  'true 0 off');
+select set_config('probe.words_before', (select string_agg(word || weight, ' ' order by word, weight) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a3'), true) as _;
+update passage set meaning = array_fill(0.1::real, array[1024])::vector where id = '00000000-0000-0000-0000-0000000000a3';
+update passage set body = body where id = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.same('p179 a new meaning, or the same text written again, leaves the words as they were',
+  (select string_agg(word || weight, ' ' order by word, weight) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a3'),
+  current_setting('probe.words_before'));
+update passage set body = 'Örnek: tamamen başka bir metin.' where id = '00000000-0000-0000-0000-0000000000a3';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p180 a changed text replaces the words, and they match the new text; hq.all_brains was off after the change',
+  pg_temp.words_differ() || ' ' || (select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a3' and word = 'public'),
+  '0 0');
+select set_config('hq.all_brains', '', true) as _;
+-- The record service writes a passage in its Brain: the words come too, in that Brain.
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into passage (id, record_id, body) values
+  ('00000000-0000-0000-0000-0000000000a9', '00000000-0000-0000-0000-0000000000a5', 'Örnek okunmuş dosya metni.');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p181 a passage the record service writes has its words, in its own Brain',
+  ((select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a9' and brain_id = '00000000-0000-0000-0000-00000000000a') > 0)::text
+  || ' ' || (select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a9' and brain_id <> '00000000-0000-0000-0000-00000000000a'),
+  'true 0');
+select set_config('hq.all_brains', '', true) as _;
+-- The erase rights read every Brain's words, and deleting a passage takes its words with it.
+set local role hq_maint;
+select pg_temp.same('p182 the erase rights read the words of every Brain',
+  (select count(distinct brain_id) from passage_word)::text, '2');
+delete from passage where id = '00000000-0000-0000-0000-0000000000a8';
+select pg_temp.same('p183 a deleted passage leaves no word behind',
+  (select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a8')::text, '0');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.must_fail('p184 a word row cannot name a passage of another Brain', '23503', current_user::text, '',
+  $q$insert into passage_word (brain_id, passage_id, word, weight) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b3', 'örnek', 1)$q$);
+select set_config('hq.all_brains', '', true) as _;
+rollback to savepoint probe_words;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -1162,12 +1257,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the twelve knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the thirteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, claim, claim_tie, exam_mark, exam_question, exam_run, passage, record, section_summary, thing, thing_match');
+  'answer, answer_fact, claim, claim_tie, exam_mark, exam_question, exam_run, passage, passage_word, record, section_summary, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -1199,7 +1294,7 @@ select pg_temp.same('p80 every key that holds two rows in one Brain is in place'
   'answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, '
   || 'claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
   || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, '
-  || 'passage_record_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
+  || 'passage_record_same_brain, passage_word_passage_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'
