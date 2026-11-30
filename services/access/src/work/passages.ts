@@ -195,3 +195,18 @@ export function holdsReplacedFact(passage: SentPassage, start: number, end: numb
     findAll(passage.body, r).some((h) => h.start < end && h.end > start),
   );
 }
+
+/** The body of a passage without the places of its retired or replaced facts' quotes (old statements). */
+export function bodyWithoutReplaced(passage: SentPassage): string {
+  const cuts = passage.retired
+    .flatMap((r) => findAll(passage.body, r))
+    .sort((a, b) => a.start - b.start);
+  let out = "";
+  let at = 0;
+  for (const c of cuts) {
+    if (c.end <= at) continue;
+    out += `${passage.body.slice(at, Math.max(at, c.start))} `;
+    at = c.end;
+  }
+  return out + passage.body.slice(at);
+}

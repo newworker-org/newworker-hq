@@ -396,3 +396,34 @@ describe("the counts of a reading", () => {
     expect(readCited([text("Teminat 5 TL.")], [p], []).counts.says_files_do_not_say).toBe(false);
   });
 });
+
+describe("the wider number and date check", () => {
+  it("leaves out the replaced spans: a number of a replaced fact does not pass", () => {
+    const [p] = sendPassages([
+      found(
+        "Örnek Yapı A.Ş. kira bedeli 8.000.000 TL idi. Mektup 2027 yılı sonunda iade edilecektir.",
+      ),
+    ]) as [SentPassage];
+    const old: SentPassage = { ...p, retired: ["kira bedeli 8.000.000 TL idi"] };
+    const say = "Mektup 2027 yılı sonunda iade edilecektir, kira bedeli 8.000.000 TL.";
+    const cited = old.blocks.length - 1;
+    expect(readCited([text(say, [cite(p, cited, cited + 1)])], [p], []).known).toHaveLength(1);
+    const r = readCited([text(say, [cite(old, cited, cited + 1)])], [old], []);
+    expect(r.known).toEqual([]);
+    expect(r.refused[0]?.why).toMatch(/^code check \(number\)/);
+  });
+  it("a date in the title counts only for its own passage", () => {
+    const [a, b] = sendPassages([
+      { ...found(BODY, "pid-a"), recordDate: "2026-05-04" },
+      {
+        ...found("Örnek başka belge yazıldı ve saklandı, tutar yok burada hiç.", "pid-b"),
+        recordDate: "2025-01-02",
+      },
+    ]) as [SentPassage, SentPassage];
+    const say = "Mektup 2027 yılı sonunda iade edilecektir, belge tarihi 2025-01-02.";
+    expect(readCited([text(say, [cite(a, 1, 2)])], [a, b], []).known).toEqual([]);
+    expect(
+      readCited([text(say.replace("2025-01-02", "2026-05-04"), [cite(a, 1, 2)])], [a, b], []).known,
+    ).toHaveLength(1);
+  });
+});

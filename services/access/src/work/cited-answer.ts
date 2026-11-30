@@ -6,6 +6,7 @@
 import type { PassageFact } from "../data/answer-facts.js";
 import { type FactText, sentenceProblem } from "./answer-check.js";
 import {
+  bodyWithoutReplaced,
   type Citation,
   type CitedQuote,
   citedQuote,
@@ -182,7 +183,8 @@ export function readCited(
     // neighbouring sentence of the same passage, which is not made up. Names and denials are
     // counted, not refused (call: the coordinator).
     const cites = [...new Set(quotes.map((q) => q.passage))];
-    const wide = cites.map((c) => `${c.title} ${c.body}`).join(" ");
+    // The places of replaced facts are left out: a number of an old statement makes nothing Known.
+    const wide = cites.map((c) => `${c.title} ${bodyWithoutReplaced(c)}`).join(" ");
     const against = (text: string) =>
       sentenceProblem({ sentence: lowerFirst(sentence, text), facts: [evidence(text)] });
     const hard = (why: string | null) => why !== null && !SOFT.has(problemKind(why));
