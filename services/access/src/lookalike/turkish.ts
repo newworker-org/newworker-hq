@@ -1,4 +1,4 @@
-// Turkish endings after a changed name (task B1b). "Muse'un" must become "Örnek Lale A.Ş.'nin", not
+// Turkish endings after a changed name (task B1b). "Örnek'in" must become "Örnek Lale A.Ş.'nin", not
 // "Örnek Lale A.Ş.'un". The ending of the old name is read as a chain of parts (plural, "his/her",
 // one case), and each part is written again for the new name by vowel harmony. Pure.
 //

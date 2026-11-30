@@ -7,7 +7,7 @@ Branch `t/b1b-lookalikes` (from origin/main 746182e). Nothing in this report is 
 - `pnpm engine:lookalike run --brain <slug> --sources <folder> --out <folder> [--files A26,B09] [--names-only] [--per-file 14] [--seed n]`. The output folder must be outside the repository.
 - `engine:measure typed --questions <file> [--only folded,caps,short] [--brain <slug>]`: folded and caps by code (no key, no database), short by the small model. Files `<stem>.folded.yaml`, `.caps.yaml`, `.short.yaml` beside the source, same guard as Q1 (`exam` or `eval`, outside the repository, mode 0600, flag `wx`: never over a file).
 - Model door: the measurer card got two more kinds of request (`NAMES:` and `SHORT:`), both under the existing job `read`. No new job name, no contract change, no model name in code.
-- `config/runs.yaml`: two named caps, `b1b-lookalikes` 2 and `b1b-short` 0.5 (a config file, not a contract).
+- `config/runs.yaml`: two named caps, `b1b-lookalikes` 0.35 and `b1b-short` 0.15 (a config file, not a contract).
 
 ## Calls of my own (call)
 - Method as recommended: the small model lists names once per file (in pieces of 30,000 characters); code does the rest from seeded pools.
@@ -22,10 +22,16 @@ Branch `t/b1b-lookalikes` (from origin/main 746182e). Nothing in this report is 
 - Short question names: capitalised words (not an opening question word) and acronyms of the source question; the short question must hold one of them by its first five letters. It may not hold a number of two digits or more that the source question does not hold.
 
 ## Checks by code
-Per look-alike, on the finished text, with the same scanner as the swap: no original name (folded, also inside links), no original number, code, year or date, no entity with the name another look-alike of the file gave it, not the original text. A refused one is tried again with another seed (6 tries), counted by kind. Each rule was removed once to see its test fail (name, number, code, date, repeated names, name in a link; short: drops names, adds value, word count; fold of â): every one failed as it should.
+The check is a separate pass (`lookalike/leaks.ts`). It does not use the scanner of the swap, so it cannot share its blind spots. On the finished text, headings, links and list or section numbers included, it refuses a look-alike that still holds:
+- any original name or short form, folded (no Turkish letters, capitals), with or without an ending, with no apostrophe, in a link (no spaces or hyphens). A name under 5 letters counts only when a word boundary, an apostrophe or a readable ending follows.
+- any original number of 2 digits or more, as written (dots, commas, colons are part of it: 1.246, 7,5, 3:16, 3.1.2), its digits alone (2.300 and 2300), and every digit run of 4 or more digits taken apart.
+- any original year 1900 to 2099, as a run of digits with a digit boundary (so also inside a link or a code).
+- any original day and month, with or without a year after it, now written without a year ("10 Mart").
+- the same entity name as another look-alike of the file, or the original text.
+Calls: a full date is checked by its year and by its day and month, not as numbers; runs of under 4 digits are not split (a 2-digit run sits in almost every file). The swap now also changes line-start amounts, years and names inside links, link versions (v1.0), names with no space inside keys (abcgida:), and clock times stay valid (hours 0 to 23, minutes 0 to 59). The reviewer's made-up lines are tests that failed before the fix.
 
 ## Tests
-`test/lookalike.test.ts` (20) and `test/typed.test.ts` (11), made-up "Örnek" data and a temporary `eval` folder; no question file of ours was opened.
+`test/lookalike.test.ts` (30), `test/typed.test.ts` (11) and `test/tags.test.ts` (4), made-up "Örnek" data and a temporary `eval` folder; no question file of ours was opened.
 
 ## Conditions of the control thread
 1. Every look-alike starts with `# Örnek <company> A.Ş. iç belgesi` (its own made-up company, another in every look-alike of the file, never one of the file's other names), and carries that company in its file name: `<n>-ornek-<company>-<kind>.md`. The checks read the text with that line in it. Our 70 originals are untouched.
@@ -35,24 +41,22 @@ Per look-alike, on the finished text, with the same scanner as the swap: no orig
 ## Money and counts
 - Names step (model, job `read`), 69 files, cap $0.35: spent **$0.1265665**. Build of the look-alikes by code: free.
 - Cost measure beforehand: 2 files $0.0016 (12,071 characters); 2 made-up questions $0.00064.
-- Look-alikes made: 965 of 966 asked (69 files x 14). One was given up after 6 tries (a file whose names the swap could not remove from one place: the check refused it every time, as it should). Names replaced and numbers replaced are in the progress file and the run log; the check refused a look-alike before writing in some tries (name_reused 24 plus 35, number_reused 802, date_reused 4 across the two launches), never one was written.
-- First launch found a bug: a code such as SP-02 became SP-27, which reads as the number 27 that the file already holds; 110 look-alikes were refused for it. Fixed (a code may not take a number of the file; a test fails without the fix) and the missing ones were made in a second launch with no model call.
+- Look-alikes made: **966 of 966** (69 files x 14), rebuilt after the review fix from the saved name lists, no model call. Refused by the stronger check and made again with another seed: number_reused 5; given up after 6 tries: 0; files with no names: 0. Names replaced 58,548, numbers 107,982, dates 11,116. Turkish endings fixed 1,554, left 1,540.
+- The review found that the check shared the swap's scanner. Fixed (see Checks by code). The first 965 are kept in `testbrain/lookalikes-superseded-by-fix/`; a partial rebuild made under a weaker check is in `testbrain/lookalikes-partial-weak-check/`. Neither is to be loaded.
 - By kind of document (look-alikes): see the end of this file.
-- Short questions (run later, see the end of this file): the line below was true before that run.
-- (old) Short questions: **not run yet.** The command needs the path of the question file (it is under a guarded `eval` or `exam` folder and I may not look for it). Command: `pnpm engine:run start b1b-short` then `pnpm engine:measure typed --questions <file> --brain <slug>`. Forecast $0.09, up to $0.15 (cap $0.15). Folded and caps need no money.
 
 ## What I did not do
-- The short questions were not run (see above).
+- The read of the 70 texts is an export from `hq_proof4` by a read-only query, kept outside the repository (not a repo runner).
 - Sources (coordinator's ruling): the text of all 70 files is taken from run 4's Brain (`hq_proof4`): its passages joined in order, read with a read-only query. Names, hashes and the kind of document come from the record rows (the kind is my own rule from the title, in a sidecar file). Nothing was fetched again. (An earlier trial fetched the web pages: dropped, not used.) The records hold no `doc_kind`, so the kinds are my own: web company page 11, web project page 11, web practice-area page 3, web third-party listing 2, plan/decisions/review notes 9, technical specification 6, brief and commercial notes 5, register YAML 4, presentation and design 4, contract page (data and intake) 3, policy or notice PDF 3, proposal 3, research note 3, technical book 2, price list and offer book 1. We hold no legal contract between two parties; the three "contract" pages are our own data and intake contracts.
 - One record (Almanac Onboarding) holds 50 characters of text; it gets no look-alike, so 69 files are covered.
 - No model-run test of the database path of the measurer's new kinds (the real path was run by hand on 2 files and 2 questions in a private database, `hq_b1b`).
 - Written-out numbers ("fifty") and sums are not touched.
 
-## Look-alikes by kind of document (965)
+## Look-alikes by kind of document (966)
 - web: company site page: 154
 - web: project page: 154
 - plan, decisions and review notes: 126
-- technical specification: 83
+- technical specification: 84
 - brief and commercial notes: 70
 - register (YAML): 56
 - contract page (data and intake): 42

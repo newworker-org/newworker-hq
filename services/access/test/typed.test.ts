@@ -135,7 +135,7 @@ describe("short", () => {
   };
   it("names of a question: capitals past the first word, an opening name, acronyms; not an opening question word", () => {
     expect(namesOf(src)).toEqual(["Örnek", "İstanbul", "Ofisi"]);
-    expect(namesOf("Hangi sözleşme IDEMA ile imzalandı?")).toEqual(["IDEMA"]);
+    expect(namesOf("Hangi sözleşme ÖRNEKA ile imzalandı?")).toEqual(["ÖRNEKA"]);
     expect(namesOf("kaç gün sürer?")).toEqual([]);
   });
   it("is kept when it has 3 to 6 words and a name", async () => {

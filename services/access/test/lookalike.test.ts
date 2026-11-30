@@ -152,14 +152,14 @@ describe("the swap", () => {
     expect(nums[0]).toBe(nums[1]);
     expect(nums[0]).not.toBe("45");
   });
-  it("leaves list numbers and section numbers alone", () => {
-    const t = analyze("# 3.1 Başlık\n\n12. madde Örnek Vadi. 3.1 bölümüne bak.\n", [
+  it("changes list numbers and section numbers too: an original number may not stay anywhere", () => {
+    const t = analyze("# 3.1.2 Başlık\n\n12. madde Örnek Vadi. 3.1.2 bölümüne bak.\n", [
       ENTITIES[3] as (typeof ENTITIES)[number],
     ]);
     const out = render(t, 1, new Map()).text;
-    expect(out).toContain("# 3.1 Başlık");
-    expect(out).toContain("12. madde");
-    expect(out).toContain("3.1 bölümüne");
+    expect(out).not.toContain("3.1.2");
+    expect(out).not.toContain("12.");
+    expect(out.match(/\d+\.\d+\.\d+/g)?.length).toBe(2);
   });
   it("names in capitals stay in capitals, an English possessive stays", () => {
     const t = analyze("ÖRNEK VADI sözleşmesi. Örnek Vadi's office.", [
@@ -168,6 +168,71 @@ describe("the swap", () => {
     const out = render(t, 1, new Map()).text;
     expect(out).toMatch(/\nÖRNEK [^a-zçğıöşü]+ sözleşmesi/u);
     expect(out).toContain("'s office");
+  });
+});
+
+describe("what the reviewer found: made-up lines that kept an original value", () => {
+  const place = [{ kind: "place" as const, name: "Örnek Vadi", aliases: [] }];
+  const once = (text: string, ents: Parameters<typeof analyze>[1] = place, seed = 1) => {
+    const a = analyze(text, ents);
+    const r = render(a, seed, new Map());
+    return { a, r, why: checkLookalike(a, r.text, r.names, []).map((x) => x.kind) };
+  };
+  it("a line that starts with a year: the year moves", () => {
+    const { r, why } = once("2026. yılda Örnek Vadi büyüdü.\n2027. yılda devam etti.\n");
+    expect(r.text).not.toContain("2026");
+    expect(r.text).not.toContain("2027");
+    expect(why).toEqual([]);
+  });
+  it("a date written 2026.03.01 moves, and stays a valid date", () => {
+    const { r, why } = once("Başlangıç 2026.03.01 tarihinde, Örnek Vadi'de.\n");
+    expect(r.text).not.toContain("2026");
+    const m = /(\d{4})\.(\d{2})\.(\d{2})/.exec(r.text);
+    expect(m).not.toBeNull();
+    expect(Number(m?.[2])).toBeLessThanOrEqual(12);
+    expect(why).toEqual([]);
+  });
+  it("an amount that equals a section number changes", () => {
+    const { r, why } = once("## 2.1 Ücret\n\n2.1 milyon TL ödenir. Örnek Vadi.\n");
+    expect(r.text).not.toContain("2.1 ");
+    expect(why).toEqual([]);
+  });
+  it("amounts at the start of a line change, every copy", () => {
+    const { r, why } = once("1.246 kullanıcı Örnek Vadi'de.\nAyrıca 1.246 lisans.\n9.750 TL.\n");
+    expect(r.text).not.toContain("1.246");
+    expect(r.text).not.toContain("9.750");
+    expect(why).toEqual([]);
+  });
+  it("a short name with a Turkish ending and no apostrophe is swapped", () => {
+    const ents = [{ kind: "person" as const, name: "Ökus", aliases: [] }];
+    const { r, why } = once("Ökusin evi var. Ökusden haber geldi. Ökus geldi.\n", ents);
+    expect(r.text).not.toMatch(/Ökus/);
+    expect(why).toEqual([]);
+  });
+  it("the check refuses a short name with an ending and no apostrophe that is left", () => {
+    const ents = [{ kind: "person" as const, name: "Ökus", aliases: [] }];
+    const a = analyze("Ökus geldi.\n", ents);
+    const bad = "# Örnek Lale A.Ş. iç belgesi\n\nÖkusin evi var.\n";
+    expect(checkLookalike(a, bad, [], []).map((x) => x.kind)).toContain("name_reused");
+  });
+  it("years and numbers inside links move", () => {
+    const { r, why } = once(
+      "Bak: https://blog.example/yazi/2025/10/01/baslik?p=48213 Örnek Vadi.\n",
+    );
+    expect(r.text).not.toContain("2025");
+    expect(r.text).not.toContain("48213");
+    expect(why).toEqual([]);
+  });
+  it("clock times stay valid times", () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const { r, why } = once("Toplantı 3:16 PM ve 23:08, 9:05 AM. Örnek Vadi.\n", place, seed);
+      for (const m of r.text.matchAll(/(\d{1,2}):(\d{2})/g)) {
+        expect(Number(m[2])).toBeLessThanOrEqual(59);
+        expect(Number(m[1])).toBeLessThanOrEqual(23);
+      }
+      expect(r.text).not.toMatch(/\b3:16|23:08|9:05/);
+      expect(why).toEqual([]);
+    }
   });
 });
 
@@ -200,12 +265,15 @@ describe("the check", () => {
   it("refuses a name left in a link", () => {
     expect(kinds(`${good.text}\nhttps://x.ornekvadi.com/a`)).toContain("name_reused");
   });
-  it("refuses a reused number, code, year and date", () => {
+  it("refuses a reused number, year and day-and-month", () => {
     expect(kinds(`${good.text}\nTutar 45.000,50 TL`)).toContain("number_reused");
-    expect(kinds(`${good.text}\nKod SM-1999-001`)).toContain("code_reused");
-    expect(kinds(`${good.text}\nYıl 2026`)).toContain("date_reused");
-    expect(kinds(`${good.text}\nTarih 12.03.2026`)).toContain("date_reused");
-    expect(kinds(`${good.text}\nTarih 10 Mart 2027`)).toContain("date_reused");
+    expect(kinds(`${good.text}\nKod SM-1999-001`)).toContain("number_reused");
+    expect(kinds(`${good.text}\nYıl 2026`)).toContain("year_reused");
+    expect(kinds(`${good.text}\nTarih 12.03.2026`)).toContain("year_reused");
+    expect(kinds(`${good.text}\nTarih 10 Mart`)).toContain("date_reused");
+    expect(kinds(`${good.text}\nsite https://x.example/a/2022/b`)).toContain("year_reused");
+    expect(kinds(`${good.text}\n7,5 puan`)).toContain("number_reused");
+    expect(kinds(`${good.text}\n1234 ve 1.234`)).toContain("number_reused");
   });
   it("refuses the original and a look-alike that gives an entity the name another one gave it", () => {
     expect(kinds(TEXT)).toContain("same_text");

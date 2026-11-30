@@ -203,7 +203,9 @@ export async function runLookalikes(
         const ownerWord = flat(r.names.at(-1)?.word ?? "x").replace(/[^a-z0-9]+/g, "-");
         const kindWord = (info?.kind ?? "doc").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
         // Its own made-up company is in the file name; the first line of the text says whose paper it is.
-        const fileName = `${n}-ornek-${ownerWord}-${kindWord}.md`;
+        const fileName = `${n}-ornek-${ownerWord}-${kindWord}.md`
+          .replace(/-+\.md$/, ".md")
+          .replace(/-{2,}/g, "-");
         if ((await readdir(dir)).some((f) => f.startsWith(`${n}-`))) return false;
         try {
           await writeFile(join(dir, fileName), r.text, { flag: "wx", mode: 0o644 });

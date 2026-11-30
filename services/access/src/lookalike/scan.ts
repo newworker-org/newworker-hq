@@ -18,7 +18,7 @@ import { escapeRe, flat } from "./flat.js";
 
 export type Part = { kind: "day" | "month" | "mname" | "year"; start: number; end: number };
 export type Span = {
-  kind: "url" | "date" | "monthyear" | "dm" | "year" | "number" | "code";
+  kind: "url" | "date" | "monthyear" | "dm" | "year" | "number" | "code" | "dotted" | "time";
   start: number;
   end: number;
   text: string;
@@ -124,7 +124,8 @@ export const MONTH_WRITE = {
   },
 };
 
-const monthIndex = new Map<string, number>();
+/** The month words (folded) with their number: the check reads day and month from them on its own. */
+export const monthIndex = new Map<string, number>();
 for (const table of [TR_FULL, TR_ABBR, EN_FULL, EN_ABBR]) {
   table.forEach((n, i) => {
     monthIndex.set(n, i + 1);
@@ -164,6 +165,13 @@ type Pattern = {
   year?: number;
 };
 const dates: Pattern[] = [
+  {
+    re: /(?<![\d.])((?:19|20)\d{2})[./](\d{1,2})[./](\d{1,2})(?![\d])/dgu,
+    kind: "date",
+    year: 1,
+    month: 2,
+    day: 3,
+  },
   { re: /(?<![\d.-])(\d{4})-(\d{2})-(\d{2})(?![\d])/dgu, kind: "date", year: 1, month: 2, day: 3 },
   {
     re: new RegExp(`(?<![\\d.])(\\d{1,2})([./])(\\d{1,2})\\2${YEAR4}(?![\\d])`, "gdu"),
@@ -266,9 +274,6 @@ const CURRENCY = /[₺$€£]/;
 const URL_RE =
   /https?:\/\/[^\s<>"')\]]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|global|istanbul|tr|io|co|app|dev|ai|info|biz|edu|gov|tv|me|xyz)\b(?:\/[^\s<>"')\]]*)?/giu;
 
-const MARKER_RE = /^[ \t]{0,6}(?:>\s*)?(?:[-*+]\s+)?(\d+)[.)](?=\s)/gmu;
-const SECTION_RE = /^[ \t]{0,6}(?:#{1,6}[ \t]+|\*\*)?(\d+(?:\.\d+)+)\.?(?=\s|\*)/gmu;
-
 /** The spans of a text to change, left to right, none overlapping. */
 export function scan(text: string): Span[] {
   const f = flat(text);
@@ -288,16 +293,13 @@ export function scan(text: string): Span[] {
     mark(start, start + raw.length);
     out.push({ kind: "url", start, end: start + raw.length, text: raw });
   }
-  const protectedSections = new Set<string>();
-  for (const m of text.matchAll(MARKER_RE)) {
-    const start = (m.index as number) + m[0].length - 1 - (m[1] as string).length;
-    mark(start, start + (m[1] as string).length);
-  }
-  for (const m of text.matchAll(SECTION_RE)) {
-    const num = m[1] as string;
-    protectedSections.add(num);
-    const start = (m.index as number) + m[0].indexOf(num);
-    mark(start, start + num.length);
+  // Clock times (3:16 PM, 25 minutes past is no time): kept as valid times.
+  for (const m of f.matchAll(/(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?![\d:])/gu)) {
+    const start = m.index as number;
+    const end = start + m[0].length;
+    if (!free(start, end)) continue;
+    mark(start, end);
+    out.push({ kind: "time", start, end, text: text.slice(start, end) });
   }
 
   for (const p of dates) {
@@ -345,9 +347,7 @@ export function scan(text: string): Span[] {
   }
 
   // Years alone.
-  for (const m of f.matchAll(
-    new RegExp(`(?<![\\p{L}\\p{N}_.,])${YEAR4}(?![\\p{N}]|[.,]\\d)`, "gu"),
-  )) {
+  for (const m of f.matchAll(new RegExp(`(?<![\\d])${YEAR4}(?![\\d])`, "gu"))) {
     const start = m.index as number;
     if (!free(start, start + 4)) continue;
     mark(start, start + 4);
@@ -361,8 +361,14 @@ export function scan(text: string): Span[] {
     if (!free(start, end)) continue;
     const t = m[0];
     const style = styleOf(t);
-    if (style === null) continue; // 3.1.2 and the like: a section or a version
-    if (protectedSections.has(t)) continue;
+    if (style === null) {
+      // 3.1.2 and the like: a section or a version. It is changed too (a number of the original may not stay).
+      if (t.replace(/\D/g, "").length >= 2) {
+        mark(start, end);
+        out.push({ kind: "dotted", start, end, text: t });
+      }
+      continue;
+    }
     if (/^0\d+$/.test(t)) {
       // 001, 007: a code with its zeros, not an amount.
       mark(start, end);
@@ -380,6 +386,14 @@ export function scan(text: string): Span[] {
     if (digits < 2 && !pct && !money && !unit) continue;
     mark(start, end);
     out.push({ kind: "number", start, end, text: t });
+  }
+  // A version or section written after letters (v1.3, SP-1.2 is a dotted number after a hyphen already): changed as a dotted number.
+  for (const m of f.matchAll(/(?<=[\p{L}_])\d+(?:[.,]\d+)+/gu)) {
+    const start = m.index as number;
+    const end = start + m[0].length;
+    if (!free(start, end)) continue;
+    mark(start, end);
+    out.push({ kind: "dotted", start, end, text: text.slice(start, end) });
   }
   // Codes: two digits or more after a letter.
   for (const m of f.matchAll(/(?<=[\p{L}_])\d{2,}/gu)) {
