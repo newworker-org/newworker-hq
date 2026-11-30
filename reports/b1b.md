@@ -38,7 +38,8 @@ Per look-alike, on the finished text, with the same scanner as the swap: no orig
 - Look-alikes made: 965 of 966 asked (69 files x 14). One was given up after 6 tries (a file whose names the swap could not remove from one place: the check refused it every time, as it should). Names replaced and numbers replaced are in the progress file and the run log; the check refused a look-alike before writing in some tries (name_reused 24 plus 35, number_reused 802, date_reused 4 across the two launches), never one was written.
 - First launch found a bug: a code such as SP-02 became SP-27, which reads as the number 27 that the file already holds; 110 look-alikes were refused for it. Fixed (a code may not take a number of the file; a test fails without the fix) and the missing ones were made in a second launch with no model call.
 - By kind of document (look-alikes): see the end of this file.
-- Short questions: **not run yet.** The command needs the path of the question file (it is under a guarded `eval` or `exam` folder and I may not look for it). Command: `pnpm engine:run start b1b-short` then `pnpm engine:measure typed --questions <file> --brain <slug>`. Forecast $0.09, up to $0.15 (cap $0.15). Folded and caps need no money.
+- Short questions (run later, see the end of this file): the line below was true before that run.
+- (old) Short questions: **not run yet.** The command needs the path of the question file (it is under a guarded `eval` or `exam` folder and I may not look for it). Command: `pnpm engine:run start b1b-short` then `pnpm engine:measure typed --questions <file> --brain <slug>`. Forecast $0.09, up to $0.15 (cap $0.15). Folded and caps need no money.
 
 ## What I did not do
 - The short questions were not run (see above).
@@ -65,3 +66,8 @@ Per look-alike, on the finished text, with the same scanner as the swap: no orig
 - price list and offer book: 14
 
 The kinds are my own rule from the record title (the records hold no kind). We hold no legal contract between two parties; the "contract page" kind is our own data and intake contracts.
+
+## Typed questions run (Q1 file of 272 questions)
+- folded: 272 written; caps: 272 written; short: 239 of 272 made. Skipped by code: drops_names 27, word_count 6, adds_value 0, no_reply 0, not_run 0.
+- Short spend: **$0.0551597** of the $0.15 cap. Folded and caps cost nothing.
+- Files sit beside the source in its guarded folder (`<stem>.folded.yaml`, `.caps.yaml`, `.short.yaml`), mode 0600. I did not open any of them.
