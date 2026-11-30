@@ -100,6 +100,7 @@ import {
   stopQueuedTask,
   stopRun,
 } from "./runs.js";
+import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
@@ -448,6 +449,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     writeMeanings: (brainId: string, kind: MeaningKind, rows: { id: string; vector: string }[]) =>
       work(pool, (tx) => writeMeanings(tx, brainId, kind, rows)),
     meaningCounts: (brainId: string) => work(pool, (tx) => meaningCounts(tx, brainId)),
+    recordsWithoutFact: (brainId: string, limit: number) =>
+      work(pool, (tx) => recordsWithoutFact(tx, brainId, limit)),
+    writeTitleFacts: (
+      brainId: string,
+      section: string,
+      facts: Parameters<typeof writeTitleFacts>[3],
+    ) => work(pool, (tx) => writeTitleFacts(tx, brainId, section, facts)),
     staleFileRecords: (brainId: string) => work(pool, (tx) => staleFileRecords(tx, brainId)),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),

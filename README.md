@@ -175,6 +175,8 @@ there every request needs a good Access token, also with a session cookie.
 
 ```sh
 pnpm file:keep <brain-slug> <file-or-folder>   # keep them: step 1 of a file drop
+pnpm file:keep <brain-slug> <file-or-folder> --passages-only   # the same, and no Reader task follows (big test Brains)
+pnpm file:title-facts <brain> --test-brain <brain>   # test Brain only: one code-made title fact for each passages-only record
 pnpm record:run                                # read them: step 2. Leave it running
 ```
 
@@ -237,6 +239,9 @@ Needs pgvector in PostgreSQL (migration 0009). `scripts/db-local.sh start` makes
 pnpm meaning:fetch                       # once: BGE-M3 (2.3 GB) from Hugging Face, checked by sha256
 pnpm meaning:serve                       # the model on 127.0.0.1:8790 (HQ_MEANING_URL in .env)
 pnpm meaning:fill --brain <slug>         # give a Brain's facts and passages their meaning. Safe to repeat
+pnpm meaning:shares export <brain> --dir <folder> [--shares <n>]   # cut the passages with no meaning into share files
+pnpm meaning:shares work <share number> --dir <folder>   # work one share out: needs no database, only the meaning server
+pnpm meaning:shares import <brain> --dir <folder>   # put the vectors back (refuses another model, build or changed text)
 ```
 
 The Answerer uses meaning when `HQ_MEANING_URL` is set and `config/search.yaml` says `meaning: true`. Otherwise it searches by words alone.
