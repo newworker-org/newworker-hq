@@ -70,4 +70,4 @@ The kinds are my own rule from the record title (the records hold no kind). We h
 ## Typed questions run (Q1 file of 272 questions)
 - folded: 272 written; caps: 272 written; short: 239 of 272 made. Skipped by code: drops_names 27, word_count 6, adds_value 0, no_reply 0, not_run 0.
 - Short spend: **$0.0551597** of the $0.15 cap. Folded and caps cost nothing.
-- Files sit beside the source in its guarded folder (`<stem>.folded.yaml`, `.caps.yaml`, `.short.yaml`), mode 0600. I did not open any of them.
+- Files sit beside the source in its guarded folder (`<stem>.folded.yaml`, `.caps.yaml`, `.short.yaml`). The code asks for mode 0600; the network mount shows 644 for every file there (the mount does not keep modes). I did not open any of them.
