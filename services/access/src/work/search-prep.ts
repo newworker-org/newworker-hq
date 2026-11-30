@@ -34,11 +34,6 @@ export type Prepared = {
   vectors: string[] | null;
   /** The words of each rewrite, when the setting asks for them to be searched by words too. */
   alsoWords: string[][];
-  /**
-   * Whether the rewrites' numbers are in "vectors": true, or false when rewrites were made and their meaning call was
-   * refused or failed (the question's own numbers still stand), or null when no rewrite was searched by meaning.
-   */
-  rewritesMeaning: boolean | null;
 };
 
 /** Three rewrites of the question, or none. A rewrite that cannot be read adds nothing: a step says why. */
@@ -123,26 +118,14 @@ export async function prepareSearch(
   const rewrites = rewritten?.value ?? [];
   let meant = own.value;
   let msRewrites: number | null = null;
-  let rewritesMeaning: boolean | null = null;
   // The question is first: when the server is off or refuses for it, nothing is added.
   if (!("why" in meant) && rewrites.length > 0) {
     const more = await timed(() => tools.brain.answers.meaningOf(rewrites));
     msRewrites = more.ms;
-    if ("why" in more.value) {
-      // Coordinator's call: the question's numbers stand (a good vector is not dropped); the rewrites go without
-      // meaning, a step says why, and the `sent` step says so too (rewrites_meaning: false).
-      await tools.step({
-        kind: "note",
-        verb: "skipped",
-        state: "skipped",
-        target: "rewrites",
-        error: `the rewrites were not searched by meaning, the question's own meaning was kept: ${more.value.why}`,
-      });
-      rewritesMeaning = false;
-    } else {
-      rewritesMeaning = true;
-      meant = { vector: meant.vector, vectors: [...meant.vectors, ...more.value.vectors] };
-    }
+    // One refusal drops every meaning, as when one call made all the numbers: the words alone do the work and the
+    // step below says why (control thread's ruling, task P2).
+    if ("why" in more.value) meant = more.value;
+    else meant = { vector: meant.vector, vectors: [...meant.vectors, ...more.value.vectors] };
   }
   if ("why" in meant && meant.why !== "off") {
     await tools.step({
@@ -158,7 +141,6 @@ export async function prepareSearch(
     rewrites,
     vectors: "vectors" in meant ? meant.vectors : null,
     alsoWords: "vectors" in meant && search.rewriteWords ? rewrites.map((r) => wordsOf(r)) : [],
-    rewritesMeaning,
     ms: {
       total: Date.now() - from,
       sort: sort.ms,

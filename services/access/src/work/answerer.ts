@@ -175,13 +175,8 @@ export const answerer: Handler = async (task, card, tools) => {
     state: "ok",
     // The ids of the passages the model was given, in order: the scoreboard (C1) counts "right
     // passage found" from them. In `message`, because `error` is cut at 500 characters.
-    // "meaning" says whether search by meaning made the list (false: words alone). "rewrites_meaning": whether the
-    // rewrites were searched by meaning too (false: only the question was; null: no rewrite was searched by meaning).
-    message: {
-      passages: sent.map((p) => p.id),
-      meaning: prepared.vectors !== null,
-      rewrites_meaning: prepared.rewritesMeaning,
-    },
+    // "meaning" says whether search by meaning made the list (false: words alone).
+    message: { passages: sent.map((p) => p.id), meaning: prepared.vectors !== null },
   });
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));

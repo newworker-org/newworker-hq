@@ -78,22 +78,21 @@ describe("prepareSearch", () => {
     expect(p.vectors).toHaveLength(4);
     expect(p.ms.total).toBeGreaterThanOrEqual(0);
     expect(p.ms.meaningRewrites).not.toBeNull();
-    expect(p.rewritesMeaning).toBe(true);
     expect(p.rewrites).toHaveLength(3);
     expect(p.alsoWords).toEqual([]);
   });
 
-  it("when the rewrites' numbers are refused, the question's numbers stand and a step says so", async () => {
+  it("when the rewrites' numbers are refused, no meaning is used (words only) and a step says so", async () => {
     const f = fakeTools(answerFor, true);
     const p = await prepareSearch(f.tools, "SORT card", "Örnek izin?", {
       ...ON,
       rewriteWords: true,
     });
-    expect(p.vectors).toEqual(["[0]"]);
-    expect(p.rewritesMeaning).toBe(false);
-    // The rewrites' words are still searched; only their meaning is missing.
-    expect(p.alsoWords).toHaveLength(3);
-    expect(f.steps.some((s) => /not searched by meaning/.test(s.error ?? ""))).toBe(true);
+    expect(p.vectors).toBeNull();
+    expect(p.alsoWords).toEqual([]);
+    expect(
+      f.steps.some((s) => /search by meaning was not used, words only/.test(s.error ?? "")),
+    ).toBe(true);
   });
 
   it("gives each rewrite's words only when the setting asks", async () => {

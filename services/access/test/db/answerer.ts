@@ -223,7 +223,6 @@ export function answerTests() {
         message: {
           passages: string[];
           meaning?: boolean;
-          rewrites_meaning?: boolean | null;
         } | null;
       }>(
         "select message from run_step where task_id = $1 and verb = 'sent' and target = 'passages'",
@@ -838,7 +837,7 @@ export function answerTests() {
         expect(starts("REWRITE:")).toHaveLength(1);
         // Weight 0 and the rewrite's meaning: the passage about leave comes first, though the question shares no word.
         expect(sentStep(on)[0]).toBe(holiday.passage);
-        expect(on.sentMessage).toMatchObject({ meaning: true, rewrites_meaning: true });
+        expect(on.sentMessage).toMatchObject({ meaning: true });
         // An unreadable rewrite reply: the question's own lists still run, and a step says so.
         said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" }, rewrite: "no json" };
         embedded.length = 0;
@@ -846,9 +845,8 @@ export function answerTests() {
         expect(bad.ran).toMatchObject({ kind: "ran", state: "done" });
         expect(embedded).toEqual([1]);
         expect(bad.steps.some((x) => /rewrites were not used/.test(x.error ?? ""))).toBe(true);
-        expect(bad.sentMessage).toMatchObject({ meaning: true, rewrites_meaning: null });
-        // The rewrites' meaning call is refused: the question's own meaning stays, a step says so, and the
-        // `sent` step says only the question was searched by meaning (coordinator's call).
+        expect(bad.sentMessage).toMatchObject({ meaning: true });
+        // The rewrites' meaning call fails: no meaning is used at all.
         deps = {
           ...deps,
           meaning: {
@@ -862,11 +860,10 @@ export function answerTests() {
         said = { sort: { names: [], words: ["Dinlenme"], kind: "lookup" } };
         const half = await ask({ question: "Dinlenme hakkı nedir?" });
         expect(half.ran).toMatchObject({ kind: "ran", state: "done" });
-        expect(half.sentMessage).toMatchObject({ meaning: true, rewrites_meaning: false });
+        // Words only, as before (control thread's ruling): the `sent` step says meaning false and a step says why.
+        expect(half.sentMessage).toMatchObject({ meaning: false });
         expect(
-          half.steps.some((x) =>
-            /not searched by meaning, the question's own meaning was kept/.test(x.error ?? ""),
-          ),
+          half.steps.some((x) => /search by meaning was not used, words only/.test(x.error ?? "")),
         ).toBe(true);
       } finally {
         deps = saved;
