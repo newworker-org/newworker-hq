@@ -15,5 +15,7 @@ facts:
   word_weight: 1
   k: 20
 passages:
-  word_weight: 1
+  # 0.5 (task I1b): with the index read at ef_search 1000 the right passage is in the best 20 for more questions on all four
+  # forms at 5,000 files and at 70 (reports/i1.md). Counted without rewrites; with rewrites four word lists are mixed.
+  word_weight: 0.5
   k: 20

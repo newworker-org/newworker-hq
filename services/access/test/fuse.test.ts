@@ -104,6 +104,11 @@ describe("config/search.yaml", () => {
     expect(c.facts.k).toBeGreaterThan(0);
     expect(c.passages.wordWeight).toBeGreaterThanOrEqual(0);
   });
+  it("holds the picked weights: passages 0.5 (task I1b), facts 1", () => {
+    const c = readSearchConfig();
+    expect(c.passages.wordWeight).toBe(0.5);
+    expect(c.facts.wordWeight).toBe(1);
+  });
   const read = (text: string) => {
     const file = join(mkdtempSync(join(tmpdir(), "ornek-search-")), "search.yaml");
     writeFileSync(file, text);

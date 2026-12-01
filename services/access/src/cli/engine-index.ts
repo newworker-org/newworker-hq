@@ -18,6 +18,8 @@ import { nodePool } from "../platform/node.js";
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const FLAGS = [
   "--tags",
+  "--flags-from",
+  "--flags-out",
   "--brain",
   "--questions",
   "--level",
@@ -28,7 +30,7 @@ const FLAGS = [
   "--weights",
 ];
 const USAGE =
-  "Use: pnpm engine:index --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--label <name>] [--ef 100,200,500,1000] [--depth 100,200,500] [--weights 1,0.5,0.25,0] [--no-exact]";
+  "Use: pnpm engine:index --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--label <name>] [--ef 100,200,500,1000] [--depth 100,200,500] [--weights 1,0.5,0.25,0] [--no-exact] [--split --tags <file.tsv> [--flags-out <file>] [--flags-from <file>]]";
 
 const numbers = (s: string | undefined, fallback: number[]) =>
   s === undefined ? fallback : s.split(",").map((x) => Number(x.trim()));
@@ -108,6 +110,8 @@ export async function engineIndex(
           tags,
           settings: settingsOf(efs, depths, exact),
           weight: weights[0] ?? 1,
+          flagsFrom: v.get("--flags-from"),
+          flagsOut: v.get("--flags-out"),
         },
         say,
       );
