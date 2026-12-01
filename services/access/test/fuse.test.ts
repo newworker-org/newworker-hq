@@ -116,6 +116,12 @@ describe("config/search.yaml", () => {
   };
   const good =
     "meaning: true\nrewrites: true\nfacts: {word_weight: 0.25, k: 20}\npassages: {word_weight: 0.5, k: 60}\n";
+  it("takes owner_lift only from the fixed grid (task O1)", () => {
+    for (const ok of ["0", "0.025", String(1 / 60), String(1 / 30)])
+      expect(read(`${good}owner_lift: ${ok}\n`).ownerLift).toBeCloseTo(Number(ok), 9);
+    for (const bad of ["0.01", "0.05", "-0.025", ".nan", "1"])
+      expect(() => read(`${good}owner_lift: ${bad}\n`)).toThrow();
+  });
   it("is read from the file: weights, k and rewrites, for facts and passages each", () => {
     expect(read(good)).toEqual({
       meaning: true,

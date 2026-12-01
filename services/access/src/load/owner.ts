@@ -20,8 +20,8 @@ export const TAIL_CHARS = 400;
 export type OwnerMeta = { names: string[]; bodies: string[]; build: string; from: string | null };
 export type Tier = "own" | "other" | "unknown";
 
-const COMPANY_G = new RegExp(`((?:${WORD}\\s+){1,5}(?:${GOLD_FORMS}))(?![\\p{L}])`, "gu");
-const BODY_G = new RegExp(`((?:${WORD}\\s+){0,4}(?:${BODY_FORMS}))(?![\\p{L}])`, "gu");
+const COMPANY_G = new RegExp(`((?:${WORD}[ \\t]+){1,5}(?:${GOLD_FORMS}))(?![\\p{L}])`, "gu");
+const BODY_G = new RegExp(`((?:${WORD}[ \\t]+){0,4}(?:${BODY_FORMS}))(?![\\p{L}])`, "gu");
 
 const FORM_WORDS = new Set([
   "a",
@@ -65,7 +65,8 @@ export function partyKey(name: string): string | null {
   return w.join(" ");
 }
 
-const cap = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, NAME_CHARS);
+// The end of a long name is kept: the company form and the name come last.
+const cap = (s: string) => s.replace(/\s+/g, " ").trim().slice(-NAME_CHARS);
 
 function collect(re: RegExp, text: string, into: string[]) {
   for (const m of text.matchAll(re)) {
@@ -140,11 +141,32 @@ export function brainKeys(
   return keys;
 }
 
+/**
+ * Does the stored name end with this party: the key's words are the last words of the name's core, in a row. A letterhead
+ * or title may put words before the company ("Sayın Örnek Kavak Yazılım A.Ş."): the company is still the one it ends with.
+ */
+export function nameHasKey(name: string, key: string): boolean {
+  const core = coreWords(name).join(" ");
+  return core === key || core.endsWith(` ${key}`);
+}
+
+const hasAnyKey = (names: string[], keys: Set<string>) =>
+  names.some((n) => [...keys].some((k) => nameHasKey(n, k)));
+
+/** The four lift strengths, set before any run. Nothing else is accepted (config loader and --owner-b). */
+export const OWNER_GRID = [0, 1 / 60, 1 / 40, 1 / 30] as const;
+/** The grid value a number stands for (the usage line prints 0.0167, 0.025 and 0.0333), or null: refused. */
+export function gridValue(x: number): number | null {
+  if (!Number.isFinite(x)) return null;
+  const hit = OWNER_GRID.find((g) => Math.abs(g - x) < 1e-9 || (g > 0 && Math.abs(g - x) < 5e-5));
+  return hit === undefined ? null : hit;
+}
+
 /** The tier of a paper. Only a company form makes it "other"; a body alone is "not known". */
 export function tierOf(owner: OwnerMeta | null, own: Set<string>): Tier {
   if (!owner) return "unknown";
   const all = [...owner.names, ...owner.bodies];
-  if (all.some((n) => own.has(partyKey(n) ?? "\0"))) return "own";
+  if (hasAnyKey(all, own)) return "own";
   return owner.names.length > 0 ? "other" : "unknown";
 }
 
@@ -192,7 +214,7 @@ export function leanOf(question: string, own: Set<string>, candidates: (OwnerMet
 export function liftOf(tier: Tier, owner: OwnerMeta | null, lean: Lean, b: number): number {
   if (lean.mode === "nobody") return tier === "own" ? b : tier === "unknown" ? b / 2 : 0;
   const all = owner ? [...owner.names, ...owner.bodies] : [];
-  return all.some((n) => lean.keys.has(partyKey(n) ?? "\0")) ? b : 0;
+  return hasAnyKey(all, lean.keys) ? b : 0;
 }
 
 /** The one sentence the Answerer's prompt gets when the issuer tag is on (config/search.yaml, owner_tag). */

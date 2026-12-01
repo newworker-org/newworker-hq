@@ -4,12 +4,16 @@ import { fuse } from "../src/data/fuse.js";
 import {
   brainKeys,
   findOwner,
+  type Lean,
   leanAllowed,
   leanOf,
   liftList,
+  liftOf,
+  nameHasKey,
   partyKey,
   questionNames,
   saysWeOur,
+  type Tier,
   tierOf,
   withoutTitle,
 } from "../src/load/owner.js";
@@ -61,7 +65,7 @@ describe("findOwner", () => {
     const o = findOwner(
       {
         title: "Örnek Bakanlığı İmar Yönetmeliği",
-        first: "SAĞLIK BAKANLIĞI YÖNETMELİĞİ\nMadde 1",
+        first: "ÖRNEK SAĞLIK BAKANLIĞI YÖNETMELİĞİ\nMadde 1",
         last: null,
       },
       null,
@@ -169,7 +173,7 @@ describe("saysWeOur (notes only)", () => {
 describe("the lift table", () => {
   const ownP = findOwner({ title: null, first: "Örnek Kavak Yazılım A.Ş.", last: null }, null);
   const otherP = findOwner({ title: null, first: "Örnek Çınar Lojistik A.Ş.", last: null }, null);
-  const lawP = findOwner({ title: null, first: "SAĞLIK BAKANLIĞI", last: null }, null);
+  const lawP = findOwner({ title: null, first: "ÖRNEK SAĞLIK BAKANLIĞI", last: null }, null);
   const metas = new Map([
     ["own", ownP],
     ["other", otherP],
@@ -193,7 +197,9 @@ describe("the lift table", () => {
     expect(order("Kavak Yazılım iade kuralı", 0.2, ["other", "none", "own"])[0]).toBe("own");
   });
   it("names a body: its papers rise", () => {
-    expect(order("Sağlık Bakanlığı yönetmeliği", 0.2, ["other", "none", "law"])[0]).toBe("law");
+    expect(order("Örnek Sağlık Bakanlığı yönetmeliği", 0.2, ["other", "none", "law"])[0]).toBe(
+      "law",
+    );
   });
   it("b of 0 leaves the list as it was, and nothing is dropped", () => {
     expect(order("iade kuralı", 0)).toEqual(["other", "none", "law", "own"]);
@@ -300,5 +306,107 @@ describe("the issuer tag and the loop round", () => {
       log: (l) => lines.push(l),
     });
     expect(lines[0]).toMatch(/failed/);
+  });
+});
+
+describe("a capitalised word before our name does not make our paper another firm's (review fix 1)", () => {
+  const cases: [string, string][] = [
+    ["a title with words before the name", "Hizmet Sözleşmesi Örnek Kavak Yazılım A.Ş."],
+    ["a letterhead in capitals", "TEKLİF FORMU ÖRNEK KAVAK YAZILIM A.Ş."],
+    ["a form of address", "Sayın Örnek Kavak Yazılım A.Ş. Yetkilisi"],
+    ["a line before the name", "Merkez\nÖrnek Kavak Yazılım A.Ş."],
+    ["a signature with no comma", "Saygılarımızla\nÖrnek Kavak Yazılım A.Ş."],
+  ];
+  for (const [what, text] of cases) {
+    it(`${what}: own, and a question that names ours lifts it`, () => {
+      const o = findOwner({ title: null, first: text, last: null }, null);
+      expect(tierOf(o, own)).toBe("own");
+      const lean = leanOf("Kavak Yazılım iade kuralı nedir?", own, [o]);
+      expect(liftOf("own", o, lean, 0.1)).toBe(0.1);
+    });
+  }
+  it("a name never runs across a line break", () => {
+    const o = findOwner(
+      { title: null, first: "Merkez\nÖrnek Kavak Yazılım A.Ş.", last: null },
+      null,
+    );
+    expect(o.names).toEqual(["Örnek Kavak Yazılım A.Ş."]);
+  });
+  it("another firm stays other", () => {
+    const o = findOwner(
+      { title: null, first: "Sayın Örnek Çınar Lojistik A.Ş.", last: null },
+      null,
+    );
+    expect(tierOf(o, own)).toBe("other");
+  });
+  it("the Brain's own name must end the stored name, not sit in its middle", () => {
+    expect(nameHasKey("Örnek Kavak Yazılım A.Ş.", "ornek kavak yazilim")).toBe(true);
+    expect(nameHasKey("Hizmet Örnek Kavak Yazılım A.Ş.", "ornek kavak yazilim")).toBe(true);
+    expect(nameHasKey("Örnek Kavak Yazılım Lojistik A.Ş.", "ornek kavak yazilim")).toBe(false);
+  });
+});
+
+describe("the lift table, every cell exact, and never below zero (review fix 3)", () => {
+  const ownP = findOwner({ title: null, first: "Örnek Kavak Yazılım A.Ş.", last: null }, null);
+  const otherP = findOwner({ title: null, first: "Örnek Çınar Lojistik A.Ş.", last: null }, null);
+  const lawP = findOwner({ title: null, first: "ÖRNEK SAĞLIK BAKANLIĞI", last: null }, null);
+  const b = 0.03;
+  const nobody = { mode: "nobody" } as const;
+  const named = (q: string) => leanOf(q, own, [ownP, otherP, lawP]);
+  const cells: [string, Tier, ReturnType<typeof findOwner> | null, Lean, number][] = [
+    ["own, names nobody", "own", ownP, nobody, b],
+    ["other, names nobody", "other", otherP, nobody, 0],
+    ["not known, names nobody", "unknown", null, nobody, b / 2],
+    ["a body, names nobody", "unknown", lawP, nobody, b / 2],
+    ["own, names ours", "own", ownP, named("Kavak Yazılım iade"), b],
+    ["other, names ours", "other", otherP, named("Kavak Yazılım iade"), 0],
+    ["not known, names ours", "unknown", null, named("Kavak Yazılım iade"), 0],
+    ["own, names another", "own", ownP, named("Örnek Çınar Lojistik iade"), 0],
+    ["other, names it", "other", otherP, named("Örnek Çınar Lojistik iade"), b],
+    ["other, names a second firm", "other", otherP, named("Örnek Sağlık Bakanlığı iade"), 0],
+    ["not known, names it (a body)", "unknown", lawP, named("Örnek Sağlık Bakanlığı iade"), b],
+    ["not known, names another", "unknown", null, named("Örnek Çınar Lojistik iade"), 0],
+  ];
+  for (const [what, tier, owner, lean, want] of cells) {
+    it(what, () => {
+      const got = liftOf(tier, owner, lean, b);
+      expect(got).toBeCloseTo(want, 12);
+      expect(got).toBeGreaterThanOrEqual(0);
+    });
+  }
+  it("no list is ever moved down by the lift: every paper's score is its own or more", () => {
+    const tiers = new Map([
+      ["a", { tier: "own" as Tier, owner: ownP }],
+      ["b", { tier: "other" as Tier, owner: otherP }],
+    ]);
+    // "b" is first; the lift cannot take score from it, so "a" passes it only by a gain of its own.
+    const list = [
+      { id: "b", score: 0.05 },
+      { id: "a", score: 0.049 },
+    ];
+    expect(liftList(list, tiers, nobody, 0.002).map((x) => x.id)).toEqual(["a", "b"]);
+    expect(liftList(list, tiers, nobody, 0.0006).map((x) => x.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("the fixed grid (review fix 2)", () => {
+  it("holds four values, and --owner-b takes nothing else", async () => {
+    const { gridValue, OWNER_GRID } = await import("../src/load/owner.js");
+    expect(OWNER_GRID).toHaveLength(4);
+    for (const ok of [0, 1 / 60, 0.0167, 0.025, 1 / 30, 0.0333])
+      expect(gridValue(ok)).not.toBeNull();
+    for (const bad of [0.01, 0.05, 1, -0.025, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(gridValue(bad)).toBeNull();
+  });
+  it("engine:measure found refuses another --owner-b with status 2", async () => {
+    const { engineMeasure } = await import("../src/cli/engine-measure.js");
+    const lines: string[] = [];
+    const status = await engineMeasure(
+      {},
+      ["found", "--no-rewrites", "--brain", "x", "--questions", "q.yaml", "--owner-b", "0.07"],
+      (l) => lines.push(l),
+    );
+    expect(status).toBe(2);
+    expect(lines.join(" ")).toMatch(/--owner-b takes only/);
   });
 });

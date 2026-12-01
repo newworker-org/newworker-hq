@@ -607,6 +607,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
         },
         async ownerTagOfPassages(passageIds) {
           await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.ownerTags(brainId(), passageIds);
         },
         async lineOfPassages(passageIds) {

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { createMeasureData } from "../data/measure.js";
 import { FIXED_SEED } from "../exam/random.js";
+import { gridValue } from "../load/owner.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { labelOf, ranks } from "../measure/ranks.js";
@@ -232,6 +233,13 @@ async function freeFound(
   },
   say: (line: string) => void,
 ): Promise<number> {
+  const ownerB = a.v.has("--owner-b") ? gridValue(Number(a.v.get("--owner-b"))) : undefined;
+  if (ownerB === null) {
+    say(
+      "--owner-b takes only 0, 1/60, 1/40 or 1/30 (0.0167, 0.025, 0.0333). Nothing was searched.",
+    );
+    return 2;
+  }
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -268,7 +276,7 @@ async function freeFound(
         sections: a.sections,
         tags,
         label: a.v.get("--label"),
-        ownerB: a.v.has("--owner-b") ? Number(a.v.get("--owner-b")) : undefined,
+        ownerB: ownerB ?? undefined,
       },
       say,
     );
