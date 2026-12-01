@@ -8,7 +8,7 @@ import { fold } from "../work/fold.js";
 import { type SentPassage, sendPassages } from "../work/passages.js";
 import type { Tools } from "../work/run.js";
 import { judgeOwner, pairAllowed } from "./owner.js";
-import { linkSentence, newestOf, type PaperLink, pickExtras } from "./sentence.js";
+import { chainSentence, linkSentence, newestOf, type PaperLink, pickExtras } from "./sentence.js";
 
 const wordsOf = (t: string) =>
   fold(t)
@@ -18,8 +18,8 @@ const wordsOf = (t: string) =>
 /** Links still allowed now: the owner is judged again (a new alias may forbid an old link). */
 export function allowedLinks(links: readonly PaperLink[]): PaperLink[] {
   return links.filter((l) => {
-    const names = l.brainNames ?? [];
-    return pairAllowed(judgeOwner(l.oldMeta, names), judgeOwner(l.newMeta, names), true);
+    const own = new Set(l.ownKeys ?? []);
+    return pairAllowed(judgeOwner(l.oldMeta, own), judgeOwner(l.newMeta, own), true);
   });
 }
 
@@ -50,7 +50,8 @@ export async function linkNotes(
   for (const [record, at] of rank) {
     const newest = newestOf(record, byOld);
     if (newest) {
-      notes.push(linkSentence(newest.link, "old"));
+      // The paper in the answer is the first of the chain, whatever the last link says: "A was replaced, through B, by C".
+      notes.push(chainSentence(newest));
       wanted.push({
         rank: at,
         proof: newest.link.proofPassageId,

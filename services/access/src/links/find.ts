@@ -50,7 +50,8 @@ const stated = (r: ScanRecord) => (r.dateBasis === "stated" ? r.docDate : null);
 export function findLinks(args: {
   records: readonly ScanRecord[];
   replacePassages: readonly ReplacePassage[];
-  brainNames: readonly string[];
+  /** The Brain's own party keys (O1's `brainKeys`). */
+  own: ReadonlySet<string>;
   /** Limit to the families of these records (a changed file). Null: all. */
   only?: ReadonlySet<string> | null;
 }): FindResult {
@@ -80,17 +81,10 @@ export function findLinks(args: {
           other: ScanRecord,
         ): { info: PaperInfo; hits: (ReplaceHit & { passageId: string })[] } => {
           const mark = versionMark(r.firstBody);
-          const markAt = mark
-            ? /(?:v|ver|versiyon|s[uü]r[uü]m|rev|revizyon)\.?\s*\.?\s*\d/iu.exec(r.firstBody)
-            : null;
           const markProof =
-            markAt && r.firstPassageId
+            mark && r.firstPassageId
               ? (() => {
-                  const q = sentenceAround(
-                    r.firstBody,
-                    markAt.index,
-                    markAt.index + markAt[0].length,
-                  );
+                  const q = sentenceAround(r.firstBody, mark.index, mark.index + mark.length);
                   return q.quote.split(/\s+/).length >= 3 ? { ...q, namesOther: false } : null;
                 })()
               : null;
@@ -103,7 +97,7 @@ export function findLinks(args: {
               title: r.title,
               docKind: r.docKind,
               statedDate: stated(r),
-              version: mark,
+              version: mark?.numbers ?? null,
               markProof,
             },
             hits,
@@ -128,8 +122,8 @@ export function findLinks(args: {
         const olderRec = newerRec === a ? b : a;
         const hasMarkOrWords = verdict.by !== "date" || verdict.proof !== null;
         const ownerOk = pairAllowed(
-          judgeOwner(olderRec.meta, args.brainNames),
-          judgeOwner(newerRec.meta, args.brainNames),
+          judgeOwner(olderRec.meta, args.own),
+          judgeOwner(newerRec.meta, args.own),
           hasMarkOrWords,
         );
         if (!ownerOk) {

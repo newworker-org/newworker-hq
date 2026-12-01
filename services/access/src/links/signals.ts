@@ -23,12 +23,16 @@ export function familyKey(title: string): string | null {
 }
 
 /** A version mark in the first text: "v2.1", "Rev. 3", "Sürüm 4". Answers its numbers, or null. */
-export function versionMark(text: string): number[] | null {
+export function versionMark(
+  text: string,
+): { numbers: number[]; index: number; length: number } | null {
   const m =
     /(?:\bv|\bver\.?|versiyon|s[uü]r[uü]m|\brev\.?|revizyon)\s*\.?\s*(\d+(?:\.\d+)*)/iu.exec(
       text.slice(0, 1500),
     );
-  return m?.[1] ? m[1].split(".").map(Number) : null;
+  return m?.[1]
+    ? { numbers: m[1].split(".").map(Number), index: m.index, length: m[0].length }
+    : null;
 }
 
 export function compareVersions(a: number[], b: number[]): number {
@@ -199,13 +203,15 @@ export function decidePair(args: {
       };
     }
     // A newer date alone is not enough: the newer paper must also say it replaces something.
-    if (inNewer.length > 0)
+    // Only a hit that names the other paper (its title or date) counts: "yürürlükten kaldırılmıştır" alone may be
+    // about any other regulation.
+    if (inNewer.some((h) => h.namesOther))
       return {
         link: true,
         older: ordered.older,
         newer: ordered.newer,
         by: "date",
-        proof: inNewer[0] ?? null,
+        proof: inNewer.find((h) => h.namesOther) ?? null,
       };
     return { link: false, why: "date only", askModel: true };
   }

@@ -11,10 +11,10 @@ export type PaperLink = {
   proofPassageId: string | null;
   /** True once the Checker held it. A code-made draft is told as "(not checked)". */
   checked: boolean;
-  /** record.meta of both papers and the Brain's own names, so the owner is judged again at answer time. */
+  /** record.meta of both papers and the Brain's own party keys (O1's `brainKeys`), so the owner is judged again at answer time. */
   oldMeta?: unknown;
   newMeta?: unknown;
-  brainNames?: string[];
+  ownKeys?: string[];
 };
 
 export const TITLE_MAX = 80;
@@ -36,10 +36,13 @@ const quoted = (t: string) => {
 export function newestOf(
   recordId: string,
   byOld: ReadonlyMap<string, readonly PaperLink[]>,
-): { link: PaperLink; steps: number } | null {
+): { link: PaperLink; first: PaperLink; via: string[]; steps: number; checked: boolean } | null {
   const seen = new Set([recordId]);
   let at = recordId;
+  let first: PaperLink | null = null;
   let last: PaperLink | null = null;
+  const via: string[] = [];
+  let checked = true;
   for (let i = 0; i < CHAIN_MAX; i++) {
     const next = byOld.get(at) ?? [];
     if (next.length === 0) break;
@@ -47,21 +50,34 @@ export function newestOf(
     const l = next[0] as PaperLink;
     if (seen.has(l.newRecordId)) return null;
     seen.add(l.newRecordId);
+    if (last) via.push(last.newTitle);
+    checked = checked && l.checked;
+    first ??= l;
     last = l;
     at = l.newRecordId;
   }
-  return last ? { link: last, steps: seen.size - 1 } : null;
+  return first && last ? { link: last, first, via, steps: seen.size - 1, checked } : null;
 }
 
 /** "This paper X (older) was replaced on D by Y." plus what to do with it. Null date: "at a date the papers do not state". */
-export function linkSentence(l: PaperLink, role: "old" | "new"): string {
+export function linkSentence(
+  l: PaperLink,
+  role: "old" | "new",
+  via: readonly string[] = [],
+): string {
+  const through = via.length > 0 ? `, through ${via.map(quoted).join(", ")},` : "";
   const when = l.date ? `on ${l.date}` : "(the papers do not state the date)";
   const tail = l.checked ? "" : " (link found by code, not checked)";
   const use =
     " For what is current now, use the newer paper, and say in the answer which paper is newer and since when. The older paper stays a true record of its time.";
   return role === "old"
-    ? `Note on the paper ${quoted(l.oldTitle)}: it was replaced ${when} by ${quoted(l.newTitle)}.${tail}${use}`
+    ? `Note on the paper ${quoted(l.oldTitle)}: it was replaced${through} ${when} by ${quoted(l.newTitle)}.${tail}${use}`
     : `Note on the paper ${quoted(l.newTitle)}: it replaced ${quoted(l.oldTitle)} ${when}.${tail}${use}`;
+}
+
+/** The sentence for the first paper of a chain: "A was replaced, through B, on D (the last link's date) by C". */
+export function chainSentence(n: NonNullable<ReturnType<typeof newestOf>>): string {
+  return linkSentence({ ...n.link, oldTitle: n.first.oldTitle, checked: n.checked }, "old", n.via);
 }
 
 /** Which passages to add beyond the best 20: the proof passage first, then the newer paper's best passage. Max 2 in all. */

@@ -8,6 +8,16 @@ import { createData } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
+const PHRASES = [
+  "Bu liste yerine geçer.",
+  "Bu liste yerine geçmek üzere hazırlandı.",
+  "Eski liste yürürlükten kaldırılmıştır.",
+  "(Değişik: 12.03.2025 tarihli karar ile) yeni hüküm.",
+  "Eski liste iptal edilmiştir.",
+  "This list supersedes the old one.",
+  "This list replaces the old one.",
+];
+
 const pool = nodePool(ACCESS_URL, () => {});
 const data = createData(pool);
 afterAll(() => pool.end());
@@ -16,7 +26,7 @@ let brain = "";
 const rec: Record<string, string> = {};
 const pas: Record<string, string> = {};
 
-async function makeRecord(key: string, title: string, level: number, area: string) {
+async function makeRecord(key: string, title: string, level: number, area: string, text?: string) {
   rec[key] = (
     await asOwner<{ id: string }>(
       `insert into record (brain_id, kind, origin, title, state, sha256, sensitivity, sorted_by) values ($1, 'file', 'upload', $2, 'read', $3, 1, 'rule') returning id::text`,
@@ -27,7 +37,7 @@ async function makeRecord(key: string, title: string, level: number, area: strin
   pas[key] = (
     await asOwner<{ id: string }>(
       `insert into passage (brain_id, record_id, body, start_char, end_char, sensitivity) values ($1, $2, $3, 0, 40, 1) returning id::text`,
-      [brain, rec[key], `Örnek metin ${title}, Madde 1, fiyat kuralları burada yazılıdır.`],
+      [brain, rec[key], text ?? `Örnek metin ${title}, Madde 1, fiyat kuralları burada yazılıdır.`],
       true,
     )
   )[0]?.id as string;
@@ -51,6 +61,16 @@ beforeAll(async () => {
   await makeRecord("newA", "Örnek Liste Sürüm 2", 1, "D");
   await makeRecord("hiB", "Örnek Gizli Liste Sürüm 3", 4, "D");
   await makeRecord("otherArea", "Örnek Liste Sürüm 4", 1, "B");
+  await makeRecord("secretOld", "Örnek Sır Liste Sürüm 1", 4, "D");
+  await makeRecord("secretNew", "Örnek Sır Liste Sürüm 2", 4, "D");
+  for (const [i, phrase] of PHRASES.entries())
+    await makeRecord(
+      `ph${i}`,
+      `Örnek Karar ${i}`,
+      1,
+      "D",
+      `Örnek karar metni. ${phrase} Başka söz yok burada.`,
+    );
 });
 
 const link = (o: string, n: string) => ({
@@ -115,5 +135,42 @@ describe("writing and reading links", () => {
     );
     const q = await data.retiredQuotes(brain, [pas.newA as string]);
     expect(q.get(pas.newA as string) ?? []).toEqual([]);
+  });
+
+  it("F6e: a link between two level-4 records is seen by a level-4 asker only, and no title leaks below", async () => {
+    const r = await data.writeLink(brain, link("secretOld", "secretNew"));
+    expect(r.written).toBe(true);
+    const low = await data.linksSeenBy(brain, { level: 2, sections: ["D"] }, [
+      rec.secretOld as string,
+      rec.secretNew as string,
+    ]);
+    expect(low).toEqual([]);
+    const high = await data.linksSeenBy(brain, { level: 4, sections: ["D"] }, [
+      rec.secretOld as string,
+    ]);
+    expect(high).toHaveLength(1);
+  });
+  it("F6f: extraPassages returns nothing above the asker's level or outside their areas", async () => {
+    const ids = [pas.hiB, pas.secretOld, pas.otherArea] as string[];
+    expect(await data.extraPassages(brain, { level: 2, sections: ["D"] }, { ids })).toEqual([]);
+    const ok = await data.extraPassages(
+      brain,
+      { level: 2, sections: ["D"] },
+      { ids: [pas.oldA as string] },
+    );
+    expect(ok.map((p) => p.id)).toEqual([pas.oldA]);
+    expect(
+      await data.extraPassages(
+        brain,
+        { level: 2, sections: ["D"] },
+        { recordIds: [rec.hiB as string, rec.otherArea as string] },
+      ),
+    ).toEqual([]);
+  });
+  it("F2: every replace phrase is found in the stored word form", async () => {
+    const found = new Set((await data.replaceWordPassages(brain, null)).map((p) => p.id));
+    for (const [i, phrase] of PHRASES.entries()) {
+      expect(found.has(pas[`ph${i}`] as string), phrase).toBe(true);
+    }
   });
 });

@@ -37,15 +37,21 @@ export async function scanRecords(tx: Tx, brainId: string): Promise<ScanRecord[]
   );
 }
 
-/** Word starts (folded, as stored in passage_word) that open the replace phrases. The phrase itself is checked in code. */
-const STARTS = [
-  "yürürlük%",
-  "kaldırıl%",
-  "yerine%",
-  "değişik%",
-  "supersede%",
-  "replace%",
-  "iptal%",
+/**
+ * The rarest word of each replace phrase, as written. The stored word list is stemmed by the `turkish` text search
+ * ("yerine geçer" is stored as yer + geçer), so these are turned into stored form IN SQL with the same function,
+ * and cannot drift from it. "yerine" is not used (its stem "yer" is everywhere); "geçer" and "geçmek" are.
+ * The phrase itself is checked in code afterwards.
+ */
+export const REPLACE_WORDS = [
+  "yürürlükten",
+  "kaldırılmıştır",
+  "geçer",
+  "geçmek",
+  "değişik",
+  "supersedes",
+  "replaces",
+  "iptal",
 ];
 
 export type ReplacePassage = { id: string; recordId: string; body: string };
@@ -61,8 +67,8 @@ export async function replaceWordPassages(
       `select p.id::text as id, p.record_id::text as "recordId", p.body
          from passage p
         where p.brain_id = $1 and ($3::uuid[] is null or p.record_id = any($3::uuid[]))
-          and p.id in (select w.passage_id from passage_word w where w.brain_id = $1 and w.word like any($2::text[]))`,
-      [brainId, STARTS, recordIds],
+          and p.id in (select w.passage_id from passage_word w where w.brain_id = $1 and w.word = any((select tsvector_to_array(to_tsvector('turkish', array_to_string($2::text[], ' '))))))`,
+      [brainId, REPLACE_WORDS, recordIds],
     ),
   );
 }

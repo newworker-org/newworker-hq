@@ -42,7 +42,11 @@ export async function linksCommand(
       data.scanRecords(brain.id),
       data.replaceWordPassages(brain.id, null),
     ]);
-    const found = findLinks({ records, replacePassages, brainNames: [brain.name] });
+    const found = findLinks({
+      records,
+      replacePassages,
+      own: new Set(await data.ownKeysOf(brain.id)),
+    });
     say(
       `links: ${records.length} records, ${found.families} families with 2 or more, ${found.pairs} pairs; ` +
         `to link ${found.planned.length} (date ${found.planned.filter((p) => p.by === "date").length}, version ${found.planned.filter((p) => p.by === "version").length}, words ${found.planned.filter((p) => p.by === "words").length}); ` +

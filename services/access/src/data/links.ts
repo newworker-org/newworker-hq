@@ -4,6 +4,7 @@
 
 import { CHAIN_MAX, type PaperLink } from "../links/sentence.js";
 import type { AskerView } from "./answer.js";
+import { ownerRead } from "./owner.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export const RELATION = "replaced_by";
@@ -47,10 +48,7 @@ export async function linksSeenBy(
   if (recordIds.length === 0) return [];
   return inBrain(tx, brainId, async () => {
     const found = new Map<string, PaperLink>();
-    const names = await tx.query<{ name: string }>(`select name from brain where id = $1`, [
-      brainId,
-    ]);
-    const brainNames = names.map((n) => n.name);
+    const ownKeys = [...(await ownerRead(tx, brainId, [])).own];
     let frontier = [...new Set(recordIds)];
     const done = new Set<string>();
     for (let round = 0; round < CHAIN_MAX && frontier.length > 0; round++) {
@@ -80,7 +78,7 @@ export async function linksSeenBy(
       }
       frontier = [...new Set(next)];
     }
-    return [...found.values()].map((l) => ({ ...l, brainNames }));
+    return [...found.values()].map((l) => ({ ...l, ownKeys }));
   });
 }
 

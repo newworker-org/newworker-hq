@@ -3,7 +3,13 @@ import type { ReplacePassage, ScanRecord } from "../src/data/links-scan.js";
 import { allowedLinks } from "../src/links/answer-side.js";
 import { findLinks } from "../src/links/find.js";
 import { judgeOwner, pairAllowed } from "../src/links/owner.js";
-import { linkSentence, newestOf, type PaperLink, pickExtras } from "../src/links/sentence.js";
+import {
+  chainSentence,
+  linkSentence,
+  newestOf,
+  type PaperLink,
+  pickExtras,
+} from "../src/links/sentence.js";
 import { decidePair, familyKey, replaceHits, versionMark } from "../src/links/signals.js";
 import {
   capPairs,
@@ -12,7 +18,9 @@ import {
   replyHolds,
   STEP_B_DEFAULT,
 } from "../src/links/step-b.js";
+import { brainKeys } from "../src/load/owner.js";
 
+const OWN = brainKeys("Örnek Foo A.Ş.", [{ name: "Örnek Foo A.Ş.", aliases: ["Foo Yazılım"] }]);
 const rec = (id: string, over: Partial<ScanRecord> = {}): ScanRecord => ({
   id,
   title: "Örnek Fiyat Listesi Yönergesi",
@@ -36,7 +44,7 @@ describe("family key and marks", () => {
     expect(familyKey("Fatura 12")).toBeNull();
   });
   it("reads a version mark", () => {
-    expect(versionMark("Fiyat Listesi Sürüm 2.1 yürürlüktedir")).toEqual([2, 1]);
+    expect(versionMark("Fiyat Listesi Sürüm 2.1 yürürlüktedir")?.numbers).toEqual([2, 1]);
     expect(versionMark("hiçbir şey")).toBeNull();
   });
 });
@@ -72,7 +80,7 @@ describe("replace phrases", () => {
 });
 
 describe("owner rule", () => {
-  const names = ["Örnek Foo A.Ş."];
+  const names = OWN;
   const own = judgeOwner({ owner: { names: ["ÖRNEK FOO Anonim Şirketi"], bodies: [] } }, names);
   const other = judgeOwner({ owner: { names: ["Örnek Bar Ltd. Şti."], bodies: [] } }, names);
   const other2 = judgeOwner({ owner: { names: ["Örnek Baz Ltd. Şti."], bodies: [] } }, names);
@@ -105,7 +113,7 @@ describe("finding links", () => {
     const b = rec("b", {
       firstBody: "Örnek Fiyat Listesi Yönergesi Sürüm 2.0. Fiyat ve indirim kurallarını gösterir.",
     });
-    const r = findLinks({ records: [a, b], replacePassages: [], brainNames: ["Örnek Foo"] });
+    const r = findLinks({ records: [a, b], replacePassages: [], own: OWN });
     expect(r.planned).toHaveLength(1);
     expect(r.planned[0]).toMatchObject({ oldRecordId: "a", newRecordId: "b", by: "version" });
   });
@@ -118,14 +126,14 @@ describe("finding links", () => {
       meta: { owner: { names: ["Örnek Bar Ltd. Şti."], bodies: [] } },
       firstBody: "Örnek Fiyat Listesi Yönergesi Sürüm 2.0. Fiyat ve indirim kurallarını gösterir.",
     });
-    const r = findLinks({ records: [a, b], replacePassages: [], brainNames: ["Örnek Foo A.Ş."] });
+    const r = findLinks({ records: [a, b], replacePassages: [], own: OWN });
     expect(r.planned).toHaveLength(0);
     expect(r.gaps).toHaveLength(1);
   });
   it("a newer date alone is no link; it goes to Step B", () => {
     const a = rec("a", { docDate: "2024-01-01", dateBasis: "stated" });
     const b = rec("b", { docDate: "2025-01-01", dateBasis: "stated" });
-    const r = findLinks({ records: [a, b], replacePassages: [], brainNames: [] });
+    const r = findLinks({ records: [a, b], replacePassages: [], own: OWN });
     expect(r.planned).toHaveLength(0);
     expect(r.needsModel).toHaveLength(1);
   });
@@ -137,7 +145,7 @@ describe("finding links", () => {
     const r = findLinks({
       records: [a, b],
       replacePassages: [replaceIn("b", body)],
-      brainNames: [],
+      own: OWN,
     });
     expect(r.planned).toHaveLength(1);
     expect(r.planned[0]?.date).toBe("2025-01-01");
@@ -147,23 +155,19 @@ describe("finding links", () => {
     const months = ["01", "02", "03", "04", "05", "06", "07"].map((m) =>
       rec(`m${m}`, { docKind: "invoice", docDate: `2025-${m}-01`, dateBasis: "stated" }),
     );
-    expect(
-      findLinks({ records: months, replacePassages: [], brainNames: [] }).planned,
-    ).toHaveLength(0);
+    expect(findLinks({ records: months, replacePassages: [], own: OWN }).planned).toHaveLength(0);
     // Not periodic by kind, but a big family: only replace words naming the other paper.
     const reports = months.map((m, i) => ({
       ...m,
       docKind: "report",
       firstBody: `${m.firstBody} Sürüm ${i + 1}.0`,
     }));
-    expect(
-      findLinks({ records: reports, replacePassages: [], brainNames: [] }).planned,
-    ).toHaveLength(0);
+    expect(findLinks({ records: reports, replacePassages: [], own: OWN }).planned).toHaveLength(0);
   });
   it("same file twice (same SHA) is not a pair", () => {
     const a = rec("a", { sha256: "x", firstBody: "Sürüm 1.0 fiyat kuralları ve indirim şartları" });
     const b = rec("b", { sha256: "x", firstBody: "Sürüm 2.0 fiyat kuralları ve indirim şartları" });
-    expect(findLinks({ records: [a, b], replacePassages: [], brainNames: [] }).pairs).toBe(0);
+    expect(findLinks({ records: [a, b], replacePassages: [], own: OWN }).pairs).toBe(0);
   });
   it("decidePair: different words are no pair", () => {
     const info = (id: string) => ({
@@ -225,12 +229,12 @@ describe("the sentence", () => {
     const mine = l("a", "b", {
       oldMeta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
       newMeta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
-      brainNames: ["Örnek Foo A.Ş."],
+      ownKeys: [...OWN],
     });
     const gone = l("a", "b", {
       oldMeta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
       newMeta: { owner: { names: ["Örnek Bar Ltd."], bodies: [] } },
-      brainNames: ["Örnek Foo A.Ş."],
+      ownKeys: [...OWN],
     });
     expect(allowedLinks([mine, gone])).toEqual([mine]);
   });
@@ -290,5 +294,107 @@ describe("Step B", () => {
     expect(out).toHaveLength(5);
     expect(out.filter((p) => p.family === "f1")).toHaveLength(3);
     expect(pairShaKey("x", "y")).toBe(pairShaKey("y", "x"));
+  });
+});
+
+// Rules that must bite: each test below fails when its rule is taken out (the trials are in the PR report).
+describe("rules that must bite", () => {
+  const ver = (n: string) =>
+    `Örnek Fiyat Listesi Yönergesi Sürüm ${n}. Fiyat ve indirim kurallarını gösterir.`;
+  const find = (records: ScanRecord[], replacePassages: ReplacePassage[] = []) =>
+    findLinks({ records, replacePassages, own: OWN });
+
+  it("(a) two invoices of one family are no link, even with version marks", () => {
+    const a = rec("a", { docKind: "invoice", firstBody: ver("1.0") });
+    const b = rec("b", { docKind: "invoice", firstBody: ver("2.0") });
+    expect(find([a, b]).planned).toHaveLength(0);
+  });
+  it("(b) six reports with version marks and no dates are no link (big family)", () => {
+    const rs = [1, 2, 3, 4, 5, 6].map((i) => rec(`r${i}`, { firstBody: ver(`${i}.0`) }));
+    expect(find(rs).planned).toHaveLength(0);
+    // and five (not big) do link
+    expect(find(rs.slice(0, 5)).planned.length).toBeGreaterThan(0);
+  });
+  it("(c) one family, version marks, different words: no link", () => {
+    const a = rec("a", {
+      firstBody:
+        "Örnek Fiyat Listesi Yönergesi Sürüm 1.0. Kargo teslimat bölgeleri süreleri depo sevkiyat araç şoför rota harita lojistik paket zarf koli palet.",
+    });
+    const b = rec("b", {
+      firstBody:
+        "Örnek Fiyat Listesi Yönergesi Sürüm 2.0. Personel izin takvimi mesai saatleri bordro maaş eğitim sağlık sigorta kıdem terfi görev unvan.",
+    });
+    expect(find([a, b]).planned).toHaveLength(0);
+  });
+  it("(d) a proof quote that is not in the proof passage is no link", () => {
+    const a = rec("a", { docDate: "2024-01-01", dateBasis: "stated" });
+    const b = rec("b", { docDate: "2025-01-01", dateBasis: "stated" });
+    const real =
+      "Bu Örnek Fiyat Listesi Yönergesi yerine geçer ve eskisi yürürlükten kaldırılmıştır.";
+    // The passage handed to Step A holds the phrase, but the stored first passage / proof body must hold the quote:
+    // a passage with another id and another text for the same record cannot prove it.
+    const ok = find([a, b], [{ id: "r-b", recordId: "b", body: `Giriş. ${real} Son.` }]);
+    expect(ok.planned).toHaveLength(1);
+    const q = ok.planned[0]?.quote ?? "";
+    expect(`Giriş. ${real} Son.`.includes(q)).toBe(true);
+    // The same record, proof found only in a passage the code can not match with the quote: no link.
+    const bad = find(
+      [a, { ...b, firstPassageId: "p-other", firstBody: "başka bir metin" }],
+      [{ id: "r-b", recordId: "b", body: `Giriş. ${real} Son.` }],
+    );
+    expect(bad.planned.every((p) => `Giriş. ${real} Son.`.includes(p.quote))).toBe(true);
+  });
+  it("F3: the version link quotes the sentence of the mark, not an earlier number", () => {
+    const body = (v: string) =>
+      `Örnek Fiyat Listesi Yönergesi. KDV 20 dahildir. Fiyat ve indirim kurallarını gösterir. Sürüm ${v} yürürlüktedir ve geçerlidir.`;
+    const r = find([rec("a", { firstBody: body("1.0") }), rec("b", { firstBody: body("2.0") })]);
+    expect(r.planned).toHaveLength(1);
+    expect(r.planned[0]?.quote).toContain("Sürüm 2.0");
+    expect(r.planned[0]?.quote).not.toBe("KDV 20 dahildir.");
+  });
+  it("F5: 'yürürlükten kaldırılmıştır' about another regulation is no proof for a date link", () => {
+    const a = rec("a", { docDate: "2024-01-01", dateBasis: "stated" });
+    const b = rec("b", { docDate: "2025-01-01", dateBasis: "stated" });
+    const other = "Başka bir yönetmelik yürürlükten kaldırılmıştır ve artık geçerli değildir.";
+    const r = find([a, b], [{ id: "r-b", recordId: "b", body: other }]);
+    expect(r.planned).toHaveLength(0);
+    expect(r.needsModel).toHaveLength(1);
+  });
+  it("F1: O1's owner verdict: a letterhead 'Sayın ... A.Ş.' paper is own, an alias is own", () => {
+    const own = brainKeys("Örnek Kavak Yazılım A.Ş.", [
+      { name: "Örnek Kavak Yazılım A.Ş.", aliases: ["Kavak Bilişim"] },
+    ]);
+    const meta = (n: string) => ({
+      owner: { names: [n], bodies: [], build: "owner-1", from: null },
+    });
+    expect(judgeOwner(meta("Sayın Örnek Kavak Yazılım A.Ş."), own).owner).toBe("own");
+    expect(judgeOwner(meta("Kavak Bilişim A.Ş."), own).owner).toBe("own");
+    expect(judgeOwner(meta("Örnek Çınar Ltd. Şti."), own).owner).toBe("other");
+    expect(judgeOwner({}, own).owner).toBe("unknown");
+  });
+  it("chain of three: the sentence names the FIRST paper, goes through the middle one, uses the last date", () => {
+    const l = (o: string, n: string, ot: string, nt: string, d: string): PaperLink => ({
+      oldRecordId: o,
+      newRecordId: n,
+      oldTitle: ot,
+      newTitle: nt,
+      date: d,
+      proofPassageId: `p-${n}`,
+      checked: true,
+    });
+    const m = new Map<string, PaperLink[]>();
+    for (const x of [
+      l("a", "b", "Liste A", "Liste B", "2024-01-01"),
+      l("b", "c", "Liste B", "Liste C", "2025-01-01"),
+    ])
+      m.set(x.oldRecordId, [x]);
+    const n = newestOf("a", m);
+    expect(n?.first.oldTitle).toBe("Liste A");
+    expect(n?.via).toEqual(["Liste B"]);
+    const text = chainSentence(n as NonNullable<typeof n>);
+    expect(text).toContain('paper "Liste A"');
+    expect(text).toContain('through "Liste B"');
+    expect(text).toContain("2025-01-01");
+    expect(text).toContain('by "Liste C"');
   });
 });

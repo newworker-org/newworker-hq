@@ -78,7 +78,7 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
-import { ownerTags, recordsForOwner, writeOwners } from "./owner.js";
+import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
 import { countPassages, findPassages, ownerLifted, passageLists } from "./passages.js";
 import {
   addPerson,
@@ -273,6 +273,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
 
+    ownKeysOf: (brainId: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => [...(await ownerRead(tx, brainId, [])).own]),
+      ),
     scanRecords: (brainId: string) => work(pool, (tx) => scanRecords(tx, brainId)),
     replaceWordPassages: (brainId: string, recordIds: string[] | null) =>
       work(pool, (tx) => replaceWordPassages(tx, brainId, recordIds)),

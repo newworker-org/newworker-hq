@@ -1,51 +1,29 @@
-// Task P9: whose paper it is, for old-against-new links. ONE small place for the owner call, so it is easy to
-// put on top of O1's verdict (own / other / not known, stored in `record.meta.owner` as {names, bodies, build, from}) when that is merged. Until then:
-// the names in `record.meta.owner` are compared with the Brain's name and aliases, plainly. Pure.
+// Task P9: whose paper it is, for old-against-new links. Judged by O1's code (load/owner.ts): `tierOf` against the
+// Brain's own keys (`brainKeys`: its name, and the name and aliases of its own company or org thing), reading
+// `record.meta.owner`. This file only turns that verdict into "may these two papers be linked". Pure.
 
-import { fold } from "../work/fold.js";
+import { type OwnerMeta, partyKey, type Tier, tierOf } from "../load/owner.js";
 
-export type Owner = "own" | "other" | "unknown";
-/** `issuers`: the company names the paper gives (O1's `names`), as written. */
-export type Judged = { owner: Owner; issuers: string[] };
+export type Owner = Tier;
+/** `parties`: the party keys of the companies the paper names (O1's `names`), for "the same issuer". */
+export type Judged = { owner: Owner; parties: string[] };
 
-/** Folded, with company forms taken off, so "Örnek Foo A.Ş." and "ÖRNEK FOO Anonim Şirketi" are one. */
-export function issuerKey(name: string): string {
-  return fold(name)
-    .replace(
-      /(?<![\p{L}])(a\.?\s?[sş]\.?|anonim [sş]irketi|limited [sş]irketi|ltd\.?(\s?[sş]ti\.?)?|holding|gmbh|inc\.?|san\.? ve tic\.?)(?![\p{L}])/gu,
-      " ",
-    )
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-/**
- * The one function to replace with O1's `tierOf` when O1 is merged. Reads O1's shape, `record.meta.owner`
- * {names, bodies}: own when a name or body is the Brain's (names compared whole, company form off); other when a
- * company is named and none is the Brain's; else not known (a body alone is not another firm). `names` are the
- * Brain's name and aliases.
- */
-export function judgeOwner(meta: unknown, names: readonly string[]): Judged {
-  const o = (meta as { owner?: { names?: unknown; bodies?: unknown } } | null)?.owner;
-  const list = (v: unknown) =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
-  const companies = list(o?.names);
-  const bodies = list(o?.bodies);
-  const own = new Set(names.map(issuerKey).filter((n) => n !== ""));
-  if ([...companies, ...bodies].some((n) => own.has(issuerKey(n))))
-    return { owner: "own", issuers: companies };
-  return { owner: companies.length > 0 ? "other" : "unknown", issuers: companies };
+/** The record's verdict: O1's tier, and the parties it names. `meta` is the whole `record.meta`. */
+export function judgeOwner(meta: unknown, own: ReadonlySet<string>): Judged {
+  const o = ((meta as { owner?: OwnerMeta | null } | null)?.owner ?? null) as OwnerMeta | null;
+  const parties = (o?.names ?? []).map((n) => partyKey(n)).filter((k): k is string => k !== null);
+  return { owner: tierOf(o, own as Set<string>), parties };
 }
 
 /**
  * May these two papers be linked as old and new? own+own; own+unknown; unknown+unknown only with a version mark or
- * replace words; other+other only for the same issuer (a company name both give). Never other with own or unknown.
+ * replace words; other+other only for the same party (a key both name). Never other with own or unknown.
  */
 export function pairAllowed(a: Judged, b: Judged, hasMarkOrWords: boolean): boolean {
   if (a.owner === "other" || b.owner === "other") {
     if (a.owner !== "other" || b.owner !== "other") return false;
-    const ka = new Set(a.issuers.map(issuerKey));
-    return b.issuers.some((x) => ka.has(issuerKey(x)));
+    const ka = new Set(a.parties);
+    return b.parties.some((x) => ka.has(x));
   }
   if (a.owner === "unknown" && b.owner === "unknown") return hasMarkOrWords;
   return true;
