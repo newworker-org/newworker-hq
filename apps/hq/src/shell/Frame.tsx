@@ -1,4 +1,8 @@
-// The frame on every page: the top bar with the places, the page, and the strip of workers.
+// The frame on every page. Every edge has one owner:
+//   top     the command bar (CommandBar.tsx)
+//   bottom  the live strip (Strip.tsx)
+//   left and middle  the page's own content
+//   right   one side panel slot, shared by the conversation, a fact and Ayrıntılar (SidePanel.tsx)
 
 import { Menu } from "@base-ui/react/menu";
 import type { apiPerson } from "@hq/contracts";
@@ -6,17 +10,17 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
-import { monthQuery } from "../api/queries.js";
-import { Mark, Moved, placeLink } from "../ui/bits.js";
+import { brainQuery, monthQuery } from "../api/queries.js";
+import { Kbd, Mark, Moved } from "../ui/bits.js";
 import { monthName } from "../ui/dates.js";
 import { cap, spent } from "../ui/money.js";
+import { CommandBar } from "./CommandBar.js";
+import { KeyMap } from "./KeyMap.js";
+import { KeyboardProvider, useKeyboard } from "./keyboard.js";
+import { PanelProvider, usePanel } from "./panel.js";
+import { PanelReopen, SidePanel } from "./SidePanel.js";
 import { Strip } from "./Strip.js";
 import { useSignOut } from "./signOut.js";
-
-const PLACES = [
-  { to: "/brains", label: "BRAINS" },
-  { to: "/live", label: "LIVE" },
-] as const;
 
 type Person = z.infer<typeof apiPerson>;
 
@@ -38,7 +42,7 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
               className="flex h-[26px] cursor-pointer items-center px-pad font-medium whitespace-nowrap -outline-offset-2 data-[highlighted]:bg-grey-2"
               onClick={() => out.mutate()}
             >
-              Sign out
+              Çıkış
             </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>
@@ -48,26 +52,25 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
 }
 
 /**
- * This month's spend against the month's cap, as the preview has it: "$37.59 of $150 · Nov".
+ * This month's spend against the month's cap: "$37.59 / $150 · Kas".
  * With no cap, the spend alone. Asked when the page loads, and again when Live sees a new step.
  * Until the first answer, nothing: the bar never shows a figure it was not sent. When a later
  * ask fails, the last figure stays.
- * The preview opens Rules from it. There is no Rules place yet, so here it is plain text.
  */
 function MonthSpend() {
   const month = useQuery(monthQuery).data;
   if (!month) return null;
   return (
     <p
-      title="Model and search cost this month across all Brains, against the month cap."
+      title="Bu ay tüm Beyinlerde model ve arama maliyeti, ay sınırına karşı."
       className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-grey-6 max-desk:hidden"
     >
       {/* One box for the line: a flex box would drop the space after the figure. */}
       <span>
-        {/* Read out as "Spent this month: $37.59 of $150, Nov". The dot is only for the eye. */}
-        <span className="sr-only">Spent this month: </span>
+        {/* Read out as "Bu ay harcanan: $37.59 / $150, Kas". The dot is only for the eye. */}
+        <span className="sr-only">Bu ay harcanan: </span>
         <b className="font-medium text-paper">{spent(month.spent_usd)}</b>
-        {month.cap_usd === null ? "" : ` of ${cap(month.cap_usd)}`}
+        {month.cap_usd === null ? "" : ` / ${cap(month.cap_usd)}`}
         <span aria-hidden="true"> · </span>
         <span className="sr-only">, </span>
         {monthName(month.month)}
@@ -76,12 +79,43 @@ function MonthSpend() {
   );
 }
 
-export function Frame({ person, children }: { person: Person; children: ReactNode }) {
+/** The page's name, top left: a place, or the Brain whose page it is. */
+function usePageName(address: string): string {
+  const path = address.replace(/\/+$/, "") || "/";
+  const slug = /^\/brains\/([^/]+)$/.exec(path)?.[1];
+  // The Brain page asks for the same thing: this is one call, not two.
+  const brain = useQuery({ ...brainQuery(slug ?? ""), enabled: slug !== undefined }).data;
+  if (slug !== undefined) return brain?.brain.name ?? "";
+  if (path === "/") return "Ana sayfa";
+  if (path === "/brains") return "Beyinler";
+  if (path === "/live") return "Canlı";
+  return "";
+}
+
+/** The three things in sight at rest on the right: the key map, the month, and your mark. */
+function KeyMapButton() {
+  const { openKeyMap } = useKeyboard();
+  return (
+    <button
+      type="button"
+      aria-label="Tuşlar"
+      onClick={openKeyMap}
+      className="flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 text-grey-6 hover:bg-grey-2"
+    >
+      <span className="max-desk:sr-only">Tuşlar</span>
+      <Kbd>?</Kbd>
+    </button>
+  );
+}
+
+function Bars({ person, children }: { person: Person; children: ReactNode }) {
   const out = useSignOut();
   // After a move to another address the focus goes to the page's heading.
   const path = useLocation({ select: (location) => location.pathname });
   const last = useRef(path);
   const moved = useRef(false);
+  const pageName = usePageName(path);
+  const panelOpen = usePanel().state.open;
   useEffect(() => {
     if (last.current === path) return;
     last.current = path;
@@ -92,17 +126,18 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
   return (
     <Moved value={moved}>
       <div
-        className="flex h-full flex-col"
+        className="group/frame flex h-full flex-col"
+        data-panel={panelOpen ? "open" : "closed"}
         onFocusCapture={(event) => {
           if (event.target.tagName !== "H1") moved.current = false;
         }}
       >
         <header className="flex h-bar flex-none items-center justify-between gap-2 border-b border-grey-2 px-gutter desk:gap-6">
-          <div className="flex min-w-0 items-center gap-2 desk:gap-3">
+          <div className="flex min-w-0 flex-none items-center gap-2 desk:w-[232px] desk:gap-3">
             <Link
               to="/"
               activeOptions={{ exact: true, includeSearch: false }}
-              aria-label="HQ, home"
+              aria-label="HQ, ana sayfa"
               className="-mx-2 flex h-7 flex-none items-center gap-3 border-y-2 border-transparent px-2 hover:bg-grey-2 aria-[current=page]:border-b-paper"
             >
               <Mark />
@@ -110,19 +145,13 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
                 HQ
               </span>
             </Link>
-            <nav
-              aria-label="Places"
-              className="flex min-w-0 overflow-x-auto border-l border-grey-2 pl-2 [scrollbar-width:none] desk:ml-1.5 desk:pl-3.5"
-            >
-              {PLACES.map((place) => (
-                <Link key={place.to} to={place.to} className={`${placeLink} px-[5px] desk:px-2.5`}>
-                  {place.label}
-                </Link>
-              ))}
-            </nav>
+            <p className="min-w-0 truncate font-medium text-grey-6 max-desk:hidden">{pageName}</p>
           </div>
+          <CommandBar />
           <div className="flex flex-none items-center gap-2">
+            <PanelReopen />
             <MonthSpend />
+            <KeyMapButton />
             <PersonMenu person={person} out={out} />
           </div>
         </header>
@@ -131,14 +160,31 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
             role="alert"
             className="flex h-row flex-none items-center border-b border-grey-2 px-gutter"
           >
-            Sign out did not work.
+            Çıkış yapılamadı.
           </p>
         )}
-        <main className="min-h-0 flex-1 overflow-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]">
-          {children}
-        </main>
+        <div className="flex min-h-0 flex-1">
+          <main
+            tabIndex={-1}
+            className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
+          >
+            {children}
+          </main>
+          <SidePanel />
+        </div>
         <Strip />
+        <KeyMap />
       </div>
     </Moved>
+  );
+}
+
+export function Frame({ person, children }: { person: Person; children: ReactNode }) {
+  return (
+    <PanelProvider>
+      <KeyboardProvider>
+        <Bars person={person}>{children}</Bars>
+      </KeyboardProvider>
+    </PanelProvider>
   );
 }

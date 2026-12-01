@@ -7,9 +7,7 @@ import {
   useContext,
   useEffect,
   useRef,
-  useState,
 } from "react";
-import type { Asked } from "../api/queries.js";
 
 /** The logo: the square mark with a yellow square in its top-right corner (design/README.md). */
 export function Mark({ className = "size-[17px]" }: { className?: string }) {
@@ -66,48 +64,12 @@ export function Note({ children, live = false }: { children: ReactNode; live?: b
   );
 }
 
-/** Says "Loading." once the wait is long enough to notice. Before that, nothing. */
-export function Waiting() {
-  const [long, setLong] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLong(true), 400);
-    return () => clearTimeout(timer);
-  }, []);
-  return <Note live>{long && "Loading."}</Note>;
-}
-
-/** What a failed ask says, in the same words everywhere. */
-export function failureLine(asked: Pick<Asked<unknown>, "code" | "asking">): string {
-  if (asked.asking) return "Asking again.";
-  return asked.code === "offline" ? "You are offline." : "The HQ did not answer.";
-}
-
-/** "Try again" stays where it is, with the focus, while the page asks again. */
-export function TryAgain({ asked }: { asked: Pick<Asked<unknown>, "asking" | "again"> }) {
+/** A key, in small mono type, beside the action it does. */
+export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <button
-      type="button"
-      className={button()}
-      aria-disabled={asked.asking}
-      onClick={() => asked.asking || asked.again()}
-    >
-      TRY AGAIN
-    </button>
-  );
-}
-
-/**
- * What a page shows while it has no answer: a wait, or the failure with "Try again".
- * "Not signed in" shows nothing: the gate is switching to the sign-in screen.
- */
-export function Unready({ asked }: { asked: Asked<unknown> }) {
-  if (asked.code === "not_signed_in") return null;
-  if (asked.code === null) return <Waiting />;
-  return (
-    <div className="grid justify-items-start gap-3">
-      <Note live>{failureLine(asked)}</Note>
-      <TryAgain asked={asked} />
-    </div>
+    <kbd className="num inline-flex h-[18px] min-w-[18px] items-center justify-center border border-grey-3 px-1 text-grey-5">
+      {children}
+    </kbd>
   );
 }
 
@@ -123,7 +85,7 @@ export function Page({
 }) {
   useTitle(title);
   return (
-    <div className="mx-auto grid max-w-[calc(1180px+2*var(--spacing-gutter))] gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
+    <div className="mx-auto grid max-w-page wide:mr-auto wide:page-left gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
       <div className="flex min-h-7 items-end justify-between gap-4">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{title}</H1>
         {action}

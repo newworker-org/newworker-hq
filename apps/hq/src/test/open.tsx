@@ -90,3 +90,9 @@ export function everShown() {
     return seen.some((shown) => shown.includes(text));
   };
 }
+
+/** Goes to a place by its name in the command bar, as a person does: click the bar, pick the name. */
+export async function jump(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole("combobox", { name: "Komut çubuğu" }));
+  await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+}

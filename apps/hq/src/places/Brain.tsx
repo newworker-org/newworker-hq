@@ -5,7 +5,8 @@ import type { BrainCard, sectionCount } from "@hq/contracts";
 import { Link, useParams } from "@tanstack/react-router";
 import type { z } from "zod";
 import { brainQuery, brainsQuery, useAsked } from "../api/queries.js";
-import { button, Count, H1, Note, Page, Unready, useTitle } from "../ui/bits.js";
+import { button, Count, H1, Note, Page, useTitle } from "../ui/bits.js";
+import { Empty, Unready } from "../ui/states.js";
 
 const STATES: Record<BrainCard["state"], string> = {
   ours: "OURS",
@@ -98,7 +99,7 @@ export function Brain() {
   return (
     <>
       <BrainBar brain={asked.data.brain} />
-      <div className="grid gap-gutter p-gutter desk:grid-cols-[var(--spacing-left)_minmax(0,1fr)]">
+      <div className="grid gap-gutter p-gutter desk:grid-cols-[var(--spacing-left)_minmax(0,1fr)] desk:group-data-[panel=open]/frame:side:max-wide:grid-cols-1">
         <Sections sections={asked.data.sections} />
       </div>
     </>
@@ -111,7 +112,11 @@ export function Home() {
   if (!own) {
     return (
       <Page title="Home">
-        {asked.data ? <Note>Our own Brain is not here yet.</Note> : <Unready asked={asked} />}
+        {asked.data ? (
+          <Empty what="Kendi Beynimiz henüz burada değil." />
+        ) : (
+          <Unready asked={asked} />
+        )}
       </Page>
     );
   }

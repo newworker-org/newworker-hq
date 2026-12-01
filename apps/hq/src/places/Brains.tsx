@@ -3,8 +3,9 @@
 import type { BrainCard } from "@hq/contracts";
 import { Link } from "@tanstack/react-router";
 import { brainsQuery, useAsked } from "../api/queries.js";
-import { Note, Page, Unready } from "../ui/bits.js";
+import { Page } from "../ui/bits.js";
 import { shortDay } from "../ui/dates.js";
+import { Empty, Unready } from "../ui/states.js";
 import { NewBrain } from "./NewBrain.js";
 
 const GROUPS = [
@@ -118,7 +119,7 @@ export function Brains() {
       {others === undefined ? (
         <Unready asked={asked} />
       ) : others.length === 0 ? (
-        <Note>No Brains yet.</Note>
+        <Empty what="Henüz Beyin yok. Eklediğiniz Beyinler burada görünür." />
       ) : (
         <Table brains={others} />
       )}

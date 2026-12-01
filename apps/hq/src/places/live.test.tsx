@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, type Replies, type Reply, signedIn } from "../test/open.js";
+import { headingIs, jump, open, type Replies, type Reply, signedIn } from "../test/open.js";
 import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./Live.js";
 
 const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveStep);
@@ -130,7 +130,11 @@ describe("Live", () => {
 
   it("no steps at all: one quiet line, as before", async () => {
     open("/live", { ...signedIn, "GET /api/live": [200, { steps: [], cursor: "0" }] });
-    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -196,7 +200,7 @@ describe("Live", () => {
     await waitFor(
       () =>
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-          "Sign in with your e-mail.",
+          "E-postanızla giriş yapın.",
         ),
       wait,
     );
@@ -217,7 +221,8 @@ describe("Live", () => {
     };
     open("/live", replies);
     await screen.findByRole("table");
-    const line = "The HQ did not answer. Showing the last steps the HQ sent. Asking again.";
+    const line =
+      "HQ yanıt vermedi. HQ'nun son gönderdiği satırlar gösteriliyor. Yeniden soruluyor.";
     expect(await screen.findByText(line, {}, wait)).toBeTruthy();
     expect(rows()).toHaveLength(2);
     await waitFor(() => expect(rows()).toHaveLength(3), wait);
@@ -229,8 +234,14 @@ describe("Live", () => {
       ...signedIn,
       "GET /api/live": inTurn([500, { error: "server_error" }], [200, { steps: [], cursor: "0" }]),
     });
-    expect(await screen.findByText("The HQ did not answer. Asking again.")).toBeTruthy();
-    expect(await screen.findByText("Nothing is running.", {}, wait)).toBeTruthy();
+    expect(await screen.findByText("HQ yanıt vermedi. Yeniden soruluyor.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+        {},
+        wait,
+      ),
+    ).toBeTruthy();
   });
 
   it("stops asking when the person leaves Live", async () => {
@@ -240,7 +251,7 @@ describe("Live", () => {
       "GET /api/live?after=3": [200, { steps: [], cursor: "3" }],
     });
     await screen.findByRole("table");
-    await user.click(screen.getByRole("link", { name: "BRAINS" }));
+    await jump(user, "Beyinler");
     await headingIs("Brains");
     const after = count("GET /api/live?after=3");
     await pause();
@@ -287,7 +298,13 @@ describe("Live", () => {
     });
     await screen.findByRole("table");
     expect(rows()).toHaveLength(3);
-    expect(await screen.findByText("Nothing is running.", {}, wait)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+        {},
+        wait,
+      ),
+    ).toBeTruthy();
     const bar = within(screen.getByRole("banner"));
     await waitFor(() => expect(bar.getByText("$0.00")).toBeTruthy());
     await waitFor(() => expect(rows()).toHaveLength(1), wait);
@@ -302,7 +319,11 @@ describe("Live", () => {
     await pause();
     expect(count("GET /api/live")).toBe(0);
     showTab(true);
-    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+      ),
+    ).toBeTruthy();
     expect(count("GET /api/live")).toBe(1);
   });
 

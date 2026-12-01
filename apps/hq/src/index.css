@@ -85,9 +85,19 @@
   --spacing-pad: 12px;
   --spacing-square: 11px;
   --spacing-left: 232px;
+  /* The side panel and the page middle. These are the only places the numbers live (calls, wave 2
+     batch 2): the panel is 432 px; the middle is designed at two widths, full and full minus 432.
+     From --breakpoint-wide (1600 px) the panel takes the empty right margin: the middle is at most
+     --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
+     (1024 px) the middle narrows by 432. Under that the panel lies over the page.
+     shell/panel.test.tsx checks the sums. */
+  --spacing-panel: 432px;
+  --spacing-page: 1168px;
 
   --breakpoint-*: initial;
   --breakpoint-desk: 861px;
+  --breakpoint-side: 1024px;
+  --breakpoint-wide: 1600px;
 
   --radius-*: initial;
   --shadow-*: initial;
@@ -134,6 +144,17 @@
   ::placeholder {
     color: var(--color-grey-5);
   }
+}
+
+/* The page middle's left edge from --breakpoint-wide (1600 px): max(0, min((W - 1168) / 2, W - 1600)),
+   open panel or not, so opening the panel never moves the page (1600: 0, 1920: 320, 2560: 696,
+   centred). 1600 is where 1168 + 432 stops fitting beside the centre. shell/layout.ts is the same
+   rule in code, and layout.test.ts checks both. */
+@utility page-left {
+  margin-left: max(
+    0px,
+    min(calc((100vw - var(--spacing-page)) / 2), calc(100vw - var(--breakpoint-wide)))
+  );
 }
 
 /* A label: Chivo Mono (--nw-mono), small, spaced. The capitals are typed in the source. */
