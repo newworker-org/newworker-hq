@@ -81,12 +81,17 @@ async function run(search: SearchConfig, failPart = false) {
   return { searches, steps, asked, sent };
 }
 
+const sentIds = (r: { sent?: { message?: unknown } }) =>
+  (r.sent?.message as { passages: string[] } | undefined)?.passages ?? [];
+const wholeTwenty = list("w", 20).map((p) => p.id);
+
 describe("the Answerer with the split", () => {
   it("off: one search, main's arguments, the whole list sent", async () => {
     const r = await run({ ...PLAIN_SEARCH, rewrites: false });
     expect(r.searches).toHaveLength(1);
     expect(r.steps.some((s) => s.verb === "split")).toBe(false);
     expect(r.asked).toEqual(["SORT card"]);
+    expect(sentIds(r)).toEqual(wholeTwenty);
   });
   it("on: one search for the whole and one for each part, each with owner; the split note and a different 20", async () => {
     const r = await run({ ...PLAIN_SEARCH, questionSplit: true });
@@ -99,12 +104,16 @@ describe("the Answerer with the split", () => {
     expect(sent).toHaveLength(20);
     expect(sent.slice(0, 8)).toEqual(list("w", 8).map((p) => p.id));
     expect(sent.slice(8).some((id) => id.startsWith("w"))).toBe(false);
+    // The step the model's list comes from: the 20 sent are the split's 20, not the whole question's.
+    expect(sentIds(r)).toEqual(sent);
+    expect(sentIds(r)).not.toEqual(wholeTwenty);
   });
   it("on, a part search fails: the whole list goes with a skipped note that says why", async () => {
     const r = await run({ ...PLAIN_SEARCH, questionSplit: true }, true);
     expect(r.steps.some((s) => s.verb === "split")).toBe(false);
     const skipped = r.steps.find((s) => s.target === "split");
     expect(skipped?.error).toContain("part boom");
+    expect(sentIds(r)).toEqual(wholeTwenty);
   });
   it("on, with the second sorting on: no part is searched and no split is made", async () => {
     const r = await run({
