@@ -90,3 +90,23 @@ describe("lineText", () => {
     expect(lineText(null, "Gövde")).toBe("Gövde");
   });
 });
+
+describe("the switch for the line as a block's title", () => {
+  it("is off in config/search.yaml and when the key is missing, on when set", async () => {
+    const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { readSearchConfig } = await import("../src/work/search-config.js");
+    expect(readSearchConfig().passageLine).toBe(false);
+    const real = readFileSync(
+      join(import.meta.dirname, "..", "..", "..", "config", "search.yaml"),
+      "utf8",
+    );
+    const dir = mkdtempSync(join(tmpdir(), "hq-search-"));
+    const file = join(dir, "search.yaml");
+    writeFileSync(file, real.replace(/^passage_line: false$/m, ""));
+    expect(readSearchConfig(file).passageLine).toBe(false);
+    writeFileSync(file, real.replace(/^passage_line: false$/m, "passage_line: true"));
+    expect(readSearchConfig(file).passageLine).toBe(true);
+  });
+});

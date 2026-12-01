@@ -37,6 +37,7 @@ import type {
   WorkerClaim,
   WrittenStep,
 } from "../data/index.js";
+import { passageLine } from "../load/line.js";
 import {
   type Answer,
   type Ask,
@@ -106,6 +107,8 @@ export type AnswerTools = {
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
   retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
+  /** Task S3: the line of context of each of these passages (null: it has none). Only for the title of a block. */
+  lineOfPassages(passageIds: string[]): Promise<Map<string, string | null>>;
   /** The question in the answer row the task's maker wrote. */
   question(answerId: string): Promise<string>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
@@ -592,6 +595,28 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.retiredQuotes(brainId(), passageIds);
+        },
+        async lineOfPassages(passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          const rows = await data.passagesForLine(brainId(), {
+            after: null,
+            limit: passageIds.length,
+            recordIds: null,
+            ids: passageIds,
+          });
+          return new Map(
+            rows.map((r) => [
+              r.id,
+              passageLine({
+                title: r.title,
+                context: r.context,
+                firstBody: r.firstBody,
+                docDate: r.docDate,
+                dateBasis: r.dateBasis,
+              }),
+            ]),
+          );
         },
         async question(answerId) {
           await ready();

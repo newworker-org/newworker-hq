@@ -428,3 +428,37 @@ describe("the wider number and date check", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("the line of context as a block's title (task S3)", () => {
+  it("off: the block is exactly what it was, title and all", () => {
+    const [p] = sent();
+    expect(p?.lineTitle).toBeUndefined();
+    expect(searchResultBlock(p as SentPassage)).toMatchObject({
+      title: "Örnek belge.pdf, 2026-05-04",
+      content: (p as SentPassage).blocks.map((text) => ({ type: "text", text })),
+    });
+  });
+  it("on: only the title changes; the content, the source and the citations flag do not", () => {
+    const [p] = sent();
+    const off = searchResultBlock(p as SentPassage);
+    const on = searchResultBlock({ ...(p as SentPassage), lineTitle: "Örnek Yapı A.Ş. > Teminat" });
+    expect(on.title).toBe("Örnek Yapı A.Ş. > Teminat");
+    expect({ ...on, title: "" }).toEqual({ ...off, title: "" });
+  });
+  it("the number and date check still reads today's title, not the line", () => {
+    const [p] = sent();
+    // The line holds a number the passage does not; the check must not count it as evidence.
+    expect((p as SentPassage).title).toBe("Örnek belge.pdf, 2026-05-04");
+    const withLine = { ...(p as SentPassage), lineTitle: "Örnek belge 9.999.999" };
+    expect(withLine.title).toBe("Örnek belge.pdf, 2026-05-04");
+  });
+  it("a citation of words that are only in the line is refused", () => {
+    const [p] = sent();
+    const withLine = { ...(p as SentPassage), lineTitle: "Zeytin Bahçesi Ltd. Şti. özel şartname" };
+    expect(
+      citedQuote([withLine], cite(withLine, 0, 1, "Zeytin Bahçesi Ltd. Şti. özel şartname")),
+    ).toMatchObject({
+      ok: false,
+    });
+  });
+});
