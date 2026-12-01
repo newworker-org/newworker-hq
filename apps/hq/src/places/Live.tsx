@@ -133,7 +133,7 @@ export function useLive(): LiveState {
   return state;
 }
 
-const head = "lbl h-row px-[7px] text-left font-medium text-label first:pl-pad last:pr-pad";
+const head = "lbl h-row px-[7px] text-left font-medium text-grey-5 first:pl-pad last:pr-pad";
 const cell = "h-9 px-[7px] first:pl-pad last:pr-pad";
 
 /** What a step did: its verb and what it worked on, or the model when it names nothing. */
@@ -145,26 +145,26 @@ function what(step: LiveStep): string {
 function Row({ step, now }: { step: LiveStep; now: Date }) {
   const wrote = step.claims > 0;
   return (
-    <tr className="border-t border-line">
+    <tr className="border-t border-grey-2">
       <td className={cell}>
         <i
           aria-hidden="true"
-          className={`block size-square border ${wrote ? "border-text bg-text" : "border-quiet"}`}
+          className={`block size-square border ${wrote ? "border-paper bg-paper" : "border-grey-5"}`}
         />
       </td>
-      <td className={`num whitespace-nowrap text-quiet ${cell}`}>{stepTime(step.at, now)}</td>
-      <td className={`truncate font-semibold ${cell}`}>{step.brain_name}</td>
-      <td className={`truncate text-quiet ${cell}`}>{step.worker}</td>
-      <td className={`truncate text-quiet ${cell}`}>
+      <td className={`num whitespace-nowrap text-grey-6 ${cell}`}>{stepTime(step.at, now)}</td>
+      <td className={`truncate font-medium ${cell}`}>{step.brain_name}</td>
+      <td className={`truncate text-grey-6 ${cell}`}>{step.worker}</td>
+      <td className={`truncate text-grey-6 ${cell}`}>
         {what(step)}
         {wrote && (
-          <span className="num ml-2.5 text-label">
+          <span className="num ml-2.5 text-grey-5">
             {step.claims === 1 ? "1 claim" : `${step.claims} claims`}
           </span>
         )}
-        {step.state !== "ok" && <span className="num ml-2.5 text-label">{step.state}</span>}
+        {step.state !== "ok" && <span className="num ml-2.5 text-grey-5">{step.state}</span>}
       </td>
-      <td className={`num whitespace-nowrap text-right text-quiet ${cell}`}>
+      <td className={`num whitespace-nowrap text-right text-grey-6 ${cell}`}>
         {stepCost(step.cost_usd)}
       </td>
     </tr>
@@ -174,7 +174,7 @@ function Row({ step, now }: { step: LiveStep; now: Date }) {
 function Steps({ steps }: { steps: readonly LiveStep[] }) {
   const now = new Date();
   return (
-    <div className="overflow-x-auto border border-line bg-panel [scrollbar-color:var(--color-line)_transparent] [scrollbar-width:thin]">
+    <div className="overflow-x-auto border border-grey-2 bg-night [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]">
       <table className="w-full min-w-[720px] table-fixed">
         <colgroup>
           <col className="w-[30px]" />

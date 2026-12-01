@@ -95,9 +95,11 @@ describe("one Brain", () => {
       "Pain0",
       "Fit0",
     ]);
-    // The colour goes to the stylesheet as data. The page sets no colour itself.
+    // The page sets no colour and passes on none: the mark is the same grey square for every section.
     const marks = sections.getAllByRole("listitem").map((li) => li.querySelector("i"));
-    expect(marks.map((i) => i?.getAttribute("data-color"))[0]).toBe("#E8A562");
+    expect(marks.some((i) => i?.hasAttribute("data-color") || i?.hasAttribute("data-pos"))).toBe(
+      false,
+    );
     expect(marks.every((i) => i?.getAttribute("style") === null)).toBe(true);
     // Inside a Brain the place is still Brains.
     expect(screen.getByRole("link", { name: "BRAINS" }).getAttribute("aria-current")).toBe("page");

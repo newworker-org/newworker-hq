@@ -24,20 +24,20 @@ const STATES: Record<BrainCard["state"], string> = {
 function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
   useTitle(own ? "Home" : brain.name);
   return (
-    <div className="flex min-h-sub flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-gutter pt-1.5 pb-[5px] desk:flex-nowrap">
-      <H1 className="min-w-0 font-semibold break-words max-desk:w-full max-desk:pt-1">
+    <div className="flex min-h-sub flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-grey-2 px-gutter pt-1.5 pb-[5px] desk:flex-nowrap">
+      <H1 className="min-w-0 font-medium break-words max-desk:w-full max-desk:pt-1">
         {brain.name}
       </H1>
       {!own && (
         <>
-          <span className="lbl flex-none border border-line px-1.5 pt-1 pb-[3px] text-quiet">
+          <span className="lbl flex-none border border-grey-2 px-1.5 pt-1 pb-[3px] text-grey-6">
             {STATES[brain.state]}
           </span>
         </>
       )}
-      <p className="num flex h-7 flex-none items-center gap-2 text-quiet desk:ml-auto">
+      <p className="num flex h-7 flex-none items-center gap-2 text-grey-6 desk:ml-auto">
         <Count n={brain.claims} one="claim" />
-        <span aria-hidden="true" className="text-faint">
+        <span aria-hidden="true" className="text-grey-3">
           ·
         </span>
         <Count n={brain.gaps} one="gap" />
@@ -50,18 +50,20 @@ function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
 function Sections({ sections }: { sections: readonly z.infer<typeof sectionCount>[] }) {
   const inOrder = [...sections].sort((a, b) => a.pos - b.pos);
   return (
-    <section aria-label="Sections" className="self-start border border-line bg-panel">
-      <h2 className="lbl flex h-row items-center border-b border-line px-pad text-quiet">BRAIN</h2>
+    <section aria-label="Sections" className="self-start border border-grey-2 bg-night">
+      <h2 className="lbl flex h-row items-center border-b border-grey-2 px-pad text-grey-6">
+        BRAIN
+      </h2>
       <ul>
         {inOrder.map((section) => (
           <li
             key={section.code}
-            className="box-content grid h-row grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-2.5 border-line px-pad not-first:border-t"
+            className="box-content grid h-row grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-2.5 border-grey-2 px-pad not-first:border-t"
           >
-            {/* index.css fills the mark when the colour is one of the six section colours. */}
-            <i aria-hidden="true" className="section-mark" data-color={section.color} />
+            {/* index.css draws the mark. It takes no colour from the service. */}
+            <i aria-hidden="true" className="section-mark" />
             <span className="truncate font-medium">{section.name}</span>
-            <span className="num text-quiet">{section.claims}</span>
+            <span className="num text-grey-6">{section.claims}</span>
           </li>
         ))}
       </ul>
