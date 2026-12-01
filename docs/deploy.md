@@ -298,6 +298,11 @@ repository secrets.
 Running it again is safe. Migrations that already ran are skipped, the seed keeps what is
 there, the logins are put right, and the Worker is replaced by the new version.
 
+After the logins the workflow runs the drift check of migration 0012 (`pnpm db:seen-drift`): in
+every Brain, the stored rows that say who may see a passage must equal the rule worked out again
+from the facts. If anything differs, the step is red and nothing is deployed. Run the same check
+by hand after every restore of the database (`docs/contracts/data.md`, "Who may see a passage").
+
 ## 12. Sign in
 
 1. Open https://hq.newworker.site.

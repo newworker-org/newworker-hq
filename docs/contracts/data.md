@@ -49,7 +49,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, and since 0011 `passage_word`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
@@ -101,6 +101,21 @@ They live on the row, so the Brain's rules cover them and no text crosses Brains
 | `claim.meaning`, `passage.meaning` | 1,024 numbers (pgvector `vector(1024)`) from the model BGE-M3 run on our own machine, made from the text the word list reads (a fact: `body` and `quote`; a passage: `body`). Null: no meaning yet, and the row is found by its words alone |
 
 The meaning lives on the row, so the Brain's rules cover it and no meaning crosses Brains. A share link reads claims and passages by column lists that do not include it. The record service holds a whole-table grant on `passage`, so it may write a passage's meaning in its own Brain, as it may already change the passage's text. When `body` or `quote` changes and the same statement brings no new meaning, the database clears the meaning, so a meaning never belongs to old text. There is no index: the search orders by distance inside the asker's view, because an approximate index would pick its nearest rows from every Brain first and could leave the asker with too few. The extension `vector` is made by the server's own account, once per database and in `template1` (the plain owner cannot).
+
+## Who may see a passage, stored once (migration 0012)
+
+A passage is shown to an asker only when its own level is at most the asker's, its record has at least one fact, and every fact of that record (any state, any trust) and every thing those facts are about or point to is at the asker's level or below and in one of the asker's areas. The database keeps what that needs, once per record, in `record_seen`:
+
+| Column | Holds |
+|---|---|
+| `brain_id`, `record_id` | The record. One row per record that has at least one fact |
+| `level` | The highest level among the record's facts and the things they name |
+| `areas` | Every area of those facts and things. Never empty |
+
+- **No row means hidden.** A record with no fact has no row, so its passages are never shown.
+- **Only the database writes it.** Triggers on `claim` (a fact added, changed, erased, or all facts emptied by a truncate) and on `thing` (a level or area that changes) keep it in the same statement, so a fact raised in a piece of work hides its passages from the next statement of that same work. A record's level and a section's floor reach it through the facts. No account may insert or change a row: the access service reads the rows of the Brain it named, the erase rights read and delete, the record service and a share link get nothing.
+- **Two writers at once.** A change that touches a record's facts takes a lock for that record (one of 256) until its piece of work ends. A second change to the same record's facts waits for it.
+- **The drift check.** `pnpm db:seen-drift` compares, in every Brain, each row with the rule worked out again from the facts and things, record by record and, for a grid of askers, passage by passage. It runs in `pnpm check` and in the deploy after the migrations. Any difference stops the deploy. Run it after every restore too: a restore without triggers, or a trigger switched off, leaves the rows behind. The owner repairs a drift in one transaction, with no new migration: `set local hq.all_brains = 'on'; select public.record_seen_rebuild(r.brain_id, array_agg(r.id)) from public.record r group by r.brain_id;` (about 2 s at 109,000 records). Then run the check again.
 
 ## Matches, answers and the exam (migration 0006)
 
@@ -194,6 +209,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits). Since 0006 also the Reader's drafts, the Checker's verdicts, a person's confirmation, hard keys and merges |
 | `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes |
 | `passage_word` | nothing. It cannot read it | reads it in the Brain it named. Writes nothing: the database keeps it with `passage` |
+| `record_seen` | nothing. It cannot read it | reads it in the Brain it named. Only the database's triggers write it |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
@@ -234,7 +250,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the thirteen knowledge tables. It adds and changes nothing |
+| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the fourteen knowledge tables. It adds and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -279,7 +295,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing.** The rights `hq_maint` can read and delete rows of the thirteen knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the fourteen knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
 
 ## Changing this contract
 

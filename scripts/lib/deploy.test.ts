@@ -516,3 +516,18 @@ describe("the file reader's secrets", () => {
     expect(config).toContain('"crons": ["*/5 5-16 * * 1-5"]');
   });
 });
+
+describe("the drift check of migration 0012 in the deploy", () => {
+  it("runs after the migrations and the logins, as hq_access, and before anything is deployed", () => {
+    const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "deploy.yml"), "utf8");
+    const at = (name: string) => workflow.indexOf(`- name: ${name}`);
+    const drift = workflow.indexOf("run: pnpm exec tsx scripts/deploy.ts seen-drift");
+    expect(drift).toBeGreaterThan(at("Migrations, on the direct address"));
+    expect(drift).toBeGreaterThan(at("The three service logins"));
+    expect(drift).toBeLessThan(at("Deploy the Worker"));
+    expect(drift).toBeLessThan(at("Deploy the file reader (a container in the EU)"));
+    const step = workflow.slice(drift, workflow.indexOf("\n      - ", drift));
+    expect(step).toContain(`HQ_ACCESS_DB_PASSWORD: \${{ secrets.HQ_ACCESS_DB_PASSWORD }}`);
+    expect(step).not.toContain("continue-on-error");
+  });
+});

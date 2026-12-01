@@ -11,6 +11,7 @@
 -- Probes 154 to 162 came with migration 0007 and stand together in part 6b.
 -- Probes 163 to 169 came with migration 0009 and stand together in part 6c.
 -- Probes 170 to 185 came with migration 0011 and stand together in part 6d.
+-- Probes 186 to 194 came with migration 0012 and stand together in part 6e.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1271,6 +1272,73 @@ select pg_temp.same('p185 a passage moved to another Brain, or given a new id, t
   regexp_replace(pg_temp.words_follow(), '^[1-9][0-9]* ', 'some '), 'some 0 0 true 0');
 select set_config('hq.all_brains', '', true) as _;
 rollback to savepoint probe_words;
+-- ---------- 6e. who may see a record's passages, stored once (record_seen), since 0012 ----------
+-- One row per record that has a fact: the highest level among its facts and the things they name, and every area
+-- of those. Brain A's three records and Brain B's one have rows (the sample above). Everything here is undone.
+savepoint probe_seen;
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select pg_temp.same('p186 the access service in Brain A reads Brain A''s rows of record_seen only, and they hold the rule',
+  (select string_agg(right(record_id::text, 2) || ' ' || level || ' ' || array_to_string(areas, ','), ' | ' order by record_id) from record_seen),
+  'a1 4 B,D,F,P | a2 4 B | a5 2 B');
+reset role;
+select pg_temp.all_fail('p187 the access service cannot write record_seen: not a row of its own Brain, not one of another', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into record_seen (brain_id, record_id, level, areas) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 1, array['B'])$q$,
+        $q$update record_seen set level = 1$q$,
+        $q$delete from record_seen$q$,
+        $q$insert into record_seen (brain_id, record_id, level, areas) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1', 1, array['B'])$q$]);
+select case when x.a like '%: ok' and x.b like '%: ok' then 'p188 the record service and a share link cannot read record_seen or write it: ok'
+            else 'p188 the record service and a share link cannot read record_seen or write it: FAIL ' || x.a || ' / ' || x.b end
+  from (select pg_temp.all_fail('the record service', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+                 array[$q$select count(*) from record_seen$q$,
+                       $q$insert into record_seen (brain_id, record_id, level, areas) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 1, array['B'])$q$]) as a,
+               pg_temp.must_fail('a share link', '42501', 'hq_share', '', $q$select count(*) from record_seen$q$, 'good-token') as b) x;
+select pg_temp.same('p189 the owner without hq.all_brains reads no row of record_seen',
+  (select count(*) from record_seen)::text, '0');
+select pg_temp.must_work('p190 the erase rights read every Brain''s rows of record_seen, and may delete one', 'hq_maint', '',
+  $q$delete from record_seen where record_id in (select record_id from record_seen where record_id = '00000000-0000-0000-0000-0000000000b1')$q$, 1);
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update claim set sensitivity_stated = 3 where short = 'from the note';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p191 a fact raised in Brain A moves its record''s row in the same transaction, and no row of Brain B',
+  (select string_agg(right(record_id::text, 2) || ' ' || level || ' ' || array_to_string(areas, ','), ' | ' order by record_id)
+     from record_seen where record_id in ('00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000b1')),
+  'a5 3 B | b1 1 B');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from claim where short = 'from the note';
+select pg_temp.same('p192 a record whose last fact is erased keeps no row: its passages are hidden',
+  (select count(*) from record_seen where record_id = '00000000-0000-0000-0000-0000000000a5')::text, '0');
+reset role;
+select pg_temp.all_fail('p193 no service role may run the functions that write record_seen', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$select record_seen_rebuild('00000000-0000-0000-0000-00000000000a', array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$,
+        $q$select record_seen_lock(array['00000000-0000-0000-0000-0000000000a1'::uuid])$q$]);
+rollback to savepoint probe_seen;
+-- Truncate is the owner's only. Each of these empties claim (cascade), and no row of record_seen may stay behind.
+create function pg_temp.rows_after_truncate(tab text) returns text language plpgsql as $$
+declare
+  before bigint;
+  after bigint;
+begin
+  begin
+    perform set_config('hq.all_brains', 'on', true);
+    select count(*) into before from public.record_seen;
+    execute format('truncate public.%I cascade', tab);
+    select count(*) into after from public.record_seen;
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    if sqlstate <> 'HQOK1' then return tab || ' refused: ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return tab || ' ' || before || '>' || after;
+end $$;
+select pg_temp.same('p194 a truncate that empties the facts (claim, or thing, passage or record with cascade) leaves no row of record_seen',
+  pg_temp.rows_after_truncate('claim') || ', ' || pg_temp.rows_after_truncate('thing') || ', '
+  || pg_temp.rows_after_truncate('passage') || ', ' || pg_temp.rows_after_truncate('record'),
+  'claim 5>0, thing 5>0, passage 5>0, record 5>0');
+select set_config('hq.all_brains', 'off', true) as _;
 
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
@@ -1283,12 +1351,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the thirteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the fourteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, claim, claim_tie, exam_mark, exam_question, exam_run, passage, passage_word, record, section_summary, thing, thing_match');
+  'answer, answer_fact, claim, claim_tie, exam_mark, exam_question, exam_run, passage, passage_word, record, record_seen, section_summary, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

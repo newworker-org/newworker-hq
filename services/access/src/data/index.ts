@@ -100,6 +100,7 @@ import {
   stopQueuedTask,
   stopRun,
 } from "./runs.js";
+import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
@@ -467,6 +468,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ) => work(pool, (tx) => findPassages(tx, brainId, view, search)),
     countPassages: (brainId: string, view: Parameters<typeof countPassages>[2]) =>
       work(pool, (tx) => countPassages(tx, brainId, view)),
+    /** The drift check of record_seen in one Brain (migration 0012): 0 and 0 when the stored rows hold the rule. */
+    seenDrift: (brainId: string) => work(pool, (tx) => seenDrift(tx, brainId)),
+    brainsForDrift: () => work(pool, (tx) => brainsForDrift(tx)),
     /** The answer, its facts and the gap, and the step that says so: all or none, once per task. */
     writeAnswer: (
       brainId: string,

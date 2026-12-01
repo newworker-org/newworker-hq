@@ -50,6 +50,7 @@ The owner's address is `postgres://hq:hq@localhost:54329/hq`. More:
 | `scripts/db-local.sh fix-roles` | Once, for a server made before "hq" became a plain account. Keeps the data |
 | `pnpm db:reset` | Empty the database "hq", then migrate, seed and make the three accounts again |
 | `pnpm db:logins` | Make the three accounts the services sign in with, or put them right. Run it after `pnpm db:migrate`, and after a restore |
+| `pnpm db:seen-drift [--brain <slug>]` | Check that the stored rows saying who may see a passage (`record_seen`, migration 0012) equal the rule worked out from the facts, in every Brain or one. Counts only. Signs in as `hq_access` (`ACCESS_DATABASE_URL`). Run it after every `pnpm db:migrate` and every restore: anything but 0 stops the deploy |
 | `pnpm db:seed --overwrite` | Also put model routes and budgets back to the files in `config/` |
 | `pnpm with-db <command>` | Run a command against a fresh, migrated, seeded database, then drop it |
 | `docker compose -f infra/docker-compose.yml up -d` | The same database with Docker, instead of `db-local.sh` |
