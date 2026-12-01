@@ -79,6 +79,27 @@ export function createMeasureData(pool: DbPool) {
             ).map((r) => [r.id, r.record_id] as const),
       ),
 
+    /**
+     * The whole text of each of these records (its passages in order, joined). The split of task I1 reads it to see which
+     * names and numbers a look-alike changed; only counts are ever printed from it.
+     */
+    textsOfRecords: async (brainId: string, ids: string[]) =>
+      new Map(
+        ids.length === 0
+          ? []
+          : (
+              await work(pool, (tx) =>
+                inBrain(tx, brainId, () =>
+                  tx.query<{ record_id: string; text: string }>(
+                    `select p.record_id::text as record_id, string_agg(p.body, ' ' order by p.id) as text
+                       from passage p where p.brain_id = $1 and p.record_id = any($2::uuid[]) group by p.record_id`,
+                    [brainId, ids],
+                  ),
+                ),
+              )
+            ).map((r) => [r.record_id, r.text] as const),
+      ),
+
     /** A task of the measurer that waits to be taken. The input holds one id (rule 8). */
     queue: (brainId: string, item: string, budgetUsd: string) =>
       work(pool, async (tx) => {
