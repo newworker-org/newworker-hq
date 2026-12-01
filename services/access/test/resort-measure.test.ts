@@ -10,6 +10,7 @@ import {
   countsOf,
   estimateOf,
   FIXED_IN_TOKENS,
+  flagsRefusal,
   OUT_TOKENS,
   type ResortRow,
   readFlags,
@@ -182,5 +183,17 @@ describe("the split by a changed word (I1's flags)", () => {
     expect(c.holds_none.best20).toEqual({ before: 1, after: 0 });
     expect(c.holds_none.pushed_out_20).toBe(1);
     expect(c.holds_changed.scorable + c.holds_none.scorable).toBe(2);
+  });
+  it("refuses a changed value that is not true or false", () => {
+    const p = join(mkdtempSync(join(tmpdir(), "s4-fl-")), "f.yaml");
+    writeFileSync(p, "q1:\n  changed: yes please\nq2:\n  changed: false\n");
+    expect(() => readFlags(p)).toThrow(/q1.*true or false/);
+    writeFileSync(p, "q1:\n  namesFile: false\n");
+    expect(() => readFlags(p)).toThrow(/q1.*true or false/);
+  });
+  it("says how many ids have no flag, and passes a full list", () => {
+    const flags = new Map([["q1", true]]);
+    expect(flagsRefusal(flags, ["q1", "q2", "q3"])).toMatch(/no flag for 2 of the 3/);
+    expect(flagsRefusal(flags, ["q1"])).toBeNull();
   });
 });

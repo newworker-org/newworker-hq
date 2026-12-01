@@ -165,7 +165,21 @@ export function readFlags(path: string): Map<string, boolean> {
     string,
     { changed?: unknown }
   > | null;
-  return new Map(Object.entries(raw ?? {}).map(([id, v]) => [id, v?.changed === true]));
+  const flags = new Map<string, boolean>();
+  for (const [id, v] of Object.entries(raw ?? {})) {
+    if (typeof v?.changed !== "boolean")
+      throw new Error(`${path}: the "changed" value of ${id} must be true or false.`);
+    flags.set(id, v.changed);
+  }
+  return flags;
+}
+
+/** A plain message when the flags file lacks any id that will be run; null when every id has a flag. */
+export function flagsRefusal(flags: ReadonlyMap<string, boolean>, ids: readonly string[]) {
+  const missing = ids.filter((id) => !flags.has(id)).length;
+  return missing === 0
+    ? null
+    : `The flags file has no flag for ${missing} of the ${ids.length} questions that would be run. Every question needs one. No call was made.`;
 }
 
 /** The counts of the rows whose question is flagged changed, and of those that are not (rows with no flag are left out). */
@@ -285,6 +299,19 @@ export async function resort(
   const ctx = await start(parts, { ...loop, meaning: null }, input.slug, say);
   if (!ctx) return 1;
   const file = readQuestions(input.file);
+  const runIds =
+    input.stage === 1
+      ? sampleIds(
+          file.questions.map((q) => q.id),
+          STAGE1_COUNT,
+          S4_SEED,
+        )
+      : file.questions.map((q) => q.id);
+  const noFlags = input.flags ? flagsRefusal(input.flags, runIds) : null;
+  if (noFlags) {
+    say(noFlags);
+    return 1;
+  }
   const asker: Asker =
     input.level !== undefined || input.sections
       ? { level: input.level ?? file.asker.level, sections: input.sections ?? file.asker.sections }

@@ -317,7 +317,15 @@ async function paidResort(
     say(`nothing at ${flagsPath}`);
     return 1;
   }
-  const flagsFrom = flagsPath ? readFlags(flagsPath) : null;
+  let flagsFrom: Map<string, boolean> | null = null;
+  if (flagsPath) {
+    try {
+      flagsFrom = readFlags(flagsPath);
+    } catch (cause) {
+      say(`${cause instanceof Error ? cause.message : String(cause)} No call was made.`);
+      return 1;
+    }
+  }
   const meaning = meaningFromEnv(env);
   if (!meaning) {
     say(

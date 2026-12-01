@@ -120,6 +120,30 @@ describe("without --go", () => {
   });
 });
 
+describe("the flags file (--flags-from)", () => {
+  it("one id missing: refused before any search, line read or model call", async () => {
+    const t = setup();
+    const flags = new Map([
+      ["q0", true],
+      ["q1", false],
+    ]);
+    expect(await t.run({ flags })).toBe(1);
+    expect(t.say.join("\n")).toMatch(/no flag for 1 of the 3/);
+    expect(t.calls.search + t.calls.lineRead + t.calls.queue + t.calls.provider).toBe(0);
+    expect(existsSync(samplePathOf(t.file))).toBe(false);
+  });
+  it("a full file passes the check", async () => {
+    const t = setup();
+    const flags = new Map([
+      ["q0", true],
+      ["q1", false],
+      ["q2", false],
+    ]);
+    expect(await t.run({ flags })).toBe(0);
+    expect(t.say.join("\n")).not.toMatch(/no flag for/);
+  });
+});
+
 describe("the estimate against the cap", () => {
   it("over the cap: nothing is queued or called, and it says so", async () => {
     const t = setup();
