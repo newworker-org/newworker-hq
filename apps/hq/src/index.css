@@ -157,6 +157,21 @@
   );
 }
 
+/* The live blink: the strip's square, while something runs. A hard blink, on and off with no
+   fade. It is one of the two loops design/README.md names (the other is the Map's slow turn),
+   and it stops for a person who asked for less motion. look.test.ts allows this one name. */
+@keyframes nw-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@utility live-blink {
+  animation: nw-blink calc(var(--nw-sign) * 2) steps(1, end) infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* A label: Chivo Mono (--nw-mono), small, spaced. The capitals are typed in the source. */
 @utility lbl {
   font: 500 var(--text-lbl) / 1 var(--font-mono);

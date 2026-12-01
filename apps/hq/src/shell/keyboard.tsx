@@ -29,6 +29,8 @@ type Keyboard = {
   bar: RefObject<HTMLInputElement | null>;
   /** Screens hand over what a verb does. Returns the way to take it back. */
   handle(verb: string, run: Handler): () => void;
+  /** A pinned block says how to let go of it. Esc lets go of the newest pin first. */
+  pin(letGo: Handler): () => void;
 };
 
 const KeyboardContext = createContext<Keyboard | null>(null);
@@ -40,6 +42,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
   const [keyMapOpen, setKeyMapOpen] = useState(false);
   const bar = useRef<HTMLInputElement>(null);
   const handlers = useRef(new Map<string, Handler>());
+  const pins = useRef<Handler[]>([]);
   const panel = usePanel();
   const navigate = useNavigate();
   // Read by the listener, which is set once.
@@ -65,6 +68,10 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         } else if (typingIn(event.target)) {
           // First Esc: leave the text field. The panel stays (frame.md, Esc order).
           (event.target as HTMLElement).blur();
+          event.preventDefault();
+        } else if (pins.current.length > 0) {
+          // Second: let go of a pin (the live strip, pinned open).
+          pins.current.at(-1)?.();
           event.preventDefault();
         } else if (now.panel.state.open) {
           now.panel.close();
@@ -137,6 +144,12 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       openKeyMap: () => setKeyMapOpen(true),
       closeKeyMap: () => setKeyMapOpen(false),
       bar,
+      pin: (letGo) => {
+        pins.current.push(letGo);
+        return () => {
+          pins.current = pins.current.filter((p) => p !== letGo);
+        };
+      },
       handle: (verb, run) => {
         handlers.current.set(verb, run);
         return () => {

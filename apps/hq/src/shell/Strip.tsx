@@ -1,6 +1,137 @@
-// The strip at the bottom of every page. F1b fills it with the live line. Until then it only
-// keeps its place: one thin row, owned by the strip and by nothing else.
+// The live strip at the bottom of every page (product/specs/frame.md, "The live strip").
+//   left    a square: grey and hard-blinking while something runs, hollow and still when quiet.
+//           It is never yellow. It is also the strip's own handle: a click pins the strip open.
+//   middle  the newest line: hour, who, what, on what.
+//   right   "bugün N satır" is left out: the steps /api/live sends are the newest ones only, so
+//           a day's count cannot be made from them. It needs a count from the service (F1 report).
+// New lines pop in (--nw-fast). Pointing grows the strip upward over the page, 7 lines
+// (--nw-panel), and never moves the page. Click pins. Esc lets go. The feed asks only while the
+// tab is in view (liveFeed.tsx).
+
+import { useEffect, useRef, useState } from "react";
+import { Kbd } from "../ui/bits.js";
+import { useKeyboard } from "./keyboard.js";
+import { type LiveStep, useLiveState } from "./liveFeed.js";
+
+/** How long after its last step the Brain still counts as running. (call) */
+export const RUNNING_MS = 15_000;
+/** How long the pointer rests before the strip grows (frame.md C13). */
+export const POINT_MS = 400;
+/** The lines shown when the strip has grown. */
+export const GROWN_LINES = 7;
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** "14.30": the hour of a step, in the browser's own time. */
+export function hour(moment: string): string {
+  const at = new Date(moment);
+  return `${two(at.getHours())}.${two(at.getMinutes())}`;
+}
+
+/** What the line says: who did what, on what. */
+function Line({ step }: { step: LiveStep }) {
+  const on = step.target ?? step.model;
+  return (
+    <>
+      <span className="num flex-none text-grey-5">{hour(step.at)}</span>
+      <span className="flex-none font-medium">{step.worker}</span>
+      <span className="min-w-0 truncate text-grey-6">
+        {step.verb}
+        {on ? ` ${on}` : ""}
+        {step.brain_name ? ` · ${step.brain_name}` : ""}
+      </span>
+    </>
+  );
+}
+
+/** True while the newest step is younger than RUNNING_MS. It turns false by itself. */
+function useRunning(newest: LiveStep | undefined): boolean {
+  const [now, setNow] = useState(() => Date.now());
+  const at = newest ? new Date(newest.at).getTime() : null;
+  useEffect(() => {
+    setNow(Date.now());
+    if (at === null) return;
+    const left = at + RUNNING_MS - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), left + 50);
+    return () => clearTimeout(timer);
+  }, [at]);
+  return at !== null && now - at < RUNNING_MS;
+}
 
 export function Strip() {
-  return <footer className="h-row flex-none border-t border-grey-2 bg-night" />;
+  const { steps } = useLiveState();
+  const { pin } = useKeyboard();
+  const [pinned, setPinned] = useState(false);
+  const [pointed, setPointed] = useState(false);
+  const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const newest = steps?.[0];
+  const running = useRunning(newest);
+  const grown = pinned || pointed;
+
+  // While pinned, Esc lets go of it (keyboard.tsx puts pins before the panel in the Esc order).
+  useEffect(() => (pinned ? pin(() => setPinned(false)) : undefined), [pinned, pin]);
+  useEffect(() => () => clearTimeout(rest.current), []);
+
+  return (
+    <footer
+      className="relative h-row flex-none border-t border-grey-2 bg-night"
+      onPointerEnter={() => {
+        clearTimeout(rest.current);
+        rest.current = setTimeout(() => setPointed(true), POINT_MS);
+      }}
+      onPointerLeave={() => {
+        clearTimeout(rest.current);
+        setPointed(false);
+      }}
+    >
+      {/* Grown: upward over the page, 7 lines. It stops at the panel's left edge. */}
+      <div
+        data-grown={grown}
+        className={`absolute right-0 bottom-full left-0 z-20 overflow-hidden border-grey-2 bg-night transition-[height] duration-(--nw-panel) ease-(--nw-ease) side:group-data-[panel=open]/frame:right-panel ${
+          grown ? "h-[calc(7*var(--spacing-row)+1px)] border-t" : "h-0"
+        }`}
+      >
+        <ol aria-label="Son satırlar" inert={!grown} className="grid">
+          {(steps ?? []).slice(0, GROWN_LINES).map((step) => (
+            <li
+              key={step.seq}
+              className="flex h-row items-center gap-3 border-b border-grey-2 px-gutter last:border-b-0"
+            >
+              <Line step={step} />
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="flex h-row items-center gap-3 px-gutter">
+        <button
+          type="button"
+          aria-pressed={pinned}
+          aria-label={running ? "Canlı şerit: çalışıyor" : "Canlı şerit: sakin"}
+          onClick={() => setPinned((on) => !on)}
+          className="-mx-2 flex h-7 flex-none cursor-pointer items-center gap-2 px-2 hover:bg-grey-2"
+        >
+          <i
+            aria-hidden="true"
+            className={`block size-square border border-grey-5 ${running ? "live-blink bg-grey-5" : ""}`}
+          />
+          {pinned && <Kbd>Esc</Kbd>}
+        </button>
+        <p className="flex min-w-0 flex-1 items-center gap-3" aria-live="off">
+          {newest ? (
+            // A new line pops in: the key is its number, so each one is a new box.
+            <span
+              key={newest.seq}
+              data-newest=""
+              className="flex min-w-0 flex-1 items-center gap-3 transition-opacity duration-(--nw-fast) ease-(--nw-ease) starting:opacity-0"
+            >
+              <Line step={newest} />
+            </span>
+          ) : (
+            <span className="text-grey-5">{steps === undefined ? "" : "Henüz bir satır yok."}</span>
+          )}
+        </p>
+      </div>
+    </footer>
+  );
 }

@@ -17,6 +17,7 @@ import { cap, spent } from "../ui/money.js";
 import { CommandBar } from "./CommandBar.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider, useKeyboard } from "./keyboard.js";
+import { LiveProvider } from "./liveFeed.js";
 import { PanelProvider, usePanel } from "./panel.js";
 import { PanelReopen, SidePanel } from "./SidePanel.js";
 import { Strip } from "./Strip.js";
@@ -183,7 +184,9 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
   return (
     <PanelProvider>
       <KeyboardProvider>
-        <Bars person={person}>{children}</Bars>
+        <LiveProvider>
+          <Bars person={person}>{children}</Bars>
+        </LiveProvider>
       </KeyboardProvider>
     </PanelProvider>
   );

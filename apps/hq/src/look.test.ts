@@ -190,7 +190,11 @@ describe("the built CSS", () => {
     expect(read("index.css")).toMatch(/--default-transition-timing-function:\s*var\(--nw-ease\)/);
     expect(
       lines(
-        (rule) => /^animation(-iteration-count)?$/.test(rule.name) && /infinite/.test(rule.value),
+        (rule) =>
+          /^animation(-iteration-count)?$/.test(rule.name) &&
+          /infinite/.test(rule.value) &&
+          // The one loop design/README.md names for the screen: the live blink.
+          !/^nw-blink calc\(var\(--nw-sign\) \* 2\) steps\(1, ?end\) infinite$/.test(rule.value),
       ),
     ).toEqual([]);
   });
