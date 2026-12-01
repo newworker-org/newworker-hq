@@ -69,7 +69,9 @@ describe("whose paper it is (O1)", () => {
     expect((await finder()).records).toBe(3);
     const row = await asOwner<{
       meta: { author: string; owner: { names: string[]; build: string } };
-    }>("select meta from record where id = $1", [records.own]);
+    }>("select meta from record where id = $1", [records.own], true);
+    // The owner sees a sealed table only with all_brains on: an empty read must fail here, not slide past "?.".
+    expect(row).toHaveLength(1);
     expect(row[0]?.meta.author).toBe("x");
     expect(row[0]?.meta.owner.names).toEqual(["Örnek Kavak Yazılım A.Ş."]);
     expect(row[0]?.meta.owner.build).toBe("owner-1");
