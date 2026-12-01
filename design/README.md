@@ -1,28 +1,103 @@
 # The look
 
-The reference is `prototype/hq-preview-v5.html`. Muhammed approved it on 2026-11-27, so the design is locked. `prototype/hq-preview-v3.html` stays as history. Open it in a browser. It is a mock on invented data and is the design, not the code to ship.
+The tokens live in `apps/hq/src/index.css` (the `:root` list and the `@theme` that names them for Tailwind). The fonts are files in the build, from `apps/hq/src/fonts.css`.
+`prototype/hq-preview-v5.html` is an old reference only. It is not the look. These rules are.
 
 ## Tokens
 
-- Ground `#080510`, panel `rgba(8,5,16,.86)`, line `rgba(244,241,251,.16)`, text `#F4F1FB`, quiet `rgba(244,241,251,.62)`, label `rgba(244,241,251,.5)`, faint `rgba(244,241,251,.34)`.
-- Label is the lowest step that may carry words: places that are not current, column heads, group names, placeholders. It reads at 4.9 to 1 on the ground. Faint reads at 2.8 to 1, so it is for marks and for controls that are switched off, never for words a person must read.
-- Surfaces that react: hover `rgba(244,241,251,.07)`, press `rgba(244,241,251,.12)`, band `rgba(244,241,251,.03)` for group rows, scrim `rgba(8,5,16,.6)` behind a dialog, a deeper scrim `rgba(8,5,16,.72)` behind the file drop zone.
-- Cloud grey `rgb(141,138,150)`: dots and lines that are not part of what is selected.
-- Focus from the keyboard: a 2 px violet line around the thing.
-- Accent violet `#8E78E6`: selected, where you are. Live yellow `#FFD400`: needs you, or happening now. Nothing else.
-- Section colours: `#E8A562 #C097E6 #58C795 #6BA6F2 #FFFFFF #E57C84 #46DCFA`, used on dots and section marks only. The seventh is for Lessons in our own Brain, which has seven sections. It is not the accent violet, because violet only ever means selected.
-- Type: Chivo for names and text, Chivo Mono in small capitals for labels and numbers.
-- Sizes: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, worker square 11 px.
+Same as `brand/tokens.css`, edition 1.0 (27 Nov 2026). A test checks that this list and the CSS are the same.
 
-## Rules
+- Ground and signal: night `#131312`, paper `#F2F2EE`, yellow `#FFD400`.
+- Grey ladder, dark to light: grey-1 `#1B1B19`, grey-2 `#2A2A27`, grey-3 `#4A4A46`, grey-4 `#73736E`, grey-5 `#9C9C96`, grey-6 `#C4C4BD`, grey-7 `#DEDED8`.
+- Status: risk `#E5482D`.
+- Data: data-1 `#CDB98A`, data-2 `#8FA8CC`, data-3 `#9DB58C`, data-4 `#7DB3B3`, data-5 `#B79BC4`, data-6 `#CC917C`.
+- Sizes now in the app: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, mark square 11 px. To check against `--nw-unit` (8 px). (call)
+- Where no token is named for a use (hover, press, band, scrim, focus ring, selected), the app uses the grey ladder, night and paper. Each choice is a call. (call)
 
-- Flat. One-pixel hairlines. No radius on boxes, no glow, no shadow, no gradients. Dots in the cloud are round; that is the mark, not a radius.
-- The preview uses faint for some column heads and placeholders. The real screen does not copy that: words a person must read use label or brighter.
-- Few words. One or two word labels and numbers on the surface. Sentences live in cards, popups and tooltips.
-- No label on the cloud unless asked. Every dot opens something or is not drawn.
-- A line is a real relation and opens its proof. No centre dot.
-- Selected: everything else goes grey.
-- Motion only when something happened: 150 to 250 ms, no loops.
-- Hover previews, click opens the card on the right, actions sit at the top of the card.
-- The logo is the square mark with a yellow square in its top-right corner:
-  `<svg viewBox="0 0 15 15"><path d="M0 0H9V6H15V15H0Z" fill="currentColor"/><rect x="10" width="5" height="5" fill="#ffd400"/></svg>`
+## Logo
+
+The square mark with a yellow square in its top-right corner. The yellow is `--nw-yellow`.
+
+```html
+<svg viewBox="0 0 15 15"><path d="M0 0H9V6H15V15H0Z" fill="currentColor"/><rect x="10" width="5" height="5" fill="var(--nw-yellow)"/></svg>
+```
+
+Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his rulings of 26-28 Nov 2026, decisions.md, product-as-decided.md.
+
+## 1. Words
+- All screen text is plain, easy Turkish, on our side and theirs. (his word, 28 Nov 3:00 PM)
+- Fixed words: Beyin, Ajan, Ajan ekibi, HQ. Almanac, Meridian, Array, Observatory are gone. (his word, 28 Nov 3:56 PM)
+- No invented word for an obvious thing. No planning words (plate, desk, station, shelf, lens, floor) on screen. (his word, 28 Nov 3:56 PM)
+- Other fixed words (phases, Ekip, Çalışan, İş, Görev) wait for his pick. Until then use the word list in decisions.md and do not make up new ones. (call)
+- No text block over three lines. More text opens by click. (his word, asked; the number 3 is a call)
+- A number always has a label. (his word, 26 Nov)
+
+## 2. Colour and type
+- Only `--nw-*` tokens from `brand/tokens.css`: night, paper, grey-1 to 7, yellow, risk, data-1 to 6. No other hex value. (his word, 27 Nov)
+- Yellow `--nw-yellow` means "needs you". It covers under 5% of a surface. (his word, 28 Nov; limit from the brand book)
+- Red `--nw-risk` means risk, inside the product only. (his word, brand book 27 Nov)
+- Data colours only inside data, only when asked. (his word, 26 Nov)
+- Type: `--nw-sans` (Archivo 400, 500), `--nw-mono` for labels and numbers. Space in multiples of `--nw-unit` (8px). Lines are `--nw-line` (1px). (his word, brand book)
+- Words a person must read use grey-5 or lighter on night. (call)
+
+## 3. Form
+- `--nw-radius` is 0. No shadows. No gradients. No glow. (his word, 26-27 Nov)
+- No generic dashboard look. Today is blocks with real values, not rows like a spreadsheet. (his word, 27 Nov)
+- No single page template. One frame, a different middle for each job. (his word, 27 Nov)
+- Every dot or mark opens something, or it is not drawn. (his word, 26 Nov)
+
+## 4. Depth
+- Glance (at rest): name, one number, state. (his word, 28 Nov)
+- Point (cursor rests a moment): the block grows on top of its neighbours. They dim and do not move. (his word, 28 Nov)
+- Open (click): pins it. Esc lets go. Tab and tap do the same. (his word, 28 Nov)
+- Hover opens, click pins. (his word, 28 Nov)
+
+## 5. Attention
+- One job and one main action per page. (his word, 28 Nov 1:57 PM)
+- At most three actions in sight. The rest sit in "more" and the command bar. (his word, 28 Nov)
+- Actions appear on what is selected. No permanent toolbars. (his word, 28 Nov)
+- About twelve verbs. Same name, place and key everywhere. (his word, 28 Nov)
+- Rare and dangerous actions live far from daily ones. (his word, 28 Nov)
+- Every button shows its key. `?` opens the key map. (his word, 27 Nov)
+
+## 6. Motion
+- Motion is welcome. Every touch is answered and felt. (his word, 27 Nov 11:07 PM)
+- Each motion answers a touch or news from the system. Nothing repeats only to catch the eye. (call)
+- Small changes 180ms (`--nw-fast`). Panels 320ms (`--nw-panel`). The yellow square slides in once, 420ms (`--nw-sign`). Easing `--nw-ease`. (his word, brand book)
+- Live state blinks hard. The Map turns slowly, never fast, and stops on touch. (his word, 27 Nov and 1 Dec 3:48 PM: v5's dots turned too fast; 'stops on touch' is a call) New data pops into place. (his word, 27 Nov)
+- Never moves: text being read, neighbours of a pinned block, anything that loops with no cause. (call)
+
+## 7. Nothing grows forever
+- Count first: a number and the top 5 to 7. "All 388" opens the list. (his word, 28 Nov 2:32 PM)
+- Full lists are paged, 50 a page: "1 to 50 of 1,284". (same)
+- Past 30 items, group by kind, area or date, each with a count. (same)
+- Roll up time: today in lines, older days one line a day, older months one line a month. (same)
+- A page fits one screen at rest. Only the list in the middle moves. (same)
+- Long text is cut at a few lines. "Read all" opens its page. (same)
+- Every full list has filter and search. The view is kept in the address. (same)
+- Test in every spec: with 10, 1,000 and 100,000 items. (same)
+
+## 8. Hand edits
+- Any text and any number can be edited by hand. A person's edit wins and sticks. (his word, 28 Nov)
+- An edited item carries a mark. A worker may only raise a card against it. (his word, 28 Nov 1:57 PM)
+
+## 9. Sources
+- Sources sit under the answer, or in a small box at its top right. No lighting up. (his word, 27 Nov)
+- Every fact opens its exact source lines. (his word, 27 Nov)
+
+## 10. How a screen is checked (yes or no)
+1. All words plain Turkish, fixed words only?
+2. Only `--nw-*` tokens?
+3. Yellow only on "needs you", under 5%?
+4. Radius, shadow, gradient: none?
+5. One job, one main action, three actions or fewer?
+6. Hover opens, click pins, Esc lets go?
+7. Does every touch get an answer in 180 or 320ms?
+8. Passes the 10, 1,000, 100,000 test?
+9. Can every text be edited, and does the edit show?
+10. Can every fact show its source, and no block over three lines?
+
+## Open questions
+1. Yellow for "happening now"? Pick: no, use a hard blink in grey. (call)
+2. Dark or paper ground by default? Pick: night. (call)
+3. Turkish word list approval? Pick: approve it in one pass before wave 2. (call)

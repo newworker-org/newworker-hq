@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The rules of the look that are easy to break (design/README.md, CLAUDE.md rule 8).
+// The rules of the look that are easy to break (design/README.md, CLAUDE.md rule 8):
+// only the --nw-* tokens, no radius, no shadow, no gradient, motion on the token timings.
 // It builds the app the way "vite build" does and reads the CSS that would be shipped,
 // so a class that draws a shadow fails here however it is spelled. Then it reads the source
 // for what never reaches the CSS: case changed by code, and inline styles.
@@ -55,22 +56,58 @@ const NAMED = new Set(
   whitesmoke yellow yellowgreen`.split(/\s+/),
 );
 
-/** The colours of the look, as index.css names them. */
+/** The colour tokens of the brand, as index.css lists them in :root: --nw-night: #131312; and so on. */
 const tokens = new Map(
-  Array.from(read("index.css").matchAll(/--color-([\w-]+):\s*([^;]+);/g), (found) => [
+  Array.from(read("index.css").matchAll(/--nw-([\w-]+):\s*(#[0-9a-f]{3,8})\s*;/gi), (found) => [
     found[1] as string,
-    colour((found[2] as string).trim()) ?? (found[2] as string),
+    colour(found[2] as string) as string,
   ]),
 );
 const allowed = new Set(tokens.values());
 
 describe("the tokens", () => {
+  const page = read("..", "..", "..", "design", "README.md");
+  const section = page.slice(page.indexOf("## Tokens"), page.indexOf("## Logo"));
+
   it("are the colours of design/README.md, all of them and no other", () => {
-    const page = read("..", "..", "..", "design", "README.md");
-    const section = page.slice(page.indexOf("## Tokens"), page.indexOf("## Rules"));
     const approved = new Set(colours(section));
-    expect(approved.size).toBeGreaterThan(15);
+    expect(approved.size).toBe(17);
     expect([...allowed].sort()).toEqual([...approved].sort());
+  });
+
+  it("are the brand names: night, paper, yellow, grey 1 to 7, risk, data 1 to 6", () => {
+    const names = ["night", "paper", "yellow", "risk"];
+    for (let i = 1; i <= 7; i++) names.push(`grey-${i}`);
+    for (let i = 1; i <= 6; i++) names.push(`data-${i}`);
+    expect([...tokens.keys()].sort()).toEqual(names.sort());
+  });
+
+  it("are the only colours Tailwind knows: each --color-* is one --nw-* token", () => {
+    const theme = read("index.css");
+    const named = Array.from(theme.matchAll(/--color-([\w-]+):\s*([^;]+);/g), (found) => [
+      found[1],
+      found[2]?.trim(),
+    ]);
+    expect(named.length).toBe(tokens.size);
+    for (const [name, value] of named) expect(value).toBe(`var(--nw-${name})`);
+  });
+
+  it("keep the brand's form and motion: radius 0, 8 px unit, 180, 320 and 420 ms", () => {
+    const css = read("index.css");
+    expect(css).toMatch(/--nw-radius:\s*0;/);
+    expect(css).toMatch(/--nw-unit:\s*8px;/);
+    expect(css).toMatch(/--nw-ease:\s*cubic-bezier\(0?\.2, 0, 0, 1\);/);
+    expect(css).toMatch(/--nw-fast:\s*180ms;/);
+    expect(css).toMatch(/--nw-panel:\s*320ms;/);
+    expect(css).toMatch(/--nw-sign:\s*420ms;/);
+  });
+
+  it("name the type: Archivo for text, Chivo Mono for labels and numbers", () => {
+    const css = read("index.css");
+    expect(css).toMatch(/--nw-sans:\s*"Archivo"/);
+    expect(css).toMatch(/--nw-mono:\s*"Chivo Mono"/);
+    expect(css).toMatch(/--font-sans:\s*var\(--nw-sans\)/);
+    expect(css).toMatch(/--font-mono:\s*var\(--nw-mono\)/);
   });
 });
 
@@ -136,15 +173,44 @@ describe("the built CSS", () => {
     ).toEqual([]);
   });
 
-  it("has no motion", () => {
-    expect(lines((rule) => /^(transition|animation)/.test(rule.name))).toEqual([]);
-    expect(css).not.toContain("@keyframes");
+  it("moves only on the token timings, and never in a loop", () => {
+    // Motion is welcome when it answers a touch or news. A time is a --nw-* token, not a number.
+    // A Tailwind transition utility names no time itself: it takes --default-transition-duration,
+    // which index.css sets to --nw-fast, and --default-transition-timing-function, set to --nw-ease.
+    const time = /^(transition|animation)(-duration|-delay)?$/;
+    const literal = /(?<![\w-])(\d*\.?\d+)(ms|s)\b/;
+    expect(
+      lines((rule) => time.test(rule.name) && literal.test(rule.value.replace(/\b0s\b/g, ""))),
+    ).toEqual([]);
+    const ease = /^(transition|animation)-timing-function$/;
+    const token =
+      /^var\(--nw-ease\)$|^var\(--tw-ease,\s*var\(--default-transition-timing-function\)\)$/;
+    expect(lines((rule) => ease.test(rule.name) && !token.test(rule.value))).toEqual([]);
+    expect(read("index.css")).toMatch(/--default-transition-duration:\s*var\(--nw-fast\)/);
+    expect(read("index.css")).toMatch(/--default-transition-timing-function:\s*var\(--nw-ease\)/);
+    expect(
+      lines(
+        (rule) => /^animation(-iteration-count)?$/.test(rule.name) && /infinite/.test(rule.value),
+      ),
+    ).toEqual([]);
   });
 
   it("draws only the colours of the look", () => {
-    // Tailwind's own reset greys a placeholder with this line. index.css overrides it with "label".
+    // Tailwind's own reset greys a placeholder with this line. index.css overrides it with grey-5.
     const reset = "color: color-mix(in oklab, currentcolor 50%, transparent)";
     const clear = (found: string) => found.endsWith(",0");
+    // No see-through shade of a token (text-paper/50 builds to color-mix). Two lines are allowed:
+    // Tailwind's placeholder reset above, and the scrim behind a dialog, night at 60%. (call)
+    const scrim =
+      /^color: ?color-mix\(in (oklab|srgb), (var\(--color-night\)|#131312) 60%, transparent\)$|^background-color: ?color-mix\(in (oklab|srgb), (var\(--color-night\)|#131312) 60%, transparent\)$/;
+    expect(
+      lines(
+        (rule) =>
+          /color-mix\(/.test(rule.value) &&
+          `${rule.name}: ${rule.value}` !== reset &&
+          !scrim.test(`${rule.name}: ${rule.value}`),
+      ),
+    ).toEqual([]);
     const wrong = lines((rule) => {
       const value = rule.value.replace(/--[\w-]+/g, "").replace(/"[^"]*"|'[^']*'/g, "");
       const names = value.toLowerCase().split(/[^a-z-]+/);
@@ -156,12 +222,13 @@ describe("the built CSS", () => {
     expect(wrong.filter((line) => line !== reset)).toEqual([]);
     // Anywhere else in the file too: a selector, an at-rule.
     expect(colours(css).filter((found) => !allowed.has(found) && !clear(found))).toEqual([]);
-    expect(css).toContain("::placeholder{color:var(--color-label)}");
+    expect(css).toContain("::placeholder{color:var(--color-grey-5)}");
   });
 
   it("ships only woff2 files of Latin and Latin Extended", () => {
     const fonts = Array.from(css.matchAll(/url\(([^)]+)\)/g), (found) => found[1] as string);
-    expect(fonts.length).toBe(14);
+    expect(fonts.length).toBe(8);
+    expect(fonts.filter((file) => !/archivo|chivo-mono/.test(file))).toEqual([]);
     expect(fonts.filter((file) => !/-latin(-ext)?-\d00-normal-[\w-]+\.woff2$/.test(file))).toEqual(
       [],
     );
@@ -195,6 +262,26 @@ describe("the source", () => {
 
   it("sets no inline style: every colour and size comes from index.css", () => {
     expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual([]);
+  });
+
+  it('uses yellow only for the logo: it means "needs you" and nothing else', () => {
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
+    expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
+      "ui/bits.tsx:19",
+    ]);
+  });
+
+  it("shades no token by opacity, except the one scrim", () => {
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
+    expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
+      "places/NewBrain.tsx:96",
+    ]);
+  });
+
+  it("asks for no weight the fonts do not have: the rule is Archivo 400 and 500 (brand book), and only those files are shipped", () => {
+    expect(
+      linesWith(/(?<![\w-])font-(thin|extralight|light|semibold|bold|extrabold|black)\b/),
+    ).toEqual([]);
   });
 
   it("names no colour outside index.css", () => {
