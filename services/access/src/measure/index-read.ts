@@ -6,7 +6,7 @@
 // whole passage search (visible ids, word lists, meaning list), middle and 19 in 20. What is kept per question:
 // places and seconds, never a question or a passage text. One file for each run, never over an earlier one.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
@@ -306,12 +306,30 @@ export async function indexSplit(
     const got = await meaning.embed(texts.slice(i, i + MEANING_BATCH));
     vectors.push(...got.vectors.map(vectorText));
   }
+  // Refused or already there: say so before the run, not after it.
+  if (input.flagsOut) {
+    const refused = refusedPath(input.flagsOut);
+    if (refused) {
+      say(refused);
+      return 1;
+    }
+    if (existsSync(input.flagsOut)) {
+      say(`${input.flagsOut} is there already; nothing was run. Give another name.`);
+      return 1;
+    }
+  }
   const flagsIn = input.flagsFrom
     ? (load(readFileSync(input.flagsFrom, "utf8"), { schema: CORE_SCHEMA }) as Record<
         string,
         { changed: boolean; namesFile: boolean }
       >)
     : null;
+  if (flagsIn) {
+    const missing = file.questions.filter((q) => flagsIn[q.id] === undefined).length;
+    say(
+      `Flags read for ${file.questions.length - missing} of ${file.questions.length} questions; ${missing} missing (counted as naming nothing).`,
+    );
+  }
   const flagsKept: Record<string, { changed: boolean; namesFile: boolean }> = {};
   const sourceIds = [...own.values()].filter((x): x is string => x !== null);
   const recOfSource = await parts.measure.recordsOfPassages(brain.id, sourceIds);
@@ -380,11 +398,6 @@ export async function indexSplit(
     say(JSON.stringify(c));
   }
   if (input.flagsOut) {
-    const refused = refusedPath(input.flagsOut);
-    if (refused) {
-      say(refused);
-      return 1;
-    }
     await writeFile(input.flagsOut, dump(flagsKept, { lineWidth: -1 }), {
       mode: 0o600,
       flag: "wx",
