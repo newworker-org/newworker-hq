@@ -164,20 +164,27 @@ export async function meaningShares(
           after = page[page.length - 1]?.id ?? null;
           for (const p of page) {
             const text = lineText(
-              passageLine({
-                title: p.title,
-                context: p.context,
-                firstBody: p.firstBody,
-                docDate: p.docDate,
-                dateBasis: p.dateBasis,
-              }),
+              passageLine(
+                {
+                  title: p.title,
+                  context: p.context,
+                  firstBody: p.firstBody,
+                  docDate: p.docDate,
+                  dateBasis: p.dateBasis,
+                },
+                { leaveOutCompany: argv.includes("--no-company") },
+              ),
               p.body,
             );
             if (p.body.trim() === "") empty++;
             else rows.push({ id: p.id, hash: textHash(text), text });
           }
         }
-        const out = writeShares(dir, rows, shares, { model, build, textBuild: LINE_BUILD });
+        const out = writeShares(dir, rows, shares, {
+          model,
+          build,
+          textBuild: argv.includes("--no-company") ? `${LINE_BUILD}-nocompany` : LINE_BUILD,
+        });
         for (const w of out.written) say(`${w.share}: ${w.count} passages`);
         say(
           `${rows.length} passages with the line (${LINE_BUILD}): ${out.written.reduce((n, w) => n + w.count, 0)} put in new shares, ` +
@@ -226,13 +233,16 @@ export async function meaningShares(
             ).map((p) => ({
               id: p.id,
               text: lineText(
-                passageLine({
-                  title: p.title,
-                  context: p.context,
-                  firstBody: p.firstBody,
-                  docDate: p.docDate,
-                  dateBasis: p.dateBasis,
-                }),
+                passageLine(
+                  {
+                    title: p.title,
+                    context: p.context,
+                    firstBody: p.firstBody,
+                    docDate: p.docDate,
+                    dateBasis: p.dateBasis,
+                  },
+                  { leaveOutCompany: argv.includes("--no-company") },
+                ),
                 p.body,
               ),
             }))

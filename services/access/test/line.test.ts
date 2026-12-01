@@ -67,6 +67,23 @@ describe("passageLine", () => {
   });
 });
 
+describe("leaving the company part out", () => {
+  it("drops a title that is the company line, and the company part, and keeps headings and date", () => {
+    const p = {
+      ...base,
+      context: "Örnek Defne Tekstil A.Ş. iç belgesi > Bölüm bir",
+      firstBody: "Örnek Defne Tekstil A.Ş. iç belgesi",
+      docDate: "2024-03-02",
+      dateBasis: "stated",
+    };
+    expect(passageLine(p)).toBe("Örnek Defne Tekstil A.Ş. iç belgesi > Bölüm bir · 2024-03-02");
+    expect(passageLine(p, { leaveOutCompany: true })).toBe("Bölüm bir · 2024-03-02");
+    expect(
+      passageLine({ ...p, context: null, docDate: null }, { leaveOutCompany: true }),
+    ).toBeNull();
+  });
+});
+
 describe("lineText", () => {
   it("puts the line in front, the body untouched", () => {
     expect(lineText("Satır", "Gövde")).toBe("Satır\nGövde");

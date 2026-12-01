@@ -77,7 +77,10 @@ function cut(line: string, max: number): string {
  * words are not in the title already), the date (only a date the paper itself states). A missing part, and its
  * separator, is left out. Over LINE_MAX the middle headings go first, then the line is cut.
  */
-export function passageLine(p: LineParts): string | null {
+export function passageLine(
+  p: LineParts,
+  options: { leaveOutCompany?: boolean } = {},
+): string | null {
   const parts = segments(p.context);
   let title = parts[0] ?? p.title.trim();
   if (isCodeTitle(title) || title === "") {
@@ -85,7 +88,9 @@ export function passageLine(p: LineParts): string | null {
     title = real ?? title;
   }
   const headings = parts.slice(1);
-  const company = companyLine(p.firstBody);
+  // The measure's second form (task S3): a title that is itself the company line, and the company part, are left out.
+  if (options.leaveOutCompany && companyLine(title) !== null) title = "";
+  const company = options.leaveOutCompany ? null : companyLine(p.firstBody);
   const tail: string[] = [];
   if (company && !title.toLowerCase().includes(company.toLowerCase())) tail.push(company);
   if (p.dateBasis === "stated" && p.docDate) tail.push(p.docDate);
