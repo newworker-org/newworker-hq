@@ -9,8 +9,14 @@ import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { linkNotes } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
-import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
-import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
+import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
+import {
+  isTablePiece,
+  type SentPassage,
+  searchResultBlock,
+  sendPassages,
+  sentMessage,
+} from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
 import { resortPassages } from "./resort.js";
 import type { Handler, Tools } from "./run.js";
@@ -181,6 +187,20 @@ export const answerer: Handler = async (task, card, tools) => {
           resortPassages(tools, question, fetchedPassages.passages, secondSort),
         );
   const sent: SentPassage[] = sendPassages(ordered);
+  // Task P10: when a table piece is among the best 20, the other pieces of its table come after them, up to a cap. They
+  // are logged apart ("extras") so the scoreboard still counts only the best 20 as found.
+  const bestIds = sent.map((p) => p.id);
+  const cap = tools.search.tablePieces;
+  if (cap > 0 && sent.some((p) => isTablePiece(p.body))) {
+    const tableIds = sent.filter((p) => isTablePiece(p.body)).map((p) => p.id);
+    const more = await lap("table_pieces", () =>
+      tools.brain.answers.tablePieces(view, tableIds, cap),
+    );
+    for (const p of sendPassages(more, cap, sent.length)) {
+      p.extra = true;
+      sent.push(p);
+    }
+  }
   await tools.step({
     kind: "note",
     verb: "sent",
@@ -193,9 +213,10 @@ export const answerer: Handler = async (task, card, tools) => {
     // see, "short" is true when search by meaning ran and fewer than min(asked, visible) were sent. "meaning_path"
     // and "index_fallbacks" say how the meaning lists were made (an index list left short is made again exactly).
     message: sentMessage(
-      sent.map((p) => p.id),
+      bestIds,
       prepared.vectors !== null,
       fetchedPassages,
+      sent.filter((p) => p.extra).map((p) => p.id),
     ),
   });
   // Task P9: notes on old and new papers, and at most 2 extra passages (the proof, the newer paper's best). The
@@ -211,11 +232,17 @@ export const answerer: Handler = async (task, card, tools) => {
       message: { passages: linkAdd.extras.map((p) => p.id) },
     });
   }
-  if (tools.search.passageLine && sent.length > 0) {
-    // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
-    // check are what they were.
-    const lines = await tools.brain.answers.lineOfPassages(sent.map((p) => p.id));
-    for (const p of sent) {
+  // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
+  // check are what they were. Task P10: with "table_header" the same for table pieces only, so every piece of a split
+  // table carries its header.
+  const lineFor = tools.search.passageLine
+    ? sent
+    : tools.search.tableHeader
+      ? sent.filter((p) => isTablePiece(p.body))
+      : [];
+  if (lineFor.length > 0) {
+    const lines = await tools.brain.answers.lineOfPassages(lineFor.map((p) => p.id));
+    for (const p of lineFor) {
       const line = lines.get(p.id);
       if (line) p.lineTitle = line;
     }
@@ -223,6 +250,14 @@ export const answerer: Handler = async (task, card, tools) => {
   if (tools.search.ownerTag && tools.brain.answers.ownerTagOfPassages && sent.length > 0) {
     const tags = await tools.brain.answers.ownerTagOfPassages(sent.map((p) => p.id));
     for (const p of sent) p.ownerTag = tags.get(p.id) ?? undefined;
+  }
+  if (tools.search.countRule) {
+    // Task P10: the header row of each table piece, so the count rule never counts it as a row.
+    const tables = sent.filter((p) => isTablePiece(p.body));
+    if (tables.length > 0) {
+      const heads = await tools.brain.answers.headerOfPassages(tables.map((p) => p.id));
+      for (const p of tables) p.header = heads.get(p.id) ?? undefined;
+    }
   }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
@@ -245,7 +280,11 @@ export const answerer: Handler = async (task, card, tools) => {
         {
           job: "answer",
           target: "question",
-          system: tools.search.ownerTag ? `${ANSWER_SYSTEM}\n${OWNER_RULE}` : ANSWER_SYSTEM,
+          system: [
+            ANSWER_SYSTEM,
+            ...(tools.search.ownerTag ? [OWNER_RULE] : []),
+            ...(tools.search.countRule ? [COUNT_RULE] : []),
+          ].join("\n"),
           messages: [
             {
               role: "user",
@@ -265,7 +304,9 @@ export const answerer: Handler = async (task, card, tools) => {
     readFrom = Date.now();
     if (call.ok) {
       // 5. Read it: each text block alone, Known only with a good citation, then the code checks.
-      const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts);
+      const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts, {
+        countRule: tools.search.countRule,
+      });
       // One step per answer, with counts only: why an answer is empty, without reading any text.
       await tools.step({
         kind: "note",
@@ -286,7 +327,12 @@ export const answerer: Handler = async (task, card, tools) => {
       }
       read.known.forEach((d, n) => {
         const passages = d.quotes.map((q) => ({ id: q.passage.id, quote: q.text }));
-        known.push({ n, sentence: d.sentence, facts: d.facts.map((f) => f.id), passages });
+        // Task P10: a counted sentence says what code counted: the table rows it cites.
+        const sentence =
+          d.countedRows === undefined
+            ? d.sentence
+            : `${d.sentence} (Sayılan: alıntılanan ${d.countedRows} tablo satırı.)`;
+        known.push({ n, sentence, facts: d.facts.map((f) => f.id), passages });
         for (const f of d.facts) {
           used.push({ claimId: f.id, sentence: n });
           usedDates.push(f.trueFrom ?? f.learned);

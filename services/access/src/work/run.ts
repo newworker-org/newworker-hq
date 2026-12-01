@@ -109,8 +109,12 @@ export type AnswerTools = {
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
   retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
+  /** Task P10: the other pieces of the tables these passages are pieces of, inside the asker's view, at most `cap`. */
+  tablePieces(view: AskerView, passageIds: string[], cap: number): Promise<PacketPassage[]>;
   /** Task O1: the issuer tag of each of these passages (only with owner_tag on). */
   ownerTagOfPassages?(passageIds: string[]): Promise<Map<string, string | null>>;
+  /** Task P10: the table header row kept in each passage's context line (null: none). Only for the count rule. */
+  headerOfPassages(passageIds: string[]): Promise<Map<string, string | null>>;
   /** Task S3: the line of context of each of these passages (null: it has none). Only for the title of a block. */
   lineOfPassages(passageIds: string[]): Promise<Map<string, string | null>>;
   /** Task P9: the old-against-new links the asker may see that touch these records (and the papers they lead to). */
@@ -614,10 +618,28 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.retiredQuotes(brainId(), passageIds);
         },
+        async tablePieces(view, passageIds, cap) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.tablePieces(brainId(), view, passageIds, cap);
+        },
         async ownerTagOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.ownerTags(brainId(), passageIds);
+        },
+        async headerOfPassages(passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          const rows = await data.passagesForLine(brainId(), {
+            after: null,
+            limit: passageIds.length,
+            recordIds: null,
+            ids: passageIds,
+          });
+          return new Map(
+            rows.map((r) => [r.id, r.context ? (r.context.split(" > ").at(-1) ?? null) : null]),
+          );
         },
         async lineOfPassages(passageIds) {
           await ready();
