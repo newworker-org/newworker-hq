@@ -31,17 +31,19 @@ export const MEANING_EXACT_UNDER = 20_000;
 /** What the index holds the vector as (smaller than 32-bit numbers). The index is made with this same cast. */
 export const MEANING_INDEX_CAST = "halfvec(1024)";
 /** Settings of one index search (set for this transaction only): the list it keeps, and how far it may keep reading (calls; task B2). */
-export const INDEX_EF_SEARCH = 100;
+/** 1000 is the most pgvector takes. At 5,000 files (142,562 passages) the list shares 0.97 of its first 100 with the exact list, against 0.71 at 100 (task I1, reports/i1.md). */
+export const INDEX_EF_SEARCH = 1000;
+/** The most the index setting "hnsw.ef_search" takes (pgvector). */
+export const INDEX_EF_SEARCH_MAX = 1000;
 export const INDEX_MAX_SCAN_TUPLES = 100_000;
 
 /** The name of a Brain's own meaning index on passages: a partial index "where brain_id = <this Brain>". */
 export const meaningIndexName = (brainId: string) =>
   `passage_meaning_${brainId.toLowerCase().replaceAll("-", "")}`;
 
-/** The most passages one fetch hands to the trim. Trimming to PASSAGES_SENT is the worker's. */
+/** The most passages one fetch hands to the trim. Trimming to PASSAGES_ANSWERED (work/passages.ts) is the worker's. */
 export const PASSAGE_FETCH_CAP = 100;
-/** How many passages go to the Answerer, and the longest text of each (calls: coordinator, S1). */
-export const PASSAGES_SENT = 6;
+/** The longest text of each passage sent (call: coordinator, S1). How many go is PASSAGES_ANSWERED, work/passages.ts. */
 export const PASSAGE_WINDOW = 1000;
 
 export type PacketPassage = {
@@ -122,7 +124,7 @@ export type PassageSearch = {
   /** Also rank by the words cut to this many letters, for the measure only; it is not mixed in here. */
   cutTo?: number;
   /** For tests and the measure: the size line and the index's reading limit, instead of the constants above. */
-  scan?: { exactUnder?: number; maxScanTuples?: number };
+  scan?: { exactUnder?: number; maxScanTuples?: number; efSearch?: number };
   /**
    * How many passages each list keeps. Only the measure sets it (the ranks of the right passage, task D4). Left out:
    * PASSAGE_FETCH_CAP for the word lists and MEANING_DEPTH for the meaning lists, as the Answerer has always asked.
@@ -403,12 +405,13 @@ async function indexMeaning(
   vectors: string[],
   maxScanTuples: number,
   depth: number = MEANING_DEPTH,
+  efSearch: number = INDEX_EF_SEARCH,
 ): Promise<string[][]> {
   // For this transaction only (like the Brain). Strict order: the mix reads ranks.
   await tx.query(
     `select set_config('hnsw.iterative_scan', 'strict_order', true),
             set_config('hnsw.ef_search', $1, true), set_config('hnsw.max_scan_tuples', $2, true)`,
-    [String(Math.max(INDEX_EF_SEARCH, depth)), String(maxScanTuples)],
+    [String(Math.min(INDEX_EF_SEARCH_MAX, Math.max(efSearch, depth))), String(maxScanTuples)],
   );
   const lists: string[][] = vectors.map(() => []);
   const rows = await tx.query<{ i: number; id: string }>(
@@ -460,6 +463,7 @@ async function meaningLists(
     vectors,
     scan?.maxScanTuples ?? INDEX_MAX_SCAN_TUPLES,
     depth,
+    scan?.efSearch ?? INDEX_EF_SEARCH,
   );
   const short = lists.flatMap((l, k) => (l.length < depth ? [k] : []));
   if (short.length === 0) return { lists, path: "index", fallbacks: 0 };

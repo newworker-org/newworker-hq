@@ -3,13 +3,16 @@
 
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { PacketPassage } from "../src/data/passages.js";
 import { readNeverLoad, underNeverLoad } from "../src/exam/folders.js";
 import { drawFacts } from "../src/measure/draw.js";
 import { refusedPath } from "../src/measure/file.js";
+import { PASSAGES_SENT_MEASURED } from "../src/measure/run.js";
 import { foundIn, matches, type Source, tally } from "../src/measure/score.js";
 import { givesAway, STEM, sharedLongWords } from "../src/measure/text.js";
 import { writeQuestion } from "../src/measure/write.js";
 import { MAX_FACTS } from "../src/work/answerer.js";
+import { sendPassages } from "../src/work/passages.js";
 
 const fact = {
   statement: "Örnek İstanbul Ofisi 2026 yılında 45 çalışana ulaştı.",
@@ -316,5 +319,21 @@ describe("the load guard", () => {
     const repo = join(import.meta.dirname, "..", "..", "..");
     expect(refusedPath(join(repo, "eval", "q1.yaml"))).toMatch(/inside the repository/);
     expect(refusedPath(join(repo, "exam", "q1.yaml"))).toMatch(/inside the repository/);
+  });
+});
+
+describe("passages sent", () => {
+  it("the measure counts as many passages as the Answerer sends", () => {
+    const many: PacketPassage[] = Array.from({ length: 60 }, (_, i) => ({
+      id: `p${i}`,
+      recordId: "r",
+      recordTitle: "Örnek kayıt",
+      recordDate: null,
+      body: "Örnek bir cümle burada.",
+      anchors: [],
+      score: 0,
+    }));
+    expect(sendPassages(many).length).toBe(PASSAGES_SENT_MEASURED);
+    expect(PASSAGES_SENT_MEASURED).toBe(20);
   });
 });
