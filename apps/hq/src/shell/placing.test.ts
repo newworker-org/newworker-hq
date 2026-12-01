@@ -109,12 +109,22 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
     };
   }, 60_000);
 
-  afterAll(() => {
+  afterAll(async () => {
     ws?.close();
-    proc?.kill();
     server?.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  });
+    if (proc && proc.exitCode === null) {
+      // Chrome and its helper processes keep writing to the profile folder until they have
+      // exited. Wait for the exit of the main process, then clear the folder with retries.
+      const gone = new Promise((done) => proc.once("exit", done));
+      proc.kill("SIGTERM");
+      await Promise.race([gone, sleep(5000)]);
+      if (proc.exitCode === null) {
+        proc.kill("SIGKILL");
+        await Promise.race([gone, sleep(5000)]);
+      }
+    }
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }, 30_000);
 
   /** Left edge and width of every page middle, and the right edge of the bar's last block. */
   const measure = () =>
