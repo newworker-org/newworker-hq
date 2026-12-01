@@ -5,7 +5,8 @@
 // port. It is skipped, and says so, where there is no Chrome (CHROME, or google-chrome).
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,28 @@ import * as sample from "../test/fixtures.js";
 const chrome = process.env.CHROME ?? "google-chrome";
 const has = spawnSync(chrome, ["--version"]).status === 0;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** True while any process of the group is alive (signal 0 only asks). */
+function alive(group: number): boolean {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stops every process of Chrome's group, and waits until none is left to write to the profile. */
+async function stopGroup(group: number): Promise<void> {
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    if (!alive(group)) return;
+    try {
+      process.kill(-group, signal);
+    } catch {}
+    for (let i = 0; i < 50 && alive(group); i++) await sleep(100);
+  }
+  if (alive(group)) throw new Error("Chrome's processes did not exit");
+}
 
 describe.skipIf(!has)("the page middle in Chrome", () => {
   let server: Server;
@@ -85,7 +108,8 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
         `--user-data-dir=${dir}`,
         "about:blank",
       ],
-      { stdio: "ignore" },
+      // Its own process group, so the renderer, GPU and crashpad helpers can be stopped with it.
+      { stdio: "ignore", detached: true },
     );
     let port = "";
     for (let i = 0; i < 100 && !port; i++) {
@@ -112,18 +136,8 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
   afterAll(async () => {
     ws?.close();
     server?.close();
-    if (proc && proc.exitCode === null) {
-      // Chrome and its helper processes keep writing to the profile folder until they have
-      // exited. Wait for the exit of the main process, then clear the folder with retries.
-      const gone = new Promise((done) => proc.once("exit", done));
-      proc.kill("SIGTERM");
-      await Promise.race([gone, sleep(5000)]);
-      if (proc.exitCode === null) {
-        proc.kill("SIGKILL");
-        await Promise.race([gone, sleep(5000)]);
-      }
-    }
-    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (proc?.pid !== undefined) await stopGroup(proc.pid);
+    if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }, 30_000);
 
   /** Left edge and width of every page middle, and the right edge of the bar's last block. */
