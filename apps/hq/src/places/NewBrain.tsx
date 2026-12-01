@@ -14,8 +14,8 @@ const KINDS = [
   { value: "sector", label: "SECTOR BRAIN" },
 ] as const;
 
-const field = "grid gap-2 border-b border-line px-pad py-3";
-const input = "w-full placeholder:text-label";
+const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
+const input = "w-full placeholder:text-grey-5";
 
 export function NewBrain() {
   const [open, setOpen] = useState(false);
@@ -93,17 +93,17 @@ export function NewBrain() {
     >
       <Dialog.Trigger className={button(true)}>NEW BRAIN</Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-10 bg-scrim" />
+        <Dialog.Backdrop className="fixed inset-0 z-10 bg-night/60" />
         <Dialog.Popup
-          className="fixed top-1/2 left-1/2 z-10 max-h-[calc(100dvh-16px)] w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-line bg-ground outline-none"
+          className="fixed top-1/2 left-1/2 z-10 max-h-[calc(100dvh-16px)] w-[min(420px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-grey-2 bg-night outline-none"
           initialFocus={nameBox}
         >
           <form onSubmit={submit} autoComplete="off" noValidate>
-            <div className="flex h-row items-center justify-between border-b border-line pl-pad">
-              <Dialog.Title className="lbl text-quiet">NEW BRAIN</Dialog.Title>
+            <div className="flex h-row items-center justify-between border-b border-grey-2 pl-pad">
+              <Dialog.Title className="lbl text-grey-6">NEW BRAIN</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
-                className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-line text-quiet -outline-offset-2 hover:bg-hover"
+                className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-grey-2 text-grey-6 -outline-offset-2 hover:bg-grey-2"
               >
                 <svg viewBox="0 0 10 10" aria-hidden="true" className="size-2.5">
                   <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" fill="none" />
@@ -111,7 +111,7 @@ export function NewBrain() {
               </Dialog.Close>
             </div>
             <div className={field}>
-              <label htmlFor={`${id}name`} className="lbl text-quiet">
+              <label htmlFor={`${id}name`} className="lbl text-grey-6">
                 NAME
               </label>
               <input
@@ -122,7 +122,7 @@ export function NewBrain() {
                 spellCheck={false}
                 aria-invalid={nameLine !== null}
                 aria-describedby={nameLine === null ? undefined : `${id}line`}
-                className={`${input} text-head leading-[1.3] font-semibold`}
+                className={`${input} text-head leading-[1.3] font-medium`}
                 onChange={() => {
                   // The line was about the old name.
                   setUnfit(null);
@@ -135,12 +135,12 @@ export function NewBrain() {
                 </p>
               )}
             </div>
-            <fieldset className="grid grid-cols-2 border-b border-line">
+            <fieldset className="grid grid-cols-2 border-b border-grey-2">
               <legend className="sr-only">Kind</legend>
               {KINDS.map((kind, i) => (
                 <label
                   key={kind.value}
-                  className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-label -outline-offset-2 outline-violet has-checked:border-b-text has-checked:bg-press has-checked:text-text has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-line" : ""}`}
+                  className={`lbl flex h-9 cursor-pointer items-center border-y-2 border-transparent px-pad text-grey-5 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-checked:text-paper has-focus-visible:outline-2 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
                 >
                   <input
                     type="radio"
@@ -154,7 +154,7 @@ export function NewBrain() {
               ))}
             </fieldset>
             <div className={field}>
-              <label htmlFor={`${id}sector`} className="lbl text-quiet">
+              <label htmlFor={`${id}sector`} className="lbl text-grey-6">
                 SECTOR
               </label>
               <input
@@ -177,7 +177,7 @@ export function NewBrain() {
                 <button
                   type="submit"
                   aria-disabled={create.isPending}
-                  className="flex h-9 w-full cursor-pointer items-center bg-text px-pad font-bold text-ground"
+                  className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
                 >
                   {create.isPending ? "Creating" : "Create"}
                 </button>

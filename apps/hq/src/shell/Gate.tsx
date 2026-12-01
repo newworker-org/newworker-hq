@@ -15,7 +15,7 @@ function Bare({ line, children }: { line: string; children: ReactNode }) {
     <main className="grid h-full place-items-center p-gutter">
       <div className="grid justify-items-start gap-4">
         <Mark className="size-[22px]" />
-        <h1 className="text-head leading-[1.3] font-semibold" aria-live="polite">
+        <h1 className="text-head leading-[1.3] font-medium" aria-live="polite">
           {line}
         </h1>
         {children}
