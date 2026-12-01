@@ -326,23 +326,17 @@ describe("rules that must bite", () => {
     });
     expect(find([a, b]).planned).toHaveLength(0);
   });
-  it("(d) a proof quote that is not in the proof passage is no link", () => {
-    const a = rec("a", { docDate: "2024-01-01", dateBasis: "stated" });
-    const b = rec("b", { docDate: "2025-01-01", dateBasis: "stated" });
-    const real =
-      "Bu Örnek Fiyat Listesi Yönergesi yerine geçer ve eskisi yürürlükten kaldırılmıştır.";
-    // The passage handed to Step A holds the phrase, but the stored first passage / proof body must hold the quote:
-    // a passage with another id and another text for the same record cannot prove it.
-    const ok = find([a, b], [{ id: "r-b", recordId: "b", body: `Giriş. ${real} Son.` }]);
-    expect(ok.planned).toHaveLength(1);
-    const q = ok.planned[0]?.quote ?? "";
-    expect(`Giriş. ${real} Son.`.includes(q)).toBe(true);
-    // The same record, proof found only in a passage the code can not match with the quote: no link.
-    const bad = find(
-      [a, { ...b, firstPassageId: "p-other", firstBody: "başka bir metin" }],
-      [{ id: "r-b", recordId: "b", body: `Giriş. ${real} Son.` }],
+  it("(d) a proof quote that is not in the proof passage's body is no link", () => {
+    const a = rec("a", { firstBody: ver("1.0") });
+    const b = rec("b", { firstBody: ver("2.0") });
+    expect(find([a, b]).planned).toHaveLength(1);
+    // The passage that the proof points to (p-b) is read again and does not hold the quote: no link, a gap.
+    const r = find(
+      [a, b],
+      [{ id: "p-b", recordId: "b", body: "Başka bir metin, hiçbir şey söylemez." }],
     );
-    expect(bad.planned.every((p) => `Giriş. ${real} Son.`.includes(p.quote))).toBe(true);
+    expect(r.planned).toHaveLength(0);
+    expect(r.gaps).toHaveLength(1);
   });
   it("F3: the version link quotes the sentence of the mark, not an earlier number", () => {
     const body = (v: string) =>
