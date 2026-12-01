@@ -219,6 +219,18 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
 | people, sessions, share links, budgets, prices, audit, all other tables | nothing | reads and writes |
 
+### Keys in `record.meta`
+
+`record.meta` is one JSON object shared by both services. The access service sets its first value when it makes the row, at the Keep step. A file kept again with the same SHA-256 writes nothing. **After that, each service writes only its own keys, by merge (`meta || …`, or `meta - <own keys> || …`), and never replaces the whole value.** So when the record service reads a file again, the keys it does not own stay. A changed file is a new record (a new SHA-256), so its keys start again. The old record keeps its own.
+
+| Key | Written by | Holds |
+|---|---|---|
+| `file_name`, `passages_only` | access service, at the Keep step | the file's name as sent; `"yes"` when the file is read into passages only |
+| `reason`, `ocr_pages`, `cut`, `author` | record service, when it reads the file, or fails to | why reading stopped or was partial; pages read by OCR; what was cut; the author the file names |
+| `owner` | access service (task O1), by code after the file is read | whose paper it is, from the paper's own words: `{names, bodies, build, from}`. `from` is the file's SHA-256 when the owner was found; `build` is the version of the finder. The owner is found again when `build` changes. Own, another party or not known is decided at search time against the Brain's names, never stored |
+| `paper_thing` | access service (task P9), once | the id (uuid text) of the record's paper thing, which old-and-new links point at |
+| `file_date` | nobody now | rows kept before 0004 may hold it. Nothing reads it: the date is in `record.file_date` |
+
 ### Follow-up tasks from the record service
 
 When the record service ends a task, it may start the next one, the way a card's `starts_on` says (`worker.md`, step 7 of the loop). The database allows a new task only when all of this holds:
