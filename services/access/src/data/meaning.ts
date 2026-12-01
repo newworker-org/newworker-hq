@@ -38,6 +38,44 @@ export async function rowsWithoutMeaning(
   );
 }
 
+/** A passage with the parts of its line of context (task S3): see load/line.ts. */
+export type LinePassage = {
+  id: string;
+  body: string;
+  title: string;
+  context: string | null;
+  firstBody: string | null;
+  docDate: string | null;
+  dateBasis: string | null;
+};
+
+/**
+ * Passages of the Brain after id "after" (id order), every one whatever its meaning, each with what its line is
+ * made from. "recordIds" (when not null) keeps only passages of those records. Read only.
+ */
+export async function passagesForLine(
+  tx: Tx,
+  brainId: string,
+  options: { after: string | null; limit: number; recordIds: string[] | null },
+): Promise<LinePassage[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<LinePassage>(
+      `select c.id::text as id, left(c.body, $4) as body, r.title, c.context,
+              f.body as "firstBody", to_char(r.doc_date at time zone 'UTC', 'YYYY-MM-DD') as "docDate",
+              r.doc_date_basis as "dateBasis"
+         from passage c
+         join record r on r.brain_id = c.brain_id and r.id = c.record_id
+         left join lateral (select left(q.body, 600) as body from passage q
+                             where q.brain_id = c.brain_id and q.record_id = c.record_id
+                             order by q.page nulls first, q.start_char nulls first, q.id limit 1) f on true
+        where c.brain_id = $1 and ($2::uuid is null or c.id > $2::uuid)
+          and ($5::uuid[] is null or c.record_id = any($5::uuid[]))
+        order by c.id limit $3`,
+      [brainId, options.after, options.limit, MEANING_TEXT_CHARS, options.recordIds],
+    ),
+  );
+}
+
 /** The text the model is given for each of these passages of the Brain (a passage of another Brain is not answered). */
 export async function passageTexts(
   tx: Tx,
