@@ -238,6 +238,8 @@ export async function ranks(
     tags?: { kinds: Tags; madeFrom: Map<string, string> } | null;
     label?: string;
     mix?: Mix;
+    /** Task O1: the lift strength b (0 = off). */
+    ownerB?: number;
   },
   say: Say,
 ): Promise<number> {
@@ -315,6 +317,21 @@ export async function ranks(
       mix,
       usual ? { meaning: usual.meanings[0] ?? [], words: usual.words.map((p) => p.id) } : undefined,
     );
+    if ((input.ownerB ?? 0) > 0) {
+      const ownerSearch = { question: q.question, b: input.ownerB as number };
+      const usualLists = usual
+        ? { meaning: usual.meanings[0] ?? [], words: usual.words.map((p) => p.id) }
+        : {
+            words: deep.words.slice(0, PASSAGE_FETCH_CAP),
+            meaning: deep.meaning.slice(0, MEANING_DEPTH),
+          };
+      const lift = async (l: DeepLists) =>
+        (await parts.data.ownerLifted(brain.id, fuse(l.words, l.meaning, mix), ownerSearch)).map(
+          (x) => x.id,
+        );
+      four.mix = await lift(usualLists);
+      four.mix_deep = await lift(deep);
+    }
     const source = own.get(q.fact) ?? null;
     const row: QuestionRanks = {
       id: q.id,
@@ -359,6 +376,7 @@ export async function ranks(
         rewrites: "off",
         depth: RANK_DEPTH,
         mix,
+        owner_lift: input.ownerB ?? 0,
         meaning_path: paths,
         shortest_meaning_list: Number.isFinite(shortest) ? shortest : null,
         index_fallbacks: fallbacks,

@@ -78,7 +78,8 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
-import { countPassages, findPassages, passageLists } from "./passages.js";
+import { ownerTags, recordsForOwner, writeOwners } from "./owner.js";
+import { countPassages, findPassages, ownerLifted, passageLists } from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -107,7 +108,7 @@ import {
 } from "./runs.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
+import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type {
@@ -469,6 +470,18 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     staleFileRecords: (brainId: string) => work(pool, (tx) => staleFileRecords(tx, brainId)),
     passagesForLine: (brainId: string, options: Parameters<typeof passagesForLine>[2]) =>
       work(pool, (tx) => passagesForLine(tx, brainId, options)),
+    /** Task O1: the records whose owner is not found yet (or for another file), and the write of what was found. */
+    recordsForOwner: (brainId: string, o: Parameters<typeof recordsForOwner>[2]) =>
+      work(pool, (tx) => recordsForOwner(tx, brainId, o)),
+    writeOwners: (brainId: string, rows: Parameters<typeof writeOwners>[2]) =>
+      work(pool, (tx) => writeOwners(tx, brainId, rows)),
+    ownerTags: (brainId: string, ids: string[]) => work(pool, (tx) => ownerTags(tx, brainId, ids)),
+    /** Task O1, for the measure: a mixed list with the lift of whose paper it is. */
+    ownerLifted: (
+      brainId: string,
+      fused: Parameters<typeof ownerLifted>[2],
+      owner: Parameters<typeof ownerLifted>[3],
+    ) => work(pool, (tx) => inBrain(tx, brainId, () => ownerLifted(tx, brainId, fused, owner))),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */
