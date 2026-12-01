@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
+import { createLoadTestData } from "../../src/data/load-test.js";
 import { nodePool } from "../../src/platform/node.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
@@ -85,5 +86,24 @@ describe("the word table of the passages", () => {
     expect(await rowsOf(passage)).toBeGreaterThan(0);
     await owner("delete from passage where id = $1", [passage]);
     expect(await rowsOf(passage)).toBe(0);
+  });
+
+  it("the load test times the word table's statement as the word lists, not as the mix", async () => {
+    const id = (
+      await owner<{ id: string }>(
+        `insert into passage (record_id, body, sensitivity) values ($1, 'Örnek zamanlama metni.', 1)
+         returning id::text`,
+        [record],
+      )
+    )[0]?.id as string;
+    const got = await createLoadTestData(pool).findPParts(
+      brain,
+      asker,
+      { words: ["zamanlama"] },
+      30_000,
+    );
+    expect(got.over).toBe(false);
+    expect(got.passages.map((p) => p.id)).toContain(id);
+    expect(got.words).toBeGreaterThan(0);
   });
 });

@@ -10,7 +10,7 @@
 -- with a passage carries its quote, and a share link reads only checked facts: the sample says both.
 -- Probes 154 to 162 came with migration 0007 and stand together in part 6b.
 -- Probes 163 to 169 came with migration 0009 and stand together in part 6c.
--- Probes 170 to 184 came with migration 0011 and stand together in part 6d.
+-- Probes 170 to 185 came with migration 0011 and stand together in part 6d.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1214,11 +1214,14 @@ select pg_temp.same('p179 a new meaning, or the same text written again, leaves 
   (select string_agg(word || weight, ' ' order by word, weight) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a3'),
   current_setting('probe.words_before'));
 update passage set body = 'Örnek: tamamen başka bir metin.' where id = '00000000-0000-0000-0000-0000000000a3';
+-- Read as hq_app, right after the change: the switch the trigger turned on must be off again, or any owner's
+-- function later in this transaction would pass the seal.
+select set_config('probe.after_change', coalesce(nullif(current_setting('hq.all_brains', true), ''), 'off'), true) as _;
 reset role;
 select set_config('hq.all_brains', 'on', true) as _;
 select pg_temp.same('p180 a changed text replaces the words, and they match the new text; hq.all_brains was off after the change',
-  pg_temp.words_differ() || ' ' || (select count(*) from passage_word where passage_id = '00000000-0000-0000-0000-0000000000a3' and word = 'public'),
-  '0 0');
+  pg_temp.words_differ() || ' ' || current_setting('probe.after_change'),
+  '0 off');
 select set_config('hq.all_brains', '', true) as _;
 -- The record service writes a passage in its Brain: the words come too, in that Brain.
 set local role hq_ingest;
@@ -1243,6 +1246,29 @@ reset role;
 select set_config('hq.all_brains', 'on', true) as _;
 select pg_temp.must_fail('p184 a word row cannot name a passage of another Brain', '23503', current_user::text, '',
   $q$insert into passage_word (brain_id, passage_id, word, weight) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b3', 'örnek', 1)$q$);
+-- A passage with no facts moves to a record of Brain B, then gets a new id: its words follow it both times
+-- (the key's "on update cascade"). A refusal is a failure too, so the move runs in a block of its own.
+create function pg_temp.words_follow() returns text language plpgsql as $$
+declare
+  got text;
+begin
+  update public.passage set record_id = '00000000-0000-0000-0000-0000000000b1'
+   where id = '00000000-0000-0000-0000-0000000000a9';
+  got := (select count(*) from public.passage_word where passage_id = '00000000-0000-0000-0000-0000000000a9'
+            and brain_id = '00000000-0000-0000-0000-00000000000b')::text
+      || ' ' || (select count(*) from public.passage_word where passage_id = '00000000-0000-0000-0000-0000000000a9'
+            and brain_id <> '00000000-0000-0000-0000-00000000000b');
+  update public.passage set id = '00000000-0000-0000-0000-0000000000aa'
+   where id = '00000000-0000-0000-0000-0000000000a9';
+  return got || ' ' || (select count(*) from public.passage_word where passage_id = '00000000-0000-0000-0000-0000000000a9')
+      || ' ' || ((select count(*) from public.passage_word where passage_id = '00000000-0000-0000-0000-0000000000aa'
+            and brain_id = '00000000-0000-0000-0000-00000000000b') > 0)::text
+      || ' ' || pg_temp.words_differ();
+exception when others then
+  return 'refused: ' || sqlstate;
+end $$;
+select pg_temp.same('p185 a passage moved to another Brain, or given a new id, takes its words with it',
+  regexp_replace(pg_temp.words_follow(), '^[1-9][0-9]* ', 'some '), 'some 0 0 true 0');
 select set_config('hq.all_brains', '', true) as _;
 rollback to savepoint probe_words;
 

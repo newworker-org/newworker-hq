@@ -93,7 +93,9 @@ async function oldWordList(
   );
 }
 
-describe("passage search: same lists as the old statements", () => {
+// Each test also runs the old statements, and several take 2 to 4 seconds when the full check shares the
+// machine: past vitest's 5 s default. So the tests here have a limit of their own.
+describe("passage search: same lists as the old statements", { timeout: 30_000 }, () => {
   let data: Data;
   let pool: ReturnType<typeof nodePool>;
   let brain = "";
