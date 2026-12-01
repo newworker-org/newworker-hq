@@ -3,11 +3,10 @@
 
 import { describe, expect, it } from "vitest";
 import type { PacketPassage } from "../src/data/passages.js";
-import { citedRows, readCited, statedCount } from "../src/work/cited-answer.js";
+import { COUNT_RULE, citedRows, readCited, statedCount } from "../src/work/cited-answer.js";
 import {
   type Citation,
   isTablePiece,
-  rowLinesOf,
   sendPassages,
   sentMessage,
   sourceOf,
@@ -42,9 +41,6 @@ describe("a table piece", () => {
     expect(isTablePiece("Tek | satır")).toBe(false);
     expect(isTablePiece("Düz metin, hiçbir hücre yok.")).toBe(false);
   });
-  it("gives its rows folded to Turkish lower case", () => {
-    expect(rowLinesOf("başlık\nÖRNEK  YAPI | AÇIK | I")).toEqual(["örnek yapı | açık | ı"]);
-  });
   it("numbers extras after the sent ones and the sent message keeps them apart", () => {
     const sent = sendPassages([packet("p1", ROWS.join("\n"))]);
     const extra = sendPassages([packet("p2", ROWS.join("\n"))], 5, sent.length);
@@ -56,6 +52,19 @@ describe("a table piece", () => {
 });
 
 describe("the count rule", () => {
+  const HEADER = "Firma | Durum | Tarih";
+  const lines = [HEADER, ...ROWS];
+  const body = lines.join("\n");
+  const sent = sendPassages([packet("p1", body)]);
+  const p = sent[0];
+  if (!p) throw new Error("no passage");
+  p.header = HEADER;
+  const on = { countRule: true };
+  const whole = (n: number) => lines.slice(0, n).join("\n");
+  const reply = (sentence: string, rows: number) => [
+    { type: "text", text: sentence, citations: [cite(p, 0, 1, whole(rows))] },
+  ];
+
   it("reads a count only when it is one whole number equal to the rows", () => {
     expect(statedCount("Üç sözleşme var: 3 açık.", 3)?.without).toBe("Üç sözleşme var: açık.");
     expect(statedCount("3 sözleşme, 3 kez", 3)).toBeNull();
@@ -64,56 +73,87 @@ describe("the count rule", () => {
     expect(statedCount("1 sözleşme", 1)).toBeNull();
   });
 
-  const body = ROWS.join("\n");
-  const sent = sendPassages([packet("p1", body)]);
-  const p = sent[0];
-  if (!p) throw new Error("no passage");
-  const two = cite(p, 0, 1, `${ROWS[0]}\n${ROWS[1]}`);
-
-  it("counts distinct rows once, also when two citations hold the same row", () => {
-    const q = (t: string) => ({ passage: p, text: t });
-    expect(citedRows([q(`${ROWS[0]}\n${ROWS[1]}`), q(ROWS[1] as string)])).toBe(2);
+  it("does not read a number with a sign, unit, time word, month or ordinal as a count", () => {
+    for (const s of [
+      "Örnek Yapı 3 TL ödedi.",
+      "Sözleşme 3 yıl sürer.",
+      "3. sırada Örnek Yapı var.",
+      "Sözleşme 3 Mart günü bitti.",
+      "Ödeme ₺3 oldu.",
+      "Örnek Yapı 3'üncü sırada.",
+      "Süre 3-5 gün.",
+      "Boyu 3 metre.",
+    ]) {
+      expect(statedCount(s, 3)).toBeNull();
+    }
+    expect(statedCount("3 firma açık.", 3)).not.toBeNull();
   });
 
-  it("accepts a count that equals the rows cited, and records it", () => {
-    const r = readCited(
-      [
-        {
-          type: "text",
-          text: "2 sözleşme listede var: Örnek Yapı ve Örnek İnşaat.",
-          citations: [two],
-        },
-      ],
+  it("counts by place and never counts the header row", () => {
+    const at = (rowsFrom: number, rowsTo: number) => ({
+      passage: p,
+      start: body.indexOf(lines[rowsFrom] as string),
+      end: body.indexOf(lines[rowsTo - 1] as string) + (lines[rowsTo - 1] as string).length,
+    });
+    expect(citedRows([at(0, 3)])).toBe(2);
+    expect(citedRows([at(1, 4)])).toBe(3);
+    // two quotes holding two parts of one row make one row
+    const row = body.indexOf(ROWS[0] as string);
+    expect(
+      citedRows([
+        { passage: p, start: row, end: row + 5 },
+        { passage: p, start: row + 8, end: row + 14 },
+      ]),
+    ).toBe(1);
+  });
+
+  it("accepts the right count and refuses the wrong one when the header and two rows are cited", () => {
+    const right = readCited(
+      reply("2 firma listede var: Örnek Yapı ve Örnek İnşaat.", 3),
       sent,
       [],
+      on,
     );
-    expect(r.known).toHaveLength(1);
-    expect(r.known[0]?.countedRows).toBe(2);
-    expect(r.counts.counted).toBe(1);
+    expect(right.known).toHaveLength(1);
+    expect(right.known[0]?.countedRows).toBe(2);
+    expect(right.counts.counted).toBe(1);
+    const wrong = readCited(
+      reply("3 firma listede var: Örnek Yapı ve Örnek İnşaat.", 3),
+      sent,
+      [],
+      on,
+    );
+    expect(wrong.known).toHaveLength(0);
   });
 
   it("refuses a count that is not the rows cited", () => {
-    const r = readCited(
-      [
-        {
-          type: "text",
-          text: "5 sözleşme listede var: Örnek Yapı ve Örnek İnşaat.",
-          citations: [two],
-        },
-      ],
-      sent,
-      [],
-    );
+    const r = readCited(reply("5 firma listede var: Örnek Yapı ve Örnek İnşaat.", 3), sent, [], on);
     expect(r.known).toHaveLength(0);
     expect(r.counts.counted).toBe(0);
   });
 
+  it("refuses a number that only looks like the count, with three rows cited", () => {
+    for (const s of [
+      "Örnek Yapı 3 TL ödedi.",
+      "Örnek Yapı sözleşmesi 3 yıl sürer.",
+      "3. sırada Örnek Yapı var.",
+    ]) {
+      expect(readCited(reply(s, 4), sent, [], on).known).toHaveLength(0);
+    }
+  });
+
   it("still refuses another number that is not in the cited rows", () => {
-    const r = readCited(
-      [{ type: "text", text: "2 sözleşme var, Örnek Yapı 9.999 TL.", citations: [two] }],
-      sent,
-      [],
-    );
+    const r = readCited(reply("2 firma var, Örnek Yapı 9.999 TL.", 3), sent, [], on);
     expect(r.known).toHaveLength(0);
+  });
+
+  it("does nothing with the switch off", () => {
+    const r = readCited(reply("2 firma listede var: Örnek Yapı ve Örnek İnşaat.", 3), sent, []);
+    expect(r.known).toHaveLength(0);
+    expect(r.counts.counted).toBe(0);
+  });
+
+  it("keeps the prompt line apart from the answer system text", () => {
+    expect(COUNT_RULE).toMatch(/header row/);
   });
 });

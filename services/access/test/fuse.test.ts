@@ -130,6 +130,7 @@ describe("config/search.yaml", () => {
       passageLine: false,
       tableHeader: false,
       tablePieces: 0,
+      countRule: false,
       ownerLift: 0,
       ownerTag: false,
       facts: { wordWeight: 0.25, k: 20 },

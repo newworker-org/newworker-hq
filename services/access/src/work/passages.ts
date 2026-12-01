@@ -25,6 +25,8 @@ export type SentPassage = {
   lineTitle?: string;
   /** Task P10: a sibling piece of a table, added after the best 20. Logged apart from the sent ids. */
   extra?: boolean;
+  /** Task P10: the table's header row, from the context line (may end in "…" when cut). Filled when the count rule is on. */
+  header?: string;
   /** Task O1: "issuer: own" or "issuer: another firm (name)", shown after the block title when the switch is on. */
   ownerTag?: string;
   /** The whole text of the passage (NFC). */
@@ -105,13 +107,6 @@ export function sendPassages(
 
 /** A passage that holds table rows: two or more " | " between cells (the readers join cells with it, one row a line). */
 export const isTablePiece = (body: string): boolean => body.split(" | ").length > 2;
-
-/** The rows a quote holds: its lines with cells, each folded to Turkish lower case and one space. */
-export const rowLinesOf = (text: string): string[] =>
-  text
-    .split("\n")
-    .filter((l) => l.includes(" | "))
-    .map((l) => l.normalize("NFC").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim());
 
 /** What a passage's `source` says: its id. A citation names it back and code compares them. */
 export const sourceOf = (p: Pick<SentPassage, "id">) => `passage:${p.id}`;

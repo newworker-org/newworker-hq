@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { linkNotes } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
-import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
+import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
 import {
   isTablePiece,
   type SentPassage,
@@ -251,6 +251,14 @@ export const answerer: Handler = async (task, card, tools) => {
     const tags = await tools.brain.answers.ownerTagOfPassages(sent.map((p) => p.id));
     for (const p of sent) p.ownerTag = tags.get(p.id) ?? undefined;
   }
+  if (tools.search.countRule) {
+    // Task P10: the header row of each table piece, so the count rule never counts it as a row.
+    const tables = sent.filter((p) => isTablePiece(p.body));
+    if (tables.length > 0) {
+      const heads = await tools.brain.answers.headerOfPassages(tables.map((p) => p.id));
+      for (const p of tables) p.header = heads.get(p.id) ?? undefined;
+    }
+  }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
     for (const p of sent) p.retired = o.get(p.id) ?? [];
@@ -272,7 +280,11 @@ export const answerer: Handler = async (task, card, tools) => {
         {
           job: "answer",
           target: "question",
-          system: tools.search.ownerTag ? `${ANSWER_SYSTEM}\n${OWNER_RULE}` : ANSWER_SYSTEM,
+          system: [
+            ANSWER_SYSTEM,
+            ...(tools.search.ownerTag ? [OWNER_RULE] : []),
+            ...(tools.search.countRule ? [COUNT_RULE] : []),
+          ].join("\n"),
           messages: [
             {
               role: "user",
@@ -292,7 +304,9 @@ export const answerer: Handler = async (task, card, tools) => {
     readFrom = Date.now();
     if (call.ok) {
       // 5. Read it: each text block alone, Known only with a good citation, then the code checks.
-      const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts);
+      const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts, {
+        countRule: tools.search.countRule,
+      });
       // One step per answer, with counts only: why an answer is empty, without reading any text.
       await tools.step({
         kind: "note",

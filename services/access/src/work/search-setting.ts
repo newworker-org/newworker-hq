@@ -24,6 +24,8 @@ export type SearchConfig = {
   tableHeader: boolean;
   /** Task P10: when a table piece is sent, up to this many sibling pieces of the same table are added (0 = none). */
   tablePieces: number;
+  /** Task P10: a count passes when it equals the table rows the sentence cites; the answer prompt gets one more line. */
+  countRule: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
   /** Task O1: each block title carries the issuer tag and the prompt one more sentence. Judged only in the exam run. */
@@ -42,6 +44,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   passageLine: false,
   tableHeader: false,
   tablePieces: 0,
+  countRule: false,
   ownerLift: 0,
   ownerTag: false,
   facts: DEFAULT_MIX,
