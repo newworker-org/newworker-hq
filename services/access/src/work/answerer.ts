@@ -194,6 +194,15 @@ export const answerer: Handler = async (task, card, tools) => {
       fetchedPassages,
     ),
   });
+  if (tools.search.passageLine && sent.length > 0) {
+    // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
+    // check are what they were.
+    const lines = await tools.brain.answers.lineOfPassages(sent.map((p) => p.id));
+    for (const p of sent) {
+      const line = lines.get(p.id);
+      if (line) p.lineTitle = line;
+    }
+  }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
     for (const p of sent) p.retired = o.get(p.id) ?? [];

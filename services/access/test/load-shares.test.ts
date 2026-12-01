@@ -30,6 +30,17 @@ const rowsOf = (n: number, from = 0): ShareLine[] =>
   });
 const say = () => {};
 
+describe("export of a share with a line of context (task S3)", () => {
+  it("names the way the text was made in the header, and the hash is of the text with the line", () => {
+    const dir = dirOf();
+    const row = { id: "00000000-0000-4000-8000-000000000001", text: "Örnek belge\nÖrnek gövde" };
+    writeShares(dir, [{ ...row, hash: textHash(row.text) }], 1, { ...META, textBuild: "line-1" });
+    const got = readShare(join(dir, "shares", "share-001.jsonl"));
+    expect(got.header.textBuild).toBe("line-1");
+    expect(got.rows[0]?.hash).not.toBe(textHash("Örnek gövde"));
+  });
+});
+
 describe("export", () => {
   it("deals the passages out in turn and never puts one passage in two shares", () => {
     const dir = dirOf();

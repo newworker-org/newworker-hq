@@ -1,10 +1,11 @@
 // pnpm meaning:fill --brain <slug> [--only facts|passages] [--again]
+//        [--line [--records <tag list .tsv> --kinds original,look-alike] [--after <passage id>]]  (task S3, passages only)
 //
 // Gives the facts and passages of one Brain their meaning, with the model on our own machine (HQ_MEANING_URL,
 // started by "pnpm meaning:serve"). It signs in as the access service's own login (ACCESS_DATABASE_URL). It can
 // be run again at any time: without --again it fills only the rows that have none. Proof material only for now.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { createMeaning, httpMeaning, type MeaningProvider } from "../model/meaning.js";
@@ -26,6 +27,10 @@ export async function meaningFill(
   };
   const slug = flag("--brain");
   const only = flag("--only");
+  if (argv.includes("--line") && only !== null && only !== "passages") {
+    say("--line works on passages only. Nothing was done.");
+    return 2;
+  }
   if (!slug || (only !== null && only !== "facts" && only !== "passages")) {
     say("Use: pnpm meaning:fill --brain <slug> [--only facts|passages] [--again]");
     return 2;
@@ -58,6 +63,26 @@ export async function meaningFill(
       clock: nodeClock,
       log: say,
     });
+    let line: { recordIds: string[] | null; after: string | null } | undefined;
+    if (argv.includes("--line")) {
+      let recordIds: string[] | null = null;
+      const tsv = flag("--records");
+      if (tsv) {
+        const kinds = (flag("--kinds") ?? "").split(",").filter((k) => k !== "");
+        if (kinds.length === 0) {
+          say("--records needs --kinds (for example original,look-alike). Nothing was done.");
+          return 2;
+        }
+        recordIds = readFileSync(tsv, "utf8")
+          .split("\n")
+          .slice(1)
+          .map((l) => l.split("\t"))
+          .filter((c) => c[0] && kinds.includes(c[1] ?? ""))
+          .map((c) => c[0] as string);
+        say(`line: ${recordIds.length} records of kinds ${kinds.join(", ")}`);
+      }
+      line = { recordIds, after: flag("--after") };
+    }
     const before = await data.meaningCounts(brain.id);
     say(
       `${brain.slug}: facts ${before.facts.done} of ${before.facts.all} have a meaning, passages ${before.passages.done} of ${before.passages.all}`,
@@ -81,6 +106,7 @@ export async function meaningFill(
         task: { id: taskId, worker: WORKER },
         only: only === null ? undefined : (only as "facts" | "passages"),
         again: argv.includes("--again"),
+        line,
         say,
       });
     } catch (cause) {

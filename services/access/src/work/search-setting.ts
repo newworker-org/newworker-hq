@@ -18,6 +18,8 @@ export type SearchConfig = {
   rewrites: boolean;
   /** Each rewrite is also searched by its words (one more word list each). */
   rewriteWords: boolean;
+  /** Task S3: the block's title is the line of context (load/line.ts) instead of the record title and date. */
+  passageLine: boolean;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -29,6 +31,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   meaning: true,
   rewrites: false,
   rewriteWords: false,
+  passageLine: false,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

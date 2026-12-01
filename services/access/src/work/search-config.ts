@@ -30,6 +30,7 @@ const shape = z
     meaning: z.boolean(),
     rewrites: z.boolean(),
     rewrite_words: z.boolean().default(false),
+    passage_line: z.boolean().default(false),
     facts: mix,
     passages: mix,
     second_sort: secondSort.default({ mode: "off", depth: 100, cut_chars: 0 }),
@@ -45,6 +46,7 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     meaning: c.meaning,
     rewrites: c.rewrites,
     rewriteWords: c.rewrite_words,
+    passageLine: c.passage_line,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {
