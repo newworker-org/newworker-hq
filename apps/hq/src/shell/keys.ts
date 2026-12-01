@@ -43,7 +43,6 @@ export const VERBS: readonly Verb[] = [
 export const FRAME_KEYS = [
   { id: "keymap", name: "Tuşlar", key: "?" },
   { id: "go", name: "Git", key: "g" },
-  { id: "more", name: "Daha", key: "m" },
   // The panel's key. `]` needs AltGr on a Turkish keyboard (coordinator's call, 1 Dec).
   { id: "panel", name: "Yan panel", key: "," },
   { id: "let-go", name: "Bırak", key: "Esc" },

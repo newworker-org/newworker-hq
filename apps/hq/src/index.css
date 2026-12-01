@@ -86,11 +86,11 @@
   --spacing-square: 11px;
   --spacing-left: 232px;
   /* The side panel and the page middle. These are the only places the numbers live (calls, wave 2
-     batch 2): the panel is 432 px; the middle is designed at two widths, full and full minus 432.
+     batch 2): the panel is 432 px; the page middle is at most 1168 wide and its left edge does not move (see page-left).
      From --breakpoint-wide (1600 px) the panel takes the empty right margin: the middle is at most
      --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
      (1024 px) the middle narrows by 432. Under that the panel lies over the page.
-     shell/panel.test.tsx checks the sums. */
+     shell/layout.test.ts checks the sums. */
   --spacing-panel: 432px;
   --spacing-page: 1168px;
 

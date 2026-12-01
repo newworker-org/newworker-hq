@@ -5,7 +5,7 @@ import type { BrainCard, sectionCount } from "@hq/contracts";
 import { Link, useParams } from "@tanstack/react-router";
 import type { z } from "zod";
 import { brainQuery, brainsQuery, useAsked } from "../api/queries.js";
-import { button, Count, H1, Note, Page, useTitle } from "../ui/bits.js";
+import { button, Count, H1, middle, Note, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
 
 const STATES: Record<BrainCard["state"], string> = {
@@ -25,24 +25,29 @@ const STATES: Record<BrainCard["state"], string> = {
 function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
   useTitle(own ? "Home" : brain.name);
   return (
-    <div className="flex min-h-sub flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-grey-2 px-gutter pt-1.5 pb-[5px] desk:flex-nowrap">
-      <H1 className="min-w-0 font-medium break-words max-desk:w-full max-desk:pt-1">
-        {brain.name}
-      </H1>
-      {!own && (
-        <>
-          <span className="lbl flex-none border border-grey-2 px-1.5 pt-1 pb-[3px] text-grey-6">
-            {STATES[brain.state]}
+    <div className="border-b border-grey-2">
+      <div
+        data-middle=""
+        className={`${middle} flex min-h-sub flex-wrap items-center gap-x-3 gap-y-1.5 px-gutter pt-1.5 pb-[5px] desk:flex-nowrap`}
+      >
+        <H1 className="min-w-0 font-medium break-words max-desk:w-full max-desk:pt-1">
+          {brain.name}
+        </H1>
+        {!own && (
+          <>
+            <span className="lbl flex-none border border-grey-2 px-1.5 pt-1 pb-[3px] text-grey-6">
+              {STATES[brain.state]}
+            </span>
+          </>
+        )}
+        <p className="num flex h-7 flex-none items-center gap-2 text-grey-6 desk:ml-auto">
+          <Count n={brain.claims} one="claim" />
+          <span aria-hidden="true" className="text-grey-3">
+            ·
           </span>
-        </>
-      )}
-      <p className="num flex h-7 flex-none items-center gap-2 text-grey-6 desk:ml-auto">
-        <Count n={brain.claims} one="claim" />
-        <span aria-hidden="true" className="text-grey-3">
-          ·
-        </span>
-        <Count n={brain.gaps} one="gap" />
-      </p>
+          <Count n={brain.gaps} one="gap" />
+        </p>
+      </div>
     </div>
   );
 }
@@ -99,7 +104,10 @@ export function Brain() {
   return (
     <>
       <BrainBar brain={asked.data.brain} />
-      <div className="grid gap-gutter p-gutter desk:grid-cols-[var(--spacing-left)_minmax(0,1fr)] desk:group-data-[panel=open]/frame:side:max-wide:grid-cols-1">
+      <div
+        data-middle=""
+        className={`${middle} grid gap-gutter p-gutter desk:grid-cols-[var(--spacing-left)_minmax(0,1fr)] desk:group-data-[panel=open]/frame:side:max-wide:grid-cols-1`}
+      >
         <Sections sections={asked.data.sections} />
       </div>
     </>
@@ -123,7 +131,7 @@ export function Home() {
   return (
     <>
       <BrainBar brain={own} own />
-      <div className="p-gutter">
+      <div data-middle="" className={`${middle} p-gutter`}>
         <Note>No cloud yet.</Note>
       </div>
     </>
