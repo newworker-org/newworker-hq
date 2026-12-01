@@ -33,6 +33,8 @@ export const MEANING_INDEX_CAST = "halfvec(1024)";
 /** Settings of one index search (set for this transaction only): the list it keeps, and how far it may keep reading (calls; task B2). */
 /** 1000 is the most pgvector takes. At 5,000 files (142,562 passages) the list shares 0.97 of its first 100 with the exact list, against 0.71 at 100 (task I1, reports/i1.md). */
 export const INDEX_EF_SEARCH = 1000;
+/** The most the index setting "hnsw.ef_search" takes (pgvector). */
+export const INDEX_EF_SEARCH_MAX = 1000;
 export const INDEX_MAX_SCAN_TUPLES = 100_000;
 
 /** The name of a Brain's own meaning index on passages: a partial index "where brain_id = <this Brain>". */
@@ -409,7 +411,7 @@ async function indexMeaning(
   await tx.query(
     `select set_config('hnsw.iterative_scan', 'strict_order', true),
             set_config('hnsw.ef_search', $1, true), set_config('hnsw.max_scan_tuples', $2, true)`,
-    [String(Math.max(efSearch, depth)), String(maxScanTuples)],
+    [String(Math.min(INDEX_EF_SEARCH_MAX, Math.max(efSearch, depth))), String(maxScanTuples)],
   );
   const lists: string[][] = vectors.map(() => []);
   const rows = await tx.query<{ i: number; id: string }>(

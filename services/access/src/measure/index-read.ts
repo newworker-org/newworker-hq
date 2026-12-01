@@ -300,7 +300,7 @@ export async function indexSplit(
     const got = await meaning.embed(texts.slice(i, i + MEANING_BATCH));
     vectors.push(...got.vectors.map(vectorText));
   }
-  const sourceIds = [...own.values()];
+  const sourceIds = [...own.values()].filter((x): x is string => x !== null);
   const recOfSource = await parts.measure.recordsOfPassages(brain.id, sourceIds);
   // The words each source record's look-alikes changed.
   const sourceRecords = [...new Set(recOfSource.values())];
