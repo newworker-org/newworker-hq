@@ -50,7 +50,7 @@ function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
 function Sections({ sections }: { sections: readonly z.infer<typeof sectionCount>[] }) {
   const inOrder = [...sections].sort((a, b) => a.pos - b.pos);
   return (
-    <section aria-label="Sections" className="self-start border border-grey-2 bg-grey-1">
+    <section aria-label="Sections" className="self-start border border-grey-2 bg-night">
       <h2 className="lbl flex h-row items-center border-b border-grey-2 px-pad text-grey-6">
         BRAIN
       </h2>
@@ -60,8 +60,8 @@ function Sections({ sections }: { sections: readonly z.infer<typeof sectionCount
             key={section.code}
             className="box-content grid h-row grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-2.5 border-grey-2 px-pad not-first:border-t"
           >
-            {/* index.css paints the mark from its place in the list, never from the colour the service sends. */}
-            <i aria-hidden="true" className="section-mark" data-pos={section.pos} />
+            {/* index.css draws the mark. It takes no colour from the service. */}
+            <i aria-hidden="true" className="section-mark" />
             <span className="truncate font-medium">{section.name}</span>
             <span className="num text-grey-6">{section.claims}</span>
           </li>

@@ -61,7 +61,7 @@ function Row({ brain }: { brain: BrainCard }) {
 
 function Table({ brains }: { brains: readonly BrainCard[] }) {
   return (
-    <div className="border border-grey-2 bg-grey-1">
+    <div className="border border-grey-2 bg-night">
       <table className="w-full table-fixed max-desk:block">
         <colgroup className="max-desk:hidden">
           <col className="w-[30px]" />

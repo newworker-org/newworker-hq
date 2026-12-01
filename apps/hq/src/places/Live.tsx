@@ -174,7 +174,7 @@ function Row({ step, now }: { step: LiveStep; now: Date }) {
 function Steps({ steps }: { steps: readonly LiveStep[] }) {
   const now = new Date();
   return (
-    <div className="overflow-x-auto border border-grey-2 bg-grey-1 [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]">
+    <div className="overflow-x-auto border border-grey-2 bg-night [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]">
       <table className="w-full min-w-[720px] table-fixed">
         <colgroup>
           <col className="w-[30px]" />

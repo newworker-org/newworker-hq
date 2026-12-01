@@ -11,6 +11,7 @@ Same as `brand/tokens.css`, edition 1.0 (27 Nov 2026). A test checks that this l
 - Grey ladder, dark to light: grey-1 `#1B1B19`, grey-2 `#2A2A27`, grey-3 `#4A4A46`, grey-4 `#73736E`, grey-5 `#9C9C96`, grey-6 `#C4C4BD`, grey-7 `#DEDED8`.
 - Status: risk `#E5482D`.
 - Data: data-1 `#CDB98A`, data-2 `#8FA8CC`, data-3 `#9DB58C`, data-4 `#7DB3B3`, data-5 `#B79BC4`, data-6 `#CC917C`.
+- Sizes now in the app: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, mark square 11 px. To check against `--nw-unit` (8 px). (call)
 - Where no token is named for a use (hover, press, band, scrim, focus ring, selected), the app uses the grey ladder, night and paper. Each choice is a call. (call)
 
 ## Logo
@@ -63,7 +64,7 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 - Motion is welcome. Every touch is answered and felt. (his word, 27 Nov 11:07 PM)
 - Each motion answers a touch or news from the system. Nothing repeats only to catch the eye. (call)
 - Small changes 180ms (`--nw-fast`). Panels 320ms (`--nw-panel`). The yellow square slides in once, 420ms (`--nw-sign`). Easing `--nw-ease`. (his word, brand book)
-- Live state blinks hard. The Map turns slowly. New data pops into place. (his word, 27 Nov)
+- Live state blinks hard. The Map turns slowly, never fast, and stops on touch. (his word, 27 Nov and 1 Dec 3:48 PM: v5's dots turned too fast; 'stops on touch' is a call) New data pops into place. (his word, 27 Nov)
 - Never moves: text being read, neighbours of a pinned block, anything that loops with no cause. (call)
 
 ## 7. Nothing grows forever

@@ -175,13 +175,19 @@ describe("the built CSS", () => {
 
   it("moves only on the token timings, and never in a loop", () => {
     // Motion is welcome when it answers a touch or news. A time is a --nw-* token, not a number.
-    const timing = /^(transition|animation)(-duration)?$/;
+    // A Tailwind transition utility names no time itself: it takes --default-transition-duration,
+    // which index.css sets to --nw-fast, and --default-transition-timing-function, set to --nw-ease.
+    const time = /^(transition|animation)(-duration|-delay)?$/;
+    const literal = /(?<![\w-])(\d*\.?\d+)(ms|s)\b/;
     expect(
-      lines(
-        (rule) =>
-          timing.test(rule.name) && !/var\(--nw-(fast|panel|sign)\)|^none$/.test(rule.value),
-      ),
+      lines((rule) => time.test(rule.name) && literal.test(rule.value.replace(/\b0s\b/g, ""))),
     ).toEqual([]);
+    const ease = /^(transition|animation)-timing-function$/;
+    const token =
+      /^var\(--nw-ease\)$|^var\(--tw-ease,\s*var\(--default-transition-timing-function\)\)$/;
+    expect(lines((rule) => ease.test(rule.name) && !token.test(rule.value))).toEqual([]);
+    expect(read("index.css")).toMatch(/--default-transition-duration:\s*var\(--nw-fast\)/);
+    expect(read("index.css")).toMatch(/--default-transition-timing-function:\s*var\(--nw-ease\)/);
     expect(
       lines(
         (rule) => /^animation(-iteration-count)?$/.test(rule.name) && /infinite/.test(rule.value),
@@ -193,6 +199,18 @@ describe("the built CSS", () => {
     // Tailwind's own reset greys a placeholder with this line. index.css overrides it with grey-5.
     const reset = "color: color-mix(in oklab, currentcolor 50%, transparent)";
     const clear = (found: string) => found.endsWith(",0");
+    // No see-through shade of a token (text-paper/50 builds to color-mix). Two lines are allowed:
+    // Tailwind's placeholder reset above, and the scrim behind a dialog, night at 60%. (call)
+    const scrim =
+      /^color: ?color-mix\(in (oklab|srgb), (var\(--color-night\)|#131312) 60%, transparent\)$|^background-color: ?color-mix\(in (oklab|srgb), (var\(--color-night\)|#131312) 60%, transparent\)$/;
+    expect(
+      lines(
+        (rule) =>
+          /color-mix\(/.test(rule.value) &&
+          `${rule.name}: ${rule.value}` !== reset &&
+          !scrim.test(`${rule.name}: ${rule.value}`),
+      ),
+    ).toEqual([]);
     const wrong = lines((rule) => {
       const value = rule.value.replace(/--[\w-]+/g, "").replace(/"[^"]*"|'[^']*'/g, "");
       const names = value.toLowerCase().split(/[^a-z-]+/);
@@ -253,7 +271,14 @@ describe("the source", () => {
     ]);
   });
 
-  it("asks for no weight the fonts do not have: Archivo and Chivo Mono come in 400 and 500", () => {
+  it("shades no token by opacity, except the one scrim", () => {
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
+    expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
+      "places/NewBrain.tsx:96",
+    ]);
+  });
+
+  it("asks for no weight the fonts do not have: the rule is Archivo 400 and 500 (brand book), and only those files are shipped", () => {
     expect(
       linesWith(/(?<![\w-])font-(thin|extralight|light|semibold|bold|extrabold|black)\b/),
     ).toEqual([]);

@@ -63,6 +63,10 @@
   --color-data-5: var(--nw-data-5);
   --color-data-6: var(--nw-data-6);
 
+  /* A motion that names no time takes these. */
+  --default-transition-duration: var(--nw-fast);
+  --default-transition-timing-function: var(--nw-ease);
+
   --font-*: initial;
   --font-sans: var(--nw-sans);
   --font-mono: var(--nw-mono);
@@ -145,35 +149,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The mark of a section. Its colour comes from its place in the list (data-pos, 1 to 6), never from
-   the colour the access service sends. The seventh section has no data colour left, so its mark stays
-   an empty square with a grey line. (call) Data colours are for data, and a section mark is data. */
+/* The mark of a section: an empty square with a grey line. Data colours are for data, and only when
+   asked, so no section colour is painted for now. The page sends no colour and no place. (call) */
 @utility section-mark {
   width: 12px;
   height: 12px;
   border: 1px solid var(--color-grey-5);
-  &[data-pos="1"] {
-    border-color: var(--color-data-1);
-    background: var(--color-data-1);
-  }
-  &[data-pos="2"] {
-    border-color: var(--color-data-2);
-    background: var(--color-data-2);
-  }
-  &[data-pos="3"] {
-    border-color: var(--color-data-3);
-    background: var(--color-data-3);
-  }
-  &[data-pos="4"] {
-    border-color: var(--color-data-4);
-    background: var(--color-data-4);
-  }
-  &[data-pos="5"] {
-    border-color: var(--color-data-5);
-    background: var(--color-data-5);
-  }
-  &[data-pos="6"] {
-    border-color: var(--color-data-6);
-    background: var(--color-data-6);
-  }
 }
