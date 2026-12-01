@@ -67,7 +67,7 @@ export async function replaceWordPassages(
       `select p.id::text as id, p.record_id::text as "recordId", p.body
          from passage p
         where p.brain_id = $1 and ($3::uuid[] is null or p.record_id = any($3::uuid[]))
-          and p.id in (select w.passage_id from passage_word w where w.brain_id = $1 and w.word = any((select tsvector_to_array(to_tsvector('turkish', array_to_string($2::text[], ' '))))))`,
+          and p.id in (select w.passage_id from passage_word w where w.brain_id = $1 and w.word = any(tsvector_to_array(to_tsvector('turkish', array_to_string($2::text[], ' ')))))`,
       [brainId, REPLACE_WORDS, recordIds],
     ),
   );
