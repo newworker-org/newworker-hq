@@ -16,7 +16,7 @@ rewrite_words: true
 passage_line: false
 # Task P10 (off by default, judged on the made questions): "table_header" gives every piece of a table the table's header
 # in its block title, whatever passage_line says. "table_pieces" adds, when a table piece is sent, the other pieces of the
-# same table in the same file, at most this many (0 = none). The sent ids and the extras are logged apart.
+# same table in the same file, at most this many (0 = none, at most 10: about 120 to 150 rows). The sent ids and the extras are logged apart.
 table_header: false
 table_pieces: 0
 # Task P10 (off): a count in a sentence passes when it equals the distinct table rows (not the header) the sentence cites; the

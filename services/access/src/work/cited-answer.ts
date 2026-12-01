@@ -171,9 +171,9 @@ const MONTHS = new Set(
     " ",
   ),
 );
-const TIME_AND_SIZE = new Set(
-  "yıl ay hafta gün saat dakika saniye yaş kat kez defa puan metre km kg ton litre".split(" "),
-);
+/** A time or size word with any Turkish endings: yıl, yıllık, yıldır, günde, kere, katı, saatte, yaşında. "ayrı" is no such word. */
+const TIME_AND_SIZE =
+  /^(?:yıl|ay|hafta|gün|saat|dakika|saniye|yaş|kat|kez|kere|defa|puan|metre|km|kg|ton|litre)(?:l[ıiuü]k|d[ae]|t[ae]|d[ıiuü]r|t[ıiuü]r|[ıiuü]nd[ae]|nd[ae]|[ıiuü]n|s[ıiuü]|l[ae]|y[ae]|[ıiuü]|[ae])*$/u;
 const ORDINAL_ENDING = /^['’](?:inci|ıncı|uncu|üncü|nci|ncı|ncu|ncü)/iu;
 
 /** The number is a count only when no sign, unit, time word, month or ordinal ending says it is something else. */
@@ -187,7 +187,7 @@ function isCountToken(sentence: string, at: number, length: number): boolean {
   const word = after.match(/^\s+(\p{L}+)/u)?.[1];
   if (word !== undefined) {
     const w = word.toLocaleLowerCase("tr");
-    if (unitWord(w) !== null || MONTHS.has(w) || TIME_AND_SIZE.has(w)) return false;
+    if (unitWord(w) !== null || MONTHS.has(w) || TIME_AND_SIZE.test(w)) return false;
   }
   return true;
 }

@@ -33,7 +33,7 @@ const shape = z
     rewrite_words: z.boolean().default(false),
     passage_line: z.boolean().default(false),
     table_header: z.boolean().default(false),
-    table_pieces: z.number().int().min(0).max(20).default(0),
+    table_pieces: z.number().int().min(0).max(10).default(0),
     count_rule: z.boolean().default(false),
     owner_tag: z.boolean().default(false),
     owner_lift: z

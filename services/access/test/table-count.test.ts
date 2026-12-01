@@ -83,10 +83,18 @@ describe("the count rule", () => {
       "Örnek Yapı 3'üncü sırada.",
       "Süre 3-5 gün.",
       "Boyu 3 metre.",
+      "Örnek Yapı ile 3 yıllık sözleşme var.",
+      "Örnek Yapı 3 yıldır müşteri.",
+      "Örnek Yapı işi 3 günde bitti.",
+      "Örnek Yapı 3 kere aradı.",
+      "Örnek Yapı payı 3 katı arttı.",
+      "Örnek Yapı 3 saatte geldi.",
+      "Örnek Yapı 3 yaşında.",
     ]) {
       expect(statedCount(s, 3)).toBeNull();
     }
     expect(statedCount("3 firma açık.", 3)).not.toBeNull();
+    expect(statedCount("Listede 3 ayrı firma var.", 3)).not.toBeNull();
   });
 
   it("counts by place and never counts the header row", () => {
