@@ -4,12 +4,14 @@
 // It writes nothing to a Brain. The results are handed back through `plan`.
 
 import { z } from "zod";
+import type { PacketPassage } from "../data/passages.js";
 import { type Entity, listNames } from "../lookalike/names.js";
 import type { Mode } from "../measure/draw.js";
 import { type ShortWritten, shortQuestion } from "../measure/typed.js";
 import { type QuestionFact, type Written, writeQuestion } from "../measure/write.js";
 import type { Sorted } from "./answerer.js";
 import { askForText } from "./reply.js";
+import { modelSorter } from "./resort.js";
 import type { Handler } from "./run.js";
 import { prepareSearch } from "./search-prep.js";
 
@@ -20,8 +22,12 @@ export type MeasureJob =
   /** Task B1b: the names in one file's text, as a list. */
   | { kind: "names"; text: string }
   /** "rewrites": also ask the small model for three rewrites and give their meaning (the grid, task S2). */
-  | { kind: "sort"; question: string; rewrites?: boolean };
+  | { kind: "sort"; question: string; rewrites?: boolean }
+  /** Task S4: the second sorting of one question's mix (the passages are kept in memory, never in the task). */
+  | { kind: "resort"; question: string; passages: PacketPassage[]; cutChars: number };
 export type MeasureResult =
+  /** The sorter's picks (zero-based places in `passages`), or null (a step says why), and the seconds of the call. */
+  | { kind: "resort"; order: number[] | null; ms: number }
   | { kind: "write"; written: Written }
   | { kind: "short"; written: ShortWritten }
   | { kind: "names"; entities: Entity[]; pieces: number; failed: number; dropped: number }
@@ -83,6 +89,12 @@ export const measurer = (plan: MeasurePlan): Handler =>
         rewrites: prepared.rewrites.length,
       });
       return { handover: "Sorted one test question." };
+    }
+    if (job.kind === "resort") {
+      const began = Date.now();
+      const order = await modelSorter(tools, job.cutChars)(job.question, job.passages);
+      plan.results.set(item, { kind: "resort", order, ms: Date.now() - began });
+      return { handover: order ? "Sorted one question's passages." : "The sorting was not used." };
     }
     const modelText = async (content: string, maxTokens: number, target: string) => {
       const call = await askForText(

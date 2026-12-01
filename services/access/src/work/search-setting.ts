@@ -3,6 +3,15 @@
 
 import { DEFAULT_MIX, type Mix } from "../data/fuse.js";
 
+/** The second sorting after the mix (task S4, src/work/resort.ts). "off": never runs. "small": the small model sorts. */
+export type ResortSetting = {
+  mode: "off" | "small";
+  /** How many of the mix's best go to the sorter. */
+  depth: number;
+  /** Each passage cut to this many characters for the sorter (0 = whole). */
+  cutChars: number;
+};
+
 export type SearchConfig = {
   meaning: boolean;
   /** Three rewrites of each question by the small model, each searched by meaning. */
@@ -11,6 +20,8 @@ export type SearchConfig = {
   rewriteWords: boolean;
   facts: Mix;
   passages: Mix;
+  /** The second sorting. Off in the file today. */
+  secondSort: ResortSetting;
 };
 
 /** What a run uses when no setting is handed to it: no rewrites, equal weights (as before task S2). */
@@ -20,4 +31,5 @@ export const PLAIN_SEARCH: SearchConfig = {
   rewriteWords: false,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
+  secondSort: { mode: "off", depth: 100, cutChars: 0 },
 };

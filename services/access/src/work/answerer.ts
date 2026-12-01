@@ -10,6 +10,7 @@ import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
 import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
+import { resortPassages } from "./resort.js";
 import type { Handler, Tools } from "./run.js";
 import { prepareSearch } from "./search-prep.js";
 
@@ -167,7 +168,15 @@ export const answerer: Handler = async (task, card, tools) => {
   );
 
   // 3. The best 20 go whole. Nothing above the asker's view is in the list (data/passages.ts).
-  const sent: SentPassage[] = sendPassages(fetchedPassages.passages);
+  // With the second sorting off (the setting today) the list is the same array: nothing is asked, nothing moves.
+  const secondSort = tools.search.secondSort;
+  const ordered =
+    secondSort.mode === "off"
+      ? fetchedPassages.passages
+      : await lap("resort", () =>
+          resortPassages(tools, question, fetchedPassages.passages, secondSort),
+        );
+  const sent: SentPassage[] = sendPassages(ordered);
   await tools.step({
     kind: "note",
     verb: "sent",

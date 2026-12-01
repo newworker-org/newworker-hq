@@ -11,3 +11,8 @@ runs:
   b1b-lookalikes: 0.35
   # The short questions typed as people type (task B1b): about 272 small-model calls.
   b1b-short: 0.15
+  # The second sorting by the small model (task S4, pnpm engine:measure resort). Stage 1: 100 questions at 5,000 files,
+  # depth 100, about 0.40 dollars. Stage 2, only if stage 1 passes: 272 questions at 5,000 and at 70 files, about 2 dollars.
+  # The total cap for S4 is 3 dollars. Nothing here is spent until Muhammed answers his money card.
+  s4-stage1: 0.6
+  s4-stage2: 2.4
