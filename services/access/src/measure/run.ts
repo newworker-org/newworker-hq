@@ -286,7 +286,15 @@ export function tagsOrStop(path: string | undefined, say: Say) {
 export async function found(
   parts: Parts,
   loop: LoopDeps,
-  input: { slug: string; file: string; level?: number; sections?: string[]; tags?: string },
+  input: {
+    slug: string;
+    file: string;
+    level?: number;
+    sections?: string[];
+    tags?: string;
+    /** Task P11: write each question's `sent` ids (the passages the search sends). */
+    writeSent?: boolean;
+  },
   say: Say,
 ): Promise<number> {
   const tags = tagsFrom(input.tags, say);
@@ -318,6 +326,8 @@ export async function found(
     how: string | null;
     rank_in_fetched: number | null;
     packet?: number;
+    /** With writeSent: the passage ids sent, in order. */
+    sent?: string[];
     /** The question's meaning was used in the search. */
     meaning_used?: boolean;
     /** Why the found source fact was found: its words, its meaning, or both. Null: not found. */
@@ -407,6 +417,7 @@ export async function found(
       how: inPacket?.how ?? null,
       rank_in_fetched: inFetched?.rank ?? null,
       packet: packet.length,
+      ...(input.writeSent ? { sent: passages } : {}),
       meaning_used: meaning !== null,
       // By place, not by id: on a Brain read anew the source is found by file and quote, and its id is another.
       via: inPacket === null ? null : (packet[inPacket.rank - 1]?.via ?? null),

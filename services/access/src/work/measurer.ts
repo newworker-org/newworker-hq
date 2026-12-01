@@ -49,6 +49,8 @@ export type MeasureResult =
       alsoWords: string[][];
       /** How many rewrites could be read: 0 or 3. */
       rewrites: number;
+      /** Task P11: milliseconds of the sort call (the part of the preparation the split changes). */
+      sortMs?: number;
     };
 
 export type MeasurePlan = {
@@ -93,6 +95,7 @@ export const measurer = (plan: MeasurePlan): Handler =>
         vectors: prepared.vectors,
         alsoWords: prepared.alsoWords,
         rewrites: prepared.rewrites.length,
+        sortMs: prepared.ms.sort,
       });
       return { handover: "Sorted one test question." };
     }

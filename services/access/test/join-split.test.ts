@@ -226,3 +226,135 @@ describe("the parts' own meaning call", () => {
     expect(p.parts[0]?.words).toContain("teklifteki");
   });
 });
+
+describe("searchWithSplit: the one search of the Answerer and the measure", () => {
+  const found = (prefix: string, n = 30) => ({ passages: list(prefix, n), visible: n });
+  const fakeFind = (fail?: string) => {
+    const calls: { words: string[]; meaning: unknown; alsoWords: unknown; owner: unknown }[] = [];
+    const find = async (
+      s: Parameters<typeof import("../src/work/join-split.js").searchWithSplit>[0] extends (
+        x: infer A,
+      ) => unknown
+        ? A
+        : never,
+    ) => {
+      calls.push({ words: s.words, meaning: s.meaning, alsoWords: s.alsoWords, owner: s.owner });
+      if (fail && s.words[0] === fail) throw new Error("part boom");
+      return found(s.words[0]?.[0] ?? "w");
+    };
+    return { find, calls };
+  };
+  const base = {
+    question: "Örnek soru metni?",
+    words: ["wxxx"],
+    vectors: "[q]",
+    alsoWords: [["rewrite"]],
+    secondSortOn: false,
+  };
+  const two = [
+    { text: "a", words: ["axxx"], vector: "[a]" },
+    { text: "b", words: ["bxxx"], vector: "[b]" },
+  ];
+  it("off or no parts: one search with main's arguments, no split", async () => {
+    const f = fakeFind();
+    const { searchWithSplit } = await import("../src/work/join-split.js");
+    const r = await searchWithSplit(f.find, { ...base, parts: [] });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]).toEqual({
+      words: ["wxxx"],
+      meaning: "[q]",
+      alsoWords: [["rewrite"]],
+      owner: { question: base.question, b: 0 },
+    });
+    expect(r.split).toBeNull();
+    expect(r.skipped).toBeNull();
+  });
+  it("on: 1 + N searches, each part with its own words, vector and the owner argument; the list is the share and differs from the whole's", async () => {
+    const f = fakeFind();
+    const { searchWithSplit } = await import("../src/work/join-split.js");
+    const r = await searchWithSplit(f.find, { ...base, parts: two });
+    expect(f.calls).toHaveLength(3);
+    for (const c of f.calls) expect(c.owner).toEqual({ question: base.question, b: 0 });
+    const part = f.calls.filter((c) => c.words[0] !== "wxxx");
+    expect(part.map((c) => [c.meaning, c.alsoWords])).toEqual([
+      ["[a]", []],
+      ["[b]", []],
+    ]);
+    const sent = (r.split ?? []).map((p) => p.id);
+    expect(sent).toHaveLength(20);
+    expect(sent).not.toEqual(r.whole.passages.slice(0, 20).map((p) => p.id));
+    expect(sent.slice(8, 14).every((id) => id.startsWith("a"))).toBe(true);
+  });
+  it("a failing part search drops only the split, with the reason", async () => {
+    const f = fakeFind("axxx");
+    const { searchWithSplit } = await import("../src/work/join-split.js");
+    const r = await searchWithSplit(f.find, { ...base, parts: two });
+    expect(r.split).toBeNull();
+    expect(r.skipped).toContain("part boom");
+    expect(r.whole.passages).toHaveLength(30);
+  });
+  it("while the second sorting is on no part is searched", async () => {
+    const f = fakeFind();
+    const { searchWithSplit } = await import("../src/work/join-split.js");
+    const r = await searchWithSplit(f.find, { ...base, parts: two, secondSortOn: true });
+    expect(f.calls).toHaveLength(1);
+    expect(r.split).toBeNull();
+    expect(r.skipped).toContain("second sorting");
+  });
+});
+
+describe("a bad parts field costs only the split", () => {
+  it("four parts or a long part leave the sort whole and the gate shut", async () => {
+    const { answerer } = await import("../src/work/answerer.js");
+    void answerer;
+    const mk = (parts: unknown) => ({
+      tools: {
+        async ask() {
+          return {
+            ok: true,
+            message: {
+              stop_reason: "end_turn",
+              usage: { output_tokens: 5 },
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    names: ["Örnek A.Ş."],
+                    words: ["bedel"],
+                    kind: "across",
+                    parts,
+                  }),
+                },
+              ],
+            },
+          };
+        },
+        async step() {
+          return {};
+        },
+        brain: {
+          answers: {
+            async meaningOf(t: string[]) {
+              return { vector: "[0]", vectors: t.map(() => "[0]") };
+            },
+          },
+        },
+      } as unknown as Tools,
+    });
+    const long = `Örnek ${"uzun ".repeat(40)}bedel nedir?`;
+    for (const parts of [
+      ["Örnek bir bedel?", "Örnek iki vade?", "Örnek üç tarih?", "Örnek dört ek?"],
+      ["Örnek bir bedel?", long],
+      "not a list",
+      [1, 2],
+    ]) {
+      const p = await prepareSearch(mk(parts).tools, "SORT card", "Örnek soru?", {
+        ...PLAIN_SEARCH,
+        questionSplit: true,
+      });
+      expect(p.sorted.names).toEqual(["Örnek A.Ş."]);
+      expect(p.sorted.kind).toBe("across");
+      expect(p.parts).toEqual([]);
+    }
+  });
+});

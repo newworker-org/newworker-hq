@@ -251,6 +251,33 @@ describe("a run", () => {
     expect(readFileSync(ranksPathOf(qfile, "one"), "utf8")).toBe(text);
   });
 
+  it("writes the ids sent (the best 20 of the mix) only with writeSent", async () => {
+    const read = (label: string) =>
+      (load(readFileSync(ranksPathOf(qfile, label), "utf8")) as { results: QuestionRanks[] })
+        .results;
+    expect(
+      await ranks(
+        parts,
+        fakeMeaning(),
+        { slug: "ornek", file: qfile, label: "nosent", mix: MIX },
+        () => {},
+      ),
+    ).toBe(0);
+    expect(read("nosent")[0]).not.toHaveProperty("sent");
+    expect(
+      await ranks(
+        parts,
+        fakeMeaning(),
+        { slug: "ornek", file: qfile, label: "withsent", mix: MIX, writeSent: true },
+        () => {},
+      ),
+    ).toBe(0);
+    const sent = read("withsent")[0]?.sent;
+    expect(Array.isArray(sent)).toBe(true);
+    expect((sent ?? []).length).toBeGreaterThan(0);
+    expect((sent ?? []).length).toBeLessThanOrEqual(20);
+  });
+
   it("with the index, a second search with no depth makes the mix row and meaning_100", async () => {
     const calls: { depth?: number }[] = [];
     const indexParts = {

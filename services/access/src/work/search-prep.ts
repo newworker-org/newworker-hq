@@ -125,7 +125,8 @@ export async function prepareSearch(
   let msRewrites: number | null = null;
   // Task P11: with the split on and a usable "across" sort, the parts' numbers are asked in a call of their own, started
   // at the same moment as the rewrites' call. One refused call must not drop the other's meaning.
-  const partTexts = search.questionSplit ? usableParts(sorted) : null;
+  const partTexts =
+    search.questionSplit && search.secondSort.mode === "off" ? usableParts(sorted) : null;
   let msParts: number | null = null;
   let partVectors: string[] | null = null;
   // The question is first: when the server is off or refuses for it, nothing is added.
@@ -143,7 +144,15 @@ export async function prepareSearch(
     }
     if (partsMeant) {
       msParts = partsMeant.ms;
-      if (!("why" in partsMeant.value)) partVectors = partsMeant.value.vectors;
+      if ("why" in partsMeant.value) {
+        await tools.step({
+          kind: "note",
+          verb: "skipped",
+          state: "skipped",
+          target: "split",
+          error: `the parts' meaning was not made, the split was not used: ${partsMeant.value.why}`,
+        });
+      } else partVectors = partsMeant.value.vectors;
     }
   }
   if ("why" in meant && meant.why !== "off") {
