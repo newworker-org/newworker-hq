@@ -291,7 +291,13 @@ export function createLoadTestData(pool: DbPool) {
               const dt = performance.now() - t0;
               const head = sql.trimStart();
               if (head.startsWith("select x.id::text from (")) parts.rule += dt;
-              else if (head.startsWith("with q as materialized")) parts.words += dt;
+              // The word lists: the word table's statement (0011, "with s"), or the match on each passage's
+              // lists (the cut words, or more than TABLE_WORDS_MAX words, "with q").
+              else if (
+                head.startsWith("with s as materialized") ||
+                head.startsWith("with q as materialized")
+              )
+                parts.words += dt;
               else if (
                 sql.includes(".meaning <=>") ||
                 sql.includes("halfvec(1024)") ||

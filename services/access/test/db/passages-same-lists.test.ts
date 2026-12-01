@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
-import { PASSAGE_FETCH_CAP } from "../../src/data/passages.js";
+import { PASSAGE_FETCH_CAP, passageLists, TABLE_WORDS_MAX } from "../../src/data/passages.js";
 import { inBrain, work } from "../../src/data/tx.js";
 import { wordQueries } from "../../src/data/word-query.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -93,7 +93,9 @@ async function oldWordList(
   );
 }
 
-describe("passage search: same lists as the old statements", () => {
+// Each test also runs the old statements, and several take 2 to 4 seconds when the full check shares the
+// machine: past vitest's 5 s default. So the tests here have a limit of their own.
+describe("passage search: same lists as the old statements", { timeout: 30_000 }, () => {
   let data: Data;
   let pool: ReturnType<typeof nodePool>;
   let brain = "";
@@ -260,6 +262,54 @@ describe("passage search: same lists as the old statements", () => {
       );
     }
     thingRecords["eski"] = oldPassage.id;
+    // Text whose words the word table must split exactly as the match did (task M11): a word with a hyphen, a
+    // name with an apostrophe, stop words, capitals, quote marks, a number with a dot, plain-letter spellings.
+    const tricky = [
+      "Örnek'in e-posta adresi ve teslim tarihi bir hafta sonra.",
+      "Örnek ödeme planı: e-posta ile, “garanti” şartı.",
+      "ORNEK ODEME PLANI ve IŞIK projesi; isik notu.",
+      "Örnek'in kira bedeli 12.5 milyon; a.ş. notu, eposta yok.",
+    ];
+    for (const [t, text] of tricky.entries()) {
+      const rec = await insert<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, state, sensitivity, doc_date)
+         values ($1,'note','typed',$2,'parsed',1,$3) returning id::text`,
+        [brain, `Örnek belge zor ${t}`, t % 2 === 0 ? "2021-03-04" : null],
+      );
+      const p = await insert<{ id: string }>(
+        `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+         values ($1,$2,1,0,$3,$4,1) returning id::text`,
+        [rec.id, brain, text.length, text],
+      );
+      await insert(
+        `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id,
+                            worker, worker_version, quote, trust, state, check_verdict, checked_by_worker,
+                            checked_by_version, checked_at)
+         values ($1,'fact','B','Örnek','Örnek bilgi.','worker',$2,$3,'ornek-reader',1,'Örnek bilgi.',
+                 'checked','live','holds','ornek-checker',1,now())`,
+        [brain, rec.id, p.id],
+      );
+    }
+    // 150 short records whose texts repeat, so a list passes PASSAGE_FETCH_CAP and many passages tie at its edge:
+    // the record's date (some none, many equal) and the id decide there.
+    await insert(
+      `with r as (
+         insert into record (brain_id, kind, origin, title, state, sensitivity, doc_date)
+         select $1, 'note', 'typed', 'Örnek toplu ' || g, 'parsed', 1,
+                case when g % 5 = 0 then null else date '2020-01-01' + (g % 7) end
+           from generate_series(1, 150) g
+         returning id, split_part(title, ' ', 3)::int as g),
+       p as (
+         insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+         select r.id, $1, 1, 0, 30,
+                case r.g % 3 when 0 then 'Örnek teklif ödeme toplu notu.' when 1 then 'Örnek teklif toplu notu.'
+                                 else 'Örnek sözleşme kira toplu notu.' end, 1
+           from r
+         returning record_id)
+       insert into claim (brain_id, kind, section_code, short, body, origin, record_id)
+       select $1, 'fact', 'B', 'Örnek', 'Örnek bilgi.', 'hand', p.record_id from p`,
+      [brain],
+    );
   }, 120_000);
   afterAll(() => pool?.end());
 
@@ -408,5 +458,101 @@ describe("passage search: same lists as the old statements", () => {
     // Only a replaced fact at level 4 is out of view: the rule counts every state.
     expect(seen).not.toContain(thingRecords["eski"]);
     expect(top).toContain(thingRecords["eski"]);
+  });
+
+  /** Every list of one call against the old statement, set by set, for each asker. Returns the passages compared. */
+  async function sameAsOld(wordSets: string[][]): Promise<number> {
+    let compared = 0;
+    for (const a of askers) {
+      const lists = await data.passageLists(brain, a, {
+        words: wordSets[0] ?? [],
+        alsoWords: wordSets.slice(1),
+      });
+      const want = await work(pool, (tx) =>
+        inBrain(tx, brain, async () => {
+          const ids = (
+            await tx.query<{ id: string }>(`select p.id::text from passage p where ${OLD_SEEN}`, [
+              brain,
+              a.level,
+              a.sections,
+            ])
+          ).map((r) => r.id);
+          const out = [];
+          for (const set of wordSets) {
+            out.push(await oldWordList(tx, brain, a.level, a.sections, ids, set, null));
+          }
+          return out;
+        }),
+      );
+      [lists.words, ...lists.also].forEach((list, i) => {
+        expect(list.map((p) => [p.id, p.score, p.recordDate, p.anchors])).toEqual(
+          (want[i] ?? []).map((r) => [r.id, r.score, r.doc_date, r.anchors]),
+        );
+        compared += list.length;
+      });
+    }
+    return compared;
+  }
+
+  it("the word table splits words as the match did: hyphens, apostrophes, stop words, marks, plain letters", async () => {
+    const compared = await sameAsOld([
+      ["e-posta", "Örnek'in", "ve", "bir"],
+      ["odeme", "ışık", "isik", "12.5", "eposta"],
+      ["“garanti”", "a.ş.", "teslim", "e-posta", "ORNEK"],
+      ["ve", "bir", "da"],
+      ["ödeme", "ÖDEME", "Ödeme planı"],
+    ]);
+    expect(compared).toBeGreaterThan(20);
+  });
+
+  it("lists cut at PASSAGE_FETCH_CAP inside a group of equal scores are the same", async () => {
+    const full: number[] = [];
+    for (const a of askers) {
+      const lists = await data.passageLists(brain, a, {
+        words: ["teklif"],
+        alsoWords: [["teklif", "ödeme"], ["toplu"], ["kira", "teklif"]],
+      });
+      full.push(...[lists.words, ...lists.also].map((l) => l.length));
+    }
+    expect(full).toContain(PASSAGE_FETCH_CAP);
+    const compared = await sameAsOld([
+      ["teklif"],
+      ["teklif", "ödeme"],
+      ["toplu"],
+      ["kira", "teklif"],
+    ]);
+    expect(compared).toBeGreaterThan(PASSAGE_FETCH_CAP * 3);
+  });
+
+  it("a word in several sets, and sets that share all their words, give the same lists", async () => {
+    const compared = await sameAsOld([
+      ["teklif", "sözleşme", "ödeme", "proje"],
+      ["sözleşme", "ödeme", "proje", "teklif"],
+      ["teklif", "sözleşme"],
+      ["ödeme", "kira", "teklif"],
+    ]);
+    expect(compared).toBeGreaterThan(50);
+  });
+
+  it(`with more than ${TABLE_WORDS_MAX} distinct words the match is used, with the same lists`, async () => {
+    const many = Array.from({ length: TABLE_WORDS_MAX + 6 }, (_, i) => `örnekkelime${i}`);
+    const statements: string[] = [];
+    const spy = (tx: { query<R>(sql: string, v?: unknown[]): Promise<R[]> }) => ({
+      query: <R>(sql: string, v?: unknown[]) => {
+        statements.push(sql);
+        return tx.query<R>(sql, v);
+      },
+    });
+    const a = { level: 4, sections: sectionsAll };
+    await work(pool, (tx) =>
+      passageLists(spy(tx), brain, a, { words: ["teklif"], alsoWords: [["ödeme"]] }),
+    );
+    await work(pool, (tx) =>
+      passageLists(spy(tx), brain, a, { words: ["teklif"], alsoWords: [many] }),
+    );
+    const words = statements.filter((q) => /words_plain @@|from passage_word/.test(q));
+    expect(words.map((q) => q.includes("from passage_word"))).toEqual([true, false]);
+    const compared = await sameAsOld([["teklif", "ödeme", ...many], ["sözleşme"]]);
+    expect(compared).toBeGreaterThan(20);
   });
 });

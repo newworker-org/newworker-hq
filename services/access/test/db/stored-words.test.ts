@@ -177,9 +177,13 @@ describe("stored word lists (0008)", () => {
     await claim("Örnek çalışma metni.");
     const plain = (await data.findPassages(brain, view, { words: ["calisma"] })).passages;
     expect(plain.map((p) => p.body)).toEqual(["Örnek çalışma metni."]);
-    const search = sent.find((s) => s.includes("plainto_tsquery") && s.includes("passage")) ?? "";
-    expect(search).toContain("v.words @@");
-    expect(search).not.toContain("to_tsvector");
+    // Since 0011 the passage search reads the stored words from the word table, which the database fills from these
+    // same lists (passage-words.test.ts). It makes stored words of the question's words only, never of a passage's text.
+    const search = sent.find((s) => s.includes("from passage_word")) ?? "";
+    expect(search).toContain("from passage_word");
+    const made = [...search.matchAll(/to_tsvector\('turkish', ([^)]*)/g)].map((m) => m[1] ?? "");
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.every((arg) => arg.includes("w.word") && !arg.includes("body"))).toBe(true);
   });
 
   it("an answer's level is the highest of the facts it names, with the Brain named on each read", async () => {

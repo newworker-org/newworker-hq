@@ -199,6 +199,17 @@ export const passage = z.object({
   meaning: text.nullable(),
 });
 
+// 0011. One row for each stored word of a passage: from `words` (weight 1) and from `words_plain` (weight 0.5).
+// Written by the database when a passage is added, its text changes or it is deleted. No service writes it;
+// the access service reads it in the Brain it named (the passage search).
+export const passageWord = z.object({
+  brain_id: uuid,
+  passage_id: uuid,
+  word: text,
+  // Mirrored by the check passage_word_weight: 1 or 0.5.
+  weight: z.union([z.literal(1), z.literal(0.5)]),
+});
+
 // ---------- things and claims ----------
 export const thing = z.object({
   id: uuid,
@@ -717,6 +728,7 @@ export const tables = {
   section_summary: sectionSummary,
   record,
   passage,
+  passage_word: passageWord,
   thing,
   claim,
   claim_tie: claimTie,
@@ -751,6 +763,7 @@ export type SectionSummary = z.infer<typeof sectionSummary>;
 /** A source. Named SourceRecord because Record is a TypeScript built-in. */
 export type SourceRecord = z.infer<typeof record>;
 export type Passage = z.infer<typeof passage>;
+export type PassageWord = z.infer<typeof passageWord>;
 export type Thing = z.infer<typeof thing>;
 export type Claim = z.infer<typeof claim>;
 export type ClaimTie = z.infer<typeof claimTie>;

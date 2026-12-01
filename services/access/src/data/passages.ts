@@ -152,38 +152,104 @@ const wordsOfTerms = (terms: string[]) =>
   [...new Set(terms.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter((w) => w.length > 0);
 
 /**
- * The passages each set of words reaches, best first, inside the asker's view (the rule above): one statement for all
- * the sets (task P2). The passages in view are read once, with only the columns the score needs; the best
- * PASSAGE_FETCH_CAP of each set are taken, and only those are read whole. Same score and same order as one statement
- * for each set (test/db/passages-same-lists.test.ts keeps the old statement and compares). A set with no word gives [].
+ * The most distinct words one statement looks up in the word table: each passage's words are noted as bits of one
+ * 64-bit number. A search with more (none today: the question's words and three rewrites of 12) takes the match.
  */
-async function wordRoads(
-  tx: Tx,
-  brainId: string,
-  view: AskerView,
-  ids: string[],
-  sets: string[][],
-  cut: number | null = null,
-): Promise<PacketPassage[][]> {
-  const lists = sets.map(wordsOfTerms);
-  const out: PacketPassage[][] = lists.map(() => []);
-  const setOf: number[] = [];
-  const words: string[] = [];
-  lists.forEach((l, k) => {
-    for (const w of l) {
-      setOf.push(k);
-      words.push(w);
-    }
-  });
-  if (words.length === 0) return out;
-  const q = wordQueries("w.word", latinSql("w.word", 6, 7), cut === null ? null : 10);
-  const rows = await tx.query<PassageRow & { k: number }>(
-    // q: every word of every set, each on its own ("k" is its set, "i" its place). v: the passages in view, light.
-    // n, df and wt are materialized: left open, the planner works them out again for every passage (13,600 passages: over 60 s).
-    // m: for each passage and set, the words it holds (exact, and in plain letters). wt: a word's weight from how
-    // many passages hold it. top: each set's best passages. The last select reads those whole.
-    `with q as materialized (
-         select w.k, w.i, ${q.ex} as ex, ${q.pl} as pl
+export const TABLE_WORDS_MAX = 64;
+
+/**
+ * The word statement on the word table (migration 0011). Same lists, same scores as the match below, without
+ * reading the word list of every passage in view (reports/m11.md).
+ * - d: each distinct question word ($4), with its stored words in each list: the exact one (weight 1) and the one
+ *   in plain letters (weight 0.5). plainto_tsquery, which the match uses, joins every stored word of a question
+ *   word with "and"; to_tsvector gives the same stored words. A question word with none (a stop word) reaches
+ *   nothing, as in the match.
+ * - hit: the passages that hold every stored word of a question word, in that list. Read from passage_word by its
+ *   key (Brain, word): an equal sign on text may use the index under the row rules, a text match may not
+ *   (reports/b2-design.md, section 3). One stored word (almost every word) needs no grouping.
+ * - pm: each passage in view ($8: the ids joined by commas) that holds a word, with the words it holds as bits
+ *   (bit j: word j): "ex" exactly, "pl" in plain letters.
+ * - c: passages that hold the same words have the same score in every set, so they are counted together.
+ * - wt: a word's weight, ln(1 + N / df): N the passages in view ($11: how many ids; they are distinct passages of
+ *   this Brain, see visibleIds), df those that hold the word, exactly or in plain letters.
+ * - sc: each set's score of each kind of passage ($9: the set of each word of a set, $10: its word in $4): the sum
+ *   of the weights of the set's words it holds, a word held only in plain letters counts half. Rounded as before.
+ * - near: per set, the kinds of passage that may reach the best $5: fewer than $5 passages score higher. Passages
+ *   at the edge with equal scores all stay, so the date and the id decide among them as before.
+ * - top: the best $5 of each set in the old order (score, the record's date, newer first, none last, then id).
+ */
+const TABLE_STATEMENT = `with s as materialized (
+         select e.k, e.j from unnest($9::int[], $10::int[]) as e(k, j)),
+       d as materialized (
+         select (w.j - 1)::int as j, l.weight,
+                tsvector_to_array(to_tsvector('turkish', case when l.weight = 1 then w.word else ${latinSql("w.word", 6, 7)} end)) as stored
+           from unnest($4::text[]) with ordinality as w(word, j)
+          cross join (values (1::real), (0.5::real)) as l(weight)),
+       hit as materialized (
+         select f.id, d.j, d.weight
+           from d cross join lateral (
+             select f.passage_id as id from passage_word f
+              where cardinality(d.stored) = 1 and f.brain_id = $1 and f.weight = d.weight and f.word = d.stored[1]
+             union all
+             select f.passage_id from passage_word f
+              where cardinality(d.stored) > 1 and f.brain_id = $1 and f.weight = d.weight and f.word = any(d.stored)
+              group by f.passage_id having count(*) = cardinality(d.stored)) f),
+       vis as materialized (select v.id from unnest((select string_to_array($8, ',')::uuid[])) as v(id)),
+       pm as materialized (
+         select x.* from (
+           select hit.id,
+                  coalesce(bit_or(1::bigint << hit.j) filter (where hit.weight = 1), 0) as ex,
+                  coalesce(bit_or(1::bigint << hit.j) filter (where hit.weight = 0.5), 0) as pl
+             from hit group by hit.id) x
+          join vis on vis.id = x.id),
+       n as materialized (select $11::float8 as n),
+       c as materialized (select pm.ex, pm.pl, count(*) as how_many from pm group by pm.ex, pm.pl),
+       wt as materialized (
+         select g.j, ln(1 + n.n / sum(c.how_many)::float8) as w
+           from c cross join n cross join generate_series(0, cardinality($4::text[]) - 1) as g(j)
+          where (c.ex | c.pl) & (1::bigint << g.j) <> 0
+          group by g.j, n.n),
+       sc as materialized (
+         select s.k, c.ex, c.pl, c.how_many,
+                round(sum(wt.w * case when c.ex & (1::bigint << s.j) <> 0 then 1.0 else 0.5 end)::numeric, 6)::float8 as score
+           from c join s on (c.ex | c.pl) & (1::bigint << s.j) <> 0
+                  join wt on wt.j = s.j
+          group by s.k, c.ex, c.pl, c.how_many),
+       near as materialized (
+         select x.k, x.ex, x.pl, x.score from (
+           select sc.*, sum(sc.how_many) over (partition by sc.k order by sc.score desc) as upto,
+                        sum(sc.how_many) over (partition by sc.k, sc.score) as same
+             from sc) x
+          where x.upto - x.same < $5),
+       top as (
+         select t.* from (
+           select near.k, pm.id, near.score, r.doc_date,
+                  row_number() over (partition by near.k order by near.score desc, r.doc_date desc nulls last, pm.id) as rn
+             from near join pm on pm.ex = near.ex and pm.pl = near.pl
+                       join passage p on p.brain_id = $1 and p.id = pm.id
+                       join record r on r.brain_id = p.brain_id and r.id = p.record_id
+            where ${ASKER_PARAMS}) t
+          where t.rn <= $5)
+       select top.k::int as k, p.id::text, p.record_id::text, r.title, r.doc_date::text, p.body,
+              (select array_agg(c.id::text order by c.id) from claim c
+                where c.brain_id = $1 and c.record_id = p.record_id) as anchors,
+              top.score
+         from top join passage p on p.brain_id = $1 and p.id = top.id
+                  join record r on r.brain_id = p.brain_id and r.id = p.record_id
+        order by top.k, top.score desc, top.doc_date desc nulls last, top.id`;
+
+/**
+ * The word statement that matches each question word against the word list of each passage in view (task P2): for
+ * cut words (the measure's retest: a stored word that starts with the cut letters), and for a search with more than
+ * TABLE_WORDS_MAX distinct words. $4: every word of every set ($9: its set), $10: the cut.
+ */
+const matchStatement = (ex: string, pl: string) =>
+  // q: every word of every set, each on its own ("k" is its set, "i" its place). v: the passages in view, light.
+  // n, df and wt are materialized: left open, the planner works them out again for every passage (13,600 passages: over 60 s).
+  // m: for each passage and set, the words it holds (exact, and in plain letters). wt: a word's weight from how
+  // many passages hold it. top: each set's best passages. The last select reads those whole.
+  `with q as materialized (
+         select w.k, w.i, ${ex} as ex, ${pl} as pl
            from unnest($9::int[], $4::text[]) with ordinality as w(k, word, i)),
        v as materialized (
          select p.id, p.words, p.words_plain, r.doc_date
@@ -222,11 +288,59 @@ async function wordRoads(
               top.score
          from top join passage p on p.brain_id = $1 and p.id = top.id
                   join record r on r.brain_id = p.brain_id and r.id = p.record_id
-        order by top.k, top.score desc, top.doc_date desc nulls last, top.id`,
-    [
-      brainId,
-      view.level,
-      view.sections,
+        order by top.k, top.score desc, top.doc_date desc nulls last, top.id`;
+
+/**
+ * The passages each set of words reaches, best first, inside the asker's view (the rule above): one statement for all
+ * the sets (task P2). The best PASSAGE_FETCH_CAP of each set are taken, and only those are read whole. Same score and
+ * same order as one statement for each set (test/db/passages-same-lists.test.ts keeps the old statement and
+ * compares). A set with no word gives []. "ids" are the visible ids of this search (visibleIds).
+ */
+async function wordRoads(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+  sets: string[][],
+  cut: number | null = null,
+): Promise<PacketPassage[][]> {
+  const lists = sets.map(wordsOfTerms);
+  const out: PacketPassage[][] = lists.map(() => []);
+  const setOf: number[] = [];
+  const words: string[] = [];
+  lists.forEach((l, k) => {
+    for (const w of l) {
+      setOf.push(k);
+      words.push(w);
+    }
+  });
+  if (words.length === 0) return out;
+  const distinct = [...new Set(words)];
+  const table = cut === null && distinct.length <= TABLE_WORDS_MAX;
+  const fixed = [brainId, view.level, view.sections];
+  let rows: (PassageRow & { k: number })[];
+  if (table) {
+    const place = new Map(distinct.map((w, j) => [w, j]));
+    // A plan made for these values would carry the 109,000 ids into the plan: about 50 ms of planning. A plan for
+    // any values does not, and its shape is the same. For this statement only.
+    await tx.query("select set_config('plan_cache_mode', 'force_generic_plan', true)");
+    rows = await tx.query(TABLE_STATEMENT, [
+      ...fixed,
+      distinct,
+      PASSAGE_FETCH_CAP,
+      LATIN_FROM,
+      LATIN_TO,
+      // One text, not a list: the driver takes about 0.1 s to write 109,000 ids as a list (reports/m11.md).
+      ids.join(","),
+      setOf,
+      words.map((w) => place.get(w) ?? -1),
+      ids.length,
+    ]);
+    await tx.query("select set_config('plan_cache_mode', 'auto', true)");
+  } else {
+    const q = wordQueries("w.word", latinSql("w.word", 6, 7), cut === null ? null : 10);
+    rows = await tx.query(matchStatement(q.ex, q.pl), [
+      ...fixed,
       words,
       PASSAGE_FETCH_CAP,
       LATIN_FROM,
@@ -234,8 +348,8 @@ async function wordRoads(
       ids,
       setOf,
       ...(cut === null ? [] : [cut]),
-    ],
-  );
+    ]);
+  }
   for (const r of rows) out[r.k]?.push(toPassage(r));
   return out;
 }
@@ -374,6 +488,9 @@ async function listsOf(
   // The planner prices the word match high and starts JIT: 0.6 s of compiling for a 0.3 s statement.
   // Off for this transaction only.
   await tx.query("select set_config('jit', 'off', true)");
+  // The word statement groups every passage that holds a question word: 16 MB at 109,000 passages. With the
+  // default 4 MB that spills to disk (reports/m11.md). For this transaction only.
+  await tx.query("select set_config('work_mem', '32MB', true)");
   const ids = await visibleIds(tx, brainId, view);
   const [words = [], ...also] = await wordRoads(tx, brainId, view, ids, [
     search.words,
