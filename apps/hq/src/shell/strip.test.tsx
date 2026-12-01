@@ -143,8 +143,7 @@ describe("the live strip", () => {
     expect(handle.getAttribute("aria-pressed")).toBe("true");
     expect(grown()).toBe("true");
     // A question opens the panel too; Esc lets go of the pin first, then of the panel.
-    await user.click(screen.getByRole("combobox", { name: "Komut çubuğu" }));
-    await user.type(screen.getByRole("combobox", { name: "Komut çubuğu" }), "Ne var?{Enter}");
+    await user.click(within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ }));
     await user.keyboard("{Escape}");
     expect(handle.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(

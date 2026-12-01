@@ -1,6 +1,6 @@
 // The keyboard of the frame. One listener for the whole page:
 // - single letters do nothing while the cursor is in any place that takes text (Esc still works);
-// - `/` puts the cursor in the bar, `?` opens the key map, `g` and a letter goes to a place;
+// - `/` opens Git, `,` is "Sor" (the panel), `?` opens the key map, `g` and a letter goes to a place;
 // - Esc lets go, in this order: the key map, the text field, the side panel (fully);
 // - Backspace goes back on the panel's back line;
 // - a verb's key calls the handler a screen gave it with useVerb. A verb nobody handles does nothing.
@@ -25,8 +25,13 @@ type Keyboard = {
   keyMapOpen: boolean;
   openKeyMap(): void;
   closeKeyMap(): void;
-  /** The command bar's box, so `/` can put the cursor in it. */
+  /** "Git" is open (its list and field are on screen). `/` opens it. */
+  gitOpen: boolean;
+  openGit(): void;
+  closeGit(): void;
+  /** The Git list's field, and the Git button (the focus goes back to it). */
   bar: RefObject<HTMLInputElement | null>;
+  gitButton: RefObject<HTMLButtonElement | null>;
   /** Screens hand over what a verb does. Returns the way to take it back. */
   handle(verb: string, run: Handler): () => void;
   /** A pinned block says how to let go of it. Esc lets go of the newest pin first. */
@@ -40,7 +45,9 @@ export const CHORD_MS = 1500;
 
 export function KeyboardProvider({ children }: { children: ReactNode }) {
   const [keyMapOpen, setKeyMapOpen] = useState(false);
+  const [gitOpen, setGitOpen] = useState(false);
   const bar = useRef<HTMLInputElement>(null);
+  const gitButton = useRef<HTMLButtonElement>(null);
   const handlers = useRef(new Map<string, Handler>());
   const pins = useRef<Handler[]>([]);
   const panel = usePanel();
@@ -101,11 +108,13 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (combo === ",") {
-        // The panel's key: lets go of it when it is open, brings it back as it was when it is not.
+        // "Sor": lets go of the panel when it is open, brings it back as it was when it is not,
+        // and opens it empty when it never held anything.
         event.preventDefault();
         const { panel } = live.current;
         if (panel.state.open) panel.close();
-        else panel.reopen();
+        else if (panel.state.current !== null) panel.reopen();
+        else panel.open("conversation", { text: "" });
         return;
       }
       if (combo === "g") {
@@ -121,7 +130,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       }
       if (combo === "/") {
         event.preventDefault();
-        bar.current?.focus();
+        setGitOpen(true);
         return;
       }
       const verb = VERBS.find((v) => v.key === combo);
@@ -143,6 +152,9 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       keyMapOpen,
       openKeyMap: () => setKeyMapOpen(true),
       closeKeyMap: () => setKeyMapOpen(false),
+      gitOpen,
+      openGit: () => setGitOpen(true),
+      closeGit: () => setGitOpen(false),
       bar,
       pin: (letGo) => {
         pins.current.push(letGo);
@@ -150,6 +162,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
           pins.current = pins.current.filter((p) => p !== letGo);
         };
       },
+      gitButton,
       handle: (verb, run) => {
         handlers.current.set(verb, run);
         return () => {
@@ -157,7 +170,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         };
       },
     }),
-    [keyMapOpen],
+    [keyMapOpen, gitOpen],
   );
   return <KeyboardContext.Provider value={value}>{children}</KeyboardContext.Provider>;
 }

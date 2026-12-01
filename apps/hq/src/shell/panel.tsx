@@ -32,17 +32,26 @@ export type PanelState = {
   current: PanelEntry | null;
   /** What it showed before, newest last. The back line goes to the last one. */
   back: readonly PanelEntry[];
+  /** The "answer ready" mark on "Sor": set while the panel is closed, cleared when it opens. */
+  ready: boolean;
   /** Counts entries, so each one has its own id (its scroll place hangs on it). */
   next: number;
 };
 
-export const closedPanel: PanelState = { open: false, current: null, back: [], next: 1 };
+export const closedPanel: PanelState = {
+  open: false,
+  current: null,
+  back: [],
+  ready: false,
+  next: 1,
+};
 
 type Action =
   | { type: "open"; kind: PanelKind; payload: PanelPayloads[PanelKind] }
   | { type: "back" }
   | { type: "close" }
-  | { type: "reopen" };
+  | { type: "reopen" }
+  | { type: "ready" };
 
 const same = (a: PanelEntry, kind: PanelKind, payload: unknown) =>
   a.kind === kind && JSON.stringify(a.payload) === JSON.stringify(payload);
@@ -53,7 +62,7 @@ export function panelReducer(state: PanelState, action: Action): PanelState {
       const entry = { id: state.next, kind: action.kind, payload: action.payload } as PanelEntry;
       if (!state.open || state.current === null) {
         // From closed: a fresh start. The old back line belongs to what was let go.
-        return { open: true, current: entry, back: [], next: state.next + 1 };
+        return { open: true, current: entry, back: [], ready: false, next: state.next + 1 };
       }
       // Asking for what is already shown changes nothing.
       if (same(state.current, action.kind, action.payload)) return state;
@@ -61,6 +70,7 @@ export function panelReducer(state: PanelState, action: Action): PanelState {
         open: true,
         current: entry,
         back: [...state.back, state.current],
+        ready: false,
         next: state.next + 1,
       };
     }
@@ -72,7 +82,10 @@ export function panelReducer(state: PanelState, action: Action): PanelState {
     case "close":
       return state.open ? { ...state, open: false } : state;
     case "reopen":
-      return state.current === null || state.open ? state : { ...state, open: true };
+      return state.current === null || state.open ? state : { ...state, open: true, ready: false };
+    case "ready":
+      // Only a closed panel carries the mark: an open one is already showing the answer.
+      return state.open || state.ready ? state : { ...state, ready: true };
   }
 }
 
@@ -81,6 +94,8 @@ export type Panel = {
   open<K extends PanelKind>(kind: K, payload: PanelPayloads[K]): void;
   back(): void;
   close(): void;
+  /** An answer is ready while the panel is closed: "Sor" shows its mark. A1 calls this. */
+  markReady(): void;
   /** Opens what it showed last, where it was scrolled to. Does nothing before a first open. */
   reopen(): void;
   /**
@@ -101,6 +116,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       back: () => send({ type: "back" }),
       close: () => send({ type: "close" }),
       reopen: () => send({ type: "reopen" }),
+      markReady: () => send({ type: "ready" }),
       foldAway: () => send({ type: "close" }),
     }),
     [state],

@@ -33,8 +33,9 @@ describe("the table of verbs and keys", () => {
     expect(new Set(letters).size).toBe(letters.length);
   });
 
-  it("the bar's key is /, as the spec says", () => {
-    expect(VERBS.find((v) => v.id === "ask")?.key).toBe("/");
+  it('"Sor" is `,` and "Git" is `/`, as ruled', () => {
+    expect(VERBS.find((v) => v.id === "ask")?.key).toBe(",");
+    expect(FRAME_KEYS.find((k) => k.id === "find")?.key).toBe("/");
   });
 });
 

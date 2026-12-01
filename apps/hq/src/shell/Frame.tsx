@@ -11,15 +11,16 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { brainQuery, monthQuery } from "../api/queries.js";
-import { Kbd, Mark, Moved } from "../ui/bits.js";
+import { Mark, Moved, Tip } from "../ui/bits.js";
 import { monthName } from "../ui/dates.js";
 import { cap, spent } from "../ui/money.js";
-import { CommandBar } from "./CommandBar.js";
+import { GitList } from "./GitList.js";
+import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider, useKeyboard } from "./keyboard.js";
 import { LiveProvider } from "./liveFeed.js";
 import { PanelProvider, usePanel } from "./panel.js";
-import { PanelReopen, SidePanel } from "./SidePanel.js";
+import { SidePanel } from "./SidePanel.js";
 import { Strip } from "./Strip.js";
 import { useSignOut } from "./signOut.js";
 
@@ -101,10 +102,40 @@ function KeyMapButton() {
       type="button"
       aria-label="Tuşlar"
       onClick={openKeyMap}
-      className="flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 text-grey-6 hover:bg-grey-2"
+      className="group relative flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 text-grey-6 hover:bg-grey-2"
     >
       <span className="max-desk:sr-only">Tuşlar</span>
-      <Kbd>?</Kbd>
+      <Tip name="Tuşlar" keys="?" />
+    </button>
+  );
+}
+
+/**
+ * "Sor" (ask), key `,`: opens the panel, or lets go of it. It holds the "answer ready" mark while
+ * the panel is closed, so there is one control for the panel, not two.
+ */
+function SorButton() {
+  const { state, open, close, reopen } = usePanel();
+  const press = () => {
+    if (state.open) close();
+    else if (state.current !== null) reopen();
+    else open("conversation", { text: "" });
+  };
+  return (
+    <button
+      type="button"
+      aria-pressed={state.open}
+      aria-label={state.ready ? "Sor: cevap hazır" : "Sor"}
+      onClick={press}
+      className="group relative flex h-7 flex-none cursor-pointer items-center gap-2 px-2 text-grey-6 hover:bg-grey-2 aria-pressed:bg-grey-3 aria-pressed:text-paper"
+    >
+      <Icon name="ask" />
+      <span className="max-desk:sr-only">Sor</span>
+      <Tip name="Sor" keys="," />
+      {state.ready && (
+        // The grey mark: an answer waits behind the closed panel.
+        <i aria-hidden="true" className="absolute top-0.5 right-0.5 size-1.5 bg-paper" />
+      )}
     </button>
   );
 }
@@ -134,7 +165,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         }}
       >
         <header className="flex h-bar flex-none items-center justify-between gap-2 border-b border-grey-2 px-gutter desk:gap-6">
-          <div className="flex min-w-0 flex-none items-center gap-2 desk:w-[232px] desk:gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 desk:gap-3">
             <Link
               to="/"
               activeOptions={{ exact: true, includeSearch: false }}
@@ -148,9 +179,9 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
             </Link>
             <p className="min-w-0 truncate font-medium text-grey-6 max-desk:hidden">{pageName}</p>
           </div>
-          <CommandBar />
-          <div className="flex flex-none items-center gap-2">
-            <PanelReopen />
+          <div className="flex flex-none items-center gap-1 desk:gap-2">
+            <GitList />
+            <SorButton />
             <MonthSpend />
             <KeyMapButton />
             <PersonMenu person={person} out={out} />

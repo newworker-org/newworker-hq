@@ -7,7 +7,7 @@
 // lies over the page, between the top bar and the strip.
 
 import { useLayoutEffect, useRef } from "react";
-import { Kbd } from "../ui/bits.js";
+import { Tip } from "../ui/bits.js";
 import { type PanelEntry, usePanel } from "./panel.js";
 
 const TITLES: Record<PanelEntry["kind"], string> = {
@@ -21,10 +21,12 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "conversation":
       return (
         <div className="grid gap-4">
-          <div className="grid gap-2">
-            <p className="lbl text-grey-5">SORUNUZ</p>
-            <p className="font-medium break-words whitespace-pre-wrap">{entry.payload.text}</p>
-          </div>
+          {entry.payload.text !== "" && (
+            <div className="grid gap-2">
+              <p className="lbl text-grey-5">SORUNUZ</p>
+              <p className="font-medium break-words whitespace-pre-wrap">{entry.payload.text}</p>
+            </div>
+          )}
           <p className="leading-normal text-grey-6">
             Soruları yanıtlama bir sonraki adımda yapılacak. Yazdığınız burada duruyor.
           </p>
@@ -35,26 +37,6 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "details":
       return <p className="leading-normal text-grey-6">Ayrıntılar daha yapılmadı.</p>;
   }
-}
-
-/**
- * The way back to a panel that was let go: only there when it holds something to restore.
- * The panel never opens by itself, so this is a touch, not news.
- */
-export function PanelReopen() {
-  const { state, reopen } = usePanel();
-  if (state.open || state.current === null) return null;
-  return (
-    <button
-      type="button"
-      onClick={reopen}
-      aria-label={`${TITLES[state.current.kind]}: paneli aç`}
-      className="flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 text-grey-6 hover:bg-grey-2"
-    >
-      <span aria-hidden="true">→</span>
-      <span className="max-desk:sr-only">{TITLES[state.current.kind]}</span>
-    </button>
-  );
 }
 
 export function SidePanel() {
@@ -89,7 +71,8 @@ export function SidePanel() {
       aria-hidden={!open}
       inert={!open}
       data-open={open}
-      className={`fixed top-bar right-0 bottom-row z-10 w-panel max-w-full flex-none overflow-hidden border-l border-grey-2 bg-night transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) side:static side:z-auto side:max-w-none ${place}`}
+      tabIndex={-1}
+      className={`fixed top-bar right-0 bottom-row z-10 w-panel max-w-full flex-none overflow-hidden outline-none border-l border-grey-2 bg-night transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) side:static side:z-auto side:max-w-none ${place}`}
     >
       <div className="flex h-full w-panel max-w-[100vw] flex-col">
         <div className="flex h-row flex-none items-center border-b border-grey-2 pl-pad">
@@ -110,9 +93,10 @@ export function SidePanel() {
             type="button"
             onClick={close}
             aria-label="Paneli kapat"
-            className="flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
+            className="group relative flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
           >
-            Kapat <Kbd>Esc</Kbd>
+            Kapat
+            <Tip name="Kapat" keys="Esc" />
           </button>
         </div>
         <div

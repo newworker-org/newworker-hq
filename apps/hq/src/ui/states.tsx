@@ -7,7 +7,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import type { Asked } from "../api/queries.js";
-import { button, Kbd, Note } from "./bits.js";
+import { button, Note, Tip } from "./bits.js";
 
 const box = "grid max-w-[560px] justify-items-start gap-3";
 const title = "font-medium";
@@ -48,8 +48,9 @@ export function Working({
       <p className={title}>{what}</p>
       <p className="num text-grey-6">Şu ana kadar {cost}</p>
       {onStop && (
-        <button type="button" className={`${button()} gap-2`} onClick={onStop}>
-          DURDUR <Kbd>.</Kbd>
+        <button type="button" className={`${button()} group relative`} onClick={onStop}>
+          DURDUR
+          <Tip name="Durdur" keys="." />
         </button>
       )}
     </div>

@@ -9,7 +9,6 @@
 // tab is in view (liveFeed.tsx).
 
 import { useEffect, useRef, useState } from "react";
-import { Kbd } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 
@@ -116,7 +115,6 @@ export function Strip() {
             aria-hidden="true"
             className={`block size-square border border-grey-5 ${running ? "live-blink bg-grey-5" : ""}`}
           />
-          {pinned && <Kbd>Esc</Kbd>}
         </button>
         <p className="flex min-w-0 flex-1 items-center gap-3" aria-live="off">
           {newest ? (

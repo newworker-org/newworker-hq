@@ -35,7 +35,7 @@ describe("the nine other states, each one small shared part", () => {
     expect(screen.getByText("Okunuyor: Örnek rapor")).toBeTruthy();
     expect(screen.getByText("Şu ana kadar $0.12")).toBeTruthy();
     const button = screen.getByRole("button", { name: /DURDUR/ });
-    expect(button.querySelector("kbd")?.textContent).toBe(".");
+    expect(button.querySelector("[role=tooltip]")?.textContent).toBe("Durdur  .");
     await userEvent.click(button);
     expect(stop).toHaveBeenCalled();
   });

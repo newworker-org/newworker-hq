@@ -91,8 +91,14 @@ export function everShown() {
   };
 }
 
-/** Goes to a place by its name in the command bar, as a person does: click the bar, pick the name. */
+/** Opens "Git" as a person does: press its button. The field is there at once. */
+export async function openGit(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: /^Git/ }));
+  return screen.findByRole("combobox", { name: "Git" });
+}
+
+/** Goes to a place by its name in "Git": open it, pick the name. */
 export async function jump(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(screen.getByRole("combobox", { name: "Komut çubuğu" }));
+  await openGit(user);
   await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
 }
