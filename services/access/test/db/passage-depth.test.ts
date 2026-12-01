@@ -4,7 +4,12 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fuse } from "../../src/data/fuse.js";
-import { findPassages, meaningIndexName, passageLists } from "../../src/data/passages.js";
+import {
+  findPassages,
+  INDEX_EF_SEARCH,
+  meaningIndexName,
+  passageLists,
+} from "../../src/data/passages.js";
 import { work } from "../../src/data/tx.js";
 import { vectorText } from "../../src/model/meaning.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -131,7 +136,7 @@ describe("passage search depth (D4)", () => {
     expect(viaIndex.meanings[0]?.filter((id) => e.has(id))).toHaveLength(150);
   });
 
-  it("on the index path the Answerer's search (no depth) reads the index at ef_search 100, a depth of 500 at 500", async () => {
+  it("on the index path the Answerer's search (no depth) reads the index at INDEX_EF_SEARCH, a depth of 500 at 1000 (never below the depth)", async () => {
     if (!indexed) return console.warn("pgvector below 0.8: index test skipped");
     const efOf = async (search: object) => {
       const seen: string[] = [];
@@ -153,7 +158,8 @@ describe("passage search depth (D4)", () => {
       });
       return seen;
     };
-    expect(await efOf({})).toEqual(["100"]);
-    expect(await efOf({ depth: 500 })).toEqual(["500"]);
+    expect(await efOf({})).toEqual([String(INDEX_EF_SEARCH)]);
+    expect(await efOf({ depth: 500 })).toEqual([String(INDEX_EF_SEARCH)]);
+    expect(await efOf({ depth: 1500 })).toEqual(["1000"]); // pgvector takes 1000 at most
   });
 });

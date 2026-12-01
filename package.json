@@ -42,6 +42,7 @@
     "engine:exam": "tsx services/access/src/cli/engine-exam.ts",
     "engine:number-check": "tsx services/access/src/cli/engine-number-check.ts",
     "engine:measure": "tsx services/access/src/cli/engine-measure.ts",
+    "engine:index": "tsx services/access/src/cli/engine-index.ts",
     "engine:lookalike": "tsx services/access/src/cli/engine-lookalike.ts",
     "engine:samples": "tsx services/access/src/cli/engine-samples.ts",
     "engine:results": "tsx services/access/src/cli/engine-results.ts",
