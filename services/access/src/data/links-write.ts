@@ -45,7 +45,7 @@ export async function writeLink(tx: Tx, brainId: string, l: NewLink): Promise<Li
          from record r join record_seen s on s.brain_id = r.brain_id and s.record_id = r.id
         where r.brain_id = $1 and r.id = any($2::uuid[])
         order by r.id
-        for update of r`,
+        `,
       [brainId, [l.oldRecordId, l.newRecordId]],
     );
     const present = await tx.query<{ n: number }>(
