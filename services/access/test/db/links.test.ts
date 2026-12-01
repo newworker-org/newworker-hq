@@ -19,14 +19,14 @@ const pas: Record<string, string> = {};
 async function makeRecord(key: string, title: string, level: number, area: string) {
   rec[key] = (
     await asOwner<{ id: string }>(
-      `insert into record (brain_id, kind, origin, title, state, sha256) values ($1, 'file', 'upload', $2, 'read', $3) returning id::text`,
+      `insert into record (brain_id, kind, origin, title, state, sha256, sensitivity) values ($1, 'file', 'upload', $2, 'read', $3, 1) returning id::text`,
       [brain, title, unique("sha")],
       true,
     )
   )[0]?.id as string;
   pas[key] = (
     await asOwner<{ id: string }>(
-      `insert into passage (brain_id, record_id, body, start_char, end_char) values ($1, $2, $3, 0, 40) returning id::text`,
+      `insert into passage (brain_id, record_id, body, start_char, end_char, sensitivity) values ($1, $2, $3, 0, 40, 1) returning id::text`,
       [brain, rec[key], `Örnek metin ${title}, Madde 1, fiyat kuralları burada yazılıdır.`],
       true,
     )
