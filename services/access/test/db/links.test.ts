@@ -1,0 +1,114 @@
+// Task P9: links of old against new, in the database. Who may see (record_seen) is the rule; a link is written only
+// when both records are seen alike, it is read only when both are inside the asker's view, and the retired-quote
+// rule leaves a relation claim alone. Made-up "Örnek" text only. Needs the database (pnpm with-db ...).
+// Not yet run on this machine when written: the test databases were down.
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createData } from "../../src/data/index.js";
+import { nodePool } from "../../src/platform/node.js";
+import { ACCESS_URL, asOwner, unique } from "./support.js";
+
+const pool = nodePool(ACCESS_URL, () => {});
+const data = createData(pool);
+afterAll(() => pool.end());
+
+let brain = "";
+const rec: Record<string, string> = {};
+const pas: Record<string, string> = {};
+
+async function makeRecord(key: string, title: string, level: number, area: string) {
+  rec[key] = (
+    await asOwner<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, state, sha256) values ($1, 'file', 'upload', $2, 'read', $3) returning id::text`,
+      [brain, title, unique("sha")],
+    )
+  )[0]?.id as string;
+  pas[key] = (
+    await asOwner<{ id: string }>(
+      `insert into passage (brain_id, record_id, body, start_char, end_char) values ($1, $2, $3, 0, 40) returning id::text`,
+      [brain, rec[key], `Örnek metin ${title}, Madde 1, fiyat kuralları burada yazılıdır.`],
+    )
+  )[0]?.id as string;
+  // A fact gives the record its record_seen row (area and level).
+  await asOwner(
+    `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, state, sensitivity_stated)
+     values ($1, 'fact', $2, 'Örnek olgu', 'Örnek olgu', 'hand', $3, 'live', $4)`,
+    [brain, area, rec[key], level > 1 ? level : null],
+  );
+}
+
+beforeAll(async () => {
+  brain = (
+    await asOwner<{ id: string }>(
+      "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Şirket') returning id::text",
+      [unique("p9")],
+    )
+  )[0]?.id as string;
+  await makeRecord("oldA", "Örnek Liste Sürüm 1", 1, "D");
+  await makeRecord("newA", "Örnek Liste Sürüm 2", 1, "D");
+  await makeRecord("hiB", "Örnek Gizli Liste Sürüm 3", 4, "D");
+  await makeRecord("otherArea", "Örnek Liste Sürüm 4", 1, "O");
+});
+
+const link = (o: string, n: string) => ({
+  oldRecordId: rec[o] as string,
+  newRecordId: rec[n] as string,
+  proofPassageId: pas[n] as string,
+  quote: "Madde 1, fiyat kuralları burada yazılıdır.",
+  date: "2025-03-12",
+  worker: "links",
+  version: 1,
+  taskId: null,
+  by: "version" as const,
+});
+
+describe("writing and reading links", () => {
+  it("refuses records seen differently (level or areas)", async () => {
+    expect(await data.writeLink(brain, link("oldA", "hiB"))).toEqual({
+      written: false,
+      why: "seen_differs",
+    });
+    expect(await data.writeLink(brain, link("oldA", "otherArea"))).toEqual({
+      written: false,
+      why: "seen_differs",
+    });
+  });
+  it("writes one link between records seen alike, once, and keeps paper_thing", async () => {
+    const r = await data.writeLink(brain, link("oldA", "newA"));
+    expect(r.written).toBe(true);
+    expect(await data.writeLink(brain, link("oldA", "newA"))).toEqual({
+      written: false,
+      why: "exists",
+    });
+    const metas = await asOwner<{ meta: { paper_thing?: string } }>(
+      "select meta from record where id = any($1::uuid[])",
+      [[rec.oldA, rec.newA]],
+    );
+    expect(metas.every((m) => typeof m.meta.paper_thing === "string")).toBe(true);
+  });
+  it("shows the link to an asker who may see both, and to nobody else", async () => {
+    const seen = await data.linksSeenBy(brain, { level: 2, sections: ["D"] }, [rec.oldA as string]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.newRecordId).toBe(rec.newA);
+    expect(seen[0]?.checked).toBe(false);
+    expect(
+      await data.linksSeenBy(brain, { level: 2, sections: ["O"] }, [rec.oldA as string]),
+    ).toEqual([]);
+  });
+  it("a hidden title never reaches a lower asker", async () => {
+    // hiB is level 4: no asker below 4 reads a link that touches it, and its title is in no returned row.
+    const all = await data.linksSeenBy(brain, { level: 2, sections: ["D"] }, [
+      rec.oldA as string,
+      rec.hiB as string,
+    ]);
+    expect(JSON.stringify(all)).not.toContain("Gizli");
+  });
+  it("leaves the proof sentence usable: retiredQuotes ignores a relation claim, even a superseded one", async () => {
+    await asOwner(
+      "update claim set state = 'superseded', retired_reason = 'test' where brain_id = $1 and kind = 'relation'",
+      [brain],
+    );
+    const q = await data.retiredQuotes(brain, [pas.newA as string]);
+    expect(q.get(pas.newA as string) ?? []).toEqual([]);
+  });
+});

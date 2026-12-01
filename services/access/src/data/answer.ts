@@ -360,6 +360,7 @@ export async function retiredQuotes(
     const rows = await tx.query<{ passage_id: string; quote: string }>(
       `select c.passage_id::text, c.quote from claim c
         where c.brain_id = $1 and c.passage_id = any($2::uuid[]) and coalesce(c.quote, '') <> ''
+          and c.kind <> 'relation'
           and (c.state in ('superseded', 'rejected')
                or exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id))`,
       [brainId, passageIds],

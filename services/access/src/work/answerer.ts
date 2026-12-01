@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
+import { linkNotes } from "../links/answer-side.js";
 import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
 import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
@@ -203,6 +204,19 @@ export const answerer: Handler = async (task, card, tools) => {
       if (line) p.lineTitle = line;
     }
   }
+  // Task P9: notes on old and new papers, and at most 2 extra passages (the proof, the newer paper's best). The
+  // "sent" note above keeps the best-20 ids as they were; the extras are logged apart.
+  const linkAdd = await lap("links", () => linkNotes(tools, view, question, ordered, sent));
+  if (linkAdd.extras.length > 0) {
+    sent.push(...linkAdd.extras);
+    await tools.step({
+      kind: "note",
+      verb: "extra",
+      target: "passages",
+      state: "ok",
+      message: { passages: linkAdd.extras.map((p) => p.id) },
+    });
+  }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
     for (const p of sent) p.retired = o.get(p.id) ?? [];
@@ -230,6 +244,7 @@ export const answerer: Handler = async (task, card, tools) => {
               role: "user",
               content: [
                 ...sent.map(searchResultBlock),
+                ...linkAdd.notes.map((text) => ({ type: "text" as const, text })),
                 { type: "text", text: `Question: ${question}` },
               ],
             },

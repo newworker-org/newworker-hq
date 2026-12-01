@@ -1,0 +1,6 @@
+# Old against new (task P9). Step A (code only) has no switch: it costs no model money.
+# Step B (a small model judges the pairs code could not) is OFF. It runs only on the coordinator's written go.
+step_b:
+  on: false
+  max_pairs_per_run: 300
+  max_pairs_per_family: 3
