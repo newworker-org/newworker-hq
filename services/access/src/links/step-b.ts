@@ -1,4 +1,4 @@
-// Task P9, Step B: a small model judges a pair that code could not. OFF by default. It runs only on the
+// Task P9, Step B: a small model judges a pair that code could not. OFF by default (the switch and caps are here, not in a config file: nothing is wired yet, and a file nothing reads would mislead). It runs only on the
 // coordinator's written go. Pure parts here: the caps, the fixed reply form and its checks. Text is data.
 
 import { fold } from "../work/fold.js";
