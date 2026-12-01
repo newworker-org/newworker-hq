@@ -133,7 +133,7 @@ function SorButton() {
       <Tip name="Sor" keys="," />
       {state.ready && (
         // The grey mark: an answer waits behind the closed panel.
-        <i aria-hidden="true" className="absolute top-0.5 right-0.5 size-1.5 bg-grey-6" />
+        <i aria-hidden="true" className="absolute top-0.5 right-0.5 size-1.5 bg-paper" />
       )}
     </button>
   );
