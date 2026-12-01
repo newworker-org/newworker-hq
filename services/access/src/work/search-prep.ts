@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { jsonOf, type Sorted, sortQuestion } from "./answerer.js";
+import { usableParts } from "./join-split.js";
 import { askForText, cutText } from "./reply.js";
 import type { Tools } from "./run.js";
 import type { SearchConfig } from "./search-setting.js";
@@ -34,6 +35,8 @@ export type Prepared = {
   vectors: string[] | null;
   /** The words of each rewrite, when the setting asks for them to be searched by words too. */
   alsoWords: string[][];
+  /** Task P11: the parts of a question that needs two or three places, each with its words and its one vector. Empty: no split. */
+  parts: { text: string; words: string[]; vector: string }[];
 };
 
 /** Three rewrites of the question, or none. A rewrite that cannot be read adds nothing: a step says why. */
@@ -90,6 +93,8 @@ export type PrepareMs = {
   /** The question's own meaning call, and the rewrites' (after the rewrites are read). */
   meaningQuestion: number;
   meaningRewrites: number | null;
+  /** Task P11: the parts' own meaning call (started with the rewrites' call, not after it). Null: no split. */
+  meaningParts?: number | null;
 };
 
 const timed = async <T>(run: () => Promise<T>): Promise<{ value: T; ms: number }> => {
@@ -108,7 +113,7 @@ export async function prepareSearch(
   // The sort, the rewrites and the question's own numbers need nothing from each other: all three start now
   // (coordinator's call, task P2). The rewrites' numbers wait for the rewrites.
   const [sort, rewritten, own] = await Promise.all([
-    timed(() => sortQuestion(tools, instructions, question)),
+    timed(() => sortQuestion(tools, instructions, question, search.questionSplit)),
     search.meaning && search.rewrites
       ? timed(() => rewriteQuestion(tools, question))
       : Promise.resolve(null),
@@ -118,14 +123,28 @@ export async function prepareSearch(
   const rewrites = rewritten?.value ?? [];
   let meant = own.value;
   let msRewrites: number | null = null;
+  // Task P11: with the split on and a usable "across" sort, the parts' numbers are asked in a call of their own, started
+  // at the same moment as the rewrites' call. One refused call must not drop the other's meaning.
+  const partTexts = search.questionSplit ? usableParts(sorted) : null;
+  let msParts: number | null = null;
+  let partVectors: string[] | null = null;
   // The question is first: when the server is off or refuses for it, nothing is added.
-  if (!("why" in meant) && rewrites.length > 0) {
-    const more = await timed(() => tools.brain.answers.meaningOf(rewrites));
-    msRewrites = more.ms;
-    // One refusal drops every meaning, as when one call made all the numbers: the words alone do the work and the
-    // step below says why (control thread's ruling, task P2).
-    if ("why" in more.value) meant = more.value;
-    else meant = { vector: meant.vector, vectors: [...meant.vectors, ...more.value.vectors] };
+  if (!("why" in meant)) {
+    const [more, partsMeant] = await Promise.all([
+      rewrites.length > 0 ? timed(() => tools.brain.answers.meaningOf(rewrites)) : null,
+      partTexts ? timed(() => tools.brain.answers.meaningOf(partTexts)) : null,
+    ]);
+    if (more) {
+      msRewrites = more.ms;
+      // One refusal drops every meaning of the rewrites, as when one call made all the numbers: the words alone do the
+      // work and the step below says why (control thread's ruling, task P2).
+      if ("why" in more.value) meant = more.value;
+      else meant = { vector: meant.vector, vectors: [...meant.vectors, ...more.value.vectors] };
+    }
+    if (partsMeant) {
+      msParts = partsMeant.ms;
+      if (!("why" in partsMeant.value)) partVectors = partsMeant.value.vectors;
+    }
   }
   if ("why" in meant && meant.why !== "off") {
     await tools.step({
@@ -141,12 +160,21 @@ export async function prepareSearch(
     rewrites,
     vectors: "vectors" in meant ? meant.vectors : null,
     alsoWords: "vectors" in meant && search.rewriteWords ? rewrites.map((r) => wordsOf(r)) : [],
+    parts:
+      partTexts && partVectors && partVectors.length === partTexts.length
+        ? partTexts.map((text, i) => ({
+            text,
+            words: wordsOf(text),
+            vector: partVectors?.[i] ?? "",
+          }))
+        : [],
     ms: {
       total: Date.now() - from,
       sort: sort.ms,
       rewrites: rewritten?.ms ?? null,
       meaningQuestion: own.ms,
       meaningRewrites: msRewrites,
+      meaningParts: msParts,
     },
   };
 }

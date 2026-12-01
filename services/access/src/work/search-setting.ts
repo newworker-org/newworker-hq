@@ -30,6 +30,11 @@ export type SearchConfig = {
   ownerLift: number;
   /** Task O1: each block title carries the issuer tag and the prompt one more sentence. Judged only in the exam run. */
   ownerTag: boolean;
+  /**
+   * Task P11: a question the small model sorts as "across" is split into 2 or 3 parts, each part searched on its own,
+   * and the 20 sent are 8 from the whole question and the rest split evenly (work/join-split.ts). Off as shipped.
+   */
+  questionSplit: boolean;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -47,6 +52,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   countRule: false,
   ownerLift: 0,
   ownerTag: false,
+  questionSplit: false,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

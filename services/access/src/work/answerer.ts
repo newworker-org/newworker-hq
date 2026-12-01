@@ -7,9 +7,11 @@
 
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
+import type { PacketPassage } from "../data/passages.js";
 import { linkNotes } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
 import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
+import { sortSystem, splitShare, usableParts } from "./join-split.js";
 import {
   isTablePiece,
   type SentPassage,
@@ -20,7 +22,7 @@ import {
 import { askForMessage, askForText, cutText } from "./reply.js";
 import { resortPassages } from "./resort.js";
 import type { Handler, Tools } from "./run.js";
-import { prepareSearch } from "./search-prep.js";
+import { prepareSearch, wordsOf } from "./search-prep.js";
 
 /** At most this many facts go to the model (call). */
 export const MAX_FACTS = 40;
@@ -45,6 +47,8 @@ const SortReply = z.object({
   names: z.array(term).max(8).default([]),
   words: z.array(term).max(8).default([]),
   kind: z.enum(KINDS).default("lookup"),
+  /** Task P11: the parts of a question that needs two or three places. Asked for only while `question_split` is on. */
+  parts: z.array(term).max(3).default([]),
 });
 export type Sorted = z.infer<typeof SortReply>;
 
@@ -75,7 +79,7 @@ const block = (lead: string, data: unknown) =>
 /** When code cannot read the sort reply: the question's own longer words, no names. */
 export function fallbackSort(question: string): Sorted {
   const words = [...new Set(question.match(/[\p{L}\p{N}]{4,}/gu) ?? [])].slice(0, 8);
-  return { names: [], words, kind: "lookup" };
+  return { names: [], words, kind: "lookup", parts: [] };
 }
 
 /**
@@ -112,13 +116,15 @@ export async function sortQuestion(
   tools: Pick<Tools, "ask" | "step">,
   instructions: string,
   question: string,
+  split = false,
 ): Promise<Sorted> {
   const call = await askForText(
     tools,
     {
       job: "sort",
       target: "question",
-      system: instructions,
+      // Task P11: the parts paragraph is added here, by code, only while the split is on.
+      system: sortSystem(instructions, split),
       messages: [{ role: "user", content: block("SORT: sort this question.", { question }) }],
       maxTokens: SORT_MAX_TOKENS,
       effort: EFFORT,
@@ -155,6 +161,7 @@ export const answerer: Handler = async (task, card, tools) => {
     rewrites: prepared.ms.rewrites,
     meaning_question: prepared.ms.meaningQuestion,
     meaning_rewrites: prepared.ms.meaningRewrites,
+    meaning_parts: prepared.ms.meaningParts ?? null,
   };
   const lap = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
     const from = Date.now();
@@ -167,25 +174,75 @@ export const answerer: Handler = async (task, card, tools) => {
 
   // 2. Search, inside the asker's view: the passages for the sort's words and the meaning of the question and of
   // each rewrite (four lists of meaning).
-  const fetchedPassages = await lap("search", () =>
-    tools.brain.answers.findPassages(view, {
-      words: passageWords(sorted),
-      meaning: prepared.vectors,
-      alsoWords: prepared.alsoWords,
-      // Task O1: the question's own text, for the lift of whose paper it is (off while owner_lift is 0).
-      owner: { question, b: 0 },
-    }),
+  // Task P11: with the split on and parts found, each part is searched at the same moment as the whole question (the
+  // slowest search is what is waited for, not the sum): its own words, its one vector, no rewrites, the same mix, and the
+  // same owner argument as the whole search (task O1).
+  const parts = prepared.parts;
+  const partSearches = parts.map((part) =>
+    tools.brain.answers
+      .findPassages(view, {
+        words: part.words,
+        meaning: part.vector,
+        alsoWords: [],
+        owner: { question, b: 0 },
+      })
+      .then((f) => f.passages)
+      .catch(() => null),
   );
+  const [fetchedPassages, partLists] = await Promise.all([
+    lap("search", () =>
+      tools.brain.answers.findPassages(view, {
+        words: passageWords(sorted),
+        meaning: prepared.vectors,
+        alsoWords: prepared.alsoWords,
+        // Task O1: the question's own text, for the lift of whose paper it is (off while owner_lift is 0).
+        owner: { question, b: 0 },
+      }),
+    ),
+    Promise.all(partSearches),
+  ]);
 
   // 3. The best 20 go whole. Nothing above the asker's view is in the list (data/passages.ts).
   // With the second sorting off (the setting today) the list is the same array: nothing is asked, nothing moves.
   const secondSort = tools.search.secondSort;
+  // Task P11: the share of the 20 is made on passages that have text, and sendPassages is called once on the result. The
+  // split is skipped while the second sorting is on (call).
+  const split =
+    secondSort.mode === "off" && parts.length > 0 && partLists.every((l) => l !== null)
+      ? splitShare(fetchedPassages.passages, partLists as PacketPassage[][])
+      : null;
+  if (split) {
+    await tools.step({
+      kind: "note",
+      verb: "split",
+      target: "passages",
+      state: "ok",
+      // Ids only: how many parts, and each part's own best ids, then the ids that went in the 20 in order.
+      message: {
+        parts: parts.length,
+        part_ids: (partLists as PacketPassage[][]).map((l) => l.slice(0, 6).map((p) => p.id)),
+        sent: split.map((p) => p.id),
+      },
+    });
+  } else if (parts.length > 0) {
+    await tools.step({
+      kind: "note",
+      verb: "skipped",
+      state: "skipped",
+      target: "split",
+      error:
+        secondSort.mode === "off"
+          ? "a part's search failed: the whole question's list was used"
+          : "the second sorting is on: the split was not used",
+    });
+  }
   const ordered =
-    secondSort.mode === "off"
+    split ??
+    (secondSort.mode === "off"
       ? fetchedPassages.passages
       : await lap("resort", () =>
           resortPassages(tools, question, fetchedPassages.passages, secondSort),
-        );
+        ));
   const sent: SentPassage[] = sendPassages(ordered);
   // Task P10: when a table piece is among the best 20, the other pieces of its table come after them, up to a cap. They
   // are logged apart ("extras") so the scoreboard still counts only the best 20 as found.
