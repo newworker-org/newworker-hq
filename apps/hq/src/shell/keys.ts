@@ -15,7 +15,7 @@ export type Verb = {
 };
 
 export const VERBS: readonly Verb[] = [
-  { id: "ask", name: "Sor", key: "/", group: "shared" },
+  { id: "ask", name: "Sor", key: ",", group: "shared" },
   { id: "sources", name: "Kaynaklar", key: "s", group: "shared" },
   { id: "keep", name: "Kaydet", key: "k", group: "shared" },
   { id: "copy", name: "Kopyala", key: "c", group: "shared" },
@@ -42,9 +42,8 @@ export const VERBS: readonly Verb[] = [
 /** Keys of the frame itself. They are not verbs, and no verb may take them. */
 export const FRAME_KEYS = [
   { id: "keymap", name: "Tuşlar", key: "?" },
-  { id: "go", name: "Git", key: "g" },
-  // The panel's key. `]` needs AltGr on a Turkish keyboard (coordinator's call, 1 Dec).
-  { id: "panel", name: "Yan panel", key: "," },
+  { id: "find", name: "Git", key: "/" },
+  { id: "go", name: "Yere git", key: "g" },
   { id: "let-go", name: "Bırak", key: "Esc" },
 ] as const;
 

@@ -148,17 +148,8 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
     }))`);
 
   const open = async () => {
-    await run(
-      `(() => { const b = document.querySelector('[role=combobox]'); b.focus(); return 1; })()`,
-    );
-    await send("Input.insertText", { text: "Ne kadar?" });
-    await send("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key: "Enter",
-      code: "Enter",
-      text: "\r",
-    });
-    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter" });
+    // "Sor" opens the panel, as a touch does.
+    await run(`document.querySelector('button[aria-label="Sor"]').click()`);
     await sleep(700);
   };
 

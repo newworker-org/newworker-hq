@@ -8,66 +8,113 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, signedIn } from "../test/open.js";
+import { headingIs, open, openGit, signedIn } from "../test/open.js";
 import { KeyboardProvider, useVerb } from "./keyboard.js";
 import { PanelProvider, usePanel } from "./panel.js";
 
-const bar = () => screen.getByRole("combobox", { name: "Komut çubuğu" });
+const field = () => screen.getByRole("combobox", { name: "Git" });
 const side = () => screen.getByRole("complementary", { hidden: true });
 const options = () => screen.queryAllByRole("option").map((o) => o.textContent ?? "");
+const sor = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ });
+const git = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Git/ });
 
-describe("the command bar", () => {
-  it("is in the top bar, shows its key, and `/` puts the cursor in it", async () => {
-    const { user } = open("/brains");
+describe("the top line", () => {
+  it("holds where you are on the left and two buttons on the right, each with its key, and no bar", async () => {
+    open("/brains");
     await headingIs("Brains");
-    expect(within(screen.getByRole("banner")).getByRole("combobox")).toBe(bar());
-    expect(within(screen.getByRole("banner")).getByText("/", { selector: "kbd" })).toBeTruthy();
-    expect(document.activeElement).not.toBe(bar());
-    await user.keyboard("/");
-    expect(document.activeElement).toBe(bar());
-    // The slash is the key, not text.
-    expect(bar()).toHaveProperty("value", "");
+    const banner = within(screen.getByRole("banner"));
+    expect(banner.queryByRole("combobox")).toBeNull();
+    expect(banner.queryByRole("textbox")).toBeNull();
+    expect(within(git()).getByText("/", { selector: "kbd" })).toBeTruthy();
+    expect(within(sor()).getByText(",", { selector: "kbd" })).toBeTruthy();
+    expect(banner.getByText("Beyinler", { selector: "p" })).toBeTruthy();
   });
 
-  it("text and Enter is a question: the side panel opens in conversation mode, holding the text", async () => {
+  it('"Sor" opens the panel and lets go of it; the panel never opens by itself', async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    await user.click(bar());
-    await user.type(bar(), "Örnek Enerji ne zaman toplantı yapacak?{Enter}");
+    await user.click(sor());
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(sor().getAttribute("aria-pressed")).toBe("true");
+    await user.click(sor());
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it('"Sor" carries the answer-ready mark only while the panel is closed, and one control holds both jobs', async () => {
+    const { user } = open("/brains");
+    await headingIs("Brains");
+    expect(screen.queryByRole("button", { name: /paneli aç/ })).toBeNull();
+    await user.click(sor());
+    await user.keyboard("{Escape}");
+    // Closed, holding what it showed: Sor brings it back as it was.
+    await user.click(sor());
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+  });
+});
+
+describe("Git", () => {
+  it("is a button with its key; `/` opens it with the cursor in the field, and Esc leaves it", async () => {
+    const { user } = open("/brains");
+    await headingIs("Brains");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    await user.keyboard("/");
+    expect(document.activeElement).toBe(field());
+    // The slash is the key, not text.
+    expect(field()).toHaveProperty("value", "");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(document.activeElement).toBe(git());
+  });
+
+  it("a question is handed over from the list's last row: the panel opens holding the text", async () => {
+    const { user } = open("/brains");
+    await headingIs("Brains");
+    await openGit(user);
+    await user.type(field(), "Örnek Enerji ne zaman toplantı yapacak?");
+    const last = screen.getAllByRole("option").at(-1);
+    expect(last?.textContent).toMatch(/^Beyne sor: "Örnek Enerji ne zaman toplantı yapacak\?"/);
+    await user.keyboard("{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     const panel = within(side());
     expect(panel.getByText("Örnek Enerji ne zaman toplantı yapacak?")).toBeTruthy();
     expect(panel.getByText(/bir sonraki adımda yapılacak/)).toBeTruthy();
-    // The page stays alive beside it.
+    // The list is gone, the page stays alive beside it, and the focus is in the panel.
+    expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Brains");
-    expect(bar()).toHaveProperty("value", "");
+    await waitFor(() => expect(document.activeElement).toBe(side()));
   });
 
-  it("a question is never lost: Esc lets go of the panel, and the panel brings it back", async () => {
+  it("clicking the last row hands the question over too", async () => {
     const { user } = open("/live");
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), "Ne var ne yok?{Enter}");
-    // Enter sent it and left the bar.
-    expect(document.activeElement).not.toBe(bar());
-    await user.keyboard("{Escape}");
-    expect(side().getAttribute("aria-hidden")).toBe("true");
-    await user.click(screen.getByRole("button", { name: "Konuşma: paneli aç" }));
-    expect(side().getAttribute("aria-hidden")).toBe("false");
+    await openGit(user);
+    await user.type(field(), "Ne var ne yok?");
+    await user.click(screen.getAllByRole("option").at(-1) as HTMLElement);
     expect(within(side()).getByText("Ne var ne yok?")).toBeTruthy();
-    // Let go again: the way back is there again.
-    await user.click(within(side()).getByRole("button", { name: "Paneli kapat" }));
+  });
+
+  it("never shows an answer: the list holds names, verbs and the hand-over row, nothing more", async () => {
+    const { user } = open("/live");
+    await headingIs("Live");
+    await openGit(user);
+    await user.type(field(), "Ne kadar?");
+    expect(options()).toEqual(['Beyne sor: "Ne kadar?"SOR']);
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("the panel never opens by itself", async () => {
-    const { user } = open("/brains");
-    await headingIs("Brains");
-    await user.click(bar());
-    await user.type(bar(), "Ener");
+  it("a question is never lost: Esc lets go of the panel, and Sor brings it back", async () => {
+    const { user } = open("/live");
+    await headingIs("Live");
+    await openGit(user);
+    await user.type(field(), "Ne var ne yok?{Enter}");
+    await user.keyboard("{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    expect(screen.queryByRole("button", { name: /paneli aç/ })).toBeNull();
+    await user.click(sor());
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(within(side()).getByText("Ne var ne yok?")).toBeTruthy();
+    await user.click(within(side()).getByRole("button", { name: "Paneli kapat" }));
+    expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
   it("a name jumps: places and Brains, and Turkish letters fold", async () => {
@@ -84,26 +131,26 @@ describe("the command bar", () => {
     } as const;
     const { user } = open("/live", replies);
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), "ornek isik");
+    await openGit(user);
+    await user.type(field(), "ornek isik");
     await waitFor(() => expect(options()[0]).toMatch(/^Örnek Işık/));
-    await user.clear(bar());
-    await user.type(bar(), "Isik");
-    await waitFor(() => expect(options()).toHaveLength(1));
+    await user.clear(field());
+    await user.type(field(), "Isik");
+    await waitFor(() => expect(options()).toHaveLength(2));
     expect(options()[0]).toMatch(/^Örnek Işık/);
     await user.keyboard("{ArrowDown}{Enter}");
     await headingIs("Örnek Işık");
-    expect(bar()).toHaveProperty("value", "");
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("a place by name: Canlı goes to Live", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
-    await user.click(bar());
+    await openGit(user);
     expect(options().map((o) => o.replace(/YER$/, ""))).toEqual(
       expect.arrayContaining(["Ana sayfa", "Beyinler", "Canlı"]),
     );
-    await user.type(bar(), "can");
+    await user.type(field(), "can");
     await user.keyboard("{ArrowDown}{Enter}");
     await headingIs("Live");
   });
@@ -111,20 +158,20 @@ describe("the command bar", () => {
   it("a whole name and Enter jumps; text that matches no name is a question", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
-    await user.click(bar());
-    await user.type(bar(), "Canlı{Enter}");
+    await openGit(user);
+    await user.type(field(), "Canlı{Enter}");
     await headingIs("Live");
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    await user.click(bar());
-    await user.type(bar(), "ORNEK DANISMANLIK{Enter}");
+    await openGit(user);
+    await user.type(field(), "ORNEK DANISMANLIK{Enter}");
     await headingIs("Örnek Danışmanlık");
-    await user.click(bar());
-    await user.type(bar(), "Can{Enter}");
+    await openGit(user);
+    await user.type(field(), "Can{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(within(side()).getByText("Can")).toBeTruthy();
   });
 
-  it("shows the top 7 as you type", async () => {
+  it("shows the top 7 names as you type, and the hand-over row after them", async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
       ...sample.brains[2],
       id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`,
@@ -133,62 +180,59 @@ describe("the command bar", () => {
     }));
     const { user } = open("/live", { ...signedIn, "GET /api/brains": [200, { brains: many }] });
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), "deneme");
-    await waitFor(() => expect(options()).toHaveLength(7));
+    await openGit(user);
+    await user.type(field(), "deneme");
+    await waitFor(() => expect(options()).toHaveLength(8));
+    expect(options()[7]).toMatch(/^Beyne sor/);
   });
 
-  it("a `>` starts a command: verbs by name, each with its key", async () => {
+  it("a `>` starts a command: verbs by name, each with its key, and no hand-over row", async () => {
     const { user } = open("/live");
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), ">kayd");
+    await openGit(user);
+    await user.type(field(), ">kayd");
     expect(options()).toEqual(["KaydetEYLEMk"]);
-    await user.clear(bar());
-    await user.type(bar(), ">");
+    await user.clear(field());
+    await user.type(field(), ">");
     expect(options()).toHaveLength(7);
     // A verb no page has yet says so plainly, and nothing is lost.
-    await user.clear(bar());
-    await user.type(bar(), ">yeniden oku");
+    await user.clear(field());
+    await user.type(field(), ">yeniden oku");
     await user.keyboard("{ArrowDown}{Enter}");
     expect((await screen.findByRole("status")).textContent).toMatch(/henüz yapılmadı/);
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("codes T-, F- and K- do not exist yet: such text is a question, with no suggestion", async () => {
+  it("codes T-, F- and K- do not exist yet: such text has only the hand-over row", async () => {
     const { user } = open("/live");
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), "T-12");
-    expect(options()).toEqual([]);
+    await openGit(user);
+    await user.type(field(), "T-12");
+    expect(options()).toEqual(['Beyne sor: "T-12"SOR']);
     await user.keyboard("{Enter}");
     expect(within(side()).getByText("T-12")).toBeTruthy();
   });
 
-  it("Esc goes in order: the suggestions, the text field, then the panel", async () => {
+  it("Esc goes in order: the list and its field, then the panel", async () => {
     const { user } = open("/live");
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), "x{Enter}");
-    await user.click(bar());
-    await user.type(bar(), "ca");
+    await openGit(user);
+    await user.type(field(), "x{Enter}");
+    await openGit(user);
+    await user.type(field(), "ca");
     expect(options().length).toBeGreaterThan(0);
     await user.keyboard("{Escape}");
-    expect(options()).toEqual([]);
-    expect(document.activeElement).toBe(bar());
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    await user.keyboard("{Escape}");
-    expect(document.activeElement).not.toBe(bar());
+    expect(screen.queryByRole("combobox")).toBeNull();
     expect(side().getAttribute("aria-hidden")).toBe("false");
     await user.keyboard("{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("asks for the Brains' names only when the bar is used", async () => {
+  it("asks for the Brains' names only when Git is used", async () => {
     const { user, count } = open("/live");
     await headingIs("Live");
     expect(count("GET /api/brains")).toBe(0);
-    await user.click(bar());
+    await openGit(user);
     await waitFor(() => expect(count("GET /api/brains")).toBe(1));
   });
 });
@@ -201,7 +245,7 @@ describe("the keys", () => {
     const map = await screen.findByRole("dialog", { name: "Tuşlar" });
     const text = map.textContent ?? "";
     for (const [name, key] of [
-      ["Sor", "/"],
+      ["Sor", ","],
       ["Kaynaklar", "s"],
       ["Kaydet", "k"],
       ["Yanlış işaretle", "w"],
@@ -227,10 +271,10 @@ describe("the keys", () => {
   it("Esc closes the key map first, and the panel on the next one", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
-    await user.click(bar());
-    await user.type(bar(), "x{Enter}");
+    await openGit(user);
+    await user.type(field(), "x{Enter}");
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Konuşma: paneli aç" }));
+    await user.click(sor());
     await user.keyboard("?");
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
@@ -260,17 +304,18 @@ describe("the keys", () => {
   it("single letters are dead while the cursor is in a text field", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
-    await user.click(bar());
+    await openGit(user);
     await user.keyboard("?");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(bar()).toHaveProperty("value", "?");
-    await user.clear(bar());
+    expect(field()).toHaveProperty("value", "?");
+    await user.clear(field());
     await user.keyboard("gc");
     await headingIs("Brains");
-    expect(bar()).toHaveProperty("value", "gc");
-    await user.clear(bar());
-    await user.keyboard("/");
-    expect(bar()).toHaveProperty("value", "/");
+    expect(field()).toHaveProperty("value", "gc");
+    await user.clear(field());
+    await user.keyboard("/,s");
+    expect(field()).toHaveProperty("value", "/,s");
+    expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
   it("single letters are dead in the New Brain form too", async () => {
@@ -284,20 +329,30 @@ describe("the keys", () => {
 });
 
 describe("the panel's key", () => {
+  it(', is "Sor": it opens the panel empty when it never held anything', async () => {
+    const { user } = open("/live");
+    await headingIs("Live");
+    await user.keyboard(",");
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(within(side()).queryByText("SORUNUZ")).toBeNull();
+    await user.keyboard(",");
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+  });
+
   it(", lets go of the panel and brings it back; typed into the bar it is only a comma", async () => {
     const { user } = open("/live");
     await headingIs("Live");
-    await user.click(bar());
-    await user.type(bar(), "Ne kadar?{Enter}");
+    await openGit(user);
+    await user.type(field(), "Ne kadar?{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(within(side()).getByText("Ne kadar?")).toBeTruthy();
-    await user.click(bar());
+    await openGit(user);
     await user.keyboard(",");
-    expect(bar()).toHaveProperty("value", ",");
+    expect(field()).toHaveProperty("value", ",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
   });
 });
@@ -353,8 +408,8 @@ describe("the panel and the page", () => {
     expect(grid?.className).toContain("group-data-[panel=open]/frame:side:max-wide:grid-cols-1");
     const frame = document.querySelector("[data-panel]");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
-    await user.click(bar());
-    await user.type(bar(), "Ne kadar?{Enter}");
+    await openGit(user);
+    await user.type(field(), "Ne kadar?{Enter}");
     expect(frame?.getAttribute("data-panel")).toBe("open");
     await user.keyboard("{Escape}");
     expect(frame?.getAttribute("data-panel")).toBe("closed");

@@ -81,6 +81,16 @@ describe("the slot's rules (the reducer)", () => {
     expect(s.back.map((e) => e.kind)).toEqual(["conversation"]);
   });
 
+  it("the answer-ready mark: set only while closed, cleared by opening or reopening", () => {
+    let s = open();
+    expect(panelReducer(s, { type: "ready" })).toBe(s);
+    s = panelReducer(s, { type: "close" });
+    s = panelReducer(s, { type: "ready" });
+    expect(s.ready).toBe(true);
+    expect(panelReducer(s, { type: "reopen" }).ready).toBe(false);
+    expect(open(s, "fact" as never).ready).toBe(false);
+  });
+
   it("opening from closed starts fresh: the old back line goes with what was let go", () => {
     let s = open();
     s = panelReducer(s, { type: "open", kind: "fact", payload: { id: "F-1" } });
