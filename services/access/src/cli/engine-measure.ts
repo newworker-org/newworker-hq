@@ -16,9 +16,11 @@ import { createMeasureData } from "../data/measure.js";
 import { FIXED_SEED } from "../exam/random.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
-import { DEFAULT_USED, found, make, used } from "../measure/run.js";
+import { labelOf, ranks } from "../measure/ranks.js";
+import { DEFAULT_USED, found, make, tagsOrStop, used } from "../measure/run.js";
 import { timeAnswers } from "../measure/time.js";
 import { typedByCode, typedKinds, typedShort } from "../measure/typed-run.js";
+import { httpMeaning } from "../model/meaning.js";
 import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
@@ -32,6 +34,10 @@ const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
+  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>]",
+  "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
+  "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
+  "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
   "  pnpm engine:measure grid  --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--sort-words on|off] [--no-run]",
   "  pnpm engine:measure time  --brain <slug> --questions <file> [--count <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
@@ -50,6 +56,7 @@ const FLAGS = [
   "--sort-words",
   "--only",
   "--tags",
+  "--label",
 ];
 
 export async function engineMeasure(
@@ -59,7 +66,8 @@ export async function engineMeasure(
   provider?: (apiKey: string) => ModelProvider,
 ): Promise<number> {
   const noRun = args.includes("--no-run");
-  const [command, ...tail] = args.filter((a) => a !== "--no-run");
+  const noRewrites = args.includes("--no-rewrites");
+  const [command, ...tail] = args.filter((a) => a !== "--no-run" && a !== "--no-rewrites");
   const v = new Map<string, string>();
   for (let i = 0; i < tail.length; i += 2) {
     const k = tail[i] ?? "";
@@ -110,6 +118,9 @@ export async function engineMeasure(
     (command === "time" && count < 1)
   )
     return usage(say);
+  if (noRewrites && command !== "found") return usage(say);
+  if (noRewrites && questions)
+    return await freeFound(env, { brain, questions, level, sections, v }, say);
   const settings = readModelSettings(env);
   if (settings.anthropicApiKey === null) {
     say(`${settings.missing} No call was made. Put your Claude API key in .env, then try again.`);
@@ -186,6 +197,62 @@ export async function engineMeasure(
       );
     }
     return usage(say);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** found --no-rewrites: the ranks of the right passage. No key, no run, no model: the database and the meaning server only. */
+async function freeFound(
+  env: NodeJS.ProcessEnv,
+  a: {
+    brain: string | undefined;
+    questions: string;
+    level: number | undefined;
+    sections: string[] | undefined;
+    v: Map<string, string>;
+  },
+  say: (line: string) => void,
+): Promise<number> {
+  const url = env.ACCESS_DATABASE_URL?.trim();
+  if (!url) {
+    say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
+    return 2;
+  }
+  const meaningUrl = env.HQ_MEANING_URL?.trim();
+  if (!meaningUrl) {
+    say("HQ_MEANING_URL is not set. The ranks need the meaning server.");
+    return 2;
+  }
+  if (!existsSync(a.questions)) {
+    say(`nothing at ${a.questions}`);
+    return 1;
+  }
+  try {
+    labelOf(a.v.get("--label"));
+  } catch (e) {
+    say(e instanceof Error ? e.message : "bad label");
+    return 2;
+  }
+  const tags = tagsOrStop(a.v.get("--tags"), say);
+  if (tags === "stop") return 1;
+  const pool = nodePool(url, say);
+  try {
+    const data = createData(pool);
+    await data.checkLogin();
+    return await ranks(
+      { data, measure: createMeasureData(pool) },
+      httpMeaning(meaningUrl),
+      {
+        slug: a.brain as string,
+        file: a.questions,
+        level: a.level,
+        sections: a.sections,
+        tags,
+        label: a.v.get("--label"),
+      },
+      say,
+    );
   } finally {
     await pool.end();
   }

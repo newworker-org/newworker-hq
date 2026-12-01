@@ -123,6 +123,11 @@ export type PassageSearch = {
   cutTo?: number;
   /** For tests and the measure: the size line and the index's reading limit, instead of the constants above. */
   scan?: { exactUnder?: number; maxScanTuples?: number };
+  /**
+   * How many passages each list keeps. Only the measure sets it (the ranks of the right passage, task D4). Left out:
+   * PASSAGE_FETCH_CAP for the word lists and MEANING_DEPTH for the meaning lists, as the Answerer has always asked.
+   */
+  depth?: number;
 };
 
 /** The lists a passage search ranks, before they are mixed: the measure (task S2) mixes them its own ways. */
@@ -299,6 +304,7 @@ async function wordRoads(
   ids: string[],
   sets: string[][],
   cut: number | null = null,
+  cap: number = PASSAGE_FETCH_CAP,
 ): Promise<PacketPassage[][]> {
   const lists = sets.map(wordsOfTerms);
   const out: PacketPassage[][] = lists.map(() => []);
@@ -323,7 +329,7 @@ async function wordRoads(
     rows = await tx.query(TABLE_STATEMENT, [
       ...fixed,
       distinct,
-      PASSAGE_FETCH_CAP,
+      cap,
       LATIN_FROM,
       LATIN_TO,
       // One text, not a list: the driver takes about 0.1 s to write 109,000 ids as a list (reports/m11.md).
@@ -338,7 +344,7 @@ async function wordRoads(
     rows = await tx.query(matchStatement(q.ex, q.pl), [
       ...fixed,
       words,
-      PASSAGE_FETCH_CAP,
+      cap,
       LATIN_FROM,
       LATIN_TO,
       ids,
@@ -357,6 +363,7 @@ async function exactMeaning(
   view: AskerView,
   ids: string[],
   vectors: string[],
+  depth: number = MEANING_DEPTH,
 ): Promise<string[][]> {
   const lists: string[][] = vectors.map(() => []);
   const nearest = await tx.query<{ i: number; id: string }>(
@@ -364,7 +371,7 @@ async function exactMeaning(
       `with v as materialized (select p.id from passage p where p.brain_id = $1 and p.id = any($6::uuid[]) and ${ASKER_PARAMS}),`,
       "(select p.id, p.meaning from v join passage p on p.brain_id = $1 and p.id = v.id)",
     ),
-    [brainId, view.level, view.sections, vectors, MEANING_DEPTH, ids],
+    [brainId, view.level, view.sections, vectors, depth, ids],
   );
   for (const r of nearest) lists[r.i - 1]?.push(r.id);
   return lists;
@@ -395,12 +402,13 @@ async function indexMeaning(
   ids: string[],
   vectors: string[],
   maxScanTuples: number,
+  depth: number = MEANING_DEPTH,
 ): Promise<string[][]> {
   // For this transaction only (like the Brain). Strict order: the mix reads ranks.
   await tx.query(
     `select set_config('hnsw.iterative_scan', 'strict_order', true),
             set_config('hnsw.ef_search', $1, true), set_config('hnsw.max_scan_tuples', $2, true)`,
-    [String(INDEX_EF_SEARCH), String(maxScanTuples)],
+    [String(Math.max(INDEX_EF_SEARCH, depth)), String(maxScanTuples)],
   );
   const lists: string[][] = vectors.map(() => []);
   const rows = await tx.query<{ i: number; id: string }>(
@@ -411,7 +419,7 @@ async function indexMeaning(
           where p.brain_id = $1 and coalesce(p.id = any($6::uuid[]), false) and p.meaning is not null and ${ASKER_PARAMS}
           order by p.meaning::${MEANING_INDEX_CAST} <=> vs.vec limit $5) x
       order by vs.i`,
-    [brainId, view.level, view.sections, vectors, MEANING_DEPTH, ids],
+    [brainId, view.level, view.sections, vectors, depth, ids],
   );
   for (const r of rows) lists[r.i - 1]?.push(r.id);
   return lists;
@@ -430,6 +438,7 @@ async function meaningLists(
   ids: string[],
   vectors: string[],
   scan: PassageSearch["scan"],
+  depth: number = MEANING_DEPTH,
 ): Promise<{ lists: string[][]; path: "exact" | "index" | "none"; fallbacks: number }> {
   if (vectors.length === 0) return { lists: [], path: "none", fallbacks: 0 };
   // JIT off for this transaction, again here: on the local server a vector statement that starts JIT ends the connection
@@ -438,7 +447,7 @@ async function meaningLists(
   const line = scan?.exactUnder ?? MEANING_EXACT_UNDER;
   if (ids.length < line || !(await hasMeaningIndex(tx, brainId))) {
     return {
-      lists: await exactMeaning(tx, brainId, view, ids, vectors),
+      lists: await exactMeaning(tx, brainId, view, ids, vectors, depth),
       path: "exact",
       fallbacks: 0,
     };
@@ -450,16 +459,17 @@ async function meaningLists(
     ids,
     vectors,
     scan?.maxScanTuples ?? INDEX_MAX_SCAN_TUPLES,
+    depth,
   );
-  const short = lists.flatMap((l, k) => (l.length < MEANING_DEPTH ? [k] : []));
+  const short = lists.flatMap((l, k) => (l.length < depth ? [k] : []));
   if (short.length === 0) return { lists, path: "index", fallbacks: 0 };
   // Fewer than asked: is that the truth (few visible passages hold a meaning) or the index's reach?
   const held = await tx.query<{ n: number }>(
     `select count(*)::int as n from (select 1 from passage p
         where p.brain_id = $1 and p.id = any($4::uuid[]) and p.meaning is not null and ${ASKER_PARAMS} limit $5) x`,
-    [brainId, view.level, view.sections, ids, MEANING_DEPTH],
+    [brainId, view.level, view.sections, ids, depth],
   );
-  const want = Math.min(MEANING_DEPTH, held[0]?.n ?? 0);
+  const want = Math.min(depth, held[0]?.n ?? 0);
   const again = short.filter((k) => (lists[k]?.length ?? 0) < want);
   if (again.length === 0) return { lists, path: "index", fallbacks: 0 };
   const exact = await exactMeaning(
@@ -468,6 +478,7 @@ async function meaningLists(
     view,
     ids,
     again.map((k) => vectors[k] as string),
+    depth,
   );
   again.forEach((k, j) => {
     lists[k] = exact[j] ?? [];
@@ -488,17 +499,23 @@ async function listsOf(
   // default 4 MB that spills to disk (reports/m11.md). For this transaction only.
   await tx.query("select set_config('work_mem', '32MB', true)");
   const ids = await visibleIds(tx, brainId, view);
-  const [words = [], ...also] = await wordRoads(tx, brainId, view, ids, [
-    search.words,
-    ...(search.alsoWords ?? []),
-  ]);
+  const depth = search.depth ?? null;
+  const [words = [], ...also] = await wordRoads(
+    tx,
+    brainId,
+    view,
+    ids,
+    [search.words, ...(search.alsoWords ?? [])],
+    null,
+    depth ?? PASSAGE_FETCH_CAP,
+  );
   // The nearest passages inside the same rule, for each vector. A passage with no meaning is in the word lists only.
   const vectors = asVectors(search.meaning);
   const {
     lists: meanings,
     path: meaningPath,
     fallbacks,
-  } = await meaningLists(tx, brainId, view, ids, vectors, search.scan);
+  } = await meaningLists(tx, brainId, view, ids, vectors, search.scan, depth ?? MEANING_DEPTH);
   const cut = search.cutTo
     ? ((await wordRoads(tx, brainId, view, ids, [search.words], search.cutTo))[0] ?? [])
     : [];
