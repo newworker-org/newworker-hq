@@ -34,7 +34,7 @@ import {
   writeYaml,
 } from "./file.js";
 import { foundIn, named, rankSpread, type Source, say as sayTally, tally } from "./score.js";
-import { addKinds, countKinds, readTags, refusedTags, type Tags } from "./tags.js";
+import { addKinds, countKinds, readTags, readTagTable, refusedTags, type Tags } from "./tags.js";
 import { SKIPS } from "./write.js";
 
 export type Parts = { data: Data; measure: MeasureData };
@@ -260,6 +260,24 @@ export function tagsFrom(path: string | undefined, say: Say): Tags | null | "sto
       `The tag list could not be read: ${e instanceof Error ? e.message.slice(0, 200) : "unknown"}`,
     );
     return "stop";
+  }
+}
+
+/** The tag table of --tags for the ranks (a .tsv with the made-from column), or null, or "stop" with the reason said. */
+export function tagsOrStop(path: string | undefined, say: Say) {
+  if (!path) return null;
+  const refused = refusedTags(path);
+  if (refused) {
+    say(refused);
+    return "stop" as const;
+  }
+  try {
+    return readTagTable(path);
+  } catch (e) {
+    say(
+      `The tag list could not be read: ${e instanceof Error ? e.message.slice(0, 200) : "unknown"}`,
+    );
+    return "stop" as const;
   }
 }
 

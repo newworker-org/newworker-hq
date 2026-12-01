@@ -61,6 +61,24 @@ export function createMeasureData(pool: DbPool) {
             ),
           ),
 
+    /** The record of each of these passages (ids and ids only; the ranks of task D4 read kinds by record). */
+    recordsOfPassages: async (brainId: string, ids: string[]) =>
+      new Map(
+        ids.length === 0
+          ? []
+          : (
+              await work(pool, (tx) =>
+                inBrain(tx, brainId, () =>
+                  tx.query<{ id: string; record_id: string }>(
+                    `select p.id::text, p.record_id::text as record_id from passage p
+                      where p.brain_id = $1 and p.id = any($2::uuid[])`,
+                    [brainId, ids],
+                  ),
+                ),
+              )
+            ).map((r) => [r.id, r.record_id] as const),
+      ),
+
     /** A task of the measurer that waits to be taken. The input holds one id (rule 8). */
     queue: (brainId: string, item: string, budgetUsd: string) =>
       work(pool, async (tx) => {

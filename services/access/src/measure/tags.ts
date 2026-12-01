@@ -34,6 +34,31 @@ export function refusedTags(path: string): string | null {
     : null;
 }
 
+/**
+ * The tag list as a table (a .tsv with the header record_id, kind, original_record_id, original_name, as the loader
+ * writes it): the kind of each record, and for a look-alike the record it was made from. Counts only are ever
+ * printed from it (task D4).
+ */
+export function readTagTable(path: string): { kinds: Tags; madeFrom: Map<string, string> } {
+  const lines = readFileSync(path, "utf8")
+    .split(/\r?\n/)
+    .filter((l) => l.length > 0);
+  const head = (lines.shift() ?? "").split("\t");
+  const col = (name: string) => head.indexOf(name);
+  const [iId, iKind, iFrom] = [col("record_id"), col("kind"), col("original_record_id")];
+  if (iId < 0 || iKind < 0 || iFrom < 0)
+    throw new Error("the tag table needs the columns record_id, kind and original_record_id");
+  const kinds: Tags = new Map();
+  const madeFrom = new Map<string, string>();
+  for (const line of lines) {
+    const c = line.split("\t");
+    const id = c[iId] ?? "";
+    kinds.set(id, Kind.parse(c[iKind]));
+    if ((c[iFrom] ?? "") !== "") madeFrom.set(id, c[iFrom] as string);
+  }
+  return { kinds, madeFrom };
+}
+
 /** Reads the list: an array of {id, kind}, or {records: [...]}, or an object id to kind. Throws on a kind it does not know. */
 export function readTags(path: string): Tags {
   const raw = load(readFileSync(path, "utf8"), { schema: CORE_SCHEMA });
