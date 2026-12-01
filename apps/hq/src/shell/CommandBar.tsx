@@ -9,6 +9,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { brainsQuery } from "../api/queries.js";
 import { Kbd } from "../ui/bits.js";
+import { foldName } from "../ui/fold.js";
 import { useKeyboard } from "./keyboard.js";
 import { usePanel } from "./panel.js";
 import { commandText, type Suggestion, suggest } from "./suggest.js";
@@ -49,6 +50,10 @@ export function CommandBar() {
     if (chosen) return go(chosen);
     const asked = text.trim();
     if (asked === "" || commandText(text) !== null) return;
+    // A whole name of a place or a Brain jumps. Only text that matches no name is a question.
+    const whole = foldName(asked);
+    const exact = suggest(text, brains).filter((s) => foldName(s.name) === whole);
+    if (exact.length === 1 && exact[0]) return go(exact[0]);
     // A question. The text goes to the panel, and it is never lost: Esc keeps it for reopen().
     panel.open("conversation", { text: asked });
     setText("");

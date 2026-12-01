@@ -108,6 +108,22 @@ describe("the command bar", () => {
     await headingIs("Live");
   });
 
+  it("a whole name and Enter jumps; text that matches no name is a question", async () => {
+    const { user } = open("/brains");
+    await headingIs("Brains");
+    await user.click(bar());
+    await user.type(bar(), "Canlı{Enter}");
+    await headingIs("Live");
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+    await user.click(bar());
+    await user.type(bar(), "ORNEK DANISMANLIK{Enter}");
+    await headingIs("Örnek Danışmanlık");
+    await user.click(bar());
+    await user.type(bar(), "Can{Enter}");
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(within(side()).getByText("Can")).toBeTruthy();
+  });
+
   it("shows the top 7 as you type", async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
       ...sample.brains[2],

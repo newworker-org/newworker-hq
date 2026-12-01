@@ -73,6 +73,12 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The page middle: at most 1168 px, and from 1600 px its left edge is fixed, so it does not move
+ * when the side panel opens (index.css, page-left). Every page puts its content in one.
+ */
+export const middle = "mx-auto max-w-page wide:mr-auto wide:page-left";
+
 /** A plain page: its name, at most one action, and what it holds. */
 export function Page({
   title,
@@ -85,7 +91,7 @@ export function Page({
 }) {
   useTitle(title);
   return (
-    <div className="mx-auto grid max-w-page wide:mr-auto wide:page-left gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
+    <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
       <div className="flex min-h-7 items-end justify-between gap-4">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{title}</H1>
         {action}
