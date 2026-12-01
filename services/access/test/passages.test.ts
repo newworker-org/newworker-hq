@@ -447,10 +447,12 @@ describe("the line of context as a block's title (task S3)", () => {
   });
   it("the number and date check still reads today's title, not the line", () => {
     const [p] = sent();
-    // The line holds a number the passage does not; the check must not count it as evidence.
-    expect((p as SentPassage).title).toBe("Örnek belge.pdf, 2026-05-04");
-    const withLine = { ...(p as SentPassage), lineTitle: "Örnek belge 9.999.999" };
-    expect(withLine.title).toBe("Örnek belge.pdf, 2026-05-04");
+    const say = "Mektup 2027 yılı sonunda iade edilecektir, tutar 9.999.999 TL.";
+    // The line holds a number the passage does not. With the line shown, the sentence is still refused by the number check.
+    const withLine: SentPassage = { ...(p as SentPassage), lineTitle: "Örnek belge 9.999.999" };
+    const r = readCited([text(say, [cite(withLine, 1, 2)])], [withLine], []);
+    expect(r.known).toEqual([]);
+    expect(r.refused[0]?.why).toMatch(/^code check \(number\)/);
   });
   it("a citation of words that are only in the line is refused", () => {
     const [p] = sent();

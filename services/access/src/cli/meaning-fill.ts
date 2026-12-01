@@ -1,5 +1,5 @@
 // pnpm meaning:fill --brain <slug> [--only facts|passages] [--again]
-//        [--line [--records <tag list .tsv> --kinds original,look-alike] [--after <passage id>]]  (task S3, passages only)
+//        [--line [--records <tag list .tsv> --kinds original,look-alike] [--after <passage id>]] --test-copy <db>  (task S3, passages only, test copies)
 //
 // Gives the facts and passages of one Brain their meaning, with the model on our own machine (HQ_MEANING_URL,
 // started by "pnpm meaning:serve"). It signs in as the access service's own login (ACCESS_DATABASE_URL). It can
@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
+import { lineRefusal } from "../load/line-guard.js";
 import { createMeaning, httpMeaning, type MeaningProvider } from "../model/meaning.js";
 import { folderCards, nodeClock, nodePool } from "../platform/node.js";
 import { fillMeanings } from "../work/meaning-fill.js";
@@ -43,6 +44,13 @@ export async function meaningFill(
   }
   const pool = nodePool(url, say);
   try {
+    if (argv.includes("--line")) {
+      const no = await lineRefusal(flag("--test-copy"), pool);
+      if (no) {
+        say(no);
+        return 2;
+      }
+    }
     const data = createData(pool);
     await data.checkLogin();
     const brain = await data.brainBySlug(slug);

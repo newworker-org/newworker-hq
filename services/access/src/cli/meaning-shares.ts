@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { createData } from "../data/index.js";
 import { LINE_BUILD, lineText, passageLine } from "../load/line.js";
+import { lineRefusal, textBuildRefusal } from "../load/line-guard.js";
 import {
   existingShares,
   importVectors,
@@ -30,7 +31,8 @@ const USAGE = [
   "  pnpm meaning:shares work <share number> --dir <folder> [--max-minutes <n>] [--url <meaning server>]",
   "  pnpm meaning:shares import <brain-slug> --dir <folder> [--share <share-NNN>]...",
   "  Task S3: add --line to export and to import (a line of context in front of each passage, a whole swap:",
-  "  export then takes every passage, or --records <tags.tsv> --kinds original,look-alike). Use a folder of its own.",
+  "  export then takes every passage, or --records <tags.tsv> --kinds original,look-alike). Use a folder of its own,",
+  "  and --test-copy <database name> (a test copy only: the Brain keeps no mark of which build made a meaning).",
 ];
 const PAGE = 1000;
 
@@ -141,6 +143,13 @@ export async function meaningShares(
   }
   const pool = nodePool(accessUrl, say);
   try {
+    if (argv.includes("--line")) {
+      const no = await lineRefusal(flag("--test-copy"), pool);
+      if (no) {
+        say(no);
+        return 2;
+      }
+    }
     const data = createData(pool);
     await data.checkLogin();
     const brain = await data.brainBySlug(what);
@@ -213,6 +222,22 @@ export async function meaningShares(
           `${out.leftOut} already in a share (${known} in shares before), ${empty} empty and left out.`,
       );
       return 0;
+    }
+    const onlyShares = argv.flatMap((a, i) =>
+      a === "--share" && argv[i + 1] ? [argv[i + 1] as string] : [],
+    );
+    const wrongBuild = textBuildRefusal(
+      dir,
+      argv.includes("--line")
+        ? argv.includes("--no-company")
+          ? `${LINE_BUILD}-nocompany`
+          : LINE_BUILD
+        : undefined,
+      onlyShares,
+    );
+    if (wrongBuild) {
+      say(wrongBuild);
+      return 2;
     }
     const only = argv.flatMap((a, i) =>
       a === "--share" && argv[i + 1] ? [argv[i + 1] as string] : [],

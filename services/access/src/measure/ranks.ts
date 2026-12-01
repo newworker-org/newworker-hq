@@ -49,6 +49,8 @@ export type QuestionRanks = {
   top?: Record<ListName, { id: string | null; kind: Kind | null }>;
   /** With a tag list: the best place of a look-alike made from the question's own source file, in each list. */
   own_lookalike?: Record<ListName, number | null>;
+  /** With a tag list (task S3): of the best 20 passages of each list, how many are of the question's own source file, how many of a look-alike of it, how many other. */
+  best20?: Record<ListName, { own: number; lookalike_of_own: number; other: number }>;
   seconds: number;
 };
 
@@ -93,6 +95,7 @@ export type KindContext = {
 export function kindsOf(lists: Record<ListName, string[]>, ctx: KindContext) {
   const top = {} as NonNullable<QuestionRanks["top"]>;
   const own = {} as NonNullable<QuestionRanks["own_lookalike"]>;
+  const best20 = {} as NonNullable<QuestionRanks["best20"]>;
   for (const name of LISTS) {
     const list = lists[name];
     const first = list[0] ?? null;
@@ -112,8 +115,21 @@ export function kindsOf(lists: Record<ListName, string[]>, ctx: KindContext) {
       );
     });
     own[name] = i < 0 ? null : i + 1;
+    const c = { own: 0, lookalike_of_own: 0, other: 0 };
+    for (const p of list.slice(0, 20)) {
+      const r = ctx.recordOf.get(p);
+      if (r !== undefined && r === ctx.sourceRecord) c.own++;
+      else if (
+        r !== undefined &&
+        ctx.tags.get(r) === "look-alike" &&
+        ctx.madeFrom.get(r) === ctx.sourceRecord
+      )
+        c.lookalike_of_own++;
+      else c.other++;
+    }
+    best20[name] = c;
   }
-  return { top, own };
+  return { top, own, best20 };
 }
 
 /** A look-alike of the own source is above the right passage: it is placed, and the right one is lower or missing. */
@@ -127,6 +143,8 @@ export type Counts = {
   not_in_500: Record<ListName, number>;
   top_kinds?: Record<ListName, Record<string, number>>;
   own_lookalike_above?: Record<ListName, number>;
+  /** Passage places of all questions' best 20, summed: own source file / look-alikes of it / other. */
+  best20_kinds?: Record<ListName, { own: number; lookalike_of_own: number; other: number }>;
 };
 
 export function countsOf(rows: QuestionRanks[]): Counts {
@@ -155,6 +173,19 @@ export function countsOf(rows: QuestionRanks[]): Counts {
     }
     out.top_kinds = kinds;
     out.own_lookalike_above = above;
+    const sums = {} as NonNullable<Counts["best20_kinds"]>;
+    for (const l of LISTS) {
+      sums[l] = { own: 0, lookalike_of_own: 0, other: 0 };
+      for (const r of rows) {
+        const b = r.best20?.[l];
+        if (b) {
+          sums[l].own += b.own;
+          sums[l].lookalike_of_own += b.lookalike_of_own;
+          sums[l].other += b.other;
+        }
+      }
+    }
+    out.best20_kinds = sums;
   }
   return out;
 }
@@ -174,6 +205,13 @@ export const sayCounts = (c: Counts, say: Say) => {
   if (c.own_lookalike_above) {
     say("A look-alike of the question's own source above the right passage (count):");
     for (const l of LISTS) say(`${l} | ${c.own_lookalike_above[l]}`);
+  }
+  if (c.best20_kinds) {
+    say("The best 20 of every question, summed: own source file / look-alikes of it / other:");
+    for (const l of LISTS) {
+      const b = c.best20_kinds[l];
+      say(`${l} | ${b.own} / ${b.lookalike_of_own} / ${b.other}`);
+    }
   }
 };
 
@@ -301,6 +339,7 @@ export async function ranks(
       });
       row.top = k.top;
       row.own_lookalike = k.own;
+      row.best20 = k.best20;
     }
     row.seconds = (Date.now() - began) / 1000;
     seconds.push(row.seconds);
