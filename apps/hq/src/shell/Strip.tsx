@@ -85,10 +85,11 @@ export function Strip() {
         setPointed(false);
       }}
     >
-      {/* Grown: upward over the page, 7 lines. It stops at the panel's left edge. */}
+      {/* Grown: upward over the page, 7 lines. It stops at the panel's left edge, at every width: where the panel lies over the page there is
+      // no room left, and the strip does not grow. */}
       <div
         data-grown={grown}
-        className={`absolute right-0 bottom-full left-0 z-20 overflow-hidden border-grey-2 bg-night transition-[height] duration-(--nw-panel) ease-(--nw-ease) side:group-data-[panel=open]/frame:right-panel ${
+        className={`absolute right-0 bottom-full left-0 z-20 overflow-hidden border-grey-2 bg-night transition-[height] duration-(--nw-panel) ease-(--nw-ease) group-data-[panel=open]/frame:right-panel ${
           grown ? "h-[calc(7*var(--spacing-row)+1px)] border-t" : "h-0"
         }`}
       >

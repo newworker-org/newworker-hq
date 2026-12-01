@@ -128,6 +128,8 @@ describe("the live strip", () => {
     expect(grown()?.className).toContain("duration-(--nw-panel)");
     // It stops at the panel's left edge when the panel is open.
     expect(grown()?.className).toContain("group-data-[panel=open]/frame:right-panel");
+    // At every width, so under 1024 px it never lies over the open panel.
+    expect(grown()?.className).not.toContain("side:group-data");
     await user.unhover(strip());
     expect(grown()?.getAttribute("data-grown")).toBe("false");
   });
