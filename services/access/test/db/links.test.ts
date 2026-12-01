@@ -19,7 +19,7 @@ const pas: Record<string, string> = {};
 async function makeRecord(key: string, title: string, level: number, area: string) {
   rec[key] = (
     await asOwner<{ id: string }>(
-      `insert into record (brain_id, kind, origin, title, state, sha256, sensitivity) values ($1, 'file', 'upload', $2, 'read', $3, 1) returning id::text`,
+      `insert into record (brain_id, kind, origin, title, state, sha256, sensitivity, sorted_by) values ($1, 'file', 'upload', $2, 'read', $3, 1, 'rule') returning id::text`,
       [brain, title, unique("sha")],
       true,
     )
