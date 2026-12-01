@@ -17,6 +17,7 @@ import { FIXED_SEED } from "../exam/random.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { labelOf, ranks } from "../measure/ranks.js";
+import { readFlags, resort } from "../measure/resort.js";
 import { DEFAULT_USED, found, make, tagsOrStop, used } from "../measure/run.js";
 import { timeAnswers } from "../measure/time.js";
 import { typedByCode, typedKinds, typedShort } from "../measure/typed-run.js";
@@ -38,6 +39,10 @@ const USAGE = [
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
+  "  pnpm engine:measure resort --brain <slug> --questions <file> --stage 1|2 [--depth <n>] [--cut <chars>] [--cap <dollars>] [--after <stage-1 results>] [--tags <file.tsv>] [--line] [--flags-from <file>] [--label <name>] [--go]",
+  "      (task S4, PAID only with --go: the small model sorts the mix's best <depth> (default 100). Without --go it prints the estimate in",
+  "       dollars and stops. Stage 1: a fixed sample of 100 questions, cap 0.60. Stage 2 (all questions) only after a stage 1 that passed.",
+  "       Needs HQ_MEANING_URL and an open run: pnpm engine:run start s4-stage1 | s4-stage2.)",
   "  pnpm engine:measure grid  --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--sort-words on|off] [--no-run]",
   "  pnpm engine:measure time  --brain <slug> --questions <file> [--count <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure used  --brain <slug> --questions <file> [--used <n>] [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
@@ -57,6 +62,12 @@ const FLAGS = [
   "--only",
   "--tags",
   "--label",
+  "--stage",
+  "--depth",
+  "--cut",
+  "--cap",
+  "--after",
+  "--flags-from",
 ];
 
 export async function engineMeasure(
@@ -67,7 +78,11 @@ export async function engineMeasure(
 ): Promise<number> {
   const noRun = args.includes("--no-run");
   const noRewrites = args.includes("--no-rewrites");
-  const [command, ...tail] = args.filter((a) => a !== "--no-run" && a !== "--no-rewrites");
+  const go = args.includes("--go");
+  const line = args.includes("--line");
+  const [command, ...tail] = args.filter(
+    (a) => a !== "--no-run" && a !== "--no-rewrites" && a !== "--go" && a !== "--line",
+  );
   const v = new Map<string, string>();
   for (let i = 0; i < tail.length; i += 2) {
     const k = tail[i] ?? "";
@@ -110,6 +125,8 @@ export async function engineMeasure(
       (command === "typed" && questions) ||
       ((command === "found" || command === "grid" || command === "time" || command === "used") &&
         questions));
+  if (command === "resort")
+    return await paidResort(env, { brain, questions, level, sections, v, go, line }, say, provider);
   const sortWordsFlag = v.get("--sort-words");
   if (
     !ok ||
@@ -250,6 +267,119 @@ async function freeFound(
         sections: a.sections,
         tags,
         label: a.v.get("--label"),
+      },
+      say,
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/** resort (task S4): the estimate first, the calls only with --go, inside an open run and its own cap. */
+async function paidResort(
+  env: NodeJS.ProcessEnv,
+  a: {
+    brain: string | undefined;
+    questions: string | undefined;
+    level: number | undefined;
+    sections: string[] | undefined;
+    v: Map<string, string>;
+    go: boolean;
+    line: boolean;
+  },
+  say: (line: string) => void,
+  provider?: (apiKey: string) => ModelProvider,
+): Promise<number> {
+  const stage = Number(a.v.get("--stage"));
+  const depth = Number(a.v.get("--depth") ?? 100);
+  const cut = Number(a.v.get("--cut") ?? 0);
+  const cap = Number(a.v.get("--cap") ?? (stage === 1 ? 0.6 : 2.4));
+  if (
+    !a.brain ||
+    !a.questions ||
+    (stage !== 1 && stage !== 2) ||
+    ![depth, cut, cap].every(Number.isFinite) ||
+    depth < 20 ||
+    depth > 200 ||
+    cut < 0 ||
+    cap <= 0 ||
+    (a.level !== undefined && (a.level < 1 || a.level > 4))
+  )
+    return usage(say);
+  if (!existsSync(a.questions)) {
+    say(`nothing at ${a.questions}`);
+    return 1;
+  }
+  const tags = tagsOrStop(a.v.get("--tags"), say);
+  if (tags === "stop") return 1;
+  const flagsPath = a.v.get("--flags-from");
+  if (flagsPath && !existsSync(flagsPath)) {
+    say(`nothing at ${flagsPath}`);
+    return 1;
+  }
+  let flagsFrom: Map<string, boolean> | null = null;
+  if (flagsPath) {
+    try {
+      flagsFrom = readFlags(flagsPath);
+    } catch (cause) {
+      say(`${cause instanceof Error ? cause.message : String(cause)} No call was made.`);
+      return 1;
+    }
+  }
+  const meaning = meaningFromEnv(env);
+  if (!meaning) {
+    say(
+      "HQ_MEANING_URL is not set (or meaning is off in config/search.yaml). The sorting is measured on the meaning mix. No call was made.",
+    );
+    return 2;
+  }
+  const url = env.ACCESS_DATABASE_URL?.trim();
+  if (!url) {
+    say(
+      "ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example. No call was made.",
+    );
+    return 2;
+  }
+  const settings = readModelSettings(env);
+  if (a.go && settings.anthropicApiKey === null) {
+    say(`${settings.missing} No call was made.`);
+    return 2;
+  }
+  const pool = nodePool(url, say);
+  try {
+    const data = createData(pool);
+    await data.checkLogin();
+    if (a.go && (await refuseWithoutRun(data, say, false))) return 1;
+    const parts = { data, measure: createMeasureData(pool) };
+    const key = settings.anthropicApiKey ?? "";
+    const loop = {
+      data,
+      provider: provider ? provider(key) : realProvider(key),
+      clock: nodeClock,
+      log: say,
+      handlers: createHandlers(data),
+      meaning: null,
+      search: readSearchConfig(),
+    };
+    return await resort(
+      parts,
+      loop,
+      meaning,
+      {
+        slug: a.brain,
+        file: a.questions,
+        stage,
+        depth,
+        cutChars: cut,
+        cap,
+        go: a.go,
+        line: a.line,
+        flags: flagsFrom,
+        level: a.level,
+        sections: a.sections,
+        label: a.v.get("--label"),
+        after: a.v.get("--after"),
+        tags,
       },
       say,
     );

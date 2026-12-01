@@ -18,6 +18,13 @@ const mix = z
     k: z.number().int().min(1).max(1000),
   })
   .strict();
+const secondSort = z
+  .object({
+    mode: z.enum(["off", "small"]),
+    depth: z.number().int().min(20).max(200),
+    cut_chars: z.number().int().min(0).max(5000),
+  })
+  .strict();
 const shape = z
   .object({
     meaning: z.boolean(),
@@ -26,6 +33,7 @@ const shape = z
     passage_line: z.boolean().default(false),
     facts: mix,
     passages: mix,
+    second_sort: secondSort.default({ mode: "off", depth: 100, cut_chars: 0 }),
   })
   .strict();
 const asMix = (m: z.infer<typeof mix>): Mix => ({ wordWeight: m.word_weight, k: m.k });
@@ -41,6 +49,11 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     passageLine: c.passage_line,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
+    secondSort: {
+      mode: c.second_sort.mode,
+      depth: c.second_sort.depth,
+      cutChars: c.second_sort.cut_chars,
+    },
   };
 }
 

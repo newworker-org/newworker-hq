@@ -124,6 +124,8 @@ describe("config/search.yaml", () => {
       passageLine: false,
       facts: { wordWeight: 0.25, k: 20 },
       passages: { wordWeight: 0.5, k: 60 },
+      // No second_sort key: the second sorting is off (task S4).
+      secondSort: { mode: "off", depth: 100, cutChars: 0 },
     });
   });
   it("refuses a bad value: a weight outside 0 to 1, a k that is not a whole number above 0, a misspelt key", () => {

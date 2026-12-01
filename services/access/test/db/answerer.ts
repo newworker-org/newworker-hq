@@ -30,6 +30,8 @@ type Reply = {
   answer?: (results: Result[]) => Piece[];
   /** The rewrite call's reply: an object is sent as JSON, a string as it is. */
   rewrite?: unknown;
+  /** The second sorting's reply: the numbers it picks. */
+  resort?: number[];
 };
 
 /** A citation of block range [from, to) of result i, as the provider writes it. */
@@ -279,6 +281,7 @@ export function answerTests() {
           };
           return typeof r === "string" ? r : JSON.stringify(r);
         }
+        if (userText(req).startsWith("RESORT:")) return JSON.stringify({ best: said.resort ?? [] });
         throw new Error("a call the Answerer no longer makes");
       };
       // The answer call: the reply's blocks come from the search results the request held.
@@ -641,6 +644,60 @@ export function answerTests() {
       expect(content.filter((b) => b.type === "search_result")).toHaveLength(20);
       expect(sentStep(r)).toHaveLength(20);
       expect(new Set(sentStep(r)).size).toBe(20);
+    });
+
+    it("second sorting (S4): off is today's Answerer, with no call and no timing line; on, the sorter's picks go first and the rest keep their order", async () => {
+      await reset();
+      for (let i = 0; i < 25; i++)
+        await lone(`Örnek kayıt ${i} için ŞUBEKELIME yazıldı ve saklandı.`);
+      const starts = (p: string) => fake.sent.map(userText).filter((t) => t.startsWith(p));
+      const saved = deps;
+      try {
+        said = { sort: { names: [], words: ["ŞUBEKELIME"], kind: "lookup" } };
+        fake.sent.length = 0;
+        const plain = await ask({ question: "ŞUBEKELIME nedir?" });
+        const same = async (search: typeof PLAIN_SEARCH) => {
+          deps = { ...saved, search };
+          fake.sent.length = 0;
+          return ask({ question: "ŞUBEKELIME nedir?" });
+        };
+        // Written out as "off" (what config/search.yaml says today) is the same as no setting at all.
+        const off = await same({
+          ...PLAIN_SEARCH,
+          secondSort: { mode: "off", depth: 100, cutChars: 0 },
+        });
+        expect(off.sentIds).toEqual(plain.sentIds);
+        expect(starts("RESORT:")).toHaveLength(0);
+        expect(off.steps.filter((x) => x.target === "resort")).toHaveLength(0);
+        expect(off.timed.every((t) => !t.message || !("resort" in t.message))).toBe(true);
+        // On: the sorter picks the third and then the first; they come first, then the mix's order.
+        said = { ...said, resort: [3, 1] };
+        const on = await same({
+          ...PLAIN_SEARCH,
+          secondSort: { mode: "small", depth: 100, cutChars: 0 },
+        });
+        expect(starts("RESORT:")).toHaveLength(1);
+        const mix = plain.sentIds;
+        expect(on.sentIds).toHaveLength(20);
+        expect(on.sentIds.slice(0, 2)).toEqual([mix[2], mix[0]]);
+        // The rest of the 20 sent are the mix's order without the two picks.
+        const lead = new Set(on.sentIds.slice(0, 2));
+        expect(on.sentIds.slice(2)).toEqual(mix.filter((id) => !lead.has(id)).slice(0, 18));
+        expect(new Set(on.sentIds).size).toBe(20);
+        // An unreadable reply: the mix's order stays and a step says so.
+        said = { ...said, resort: undefined };
+        const before = fake.script;
+        fake.script = (req) =>
+          userText(req).startsWith("RESORT:") ? "no json" : (before?.(req) ?? "");
+        const bad = await same({
+          ...PLAIN_SEARCH,
+          secondSort: { mode: "small", depth: 100, cutChars: 0 },
+        });
+        expect(bad.sentIds).toEqual(plain.sentIds);
+        expect(bad.steps.some((x) => /second sorting was not used/.test(x.error ?? ""))).toBe(true);
+      } finally {
+        deps = saved;
+      }
     });
 
     it("facts never go to the model: a fact's own statement is not in the request", async () => {

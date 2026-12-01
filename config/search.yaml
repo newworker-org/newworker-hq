@@ -24,3 +24,11 @@ passages:
   # forms at 5,000 files and at 70 (reports/i1.md). Counted without rewrites; with rewrites four word lists are mixed.
   word_weight: 0.5
   k: 20
+# The second sorting after the mix (task S4, src/work/resort.ts). The small model (job "sort", target "resort") reads
+# the best "depth" passages of the mix with the question and picks the best 20. "off" = never runs. It costs dollars
+# and seconds on every answer, so it stays "off" unless the measure (pnpm engine:measure resort) keeps it.
+# "cut_chars": each passage is cut to this many characters for the sorter (0 = whole).
+second_sort:
+  mode: off
+  depth: 100
+  cut_chars: 0
