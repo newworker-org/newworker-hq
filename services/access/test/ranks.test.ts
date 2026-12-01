@@ -84,6 +84,11 @@ describe("kinds", () => {
     expect(k.own.mix).toBe(3);
     expect(k.own.words).toBeNull();
   });
+  it("the best 20 is counted as own source file, look-alike of it, other (task S3)", () => {
+    const k = kindsOf(four, ctx);
+    expect(k.best20.mix).toEqual({ own: 1, lookalike_of_own: 1, other: 3 });
+    expect(k.best20.mix_deep).toEqual({ own: 0, lookalike_of_own: 0, other: 0 });
+  });
   it("above the right passage: placed, and the right one lower or missing", () => {
     expect(lookalikeAbove(4, 3)).toBe(true);
     expect(lookalikeAbove(null, 3)).toBe(true);
