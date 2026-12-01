@@ -23,13 +23,15 @@ export function Mark({ className = "size-[17px]" }: { className?: string }) {
 
 /** The look of a button, for a button or a link. "main" is the one action a page asks for. */
 export function button(main = false): string {
-  const tone = main ? "border-text bg-text text-ground" : "border-line text-text hover:bg-hover";
+  const tone = main
+    ? "border-paper bg-paper text-night"
+    : "border-grey-2 text-paper hover:bg-grey-2";
   return `lbl inline-flex h-7 flex-none cursor-pointer items-center border px-2.5 ${tone}`;
 }
 
 /** A place link in a bar: a label, and lit with a line under it where you are. */
 export const placeLink =
-  "lbl flex h-7 flex-none items-center border-y-2 border-transparent text-label -outline-offset-2 hover:text-text aria-[current=page]:border-b-text aria-[current=page]:text-text";
+  "lbl flex h-7 flex-none items-center border-y-2 border-transparent text-grey-5 -outline-offset-2 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper";
 
 /** The name in the browser's tab: "Brains · HQ". Without a name it is "HQ". */
 export function useTitle(name?: string) {
@@ -58,7 +60,7 @@ export function H1({ className, children }: { className: string; children: React
 /** One quiet line: what an empty page says. */
 export function Note({ children, live = false }: { children: ReactNode; live?: boolean }) {
   return (
-    <p role={live ? "status" : undefined} className="num leading-normal text-quiet">
+    <p role={live ? "status" : undefined} className="num leading-normal text-grey-6">
       {children}
     </p>
   );
@@ -123,7 +125,7 @@ export function Page({
   return (
     <div className="mx-auto grid max-w-[calc(1180px+2*var(--spacing-gutter))] gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
       <div className="flex min-h-7 items-end justify-between gap-4">
-        <H1 className="text-title leading-[1.1] font-bold tracking-[-0.01em]">{title}</H1>
+        <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{title}</H1>
         {action}
       </div>
       {children}
@@ -135,7 +137,7 @@ export function Page({
 export function Count({ n, one }: { n: number; one: string }) {
   return (
     <span>
-      <b className="font-medium text-text">{n}</b> {n === 1 ? one : `${one}s`}
+      <b className="font-medium text-paper">{n}</b> {n === 1 ? one : `${one}s`}
     </span>
   );
 }
