@@ -7,7 +7,7 @@
 // lies over the page, between the top bar and the strip.
 
 import { useLayoutEffect, useRef } from "react";
-import { Kbd } from "../ui/bits.js";
+import { Tip } from "../ui/bits.js";
 import { type PanelEntry, usePanel } from "./panel.js";
 
 const TITLES: Record<PanelEntry["kind"], string> = {
@@ -93,9 +93,10 @@ export function SidePanel() {
             type="button"
             onClick={close}
             aria-label="Paneli kapat"
-            className="flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
+            className="group relative flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
           >
-            Kapat <Kbd>Esc</Kbd>
+            Kapat
+            <Tip name="Kapat" keys="Esc" />
           </button>
         </div>
         <div

@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { brainsQuery } from "../api/queries.js";
-import { Kbd } from "../ui/bits.js";
+import { Kbd, Tip } from "../ui/bits.js";
 import { foldName } from "../ui/fold.js";
 import { Icon } from "./icons.js";
 import { useKeyboard } from "./keyboard.js";
@@ -89,6 +89,7 @@ export function GitList() {
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only watches focus leaving the list
     <div
       ref={wrap}
       onBlur={(event) => {
@@ -102,13 +103,11 @@ export function GitList() {
         aria-expanded={gitOpen}
         aria-haspopup="listbox"
         onClick={() => (gitOpen ? leave() : openGit())}
-        className="flex h-7 flex-none cursor-pointer items-center gap-2 px-2 text-grey-6 hover:bg-grey-2 aria-expanded:bg-grey-3 aria-expanded:text-paper"
+        className="group relative flex h-7 flex-none cursor-pointer items-center gap-2 px-2 text-grey-6 hover:bg-grey-2 aria-expanded:bg-grey-3 aria-expanded:text-paper"
       >
         <Icon name="find" />
         <span className="max-desk:sr-only">Git</span>
-        <span className="max-desk:hidden">
-          <Kbd>/</Kbd>
-        </span>
+        <Tip name="Git" keys="/" />
       </button>
       {gitOpen && (
         <div className="fixed top-bar left-1/2 z-20 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 border border-grey-2 bg-night">
@@ -152,7 +151,6 @@ export function GitList() {
                 }
               }}
             />
-            <Kbd>Esc</Kbd>
           </div>
           <div id={`${id}list`} role="listbox" aria-label="Öneriler">
             {rows.map((row, i) => (

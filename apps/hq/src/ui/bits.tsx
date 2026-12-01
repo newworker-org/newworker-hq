@@ -64,6 +64,29 @@ export function Note({ children, live = false }: { children: ReactNode; live?: b
   );
 }
 
+/**
+ * The name of an action and its key, shown on hover or keyboard focus of the button it sits in
+ * (the button needs the class "group relative"). At rest no key is drawn. `?` lists them all.
+ */
+export function Tip({
+  name,
+  keys,
+  align = "right",
+}: {
+  name: string;
+  keys?: string;
+  align?: "left" | "right";
+}) {
+  return (
+    <span
+      role="tooltip"
+      className={`lbl pointer-events-none absolute top-[calc(100%+6px)] z-30 hidden bg-paper px-[7px] py-[3px] text-night group-hover:block group-focus-visible:block ${align === "right" ? "right-0" : "left-0"}`}
+    >
+      {keys ? `${name}  ${keys}` : name}
+    </span>
+  );
+}
+
 /** A key, in small mono type, beside the action it does. */
 export function Kbd({ children }: { children: ReactNode }) {
   return (

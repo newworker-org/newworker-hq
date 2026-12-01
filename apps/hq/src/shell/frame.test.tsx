@@ -25,8 +25,12 @@ describe("the top line", () => {
     const banner = within(screen.getByRole("banner"));
     expect(banner.queryByRole("combobox")).toBeNull();
     expect(banner.queryByRole("textbox")).toBeNull();
-    expect(within(git()).getByText("/", { selector: "kbd" })).toBeTruthy();
-    expect(within(sor()).getByText(",", { selector: "kbd" })).toBeTruthy();
+    // The key shows on hover, with the action's name, not at rest in small mono type.
+    expect(within(git()).getByRole("tooltip", { hidden: true }).textContent).toBe("Git  /");
+    expect(within(sor()).getByRole("tooltip", { hidden: true }).textContent).toBe("Sor  ,");
+    expect(screen.getByRole("banner").querySelector("kbd")).toBeNull();
+    expect(git().querySelector("[role=tooltip]")?.className).toContain("group-hover:block");
+    expect(git().querySelector("[role=tooltip]")?.className).toContain("hidden");
     expect(banner.getByText("Beyinler", { selector: "p" })).toBeTruthy();
   });
 
@@ -263,7 +267,7 @@ describe("the keys", () => {
     const { user } = open("/brains");
     await headingIs("Brains");
     const button = within(screen.getByRole("banner")).getByRole("button", { name: "Tuşlar" });
-    expect(within(button).getByText("?", { selector: "kbd" })).toBeTruthy();
+    expect(within(button).getByRole("tooltip", { hidden: true }).textContent).toBe("Tuşlar  ?");
     await user.click(button);
     expect(await screen.findByRole("dialog", { name: "Tuşlar" })).toBeTruthy();
   });
