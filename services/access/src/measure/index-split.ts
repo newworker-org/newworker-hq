@@ -40,6 +40,8 @@ export type SplitRow = {
 
 export type SplitCounts = {
   scored: number;
+  /** All scored questions, for the line beside the two groups. */
+  all: { n: number; best20: number; best100: number };
   holds_changed: { n: number; best20: number; best100: number };
   holds_none: { n: number; best20: number; best100: number };
   names_file: { n: number; best20: number; best100: number };
@@ -57,6 +59,7 @@ export function splitCounts(rows: SplitRow[]): SplitCounts {
   const above = rows.filter((r) => r.scored && r.lookalikeAbove);
   return {
     scored: rows.filter((r) => r.scored).length,
+    all: at(rows, () => true),
     holds_changed: at(rows, (r) => r.changed),
     holds_none: at(rows, (r) => !r.changed),
     names_file: at(rows, (r) => r.namesFile),
@@ -93,3 +96,15 @@ export function mixRow(
   const above = look >= 0 && (place === null || look + 1 < place);
   return { place, lookalikeAbove: above, ids };
 }
+
+/** The plain lines a report copies: all questions, then those that name a changed thing, then those that name none. */
+export const splitLines = (c: SplitCounts): string[] => {
+  const line = (name: string, g: { n: number; best20: number; best100: number }) =>
+    `  ${name}: ${g.n} questions, right passage in best 20 ${g.best20}, in best 100 ${g.best100}`;
+  return [
+    line("all", c.all),
+    line("name a changed thing", c.holds_changed),
+    line("name none", c.holds_none),
+    `  look-alike of the own source above the right passage: ${c.lookalike_above.all} (name none ${c.lookalike_above.holds_none}, name a changed thing ${c.lookalike_above.holds_changed})`,
+  ];
+};

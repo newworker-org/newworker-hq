@@ -2,7 +2,13 @@
 import { describe, expect, it } from "vitest";
 import { INDEX_EF_SEARCH } from "../src/data/passages.js";
 import { settingsOf, summarise } from "../src/measure/index-read.js";
-import { changedWords, holdsAny, nameWords, splitCounts } from "../src/measure/index-split.js";
+import {
+  changedWords,
+  holdsAny,
+  nameWords,
+  splitCounts,
+  splitLines,
+} from "../src/measure/index-split.js";
 
 describe("index read setting", () => {
   it("is the most pgvector takes", () => {
@@ -55,5 +61,7 @@ describe("split by what the look-alike changed", () => {
     expect(c.holds_none).toEqual({ n: 2, best20: 0, best100: 1 });
     expect(c.holds_changed).toEqual({ n: 1, best20: 1, best100: 1 });
     expect(c.lookalike_above).toEqual({ all: 2, holds_none: 2, holds_changed: 0 });
+    expect(c.all).toEqual({ n: 3, best20: 1, best100: 2 });
+    expect(splitLines(c)[0]).toBe("  all: 3 questions, right passage in best 20 1, in best 100 2");
   });
 });
