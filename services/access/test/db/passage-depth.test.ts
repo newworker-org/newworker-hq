@@ -4,7 +4,12 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fuse } from "../../src/data/fuse.js";
-import { findPassages, meaningIndexName, passageLists } from "../../src/data/passages.js";
+import {
+  findPassages,
+  INDEX_EF_SEARCH,
+  meaningIndexName,
+  passageLists,
+} from "../../src/data/passages.js";
 import { work } from "../../src/data/tx.js";
 import { vectorText } from "../../src/model/meaning.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -129,5 +134,32 @@ describe("passage search depth (D4)", () => {
     expect(viaIndex.meanings[0]).toHaveLength(150);
     const e = new Set(exact.meanings[0]);
     expect(viaIndex.meanings[0]?.filter((id) => e.has(id))).toHaveLength(150);
+  });
+
+  it("on the index path the Answerer's search (no depth) reads the index at INDEX_EF_SEARCH, a depth of 500 at 1000 (never below the depth)", async () => {
+    if (!indexed) return console.warn("pgvector below 0.8: index test skipped");
+    const efOf = async (search: object) => {
+      const seen: string[] = [];
+      await work(pool, async (tx) => {
+        await tx.query("set local enable_seqscan = off");
+        await tx.query("set local enable_sort = off");
+        const spy = {
+          query: async <R>(sql: string, values?: unknown[]) => {
+            if (sql.includes("hnsw.ef_search")) seen.push(String(values?.[0]));
+            return tx.query<R>(sql, values);
+          },
+        };
+        await findPassages(spy, brain, FULL, {
+          words: [],
+          meaning: point(0),
+          scan: { exactUnder: 0 },
+          ...search,
+        });
+      });
+      return seen;
+    };
+    expect(await efOf({})).toEqual([String(INDEX_EF_SEARCH)]);
+    expect(await efOf({ depth: 500 })).toEqual([String(INDEX_EF_SEARCH)]);
+    expect(await efOf({ depth: 1500 })).toEqual(["1000"]); // pgvector takes 1000 at most
   });
 });

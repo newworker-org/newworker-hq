@@ -10,6 +10,7 @@
 // What is kept per question: ids and places, never a question or a passage text. One file for each run, never over
 // an earlier one.
 
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { dump } from "js-yaml";
@@ -207,6 +208,13 @@ export async function ranks(
   const refused = refusedPath(out);
   if (refused) {
     say(refused);
+    return 1;
+  }
+  // Before any search: a file of an earlier run is never written over, and a run must not end after minutes on that.
+  if (existsSync(out)) {
+    say(
+      `${out} is there already, from an earlier run. Pass another --label. Nothing was searched.`,
+    );
     return 1;
   }
   const brain = await parts.data.brainBySlug(input.slug);

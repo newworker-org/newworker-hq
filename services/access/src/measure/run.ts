@@ -9,11 +9,11 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Data } from "../data/index.js";
 import type { MeasureData } from "../data/measure.js";
-import { PASSAGES_SENT } from "../data/passages.js";
 import { rngOf, shuffled, sortedBy } from "../exam/random.js";
 import { MAX_FACTS, passageWords, trimFacts } from "../work/answerer.js";
 import { readLoopCard } from "../work/card.js";
 import { type MeasureJob, type MeasureResult, measurer, newPlan } from "../work/measurer.js";
+import { PASSAGES_ANSWERED } from "../work/passages.js";
 import {
   type LoopDeps,
   refuseWhenRunFull,
@@ -40,6 +40,8 @@ import { SKIPS } from "./write.js";
 export type Parts = { data: Data; measure: MeasureData };
 type Say = (line: string) => void;
 export const DEFAULT_USED = 40;
+/** How many passages "found" counts as sent: the number the Answerer sends, read from the same place (work/passages.ts). */
+export const PASSAGES_SENT_MEASURED = PASSAGES_ANSWERED;
 
 /** True when a task ended because the open run's cap refused a call (src/work/run.ts words it). */
 const isCapStop = (why: string) => why.includes("run cap reached");
@@ -391,7 +393,7 @@ export async function found(
         alsoWords,
         mix: setting.passages,
       })
-    ).passages.slice(0, PASSAGES_SENT);
+    ).passages.slice(0, PASSAGES_SENT_MEASURED);
     const passages = sent.map((p) => p.id);
     const passageHit = sourcePassage === null ? null : passages.includes(sourcePassage);
     const factHit = inPacket !== null;
@@ -485,7 +487,9 @@ export async function found(
   say(`  ${sayTally("own words", t.own_words)}`);
   say(`  ${sayTally("reworded", t.reworded)}`);
   say(`  ${sayTally("together", t.together)}`);
-  say(`Passage found (the source fact's own passage is among the ${PASSAGES_SENT} sent), apart:`);
+  say(
+    `Passage found (the source fact's own passage is among the ${PASSAGES_SENT_MEASURED} sent), apart:`,
+  );
   say(`  ${sayTally("own words", tp.own_words)}`);
   say(`  ${sayTally("reworded", tp.reworded)}`);
   say(`  ${sayTally("together", tp.together)}`);

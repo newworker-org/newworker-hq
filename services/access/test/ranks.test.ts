@@ -231,7 +231,61 @@ describe("a run", () => {
     expect(got.results[0]?.own_lookalike?.words).toBe(1);
     expect(got.counts.own_lookalike_above.words).toBe(1);
     expect(said.join("\n")).toMatch(/Results kept in/);
-    await expect(run()).rejects.toThrow(/EEXIST/);
+    const before = asked.length;
+    const again: string[] = [];
+    expect(
+      await ranks(
+        parts,
+        fakeMeaning(),
+        { slug: "ornek", file: qfile, tags, label: "one", mix: MIX },
+        (l) => again.push(l),
+      ),
+    ).toBe(1);
+    expect(again.join("\n")).toMatch(/is there already/);
+    expect(asked.length).toBe(before);
     expect(readFileSync(ranksPathOf(qfile, "one"), "utf8")).toBe(text);
+  });
+
+  it("with the index, a second search with no depth makes the mix row and meaning_100", async () => {
+    const calls: { depth?: number }[] = [];
+    const indexParts = {
+      data: {
+        ...(parts as unknown as { data: object }).data,
+        passageLists: async (_b: string, _v: unknown, s: { depth?: number }) => {
+          calls.push(s);
+          // The deep search finds the source at 2, the Answerer's own search at 1.
+          const own = s.depth === undefined;
+          return {
+            words: (own ? ["s"] : ["x"]).map((id) => ({ id })),
+            also: [],
+            meanings: [own ? ["s", "x"] : ["x", "s", "y"]],
+            cut: [],
+            visible: [],
+            meaningPath: "index",
+            fallbacks: 0,
+          };
+        },
+      },
+      measure: (parts as unknown as { measure: object }).measure,
+    } as never;
+    const said: string[] = [];
+    expect(
+      await ranks(
+        indexParts,
+        fakeMeaning(),
+        { slug: "ornek", file: qfile, tags, label: "idx", mix: MIX },
+        (l) => said.push(l),
+      ),
+    ).toBe(0);
+    // deep, the one exact check of the first question, then the Answerer's own
+    expect(calls.map((c) => c.depth)).toEqual([500, 500, undefined]);
+    const got = load(readFileSync(ranksPathOf(qfile, "idx"), "utf8")) as {
+      results: QuestionRanks[];
+    };
+    const r = got.results[0]?.ranks;
+    expect(r?.meaning).toBe(2);
+    expect(r?.meaning_100).toBe(1);
+    expect(r?.mix).toBe(1);
+    expect(r?.mix_deep).toBe(2);
   });
 });

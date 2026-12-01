@@ -89,7 +89,7 @@ describe("meaning pass: exact and with a Brain's own index (B2)", () => {
   async function search(
     brain: string,
     view = FULL,
-    scan: { exactUnder?: number; maxScanTuples?: number } = {},
+    scan: { exactUnder?: number; maxScanTuples?: number; efSearch?: number } = {},
     axis = 0,
   ) {
     // A table of 160 rows is read in order by the planner (the Brain's btree, then a sort), whatever the index.
@@ -199,8 +199,13 @@ describe("meaning pass: exact and with a Brain's own index (B2)", () => {
     if (!supported) return;
     const area = { level: 4, sections: ["B"] };
     const exact = await search(big.brain, area);
-    // A reading limit of 1 stops the scan at once: the index list is short (the trap of the field check).
-    const limited = await search(big.brain, area, { exactUnder: 0, maxScanTuples: 1 });
+    // A reading limit of 1 stops the scan at once: the index list is short (the trap of the field check). ef_search 100 as
+    // it was before task I1, so the first read (100 of the Brain's 160) holds fewer than the 80 the asker may see.
+    const limited = await search(big.brain, area, {
+      exactUnder: 0,
+      maxScanTuples: 1,
+      efSearch: 100,
+    });
     expect(limited.got.fallbacks).toBeGreaterThan(0);
     // Made again exactly: the very list the exact pass gives.
     expect(limited.got.passages.map((p) => p.id)).toEqual(exact.got.passages.map((p) => p.id));
