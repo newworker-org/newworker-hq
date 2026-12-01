@@ -22,6 +22,8 @@ export type SearchConfig = {
   passageLine: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
+  /** Task O1: each block title carries the issuer tag and the prompt one more sentence. Judged only in the exam run. */
+  ownerTag: boolean;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -35,6 +37,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   rewriteWords: false,
   passageLine: false,
   ownerLift: 0,
+  ownerTag: false,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

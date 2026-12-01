@@ -3,7 +3,14 @@
 // service keeps the keys it does not own, so a re-read leaves this key; "from" (the file's sha256 at the time)
 // says when it is stale. SQL takes parameters only; each function is one piece of work inside one Brain.
 
-import { brainKeys, type OwnerMeta, type Tier, tierOf } from "../load/owner.js";
+import {
+  brainKeys,
+  leanAllowed,
+  type OwnerMeta,
+  ownerTag,
+  type Tier,
+  tierOf,
+} from "../load/owner.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type OwnerSourceRow = {
@@ -29,6 +36,7 @@ export async function recordsForOwner(
          left join lateral (select right(q.body, $5) as body from passage q where q.brain_id = r.brain_id and q.record_id = r.id
                              order by q.page desc nulls last, q.start_char desc nulls last, q.id desc limit 1) l on true
         where r.brain_id = $1 and ($2::uuid is null or r.id > $2::uuid)
+          and exists (select 1 from passage x where x.brain_id = r.brain_id and x.record_id = r.id)
           and ($6::boolean or r.meta->'owner'->>'build' is distinct from 'owner-1'
                or r.meta->'owner'->>'from' is distinct from r.sha256)
         order by r.id limit $3`,
@@ -88,6 +96,19 @@ export async function ownerRead(tx: Tx, brainId: string, passageIds: string[]): 
     own: brainKeys(b?.name ?? "", things),
     metas: new Map(rows.map((r) => [r.id, r.owner])),
   };
+}
+
+/** The title tag of each of these passages (null: none). Only where the lean is on (the Brain's own, a customer's). */
+export async function ownerTags(
+  tx: Tx,
+  brainId: string,
+  ids: string[],
+): Promise<Map<string, string | null>> {
+  return inBrain(tx, brainId, async () => {
+    const read = await ownerRead(tx, brainId, ids);
+    if (!leanAllowed(read.kind, read.state)) return new Map();
+    return new Map([...tiersOf(read)].map(([id, t]) => [id, ownerTag(t.tier, t.owner)]));
+  });
 }
 
 export const tiersOf = (read: OwnerRead): Map<string, { tier: Tier; owner: OwnerMeta | null }> =>

@@ -74,7 +74,7 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
-import { recordsForOwner, writeOwners } from "./owner.js";
+import { ownerTags, recordsForOwner, writeOwners } from "./owner.js";
 import { countPassages, findPassages, ownerLifted, passageLists } from "./passages.js";
 import {
   addPerson,
@@ -467,6 +467,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => recordsForOwner(tx, brainId, o)),
     writeOwners: (brainId: string, rows: Parameters<typeof writeOwners>[2]) =>
       work(pool, (tx) => writeOwners(tx, brainId, rows)),
+    ownerTags: (brainId: string, ids: string[]) => work(pool, (tx) => ownerTags(tx, brainId, ids)),
     /** Task O1, for the measure: a mixed list with the lift of whose paper it is. */
     ownerLifted: (
       brainId: string,

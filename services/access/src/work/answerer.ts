@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
+import { OWNER_RULE } from "../load/owner.js";
 import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
 import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
@@ -205,6 +206,10 @@ export const answerer: Handler = async (task, card, tools) => {
       if (line) p.lineTitle = line;
     }
   }
+  if (tools.search.ownerTag && tools.brain.answers.ownerTagOfPassages && sent.length > 0) {
+    const tags = await tools.brain.answers.ownerTagOfPassages(sent.map((p) => p.id));
+    for (const p of sent) p.ownerTag = tags.get(p.id) ?? undefined;
+  }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
     for (const p of sent) p.retired = o.get(p.id) ?? [];
@@ -226,7 +231,7 @@ export const answerer: Handler = async (task, card, tools) => {
         {
           job: "answer",
           target: "question",
-          system: ANSWER_SYSTEM,
+          system: tools.search.ownerTag ? `${ANSWER_SYSTEM}\n${OWNER_RULE}` : ANSWER_SYSTEM,
           messages: [
             {
               role: "user",

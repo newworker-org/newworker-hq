@@ -617,7 +617,7 @@ export async function ownerLifted(
   );
   if (!leanAllowed(read.kind, read.state)) return fused;
   const lean = leanOf(owner.question, read.own, [...read.metas.values()]);
-  return liftList(fused, tiersOf(read), lean, read.own, owner.b);
+  return liftList(fused, tiersOf(read), lean, owner.b);
 }
 
 /** What the rule keeps from the Brain's passages for this asker, and what it hides and why. */
