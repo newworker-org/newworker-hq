@@ -282,4 +282,27 @@ describe("the import", () => {
       expect(written).toEqual([]);
     }
   });
+
+  it("with a list of shares, reads only their folders", async () => {
+    const { dir, rows } = await made(20);
+    const current = new Map(rows.map((r) => [r.id, r.text]));
+    const none = await importVectors({
+      dir,
+      ...META,
+      shares: ["share-002"],
+      texts: async (ids) => ids.map((id) => ({ id, text: current.get(id) as string })),
+      write: async (r) => r.length,
+      say,
+    });
+    expect(none).toMatchObject({ written: 0, pieces: 0 });
+    const one = await importVectors({
+      dir,
+      ...META,
+      shares: ["share-001"],
+      texts: async (ids) => ids.map((id) => ({ id, text: current.get(id) as string })),
+      write: async (r) => r.length,
+      say,
+    });
+    expect(one.written).toBe(20);
+  });
 });

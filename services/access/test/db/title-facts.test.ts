@@ -144,7 +144,12 @@ describe("a title fact for each passages-only record (B3b)", () => {
 
   it("makes no model call: no request leaves the process and no step is written", async () => {
     await record(1, true, [{ page: 1, at: 0, body: "# Örnek sessiz belge\n\nmetin" }]);
-    const steps = () => asOwner<{ n: number }>("select count(*)::int as n from run_step", [], true);
+    const steps = () =>
+      asOwner<{ n: number }>(
+        "select count(*)::int as n from run_step s join task t on t.id = s.task_id where t.brain_id = $1",
+        [brain],
+        true,
+      );
     const before = (await steps())[0]?.n;
     const fetcher = vi.spyOn(globalThis, "fetch");
     expect((await run()).written).toBe(1);

@@ -242,7 +242,8 @@ pnpm meaning:serve                       # the model on 127.0.0.1:8790 (HQ_MEANI
 pnpm meaning:fill --brain <slug>         # give a Brain's facts and passages their meaning. Safe to repeat
 pnpm meaning:shares export <brain> --dir <folder> [--shares <n>]   # cut the passages with no meaning into share files
 pnpm meaning:shares work <share number> --dir <folder>   # work one share out: needs no database, only the meaning server
-pnpm meaning:shares import <brain> --dir <folder>   # put the vectors back (refuses another model, build or changed text)
+pnpm meaning:shares import <brain> --dir <folder> [--share share-NNN]   # put the vectors back (refuses another model, build or changed text); --share: only that share
+DATABASE_URL=<owner url> pnpm exec tsx scripts/meaning-index.ts <brain>   # a Brain's own meaning index, built concurrently (owner only)
 ```
 
 The Answerer uses meaning when `HQ_MEANING_URL` is set and `config/search.yaml` says `meaning: true`. Otherwise it searches by words alone.

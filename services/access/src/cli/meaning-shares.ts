@@ -1,6 +1,6 @@
 // pnpm meaning:shares export <brain-slug> --dir <meanings folder> [--shares <n>]
 // pnpm meaning:shares work   <share number> --dir <meanings folder> [--max-minutes <n>] [--url <meaning server>]
-// pnpm meaning:shares import <brain-slug> --dir <meanings folder>
+// pnpm meaning:shares import <brain-slug> --dir <meanings folder> [--share <share-NNN>]...
 //
 // See load/shares.ts. "work" needs no database and no key: only the meaning server (pnpm meaning:serve) and the
 // share file. "export" and "import" sign in as the access service's own login (ACCESS_DATABASE_URL). No model
@@ -27,7 +27,7 @@ const USAGE = [
   "Use:",
   "  pnpm meaning:shares export <brain-slug> --dir <folder> [--shares <n>]",
   "  pnpm meaning:shares work <share number> --dir <folder> [--max-minutes <n>] [--url <meaning server>]",
-  "  pnpm meaning:shares import <brain-slug> --dir <folder>",
+  "  pnpm meaning:shares import <brain-slug> --dir <folder> [--share <share-NNN>]...",
 ];
 const PAGE = 1000;
 
@@ -152,6 +152,9 @@ export async function meaningShares(
       );
       return 0;
     }
+    const only = argv.flatMap((a, i) =>
+      a === "--share" && argv[i + 1] ? [argv[i + 1] as string] : [],
+    );
     const result = await importVectors({
       dir,
       model,
@@ -159,6 +162,7 @@ export async function meaningShares(
       texts: (ids) => data.passageTexts(brain.id, ids),
       write: (rows) => data.writeMeanings(brain.id, "passages", rows),
       say,
+      ...(only.length > 0 ? { shares: only } : {}),
     });
     const r = result.refused;
     say(

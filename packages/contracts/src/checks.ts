@@ -83,6 +83,10 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // mirrored by the "level" type in tables.ts: 1 to 4
   passage: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
+  // 0011. mirrored by passageWord.weight: a word of the exact list (1) or of the plain-letter list (0.5)
+  passage_word: [
+    "CHECK (((weight = (1)::double precision) OR (weight = (0.5)::double precision)))",
+  ],
   thing: [
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",
