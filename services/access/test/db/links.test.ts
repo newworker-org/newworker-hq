@@ -50,7 +50,7 @@ beforeAll(async () => {
   await makeRecord("oldA", "Örnek Liste Sürüm 1", 1, "D");
   await makeRecord("newA", "Örnek Liste Sürüm 2", 1, "D");
   await makeRecord("hiB", "Örnek Gizli Liste Sürüm 3", 4, "D");
-  await makeRecord("otherArea", "Örnek Liste Sürüm 4", 1, "O");
+  await makeRecord("otherArea", "Örnek Liste Sürüm 4", 1, "B");
 });
 
 const link = (o: string, n: string) => ({
@@ -96,7 +96,7 @@ describe("writing and reading links", () => {
     expect(seen[0]?.newRecordId).toBe(rec.newA);
     expect(seen[0]?.checked).toBe(false);
     expect(
-      await data.linksSeenBy(brain, { level: 2, sections: ["O"] }, [rec.oldA as string]),
+      await data.linksSeenBy(brain, { level: 2, sections: ["B"] }, [rec.oldA as string]),
     ).toEqual([]);
   });
   it("a hidden title never reaches a lower asker", async () => {
