@@ -256,7 +256,7 @@ describe("a run", () => {
           // The deep search finds the source at 2, the Answerer's own search at 1.
           const own = s.depth === undefined;
           return {
-            words: ["x"].map((id) => ({ id })),
+            words: (own ? ["s"] : ["x"]).map((id) => ({ id })),
             also: [],
             meanings: [own ? ["s", "x"] : ["x", "s", "y"]],
             cut: [],
@@ -286,5 +286,6 @@ describe("a run", () => {
     expect(r?.meaning).toBe(2);
     expect(r?.meaning_100).toBe(1);
     expect(r?.mix).toBe(1);
+    expect(r?.mix_deep).toBe(2);
   });
 });
