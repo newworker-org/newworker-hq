@@ -37,6 +37,8 @@ import type {
   WorkerClaim,
   WrittenStep,
 } from "../data/index.js";
+import type { ExtraPassage } from "../data/links.js";
+import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
 import {
   type Answer,
@@ -111,6 +113,13 @@ export type AnswerTools = {
   ownerTagOfPassages?(passageIds: string[]): Promise<Map<string, string | null>>;
   /** Task S3: the line of context of each of these passages (null: it has none). Only for the title of a block. */
   lineOfPassages(passageIds: string[]): Promise<Map<string, string | null>>;
+  /** Task P9: the old-against-new links the asker may see that touch these records (and the papers they lead to). */
+  linksSeenBy(view: AskerView, recordIds: string[]): Promise<PaperLink[]>;
+  /** Task P9: passages the asker may see, by id or by record, for the proof and the newer paper. */
+  extraPassages(
+    view: AskerView,
+    by: { ids?: string[]; recordIds?: string[]; limitPerRecord?: number },
+  ): Promise<ExtraPassage[]>;
   /** The question in the answer row the task's maker wrote. */
   question(answerId: string): Promise<string>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
@@ -631,6 +640,16 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
               }),
             ]),
           );
+        },
+        async linksSeenBy(view, recordIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.linksSeenBy(brainId(), view, recordIds);
+        },
+        async extraPassages(view, by) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.extraPassages(brainId(), view, by);
         },
         async question(answerId) {
           await ready();
