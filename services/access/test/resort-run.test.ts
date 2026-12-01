@@ -45,12 +45,23 @@ function setup(opts: { questions?: number; runOpen?: boolean } = {}) {
       questions,
     }),
   );
-  const calls = { queue: 0, search: 0, provider: 0, sampleWasThereAtQueue: false };
+  const calls = { lineRead: 0, queue: 0, search: 0, provider: 0, sampleWasThereAtQueue: false };
   const parts = {
     data: {
       brainBySlug: async () => ({ id: "b1", state: "open" }),
       currentCard: async (w: string) => ({ card: cardOf(w), n: 1 }),
       openRun: async () => null,
+      passagesForLine: async (_b: string, o: { ids: string[] }) => {
+        calls.lineRead += 1;
+        return o.ids.map((id) => ({
+          id,
+          title: "Örnek Sözleşme",
+          context: "Örnek Sözleşme > Madde 4",
+          firstBody: null,
+          docDate: null,
+          dateBasis: null,
+        }));
+      },
       findPassages: async () => {
         calls.search += 1;
         return { passages: [{ id: "s", body: "Örnek metin", via: [] }] };
@@ -146,6 +157,21 @@ describe("with --go", () => {
     expect(await refuseWithoutRun({ openRun: async () => ({}) } as never, () => {}, false)).toBe(
       false,
     );
+  });
+});
+
+describe("--line", () => {
+  it("reads the lines only when asked, and the estimate then holds them", async () => {
+    const off = setup();
+    await off.run();
+    expect(off.calls.lineRead).toBe(0);
+    const on = setup();
+    await on.run({ line: true });
+    expect(on.calls.lineRead).toBe(3);
+    const tokens = (said: string[]) => Number(/about (\d+) tokens in/.exec(said.join("\n"))?.[1]);
+    expect(tokens(on.say)).toBeGreaterThan(tokens(off.say));
+    expect(on.say.join("\n")).toMatch(/line of context on/);
+    expect(off.say.join("\n")).toMatch(/line of context off/);
   });
 });
 

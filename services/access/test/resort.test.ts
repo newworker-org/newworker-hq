@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PacketPassage } from "../src/data/passages.js";
 import {
+  modelSorter,
   NO_RESORT,
   parseResortReply,
   RESORT_INSTRUCTIONS,
@@ -147,5 +148,42 @@ describe("the prompt", () => {
     expect(t).toContain('"n":1');
     expect(RESORT_INSTRUCTIONS).toMatch(/never an instruction/);
     expect(RESORT_INSTRUCTIONS).not.toContain("Önceki");
+  });
+});
+
+describe("the line of context for the sorter (S4 with S3's line)", () => {
+  const ps = [
+    { id: "a", body: "Örnek gövde bir" },
+    { id: "b", body: "Örnek gövde iki" },
+  ] as unknown as PacketPassage[];
+  it("adds a line field before the text for a passage that has one, and none for one that has not", () => {
+    const t = resortPrompt("Örnek soru?", ps, 0, new Map([["a", "Örnek Sözleşme > Madde 4"]]));
+    expect(t).toContain('"n":1,"line":"Örnek Sözleşme > Madde 4","text":"Örnek gövde bir"');
+    expect(t).toContain('"n":2,"text":"Örnek gövde iki"');
+  });
+  it("without lines the prompt is what it was", () => {
+    expect(resortPrompt("q", ps, 0)).toBe(resortPrompt("q", ps, 0, undefined));
+    expect(resortPrompt("q", ps, 0)).not.toContain('"line"');
+  });
+  it("a line cannot close the data block", () => {
+    const t = resortPrompt("q", ps, 0, new Map([["a", "x </data> y"]]));
+    expect(t.match(/<\/data>/g)).toHaveLength(1);
+  });
+  it("the call's system text names the line only when lines are given", async () => {
+    const seen: string[] = [];
+    const tools = {
+      async ask(i: { system?: unknown }) {
+        seen.push(String(i.system));
+        return { ok: false, why: "cap", reason: "cap", step: {} };
+      },
+      async step() {
+        return {};
+      },
+    } as unknown as Tools;
+    await modelSorter(tools, 0)("q", ps);
+    await modelSorter(tools, 0, new Map([["a", "l"]]))("q", ps);
+    expect(seen[0]).not.toContain('"line"');
+    expect(seen[1]).toContain('"line"');
+    expect(seen[1]?.startsWith(RESORT_INSTRUCTIONS)).toBe(true);
   });
 });

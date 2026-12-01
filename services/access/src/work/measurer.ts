@@ -24,7 +24,13 @@ export type MeasureJob =
   /** "rewrites": also ask the small model for three rewrites and give their meaning (the grid, task S2). */
   | { kind: "sort"; question: string; rewrites?: boolean }
   /** Task S4: the second sorting of one question's mix (the passages are kept in memory, never in the task). */
-  | { kind: "resort"; question: string; passages: PacketPassage[]; cutChars: number };
+  | {
+      kind: "resort";
+      question: string;
+      passages: PacketPassage[];
+      cutChars: number;
+      lines?: Map<string, string>;
+    };
 export type MeasureResult =
   /** The sorter's picks (zero-based places in `passages`), or null (a step says why), and the seconds of the call. */
   | { kind: "resort"; order: number[] | null; ms: number }
@@ -92,7 +98,7 @@ export const measurer = (plan: MeasurePlan): Handler =>
     }
     if (job.kind === "resort") {
       const began = Date.now();
-      const order = await modelSorter(tools, job.cutChars)(job.question, job.passages);
+      const order = await modelSorter(tools, job.cutChars, job.lines)(job.question, job.passages);
       plan.results.set(item, { kind: "resort", order, ms: Date.now() - began });
       return { handover: order ? "Sorted one question's passages." : "The sorting was not used." };
     }

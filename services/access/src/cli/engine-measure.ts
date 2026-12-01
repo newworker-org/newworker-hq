@@ -17,7 +17,7 @@ import { FIXED_SEED } from "../exam/random.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { labelOf, ranks } from "../measure/ranks.js";
-import { resort } from "../measure/resort.js";
+import { readFlags, resort } from "../measure/resort.js";
 import { DEFAULT_USED, found, make, tagsOrStop, used } from "../measure/run.js";
 import { timeAnswers } from "../measure/time.js";
 import { typedByCode, typedKinds, typedShort } from "../measure/typed-run.js";
@@ -39,7 +39,7 @@ const USAGE = [
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
-  "  pnpm engine:measure resort --brain <slug> --questions <file> --stage 1|2 [--depth <n>] [--cut <chars>] [--cap <dollars>] [--after <stage-1 results>] [--tags <file.tsv>] [--label <name>] [--go]",
+  "  pnpm engine:measure resort --brain <slug> --questions <file> --stage 1|2 [--depth <n>] [--cut <chars>] [--cap <dollars>] [--after <stage-1 results>] [--tags <file.tsv>] [--line] [--flags-from <file>] [--label <name>] [--go]",
   "      (task S4, PAID only with --go: the small model sorts the mix's best <depth> (default 100). Without --go it prints the estimate in",
   "       dollars and stops. Stage 1: a fixed sample of 100 questions, cap 0.60. Stage 2 (all questions) only after a stage 1 that passed.",
   "       Needs HQ_MEANING_URL and an open run: pnpm engine:run start s4-stage1 | s4-stage2.)",
@@ -67,6 +67,7 @@ const FLAGS = [
   "--cut",
   "--cap",
   "--after",
+  "--flags-from",
 ];
 
 export async function engineMeasure(
@@ -78,8 +79,9 @@ export async function engineMeasure(
   const noRun = args.includes("--no-run");
   const noRewrites = args.includes("--no-rewrites");
   const go = args.includes("--go");
+  const line = args.includes("--line");
   const [command, ...tail] = args.filter(
-    (a) => a !== "--no-run" && a !== "--no-rewrites" && a !== "--go",
+    (a) => a !== "--no-run" && a !== "--no-rewrites" && a !== "--go" && a !== "--line",
   );
   const v = new Map<string, string>();
   for (let i = 0; i < tail.length; i += 2) {
@@ -124,7 +126,7 @@ export async function engineMeasure(
       ((command === "found" || command === "grid" || command === "time" || command === "used") &&
         questions));
   if (command === "resort")
-    return await paidResort(env, { brain, questions, level, sections, v, go }, say, provider);
+    return await paidResort(env, { brain, questions, level, sections, v, go, line }, say, provider);
   const sortWordsFlag = v.get("--sort-words");
   if (
     !ok ||
@@ -283,6 +285,7 @@ async function paidResort(
     sections: string[] | undefined;
     v: Map<string, string>;
     go: boolean;
+    line: boolean;
   },
   say: (line: string) => void,
   provider?: (apiKey: string) => ModelProvider,
@@ -309,6 +312,12 @@ async function paidResort(
   }
   const tags = tagsOrStop(a.v.get("--tags"), say);
   if (tags === "stop") return 1;
+  const flagsPath = a.v.get("--flags-from");
+  if (flagsPath && !existsSync(flagsPath)) {
+    say(`nothing at ${flagsPath}`);
+    return 1;
+  }
+  const flagsFrom = flagsPath ? readFlags(flagsPath) : null;
   const meaning = meaningFromEnv(env);
   if (!meaning) {
     say(
@@ -356,6 +365,8 @@ async function paidResort(
         cutChars: cut,
         cap,
         go: a.go,
+        line: a.line,
+        flags: flagsFrom,
         level: a.level,
         sections: a.sections,
         label: a.v.get("--label"),

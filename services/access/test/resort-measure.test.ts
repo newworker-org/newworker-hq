@@ -12,10 +12,12 @@ import {
   FIXED_IN_TOKENS,
   OUT_TOKENS,
   type ResortRow,
+  readFlags,
   S4_SEED,
   sampleIds,
   sortPrice,
   sourceMixOf,
+  splitCounts,
   spread,
   stageOneRefusal,
 } from "../src/measure/resort.js";
@@ -156,5 +158,29 @@ describe("where the 20 come from", () => {
     expect(
       addMix(sourceMixOf(["p1"], recordOf, tags, "rS"), sourceMixOf(["p2"], recordOf, tags, "rS")),
     ).toEqual({ own: 1, lookalike_of_own: 1, other: 0, other_lookalike: 0 });
+  });
+});
+
+describe("the split by a changed word (I1's flags)", () => {
+  it("reads question id to changed, and splits the counts into the two groups", () => {
+    const dir = mkdtempSync(join(tmpdir(), "s4-fl-"));
+    const p = join(dir, "f.yaml");
+    writeFileSync(
+      p,
+      "q1:\n  changed: true\n  namesFile: false\nq2:\n  changed: false\n  namesFile: false\n",
+    );
+    const flags = readFlags(p);
+    expect([...flags]).toEqual([
+      ["q1", true],
+      ["q2", false],
+    ]);
+    const c = splitCounts(
+      [row(30, 5, { id: "q1" }), row(4, 40, { id: "q2" }), row(3, 2, { id: "q3" })],
+      flags,
+    );
+    expect(c.holds_changed.best20).toEqual({ before: 0, after: 1 });
+    expect(c.holds_none.best20).toEqual({ before: 1, after: 0 });
+    expect(c.holds_none.pushed_out_20).toBe(1);
+    expect(c.holds_changed.scorable + c.holds_none.scorable).toBe(2);
   });
 });

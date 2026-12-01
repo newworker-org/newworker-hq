@@ -17,11 +17,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { CORE_SCHEMA, dump, load } from "js-yaml";
 import { rngOf, shuffled, sortedBy } from "../exam/random.js";
+import { passageLine } from "../load/line.js";
 import { MEANING_BATCH, type MeaningProvider, vectorText } from "../model/meaning.js";
 import { fallbackSort, passageWords } from "../work/answerer.js";
 import type { MeasureJob } from "../work/measurer.js";
 import { PASSAGES_ANSWERED } from "../work/passages.js";
-import { RESORT_INSTRUCTIONS, reorder, resortPrompt } from "../work/resort.js";
+import { RESORT_INSTRUCTIONS, RESORT_LINE_NOTE, reorder, resortPrompt } from "../work/resort.js";
 import type { LoopDeps } from "../work/run.js";
 import { readSearchConfig } from "../work/search-config.js";
 import { type Asker, type Question, readQuestions, refusedPath } from "./file.js";
@@ -155,6 +156,24 @@ export const spread = (xs: readonly number[]) => {
   return { middle: at(0.5), p95: at(0.95) };
 };
 
+/**
+ * I1's flags file (YAML, question id: {changed, namesFile}): whether the question holds a word the look-alike maker changed.
+ * Returns id to "changed". Only the flags are read: no question text.
+ */
+export function readFlags(path: string): Map<string, boolean> {
+  const raw = load(readFileSync(path, "utf8"), { schema: CORE_SCHEMA }) as Record<
+    string,
+    { changed?: unknown }
+  > | null;
+  return new Map(Object.entries(raw ?? {}).map(([id, v]) => [id, v?.changed === true]));
+}
+
+/** The counts of the rows whose question is flagged changed, and of those that are not (rows with no flag are left out). */
+export function splitCounts(rows: readonly ResortRow[], flags: ReadonlyMap<string, boolean>) {
+  const pick = (want: boolean) => countsOf(rows.filter((r) => flags.get(r.id) === want));
+  return { holds_changed: pick(true), holds_none: pick(false) };
+}
+
 /** The own cap stops BEFORE a call that would take the spending past it: spent so far plus this call's estimate. */
 export const wouldPassCap = (spent: number, nextEstimate: number, cap: number) =>
   spent + nextEstimate > cap;
@@ -216,6 +235,10 @@ export type ResortInput = {
   label?: string;
   /** Stage 2: the stage-1 results file that passed. */
   after?: string;
+  /** Give the sorter each passage's line of context (S3's line builder) with its text. */
+  line?: boolean;
+  /** I1's flags file (question id: changed, namesFile): the counts are also split by "holds a changed word". */
+  flags?: Map<string, boolean> | null;
   /** The tag table (record_id, kind, original_record_id): counts of own source, look-alikes and others among the 20. */
   tags?: { kinds: Map<string, string>; madeFrom: Map<string, string> } | null;
 };
@@ -317,15 +340,44 @@ export async function resort(
     });
     mixes.push({ q, passages: found.passages });
   }
+  // With --line: the line of each passage sent to the sorter, built by code from what is stored (no model call).
+  const lineMaps: (Map<string, string> | undefined)[] = [];
+  for (const m of mixes) {
+    if (!input.line) {
+      lineMaps.push(undefined);
+      continue;
+    }
+    const head = m.passages.slice(0, input.depth).map((p) => p.id);
+    const rows = await parts.data.passagesForLine(ctx.brain.id, {
+      after: null,
+      limit: head.length,
+      recordIds: null,
+      ids: head,
+    });
+    const map = new Map<string, string>();
+    for (const r of rows) {
+      const line = passageLine({
+        title: r.title,
+        context: r.context,
+        firstBody: r.firstBody,
+        docDate: r.docDate,
+        dateBasis: r.dateBasis,
+      });
+      if (line) map.set(r.id, line);
+    }
+    lineMaps.push(map);
+  }
   const price = sortPrice();
   const chars = mixes.map(
-    (m) =>
-      resortPrompt(m.q.question, m.passages.slice(0, input.depth), input.cutChars).length +
-      RESORT_INSTRUCTIONS.length,
+    (m, mi) =>
+      resortPrompt(m.q.question, m.passages.slice(0, input.depth), input.cutChars, lineMaps[mi])
+        .length +
+      RESORT_INSTRUCTIONS.length +
+      (input.line ? RESORT_LINE_NOTE.length : 0),
   );
   const est = estimateOf(chars, price);
   say(
-    `Second sorting, stage ${input.stage}, Brain ${input.slug}: ${est.calls} questions, depth ${input.depth}, cut ${input.cutChars || "none"}.`,
+    `Second sorting, stage ${input.stage}, Brain ${input.slug}: ${est.calls} questions, depth ${input.depth}, cut ${input.cutChars || "none"}, line of context ${input.line ? "on" : "off"}.`,
   );
   say(
     `Estimate (before any call): about ${est.tokensIn} tokens in, ${est.tokensOut} out, ${price.model} at $${price.usdIn} / $${price.usdOut} per million (config/models.yaml, from ${price.valid_from}): about $${est.usd.toFixed(2)}, $${(est.usd / Math.max(1, est.calls)).toFixed(4)} a question. Own cap $${input.cap}.`,
@@ -355,6 +407,7 @@ export async function resort(
       question: m.q.question,
       passages: head,
       cutChars: input.cutChars,
+      ...(lineMaps[mi] ? { lines: lineMaps[mi] } : {}),
     };
     const { result, why } = await ctx.run(job);
     if (!result || result.kind !== "resort") {
@@ -408,6 +461,7 @@ export async function resort(
         ),
       }
     : null;
+  const split = input.flags ? splitCounts(rows, input.flags) : null;
   const seconds = spread(rows.map((r) => r.seconds));
   const dollars = Number(await ctx.cost());
   const rise = counts.best20.after - counts.best20.before;
@@ -438,6 +492,8 @@ export async function resort(
         seconds_added: seconds,
         counts,
         source_of_the_20: mixSum,
+        line: input.line === true,
+        split_by_changed_word: split,
         stage_one: stageOneSetting(input.after),
         stopped,
         verdict,
@@ -462,6 +518,12 @@ export async function resort(
     );
     say(line("before", mixSum.before));
     say(line("after ", mixSum.after));
+  }
+  if (split) {
+    for (const [name, c] of Object.entries(split))
+      say(
+        `${name} (${c.scorable} questions): best 5 ${c.best5.before} -> ${c.best5.after}; best 20 ${c.best20.before} -> ${c.best20.after}; pushed out of best 20 ${c.pushed_out_20}, brought in ${c.brought_in_20}`,
+      );
   }
   say(
     `seconds added: middle ${seconds.middle.toFixed(2)}, 19 in 20 ${seconds.p95.toFixed(2)}; dollars $${dollars.toFixed(4)} (${rows.length ? (dollars / rows.length).toFixed(4) : "0"} a question)`,
