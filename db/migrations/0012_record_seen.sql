@@ -241,3 +241,7 @@ select c.brain_id, c.record_id, max(f.level), array_agg(distinct f.area order by
  where c.record_id is not null
  group by c.brain_id, c.record_id
 having bool_and(f.level is not null and f.area is not null);
+
+-- The planner's numbers for the new table, now: without them it takes the filled table for empty and joins the
+-- passages one record at a time (411 ms in place of 166 ms on the 142,562 passages of hq_5000, task M12).
+analyze record_seen;
