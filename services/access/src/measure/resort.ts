@@ -35,11 +35,16 @@ export const S4_SEED = 20261201;
 export const STAGE1_COUNT = 100;
 /** Stage 1 passes only if the right passage in the best 20 rises by at least this many of its questions. */
 export const STAGE1_MIN_RISE = 5;
-/** Tokens a character of Turkish text costs, as an estimate (call): 1 token per 3 characters, on the careful side. */
-export const CHARS_PER_TOKEN = 3;
-/** The call's own words and the question, in tokens, and the longest reply we expect (twenty numbers). */
+/**
+ * Characters a token holds in these prompts (Turkish text in a JSON block), read from the paid stage-1 run (paid1): its
+ * 100 prompts held about 8.4 million characters and were billed 4.17 million input tokens, so about 2 characters a token.
+ * The first guess was 3, and the estimate was 30% low.
+ */
+export const CHARS_PER_TOKEN = 2;
+/** The call's own words and the question, in tokens. */
 export const FIXED_IN_TOKENS = 500;
-export const OUT_TOKENS = 150;
+/** A reply's tokens a call: paid1 billed 54,914 output tokens for 101 calls (the model thinks a little before twenty numbers). */
+export const OUT_TOKENS = 550;
 
 /** The sample: `n` question ids drawn from the sorted ids by the seed. The same ids and seed always give the same list. */
 export const sampleIds = (ids: readonly string[], n: number, seed: number): string[] =>
@@ -149,6 +154,27 @@ export const spread = (xs: readonly number[]) => {
     s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))] ?? 0;
   return { middle: at(0.5), p95: at(0.95) };
 };
+
+/** The own cap stops BEFORE a call that would take the spending past it: spent so far plus this call's estimate. */
+export const wouldPassCap = (spent: number, nextEstimate: number, cap: number) =>
+  spent + nextEstimate > cap;
+
+/** What a stage-1 results file says it ran with (depth, cut, file), to record beside a later run; null if unreadable. */
+export function stageOneSetting(path: string | undefined) {
+  if (!path || !existsSync(path)) return null;
+  const r = load(readFileSync(path, "utf8"), { schema: CORE_SCHEMA }) as Record<
+    string,
+    unknown
+  > | null;
+  return r
+    ? {
+        file: path,
+        depth: r.depth ?? null,
+        cut_chars: r.cut_chars ?? null,
+        questions_file: r.questions_file ?? null,
+      }
+    : null;
+}
 
 /** The route "sort": its model and the dollars per million tokens the price table gives, newest entry first. */
 export function sortPrice(
@@ -317,9 +343,10 @@ export async function resort(
   const rows: ResortRow[] = [];
   let stopped: string | null = null;
   let spent = 0;
-  for (const m of mixes) {
-    if (spent > input.cap) {
-      stopped = `own cap of $${input.cap} reached`;
+  for (const [mi, m] of mixes.entries()) {
+    const next = estimateOf([chars[mi] ?? 0], price).usd;
+    if (wouldPassCap(spent, next, input.cap)) {
+      stopped = `own cap of $${input.cap} reached (spent $${spent.toFixed(4)}, the next call about $${next.toFixed(4)})`;
       break;
     }
     const head = m.passages.slice(0, input.depth);
@@ -410,6 +437,8 @@ export async function resort(
         dollars_a_question: rows.length ? dollars / rows.length : null,
         seconds_added: seconds,
         counts,
+        source_of_the_20: mixSum,
+        stage_one: stageOneSetting(input.after),
         stopped,
         verdict,
         results: rows,
@@ -425,6 +454,15 @@ export async function resort(
   say(
     `pushed out of the best 20: ${counts.pushed_out_20}; brought in: ${counts.brought_in_20}; pushed out of the best 5: ${counts.pushed_out_5}; not sorted (mix kept): ${counts.not_sorted}`,
   );
+  if (mixSum) {
+    const line = (n: string, m: SourceMix) =>
+      `${n}: own source ${m.own}, look-alikes of it ${m.lookalike_of_own}, other ${m.other} (of which look-alikes of other files ${m.other_lookalike})`;
+    say(
+      `The ${PASSAGES_ANSWERED} the Answerer would send, summed over ${mixSum.questions} questions:`,
+    );
+    say(line("before", mixSum.before));
+    say(line("after ", mixSum.after));
+  }
   say(
     `seconds added: middle ${seconds.middle.toFixed(2)}, 19 in 20 ${seconds.p95.toFixed(2)}; dollars $${dollars.toFixed(4)} (${rows.length ? (dollars / rows.length).toFixed(4) : "0"} a question)`,
   );

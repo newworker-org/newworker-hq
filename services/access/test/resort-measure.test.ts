@@ -83,8 +83,8 @@ describe("seconds and estimate", () => {
   });
   it("the estimate adds characters/3 plus the fixed words per call, and the reply, at the table's prices", () => {
     const e = estimateOf([3000, 6000], { usdIn: 0.1, usdOut: 0.5 });
-    const tin = 1000 + 2000 + 2 * FIXED_IN_TOKENS;
-    expect(CHARS_PER_TOKEN).toBe(3);
+    const tin = 1500 + 3000 + 2 * FIXED_IN_TOKENS;
+    expect(CHARS_PER_TOKEN).toBe(2);
     expect(e).toMatchObject({ calls: 2, tokensIn: tin, tokensOut: 2 * OUT_TOKENS });
     expect(e.usd).toBeCloseTo((tin * 0.1 + 2 * OUT_TOKENS * 0.5) / 1e6, 10);
   });
