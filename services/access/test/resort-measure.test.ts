@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  addMix,
   CHARS_PER_TOKEN,
   countsOf,
   estimateOf,
@@ -14,6 +15,7 @@ import {
   S4_SEED,
   sampleIds,
   sortPrice,
+  sourceMixOf,
   spread,
   stageOneRefusal,
 } from "../src/measure/resort.js";
@@ -107,5 +109,52 @@ describe("the stage-1 gate", () => {
     expect(stageOneRefusal(file("stage: 1\nverdict: incomplete\n"))).toMatch(/did not pass/);
     expect(stageOneRefusal(file("stage: 2\nverdict: pass\n"))).toMatch(/not a stage-1/);
     expect(stageOneRefusal(file("stage: 1\nverdict: pass\n"))).toBeNull();
+  });
+});
+
+describe("where the 20 come from", () => {
+  const tags = {
+    kinds: new Map([
+      ["rS", "original"],
+      ["rL", "look-alike"],
+      ["rM", "look-alike"],
+      ["rO", "original"],
+    ]),
+    madeFrom: new Map([
+      ["rL", "rS"],
+      ["rM", "rX"],
+    ]),
+  };
+  const recordOf = new Map([
+    ["p1", "rS"],
+    ["p2", "rL"],
+    ["p3", "rL"],
+    ["p4", "rM"],
+    ["p5", "rO"],
+  ]);
+  it("counts own source, look-alikes of it, and others (look-alikes of other files kept apart), only the first 20", () => {
+    const list = [
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+      "p5",
+      "unknown",
+      ...Array.from({ length: 30 }, (_, i) => `z${i}`),
+    ];
+    const m = sourceMixOf(list, recordOf, tags, "rS");
+    expect(m).toEqual({ own: 1, lookalike_of_own: 2, other: 17, other_lookalike: 1 });
+    expect(m.own + m.lookalike_of_own + m.other).toBe(20);
+  });
+  it("with no source record everything is other, and counts add", () => {
+    expect(sourceMixOf(["p1", "p2"], recordOf, tags, null)).toEqual({
+      own: 0,
+      lookalike_of_own: 0,
+      other: 2,
+      other_lookalike: 1,
+    });
+    expect(
+      addMix(sourceMixOf(["p1"], recordOf, tags, "rS"), sourceMixOf(["p2"], recordOf, tags, "rS")),
+    ).toEqual({ own: 1, lookalike_of_own: 1, other: 0, other_lookalike: 0 });
   });
 });

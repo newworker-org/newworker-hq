@@ -39,7 +39,7 @@ const USAGE = [
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
-  "  pnpm engine:measure resort --brain <slug> --questions <file> --stage 1|2 [--depth <n>] [--cut <chars>] [--cap <dollars>] [--after <stage-1 results>] [--label <name>] [--go]",
+  "  pnpm engine:measure resort --brain <slug> --questions <file> --stage 1|2 [--depth <n>] [--cut <chars>] [--cap <dollars>] [--after <stage-1 results>] [--tags <file.tsv>] [--label <name>] [--go]",
   "      (task S4, PAID only with --go: the small model sorts the mix's best <depth> (default 100). Without --go it prints the estimate in",
   "       dollars and stops. Stage 1: a fixed sample of 100 questions, cap 0.60. Stage 2 (all questions) only after a stage 1 that passed.",
   "       Needs HQ_MEANING_URL and an open run: pnpm engine:run start s4-stage1 | s4-stage2.)",
@@ -307,6 +307,8 @@ async function paidResort(
     say(`nothing at ${a.questions}`);
     return 1;
   }
+  const tags = tagsOrStop(a.v.get("--tags"), say);
+  if (tags === "stop") return 1;
   const meaning = meaningFromEnv(env);
   if (!meaning) {
     say(
@@ -358,6 +360,7 @@ async function paidResort(
         sections: a.sections,
         label: a.v.get("--label"),
         after: a.v.get("--after"),
+        tags,
       },
       say,
     );

@@ -51,6 +51,50 @@ export const sampleIds = (ids: readonly string[], n: number, seed: number): stri
     (x) => x,
   );
 
+/** Of the 20 the Answerer would send: from the question's own source file, from look-alikes of it, from others. */
+export type SourceMix = {
+  own: number;
+  lookalike_of_own: number;
+  other: number;
+  other_lookalike: number;
+};
+
+/**
+ * Counts of the first `PASSAGES_ANSWERED` ids by where they come from. "other_lookalike" is the part of "other" that is a
+ * look-alike of some other file. A passage whose record is unknown counts as other.
+ */
+export function sourceMixOf(
+  list: readonly string[],
+  recordOf: ReadonlyMap<string, string>,
+  tags: { kinds: Map<string, string>; madeFrom: Map<string, string> },
+  sourceRecord: string | null,
+): SourceMix {
+  const out: SourceMix = { own: 0, lookalike_of_own: 0, other: 0, other_lookalike: 0 };
+  for (const id of list.slice(0, PASSAGES_ANSWERED)) {
+    const rec = recordOf.get(id);
+    if (rec !== undefined && sourceRecord !== null && rec === sourceRecord) out.own += 1;
+    else if (
+      rec !== undefined &&
+      sourceRecord !== null &&
+      tags.kinds.get(rec) === "look-alike" &&
+      tags.madeFrom.get(rec) === sourceRecord
+    )
+      out.lookalike_of_own += 1;
+    else {
+      out.other += 1;
+      if (rec !== undefined && tags.kinds.get(rec) === "look-alike") out.other_lookalike += 1;
+    }
+  }
+  return out;
+}
+
+export const addMix = (a: SourceMix, b: SourceMix): SourceMix => ({
+  own: a.own + b.own,
+  lookalike_of_own: a.lookalike_of_own + b.lookalike_of_own,
+  other: a.other + b.other,
+  other_lookalike: a.other_lookalike + b.other_lookalike,
+});
+
 export type ResortRow = {
   id: string;
   /** The source fact's own passage; null: the question cannot be scored here. */
@@ -64,6 +108,8 @@ export type ResortRow = {
   seconds: number;
   /** Passages sent to the sorter. */
   sent: number;
+  /** With a tag list: where the 20 sent come from, before and after the sorting. */
+  mix20?: { before: SourceMix; after: SourceMix };
 };
 
 export type ResortCounts = {
@@ -144,6 +190,8 @@ export type ResortInput = {
   label?: string;
   /** Stage 2: the stage-1 results file that passed. */
   after?: string;
+  /** The tag table (record_id, kind, original_record_id): counts of own source, look-alikes and others among the 20. */
+  tags?: { kinds: Map<string, string>; madeFrom: Map<string, string> } | null;
 };
 
 const pathOf = (file: string, kind: string, label: string) =>
@@ -289,6 +337,22 @@ export async function resort(
     const source = own.get(m.q.fact) ?? null;
     const ids = m.passages.map((p) => p.id);
     const after = result.order ? reorder(ids, result.order, input.depth) : ids;
+    let mix20: ResortRow["mix20"];
+    if (input.tags && source !== null) {
+      const want = [
+        ...new Set([
+          ...ids.slice(0, PASSAGES_ANSWERED),
+          ...after.slice(0, PASSAGES_ANSWERED),
+          source,
+        ]),
+      ];
+      const recordOf = await parts.measure.recordsOfPassages(ctx.brain.id, want);
+      const src = recordOf.get(source) ?? null;
+      mix20 = {
+        before: sourceMixOf(ids, recordOf, input.tags, src),
+        after: sourceMixOf(after, recordOf, input.tags, src),
+      };
+    }
     rows.push({
       id: m.q.id,
       source_passage: source,
@@ -297,10 +361,26 @@ export async function resort(
       sorted: result.order !== null,
       seconds: result.ms / 1000,
       sent: head.length,
+      ...(mix20 ? { mix20 } : {}),
     });
     spent = Number(await ctx.cost());
   }
   const counts = countsOf(rows);
+  const zero: SourceMix = { own: 0, lookalike_of_own: 0, other: 0, other_lookalike: 0 };
+  const withMix = rows.filter((r) => r.mix20);
+  const mixSum = input.tags
+    ? {
+        questions: withMix.length,
+        before: withMix.reduce(
+          (a, r) => addMix(a, (r.mix20 as NonNullable<ResortRow["mix20"]>).before),
+          zero,
+        ),
+        after: withMix.reduce(
+          (a, r) => addMix(a, (r.mix20 as NonNullable<ResortRow["mix20"]>).after),
+          zero,
+        ),
+      }
+    : null;
   const seconds = spread(rows.map((r) => r.seconds));
   const dollars = Number(await ctx.cost());
   const rise = counts.best20.after - counts.best20.before;
