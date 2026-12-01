@@ -6,9 +6,10 @@
 // whole passage search (visible ids, word lists, meaning list), middle and 19 in 20. What is kept per question:
 // places and seconds, never a question or a passage text. One file for each run, never over an earlier one.
 
+import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { dump } from "js-yaml";
+import { CORE_SCHEMA, dump, load } from "js-yaml";
 import { fuse } from "../data/fuse.js";
 import { INDEX_EF_SEARCH } from "../data/passages.js";
 import type { MeaningProvider } from "../model/meaning.js";
@@ -23,6 +24,7 @@ import {
   nameWords,
   type SplitRow,
   splitCounts,
+  splitLines,
 } from "./index-split.js";
 import { labelOf, placeOf } from "./ranks.js";
 import { askerOf, ownIds, type Parts } from "./run.js";
@@ -279,6 +281,10 @@ export async function indexSplit(
     tags: { kinds: Tags; madeFrom: Map<string, string> };
     settings: Setting[];
     weight: number;
+    /** A flags file written by an earlier split on the big Brain (its look-alikes are the ones that say what changed). */
+    flagsFrom?: string;
+    /** Where to write the flags (question id, changed, names file). Counts only. */
+    flagsOut?: string;
   },
   say: Say,
 ): Promise<number> {
@@ -300,6 +306,13 @@ export async function indexSplit(
     const got = await meaning.embed(texts.slice(i, i + MEANING_BATCH));
     vectors.push(...got.vectors.map(vectorText));
   }
+  const flagsIn = input.flagsFrom
+    ? (load(readFileSync(input.flagsFrom, "utf8"), { schema: CORE_SCHEMA }) as Record<
+        string,
+        { changed: boolean; namesFile: boolean }
+      >)
+    : null;
+  const flagsKept: Record<string, { changed: boolean; namesFile: boolean }> = {};
   const sourceIds = [...own.values()].filter((x): x is string => x !== null);
   const recOfSource = await parts.measure.recordsOfPassages(brain.id, sourceIds);
   // The words each source record's look-alikes changed.
@@ -345,16 +358,38 @@ export async function indexSplit(
         recordOf,
         input.tags,
       );
+      const flag = {
+        changed: flagsIn
+          ? (flagsIn[q.id]?.changed ?? false)
+          : srcRecord !== null && holdsAny(q.question, changedOf.get(srcRecord) ?? new Set()),
+        namesFile: flagsIn
+          ? (flagsIn[q.id]?.namesFile ?? false)
+          : holdsAny(q.question, nameWords(q.file)),
+      };
+      flagsKept[q.id] = flag;
       rows.push({
         mix: row.place,
         scored: src !== null,
-        changed: srcRecord !== null && holdsAny(q.question, changedOf.get(srcRecord) ?? new Set()),
-        namesFile: holdsAny(q.question, nameWords(q.file)),
+        ...flag,
         lookalikeAbove: row.lookalikeAbove,
       });
     }
     const c = splitCounts(rows);
-    say(`Split at ${nameOf(s)}, word weight ${input.weight}: ${JSON.stringify(c)}`);
+    say(`Split at ${nameOf(s)}, word weight ${input.weight}:`);
+    for (const l of splitLines(c)) say(l);
+    say(JSON.stringify(c));
+  }
+  if (input.flagsOut) {
+    const refused = refusedPath(input.flagsOut);
+    if (refused) {
+      say(refused);
+      return 1;
+    }
+    await writeFile(input.flagsOut, dump(flagsKept, { lineWidth: -1 }), {
+      mode: 0o600,
+      flag: "wx",
+    });
+    say(`Flags (a true or false for each question id, no text) kept in ${input.flagsOut}`);
   }
   return 0;
 }
