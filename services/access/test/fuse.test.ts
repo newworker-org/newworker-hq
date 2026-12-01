@@ -122,6 +122,8 @@ describe("config/search.yaml", () => {
       rewrites: true,
       rewriteWords: false,
       passageLine: false,
+      tableHeader: false,
+      tablePieces: 0,
       facts: { wordWeight: 0.25, k: 20 },
       passages: { wordWeight: 0.5, k: 60 },
       // No second_sort key: the second sorting is off (task S4).

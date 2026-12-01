@@ -8,7 +8,13 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
-import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
+import {
+  isTablePiece,
+  type SentPassage,
+  searchResultBlock,
+  sendPassages,
+  sentMessage,
+} from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
 import { resortPassages } from "./resort.js";
 import type { Handler, Tools } from "./run.js";
@@ -177,6 +183,20 @@ export const answerer: Handler = async (task, card, tools) => {
           resortPassages(tools, question, fetchedPassages.passages, secondSort),
         );
   const sent: SentPassage[] = sendPassages(ordered);
+  // Task P10: when a table piece is among the best 20, the other pieces of its table come after them, up to a cap. They
+  // are logged apart ("extras") so the scoreboard still counts only the best 20 as found.
+  const bestIds = sent.map((p) => p.id);
+  const cap = tools.search.tablePieces;
+  if (cap > 0 && sent.some((p) => isTablePiece(p.body))) {
+    const tableIds = sent.filter((p) => isTablePiece(p.body)).map((p) => p.id);
+    const more = await lap("table_pieces", () =>
+      tools.brain.answers.tablePieces(view, tableIds, cap),
+    );
+    for (const p of sendPassages(more, cap, sent.length)) {
+      p.extra = true;
+      sent.push(p);
+    }
+  }
   await tools.step({
     kind: "note",
     verb: "sent",
@@ -189,16 +209,23 @@ export const answerer: Handler = async (task, card, tools) => {
     // see, "short" is true when search by meaning ran and fewer than min(asked, visible) were sent. "meaning_path"
     // and "index_fallbacks" say how the meaning lists were made (an index list left short is made again exactly).
     message: sentMessage(
-      sent.map((p) => p.id),
+      bestIds,
       prepared.vectors !== null,
       fetchedPassages,
+      sent.filter((p) => p.extra).map((p) => p.id),
     ),
   });
-  if (tools.search.passageLine && sent.length > 0) {
-    // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
-    // check are what they were.
-    const lines = await tools.brain.answers.lineOfPassages(sent.map((p) => p.id));
-    for (const p of sent) {
+  // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
+  // check are what they were. Task P10: with "table_header" the same for table pieces only, so every piece of a split
+  // table carries its header.
+  const lineFor = tools.search.passageLine
+    ? sent
+    : tools.search.tableHeader
+      ? sent.filter((p) => isTablePiece(p.body))
+      : [];
+  if (lineFor.length > 0) {
+    const lines = await tools.brain.answers.lineOfPassages(lineFor.map((p) => p.id));
+    for (const p of lineFor) {
       const line = lines.get(p.id);
       if (line) p.lineTitle = line;
     }
@@ -264,7 +291,12 @@ export const answerer: Handler = async (task, card, tools) => {
       }
       read.known.forEach((d, n) => {
         const passages = d.quotes.map((q) => ({ id: q.passage.id, quote: q.text }));
-        known.push({ n, sentence: d.sentence, facts: d.facts.map((f) => f.id), passages });
+        // Task P10: a counted sentence says what code counted: the table rows it cites.
+        const sentence =
+          d.countedRows === undefined
+            ? d.sentence
+            : `${d.sentence} (Sayılan: alıntılanan ${d.countedRows} tablo satırı.)`;
+        known.push({ n, sentence, facts: d.facts.map((f) => f.id), passages });
         for (const f of d.facts) {
           used.push({ claimId: f.id, sentence: n });
           usedDates.push(f.trueFrom ?? f.learned);

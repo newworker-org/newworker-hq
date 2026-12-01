@@ -23,6 +23,8 @@ export type SentPassage = {
    * text, never quotable: the quote check reads `body` only, and the number and date check still reads `title`.
    */
   lineTitle?: string;
+  /** Task P10: a sibling piece of a table, added after the best 20. Logged apart from the sent ids. */
+  extra?: boolean;
   /** The whole text of the passage (NFC). */
   body: string;
   /** The sentence blocks, in order. Each is an exact piece of `body`. */
@@ -75,7 +77,11 @@ export function sentenceBlocks(body: string): string[] {
 }
 
 /** The passages that go to the model: the best PASSAGES_ANSWERED, whole. A passage with no text is left out. */
-export function sendPassages(found: PacketPassage[], max = PASSAGES_ANSWERED): SentPassage[] {
+export function sendPassages(
+  found: PacketPassage[],
+  max = PASSAGES_ANSWERED,
+  startIndex = 0,
+): SentPassage[] {
   const out: SentPassage[] = [];
   for (const p of found) {
     if (out.length === max) break;
@@ -83,7 +89,7 @@ export function sendPassages(found: PacketPassage[], max = PASSAGES_ANSWERED): S
     const blocks = sentenceBlocks(body);
     if (blocks.length === 0) continue;
     out.push({
-      index: out.length,
+      index: startIndex + out.length,
       id: p.id,
       title: p.recordDate ? `${p.recordTitle}, ${p.recordDate}` : p.recordTitle,
       body,
@@ -94,6 +100,16 @@ export function sendPassages(found: PacketPassage[], max = PASSAGES_ANSWERED): S
   }
   return out;
 }
+
+/** A passage that holds table rows: two or more " | " between cells (the readers join cells with it, one row a line). */
+export const isTablePiece = (body: string): boolean => body.split(" | ").length > 2;
+
+/** The rows a quote holds: its lines with cells, each folded to Turkish lower case and one space. */
+export const rowLinesOf = (text: string): string[] =>
+  text
+    .split("\n")
+    .filter((l) => l.includes(" | "))
+    .map((l) => l.normalize("NFC").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim());
 
 /** What a passage's `source` says: its id. A citation names it back and code compares them. */
 export const sourceOf = (p: Pick<SentPassage, "id">) => `passage:${p.id}`;
@@ -226,10 +242,13 @@ export function sentMessage(
   ids: string[],
   meaning: boolean,
   found: { visible?: number | null; meaningPath?: string; fallbacks?: number },
+  extras: string[] = [],
 ) {
   const visible = found.visible ?? null;
   return {
     passages: ids,
+    // Task P10: sibling pieces of a table added after the best 20. Never counted as "found" by the scoreboard.
+    extras,
     meaning,
     asked: PASSAGES_ANSWERED,
     visible,

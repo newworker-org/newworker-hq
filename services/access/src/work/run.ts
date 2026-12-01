@@ -107,6 +107,8 @@ export type AnswerTools = {
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
   retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
+  /** Task P10: the other pieces of the tables these passages are pieces of, inside the asker's view, at most `cap`. */
+  tablePieces(view: AskerView, passageIds: string[], cap: number): Promise<PacketPassage[]>;
   /** Task S3: the line of context of each of these passages (null: it has none). Only for the title of a block. */
   lineOfPassages(passageIds: string[]): Promise<Map<string, string | null>>;
   /** The question in the answer row the task's maker wrote. */
@@ -595,6 +597,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.retiredQuotes(brainId(), passageIds);
+        },
+        async tablePieces(view, passageIds, cap) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.tablePieces(brainId(), view, passageIds, cap);
         },
         async lineOfPassages(passageIds) {
           await ready();

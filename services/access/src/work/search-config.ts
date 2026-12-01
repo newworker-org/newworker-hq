@@ -31,6 +31,8 @@ const shape = z
     rewrites: z.boolean(),
     rewrite_words: z.boolean().default(false),
     passage_line: z.boolean().default(false),
+    table_header: z.boolean().default(false),
+    table_pieces: z.number().int().min(0).max(40).default(0),
     facts: mix,
     passages: mix,
     second_sort: secondSort.default({ mode: "off", depth: 100, cut_chars: 0 }),
@@ -47,6 +49,8 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     rewrites: c.rewrites,
     rewriteWords: c.rewrite_words,
     passageLine: c.passage_line,
+    tableHeader: c.table_header,
+    tablePieces: c.table_pieces,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {

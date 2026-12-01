@@ -74,7 +74,7 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
-import { countPassages, findPassages, passageLists } from "./passages.js";
+import { countPassages, findPassages, passageLists, tablePieces } from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -469,6 +469,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: Parameters<typeof findPassages>[2],
       search: Parameters<typeof findPassages>[3],
     ) => work(pool, (tx) => findPassages(tx, brainId, view, search)),
+    /** Task P10: the other pieces of the tables these passages belong to, inside the asker's view. */
+    tablePieces: (
+      brainId: string,
+      view: Parameters<typeof tablePieces>[2],
+      ids: string[],
+      cap: number,
+    ) => work(pool, (tx) => tablePieces(tx, brainId, view, ids, cap)),
     countPassages: (brainId: string, view: Parameters<typeof countPassages>[2]) =>
       work(pool, (tx) => countPassages(tx, brainId, view)),
     /** The drift check of record_seen in one Brain (migration 0012): 0 and 0 when the stored rows hold the rule. */

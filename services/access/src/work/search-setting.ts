@@ -20,6 +20,10 @@ export type SearchConfig = {
   rewriteWords: boolean;
   /** Task S3: the block's title is the line of context (load/line.ts) instead of the record title and date. */
   passageLine: boolean;
+  /** Task P10: a table piece's block title carries the table's header, whatever `passageLine` says. */
+  tableHeader: boolean;
+  /** Task P10: when a table piece is sent, up to this many sibling pieces of the same table are added (0 = none). */
+  tablePieces: number;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -32,6 +36,8 @@ export const PLAIN_SEARCH: SearchConfig = {
   rewrites: false,
   rewriteWords: false,
   passageLine: false,
+  tableHeader: false,
+  tablePieces: 0,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },
