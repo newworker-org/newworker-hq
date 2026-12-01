@@ -1,5 +1,5 @@
-/* The look, from design/README.md and the approved preview.
-   The standard palette, radii, shadows and motion are switched off: only these tokens exist.
+/* The look, from design/README.md (the design rules) and the brand tokens (brand/tokens.css).
+   The standard palette, radii, shadows and animations are switched off: only the --nw-* tokens exist.
    Never change the case of text here. Labels in capitals are typed as capitals.
    src/look.test.ts builds this file and fails on anything outside the look. */
 
@@ -10,40 +10,66 @@
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 
+/* The brand tokens, edition 1.0 (27 Nov 2026). The list in design/README.md is the same, and a test
+   compares them. Nothing else is a colour in this app. */
+:root {
+  --nw-night: #131312;
+  --nw-paper: #f2f2ee;
+  --nw-yellow: #ffd400;
+  --nw-grey-1: #1b1b19;
+  --nw-grey-2: #2a2a27;
+  --nw-grey-3: #4a4a46;
+  --nw-grey-4: #73736e;
+  --nw-grey-5: #9c9c96;
+  --nw-grey-6: #c4c4bd;
+  --nw-grey-7: #deded8;
+  --nw-risk: #e5482d;
+  --nw-data-1: #cdb98a;
+  --nw-data-2: #8fa8cc;
+  --nw-data-3: #9db58c;
+  --nw-data-4: #7db3b3;
+  --nw-data-5: #b79bc4;
+  --nw-data-6: #cc917c;
+  --nw-sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --nw-mono: "Chivo Mono", ui-monospace, Menlo, monospace;
+  --nw-unit: 8px;
+  --nw-line: 1px;
+  --nw-radius: 0;
+  --nw-ease: cubic-bezier(0.2, 0, 0, 1);
+  --nw-fast: 180ms;
+  --nw-panel: 320ms;
+  --nw-sign: 420ms;
+}
+
 @theme {
-  /* Every colour of the look. The same list is in design/README.md, and a test compares them. */
+  /* Every colour of the look, by its token. Yellow is "needs you" and nothing else.
+     Risk is red, inside the product only. Data colours are for data, only when asked. */
   --color-*: initial;
-  --color-ground: #080510;
-  --color-panel: rgba(8, 5, 16, 0.86);
-  --color-line: rgba(244, 241, 251, 0.16);
-  --color-text: #f4f1fb;
-  --color-quiet: rgba(244, 241, 251, 0.62);
-  /* Label: the lowest step that may carry words. Faint: marks and switched-off controls only. */
-  --color-label: rgba(244, 241, 251, 0.5);
-  --color-faint: rgba(244, 241, 251, 0.34);
-  /* Surfaces that react: under the pointer, pressed, a group row, behind a dialog. */
-  --color-hover: rgba(244, 241, 251, 0.07);
-  --color-press: rgba(244, 241, 251, 0.12);
-  --color-band: rgba(244, 241, 251, 0.03);
-  --color-scrim: rgba(8, 5, 16, 0.6);
-  --color-scrim-drop: rgba(8, 5, 16, 0.72);
-  /* Cloud grey: dots and lines outside what is selected. */
-  --color-grey: rgb(141, 138, 150);
-  /* Violet: selected, where you are. Yellow: needs you, or happening now. Nothing else. */
-  --color-violet: #8e78e6;
-  --color-yellow: #ffd400;
-  /* Section colours: dots and section marks only. */
-  --color-section-1: #e8a562;
-  --color-section-2: #c097e6;
-  --color-section-3: #58c795;
-  --color-section-4: #6ba6f2;
-  --color-section-5: #ffffff;
-  --color-section-6: #e57c84;
-  --color-section-7: #46dcfa;
+  --color-night: var(--nw-night);
+  --color-paper: var(--nw-paper);
+  --color-yellow: var(--nw-yellow);
+  --color-grey-1: var(--nw-grey-1);
+  --color-grey-2: var(--nw-grey-2);
+  --color-grey-3: var(--nw-grey-3);
+  --color-grey-4: var(--nw-grey-4);
+  --color-grey-5: var(--nw-grey-5);
+  --color-grey-6: var(--nw-grey-6);
+  --color-grey-7: var(--nw-grey-7);
+  --color-risk: var(--nw-risk);
+  --color-data-1: var(--nw-data-1);
+  --color-data-2: var(--nw-data-2);
+  --color-data-3: var(--nw-data-3);
+  --color-data-4: var(--nw-data-4);
+  --color-data-5: var(--nw-data-5);
+  --color-data-6: var(--nw-data-6);
+
+  /* A motion that names no time takes these. */
+  --default-transition-duration: var(--nw-fast);
+  --default-transition-timing-function: var(--nw-ease);
 
   --font-*: initial;
-  --font-sans: "Chivo", system-ui, sans-serif;
-  --font-mono: "Chivo Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-sans: var(--nw-sans);
+  --font-mono: var(--nw-mono);
 
   --text-*: initial;
   --text-lbl: 11px;
@@ -91,8 +117,8 @@
   }
   body {
     overflow: hidden;
-    background: var(--color-ground);
-    color: var(--color-text);
+    background: var(--color-night);
+    color: var(--color-paper);
     font: 400 var(--text-name) / 1.4 var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -100,17 +126,17 @@
   #root {
     isolation: isolate;
   }
-  /* Focus from the keyboard: a 2 px violet line around the thing. */
+  /* Focus from the keyboard: a 2 px paper line around the thing. (call) */
   :focus-visible {
-    outline: 2px solid var(--color-violet);
+    outline: 2px solid var(--color-paper);
     outline-offset: 2px;
   }
   ::placeholder {
-    color: var(--color-label);
+    color: var(--color-grey-5);
   }
 }
 
-/* A label: Chivo Mono, small, spaced. The capitals are typed in the source. */
+/* A label: Chivo Mono (--nw-mono), small, spaced. The capitals are typed in the source. */
 @utility lbl {
   font: 500 var(--text-lbl) / 1 var(--font-mono);
   letter-spacing: 0.1em;
@@ -123,38 +149,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The mark of a section. The access service names its colour (data-color).
-   Only the seven section colours are drawn. Any other colour stays an empty square. */
+/* The mark of a section: an empty square with a grey line. Data colours are for data, and only when
+   asked, so no section colour is painted for now. The page sends no colour and no place. (call) */
 @utility section-mark {
   width: 12px;
   height: 12px;
-  border: 1px solid var(--color-faint);
-  &[data-color="#e8a562" i] {
-    border-color: var(--color-section-1);
-    background: var(--color-section-1);
-  }
-  &[data-color="#c097e6" i] {
-    border-color: var(--color-section-2);
-    background: var(--color-section-2);
-  }
-  &[data-color="#58c795" i] {
-    border-color: var(--color-section-3);
-    background: var(--color-section-3);
-  }
-  &[data-color="#6ba6f2" i] {
-    border-color: var(--color-section-4);
-    background: var(--color-section-4);
-  }
-  &[data-color="#ffffff" i] {
-    border-color: var(--color-section-5);
-    background: var(--color-section-5);
-  }
-  &[data-color="#e57c84" i] {
-    border-color: var(--color-section-6);
-    background: var(--color-section-6);
-  }
-  &[data-color="#46dcfa" i] {
-    border-color: var(--color-section-7);
-    background: var(--color-section-7);
-  }
+  border: 1px solid var(--color-grey-5);
 }

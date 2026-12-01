@@ -25,6 +25,8 @@ export type SentPassage = {
   lineTitle?: string;
   /** Task P10: a sibling piece of a table, added after the best 20. Logged apart from the sent ids. */
   extra?: boolean;
+  /** Task O1: "issuer: own" or "issuer: another firm (name)", shown after the block title when the switch is on. */
+  ownerTag?: string;
   /** The whole text of the passage (NFC). */
   body: string;
   /** The sentence blocks, in order. Each is an exact piece of `body`. */
@@ -119,7 +121,7 @@ export function searchResultBlock(p: SentPassage) {
   return {
     type: "search_result" as const,
     source: sourceOf(p),
-    title: p.lineTitle ?? p.title,
+    title: p.ownerTag ? `${p.lineTitle ?? p.title} · ${p.ownerTag}` : (p.lineTitle ?? p.title),
     content: p.blocks.map((text) => ({ type: "text" as const, text })),
     citations: { enabled: true },
   };

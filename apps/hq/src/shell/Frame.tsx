@@ -23,7 +23,7 @@ type Person = z.infer<typeof apiPerson>;
 function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof useSignOut> }) {
   return (
     <Menu.Root onOpenChange={(open) => open && out.reset()}>
-      <Menu.Trigger className="flex h-7 flex-none cursor-pointer items-center border border-line px-2 font-medium text-quiet hover:bg-hover data-[popup-open]:bg-press max-desk:w-7 max-desk:justify-center desk:max-w-[240px] desk:border-transparent">
+      <Menu.Trigger className="flex h-7 flex-none cursor-pointer items-center border border-grey-2 px-2 font-medium text-grey-6 hover:bg-grey-2 data-[popup-open]:bg-grey-3 max-desk:w-7 max-desk:justify-center desk:max-w-[240px] desk:border-transparent">
         {/* The phone has room for one letter, as it was typed. The whole name is still read out. */}
         <span className="max-desk:sr-only desk:truncate">{person.name}</span>
         <span className="desk:hidden" aria-hidden="true">
@@ -33,9 +33,9 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
       <Menu.Portal>
         {/* Beside the name, inside the bar: it never covers what the page offers. */}
         <Menu.Positioner side="left" align="center" sideOffset={8} className="z-10">
-          <Menu.Popup className="border border-line bg-ground outline-none">
+          <Menu.Popup className="border border-grey-2 bg-night outline-none">
             <Menu.Item
-              className="flex h-[26px] cursor-pointer items-center px-pad font-medium whitespace-nowrap -outline-offset-2 data-[highlighted]:bg-hover"
+              className="flex h-[26px] cursor-pointer items-center px-pad font-medium whitespace-nowrap -outline-offset-2 data-[highlighted]:bg-grey-2"
               onClick={() => out.mutate()}
             >
               Sign out
@@ -60,13 +60,13 @@ function MonthSpend() {
   return (
     <p
       title="Model and search cost this month across all Brains, against the month cap."
-      className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-quiet max-desk:hidden"
+      className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-grey-6 max-desk:hidden"
     >
       {/* One box for the line: a flex box would drop the space after the figure. */}
       <span>
         {/* Read out as "Spent this month: $37.59 of $150, Nov". The dot is only for the eye. */}
         <span className="sr-only">Spent this month: </span>
-        <b className="font-medium text-text">{spent(month.spent_usd)}</b>
+        <b className="font-medium text-paper">{spent(month.spent_usd)}</b>
         {month.cap_usd === null ? "" : ` of ${cap(month.cap_usd)}`}
         <span aria-hidden="true"> · </span>
         <span className="sr-only">, </span>
@@ -97,22 +97,22 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
           if (event.target.tagName !== "H1") moved.current = false;
         }}
       >
-        <header className="flex h-bar flex-none items-center justify-between gap-2 border-b border-line px-gutter desk:gap-6">
+        <header className="flex h-bar flex-none items-center justify-between gap-2 border-b border-grey-2 px-gutter desk:gap-6">
           <div className="flex min-w-0 items-center gap-2 desk:gap-3">
             <Link
               to="/"
               activeOptions={{ exact: true, includeSearch: false }}
               aria-label="HQ, home"
-              className="-mx-2 flex h-7 flex-none items-center gap-3 border-y-2 border-transparent px-2 hover:bg-hover aria-[current=page]:border-b-text"
+              className="-mx-2 flex h-7 flex-none items-center gap-3 border-y-2 border-transparent px-2 hover:bg-grey-2 aria-[current=page]:border-b-paper"
             >
               <Mark />
-              <span className="text-head leading-none font-extrabold tracking-[-0.01em] max-desk:hidden">
+              <span className="text-head leading-none font-medium tracking-[-0.01em] max-desk:hidden">
                 HQ
               </span>
             </Link>
             <nav
               aria-label="Places"
-              className="flex min-w-0 overflow-x-auto border-l border-line pl-2 [scrollbar-width:none] desk:ml-1.5 desk:pl-3.5"
+              className="flex min-w-0 overflow-x-auto border-l border-grey-2 pl-2 [scrollbar-width:none] desk:ml-1.5 desk:pl-3.5"
             >
               {PLACES.map((place) => (
                 <Link key={place.to} to={place.to} className={`${placeLink} px-[5px] desk:px-2.5`}>
@@ -129,12 +129,12 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
         {out.isError && (
           <p
             role="alert"
-            className="flex h-row flex-none items-center border-b border-line px-gutter"
+            className="flex h-row flex-none items-center border-b border-grey-2 px-gutter"
           >
             Sign out did not work.
           </p>
         )}
-        <main className="min-h-0 flex-1 overflow-auto [scrollbar-color:var(--color-line)_transparent] [scrollbar-width:thin]">
+        <main className="min-h-0 flex-1 overflow-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]">
           {children}
         </main>
         <Strip />

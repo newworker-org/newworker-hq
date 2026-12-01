@@ -37,6 +37,8 @@ import type {
   WorkerClaim,
   WrittenStep,
 } from "../data/index.js";
+import type { ExtraPassage } from "../data/links.js";
+import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
 import {
   type Answer,
@@ -50,7 +52,7 @@ import { attoToUsd, usdToAtto } from "../model/price.js";
 import type { Cards, Clock, ModelProvider } from "../platform/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
-import { queueFollowUps } from "./loop.js";
+import { ownerRound, queueFollowUps } from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 
@@ -109,8 +111,17 @@ export type AnswerTools = {
   retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
   /** Task P10: the other pieces of the tables these passages are pieces of, inside the asker's view, at most `cap`. */
   tablePieces(view: AskerView, passageIds: string[], cap: number): Promise<PacketPassage[]>;
+  /** Task O1: the issuer tag of each of these passages (only with owner_tag on). */
+  ownerTagOfPassages?(passageIds: string[]): Promise<Map<string, string | null>>;
   /** Task S3: the line of context of each of these passages (null: it has none). Only for the title of a block. */
   lineOfPassages(passageIds: string[]): Promise<Map<string, string | null>>;
+  /** Task P9: the old-against-new links the asker may see that touch these records (and the papers they lead to). */
+  linksSeenBy(view: AskerView, recordIds: string[]): Promise<PaperLink[]>;
+  /** Task P9: passages the asker may see, by id or by record, for the proof and the newer paper. */
+  extraPassages(
+    view: AskerView,
+    by: { ids?: string[]; recordIds?: string[]; limitPerRecord?: number },
+  ): Promise<ExtraPassage[]>;
   /** The question in the answer row the task's maker wrote. */
   question(answerId: string): Promise<string>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
@@ -306,6 +317,7 @@ async function workersWithoutModel(data: Data, workers: string[]): Promise<strin
 /** One tick of the loop. "only" takes that one task, or none (pnpm model:try, tests). */
 export async function tick(deps: LoopDeps, only?: string): Promise<TickResult> {
   await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
+  await ownerRound(deps);
   const reached = await runCapReached(deps.data);
   const all = Object.keys(deps.handlers);
   const workers = reached === null ? all : await workersWithoutModel(deps.data, all);
@@ -572,7 +584,13 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
         async findPassages(view, search) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.findPassages(brainId(), view, { mix: searchConfig.passages, ...search });
+          return data.findPassages(brainId(), view, {
+            mix: searchConfig.passages,
+            ...search,
+            ...(search.owner
+              ? { owner: { question: search.owner.question, b: searchConfig.ownerLift } }
+              : {}),
+          });
         },
         async meaningOf(texts) {
           // Any card may ask: the Answerer for an answer, the measurer for a test question. It is one step at price 0.
@@ -603,6 +621,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.tablePieces(brainId(), view, passageIds, cap);
         },
+        async ownerTagOfPassages(passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.ownerTags(brainId(), passageIds);
+        },
         async lineOfPassages(passageIds) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
@@ -624,6 +647,16 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
               }),
             ]),
           );
+        },
+        async linksSeenBy(view, recordIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.linksSeenBy(brainId(), view, recordIds);
+        },
+        async extraPassages(view, by) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.extraPassages(brainId(), view, by);
         },
         async question(answerId) {
           await ready();

@@ -13,6 +13,7 @@
 import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
+import type { AskerView } from "./answer.js";
 import {
   answerOfTask,
   factLists,
@@ -30,6 +31,9 @@ import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
+import { extraPassages, linksSeenBy } from "./links.js";
+import { replaceWordPassages, scanRecords } from "./links-scan.js";
+import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import {
   endRun,
@@ -74,7 +78,8 @@ import {
   spentBetween,
   writeStep,
 } from "./money.js";
-import { countPassages, findPassages, passageLists, tablePieces } from "./passages.js";
+import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
+import { countPassages, findPassages, ownerLifted, passageLists, tablePieces } from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -103,7 +108,7 @@ import {
 } from "./runs.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { asLogin, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
+import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type {
@@ -268,6 +273,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
 
+    ownKeysOf: (brainId: string) =>
+      work(pool, (tx) =>
+        inBrain(tx, brainId, async () => [...(await ownerRead(tx, brainId, [])).own]),
+      ),
+    scanRecords: (brainId: string) => work(pool, (tx) => scanRecords(tx, brainId)),
+    replaceWordPassages: (brainId: string, recordIds: string[] | null) =>
+      work(pool, (tx) => replaceWordPassages(tx, brainId, recordIds)),
+    writeLink: (brainId: string, link: NewLink) => work(pool, (tx) => writeLink(tx, brainId, link)),
     brainBySlug: (slug: string) => work(pool, (tx) => brainBySlug(tx, slug)),
 
     seenBefore: (brainId: string, sha256: string) =>
@@ -461,6 +474,18 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     staleFileRecords: (brainId: string) => work(pool, (tx) => staleFileRecords(tx, brainId)),
     passagesForLine: (brainId: string, options: Parameters<typeof passagesForLine>[2]) =>
       work(pool, (tx) => passagesForLine(tx, brainId, options)),
+    /** Task O1: the records whose owner is not found yet (or for another file), and the write of what was found. */
+    recordsForOwner: (brainId: string, o: Parameters<typeof recordsForOwner>[2]) =>
+      work(pool, (tx) => recordsForOwner(tx, brainId, o)),
+    writeOwners: (brainId: string, rows: Parameters<typeof writeOwners>[2]) =>
+      work(pool, (tx) => writeOwners(tx, brainId, rows)),
+    ownerTags: (brainId: string, ids: string[]) => work(pool, (tx) => ownerTags(tx, brainId, ids)),
+    /** Task O1, for the measure: a mixed list with the lift of whose paper it is. */
+    ownerLifted: (
+      brainId: string,
+      fused: Parameters<typeof ownerLifted>[2],
+      owner: Parameters<typeof ownerLifted>[3],
+    ) => work(pool, (tx) => inBrain(tx, brainId, () => ownerLifted(tx, brainId, fused, owner))),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */
@@ -500,6 +525,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     notesOfTask: (taskId: string) => work(pool, (tx) => notesOfTask(tx, taskId)),
     factsOfPassages: (brainId: string, passageIds: string[]) =>
       work(pool, (tx) => factsOfPassages(tx, brainId, passageIds)),
+    linksSeenBy: (brainId: string, view: AskerView, recordIds: string[]) =>
+      work(pool, (tx) => linksSeenBy(tx, brainId, view, recordIds)),
+    extraPassages: (
+      brainId: string,
+      view: AskerView,
+      by: { ids?: string[]; recordIds?: string[]; limitPerRecord?: number },
+    ) => work(pool, (tx) => extraPassages(tx, brainId, view, by)),
     retiredQuotes: (brainId: string, passageIds: string[]) =>
       work(pool, (tx) => retiredQuotes(tx, brainId, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>

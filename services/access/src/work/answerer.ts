@@ -7,6 +7,8 @@
 
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
+import { linkNotes } from "../links/answer-side.js";
+import { OWNER_RULE } from "../load/owner.js";
 import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
 import {
   isTablePiece,
@@ -170,6 +172,8 @@ export const answerer: Handler = async (task, card, tools) => {
       words: passageWords(sorted),
       meaning: prepared.vectors,
       alsoWords: prepared.alsoWords,
+      // Task O1: the question's own text, for the lift of whose paper it is (off while owner_lift is 0).
+      owner: { question, b: 0 },
     }),
   );
 
@@ -215,6 +219,19 @@ export const answerer: Handler = async (task, card, tools) => {
       sent.filter((p) => p.extra).map((p) => p.id),
     ),
   });
+  // Task P9: notes on old and new papers, and at most 2 extra passages (the proof, the newer paper's best). The
+  // "sent" note above keeps the best-20 ids as they were; the extras are logged apart.
+  const linkAdd = await lap("links", () => linkNotes(tools, view, question, ordered, sent));
+  if (linkAdd.extras.length > 0) {
+    sent.push(...linkAdd.extras);
+    await tools.step({
+      kind: "note",
+      verb: "extra",
+      target: "passages",
+      state: "ok",
+      message: { passages: linkAdd.extras.map((p) => p.id) },
+    });
+  }
   // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
   // check are what they were. Task P10: with "table_header" the same for table pieces only, so every piece of a split
   // table carries its header.
@@ -229,6 +246,10 @@ export const answerer: Handler = async (task, card, tools) => {
       const line = lines.get(p.id);
       if (line) p.lineTitle = line;
     }
+  }
+  if (tools.search.ownerTag && tools.brain.answers.ownerTagOfPassages && sent.length > 0) {
+    const tags = await tools.brain.answers.ownerTagOfPassages(sent.map((p) => p.id));
+    for (const p of sent) p.ownerTag = tags.get(p.id) ?? undefined;
   }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
@@ -251,12 +272,13 @@ export const answerer: Handler = async (task, card, tools) => {
         {
           job: "answer",
           target: "question",
-          system: ANSWER_SYSTEM,
+          system: tools.search.ownerTag ? `${ANSWER_SYSTEM}\n${OWNER_RULE}` : ANSWER_SYSTEM,
           messages: [
             {
               role: "user",
               content: [
                 ...sent.map(searchResultBlock),
+                ...linkAdd.notes.map((text) => ({ type: "text" as const, text })),
                 { type: "text", text: `Question: ${question}` },
               ],
             },
