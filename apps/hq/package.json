@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@assistant-ui/react": "^0.15.38",
     "@base-ui/react": "^1.9.0",
     "@fontsource/archivo": "^5.3.0",
     "@fontsource/chivo-mono": "^5.3.0",

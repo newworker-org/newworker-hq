@@ -11,6 +11,7 @@ import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
 import { Gate } from "./shell/Gate.js";
+import { Trial } from "./trial/Trial.js";
 
 const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
 const at = <const P extends string>(path: P, component: () => ReactNode) =>
@@ -18,7 +19,13 @@ const at = <const P extends string>(path: P, component: () => ReactNode) =>
 
 const brain = createRoute({ getParentRoute: () => root, path: "brains/$slug", component: Brain });
 
-const routeTree = root.addChildren([at("/", Home), at("brains", Brains), brain, at("live", Live)]);
+const routeTree = root.addChildren([
+  at("/", Home),
+  at("brains", Brains),
+  brain,
+  at("live", Live),
+  at("trial", Trial),
+]);
 
 export function makeRouter(history?: RouterHistory) {
   // "/BRAINS" is no place. Addresses are read exactly as written.
