@@ -37,6 +37,8 @@ export type ShareHeader = {
   build: string;
   share: string;
   count: number;
+  /** Task S3: how the text was made, "line-1" for a line of context in front. Left out: the body alone. */
+  textBuild?: string;
 };
 export type ShareLine = { id: string; hash: string; text: string };
 export type VectorsHeader = {
@@ -91,7 +93,7 @@ export function writeShares(
   dir: string,
   rows: ShareLine[],
   shares: number,
-  meta: { model: string; build: string },
+  meta: { model: string; build: string; textBuild?: string },
 ): { written: { share: string; count: number }[]; leftOut: number } {
   if (!Number.isInteger(shares) || shares < 1)
     throw new Error("the number of shares must be 1 or more");

@@ -56,7 +56,13 @@ export type LinePassage = {
 export async function passagesForLine(
   tx: Tx,
   brainId: string,
-  options: { after: string | null; limit: number; recordIds: string[] | null },
+  options: {
+    after: string | null;
+    limit: number;
+    recordIds: string[] | null;
+    /** Only these passages (the import's check of a line share). */
+    ids?: string[] | null;
+  },
 ): Promise<LinePassage[]> {
   return inBrain(tx, brainId, () =>
     tx.query<LinePassage>(
@@ -70,8 +76,16 @@ export async function passagesForLine(
                              order by q.page nulls first, q.start_char nulls first, q.id limit 1) f on true
         where c.brain_id = $1 and ($2::uuid is null or c.id > $2::uuid)
           and ($5::uuid[] is null or c.record_id = any($5::uuid[]))
+          and ($6::uuid[] is null or c.id = any($6::uuid[]))
         order by c.id limit $3`,
-      [brainId, options.after, options.limit, MEANING_TEXT_CHARS, options.recordIds],
+      [
+        brainId,
+        options.after,
+        options.limit,
+        MEANING_TEXT_CHARS,
+        options.recordIds,
+        options.ids ?? null,
+      ],
     ),
   );
 }

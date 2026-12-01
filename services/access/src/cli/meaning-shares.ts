@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { createData } from "../data/index.js";
+import { LINE_BUILD, lineText, passageLine } from "../load/line.js";
 import {
   existingShares,
   importVectors,
@@ -28,6 +29,8 @@ const USAGE = [
   "  pnpm meaning:shares export <brain-slug> --dir <folder> [--shares <n>]",
   "  pnpm meaning:shares work <share number> --dir <folder> [--max-minutes <n>] [--url <meaning server>]",
   "  pnpm meaning:shares import <brain-slug> --dir <folder> [--share <share-NNN>]...",
+  "  Task S3: add --line to export and to import (a line of context in front of each passage, a whole swap:",
+  "  export then takes every passage, or --records <tags.tsv> --kinds original,look-alike). Use a folder of its own.",
 ];
 const PAGE = 1000;
 
@@ -48,6 +51,28 @@ export function meaningBuild(): string {
       .split("\n")[0]
       ?.trim() ?? ""
   );
+}
+
+/** The record ids of a tag list (a .tsv: record id, kind, ...) for the kinds named; null when no list is given. */
+function recordsOf(
+  tsv: string | null,
+  kinds: string | null,
+  say: (line: string) => void,
+): string[] | null | "stop" {
+  if (!tsv) return null;
+  const want = (kinds ?? "").split(",").filter((k) => k !== "");
+  if (want.length === 0) {
+    say("--records needs --kinds (for example original,look-alike). Nothing was done.");
+    return "stop";
+  }
+  const ids = readFileSync(tsv, "utf8")
+    .split("\n")
+    .slice(1)
+    .map((l) => l.split("\t"))
+    .filter((c) => c[0] && want.includes(c[1] ?? ""))
+    .map((c) => c[0] as string);
+  say(`records: ${ids.length} of kinds ${want.join(", ")}`);
+  return ids;
 }
 
 export async function meaningShares(
@@ -130,6 +155,36 @@ export async function meaningShares(
       const rows: ShareLine[] = [];
       let empty = 0;
       let after: string | null = null;
+      if (argv.includes("--line")) {
+        const recordIds = recordsOf(flag("--records"), flag("--kinds"), say);
+        if (recordIds === "stop") return 2;
+        for (;;) {
+          const page = await data.passagesForLine(brain.id, { after, limit: PAGE, recordIds });
+          if (page.length === 0) break;
+          after = page[page.length - 1]?.id ?? null;
+          for (const p of page) {
+            const text = lineText(
+              passageLine({
+                title: p.title,
+                context: p.context,
+                firstBody: p.firstBody,
+                docDate: p.docDate,
+                dateBasis: p.dateBasis,
+              }),
+              p.body,
+            );
+            if (p.body.trim() === "") empty++;
+            else rows.push({ id: p.id, hash: textHash(text), text });
+          }
+        }
+        const out = writeShares(dir, rows, shares, { model, build, textBuild: LINE_BUILD });
+        for (const w of out.written) say(`${w.share}: ${w.count} passages`);
+        say(
+          `${rows.length} passages with the line (${LINE_BUILD}): ${out.written.reduce((n, w) => n + w.count, 0)} put in new shares, ` +
+            `${out.leftOut} already in a share, ${empty} empty and left out.`,
+        );
+        return 0;
+      }
       for (;;) {
         const page = await data.rowsWithoutMeaning(brain.id, "passages", {
           after,
@@ -159,7 +214,29 @@ export async function meaningShares(
       dir,
       model,
       build,
-      texts: (ids) => data.passageTexts(brain.id, ids),
+      texts: argv.includes("--line")
+        ? async (ids) =>
+            (
+              await data.passagesForLine(brain.id, {
+                after: null,
+                limit: ids.length,
+                recordIds: null,
+                ids,
+              })
+            ).map((p) => ({
+              id: p.id,
+              text: lineText(
+                passageLine({
+                  title: p.title,
+                  context: p.context,
+                  firstBody: p.firstBody,
+                  docDate: p.docDate,
+                  dateBasis: p.dateBasis,
+                }),
+                p.body,
+              ),
+            }))
+        : (ids) => data.passageTexts(brain.id, ids),
       write: (rows) => data.writeMeanings(brain.id, "passages", rows),
       say,
       ...(only.length > 0 ? { shares: only } : {}),
