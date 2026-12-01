@@ -73,7 +73,7 @@ export async function writeLink(tx: Tx, brainId: string, l: NewLink): Promise<Li
       );
       const id = made[0]?.id;
       if (!id) throw new Error("the paper thing was not written");
-      // Written once: only where it is not there yet. O1 writes `issuer` into the same column; this keeps it.
+      // Written once: only where it is not there yet. O1 writes `owner` into the same column; this keeps it.
       await tx.query(
         `update record set meta = meta || jsonb_build_object('paper_thing', $3::text)
           where brain_id = $1 and id = $2 and not (meta ? 'paper_thing')`,

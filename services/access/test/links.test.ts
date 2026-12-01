@@ -73,9 +73,9 @@ describe("replace phrases", () => {
 
 describe("owner rule", () => {
   const names = ["Örnek Foo A.Ş."];
-  const own = judgeOwner({ issuer: "ÖRNEK FOO Anonim Şirketi" }, names);
-  const other = judgeOwner({ issuer: "Örnek Bar Ltd. Şti." }, names);
-  const other2 = judgeOwner({ issuer: "Örnek Baz Ltd. Şti." }, names);
+  const own = judgeOwner({ owner: { names: ["ÖRNEK FOO Anonim Şirketi"], bodies: [] } }, names);
+  const other = judgeOwner({ owner: { names: ["Örnek Bar Ltd. Şti."], bodies: [] } }, names);
+  const other2 = judgeOwner({ owner: { names: ["Örnek Baz Ltd. Şti."], bodies: [] } }, names);
   const unk = judgeOwner({}, names);
   it("is three ways", () => {
     expect([own.owner, other.owner, unk.owner]).toEqual(["own", "other", "unknown"]);
@@ -111,11 +111,11 @@ describe("finding links", () => {
   });
   it("does not link a look-alike of another company", () => {
     const a = rec("a", {
-      meta: { issuer: "Örnek Foo A.Ş." },
+      meta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
       firstBody: "Örnek Fiyat Listesi Yönergesi Sürüm 1.0. Fiyat ve indirim kurallarını gösterir.",
     });
     const b = rec("b", {
-      meta: { issuer: "Örnek Bar Ltd. Şti." },
+      meta: { owner: { names: ["Örnek Bar Ltd. Şti."], bodies: [] } },
       firstBody: "Örnek Fiyat Listesi Yönergesi Sürüm 2.0. Fiyat ve indirim kurallarını gösterir.",
     });
     const r = findLinks({ records: [a, b], replacePassages: [], brainNames: ["Örnek Foo A.Ş."] });
@@ -223,13 +223,13 @@ describe("the sentence", () => {
   });
   it("forgets a link the owner rule no longer allows", () => {
     const mine = l("a", "b", {
-      oldMeta: { issuer: "Örnek Foo A.Ş." },
-      newMeta: { issuer: "Örnek Foo A.Ş." },
+      oldMeta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
+      newMeta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
       brainNames: ["Örnek Foo A.Ş."],
     });
     const gone = l("a", "b", {
-      oldMeta: { issuer: "Örnek Foo A.Ş." },
-      newMeta: { issuer: "Örnek Bar Ltd." },
+      oldMeta: { owner: { names: ["Örnek Foo A.Ş."], bodies: [] } },
+      newMeta: { owner: { names: ["Örnek Bar Ltd."], bodies: [] } },
       brainNames: ["Örnek Foo A.Ş."],
     });
     expect(allowedLinks([mine, gone])).toEqual([mine]);
