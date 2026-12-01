@@ -277,8 +277,8 @@ describe("a run", () => {
         (l) => said.push(l),
       ),
     ).toBe(0);
-    // deep, the Answerer's own, then the one exact check of the first question
-    expect(calls.map((c) => c.depth)).toEqual([500, undefined, 500]);
+    // deep, the one exact check of the first question, then the Answerer's own
+    expect(calls.map((c) => c.depth)).toEqual([500, 500, undefined]);
     const got = load(readFileSync(ranksPathOf(qfile, "idx"), "utf8")) as {
       results: QuestionRanks[];
     };
