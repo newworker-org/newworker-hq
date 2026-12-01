@@ -258,6 +258,8 @@ export async function importVectors(input: {
   texts: (ids: string[]) => Promise<{ id: string; text: string }[]>;
   write: (rows: { id: string; vector: string }[]) => Promise<number>;
   say: (line: string) => void;
+  /** Only these shares' folders (for example "share-005"). Left out: every folder under vectors. */
+  shares?: string[];
 }): Promise<ImportResult> {
   const result: ImportResult = {
     written: 0,
@@ -267,6 +269,7 @@ export async function importVectors(input: {
   const root = join(input.dir, "vectors");
   if (!existsSync(root)) return result;
   for (const share of readdirSync(root).sort()) {
+    if (input.shares && !input.shares.includes(share)) continue;
     const folder = join(root, share);
     for (const f of readdirSync(folder).sort()) {
       if (!f.endsWith(".jsonl")) continue;
