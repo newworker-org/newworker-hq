@@ -14,6 +14,10 @@ rewrite_words: true
 # instead of the record title and date. Only the block's title changes. The text of a passage, the quote check and the
 # number and date check do not read the line. Judged only in the exam run.
 passage_line: false
+# Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
+# names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
+# There is no penalty. Fixed grid, set before any run: 0, 1/60, 1/40, 1/30 (services/access/src/load/owner.ts).
+owner_lift: 0
 # The mix, for facts and for passages each. A list's term is its weight / (k + rank). Meaning lists weigh 1;
 # "word_weight" is the weight of the word list. 1 = equal. 0 = meaning order only. k is the mix constant.
 facts:

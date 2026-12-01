@@ -164,6 +164,8 @@ export const answerer: Handler = async (task, card, tools) => {
       words: passageWords(sorted),
       meaning: prepared.vectors,
       alsoWords: prepared.alsoWords,
+      // Task O1: the question's own text, for the lift of whose paper it is (off while owner_lift is 0).
+      owner: { question, b: 0 },
     }),
   );
 

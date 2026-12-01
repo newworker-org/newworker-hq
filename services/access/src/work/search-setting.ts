@@ -20,6 +20,8 @@ export type SearchConfig = {
   rewriteWords: boolean;
   /** Task S3: the block's title is the line of context (load/line.ts) instead of the record title and date. */
   passageLine: boolean;
+  /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
+  ownerLift: number;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -32,6 +34,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   rewrites: false,
   rewriteWords: false,
   passageLine: false,
+  ownerLift: 0,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

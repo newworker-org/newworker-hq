@@ -570,7 +570,13 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
         async findPassages(view, search) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.findPassages(brainId(), view, { mix: searchConfig.passages, ...search });
+          return data.findPassages(brainId(), view, {
+            mix: searchConfig.passages,
+            ...search,
+            ...(search.owner
+              ? { owner: { question: search.owner.question, b: searchConfig.ownerLift } }
+              : {}),
+          });
         },
         async meaningOf(texts) {
           // Any card may ask: the Answerer for an answer, the measurer for a test question. It is one step at price 0.

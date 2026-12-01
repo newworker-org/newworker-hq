@@ -35,7 +35,7 @@ const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
-  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>]",
+  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>] [--owner-b <0, 0.0167, 0.025 or 0.0333>]",
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
@@ -68,6 +68,7 @@ const FLAGS = [
   "--cap",
   "--after",
   "--flags-from",
+  "--owner-b",
 ];
 
 export async function engineMeasure(
@@ -267,6 +268,7 @@ async function freeFound(
         sections: a.sections,
         tags,
         label: a.v.get("--label"),
+        ownerB: a.v.has("--owner-b") ? Number(a.v.get("--owner-b")) : undefined,
       },
       say,
     );
