@@ -18,6 +18,11 @@ export type SentPassage = {
   id: string;
   /** The block's title: the file name and the document's date. */
   title: string;
+  /**
+   * Task S3: the line of context, shown as the block's title when the search setting asks for it. Never part of the
+   * text, never quotable: the quote check reads `body` only, and the number and date check still reads `title`.
+   */
+  lineTitle?: string;
   /** The whole text of the passage (NFC). */
   body: string;
   /** The sentence blocks, in order. Each is an exact piece of `body`. */
@@ -98,7 +103,7 @@ export function searchResultBlock(p: SentPassage) {
   return {
     type: "search_result" as const,
     source: sourceOf(p),
-    title: p.title,
+    title: p.lineTitle ?? p.title,
     content: p.blocks.map((text) => ({ type: "text" as const, text })),
     citations: { enabled: true },
   };

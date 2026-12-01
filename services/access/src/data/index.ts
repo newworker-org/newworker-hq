@@ -51,6 +51,7 @@ import {
 import {
   type MeaningKind,
   meaningCounts,
+  passagesForLine,
   passageTexts,
   rowsWithoutMeaning,
   writeMeanings,
@@ -458,6 +459,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       facts: Parameters<typeof writeTitleFacts>[3],
     ) => work(pool, (tx) => writeTitleFacts(tx, brainId, section, facts)),
     staleFileRecords: (brainId: string) => work(pool, (tx) => staleFileRecords(tx, brainId)),
+    passagesForLine: (brainId: string, options: Parameters<typeof passagesForLine>[2]) =>
+      work(pool, (tx) => passagesForLine(tx, brainId, options)),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */

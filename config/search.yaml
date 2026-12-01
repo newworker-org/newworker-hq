@@ -9,6 +9,11 @@ rewrites: true
 # Each rewrite is also searched by its words (one more word list each, at the word weight). The Q1 grid
 # (reports/s2.md) picked: word weight 1, k 20, rewrites by meaning and by words, no cut-word list.
 rewrite_words: true
+# Task S3 (off by default): the title of each passage sent to the answer model is the line of context
+# (the file's title, headings, the body or company named near the top, a stated date: services/access/src/load/line.ts)
+# instead of the record title and date. Only the block's title changes. The text of a passage, the quote check and the
+# number and date check do not read the line. Judged only in the exam run.
+passage_line: false
 # The mix, for facts and for passages each. A list's term is its weight / (k + rank). Meaning lists weigh 1;
 # "word_weight" is the weight of the word list. 1 = equal. 0 = meaning order only. k is the mix constant.
 facts:

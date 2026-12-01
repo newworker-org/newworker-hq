@@ -121,6 +121,7 @@ describe("config/search.yaml", () => {
       meaning: true,
       rewrites: true,
       rewriteWords: false,
+      passageLine: false,
       facts: { wordWeight: 0.25, k: 20 },
       passages: { wordWeight: 0.5, k: 60 },
     });
