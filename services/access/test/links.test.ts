@@ -392,3 +392,108 @@ describe("rules that must bite", () => {
     expect(text).toContain('by "Liste C"');
   });
 });
+
+describe("the Answerer's link notes (links/answer-side.ts)", () => {
+  it("tells the chain sentence for a sent paper, and adds the proof passage as an extra", async () => {
+    const { linkNotes } = await import("../src/links/answer-side.js");
+    const mk = (o: string, n: string, ot: string, nt: string, d: string): PaperLink => ({
+      oldRecordId: o,
+      newRecordId: n,
+      oldTitle: ot,
+      newTitle: nt,
+      date: d,
+      proofPassageId: `proof-${n}`,
+      checked: true,
+      ownKeys: [],
+    });
+    const links = [
+      mk("a", "b", "Liste A", "Liste B", "2024-01-01"),
+      mk("b", "c", "Liste B", "Liste C", "2025-01-01"),
+    ];
+    const tools = {
+      brain: {
+        answers: {
+          linksSeenBy: async () => links,
+          extraPassages: async () => [
+            {
+              id: "proof-c",
+              recordId: "c",
+              title: "Liste C",
+              docDate: null,
+              body: "Liste C geçerlidir ve öncekilerin yerine geçer.",
+              anchors: [],
+            },
+          ],
+        },
+      },
+    } as unknown as Parameters<typeof linkNotes>[0];
+    const ordered = [
+      {
+        id: "pa",
+        recordId: "a",
+        recordTitle: "Liste A",
+        recordDate: null,
+        body: "Liste A metni burada.",
+        anchors: [],
+        score: 1,
+      },
+    ];
+    const sent = [
+      { index: 0, id: "pa", title: "Liste A", body: "x", blocks: ["x"], anchors: [], retired: [] },
+    ];
+    const add = await linkNotes(
+      tools,
+      { level: 2, sections: ["D"] },
+      "güncel liste hangisi",
+      ordered,
+      sent,
+    );
+    expect(add.notes).toHaveLength(1);
+    expect(add.notes[0]).toContain('paper "Liste A"');
+    expect(add.notes[0]).toContain('through "Liste B"');
+    expect(add.notes[0]).toContain('by "Liste C"');
+    expect(add.extras.map((p) => p.id)).toEqual(["proof-c"]);
+    expect(add.extras[0]?.index).toBe(1);
+  });
+  it("says nothing when no sent paper has a link", async () => {
+    const { linkNotes } = await import("../src/links/answer-side.js");
+    const tools = {
+      brain: { answers: { linksSeenBy: async () => [], extraPassages: async () => [] } },
+    } as unknown as Parameters<typeof linkNotes>[0];
+    const add = await linkNotes(
+      tools,
+      { level: 2, sections: ["D"] },
+      "q",
+      [
+        {
+          id: "p",
+          recordId: "r",
+          recordTitle: "t",
+          recordDate: null,
+          body: "b",
+          anchors: [],
+          score: 1,
+        },
+      ],
+      [],
+    );
+    expect(add).toEqual({ notes: [], extras: [] });
+  });
+});
+
+describe("the Answerer calls the link notes", () => {
+  it("answerer.ts calls linkNotes before the line titles and puts the notes in the question message", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../src/work/answerer.ts", import.meta.url), "utf8");
+    const call = src.indexOf("linkNotes(tools, view, question, ordered, sent)");
+    expect(call).toBeGreaterThan(0);
+    expect(call).toBeLessThan(src.indexOf("lineOfPassages("));
+    expect(src).toContain("linkAdd.notes.map");
+    expect(src).toContain("sent.push(...linkAdd.extras)");
+  });
+  it("answer-side.ts tells the chain sentence", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../src/links/answer-side.ts", import.meta.url), "utf8");
+    expect(src).toContain("chainSentence(newest)");
+  });
+});
