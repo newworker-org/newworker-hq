@@ -61,6 +61,10 @@ beforeAll(async () => {
   await makeRecord("newA", "Örnek Liste Sürüm 2", 1, "D");
   await makeRecord("hiB", "Örnek Gizli Liste Sürüm 3", 4, "D");
   await makeRecord("otherArea", "Örnek Liste Sürüm 4", 1, "B");
+  await makeRecord("raceOld", "Örnek Yarış Liste Sürüm 1", 1, "D");
+  await makeRecord("raceNew1", "Örnek Yarış Liste Sürüm 2", 1, "D");
+  await makeRecord("raceNew2", "Örnek Yarış Liste Sürüm 3", 1, "D");
+  await makeRecord("raceNew3", "Örnek Yarış Liste Sürüm 4", 1, "D");
   await makeRecord("secretOld", "Örnek Sır Liste Sürüm 1", 4, "D");
   await makeRecord("secretNew", "Örnek Sır Liste Sürüm 2", 4, "D");
   for (const [i, phrase] of PHRASES.entries())
@@ -172,5 +176,28 @@ describe("writing and reading links", () => {
     for (const [i, phrase] of PHRASES.entries()) {
       expect(found.has(pas[`ph${i}`] as string), phrase).toBe(true);
     }
+  });
+
+  it("two links written at once for one record leave no paper thing that no record names", async () => {
+    await Promise.all(
+      ["raceNew1", "raceNew2", "raceNew3"].map((n) => data.writeLink(brain, link("raceOld", n))),
+    );
+    const things = await asOwner<{ n: number }>(
+      "select count(*)::int as n from thing where brain_id = $1 and name = $2",
+      [brain, "Örnek Yarış Liste Sürüm 1"],
+      true,
+    );
+    expect(things[0]?.n).toBe(1);
+    const meta = await asOwner<{ t: string }>(
+      "select meta->>'paper_thing' as t from record where id = $1",
+      [rec.raceOld],
+      true,
+    );
+    const named = await asOwner<{ n: number }>(
+      "select count(*)::int as n from thing t where t.brain_id = $1 and t.id::text = $2",
+      [brain, meta[0]?.t],
+      true,
+    );
+    expect(named[0]?.n).toBe(1);
   });
 });
