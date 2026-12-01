@@ -29,11 +29,11 @@ const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length;
 /** A title that is a code or a date and says nothing: under 8 letters. */
 export const isCodeTitle = (title: string) => letters(title) < 8;
 
-const GOLD_FORMS =
+export const GOLD_FORMS =
   "A\\.?\\s?Ş\\.?|Anonim Şirketi|Limited Şirketi|Ltd\\.?(?:\\s?Şti\\.?)?|Holding|GmbH|Inc\\.?|San\\.? ve Tic\\.?";
-const BODY_FORMS =
+export const BODY_FORMS =
   "Üniversitesi|ÜNİVERSİTESİ|Bakanlığı|BAKANLIĞI|Belediyesi|BELEDİYESİ|Başkanlığı|BAŞKANLIĞI|Kurumu|KURUMU|Müdürlüğü|MÜDÜRLÜĞÜ|Kurulu|KURULU";
-const WORD = "\\p{Lu}[\\p{L}\\p{N}'’.&-]*";
+export const WORD = "\\p{Lu}[\\p{L}\\p{N}'’.&-]*";
 // One to five capitalised words, then a company form (or, second choice, a body form).
 const COMPANY = new RegExp(`((?:${WORD}\\s+){1,5}(?:${GOLD_FORMS}))(?![\\p{L}])`, "u");
 const BODY = new RegExp(`((?:${WORD}\\s+){0,4}(?:${BODY_FORMS}))(?![\\p{L}])`, "u");

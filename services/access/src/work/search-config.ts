@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { Mix } from "../data/fuse.js";
+import { OWNER_GRID } from "../load/owner.js";
 import { httpMeaning, type MeaningProvider } from "../model/meaning.js";
 import type { SearchConfig } from "./search-setting.js";
 
@@ -31,6 +32,14 @@ const shape = z
     rewrites: z.boolean(),
     rewrite_words: z.boolean().default(false),
     passage_line: z.boolean().default(false),
+    owner_tag: z.boolean().default(false),
+    owner_lift: z
+      .number()
+      .default(0)
+      .refine((x) => OWNER_GRID.some((g) => Math.abs(g - x) < 1e-9), {
+        message:
+          "owner_lift must be one of 0, 1/60, 1/40, 1/30 (0, 0.016666666666666666, 0.025, 0.03333333333333333)",
+      }),
     facts: mix,
     passages: mix,
     second_sort: secondSort.default({ mode: "off", depth: 100, cut_chars: 0 }),
@@ -47,6 +56,8 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     rewrites: c.rewrites,
     rewriteWords: c.rewrite_words,
     passageLine: c.passage_line,
+    ownerLift: c.owner_lift,
+    ownerTag: c.owner_tag,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {

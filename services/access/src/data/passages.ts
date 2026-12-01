@@ -17,9 +17,11 @@
 // link bonus. Ties: the record's own date (newer first, none last), then the id.
 // SQL takes parameters only.
 
+import { leanAllowed, leanOf, liftList } from "../load/owner.js";
 import { fold, LATIN_FROM, LATIN_TO, latinSql, unmark } from "../work/fold.js";
 import { type AskerView, asVectors } from "./answer.js";
-import { DEFAULT_MIX, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js";
+import { DEFAULT_MIX, type Fused, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js";
+import { ownerRead, tiersOf } from "./owner.js";
 import { inBrain, type Tx } from "./tx.js";
 import { nearestSql, wordQueries } from "./word-query.js";
 
@@ -130,6 +132,8 @@ export type PassageSearch = {
    * PASSAGE_FETCH_CAP for the word lists and MEANING_DEPTH for the meaning lists, as the Answerer has always asked.
    */
   depth?: number;
+  /** Task O1: the question's text and the lift strength. Left out, or b 0: the mix is as it was. */
+  owner?: { question: string; b: number };
 };
 
 /** The lists a passage search ranks, before they are mixed: the measure (task S2) mixes them its own ways. */
@@ -568,11 +572,12 @@ export async function findPassages(
       fallbacks: lists.fallbacks,
     };
     if (vectors.length === 0) return { passages: lists.words, ...info };
-    const mixed = fuse(
+    const fused = fuse(
       [lists.words.map((p) => p.id), ...lists.also.map((l) => l.map((p) => p.id))],
       lists.meanings,
       search.mix ?? DEFAULT_MIX,
     );
+    const mixed = await ownerLifted(tx, brainId, fused, search.owner);
     const have = new Map([...lists.words, ...lists.also.flat()].map((p) => [p.id, p]));
     const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
     if (missing.length > 0) {
@@ -595,6 +600,24 @@ export async function findPassages(
       ...info,
     };
   });
+}
+
+/** Task O1: the mix with the lift of whose paper it is (./owner.ts). Off (no setting, or b 0): the list as it is. */
+export async function ownerLifted(
+  tx: Tx,
+  brainId: string,
+  fused: Fused[],
+  owner: PassageSearch["owner"],
+): Promise<Fused[]> {
+  if (!owner || owner.b <= 0 || fused.length === 0) return fused;
+  const read = await ownerRead(
+    tx,
+    brainId,
+    fused.map((f) => f.id),
+  );
+  if (!leanAllowed(read.kind, read.state)) return fused;
+  const lean = leanOf(owner.question, read.own, [...read.metas.values()]);
+  return liftList(fused, tiersOf(read), lean, owner.b);
 }
 
 /** What the rule keeps from the Brain's passages for this asker, and what it hides and why. */

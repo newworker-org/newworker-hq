@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { createMeasureData } from "../data/measure.js";
 import { FIXED_SEED } from "../exam/random.js";
+import { gridValue } from "../load/owner.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { labelOf, ranks } from "../measure/ranks.js";
@@ -35,7 +36,7 @@ const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
-  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>]",
+  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>] [--owner-b <0, 0.0167, 0.025 or 0.0333>]",
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
@@ -68,6 +69,7 @@ const FLAGS = [
   "--cap",
   "--after",
   "--flags-from",
+  "--owner-b",
 ];
 
 export async function engineMeasure(
@@ -231,6 +233,13 @@ async function freeFound(
   },
   say: (line: string) => void,
 ): Promise<number> {
+  const ownerB = a.v.has("--owner-b") ? gridValue(Number(a.v.get("--owner-b"))) : undefined;
+  if (ownerB === null) {
+    say(
+      "--owner-b takes only 0, 1/60, 1/40 or 1/30 (0.0167, 0.025, 0.0333). Nothing was searched.",
+    );
+    return 2;
+  }
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -267,6 +276,7 @@ async function freeFound(
         sections: a.sections,
         tags,
         label: a.v.get("--label"),
+        ownerB: ownerB ?? undefined,
       },
       say,
     );

@@ -23,6 +23,8 @@ export type SentPassage = {
    * text, never quotable: the quote check reads `body` only, and the number and date check still reads `title`.
    */
   lineTitle?: string;
+  /** Task O1: "issuer: own" or "issuer: another firm (name)", shown after the block title when the switch is on. */
+  ownerTag?: string;
   /** The whole text of the passage (NFC). */
   body: string;
   /** The sentence blocks, in order. Each is an exact piece of `body`. */
@@ -103,7 +105,7 @@ export function searchResultBlock(p: SentPassage) {
   return {
     type: "search_result" as const,
     source: sourceOf(p),
-    title: p.lineTitle ?? p.title,
+    title: p.ownerTag ? `${p.lineTitle ?? p.title} · ${p.ownerTag}` : (p.lineTitle ?? p.title),
     content: p.blocks.map((text) => ({ type: "text" as const, text })),
     citations: { enabled: true },
   };
