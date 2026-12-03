@@ -1,5 +1,5 @@
 // Task S20 (m3): the passage just before and just after a passage, in the database. Same Brain, same record, by
-// (start_char, id); a hidden neighbour is dropped, never skipped over. Made-up "Örnek" text only.
+// (start_char, id); a neighbour the asker may not see is dropped, never skipped over (a passage's level is its record's). Made-up "Örnek" text only.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -13,7 +13,7 @@ let brain = "";
 const rec: Record<string, string> = {};
 const pas: Record<string, string> = {};
 
-async function makeRecord(key: string, area: string) {
+async function makeRecord(key: string, area: string, stated: number | null = null) {
   rec[key] = (
     await asOwner<{ id: string }>(
       `insert into record (brain_id, kind, origin, title, state, sha256, sensitivity, sorted_by) values ($1, 'file', 'upload', $2, 'read', $3, 1, 'rule') returning id::text`,
@@ -22,18 +22,18 @@ async function makeRecord(key: string, area: string) {
     )
   )[0]?.id as string;
   await asOwner(
-    `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, state)
-     values ($1, 'fact', $2, 'Örnek olgu', 'Örnek olgu', 'hand', $3, 'live')`,
-    [brain, area, rec[key]],
+    `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, state, sensitivity_stated)
+     values ($1, 'fact', $2, 'Örnek olgu', 'Örnek olgu', 'hand', $3, 'live', $4)`,
+    [brain, area, rec[key], stated],
     true,
   );
 }
-async function add(key: string, name: string, start: number, level = 1) {
+async function add(key: string, name: string, start: number) {
   const body = `Örnek ${name} metni.`;
   pas[name] = (
     await asOwner<{ id: string }>(
       `insert into passage (brain_id, record_id, body, start_char, end_char, sensitivity) values ($1, $2, $3, $4, $5, $6) returning id::text`,
-      [brain, rec[key], body, start, start + body.length, level],
+      [brain, rec[key], body, start, start + body.length, 1],
       true,
     )
   )[0]?.id as string;
@@ -48,11 +48,13 @@ beforeAll(async () => {
   )[0]?.id as string;
   await makeRecord("one", "D");
   await makeRecord("two", "D");
+  await makeRecord("secret", "D", 4);
+  await add("secret", "s1", 0);
+  await add("secret", "s2", 100);
   // Inserted out of order on purpose: the place in the file decides, not the id or the time.
   await add("one", "c", 200);
   await add("one", "a", 0);
   await add("one", "b", 100);
-  await add("one", "hidden", 300, 4);
   await add("one", "d", 400);
   await add("two", "x", 0);
   await add("two", "y", 100);
@@ -76,13 +78,16 @@ describe("passageNeighbours", () => {
     const r = await data.passageNeighbours(brain, view, [pas.a as string, pas.x as string]);
     expect(pair(r)).toEqual([`a:after:${pas.b}`, `x:after:${pas.y}`].sort());
   });
-  it("drops a hidden neighbour and does not reach past it", async () => {
-    const r = await data.passageNeighbours(brain, view, [pas.c as string]);
-    expect(pair(r)).toEqual([`c:before:${pas.b}`]);
+  it("the last has none after it", async () => {
+    const r = await data.passageNeighbours(brain, view, [pas.d as string]);
+    expect(pair(r)).toEqual([`?:before:${pas.c}`]);
+  });
+  it("gives nothing of a record above the asker's level, and gives it at that level", async () => {
+    expect(await data.passageNeighbours(brain, view, [pas.s1 as string])).toEqual([]);
     const high = await data.passageNeighbours(brain, { level: 4, sections: ["D"] }, [
-      pas.c as string,
+      pas.s1 as string,
     ]);
-    expect(high).toHaveLength(2);
+    expect(high.map((x) => x.passage.id)).toEqual([pas.s2]);
   });
   it("gives the text and anchors of the neighbour, and nothing for no ids", async () => {
     const r = await data.passageNeighbours(brain, view, [pas.a as string]);

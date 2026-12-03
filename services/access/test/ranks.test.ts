@@ -320,4 +320,61 @@ describe("a run", () => {
     expect(r?.mix).toBe(1);
     expect(r?.mix_deep).toBe(2);
   });
+
+  it("S20: without --neighbours and --extras-from the file and the search are main's; with them a summary is added", async () => {
+    const said: string[] = [];
+    const read = (label: string) =>
+      load(readFileSync(ranksPathOf(qfile, label), "utf8")) as Record<string, unknown> & {
+        results: QuestionRanks[];
+      };
+    const searches: Record<string, unknown>[] = [];
+    const spy = {
+      data: {
+        ...(parts as unknown as { data: Record<string, unknown> }).data,
+        passageLists: async (b: string, v: unknown, s: Record<string, unknown>) => {
+          searches.push(s);
+          return (
+            parts as never as { data: { passageLists: (...a: unknown[]) => unknown } }
+          ).data.passageLists(b, v, s);
+        },
+        passageNeighbours: async () => [],
+      },
+      measure: (parts as unknown as { measure: object }).measure,
+    } as never;
+    expect(
+      await ranks(
+        spy,
+        fakeMeaning(),
+        { slug: "ornek", file: qfile, tags, label: "s20off", mix: MIX },
+        (l) => said.push(l),
+      ),
+    ).toBe(0);
+    const off = read("s20off");
+    for (const k of ["summary", "neighbours", "extras"]) expect(off).not.toHaveProperty(k);
+    expect(off.results[0]).not.toHaveProperty("neighbours");
+    expect(searches[0]).not.toHaveProperty("alsoWords");
+    expect(typeof searches[0]?.meaning).toBe("string");
+    expect(said.join("\n")).not.toMatch(/Summary \(task S20\)/);
+    const on: string[] = [];
+    expect(
+      await ranks(
+        spy,
+        fakeMeaning(),
+        { slug: "ornek", file: qfile, tags, label: "s20on", mix: MIX, neighbours: 0 },
+        (l) => on.push(l),
+      ),
+    ).toBe(0);
+    expect(read("s20on")).toHaveProperty("summary");
+    expect(on.join("\n")).toMatch(/Summary \(task S20\)/);
+    // Everything else in the two files is the same.
+    const { summary: _s, neighbours: _n, extras: _e, label: _l, ...a } = read("s20on");
+    const { label: _l2, ...b } = off;
+    const strip = (o: Record<string, unknown> & { results: QuestionRanks[] }) =>
+      JSON.stringify({
+        ...o,
+        results: o.results.map(({ seconds: _x, neighbours: _y, ...r }) => r),
+        seconds_a_question: 0,
+      });
+    expect(strip(a as never)).toBe(strip(b as never));
+  });
 });
