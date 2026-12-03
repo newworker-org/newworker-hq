@@ -904,6 +904,97 @@ function holdFact(f: FactText): Held {
   return held;
 }
 
+// ---------- another language (task A20r) ----------
+
+/** English denials, plain: "not", "no", "never", "none", "neither", "nor", "without", "cannot", and "-n't". */
+const ENGLISH_DENIAL =
+  /(?:^|[^\p{L}])(?:not|no|never|none|neither|nor|without|cannot)(?![\p{L}])|\p{L}n['’]t(?![\p{L}])/iu;
+
+/** English words that make a number approximate or a limit. Broad on purpose, like HEDGES. */
+const ENGLISH_HEDGES =
+  /^(about|approximately|approx|around|nearly|almost|roughly|circa|ca|some|estimated|up|over|under|above|below|more|less|fewer|least|most|than|maximum|minimum|max|min|exceeding|exceeds|exceed|beyond|upto|until|highest|lowest)$/;
+
+/** The words of English and of Turkish that tell the two apart. Small, common words only. */
+const ENGLISH_WORDS = new Set(
+  "the and of to in is was for with by on are were that from as at be has have its this which an or not will been".split(
+    " ",
+  ),
+);
+const TURKISH_WORDS = new Set(
+  "ve bir bu ile olarak de da ki olan daha gibi ise veya icin olup sonra kadar yili yilinda".split(
+    " ",
+  ),
+);
+
+/**
+ * Task A20r: the language of a text, by code: "tr", "en", or null when it cannot tell. A word with a Turkish letter
+ * (ç ğ ı ö ş ü İ) or a common Turkish word counts for Turkish; a common English word for English. Two English words
+ * or more, and more than the Turkish count, make English; more Turkish than English makes Turkish.
+ */
+export function textLanguage(text: string): "tr" | "en" | null {
+  let tr = 0;
+  let en = 0;
+  // A Turkish ending after an apostrophe ("Lojistik'in") is no English "in".
+  for (const raw of wordsOf(text.replace(/['’][\p{L}]+/gu, ""))) {
+    const low = lower(raw);
+    if (/[çğıöşüİ]/u.test(raw) || /[çğıöşü]/u.test(low) || TURKISH_WORDS.has(plain(raw))) tr += 1;
+    else if (ENGLISH_WORDS.has(low)) en += 1;
+  }
+  if (en >= 2 && en > tr) return "en";
+  if (tr > en) return "tr";
+  return null;
+}
+
+/** Task A20r: two texts whose languages are both known and differ (a Turkish sentence from an English quote). */
+export function otherLanguage(sentence: string, quote: string): boolean {
+  const a = textLanguage(sentence);
+  const b = textLanguage(quote);
+  return a !== null && b !== null && a !== b;
+}
+
+/**
+ * Task A20r: for each number of a text, whether it is hedged, in English or Turkish. Each hedge word belongs to the
+ * number nearest to it, at most four words away; on a tie, to the one after it ("about 5", "yaklaşık 5"). The same
+ * reading for the sentence and its quote, since the two languages put the hedge in different places. A number
+ * written twice may be both.
+ */
+function hedgedNumbers(text: string): Map<string, Set<boolean>> {
+  const joined = text
+    .replace(NO_BREAK, " ")
+    .replace(/(\d)[\s](?=\d{3}(?!\d))/g, "$1")
+    .replace(/['’][\p{L}]+/gu, "");
+  const tokens = [...joined.matchAll(/(?<![\p{L}\p{N}])[-−]?\d+(?:[.,]\d+)*|\p{L}+/gu)].map((m) => {
+    const t = m[0];
+    if (/\d/.test(t)) return { num: numbersOf(t)[0] ?? null, hedge: false };
+    return { num: null, hedge: ENGLISH_HEDGES.test(lower(t)) || hedgesOf([t]) !== "" };
+  });
+  const hedged = new Set<number>();
+  for (const [j, t] of tokens.entries()) {
+    if (!t.hedge) continue;
+    let left = -1;
+    for (let i = j - 1; i >= 0 && j - i <= 4; i--) {
+      if (tokens[i]?.num) {
+        left = i;
+        break;
+      }
+    }
+    let right = -1;
+    for (let i = j + 1; i < tokens.length && i - j <= 4; i++) {
+      if (tokens[i]?.num) {
+        right = i;
+        break;
+      }
+    }
+    const to = right >= 0 && (left < 0 || right - j <= j - left) ? right : left;
+    if (to >= 0) hedged.add(to);
+  }
+  const out = new Map<string, Set<boolean>>();
+  for (const [i, t] of tokens.entries()) {
+    if (t.num) out.set(t.num, (out.get(t.num) ?? new Set()).add(hedged.has(i)));
+  }
+  return out;
+}
+
 // ---------- the check ----------
 
 export type Sentence = {
@@ -914,6 +1005,12 @@ export type Sentence = {
   count?: number | undefined;
   /** A sum: the amount written in each named fact, and the total. Code adds them. */
   sum?: { total: string; parts: { fact: number; amount: string }[] } | undefined;
+  /**
+   * Task A20r (only with the `answer_shape` switch): the sentence is in another language than its fact (a Turkish
+   * sentence put from an English quote). Then numbers, dates, units, names, whether a number is hedged and whether
+   * the text denies are compared; the word beside a number, the hedge word itself and the denied verbs are not.
+   */
+  translated?: boolean | undefined;
 };
 
 /** What the sentence says that is not a detail of one fact: its count, its total and its parts. */
@@ -1043,6 +1140,8 @@ function againstFact(
   fact: FactText,
   held: Held,
   shared: Shared,
+  translated = false,
+  sentence = "",
 ): Problem | null {
   const copied = (key: string) =>
     [...(said.forms.get(key) ?? [])].some((raw) => held.forms.get(key)?.has(raw));
@@ -1133,8 +1232,30 @@ function againstFact(
       );
     }
   }
+  // Task A20r: in another language the hedge words and the word beside a number cannot be compared. Whether the
+  // number is hedged at all can: "yaklaşık 5" needs "about 5", and a bare "5" needs a bare 5.
+  if (translated) {
+    const hedged = hedgedNumbers(fact.statement);
+    const mine = hedgedNumbers(sentence);
+    for (const a of said.amounts) {
+      if (a.year || shared.numbers.has(a.num)) continue;
+      if (a.value !== null && shared.values.has(a.value)) continue;
+      const same = standsFor(a, held);
+      if (same.length === 0) continue;
+      const theirs = new Set(same.flatMap((b) => [...(hedged.get(b.num) ?? [false])]));
+      const ours = [...(mine.get(a.num) ?? [false])];
+      if (!ours.some((h) => theirs.has(h))) {
+        return no(
+          "hedge",
+          ours.includes(true)
+            ? `the number ${a.num} has a hedge its fact (another language) does not have`
+            : `the number ${a.num} is hedged in its fact (another language) and the sentence dropped it`,
+        );
+      }
+    }
+  }
   // A hedge on a number belongs to it: the sentence and the fact carry the same hedges.
-  for (const a of said.amounts) {
+  for (const a of translated ? [] : said.amounts) {
     if (a.year || shared.numbers.has(a.num)) continue;
     if (a.value !== null && shared.values.has(a.value)) continue;
     const same = standsFor(a, held);
@@ -1175,6 +1296,20 @@ function againstFact(
     if (month !== null && said.monthTimes.has(month) && held.months.has(month)) continue;
     if (!held.caps.has(key))
       return no("other", `the name "${shown}" is not in its fact (as a name)`);
+  }
+  // Task A20r: in another language the denied verbs cannot be compared; that the text denies can. A Turkish denial
+  // ("değil", "yok", "-madı", "-sız") needs an English one in its fact ("not", "no", "never", "without"), and back.
+  if (translated) {
+    const factDenies = hasDenial(negationOf(fact.statement)) || ENGLISH_DENIAL.test(fact.statement);
+    if (hasDenial(saidNeg) !== factDenies) {
+      return no(
+        "other",
+        factDenies
+          ? "its fact (another language) denies and the sentence does not: a turned-around denial"
+          : "the sentence denies and its fact (another language) does not: a turned-around denial",
+      );
+    }
+    return null;
   }
   // A denial in one is in the other, and it sits on the same verbs.
   const factNeg = negationOf(fact.statement);
@@ -1240,7 +1375,15 @@ export function sentenceMismatch(s: Sentence): Problem | null {
   const saidNeg = negationOf(sentence);
   // Each fact the sentence names must hold all of it, except the count, the total and the parts.
   for (const [i, fact] of s.facts.entries()) {
-    const found = againstFact(said, saidNeg, fact, held[i] as Held, shared);
+    const found = againstFact(
+      said,
+      saidNeg,
+      fact,
+      held[i] as Held,
+      shared,
+      s.translated === true,
+      sentence,
+    );
     if (found)
       return counting && s.facts.length > 1
         ? { ...found, why: `${found.why} (in fact ${i + 1} of ${s.facts.length})` }

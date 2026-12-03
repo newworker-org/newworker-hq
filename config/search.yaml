@@ -36,6 +36,13 @@ direct_answer: true
 # "do not say" line that is not the first block, changes nothing. On since 3 Dec 2026: judged with direct_answer on 60 unseen
 # questions (exam hidden3, page 20m): wrong answers 15 to 8 and 7, right +3, both blind checkers.
 no_say_empty: true
+# Task A20r (off): the answer's shape. The answer prompt gets one line in place of the direct_answer line (both say the
+# same first sentence, so it is said once): the first sentence answers directly, in Turkish, under 200 characters, cited;
+# then at most three connected cited Turkish sentences; English put into Turkish with numbers, dates, units and names
+# kept; never a quote, a cut sentence, a table cell or a label; if the files do not say it, say so and stop. And a
+# sentence whose quote is in another language (English quote, Turkish sentence) is checked on numbers, dates, units,
+# hedges and names only: the word beside a number and denials are not compared for that pair. Free measure: page 20p.
+answer_shape: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
 # There is no penalty. Fixed grid, set before any run: 0, 1/60, 1/40, 1/30 (services/access/src/load/owner.ts).

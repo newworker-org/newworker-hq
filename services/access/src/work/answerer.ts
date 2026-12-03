@@ -403,6 +403,7 @@ export const answerer: Handler = async (task, card, tools) => {
         countRule: tools.search.countRule,
         quoteFallback: tools.search.quoteFallback,
         noSayEmpty: tools.search.noSayEmpty,
+        answerShape: tools.search.answerShape,
       });
       // One step per answer, with counts only: why an answer is empty, without reading any text.
       await tools.step({

@@ -13,7 +13,7 @@ import { monthWindow } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { AskRunner } from "../../src/platform/types.js";
 import { askRunnerFromEnv } from "../../src/work/ask-runner.js";
-import { ANSWER_SYSTEM, DIRECT_ANSWER } from "../../src/work/cited-answer.js";
+import { ANSWER_SHAPE, ANSWER_SYSTEM, DIRECT_ANSWER } from "../../src/work/cited-answer.js";
 import { devSettings } from "../support/platform.js";
 import {
   canonical,
@@ -53,6 +53,10 @@ const KEPT_ON = new Set(["quoteFallback", "noSayEmpty"]);
  * left out of the comparison.
  * directAnswer: task A20j, kept by judge 20m (3 Dec 2026). The answer call's system text gets DIRECT_ANSWER as one
  * more line after ANSWER_SYSTEM (answerSystem() in cited-answer.ts), in the request sent and in the request counted.
+ * answerShape: task A20r, off on main and not judged. If it is ever switched on, its one known difference is the
+ * answer call's system text: ANSWER_SHAPE as the line after ANSWER_SYSTEM, in place of DIRECT_ANSWER (or of nothing
+ * when directAnswer is off). Its other half, the check of a sentence against a quote in another language, reads the
+ * reply after the call and sends nothing. Pins apply in the order written here, so it comes after directAnswer.
  */
 const PINNED: Record<string, (rec: GuardRecording) => GuardRecording> = {
   directAnswer: (rec) => {
@@ -70,6 +74,21 @@ const PINNED: Record<string, (rec: GuardRecording) => GuardRecording> = {
       throw new Error(`directAnswer pin: ${changed} answer calls in the recording, not 2`);
     return out;
   },
+  answerShape: (rec) => {
+    let changed = 0;
+    const was = new Set([ANSWER_SYSTEM, `${ANSWER_SYSTEM}\n${DIRECT_ANSWER}`]);
+    const swap = (list: unknown[]) =>
+      list.map((x) => {
+        const r = x as { system?: unknown };
+        if (typeof r.system !== "string" || !was.has(r.system)) return x;
+        changed += 1;
+        return { ...r, system: `${ANSWER_SYSTEM}\n${ANSWER_SHAPE}` };
+      });
+    const out = { ...rec, requests: swap(rec.requests), counted: swap(rec.counted) };
+    if (changed !== 2)
+      throw new Error(`answerShape pin: ${changed} answer calls in the recording, not 2`);
+    return out;
+  },
 };
 
 /**
@@ -85,9 +104,10 @@ function sameSearch(
 ) {
   const cut = Object.fromEntries(Object.keys(then).map((k) => [k, now[k]]));
   const added = Object.entries(now).filter(([k]) => !(k in then));
-  const expected = added
-    .filter(([k, v]) => !OFF(v) && k in PINNED)
-    .reduce((r, [k]) => (PINNED[k] as (x: GuardRecording) => GuardRecording)(r), rec);
+  const on = new Set(added.filter(([, v]) => !OFF(v)).map(([k]) => k));
+  const expected = Object.entries(PINNED)
+    .filter(([k]) => on.has(k))
+    .reduce((r, [, pin]) => pin(r), rec);
   return {
     cut,
     notOff: added.filter(([k, v]) => !OFF(v) && !KEPT_ON.has(k) && !(k in PINNED)).map(([k]) => k),

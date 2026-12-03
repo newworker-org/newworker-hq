@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { PacketPassage } from "../src/data/passages.js";
 import { answerer } from "../src/work/answerer.js";
-import { ANSWER_SYSTEM, DIRECT_ANSWER } from "../src/work/cited-answer.js";
+import { ANSWER_SHAPE, ANSWER_SYSTEM, DIRECT_ANSWER } from "../src/work/cited-answer.js";
 import type { Tools } from "../src/work/run.js";
 import { PLAIN_SEARCH, type SearchConfig } from "../src/work/search-setting.js";
 
@@ -87,5 +87,28 @@ describe("the Answerer's answer call and direct_answer", () => {
     expect(await answerSystemSent({ ...PLAIN_SEARCH, rewrites: false, directAnswer: true })).toBe(
       `${ANSWER_SYSTEM}\n${DIRECT_ANSWER}`,
     );
+  });
+});
+
+describe("the Answerer's answer call and answer_shape (A20r)", () => {
+  it("on: the shape line takes the direct-answer line's place, once", async () => {
+    const sent = await answerSystemSent({
+      ...PLAIN_SEARCH,
+      rewrites: false,
+      directAnswer: true,
+      answerShape: true,
+    });
+    expect(sent).toBe(`${ANSWER_SYSTEM}\n${ANSWER_SHAPE}`);
+    expect(sent).not.toContain(DIRECT_ANSWER);
+  });
+  it("off: what main sends, with direct_answer on", async () => {
+    expect(
+      await answerSystemSent({
+        ...PLAIN_SEARCH,
+        rewrites: false,
+        directAnswer: true,
+        answerShape: false,
+      }),
+    ).toBe(`${ANSWER_SYSTEM}\n${DIRECT_ANSWER}`);
   });
 });
