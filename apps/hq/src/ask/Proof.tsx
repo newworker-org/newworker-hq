@@ -1,8 +1,9 @@
 // What the panel shows for a mark or a chip (the proof) and for "Ayrıntılar" (the details).
 // Both come from the answer the screen holds. The fact page itself is a later task.
 
-import { Icon } from "../shell/icons.js";
 import { stepCost } from "../ui/money.js";
+import { Dot } from "./answer/Answer.js";
+import { inkOf } from "./answer/colours.js";
 import { KIND_WORDS, seconds, stepText } from "./format.js";
 import { useAsk } from "./store.js";
 
@@ -13,24 +14,27 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
   if (answer === null || source === undefined) {
     return <p className="leading-normal text-grey-6">Bu kaynak bulunamadı.</p>;
   }
+  const ink = inkOf(answer, n);
   const statement = answer.known.find((k) => k.sources.includes(n))?.sentence;
+  // The paper (preview "Cevap", paper open): the document, its kind, the quote under a rule in the
+  // document's colour, and the claim it holds up.
   return (
-    <div className="flex flex-col gap-3.5">
-      <p className="num flex items-center gap-2 text-grey-6">
-        <Icon name="check" size={13} />
-        Kaynak {n} · kontrol edildi
-      </p>
-      {statement !== undefined && (
-        <p className="m-0 text-head leading-[1.4] font-medium">{statement}</p>
-      )}
-      <p className="num flex justify-between gap-2 border-t border-grey-2 pt-3 text-grey-6">
-        <span>{source.title}</span>
-        <span>{KIND_WORDS[source.kind]}</span>
-      </p>
+    <div className="flex flex-col gap-4">
+      <header className="flex items-center gap-3">
+        <Dot fill={ink.fill} className="size-2" />
+        <b className="min-w-0 truncate text-[15px] font-medium">{source.title}</b>
+        <span className="text-[13px] text-grey-5">{KIND_WORDS[source.kind]}</span>
+      </header>
       {source.quote !== null && (
-        <blockquote className="m-0 border-l-2 border-grey-2 pl-3 text-[14.5px] leading-[1.6] text-grey-6">
-          <mark className="bg-yellow text-night">{source.quote}</mark>
-        </blockquote>
+        <p className={`border-l-2 pl-3.5 text-[16px] leading-[1.65] text-paper ${ink.border}`}>
+          {source.quote}
+        </p>
+      )}
+      {statement !== undefined && (
+        <div className="grid gap-1 text-[14px] leading-[1.55] text-grey-6">
+          <span className="text-[12px] text-grey-5">Kaynak {n} · kontrol edildi</span>
+          <p>{statement}</p>
+        </div>
       )}
     </div>
   );
