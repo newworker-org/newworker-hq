@@ -5,6 +5,8 @@
 
 import type { PassageFact } from "../data/answer-facts.js";
 import {
+  type Amount,
+  amountsOf,
   type FactText,
   type Mismatch,
   type Problem,
@@ -90,7 +92,37 @@ export type ReadCounts = {
   uncited_only: boolean;
   /** True when the reply says the files do not say it (a plain pattern, Turkish or English). */
   says_files_do_not_say: boolean;
+  /** Task A20f, only while `quote_fallback` is on: Known entries whose sentence is the cited quote itself. */
+  fallback?: number;
+  /** Task A20f, only while `quote_fallback` is on: why a refused sentence or a quote did not fall back. Reason names only. */
+  fallback_skipped?: Record<string, number>;
 };
+
+/** Task A20f: the refusals that may fall back to the quote. The number is right; a word beside it is not. */
+const FALLBACK_KINDS = new Set<Mismatch>(["near_word", "hedge", "scale_word", "unit"]);
+/** Task A20f: a longer quote is no answer sentence (call: the brief's number). */
+export const FALLBACK_MAX_CHARS = 600;
+
+/**
+ * Task A20f: every digit number of the sentence is an amount of the quotes with the same value (years and dates too).
+ * The check's own number reading. A sentence with no digit number does not fall back (call).
+ */
+export function numbersInQuotes(sentence: string, quotes: string): boolean {
+  const said = amountsOf(sentence);
+  if (said.length === 0) return false;
+  const held = amountsOf(quotes);
+  return said.every((a) => held.some((b) => sameAmount(a, b)));
+}
+
+/** Task A20f: the quote holds at least one digit number of the sentence, with the same value. */
+export function sharesNumber(sentence: string, quote: string): boolean {
+  const held = amountsOf(quote);
+  return amountsOf(sentence).some((a) => held.some((b) => sameAmount(a, b)));
+}
+
+function sameAmount(a: Amount, b: Amount): boolean {
+  return a.value !== null && b.value !== null ? a.value === b.value : a.num === b.num;
+}
 
 /** The reply's plain "the files do not say" in Turkish or English (call: a pattern, not a promise). */
 const NO_SAY =
@@ -219,7 +251,7 @@ export function readCited(
   content: readonly ReplyBlock[],
   sent: readonly SentPassage[],
   facts: readonly PassageFact[],
-  options: { countRule: boolean } = { countRule: false },
+  options: { countRule: boolean; quoteFallback?: boolean } = { countRule: false },
 ): Reading {
   const counts: ReadCounts = {
     text_blocks: 0,
@@ -234,6 +266,11 @@ export function readCited(
     known: 0,
     uncited_only: false,
     says_files_do_not_say: false,
+    ...(options.quoteFallback ? { fallback: 0, fallback_skipped: {} } : {}),
+  };
+  const skipped = (why: string) => {
+    const s = counts.fallback_skipped as Record<string, number>;
+    s[why] = (s[why] ?? 0) + 1;
   };
   const out: Reading = {
     known: [],
@@ -248,7 +285,14 @@ export function readCited(
     const rule = why.split(":")[0] ?? why;
     counts.bad[rule] = (counts.bad[rule] ?? 0) + 1;
   };
+  // Facts whose own quote holds this quote: named, never sent.
+  const named = (q: { passage: SentPassage; text: string }): PassageFact[] => {
+    const f = factHolding(q.text, facts, q.passage.id);
+    return f ? [f] : [];
+  };
   const texts = content.filter((b) => b.type === "text" && (b.text ?? "").trim() !== "");
+  // Task A20f: a reply that says the files do not say it stays "not found": no fallback in it.
+  const saysNo = texts.some((b) => NO_SAY.test(b.text ?? ""));
   const cited: boolean[] = [];
   for (const b of texts) {
     const sentence = (b.text ?? "").trim();
@@ -327,23 +371,56 @@ export function readCited(
       counts.refused[kind] = (counts.refused[kind] ?? 0) + 1;
       counts.refused_why[found.kind] = (counts.refused_why[found.kind] ?? 0) + 1;
       out.refused.push({ sentence, why: `code check (${kind}): ${found.why}` });
+      // Task A20f: the number is in the cited quote and only a word beside it is the model's own. Then the quote
+      // itself, cut from our passage, is the Known sentence: nothing unquoted can enter.
+      if (options.quoteFallback) {
+        if (saysNo) skipped("says_files_do_not_say");
+        else if (!FALLBACK_KINDS.has(found.kind)) skipped("other_refusal");
+        else if (!numbersInQuotes(sentence, held)) skipped("number_not_in_quote");
+        else {
+          for (const q of quotes) {
+            if (q.text.length > FALLBACK_MAX_CHARS) {
+              skipped("too_long");
+              continue;
+            }
+            // A quote that holds none of the sentence's numbers is not what the sentence said.
+            if (!sharesNumber(sentence, q.text)) {
+              skipped("no_number_of_sentence");
+              continue;
+            }
+            if (
+              out.known.some(
+                (k) => k.sentence === q.text && k.quotes.some((x) => x.passage === q.passage),
+              )
+            ) {
+              skipped("already_known");
+              continue;
+            }
+            const own = sentenceMismatch({
+              sentence: lowerFirst(q.text, q.text),
+              facts: [evidence(q.text)],
+            });
+            if (hard(own)) {
+              skipped("check");
+              continue;
+            }
+            out.known.push({ sentence: q.text, quotes: [q], facts: named(q) });
+            (counts as { fallback: number }).fallback += 1;
+          }
+        }
+      }
       continue;
-    }
-    const named: PassageFact[] = [];
-    for (const q of quotes) {
-      const f = factHolding(q.text, facts, q.passage.id);
-      if (f && !named.includes(f)) named.push(f);
     }
     out.known.push({
       sentence,
       quotes,
-      facts: named,
+      facts: quotes.flatMap(named).filter((f, i, all) => all.indexOf(f) === i),
       ...(countedRows !== undefined ? { countedRows } : {}),
     });
   }
   counts.known = out.known.length;
   counts.uncited_only = texts.length > 0 && counts.cited_blocks === 0;
-  counts.says_files_do_not_say = texts.some((b) => NO_SAY.test(b.text ?? ""));
+  counts.says_files_do_not_say = saysNo;
   out.uncitedBeside = cited.filter(
     (c, i) => !c && (cited[i - 1] === true || cited[i + 1] === true),
   ).length;

@@ -131,6 +131,7 @@ describe("config/search.yaml", () => {
       tableHeader: false,
       tablePieces: 0,
       countRule: false,
+      quoteFallback: false,
       ownerLift: 0,
       timeLift: 0,
       ownerTag: false,
