@@ -14,6 +14,14 @@ rewrite_words: true
 # instead of the record title and date. Only the block's title changes. The text of a passage, the quote check and the
 # number and date check do not read the line. Judged only in the exam run.
 passage_line: false
+# Task P10 (off by default, judged on the made questions): "table_header" gives every piece of a table the table's header
+# in its block title, whatever passage_line says. "table_pieces" adds, when a table piece is sent, the other pieces of the
+# same table in the same file, at most this many (0 = none, at most 10: about 120 to 150 rows). The sent ids and the extras are logged apart.
+table_header: false
+table_pieces: 0
+# Task P10 (off): a count in a sentence passes when it equals the distinct table rows (not the header) the sentence cites; the
+# answer prompt gets one more line about counting. Judged only in a paid answer run.
+count_rule: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
 # There is no penalty. Fixed grid, set before any run: 0, 1/60, 1/40, 1/30 (services/access/src/load/owner.ts).
@@ -21,6 +29,13 @@ owner_lift: 0
 # Task O1 (off): each passage block's title also says "issuer: own" or "issuer: another firm (name)", and the answer prompt
 # gets one sentence about it. Judged only in the exam run.
 owner_tag: false
+# Task P11 (off): a question the small model sorts as "across" (two or three places) is split into its parts; each part is
+# searched at the same time as the whole question, with its own words and one vector (no rewrites), and the 20 sent are
+# 8 from the whole question and the rest split evenly between the parts (2 parts: 6 and 6; 3 parts: 4, 4, 4). The split
+# is skipped while second_sort is on. The share is fixed and never tuned on an exam: if the split fails its measure it is
+# dropped. Adds a "parts" request to the sort call, by code, only while this is true.
+question_split: false
+question_split_whole: 8
 # The mix, for facts and for passages each. A list's term is its weight / (k + rank). Meaning lists weigh 1;
 # "word_weight" is the weight of the word list. 1 = equal. 0 = meaning order only. k is the mix constant.
 facts:

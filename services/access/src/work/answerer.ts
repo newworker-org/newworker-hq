@@ -7,14 +7,22 @@
 
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
+import type { PacketPassage } from "../data/passages.js";
 import { linkNotes } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
-import { ANSWER_SYSTEM, readCited } from "./cited-answer.js";
-import { type SentPassage, searchResultBlock, sendPassages, sentMessage } from "./passages.js";
+import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
+import { searchWithSplit, sortSystem } from "./join-split.js";
+import {
+  isTablePiece,
+  type SentPassage,
+  searchResultBlock,
+  sendPassages,
+  sentMessage,
+} from "./passages.js";
 import { askForMessage, askForText, cutText } from "./reply.js";
 import { resortPassages } from "./resort.js";
 import type { Handler, Tools } from "./run.js";
-import { prepareSearch } from "./search-prep.js";
+import { prepareSearch, wordsOf } from "./search-prep.js";
 
 /** At most this many facts go to the model (call). */
 export const MAX_FACTS = 40;
@@ -39,6 +47,14 @@ const SortReply = z.object({
   names: z.array(term).max(8).default([]),
   words: z.array(term).max(8).default([]),
   kind: z.enum(KINDS).default("lookup"),
+  /** Task P11: the parts of a question that needs two or three places. Asked for only while `question_split` is on. */
+  // Read loosely on purpose: a bad "parts" (four of them, one too long, not text) costs only the split, never the sort.
+  // usableParts (work/join-split.ts) holds the real rules.
+  parts: z
+    .array(z.unknown())
+    .catch([])
+    .default([])
+    .transform((xs) => xs.filter((x): x is string => typeof x === "string")),
 });
 export type Sorted = z.infer<typeof SortReply>;
 
@@ -69,7 +85,7 @@ const block = (lead: string, data: unknown) =>
 /** When code cannot read the sort reply: the question's own longer words, no names. */
 export function fallbackSort(question: string): Sorted {
   const words = [...new Set(question.match(/[\p{L}\p{N}]{4,}/gu) ?? [])].slice(0, 8);
-  return { names: [], words, kind: "lookup" };
+  return { names: [], words, kind: "lookup", parts: [] };
 }
 
 /**
@@ -106,13 +122,15 @@ export async function sortQuestion(
   tools: Pick<Tools, "ask" | "step">,
   instructions: string,
   question: string,
+  split = false,
 ): Promise<Sorted> {
   const call = await askForText(
     tools,
     {
       job: "sort",
       target: "question",
-      system: instructions,
+      // Task P11: the parts paragraph is added here, by code, only while the split is on.
+      system: sortSystem(instructions, split),
       messages: [{ role: "user", content: block("SORT: sort this question.", { question }) }],
       maxTokens: SORT_MAX_TOKENS,
       effort: EFFORT,
@@ -149,6 +167,8 @@ export const answerer: Handler = async (task, card, tools) => {
     rewrites: prepared.ms.rewrites,
     meaning_question: prepared.ms.meaningQuestion,
     meaning_rewrites: prepared.ms.meaningRewrites,
+    // Task P11: only when the split asked for it, so the step is main's step with the switch off.
+    ...(prepared.ms.meaningParts == null ? {} : { meaning_parts: prepared.ms.meaningParts }),
   };
   const lap = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
     const from = Date.now();
@@ -161,26 +181,72 @@ export const answerer: Handler = async (task, card, tools) => {
 
   // 2. Search, inside the asker's view: the passages for the sort's words and the meaning of the question and of
   // each rewrite (four lists of meaning).
-  const fetchedPassages = await lap("search", () =>
-    tools.brain.answers.findPassages(view, {
+  // Task P11: one function for the whole search and the parts' searches (work/join-split.ts), also run by the measure.
+  const parts = prepared.parts;
+  const secondSort = tools.search.secondSort;
+  const searched = await lap("search", () =>
+    searchWithSplit((search) => tools.brain.answers.findPassages(view, search), {
+      question,
       words: passageWords(sorted),
-      meaning: prepared.vectors,
+      vectors: prepared.vectors,
       alsoWords: prepared.alsoWords,
-      // Task O1: the question's own text, for the lift of whose paper it is (off while owner_lift is 0).
-      owner: { question, b: 0 },
+      parts,
+      secondSortOn: secondSort.mode !== "off",
     }),
   );
+  const fetchedPassages = searched.whole;
+  timing.search_whole = searched.wholeMs;
+  const partLists = searched.partLists;
 
   // 3. The best 20 go whole. Nothing above the asker's view is in the list (data/passages.ts).
   // With the second sorting off (the setting today) the list is the same array: nothing is asked, nothing moves.
-  const secondSort = tools.search.secondSort;
+  // Task P11: the share is made on passages that have text, and sendPassages is called once on the result. The split is
+  // skipped while the second sorting is on (call).
+  const split = searched.split;
+  if (split) {
+    await tools.step({
+      kind: "note",
+      verb: "split",
+      target: "passages",
+      state: "ok",
+      // Ids only: how many parts, and each part's own best ids, then the ids that went in the 20 in order.
+      message: {
+        parts: parts.length,
+        part_ids: partLists.map((l) => l.slice(0, 6).map((p) => p.id)),
+        sent: split.map((p) => p.id),
+      },
+    });
+  } else if (searched.skipped) {
+    await tools.step({
+      kind: "note",
+      verb: "skipped",
+      state: "skipped",
+      target: "split",
+      error: searched.skipped,
+    });
+  }
   const ordered =
-    secondSort.mode === "off"
+    split ??
+    (secondSort.mode === "off"
       ? fetchedPassages.passages
       : await lap("resort", () =>
           resortPassages(tools, question, fetchedPassages.passages, secondSort),
-        );
+        ));
   const sent: SentPassage[] = sendPassages(ordered);
+  // Task P10: when a table piece is among the best 20, the other pieces of its table come after them, up to a cap. They
+  // are logged apart ("extras") so the scoreboard still counts only the best 20 as found.
+  const bestIds = sent.map((p) => p.id);
+  const cap = tools.search.tablePieces;
+  if (cap > 0 && sent.some((p) => isTablePiece(p.body))) {
+    const tableIds = sent.filter((p) => isTablePiece(p.body)).map((p) => p.id);
+    const more = await lap("table_pieces", () =>
+      tools.brain.answers.tablePieces(view, tableIds, cap),
+    );
+    for (const p of sendPassages(more, cap, sent.length)) {
+      p.extra = true;
+      sent.push(p);
+    }
+  }
   await tools.step({
     kind: "note",
     verb: "sent",
@@ -193,9 +259,10 @@ export const answerer: Handler = async (task, card, tools) => {
     // see, "short" is true when search by meaning ran and fewer than min(asked, visible) were sent. "meaning_path"
     // and "index_fallbacks" say how the meaning lists were made (an index list left short is made again exactly).
     message: sentMessage(
-      sent.map((p) => p.id),
+      bestIds,
       prepared.vectors !== null,
       fetchedPassages,
+      sent.filter((p) => p.extra).map((p) => p.id),
     ),
   });
   // Task P9: notes on old and new papers, and at most 2 extra passages (the proof, the newer paper's best). The
@@ -211,11 +278,17 @@ export const answerer: Handler = async (task, card, tools) => {
       message: { passages: linkAdd.extras.map((p) => p.id) },
     });
   }
-  if (tools.search.passageLine && sent.length > 0) {
-    // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
-    // check are what they were.
-    const lines = await tools.brain.answers.lineOfPassages(sent.map((p) => p.id));
-    for (const p of sent) {
+  // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
+  // check are what they were. Task P10: with "table_header" the same for table pieces only, so every piece of a split
+  // table carries its header.
+  const lineFor = tools.search.passageLine
+    ? sent
+    : tools.search.tableHeader
+      ? sent.filter((p) => isTablePiece(p.body))
+      : [];
+  if (lineFor.length > 0) {
+    const lines = await tools.brain.answers.lineOfPassages(lineFor.map((p) => p.id));
+    for (const p of lineFor) {
       const line = lines.get(p.id);
       if (line) p.lineTitle = line;
     }
@@ -223,6 +296,14 @@ export const answerer: Handler = async (task, card, tools) => {
   if (tools.search.ownerTag && tools.brain.answers.ownerTagOfPassages && sent.length > 0) {
     const tags = await tools.brain.answers.ownerTagOfPassages(sent.map((p) => p.id));
     for (const p of sent) p.ownerTag = tags.get(p.id) ?? undefined;
+  }
+  if (tools.search.countRule) {
+    // Task P10: the header row of each table piece, so the count rule never counts it as a row.
+    const tables = sent.filter((p) => isTablePiece(p.body));
+    if (tables.length > 0) {
+      const heads = await tools.brain.answers.headerOfPassages(tables.map((p) => p.id));
+      for (const p of tables) p.header = heads.get(p.id) ?? undefined;
+    }
   }
   const [, facts] = await lap("passage_reads", async () => {
     const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
@@ -245,7 +326,11 @@ export const answerer: Handler = async (task, card, tools) => {
         {
           job: "answer",
           target: "question",
-          system: tools.search.ownerTag ? `${ANSWER_SYSTEM}\n${OWNER_RULE}` : ANSWER_SYSTEM,
+          system: [
+            ANSWER_SYSTEM,
+            ...(tools.search.ownerTag ? [OWNER_RULE] : []),
+            ...(tools.search.countRule ? [COUNT_RULE] : []),
+          ].join("\n"),
           messages: [
             {
               role: "user",
@@ -265,7 +350,9 @@ export const answerer: Handler = async (task, card, tools) => {
     readFrom = Date.now();
     if (call.ok) {
       // 5. Read it: each text block alone, Known only with a good citation, then the code checks.
-      const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts);
+      const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts, {
+        countRule: tools.search.countRule,
+      });
       // One step per answer, with counts only: why an answer is empty, without reading any text.
       await tools.step({
         kind: "note",
@@ -286,7 +373,12 @@ export const answerer: Handler = async (task, card, tools) => {
       }
       read.known.forEach((d, n) => {
         const passages = d.quotes.map((q) => ({ id: q.passage.id, quote: q.text }));
-        known.push({ n, sentence: d.sentence, facts: d.facts.map((f) => f.id), passages });
+        // Task P10: a counted sentence says what code counted: the table rows it cites.
+        const sentence =
+          d.countedRows === undefined
+            ? d.sentence
+            : `${d.sentence} (Sayılan: alıntılanan ${d.countedRows} tablo satırı.)`;
+        known.push({ n, sentence, facts: d.facts.map((f) => f.id), passages });
         for (const f of d.facts) {
           used.push({ claimId: f.id, sentence: n });
           usedDates.push(f.trueFrom ?? f.learned);
