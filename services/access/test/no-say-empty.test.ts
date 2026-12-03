@@ -88,15 +88,51 @@ describe("no_say_empty, on", () => {
     expect(r.known).toEqual(readCited(reply, [p], []).known);
     expect(r.counts.no_say_emptied).toBe(0);
   });
-  it("works with quoteFallback on: fallback quotes go to refused too", () => {
-    const reply = [text(NO), text(NEAR, [cite()])];
+  it("works with quoteFallback on: a good sentence after the line still moves", () => {
     const both = { countRule: false, quoteFallback: true, noSayEmpty: true };
-    const r = readCited(reply, [p], [], both);
+    const r = readCited([text(NO), text(GOOD, [cite()]), text(NEAR, [cite()])], [p], [], both);
     expect(r.known).toEqual([]);
-    // With the first line first, the fallback is skipped anyway; a good sentence still moves.
-    const r2 = readCited([text(NO), text(GOOD, [cite()]), text(NEAR, [cite()])], [p], [], both);
-    expect(r2.known).toEqual([]);
-    expect(r2.counts.no_say_emptied).toBe(1);
-    expect(r2.refused.map((x) => x.sentence)).toContain(GOOD);
+    expect(r.counts.no_say_emptied).toBe(1);
+    expect(r.refused.map((x) => x.sentence)).toContain(GOOD);
+  });
+  it("a cited first block is an answer, not the line: unchanged", () => {
+    // A cited "there is no X" sentence is a fact of the passage, even when the pattern matches it.
+    const NEG = "Örnek A.Ş. kaynakları arasında kömür bulunmuyor.";
+    const [q] = sendPassages([
+      {
+        id: "pid-2",
+        recordId: "rec2",
+        recordTitle: "Örnek enerji.pdf",
+        recordDate: null,
+        body: NEG,
+        anchors: ["a2"],
+        score: 1,
+      },
+    ]) as [SentPassage];
+    const c: Citation = {
+      type: "search_result_location",
+      search_result_index: q.index,
+      source: sourceOf(q),
+      start_block_index: 0,
+      end_block_index: 1,
+      cited_text: q.blocks.join(" "),
+    };
+    const reply = [text("Örnek belgeler kömür içermiyor.", [c])];
+    const main = readCited(reply, [q], []);
+    expect(main.known).toHaveLength(1);
+    const r = readCited(reply, [q], [], on);
+    expect(r.known).toEqual(main.known);
+    expect(r.counts.no_say_emptied).toBe(0);
+  });
+  it("a partly missing answer is emptied too (chosen: the first line rules the whole reply)", () => {
+    // The page's rule, with its known cost (report a20f): a right part after an uncited "not in the files" line is lost.
+    const r = readCited(
+      [text("Belgelerde 2025 yer almıyor; 2024 için:"), text(GOOD, [cite()])],
+      [p],
+      [],
+      on,
+    );
+    expect(r.known).toEqual([]);
+    expect(r.counts.no_say_emptied).toBe(1);
   });
 });

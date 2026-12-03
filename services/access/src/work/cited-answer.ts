@@ -423,8 +423,15 @@ export function readCited(
       ...(countedRows !== undefined ? { countedRows } : {}),
     });
   }
-  // Task A20j: the first block says the files do not say it: nothing is Known, whatever the later blocks hold.
-  if (options.noSayEmpty && NO_SAY.test(texts[0]?.text ?? "")) {
+  // Task A20j: the first block says the files do not say it, with no citation: nothing is Known, whatever the later
+  // blocks hold. A cited first sentence is an answer (a cited "there is no X" is a fact), so it does not count.
+  const first = texts[0];
+  if (
+    options.noSayEmpty &&
+    first !== undefined &&
+    (first.citations ?? []).length === 0 &&
+    NO_SAY.test(first.text ?? "")
+  ) {
     for (const k of out.known) {
       out.refused.push({
         sentence: k.sentence,
