@@ -271,7 +271,7 @@ describe("the source", () => {
   it('uses yellow only for the logo: it means "needs you" and nothing else', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
-      "ui/bits.tsx:17",
+      "ui/bits.tsx:24",
     ]);
   });
 

@@ -36,7 +36,7 @@ const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
-  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>] [--owner-b <0, 0.0167, 0.025 or 0.0333>]",
+  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>] [--owner-b <0, 0.0167, 0.025 or 0.0333>] [--write-sent]",
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
@@ -82,8 +82,14 @@ export async function engineMeasure(
   const noRewrites = args.includes("--no-rewrites");
   const go = args.includes("--go");
   const line = args.includes("--line");
+  const writeSent = args.includes("--write-sent");
   const [command, ...tail] = args.filter(
-    (a) => a !== "--no-run" && a !== "--no-rewrites" && a !== "--go" && a !== "--line",
+    (a) =>
+      a !== "--no-run" &&
+      a !== "--no-rewrites" &&
+      a !== "--go" &&
+      a !== "--line" &&
+      a !== "--write-sent",
   );
   const v = new Map<string, string>();
   for (let i = 0; i < tail.length; i += 2) {
@@ -139,7 +145,7 @@ export async function engineMeasure(
     return usage(say);
   if (noRewrites && command !== "found") return usage(say);
   if (noRewrites && questions)
-    return await freeFound(env, { brain, questions, level, sections, v }, say);
+    return await freeFound(env, { brain, questions, level, sections, v, writeSent }, say);
   const settings = readModelSettings(env);
   if (settings.anthropicApiKey === null) {
     say(`${settings.missing} No call was made. Put your Claude API key in .env, then try again.`);
@@ -186,7 +192,7 @@ export async function engineMeasure(
       return await found(
         parts,
         loop,
-        { slug: brain, file: questions, level, sections, tags: v.get("--tags") },
+        { slug: brain, file: questions, level, sections, tags: v.get("--tags"), writeSent },
         say,
       );
     }
@@ -230,6 +236,7 @@ async function freeFound(
     level: number | undefined;
     sections: string[] | undefined;
     v: Map<string, string>;
+    writeSent: boolean;
   },
   say: (line: string) => void,
 ): Promise<number> {
@@ -277,6 +284,7 @@ async function freeFound(
         tags,
         label: a.v.get("--label"),
         ownerB: ownerB ?? undefined,
+        writeSent: a.writeSent,
       },
       say,
     );

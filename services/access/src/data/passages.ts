@@ -602,6 +602,45 @@ export async function findPassages(
   });
 }
 
+/**
+ * Task P10: the other pieces of the tables that these passages are pieces of. A sibling is a passage of the same
+ * record with the same context line (headings and header row), that holds table rows, and that the asker may see
+ * (the rule above). In the order of the given passages, then by place in the record, not the given ones, at most `cap`.
+ */
+export async function tablePieces(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+  cap: number,
+): Promise<PacketPassage[]> {
+  if (ids.length === 0 || cap <= 0) return [];
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<PassageRow>(
+      `select x.id, x.record_id, x.title, x.doc_date, x.body, x.anchors, 0::float8 as score
+         from (select distinct on (p.id) p.id::text as id, p.record_id::text as record_id, r.title,
+                      r.doc_date::text as doc_date, p.body,
+                      (select array_agg(c.id::text order by c.id) from claim c
+                        where c.brain_id = $1 and c.record_id = p.record_id) as anchors,
+                      array_position($4::uuid[], s.id) as rank, p.start_char
+                 from passage s
+                 join passage p on p.brain_id = s.brain_id and p.record_id = s.record_id
+                              and p.context = s.context and p.id <> s.id
+                 join record r on r.brain_id = p.brain_id and r.id = p.record_id
+                where s.brain_id = $1 and s.id = any($4::uuid[]) and p.id <> all($4::uuid[])
+                  and s.context is not null
+                  and cardinality(string_to_array(s.body, ' | ')) > 2
+                  and cardinality(string_to_array(p.body, ' | ')) > 2
+                  and p.id in (select v.id from (${SEEN_IDS}) v) and ${ASKER_PARAMS}
+                order by p.id, array_position($4::uuid[], s.id)) x
+        order by x.rank, x.start_char, x.id
+        limit $5`,
+      [brainId, view.level, view.sections, ids, cap],
+    );
+    return rows.map(toPassage);
+  });
+}
+
 /** Task O1: the mix with the lift of whose paper it is (./owner.ts). Off (no setting, or b 0): the list as it is. */
 export async function ownerLifted(
   tx: Tx,

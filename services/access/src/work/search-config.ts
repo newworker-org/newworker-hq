@@ -32,7 +32,13 @@ const shape = z
     rewrites: z.boolean(),
     rewrite_words: z.boolean().default(false),
     passage_line: z.boolean().default(false),
+    table_header: z.boolean().default(false),
+    table_pieces: z.number().int().min(0).max(10).default(0),
+    count_rule: z.boolean().default(false),
     owner_tag: z.boolean().default(false),
+    question_split: z.boolean().default(false),
+    // Fixed, never tuned: a different number is refused (work/join-split.ts SPLIT_WHOLE).
+    question_split_whole: z.literal(8).default(8),
     owner_lift: z
       .number()
       .default(0)
@@ -56,8 +62,12 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     rewrites: c.rewrites,
     rewriteWords: c.rewrite_words,
     passageLine: c.passage_line,
+    tableHeader: c.table_header,
+    tablePieces: c.table_pieces,
+    countRule: c.count_rule,
     ownerLift: c.owner_lift,
     ownerTag: c.owner_tag,
+    questionSplit: c.question_split,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {

@@ -19,6 +19,7 @@ import { PASSAGE_FETCH_CAP } from "../data/passages.js";
 import type { MeaningProvider } from "../model/meaning.js";
 import { MEANING_BATCH, vectorText } from "../model/meaning.js";
 import { fallbackSort, passageWords } from "../work/answerer.js";
+import { PASSAGES_ANSWERED } from "../work/passages.js";
 import { readSearchConfig } from "../work/search-config.js";
 import { type Asker, readQuestions, refusedPath } from "./file.js";
 import { askerOf, ownIds, type Parts } from "./run.js";
@@ -51,6 +52,8 @@ export type QuestionRanks = {
   own_lookalike?: Record<ListName, number | null>;
   /** With a tag list (task S3): of the best 20 passages of each list, how many are of the question's own source file, how many of a look-alike of it, how many other. */
   best20?: Record<ListName, { own: number; lookalike_of_own: number; other: number }>;
+  /** With --write-sent: the ids of the best 20 of the mix, in order (what the Answerer would send without rewrites). */
+  sent?: string[];
   seconds: number;
 };
 
@@ -240,6 +243,8 @@ export async function ranks(
     mix?: Mix;
     /** Task O1: the lift strength b (0 = off). */
     ownerB?: number;
+    /** Task P11: write each question's best 20 ids (`sent`) into its row. Off: the file is as it was. */
+    writeSent?: boolean;
   },
   say: Say,
 ): Promise<number> {
@@ -345,6 +350,7 @@ export async function ranks(
       },
       seconds: 0,
     };
+    if (input.writeSent) row.sent = four.mix.slice(0, PASSAGES_ANSWERED);
     if (input.tags) {
       const ids = [...new Set([...LISTS.flatMap((l) => four[l]), ...(source ? [source] : [])])];
       const recordOf = await parts.measure.recordsOfPassages(brain.id, ids);

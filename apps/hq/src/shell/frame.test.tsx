@@ -121,6 +121,17 @@ describe("Git", () => {
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("Esc that closes the panel from inside it sends the focus to Sor", async () => {
+    const { user } = open("/live");
+    await headingIs("Live");
+    await openGit(user);
+    await user.type(field(), "Ne var ne yok?{Enter}");
+    await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
+    await user.keyboard("{Escape}");
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+    expect(document.activeElement).toBe(sor());
+  });
+
   it("a name jumps: places and Brains, and Turkish letters fold", async () => {
     const isik = {
       ...sample.brains[2],
