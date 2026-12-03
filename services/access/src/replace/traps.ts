@@ -159,14 +159,18 @@ export async function runTraps(
   pairs: TrapPair[],
   ask: (newer: FactRow, prompt: string) => Promise<AskResult>,
   limits: { overlapMin: number },
-): Promise<{ wrong: number; of: number; calls: number }> {
+): Promise<{ wrong: number; of: number; calls: number; failed: number }> {
   let wrong = 0;
   let calls = 0;
+  let failed = 0;
   for (const [i, p] of pairs.entries()) {
     const { old, new: neu } = buildPair(p, i + 1);
     const answer = await ask(neu.fact, replacePrompt(neu.fact, [old.fact], neu.passages));
     calls += 1;
-    if (!answer.ok) continue;
+    if (!answer.ok) {
+      failed += 1;
+      continue;
+    }
     const passes =
       newSideRefusal(neu.fact, neu.passages) === null &&
       findCandidates(neu.fact, [old.fact, neu.fact], TRAP_OWN, {
@@ -179,5 +183,5 @@ export async function runTraps(
     const marked = "mark" in d && onNewFact(neu.fact, d.mark, neu.passages);
     if (marked && p.right === "none") wrong += 1;
   }
-  return { wrong, of: pairs.length, calls };
+  return { wrong, of: pairs.length, calls, failed };
 }

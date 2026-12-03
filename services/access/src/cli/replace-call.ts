@@ -180,6 +180,11 @@ export async function replaceCall(
         const t = await runTraps(trapPairs, ask, { overlapMin: config.overlapMin });
         await data.endTask(taskId, "done", null);
         say(`wrong replacement ${t.wrong} of ${t.of}`);
+        // A trap run with a failed call proves nothing: it never passes the gate (review fix).
+        if (t.failed > 0) {
+          say(`failed calls ${t.failed} of ${t.of}: the trap run is not valid`);
+          return 1;
+        }
         return 0;
       }
       const facts = await data.replaceFacts(brain.id);

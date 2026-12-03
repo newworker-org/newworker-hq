@@ -124,6 +124,17 @@ describe("the prompt", () => {
       expect(p).toContain("1. statement: Örnek Depo kirası aylık 40.000 TL'dir.");
     });
   });
+  it("shows the paper date only when the paper states it, never a file date (trap 8)", () => {
+    const { facts } = world([{ name: "x", right: "replace", old: OLD_RENT, new: newRent() }]);
+    const [older, newer] = facts as [FactRow, FactRow];
+    const filed = {
+      ...newer,
+      paper: { ...newer.paper, docDate: "2031-07-07", docDateBasis: "file" as const },
+    };
+    const p = replacePrompt(filed, [older], []);
+    expect(p).not.toContain("2031-07-07");
+    expect(p).toContain("paper date: not stated");
+  });
 });
 
 describe("the pass, with a fake model", () => {
@@ -282,7 +293,19 @@ describe("the trap file", () => {
       const quote = /quote: (.*)/.exec(prompt)?.[1] ?? "";
       return Promise.resolve({ ok: true, text: reply(quote), costUsd: 0 });
     };
-    expect(await runTraps(pairs, yes, { overlapMin: 0.3 })).toEqual({ wrong: 0, of: 3, calls: 3 });
+    expect(await runTraps(pairs, yes, { overlapMin: 0.3 })).toEqual({
+      wrong: 0,
+      of: 3,
+      calls: 3,
+      failed: 0,
+    });
+  });
+  it("counts failed calls, so a run of failures never reads as a pass", async () => {
+    const pairs = parseTraps(readFileSync(FIXTURE, "utf8"));
+    const down = (): Promise<AskResult> =>
+      Promise.resolve({ ok: false, why: "failed", costUsd: 0 });
+    const t = await runTraps(pairs, down, { overlapMin: 0.3 });
+    expect(t).toMatchObject({ wrong: 0, failed: 3 });
   });
 });
 

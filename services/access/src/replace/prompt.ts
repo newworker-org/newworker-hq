@@ -44,7 +44,8 @@ export function replacePrompt(
     `quote: ${dataLine(newer.quote)}`,
     `text around the quote: ${dataLine(aroundQuote(newer, newerPassages))}`,
     `paper: ${dataLine(newer.paper.title)}`,
-    `paper date: ${dataLine(newer.paper.docDate ?? "not stated")}`,
+    // Only a date the paper itself states; a file or upload date is never shown (trap 8, review fix).
+    `paper date: ${dataLine(newer.paper.docDateBasis === "stated" && newer.paper.docDate ? newer.paper.docDate : "not stated")}`,
     `fact date: ${dayOf(newer)}`,
     "",
     "OLDER FACTS",
