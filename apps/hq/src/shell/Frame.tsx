@@ -12,7 +12,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { brainQuery } from "../api/queries.js";
 import { AskProvider } from "../ask/store.js";
-import { Mark, Moved, Tip } from "../ui/bits.js";
+import { Lockup, Moved, Tip } from "../ui/bits.js";
 import { GitList } from "./GitList.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
@@ -141,17 +141,14 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
         }}
       >
         <header className="flex h-bar flex-none items-center justify-between gap-2 border-b border-grey-2 px-gutter desk:gap-6">
-          <div className="flex min-w-0 flex-1 items-center gap-2 desk:gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 desk:gap-7">
             <Link
               to="/"
               activeOptions={{ exact: true, includeSearch: false }}
               aria-label="HQ, ana sayfa"
               className="-mx-2 flex h-7 flex-none items-center gap-3 border-y-2 border-transparent px-2 hover:bg-grey-2 aria-[current=page]:border-b-paper"
             >
-              <Mark plain />
-              <span className="text-head leading-none font-medium tracking-[-0.01em] max-desk:hidden">
-                HQ
-              </span>
+              <Lockup />
             </Link>
             <p className="min-w-0 truncate font-medium text-grey-6 max-desk:hidden">{pageName}</p>
           </div>

@@ -45,6 +45,23 @@ export const ANSWER_SYSTEM = [
 export const COUNT_RULE =
   "When you count items of a table, say what you counted, and cite each counted row (not the header row): the count must equal the rows you cite.";
 
+/** Task A20j (only with the `direct_answer` switch): one more line for the answer prompt. */
+export const DIRECT_ANSWER =
+  "If the documents do not say what the question asks, your first sentence says only that the files do not say, without a citation, and you add nothing about another year, another company or a nearby subject. Otherwise begin with the direct answer to the question: one sentence in Turkish that carries its citation, with no heading and no uncited line before it.";
+
+/** The system text of the answer call: ANSWER_SYSTEM, and one more line for each switch that is on. */
+export function answerSystem(
+  search: { ownerTag?: boolean; countRule?: boolean; directAnswer?: boolean },
+  ownerRule: string,
+): string {
+  return [
+    ANSWER_SYSTEM,
+    ...(search.ownerTag ? [ownerRule] : []),
+    ...(search.countRule ? [COUNT_RULE] : []),
+    ...(search.directAnswer ? [DIRECT_ANSWER] : []),
+  ].join("\n");
+}
+
 /** One piece of a reply: the text of one text block, and the citations the provider attached. */
 export type ReplyBlock = { type: string; text?: string; citations?: Citation[] | null };
 
@@ -96,6 +113,8 @@ export type ReadCounts = {
   fallback?: number;
   /** Task A20f, only while `quote_fallback` is on: why a refused sentence or a quote did not fall back. Reason names only. */
   fallback_skipped?: Record<string, number>;
+  /** Task A20j, only while `no_say_empty` is on: sentences moved from Known to refused because the first block says the files do not say. */
+  no_say_emptied?: number;
 };
 
 /** Task A20f: the refusals that may fall back to the quote. The number is right; a word beside it is not. */
@@ -251,7 +270,9 @@ export function readCited(
   content: readonly ReplyBlock[],
   sent: readonly SentPassage[],
   facts: readonly PassageFact[],
-  options: { countRule: boolean; quoteFallback?: boolean } = { countRule: false },
+  options: { countRule: boolean; quoteFallback?: boolean; noSayEmpty?: boolean } = {
+    countRule: false,
+  },
 ): Reading {
   const counts: ReadCounts = {
     text_blocks: 0,
@@ -267,6 +288,7 @@ export function readCited(
     uncited_only: false,
     says_files_do_not_say: false,
     ...(options.quoteFallback ? { fallback: 0, fallback_skipped: {} } : {}),
+    ...(options.noSayEmpty ? { no_say_emptied: 0 } : {}),
   };
   const skipped = (why: string) => {
     const s = counts.fallback_skipped as Record<string, number>;
@@ -417,6 +439,24 @@ export function readCited(
       facts: quotes.flatMap(named).filter((f, i, all) => all.indexOf(f) === i),
       ...(countedRows !== undefined ? { countedRows } : {}),
     });
+  }
+  // Task A20j: the first block says the files do not say it, with no citation: nothing is Known, whatever the later
+  // blocks hold. A cited first sentence is an answer (a cited "there is no X" is a fact), so it does not count.
+  const first = texts[0];
+  if (
+    options.noSayEmpty &&
+    first !== undefined &&
+    (first.citations ?? []).length === 0 &&
+    NO_SAY.test(first.text ?? "")
+  ) {
+    for (const k of out.known) {
+      out.refused.push({
+        sentence: k.sentence,
+        why: "the reply's first line says the files do not say it",
+      });
+    }
+    counts.no_say_emptied = out.known.length;
+    out.known = [];
   }
   counts.known = out.known.length;
   counts.uncited_only = texts.length > 0 && counts.cited_blocks === 0;

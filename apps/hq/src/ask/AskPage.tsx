@@ -15,9 +15,9 @@ export function AskPage() {
       {!folded && (
         <aside
           aria-label="Geçmiş"
-          className="flex min-h-0 w-[248px] flex-none flex-col border-r border-grey-2 max-desk:hidden"
+          className="flex min-h-0 w-[248px] flex-none flex-col bg-grey-1 max-desk:hidden"
         >
-          <HistoryList />
+          <HistoryList rail />
         </aside>
       )}
       <div className="min-w-0 flex-1">

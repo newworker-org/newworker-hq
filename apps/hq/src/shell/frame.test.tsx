@@ -34,6 +34,20 @@ describe("the top line", () => {
     expect(banner.getByText("Beyinler", { selector: "p" })).toBeTruthy();
   });
 
+  it("carries the logo: the Frame mark with its yellow square, and the word, at the top left", async () => {
+    open("/brains");
+    await headingIs("Brains");
+    const home = within(screen.getByRole("banner")).getByRole("link", { name: "HQ, ana sayfa" });
+    const logo = home.querySelector("svg");
+    expect(logo).toBeTruthy();
+    // The yellow square is always there: the mark has no plain form any more (his word, 3 Dec 3:48 PM).
+    const square = logo?.querySelector("rect");
+    expect(square?.getAttribute("class")).toContain("fill-yellow");
+    expect([square?.getAttribute("x"), square?.getAttribute("width")]).toEqual(["16", "8"]);
+    expect(logo?.querySelector("path")?.getAttribute("d")).toBe("M14 1.25H1.25V22.75H22.75V10");
+    expect(home.innerHTML).not.toContain("M0 0H9V6H15V15H0Z");
+  });
+
   it('"Sor" opens the panel and lets go of it; the panel never opens by itself', async () => {
     const { user } = open("/brains");
     await headingIs("Brains");

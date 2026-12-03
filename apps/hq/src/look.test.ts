@@ -64,6 +64,13 @@ const tokens = new Map(
   ]),
 );
 const allowed = new Set(tokens.values());
+/** The names for a job (--nw-ground: var(--nw-night);), each the name of one colour token. */
+const aliases = new Map(
+  Array.from(read("index.css").matchAll(/--nw-([\w-]+):\s*var\(--nw-([\w-]+)\)\s*;/g), (found) => [
+    found[1] as string,
+    found[2] as string,
+  ]),
+);
 
 describe("the tokens", () => {
   const page = read("..", "..", "..", "design", "README.md");
@@ -88,8 +95,22 @@ describe("the tokens", () => {
       found[1],
       found[2]?.trim(),
     ]);
-    expect(named.length).toBe(tokens.size);
+    expect(named.length).toBe(tokens.size + aliases.size);
     for (const [name, value] of named) expect(value).toBe(`var(--nw-${name})`);
+  });
+
+  it("name a job with an alias of one brand colour, as design/README.md lists them, and add no colour", () => {
+    const listed = new Map(
+      Array.from(section.matchAll(/`--nw-([\w-]+)` = `--nw-([\w-]+)`/g), (found) => [
+        found[1] as string,
+        found[2] as string,
+      ]),
+    );
+    expect([...aliases.entries()].sort()).toEqual([...listed.entries()].sort());
+    expect([...aliases.keys()].sort()).toEqual(
+      ["ground", "ground-raised", "ground-hover", "doc-1", "doc-2", "doc-3", "doc-4"].sort(),
+    );
+    for (const target of aliases.values()) expect(tokens.has(target)).toBe(true);
   });
 
   it("keep the brand's form and motion: radius 0, 8 px unit, 180, 320 and 420 ms", () => {
@@ -268,17 +289,14 @@ describe("the source", () => {
     expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual([]);
   });
 
-  it('uses yellow only for the logo and the three places ask.md names: it means "needs you"', () => {
+  it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
-    // ask.md, "Settled by the control thread" 1 allows three places: the send button when the field
-    // has text (the approved look 2 moved it to the working sign's moving point), the highlighted proof line, and the on-state of Kaydet and Yanlış işaretle. They are
-    // listed by line, so one more yellow anywhere, in any file or folder, fails here.
+    // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
+    // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
+    // by line, so one more yellow anywhere, in any file or folder, fails here.
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
-      "ask/Proof.tsx:32",
-      "ask/Turn.tsx:120",
-      "ask/Turn.tsx:180",
       "ask/Working.tsx:208",
-      "ui/bits.tsx:24",
+      "ui/bits.tsx:31",
     ]);
   });
 

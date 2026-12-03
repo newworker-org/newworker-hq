@@ -11,18 +11,27 @@ Same as `brand/tokens.css`, edition 1.0 (27 Nov 2026). A test checks that this l
 - Grey ladder, dark to light: grey-1 `#1B1B19`, grey-2 `#2A2A27`, grey-3 `#4A4A46`, grey-4 `#73736E`, grey-5 `#9C9C96`, grey-6 `#C4C4BD`, grey-7 `#DEDED8`.
 - Status: risk `#E5482D`.
 - Data: data-1 `#CDB98A`, data-2 `#8FA8CC`, data-3 `#9DB58C`, data-4 `#7DB3B3`, data-5 `#B79BC4`, data-6 `#CC917C`.
+- Names for a job, each one colour above, no new colour (his word, 3 Dec 7:53 PM: preview 2 approved):
+  - The three grounds: `--nw-ground` = `--nw-night` (the reading ground), `--nw-ground-raised` = `--nw-grey-1` (rail, field, question, paper), `--nw-ground-hover` = `--nw-grey-2` (hover, selected, menus).
+  - The document colours: `--nw-doc-1` = `--nw-data-1`, `--nw-doc-2` = `--nw-data-2`, `--nw-doc-3` = `--nw-data-3`, `--nw-doc-4` = `--nw-data-4`. One per document in an answer.
 - Sizes now in the app: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, mark square 11 px. To check against `--nw-unit` (8 px). (call)
 - Where no token is named for a use (hover, press, band, scrim, focus ring, selected), the app uses the grey ladder, night and paper. Each choice is a call. (call)
 
 ## Logo
 
-The square mark with a yellow square in its top-right corner. The yellow is `--nw-yellow`.
+The Frame mark of brand book 1.0: an open frame with the yellow square in its top-right corner. The yellow is `--nw-yellow`. The yellow square is always there; there is no mark without it. (his word, 3 Dec 3:48 PM)
 
 ```html
-<svg viewBox="0 0 15 15"><path d="M0 0H9V6H15V15H0Z" fill="currentColor"/><rect x="10" width="5" height="5" fill="var(--nw-yellow)"/></svg>
+<svg viewBox="0 0 24 24"><path d="M14 1.25H1.25V22.75H22.75V10" fill="none" stroke="currentColor" stroke-width="2.5"/><rect x="16" y="0" width="8" height="8" fill="var(--nw-yellow)"/></svg>
 ```
 
-Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his rulings of 26-28 Nov 2026, decisions.md, product-as-decided.md.
+A mark drawn alone under 20 px (the favicon, small marks in lists) uses the small mark: `M12 1.75H1.75V22.25H22.25V12`, stroke 3.5, the square 10 by 10 at x 14. The favicon is the small mark on night.
+
+- The logo block in the frame's bar is the lockup: the mark and the word "newworker", 19 px tall, as in the approved preview; the lockup is drawn from the brand file as it is, not from the small mark. (his word, 3 Dec 7:53 PM)
+- The logo is never a loading sign, and never sits inside an answer. (his word, 3 Dec 7:53 PM)
+- In code: `Mark` and `Lockup` in `apps/hq/src/ui/bits.tsx`.
+
+Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his rulings of 26-28 Nov 2026 and 3 Dec 2026 (the approved Ask preview 2, version 4), decisions.md, product-as-decided.md.
 
 ## 1. Words
 - All screen text is plain, easy Turkish, on our side and theirs. (his word, 28 Nov 3:00 PM)
@@ -34,11 +43,14 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 
 ## 2. Colour and type
 - Only `--nw-*` tokens from `brand/tokens.css`: night, paper, grey-1 to 7, yellow, risk, data-1 to 6. No other hex value. (his word, 27 Nov)
-- Yellow `--nw-yellow` means "needs you". It covers under 5% of a surface. (his word, 28 Nov; limit from the brand book)
+- Yellow `--nw-yellow` has one job: something is alive now, or something needs you. Never on a finished thing; the logo's corner is the one exception. It covers under 5% of a surface. (his word, 3 Dec 7:53 PM; earlier 28 Nov; limit from the brand book)
 - Red `--nw-risk` means risk, inside the product only. (his word, brand book 27 Nov)
-- Data colours only inside data, only when asked. (his word, 26 Nov)
-- Type: `--nw-sans` (Archivo 400, 500), `--nw-mono` for labels and numbers. Space in multiples of `--nw-unit` (8px). Lines are `--nw-line` (1px). (his word, brand book)
-- Words a person must read use grey-5 or lighter on night. (call)
+- Data colours are for data. They may also mark documents: in an answer each document has one colour (`--nw-doc-1` to 4), for its dots, its margin note, its line and its paper's rule. (his word, 3 Dec 7:53 PM; was "data only, when asked", 26 Nov)
+- Type: `--nw-sans` (Archivo 400, 500). Space in multiples of `--nw-unit` (8px). Lines are `--nw-line` (1px). (his word, brand book)
+- The mono face is not the screen's voice. Words on screen are Archivo. (his word, 3 Dec 7:53 PM)
+- The answer: Archivo 400 and 500, 18 px, line height 1.62, at most 62 characters a line. (his word, 3 Dec 7:57 PM: "archivo is better")
+- The grey floor: no text below grey-5, on any ground. Dim by colour, never by opacity. (his word, 3 Dec 7:53 PM)
+- Grounds: night to read on; grey-1 for rail, field, question and paper; grey-2 for hover, selected and menus. No Paper ground for a screen: paper is for text and the main button. (his word, 3 Dec 7:53 PM)
 
 ## 3. Form
 - `--nw-radius` is 0. No shadows. No gradients. No glow. (his word, 26-27 Nov)
@@ -58,7 +70,8 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 - Actions appear on what is selected. No permanent toolbars. (his word, 28 Nov)
 - About twelve verbs. Same name, place and key everywhere. (his word, 28 Nov)
 - Rare and dangerous actions live far from daily ones. (his word, 28 Nov)
-- Every button shows its key. `?` opens the key map. (his word, 27 Nov)
+- Keys live in the key map behind `?`. A button may name its key in its tip. No key hints printed under a field. (his word, 3 Dec 7:54 PM; was "every button shows its key", 27 Nov)
+- Under an answer: three actions (Kopyala, Düzelt, Daha derin), the rest under "…". (his word, 3 Dec 7:53 PM)
 
 ## 6. Motion
 - Motion is welcome. Every touch is answered and felt. (his word, 27 Nov 11:07 PM)
@@ -66,6 +79,7 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 - Small changes 180ms (`--nw-fast`). Panels 320ms (`--nw-panel`). The yellow square slides in once, 420ms (`--nw-sign`). Easing `--nw-ease`. (his word, brand book)
 - Live state blinks hard. The Map turns slowly, never fast, and stops on touch. (his word, 27 Nov and 1 Dec 3:48 PM: v5's dots turned too fast; 'stops on touch' is a call) New data pops into place. (his word, 27 Nov)
 - Never moves: text being read, neighbours of a pinned block, anything that loops with no cause. (call)
+- The working sign: seven small points (records), across the four real steps Ara, Oku, Yaz, Denetle. In Ara a yellow point sweeps over them; in Oku it rests on some and they turn white (kept); in Yaz it draws links between the kept ones; in Denetle it walks the links and each turns firm. The step names and one live sentence stay beside it. It moves only while the Brain works. It replaces "the loop" and every logo loader. (his word, 3 Dec 7:53 PM)
 
 ## 7. Nothing grows forever
 - Count first: a number and the top 5 to 7. "All 388" opens the list. (his word, 28 Nov 2:32 PM)
@@ -81,14 +95,20 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 - Any text and any number can be edited by hand. A person's edit wins and sticks. (his word, 28 Nov)
 - An edited item carries a mark. A worker may only raise a card against it. (his word, 28 Nov 1:57 PM)
 
-## 9. Sources
-- Sources sit under the answer, or in a small box at its top right. No lighting up. (his word, 27 Nov)
+## 9. Sources: the link
+- The only line on the screen is the link: from a claim to its source. (his word, 3 Dec 7:53 PM)
+- Sources are dots after the claim, in the document's colour. A claim or a dot opens its paper beside the answer (phone: a sheet). (his word, 3 Dec 7:53 PM)
 - Every fact opens its exact source lines. (his word, 27 Nov)
+- No lighting up: no tint behind a claim. A 1 px underline while it is pointed at stays, as the line of the link; his call if he reads it as lighting up. (his word, 27 Nov; the underline is a call)
+
+## 9a. How deep to look
+- A depth picker inside the field ("Normal ⌄"), and "Daha derin" under each answer, which asks the same question one level deeper. (his word, 3 Dec 7:53 PM)
+- Not built until the API lets a question carry a depth. A control that does nothing is never drawn. (call)
 
 ## 10. How a screen is checked (yes or no)
 1. All words plain Turkish, fixed words only?
 2. Only `--nw-*` tokens?
-3. Yellow only on "needs you", under 5%?
+3. Yellow only on "alive" or "needs you", never on a finished thing, under 5%? No text below grey-5?
 4. Radius, shadow, gradient: none?
 5. One job, one main action, three actions or fewer?
 6. Hover opens, click pins, Esc lets go?
@@ -98,6 +118,6 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 10. Can every fact show its source, and no block over three lines?
 
 ## Open questions
-1. Yellow for "happening now"? Pick: no, use a hard blink in grey. (call)
-2. Dark or paper ground by default? Pick: night. (call)
+1. Yellow for "happening now"? Ruled: yes, yellow is for alive or needs you. (his word, 3 Dec 7:53 PM)
+2. Dark or paper ground by default? Ruled: night. No Paper ground for screens. A light place waits in the account menu, not built. (his word, 3 Dec 7:53 PM)
 3. Turkish word list approval? Pick: approve it in one pass before wave 2. (call)
