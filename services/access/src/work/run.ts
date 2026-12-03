@@ -31,6 +31,7 @@ import type {
   PassageFound,
   PassageRow,
   PassageSearch,
+  ReplacedFact,
   TakenTask,
   Verdict,
   VerdictResult,
@@ -108,7 +109,9 @@ export type AnswerTools = {
   /** The live checked facts read from these passages. Never sent to the model (task A6). */
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
-  retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
+  retiredQuotes(passageIds: string[], endDates?: boolean): Promise<Map<string, string[]>>;
+  /** Task R19a2: old facts and the live checked newer facts that replace them, for these passages (switch reader_end_dates). */
+  replacedFacts?(view: AskerView, passageIds: string[]): Promise<ReplacedFact[]>;
   /** Task P10: the other pieces of the tables these passages are pieces of, inside the asker's view, at most `cap`. */
   tablePieces(view: AskerView, passageIds: string[], cap: number): Promise<PacketPassage[]>;
   /** Task O1: the issuer tag of each of these passages (only with owner_tag on). */
@@ -613,10 +616,15 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.factsOfPassages(brainId(), passageIds);
         },
-        async retiredQuotes(passageIds) {
+        async retiredQuotes(passageIds, endDates) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.retiredQuotes(brainId(), passageIds);
+          return data.retiredQuotes(brainId(), passageIds, endDates === true);
+        },
+        async replacedFacts(view, passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.replacedFacts(brainId(), view, passageIds);
         },
         async tablePieces(view, passageIds, cap) {
           await ready();

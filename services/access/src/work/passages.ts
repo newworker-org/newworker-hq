@@ -37,6 +37,13 @@ export type SentPassage = {
   anchors: string[];
   /** Quotes of retired or replaced facts read from this passage. Compared in code, never sent. */
   retired: string[];
+  /**
+   * Task R19a2 (switch reader_end_dates): quotes of live, checked newer facts that replace something, read from this
+   * passage. The part of a retired quote inside one of them is not retired (the same sentence says old and new).
+   */
+  keep?: string[];
+  /** Task R19a2: old quotes of this passage whose "was replaced on" line was sent. They are not retired in the check. */
+  told?: string[];
 };
 
 /** A quote of a passage must hold at least this many words (call: a lone word proves little). */
@@ -204,21 +211,51 @@ export function factHolding<F extends Pick<PacketFact, "id" | "passageId" | "quo
   return inside.length === 1 ? (inside[0] as F) : null;
 }
 
+/** What is left of [start, end) when the ranges in `cut` are taken out. A leftover with no letter or digit is dropped. */
+function without(
+  body: string,
+  start: number,
+  end: number,
+  cut: { start: number; end: number }[],
+): { start: number; end: number }[] {
+  let pieces = [{ start, end }];
+  for (const c of cut) {
+    pieces = pieces.flatMap((p) => {
+      if (c.end <= p.start || c.start >= p.end) return [p];
+      const left = { start: p.start, end: Math.max(p.start, c.start) };
+      const right = { start: Math.min(p.end, c.end), end: p.end };
+      return [left, right].filter((x) => x.end > x.start);
+    });
+  }
+  return pieces.filter((p) => /[\p{L}\p{N}]/u.test(body.slice(p.start, p.end)));
+}
+
+/**
+ * The places in the passage of its retired or replaced facts' quotes (old statements). With no `keep` and no `told`
+ * (switch reader_end_dates off) this is every place of every retired quote, as it always was. With them: an old
+ * quote whose "was replaced" line was sent is left out, and what lies inside a live, checked newer fact's quote is
+ * cut out of the rest (task R19a2: the same-sentence rule).
+ */
+export function retiredPlaces(passage: SentPassage): { start: number; end: number }[] {
+  const told = new Set(passage.told ?? []);
+  const keep = (passage.keep ?? []).flatMap((k) => findAll(passage.body, k));
+  return passage.retired
+    .filter((r) => !told.has(r))
+    .flatMap((r) => findAll(passage.body, r))
+    .flatMap((h) => (keep.length === 0 ? [h] : without(passage.body, h.start, h.end, keep)));
+}
+
 /**
  * Whether the quote's place in the passage overlaps the place of a retired or replaced fact's
  * quote, by even one word: an old statement (call: coordinator's ruling).
  */
 export function holdsReplacedFact(passage: SentPassage, start: number, end: number): boolean {
-  return passage.retired.some((r) =>
-    findAll(passage.body, r).some((h) => h.start < end && h.end > start),
-  );
+  return retiredPlaces(passage).some((h) => h.start < end && h.end > start);
 }
 
 /** The body of a passage without the places of its retired or replaced facts' quotes (old statements). */
 export function bodyWithoutReplaced(passage: SentPassage): string {
-  const cuts = passage.retired
-    .flatMap((r) => findAll(passage.body, r))
-    .sort((a, b) => a.start - b.start);
+  const cuts = retiredPlaces(passage).sort((a, b) => a.start - b.start);
   let out = "";
   let at = 0;
   for (const c of cuts) {

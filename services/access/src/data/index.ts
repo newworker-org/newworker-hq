@@ -20,6 +20,7 @@ import {
   findFacts,
   questionOf,
   queueAnswer,
+  replacedFacts,
   retiredQuotes,
   writeAnswer,
 } from "./answer.js";
@@ -120,6 +121,7 @@ export type {
   FactSearch,
   FoundFacts,
   PacketFact,
+  ReplacedFact,
 } from "./answer.js";
 export type { PassageFact } from "./answer-facts.js";
 export type { BrainPage } from "./brains.js";
@@ -532,8 +534,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: AskerView,
       by: { ids?: string[]; recordIds?: string[]; limitPerRecord?: number },
     ) => work(pool, (tx) => extraPassages(tx, brainId, view, by)),
-    retiredQuotes: (brainId: string, passageIds: string[]) =>
-      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds)),
+    retiredQuotes: (brainId: string, passageIds: string[], endDates = false) =>
+      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds, endDates)),
+    replacedFacts: (brainId: string, view: AskerView, passageIds: string[]) =>
+      work(pool, (tx) => replacedFacts(tx, brainId, view, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>
       work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
     queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>
