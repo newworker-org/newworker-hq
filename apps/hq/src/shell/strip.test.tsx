@@ -33,7 +33,7 @@ describe("the live strip", () => {
       await screen.findByRole("heading", { level: 1 });
       expect(strip().parentElement?.lastElementChild).toBe(strip());
       expect(
-        await within(strip()).findByText("analyst", { selector: "[data-newest] span" }),
+        await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" }),
       ).toBeTruthy();
     },
   );
@@ -50,17 +50,33 @@ describe("the live strip", () => {
   it("the middle holds the newest line: hour, who, what, on what", async () => {
     await show("/brains", feed(...sample.steps));
     await headingIs("Brains");
-    const line = await within(strip()).findByText("analyst", { selector: "[data-newest] span" });
+    const line = await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     expect(line.parentElement?.textContent).toBe(
-      "14.00analystwrote Annual report 2025 · Örnek Danışmanlık",
+      "14.00Çalışanyazıldı · Annual report 2025 · Örnek Danışmanlık",
     );
     expect(hour(new Date(2026, 10, 27, 9, 5, 0).toISOString())).toBe("09.05");
+  });
+
+  it("speaks Turkish: the Answerer's last step reads Cevaplayıcı · cevap hazır, engine names never show", async () => {
+    await show(
+      "/brains",
+      feed(
+        sample.step(1, { worker: "answerer", verb: "ran", target: "meaning:question" }),
+        sample.step(2, { worker: "answerer", verb: "timed", target: "answer" }),
+      ),
+    );
+    const line = await within(strip()).findByText("Cevaplayıcı", {
+      selector: "[data-newest] span",
+    });
+    expect(line.parentElement?.textContent).toBe("14.00Cevaplayıcıcevap hazır · Örnek Şirket");
+    expect(strip().textContent).not.toMatch(/answerer|timed|answer|meaning/);
+    expect(strip().textContent).toContain("çalıştı");
   });
 
   it("the square blinks and is grey while something runs, and never yellow", async () => {
     at(14, 0, 10);
     await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("analyst", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     expect(square().className).toContain("live-blink");
     expect(square().className).toContain("bg-grey-5");
     expect(strip().innerHTML).not.toMatch(/yellow/);
@@ -69,7 +85,7 @@ describe("the live strip", () => {
   it("goes quiet by itself once the last step is old", async () => {
     at(14, 0, 12);
     await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("analyst", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     expect(square().className).toContain("live-blink");
     act(() => void vi.setSystemTime(new Date(2026, 10, 27, 14, 1, 0)));
     // The timer is real: it fires about six seconds after the step went stale.
@@ -80,13 +96,13 @@ describe("the live strip", () => {
 
   it("has no daily count: it cannot be made from the steps the service sends", async () => {
     await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("analyst", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     expect(strip().textContent).not.toMatch(/bugün|satır\b.*\d|\d+ satır/);
   });
 
   it("a new line pops in: it is a new box that starts clear and comes in on the fast time", async () => {
     const { replies } = await show("/brains", feed(...sample.steps));
-    const first = (await within(strip()).findByText("analyst", { selector: "[data-newest] span" }))
+    const first = (await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" }))
       .parentElement;
     expect(first?.className).toContain("starting:opacity-0");
     expect(first?.className).toContain("duration-(--nw-fast)");
@@ -100,22 +116,24 @@ describe("the live strip", () => {
     ];
     const next = (
       await within(strip()).findByText(
-        "checker",
+        "Denetçi",
         { selector: "[data-newest] span" },
         { timeout: EVERY_MS * 4 },
       )
     ).parentElement;
     expect(next).not.toBe(first);
-    expect(strip().querySelector("[data-newest]")?.textContent).toContain("checker");
+    expect(strip().querySelector("[data-newest]")?.textContent).toContain("Denetçi");
   });
 
   it("pointing grows it upward to 7 lines after a short rest; leaving takes it back", async () => {
-    const many = Array.from({ length: 9 }, (_, i) => sample.step(i + 1, { worker: `w${i + 1}` }));
+    const many = Array.from({ length: 9 }, (_, i) =>
+      sample.step(i + 1, { target: `kayıt ${i + 1}.pdf` }),
+    );
     const { user } = await show("/brains", {
       ...feed(...many),
       "GET /api/live?after=9": [200, { steps: [], cursor: "9", reset: false }],
     });
-    await within(strip()).findByText("w9", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Model denemesi", { selector: "[data-newest] span" });
     const grown = () => strip().querySelector("[data-grown]");
     expect(grown()?.getAttribute("data-grown")).toBe("false");
     await user.hover(strip());
@@ -125,7 +143,7 @@ describe("the live strip", () => {
     });
     const lines = within(strip()).getAllByRole("listitem", { hidden: true });
     expect(lines).toHaveLength(7);
-    expect(lines[0]?.textContent).toContain("w9");
+    expect(lines[0]?.textContent).toContain("kayıt 9.pdf");
     // It grows over the page: out of the flow, upward.
     expect(grown()?.className).toContain("absolute");
     expect(grown()?.className).toContain("bottom-full");
@@ -140,7 +158,7 @@ describe("the live strip", () => {
 
   it("a click on the square pins it; Esc lets go, before the panel", async () => {
     const { user } = await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("analyst", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     const handle = within(strip()).getByRole("button", { name: /Canlı şerit/ });
     const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
     await user.click(handle);

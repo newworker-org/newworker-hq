@@ -9,6 +9,7 @@
 // tab is in view (liveFeed.tsx).
 
 import { useEffect, useRef, useState } from "react";
+import { stepWords, workerWord } from "../ui/words.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 
@@ -29,14 +30,12 @@ export function hour(moment: string): string {
 
 /** What the line says: who did what, on what. */
 function Line({ step }: { step: LiveStep }) {
-  const on = step.target ?? step.model;
   return (
     <>
       <span className="num flex-none text-grey-5">{hour(step.at)}</span>
-      <span className="flex-none font-medium">{step.worker}</span>
+      <span className="flex-none font-medium">{workerWord(step.worker)}</span>
       <span className="min-w-0 truncate text-grey-6">
-        {step.verb}
-        {on ? ` ${on}` : ""}
+        {stepWords(step.verb, step.target)}
         {step.brain_name ? ` · ${step.brain_name}` : ""}
       </span>
     </>

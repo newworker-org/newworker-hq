@@ -9,12 +9,12 @@ import { button, Count, H1, middle, Note, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
 
 const STATES: Record<BrainCard["state"], string> = {
-  ours: "OURS",
-  target: "TARGET",
-  prospect: "PROSPECT",
-  customer: "CUSTOMER",
-  sector: "SECTOR",
-  archived: "ARCHIVED",
+  ours: "BİZİM",
+  target: "HEDEF",
+  prospect: "ADAY",
+  customer: "MÜŞTERİ",
+  sector: "SEKTÖR",
+  archived: "ARŞİVDE",
 };
 
 /**
@@ -23,7 +23,7 @@ const STATES: Record<BrainCard["state"], string> = {
  * the name, then the state and the counts.
  */
 function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
-  useTitle(own ? "Home" : brain.name);
+  useTitle(own ? "Ana sayfa" : brain.name);
   return (
     <div className="border-b border-grey-2">
       <div
@@ -41,11 +41,11 @@ function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
           </>
         )}
         <p className="num flex h-7 flex-none items-center gap-2 text-grey-6 desk:ml-auto">
-          <Count n={brain.claims} one="claim" />
+          <Count n={brain.claims} word="bilgi" />
           <span aria-hidden="true" className="text-grey-3">
             ·
           </span>
-          <Count n={brain.gaps} one="gap" />
+          <Count n={brain.gaps} word="eksik" />
         </p>
       </div>
     </div>
@@ -96,7 +96,7 @@ export function Brain() {
   if (asked.data === undefined) {
     if (asked.code === "not_found") return <NotFound />;
     return (
-      <Page title="Brain">
+      <Page title="Beyin">
         <Unready asked={asked} />
       </Page>
     );
@@ -119,7 +119,7 @@ export function Home() {
   const own = asked.data?.brains.find((b) => b.kind === "own");
   if (!own) {
     return (
-      <Page title="Home">
+      <Page title="Ana sayfa">
         {asked.data ? (
           <Empty what="Kendi Beynimiz henüz burada değil." />
         ) : (
@@ -132,7 +132,7 @@ export function Home() {
     <>
       <BrainBar brain={own} own />
       <div data-middle="" className={`${middle} p-gutter`}>
-        <Note>No cloud yet.</Note>
+        <Note>Harita henüz yok.</Note>
       </div>
     </>
   );

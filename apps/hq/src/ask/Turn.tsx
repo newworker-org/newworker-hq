@@ -6,6 +6,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Icon } from "../shell/icons.js";
 import { usePanel } from "../shell/panel.js";
 import { Tip } from "../ui/bits.js";
+import { plain } from "./clean.js";
 import { FLAG_WORDS, KIND_WORDS, parts, seconds, stepText, workingWord } from "./format.js";
 import { type Ask, useAsk } from "./store.js";
 import { type Answer, type FlagReason, NOT_KNOWN, type Turn as TurnData } from "./types.js";
@@ -287,10 +288,17 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
         onClick={() => ask.toggleSteps(answer.id)}
         className="num inline-flex cursor-pointer items-center gap-[7px] self-start py-0.5 text-grey-6 hover:text-paper"
       >
-        <Icon name="check" size={13} />
-        <span>
-          Kontrol edildi · {answer.sources.length} kaynak{total}
-        </span>
+        {answer.found ? (
+          <>
+            <Icon name="check" size={13} />
+            <span>
+              Kontrol edildi · {answer.sources.length} kaynak{total}
+            </span>
+          </>
+        ) : (
+          // Nothing was found, so nothing was checked: no check mark and no "checked" (call).
+          <span>Bulunamadı{total}</span>
+        )}
         <Icon
           name="chevron"
           size={13}
@@ -418,7 +426,7 @@ export function Turn({
                   ))}
                   {answer.unchecked.map((line) => (
                     <p key={line}>
-                      {line} <span className="num text-grey-5">kontrol edilmedi</span>
+                      {plain(line)} <span className="num text-grey-5">kontrol edilmedi</span>
                     </p>
                   ))}
                 </div>

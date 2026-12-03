@@ -135,10 +135,11 @@ export function Page({
 }
 
 /** "3 claims", "1 gap". */
-export function Count({ n, one }: { n: number; one: string }) {
+/** "4327 bilgi": a number and its word. Turkish keeps the word singular after a number. */
+export function Count({ n, word }: { n: number; word: string }) {
   return (
     <span>
-      <b className="font-medium text-paper">{n}</b> {n === 1 ? one : `${one}s`}
+      <b className="font-medium text-paper">{n}</b> {word}
     </span>
   );
 }

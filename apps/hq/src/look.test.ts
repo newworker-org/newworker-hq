@@ -276,8 +276,8 @@ describe("the source", () => {
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Conversation.tsx:264",
       "ask/Proof.tsx:32",
-      "ask/Turn.tsx:118",
-      "ask/Turn.tsx:178",
+      "ask/Turn.tsx:119",
+      "ask/Turn.tsx:179",
       "ui/bits.tsx:24",
     ]);
   });

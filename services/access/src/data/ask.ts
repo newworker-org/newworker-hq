@@ -765,6 +765,27 @@ const uncheckedText = (u: unknown): string =>
       ? (u as { sentence: string }).sentence
       : "";
 
+const wordsOf = (text: string) => text.toLocaleLowerCase("tr").match(/[\p{L}\p{N}]+/gu) ?? [];
+const runsOf = (ws: readonly string[]) =>
+  ws.length < 3 ? [ws.join(" ")] : ws.slice(2).map((w, i) => `${ws[i]} ${ws[i + 1]} ${w}`);
+
+/**
+ * True when a sentence is lifted from one of the quotes it cites: at least 75% of its runs of three words stand
+ * there in the same order (call). The screen's Yorum uses the same rule (apps/hq/src/ask/clean.ts).
+ */
+export function liftedFrom(sentence: string, quotes: readonly string[]): boolean {
+  const own = wordsOf(sentence);
+  if (own.length === 0) return false;
+  const runs = runsOf(own);
+  return quotes.some((q) => {
+    const theirs = wordsOf(q);
+    if (theirs.length === 0) return false;
+    if (own.length < 3) return ` ${theirs.join(" ")} `.includes(` ${own.join(" ")} `);
+    const set = new Set(runsOf(theirs));
+    return runs.filter((r) => set.has(r)).length / runs.length >= 0.75;
+  });
+}
+
 export type AnswerReadResult =
   | { kind: "ok"; answer: AnswerReply["answer"] }
   | { kind: "not_found" }
@@ -850,12 +871,24 @@ export async function answerOf(
       asked_by: row.asked_by === null ? null : { id: row.asked_by, name: row.asked_by_name ?? "" },
       asked_at: row.asked_at.toISOString(),
       state: answerState(row.task_state),
-      known: row.known.map((k, i) => ({
-        n: k.n ?? i,
-        sentence: k.sentence ?? "",
-        facts: k.facts ?? [],
-        sources: [...new Set((k.passages ?? []).flatMap((p) => numberOf.get(p.id) ?? []))],
-      })),
+      // A Known sentence with no fact goes under Yorum on the screen. One that only repeats the text it quotes
+      // is source text, not the Brain's reasoning, so the view leaves it out (task C3a). Its source stays.
+      known: row.known.flatMap((k, i) =>
+        (k.facts ?? []).length === 0 &&
+        liftedFrom(
+          k.sentence ?? "",
+          (k.passages ?? []).map((p) => p.quote ?? ""),
+        )
+          ? []
+          : [
+              {
+                n: k.n ?? i,
+                sentence: k.sentence ?? "",
+                facts: k.facts ?? [],
+                sources: [...new Set((k.passages ?? []).flatMap((p) => numberOf.get(p.id) ?? []))],
+              },
+            ],
+      ),
       thinking: (row.thinking ?? "")
         .split("\n")
         .map((l) => l.trim())

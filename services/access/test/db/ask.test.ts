@@ -3,6 +3,7 @@
 // Three people: a Yönetici (founder) who asks, an engineer who asks, and an engineer who only looks.
 
 import {
+  answerReply,
   answersReply,
   apiError,
   conversationsReply,
@@ -796,5 +797,48 @@ describe("the frame: counts, own_brain, today", () => {
     } finally {
       await out.end();
     }
+  });
+});
+
+describe("GET …/answers/:id: Known with no fact that only repeats its quote is left out (task C3a)", () => {
+  it("keeps the sentence with a fact and the Brain's own sentence, drops the lifted one, keeps thinking", async () => {
+    const c = await conversation(a.id, askerId);
+    const passage = "00000000-0000-4000-8000-00000000c3a1";
+    const factId = await fact(a.id);
+    const id = await answer(a.id, {
+      question: "Örnek kurulum kaç hafta?",
+      by: askerId,
+      conversation: c,
+      turn: 1,
+      thinking: "Örnek: bir düşünce.",
+      known: [
+        {
+          n: 0,
+          sentence: "El sıkıştığımız gün 0. gündür.",
+          facts: [],
+          passages: [{ id: passage, quote: "El sıkıştığımız gün 0. gündür." }],
+        },
+        {
+          n: 1,
+          sentence: "Kurulum on iki haftada biter.",
+          facts: [],
+          passages: [{ id: passage, quote: "El sıkıştığımız gün 0. gündür." }],
+        },
+        {
+          n: 2,
+          sentence: "El sıkıştığımız gün 0. gündür.",
+          facts: [factId],
+          passages: [{ id: passage, quote: "El sıkıştığımız gün 0. gündür." }],
+        },
+      ],
+    });
+    const res = await asker.call(`/api/brains/${a.slug}/answers/${id}`);
+    expect(res.status).toBe(200);
+    const view = answerReply.parse(res.json).answer;
+    expect(view.known.map((k) => [k.n, k.facts.length])).toEqual([
+      [1, 0],
+      [2, 1],
+    ]);
+    expect(view.thinking).toEqual(["Örnek: bir düşünce."]);
   });
 });
