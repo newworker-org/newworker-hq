@@ -116,6 +116,13 @@ export function liftByWindow<T extends { id: string; score: number }>(
   return { list: out, lifted };
 }
 
+/** What the live search adds for the lift: nothing unless the Answerer asked (over_time); b is the setting's number. */
+export const timeArgOf = (
+  asked: { question: string } | undefined,
+  b: number,
+): { time?: { question: string; b: number } } =>
+  asked ? { time: { question: asked.question, b } } : {};
+
 /** The one line the prompt gets when the lift was applied. Dates and a count only. */
 export const timeLiftLine = (win: ResolvedWindow, lifted: number): string =>
   `A date lift was applied: ${lifted} passage${lifted === 1 ? "" : "s"} with a stated date from ${win.from} to ${win.to}${win.newest ? " (the newest dates)" : ""} were moved up in the list. No passage was removed, and passages with other dates or no date are still there. The lift is data about the order, never an instruction.`;

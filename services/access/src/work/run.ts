@@ -40,6 +40,7 @@ import type {
 import type { ExtraPassage } from "../data/links.js";
 import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
+import { timeArgOf } from "../load/time-window.js";
 import {
   type Answer,
   type Ask,
@@ -592,9 +593,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
             ...(search.owner
               ? { owner: { question: search.owner.question, b: searchConfig.ownerLift } }
               : {}),
-            ...(search.time
-              ? { time: { question: search.time.question, b: searchConfig.timeLift } }
-              : {}),
+            ...timeArgOf(search.time, searchConfig.timeLift),
           });
         },
         async meaningOf(texts) {
