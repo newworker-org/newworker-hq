@@ -133,6 +133,7 @@ describe("config/search.yaml", () => {
       countRule: false,
       ownerLift: 0,
       ownerTag: false,
+      questionSplit: false,
       facts: { wordWeight: 0.25, k: 20 },
       passages: { wordWeight: 0.5, k: 60 },
       // No second_sort key: the second sorting is off (task S4).
