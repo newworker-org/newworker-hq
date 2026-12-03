@@ -24,7 +24,7 @@ afterEach(() => {
 
 const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
 const sor = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ });
-const field = () => screen.getByRole("textbox", { name: "Beyne sorun" });
+const field = () => screen.getByRole("textbox", { name: "Beyin'e sor" });
 const send = () => screen.getByRole("button", { name: "Gönder" });
 const panelAt = (name: string) => `/brains?ask=${name}&open=1`;
 
@@ -77,9 +77,7 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
       "Son sözleşme ne zaman bitiyor?",
     );
     expect(panel.getAllByText("Son sözleşme ne zaman bitiyor?").length).toBe(2);
-    expect(
-      panel.getAllByRole("button", { name: /^Kontrol edildi · \d kaynak · \d,\d sn$/ }),
-    ).toHaveLength(3);
+    expect(panel.getAllByRole("button", { name: /^4 adımda buldu · \d,\d sn$/ })).toHaveLength(3);
     expect(panel.getByText("Sözleşme 31 Mart 2027'de bitiyor.")).toBeTruthy();
     expect(panel.getAllByRole("button", { name: "Kaynak 1" }).length).toBeGreaterThan(0);
     expect(panel.getAllByText("YORUM").length).toBe(2);
@@ -111,7 +109,7 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
     expect(within(side()).getByRole("button", { name: /geri/ }).textContent).toContain("← Konuşma");
     await user.keyboard("{Backspace}");
-    expect(within(side()).getByRole("textbox", { name: "Beyne sorun" })).toBeTruthy();
+    expect(within(side()).getByRole("textbox", { name: "Beyin'e sor" })).toBeTruthy();
   });
 
   it("Ayrıntılar opens in the panel: time, cost, model, facts looked at and used", async () => {
@@ -138,7 +136,7 @@ describe("the nine states and the two more (ask.md section 5)", () => {
     ["empty", "ŞUNU SORABİLİRSİNİZ"],
     ["brain-empty", "Beyin henüz boş. Kaynak ekleyin."],
     ["loading", "Yükleniyor"],
-    ["working", "Okunuyor"],
+    ["working", "Okuyor ve cevabı yazıyor"],
     ["partly", "kontrol edilmedi"],
     ["failed", "Cevap yazılamadı."],
     ["model-down", /Soru sorma şimdilik bekliyor/],
@@ -159,7 +157,7 @@ describe("the nine states and the two more (ask.md section 5)", () => {
       .filter((b) => b.className.includes("border-t"));
     expect(rows).toHaveLength(5);
     await user.click(rows[0] as HTMLElement);
-    expect(within(side()).getByRole("status").textContent).toBe("Aranıyor");
+    expect(within(side()).getByRole("status").textContent).toMatch(/^Kaynakları arıyor…/);
     expect(fetch.mock.calls.every(([path]) => !String(path).includes("ask"))).toBe(true);
   });
 
@@ -178,7 +176,7 @@ describe("the nine states and the two more (ask.md section 5)", () => {
 
   it("no access: no Yorum, no marks, nothing checked, no Kaydet, a locked outline", async () => {
     await inPanel("no-access");
-    expect(within(side()).queryByText(/Kontrol edildi/)).toBeNull();
+    expect(within(side()).queryByText(/adımda buldu/)).toBeNull();
     expect(within(side()).queryByRole("button", { name: "Kaydet" })).toBeNull();
     expect(side().querySelector("[data-locked]")?.className).toContain("border-grey-3");
     expect(within(side()).queryByText("YORUM")).toBeNull();
@@ -213,15 +211,16 @@ describe("the nine states and the two more (ask.md section 5)", () => {
 });
 
 describe("the field and the send button", () => {
-  it("yellow only when the field has text; Enter sends, Shift+Enter is a new line", async () => {
+  it("the send square turns paper only when the field has text, never yellow; Enter sends, Shift+Enter is a new line", async () => {
     const { user } = await inPanel("turns-3");
-    expect(send().className).not.toContain("bg-yellow");
+    expect(send().className).not.toContain("bg-paper");
     await user.type(field(), "ilk{Shift>}{Enter}{/Shift}ikinci");
     expect((field() as HTMLTextAreaElement).value).toBe("ilk\nikinci");
-    expect(send().className).toContain("bg-yellow");
+    expect(send().className).toContain("bg-paper");
+    expect(send().className).not.toContain("yellow");
     await user.keyboard("{Enter}");
     expect((field() as HTMLTextAreaElement).value).toBe("");
-    expect(send().className).not.toContain("bg-yellow");
+    expect(send().className).not.toContain("bg-paper");
   });
 
   it("while an answer runs the send button is quiet and does nothing; there is no Durdur", async () => {
@@ -248,9 +247,9 @@ describe("the field and the send button", () => {
     pace.stepMs = 150;
     const { user } = await inPanel("empty");
     await user.type(field(), "Ne zaman bitiyor?{Enter}");
-    expect(within(side()).getByRole("status").textContent).toBe("Aranıyor");
-    await within(side()).findByText("Okunuyor");
-    await within(side()).findByText("Alıntılar kontrol ediliyor");
+    expect(within(side()).getByRole("status").textContent).toMatch(/^Kaynakları arıyor…/);
+    await within(side()).findByText("Okuyor ve cevabı yazıyor");
+    await within(side()).findByText("Her cümleyi kaynağıyla karşılaştırıyor");
     await within(side()).findByText("Sözleşme 31 Mart 2027'de bitiyor.");
     // The title is the first question.
     expect(within(side()).getByRole("heading", { level: 2 }).textContent).toBe("Ne zaman bitiyor?");
@@ -353,7 +352,7 @@ describe("the place is kept (acceptance 2 and 3)", () => {
     expect(side().querySelectorAll("[data-turn]")).toHaveLength(11);
     // Open the steps of a turn.
     await user.click(
-      within(side()).getAllByRole("button", { name: /^Kontrol edildi/ })[0] as HTMLElement,
+      within(side()).getAllByRole("button", { name: /adımda buldu/ })[0] as HTMLElement,
     );
     expect(within(side()).getByText("Arandı · 40 kaynak tarandı")).toBeTruthy();
     await user.type(field(), "yarım kalan soru");
@@ -509,7 +508,7 @@ describe("the look (acceptance 6)", () => {
     }
   });
 
-  it("uses yellow in three places only: the send button, the on-state of Kaydet and Yanlış işaretle, the proof line", () => {
+  it("uses yellow in three places only: the working sign's moving point, the on-state of Kaydet and Yanlış işaretle, the proof line", () => {
     const hits = sources.flatMap(([file, text]) =>
       text
         .split("\n")
@@ -517,7 +516,7 @@ describe("the look (acceptance 6)", () => {
           /(?<![\w-])(bg|text|border|fill|outline)-yellow/.test(line) ? [file] : [],
         ),
     );
-    expect(hits.sort()).toEqual(["Conversation.tsx", "Proof.tsx", "Turn.tsx", "Turn.tsx"]);
+    expect(hits.sort()).toEqual(["Proof.tsx", "Turn.tsx", "Turn.tsx", "Working.tsx"]);
   });
 });
 
@@ -705,7 +704,7 @@ describe("a production build asks the access service (batch 3b)", () => {
     await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
   });
 
-  it("a wait that runs out shows Tekrar dene, which asks again", async () => {
+  it("Tekrar dene after a wait runs out follows the same task: no second paid ask while it lives", async () => {
     vi.stubEnv("DEV", false);
     pace.pollMs = 5;
     pollLimit.ms = 30;
@@ -721,7 +720,33 @@ describe("a production build asks the access service (batch 3b)", () => {
     await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
     await app.user.type(field(), `${QUESTION}{Enter}`);
     const again = await screen.findByRole("button", { name: "Tekrar dene" });
+    const asked = app.count(`GET ${BRAIN}/answers/${id(2)}`);
+    pollLimit.ms = 60_000;
     await app.user.click(again);
+    // It asks for the same answer again, and never posts the question a second time.
+    await waitFor(() => expect(app.count(`GET ${BRAIN}/answers/${id(2)}`)).toBeGreaterThan(asked));
+    expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+    app.replies[`GET ${BRAIN}/answers/${id(2)}`] = [200, answer("ready")];
+    await screen.findAllByText(SENTENCE);
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+  });
+
+  it("a task that ended failed may be asked again: Yeniden dene posts a new ask", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    const failed = answer("working");
+    const app = open("/ask", {
+      ...live,
+      [`POST ${BRAIN}/ask`]: [
+        202,
+        { task_id: id(1), answer_id: id(2), conversation_id: id(3), turn: 1 },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "failed", steps: [] }],
+      [`GET ${BRAIN}/answers/${id(2)}`]: [200, { answer: { ...failed.answer, state: "failed" } }],
+    });
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    await app.user.type(field(), `${QUESTION}{Enter}`);
+    await app.user.click(await screen.findByRole("button", { name: "Yeniden dene" }));
     await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
   });
 });
@@ -829,9 +854,9 @@ describe("a tap on a question back follows the next turn (A3)", () => {
       [`GET ${BRAIN}/answers/${NEXT.id}`]: [200, { answer: NEXT }],
       [`GET ${BRAIN}/tasks/${NEXT.task_id}/steps?after=0`]: [200, { state: "done", steps: [] }],
     });
-    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
     await app.user.type(
-      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
       `${back.question}{Enter}`,
     );
     const choices = await group();
@@ -865,9 +890,9 @@ describe("a tap on a question back follows the next turn (A3)", () => {
       ],
       [`GET ${BRAIN}/answers/${NEXT.id}`]: [200, { answer: NEXT }],
     });
-    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
     await app.user.type(
-      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
       `${back.question}{Enter}`,
     );
     await app.user.click(within(await group()).getByRole("button", { name: /hepsi/ }));
@@ -887,9 +912,9 @@ describe("a tap on a question back follows the next turn (A3)", () => {
       ],
       [`GET ${BRAIN}/answers/${NEXT.id}`]: [200, { answer: NEXT }],
     });
-    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
     await app.user.type(
-      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
       `${back.question}{Enter}`,
     );
     await app.user.click(within(await group()).getByRole("button", { name: /hepsi/ }));
@@ -909,9 +934,9 @@ describe("a tap on a question back follows the next turn (A3)", () => {
         { conversation, turns: [line(back)], older: 0 },
       ],
     });
-    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
     await app.user.type(
-      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
       `${back.question}{Enter}`,
     );
     await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
@@ -929,15 +954,15 @@ describe("a tap on a question back follows the next turn (A3)", () => {
       [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(1)],
       [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [401, { error: "not_signed_in" }],
     });
-    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
     await app.user.type(
-      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
       `${back.question}{Enter}`,
     );
     await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
     expect(await screen.findByRole("button", { name: "Tekrar dene" })).toBeTruthy();
     expect(
-      (screen.getByRole("textbox", { name: "Beyne sorun" }) as HTMLTextAreaElement).disabled,
+      (screen.getByRole("textbox", { name: "Beyin'e sor" }) as HTMLTextAreaElement).disabled,
     ).toBe(false);
   });
 });

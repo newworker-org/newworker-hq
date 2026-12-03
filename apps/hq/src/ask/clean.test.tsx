@@ -113,7 +113,7 @@ describe("the a2 answer of the 3b smoke", () => {
     const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
     await waitFor(() => expect(side().querySelector('[data-source="smoke-a2"]')).toBeTruthy());
     const panel = within(side());
-    expect(await panel.findByText("Kontrol edildi · 8 kaynak · 11,5 sn")).toBeTruthy();
+    expect(await panel.findByText("4 adımda buldu · 11,5 sn")).toBeTruthy();
     const yorum = panel.getByText("YORUM").parentElement as HTMLElement;
     expect(Array.from(yorum.querySelectorAll("p"), (p) => p.textContent)).toEqual(A2_YORUM);
     expect(side().textContent).not.toMatch(/\*\*|handshake/);
@@ -130,14 +130,14 @@ describe("the a2 answer of the 3b smoke", () => {
 });
 
 describe("the a3 answer of the 3b smoke: nothing found", () => {
-  it("has no check mark and no 'checked': it says Bulunamadı, and the steps still open", async () => {
+  it("has no check mark and no 'found': it says 4 adımda baktı, and the steps still open", async () => {
     expect(parts(smokeA3().answer)).toEqual({ bilinen: [], yorum: [], notKnown: true });
     const { user } = open("/brains?ask=smoke-a3&open=1");
     await headingIs("Brains");
     const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
     await waitFor(() => expect(side().querySelector('[data-source="smoke-a3"]')).toBeTruthy());
-    const status = await within(side()).findByRole("button", { name: "Bulunamadı · 4,5 sn" });
-    expect(side().textContent).not.toMatch(/Kontrol edildi/);
+    const status = await within(side()).findByRole("button", { name: "4 adımda baktı · 4,5 sn" });
+    expect(side().textContent).not.toMatch(/Kontrol edildi|buldu/);
     // One icon only: the chevron of the steps toggle. No check mark.
     expect(status.querySelectorAll("svg")).toHaveLength(1);
     expect(within(side()).getByText("Bu Beyin'de henüz yok")).toBeTruthy();

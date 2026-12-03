@@ -7,9 +7,10 @@ import { Icon } from "../shell/icons.js";
 import { usePanel } from "../shell/panel.js";
 import { Tip } from "../ui/bits.js";
 import { plain } from "./clean.js";
-import { FLAG_WORDS, KIND_WORDS, parts, seconds, stepText, workingWord } from "./format.js";
+import { FLAG_WORDS, KIND_WORDS, parts, seconds, stepText } from "./format.js";
 import { type Ask, useAsk } from "./store.js";
 import { type Answer, type FlagReason, NOT_KNOWN, type Turn as TurnData } from "./types.js";
+import { foldLine, Working } from "./Working.js";
 
 const ROW = 7;
 
@@ -270,15 +271,10 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
   const ask = useAsk();
   const { answer, steps } = turn;
   if (answer.state === "working") {
-    return (
-      <p role="status" className="num inline-flex items-center gap-[7px] py-0.5 text-grey-6">
-        <i aria-hidden="true" className="live-blink block size-[7px] bg-paper" />
-        <span>{workingWord(steps)}</span>
-      </p>
-    );
+    return <Working steps={steps} />;
   }
   const open = ask.openSteps.has(answer.id);
-  const total = answer.ms_total === null ? "" : ` · ${seconds(answer.ms_total)} sn`;
+  const total = answer.ms_total === null ? "" : seconds(answer.ms_total);
   return (
     <>
       <button
@@ -286,19 +282,10 @@ function Status({ turn, id }: { turn: TurnData; id: string }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => ask.toggleSteps(answer.id)}
-        className="num inline-flex cursor-pointer items-center gap-[7px] self-start py-0.5 text-grey-6 hover:text-paper"
+        className="inline-flex cursor-pointer items-center gap-2.5 self-start py-1 text-[13px] text-grey-6 hover:text-paper"
       >
-        {answer.found ? (
-          <>
-            <Icon name="check" size={13} />
-            <span>
-              Kontrol edildi · {answer.sources.length} kaynak{total}
-            </span>
-          </>
-        ) : (
-          // Nothing was found, so nothing was checked: no check mark and no "checked" (call).
-          <span>Bulunamadı{total}</span>
-        )}
+        {/* The sign folds to one line. Only the steps that really ran are counted; no yellow. */}
+        <span>{foldLine(answer, steps, total)}</span>
         <Icon
           name="chevron"
           size={13}
