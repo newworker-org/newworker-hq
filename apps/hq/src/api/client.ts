@@ -10,6 +10,7 @@ import {
   brainReply,
   brainsReply,
   conversationsReply,
+  countsReply,
   LIVE_CURSOR,
   liveReply,
   type markBody,
@@ -142,6 +143,11 @@ export const api = {
   starters: async (slug: string) => {
     brainSlug(slug);
     return ask(startersReply, `/brains/${slug}/starters`);
+  },
+  // The frame's count line: live facts and how many of them are checked.
+  counts: async (slug: string) => {
+    brainSlug(slug);
+    return ask(countsReply, `/brains/${slug}/counts`);
   },
   // A tap on a question back: the choice is stored, nothing else. The next turn is the engine's (api.md).
   pick: async (slug: string, answerId: string, n: number) => {

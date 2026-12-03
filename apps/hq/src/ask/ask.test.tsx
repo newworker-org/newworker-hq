@@ -13,7 +13,9 @@ import {
 } from "@hq/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
+import { COLUMN } from "./Field.js";
 import { KIND_WORDS } from "./format.js";
 import { RECORDING_NAMES, recording } from "./recordings.js";
 import { POLL_LIMIT_MS, pace, pollLimit, TAP_LIMIT_MS, tapLimit } from "./store.js";
@@ -120,6 +122,9 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
       expect(box?.className).toMatch(/max-w-\[760px\].*px-4|px-4.*max-w-\[760px\]/);
       expect(box?.className).not.toMatch(/@min-\[1080px\]:max-w/);
     }
+    // Both are built from the one COLUMN, so they cannot drift apart.
+    expect(column.className.startsWith(COLUMN)).toBe(true);
+    expect(field?.className.startsWith(COLUMN)).toBe(true);
   });
 
   it("the header has Geçmiş, Yeni konuşma, Büyüt and Kapat, with Kapat showing Esc", async () => {
@@ -268,8 +273,12 @@ describe("the nine states and the two more (ask.md section 5)", () => {
 });
 
 describe("the field and the send button", () => {
-  it("names the Brain it asks as plain text: no button, no menu, no ⌄ (no switch exists yet)", async () => {
-    await inPanel("turns-3");
+  it("with one Brain to ask, names it as plain text: no button, no menu, no ⌄", async () => {
+    open(panelAt("turns-3"), {
+      ...signedIn,
+      "GET /api/brains": [200, { brains: sample.brains.filter((b) => b.kind === "own") }],
+    });
+    await screen.findByRole("region", { name: "Konuşma" });
     const label = (await within(side()).findByText("Örnek HQ")).closest(
       "[data-brain]",
     ) as HTMLElement;
@@ -277,6 +286,27 @@ describe("the field and the send button", () => {
     expect(label.closest("button")).toBeNull();
     expect(label.querySelectorAll("button, [aria-haspopup], [aria-expanded]")).toHaveLength(0);
     expect(within(side()).queryByRole("button", { name: /Beyin/ })).toBeNull();
+  });
+
+  it("with several Brains, the mark, the name and ⌄ open a menu of the Brains not archived", async () => {
+    const { user } = await inPanel("turns-3");
+    const pick = await within(side()).findByRole("button", { name: "Beyin: Örnek HQ" });
+    expect(pick.querySelector("svg")).toBeTruthy();
+    await user.click(pick);
+    const items = await screen.findAllByRole("menuitemradio");
+    const names = items.map((i) => i.querySelector("b")?.textContent);
+    expect(names).toContain("Örnek Şirket");
+    expect(names).toContain("Örnek Danışmanlık");
+    expect(names).not.toContain("Örnek Arşiv");
+    await user.click(
+      items.find((i) => i.textContent?.includes("Örnek Danışmanlık")) as HTMLElement,
+    );
+    const picked = await within(side()).findByRole("button", { name: "Beyin: Örnek Danışmanlık" });
+    await user.click(picked);
+    const again = await screen.findAllByRole("menuitemradio");
+    expect(
+      again.find((i) => i.textContent?.includes("Örnek Danışmanlık"))?.getAttribute("aria-checked"),
+    ).toBe("true");
   });
 
   it("the send square turns paper only when the field has text, never yellow; Enter sends, Shift+Enter is a new line", async () => {
@@ -485,34 +515,32 @@ describe("the place is kept (acceptance 2 and 3)", () => {
 });
 
 describe("one conversation in two sizes", () => {
-  it("Büyüt goes to the Ask page and Küçült returns to the page with the panel open", async () => {
+  it("Büyüt goes to the Ask page: the same conversation, the rail of questions on the left, no header strip", async () => {
     const { user, router } = await inPanel("turns-3");
     await user.click(within(side()).getByRole("button", { name: "Büyüt" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/ask"));
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    // The same conversation, in the middle, with the history on the left.
     const page = screen.getByRole("main");
     expect(within(page).getByRole("region", { name: "Konuşma" })).toBeTruthy();
-    const history = within(page).getByRole("complementary", { name: "Geçmiş" });
-    expect(history.className).toContain("w-[248px]");
-    expect(within(history).getByRole("searchbox", { name: "Geçmişte ara" })).toBeTruthy();
-    expect(within(history).getByText("KAYDEDİLENLER")).toBeTruthy();
-    expect(within(history).getByText("BUGÜN")).toBeTruthy();
-    expect(within(history).getByText("DÜN")).toBeTruthy();
-    // The days run newest first, as the route sends them, with the saved ones pinned on top.
-    const labels = Array.from(history.querySelectorAll("p")).map((p) => p.textContent);
+    const rail = within(page).getByRole("complementary", { name: "Sorular" });
+    expect(rail.className).toContain("w-[248px]");
+    // The search with a plus for "Yeni soru" beside it, the saved ones, "Son sorular" with the time.
+    expect(within(rail).getByRole("searchbox", { name: "Geçmişte ara" })).toBeTruthy();
+    expect(within(rail).getByRole("button", { name: "Yeni soru" })).toBeTruthy();
+    const heads = Array.from(rail.querySelectorAll("h2")).map((h) => h.textContent);
+    expect(heads).toEqual(["Kaydedilenler", "Son sorular"]);
     expect(
-      labels.filter((t) => /^(KAYDEDİLENLER|BUGÜN|DÜN|\d+ [A-ZŞİĞÜÖÇ]+)$/.test(t ?? "")),
-    ).toEqual(["KAYDEDİLENLER", "BUGÜN", "DÜN", "1 ARALIK", "28 KASIM"]);
-    expect(
-      within(history).getAllByText("Yıllık ciro hedefi", { selector: "button > span" }),
+      within(rail).getAllByText("Yıllık ciro hedefi", { selector: "button > span" }),
     ).toHaveLength(2);
-    expect(within(history).getByText("4 soru soruldu")).toBeTruthy();
-    expect(page.querySelector("[data-ask] .max-w-\\[760px\\]")).toBeTruthy();
-    await user.click(within(page).getByRole("button", { name: "Küçült" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/brains"));
-    expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).getByText("Sözleşme 31 Mart 2027'de bitiyor.")).toBeTruthy();
+    expect(within(rail).getByText("4 soru soruldu")).toBeTruthy();
+    expect(within(rail).getAllByText("Dün").length).toBeGreaterThan(0);
+    // The Brain asked, at the rail's foot.
+    expect(rail.querySelector("[data-rail-brain]")?.textContent).toContain("Örnek HQ");
+    // No header strip: no title bar, no +, no Küçült. The heading is there for the screen reader.
+    const region = within(page).getByRole("region", { name: "Konuşma" });
+    expect(within(region).queryByRole("button", { name: "Yeni konuşma" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "Küçült" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).className).toContain("sr-only");
   });
 
   it("`g` `s` goes to the Ask page; `,` there moves the cursor into the page's field", async () => {
@@ -525,29 +553,53 @@ describe("one conversation in two sizes", () => {
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("the paper opens at the right beside the conversation and the rail stays; other panels fold the history into Geçmiş", async () => {
+  it("the paper opens at the right beside the conversation and the rail stays, for Ayrıntılar too", async () => {
     const { user } = open("/ask?ask=turns-3");
     await screen.findByRole("region", { name: "Konuşma" });
     await user.click(screen.getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
-    // The paper: the rail stays, no "Geçmiş" button takes its place.
-    expect(screen.getByRole("complementary", { name: "Geçmiş" })).toBeTruthy();
-    expect(within(screen.getByRole("main")).queryByRole("button", { name: "Geçmiş" })).toBeNull();
-    // Ayrıntılar is not the paper: the history folds into Geçmiş.
+    expect(screen.getByRole("complementary", { name: "Sorular" })).toBeTruthy();
+    // The page has no header strip, so nothing folds the rail away: Ayrıntılar keeps it too.
     await user.click(screen.getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement);
     await user.click(await screen.findByRole("menuitem", { name: "Ayrıntılar" }));
-    expect(screen.queryByRole("complementary", { name: "Geçmiş" })).toBeNull();
-    expect(within(screen.getByRole("main")).getByRole("button", { name: "Geçmiş" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Sorular" })).toBeTruthy();
   });
 
-  it("history: a click opens a past conversation, the search finds by question text", async () => {
+  it("the rail: the search finds by question text, a click opens a past conversation; Yeni soru starts a new one", async () => {
     const { user } = open("/ask?ask=turns-3");
-    const history = await screen.findByRole("complementary", { name: "Geçmiş" });
-    await user.type(within(history).getByRole("searchbox"), "iade");
-    expect(within(history).queryByText("Ödeme vadesi kaç gün?")).toBeNull();
-    await user.click(within(history).getByText("Hangi ürünlerde iade var?"));
+    const rail = await screen.findByRole("complementary", { name: "Sorular" });
+    await user.type(within(rail).getByRole("searchbox"), "iade");
+    expect(within(rail).queryByText("Ödeme vadesi kaç gün?")).toBeNull();
+    await user.click(within(rail).getByText("Hangi ürünlerde iade var?"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hangi ürünlerde iade var?");
+    await user.click(within(rail).getByRole("button", { name: "Yeni soru" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Konuşma");
+  });
+
+  it("on a phone the bar's rail button opens the rail as a drawer and closes it again", async () => {
+    const { user } = open("/ask?ask=turns-3");
+    const rail = await screen.findByRole("complementary", { name: "Sorular" });
+    const button = within(screen.getByRole("banner")).getByRole("button", { name: "Sorular" });
+    expect(button.className).toContain("desk:hidden");
+    expect(rail.getAttribute("data-open")).toBe("false");
+    await user.click(button);
+    expect(rail.getAttribute("data-open")).toBe("true");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    // A pick closes it.
+    await user.click(within(rail).getByText("Hangi ürünlerde iade var?"));
+    expect(rail.getAttribute("data-open")).toBe("false");
+    await user.click(button);
+    await user.click(button);
+    expect(rail.getAttribute("data-open")).toBe("false");
+  });
+
+  it("the rail button stands only on the Ask page", async () => {
+    open("/brains");
+    await headingIs("Brains");
+    expect(
+      within(screen.getByRole("banner")).queryByRole("button", { name: "Sorular" }),
+    ).toBeNull();
   });
 });
 
@@ -809,6 +861,31 @@ describe("a production build asks the access service (batch 3b)", () => {
     expect(screen.queryByText(/Sözleşme 31 Mart/)).toBeNull();
   });
 
+  it("the question goes to the Brain picked in the field; the rail shows its count line", async () => {
+    vi.stubEnv("DEV", false);
+    const OTHER = "/api/brains/ornek-danismanlik";
+    const app = open("/ask", {
+      ...live,
+      [`GET ${BRAIN}/counts`]: [200, { facts: 3512, checked: 1240, in_clash: 0, latest_at: null }],
+      [`GET ${OTHER}/conversations`]: [200, { conversations: [], next: null, total: 0 }],
+      [`GET ${OTHER}/starters`]: [200, { starters: [], empty: false }],
+      [`GET ${OTHER}/counts`]: [200, { facts: 11, checked: 4, in_clash: 0, latest_at: null }],
+      [`POST ${OTHER}/ask`]: [503, { error: "model_down" }],
+    });
+    const rail = await screen.findByRole("complementary", { name: "Sorular" });
+    await within(rail).findByText("3.512 bilgi · 1.240 doğrulanmış");
+    await app.user.click(await screen.findByRole("button", { name: "Beyin: Örnek HQ" }));
+    await app.user.click(
+      (await screen.findAllByRole("menuitemradio")).find((i) =>
+        i.textContent?.includes("Örnek Danışmanlık"),
+      ) as HTMLElement,
+    );
+    await within(rail).findByText("11 bilgi · 4 doğrulanmış");
+    await app.user.type(field(), "bir soru{Enter}");
+    await waitFor(() => expect(app.count(`POST ${OTHER}/ask`)).toBe(1));
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(0);
+  });
+
   it("a 503 model_down pauses asking (state 6), and the typed text stays", async () => {
     vi.stubEnv("DEV", false);
     const app = open("/ask", { ...live, [`POST ${BRAIN}/ask`]: [503, { error: "model_down" }] });
@@ -974,7 +1051,7 @@ describe("a production build asks the access service (batch 3b)", () => {
       [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "running", steps: [] }],
       [`GET ${BRAIN}/answers/${id(2)}`]: [200, answer("working")],
     });
-    const history = await screen.findByRole("complementary", { name: "Geçmiş" });
+    const history = await screen.findByRole("complementary", { name: "Sorular" });
     await app.user.click(await within(history).findByText(QUESTION));
     await app.user.type(field(), "ikinci soru{Enter}");
     // The money proof: the conversation's task still runs, so nothing is posted.

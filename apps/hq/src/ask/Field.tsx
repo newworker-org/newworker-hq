@@ -1,24 +1,104 @@
 // The field: the filled box, the Brain it asks, and the send square (preview ask-look-2, "the field").
 // Enter sends, Shift+Enter is a new line. No key hints, no depth and no file drop: the API has none.
 //
-// The Brain: Ask asks the person's own Brain (GET me, own_brain), and nothing else today. The field
-// names it as plain text, with no menu, until the app can really switch Brains (review of PR 114).
+// The Brain: the Brains this person may ask come from GET brains (archived ones are left out).
+// With two or more, the Frame mark, the name and ⌄ open a menu, and the pick goes to the store:
+// the next question goes to that Brain's slug. With one, its name stands as plain text, no menu.
 
+import { Menu } from "@base-ui/react/menu";
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent, KeyboardEvent } from "react";
-import { meQuery } from "../api/queries.js";
+import { brainsQuery, meQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
 import { Mark } from "../ui/bits.js";
 import { useAsk } from "./store.js";
 
-/** The Brain this field asks, as a plain label: there is no switch yet, so nothing to open. */
-function BrainName() {
-  const name = useQuery(meQuery).data?.own_brain?.name ?? "Beyin";
-  return (
-    <span data-brain="" className="flex items-center gap-1.5 px-2 py-1.5 text-[13px] text-grey-6">
+/** The one centred column: the turns and the field share it, so their edges are the same. */
+export const COLUMN = "mx-auto w-full max-w-[760px] px-4";
+
+const KIND: Record<string, string> = {
+  ours: "Kendi şirketimiz",
+  customer: "Müşteri",
+  prospect: "Aday",
+  target: "Hedef",
+  sector: "Sektör",
+};
+
+/** The Brains the field can ask: every Brain listed that is not archived. */
+export function useAskable() {
+  const brains = useQuery(brainsQuery).data?.brains ?? [];
+  return brains.filter((b) => b.state !== "archived");
+}
+
+/** The name of the Brain asked: from the list, else GET me's own Brain. */
+export function useBrainName(): string {
+  const ask = useAsk();
+  const own = useQuery(meQuery).data?.own_brain;
+  const listed = useQuery(brainsQuery).data?.brains.find((b) => b.slug === ask.brain);
+  return listed?.name ?? (own?.slug === ask.brain ? own?.name : undefined) ?? "Beyin";
+}
+
+function BrainPick() {
+  const ask = useAsk();
+  const name = useBrainName();
+  const brains = useAskable();
+  const label = (
+    <>
       <Mark className="size-[13px]" />
-      <span className="max-w-[18ch] truncate">{name}</span>
-    </span>
+      <span className="max-w-[18ch] truncate max-desk:max-w-[10ch]">{name}</span>
+    </>
+  );
+  if (brains.length < 2) {
+    return (
+      <span data-brain="" className="flex items-center gap-1.5 px-2 py-1.5 text-[13px] text-grey-6">
+        {label}
+      </span>
+    );
+  }
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        data-brain=""
+        aria-label={`Beyin: ${name}`}
+        disabled={ask.busy}
+        className="flex cursor-pointer items-center gap-1.5 px-2 py-1.5 text-[13px] text-grey-6 hover:bg-grey-2 hover:text-paper data-[popup-open]:bg-grey-2 data-[popup-open]:text-paper"
+      >
+        {label}
+        <Icon name="down" size={12} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner side="top" align="start" sideOffset={6} className="z-30">
+          <Menu.Popup className="max-h-[50vh] min-w-[300px] overflow-auto border border-grey-3 bg-grey-2 py-1.5 outline-none max-desk:max-w-[calc(100vw-24px)] max-desk:min-w-0">
+            <Menu.Group>
+              <Menu.GroupLabel className="px-3.5 pt-2 pb-1 text-[12px] font-medium text-grey-5">
+                Beyin
+              </Menu.GroupLabel>
+              <Menu.RadioGroup value={ask.brain} onValueChange={(slug) => ask.chooseBrain(slug)}>
+                {brains.map((b) => (
+                  <Menu.RadioItem
+                    key={b.slug}
+                    value={b.slug}
+                    closeOnClick
+                    className="grid w-full cursor-pointer grid-cols-[1fr_auto_18px] items-baseline gap-x-3 gap-y-1 px-3.5 py-2.5 text-left outline-none data-[highlighted]:bg-grey-3"
+                  >
+                    <b className="truncate text-[14px] font-medium text-paper">{b.name}</b>
+                    <em className="col-start-2 tabular-nums row-start-1 text-[12px] not-italic text-grey-6">
+                      {b.claims.toLocaleString("tr-TR")} bilgi
+                    </em>
+                    <Menu.RadioItemIndicator className="col-start-3 row-span-2 row-start-1 self-center text-paper">
+                      <Icon name="check" size={14} />
+                    </Menu.RadioItemIndicator>
+                    <small className="col-start-1 text-[13px] text-grey-6">
+                      {b.sector ?? KIND[b.state] ?? ""}
+                    </small>
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+            </Menu.Group>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 
@@ -43,33 +123,35 @@ export function Field({ size }: { size: "panel" | "page" }) {
     submit();
   }
   return (
-    <div className="mx-auto w-full max-w-[760px] flex-none px-4 pt-1.5 pb-4">
-      {paused !== null && (
-        <p role="status" className="num mb-2 leading-normal text-grey-6">
-          {paused}
-        </p>
-      )}
-      <form
-        onSubmit={submit}
-        data-field=""
-        className={`border border-grey-3 transition-colors focus-within:border-grey-5 ${size === "panel" ? "bg-night" : "bg-grey-1"}`}
-      >
-        <label className="sr-only" htmlFor="ask-field">
-          Beyin'e sor
-        </label>
-        <textarea
-          id="ask-field"
-          data-ask-field=""
-          rows={1}
-          value={ask.draft}
-          onChange={(event) => ask.setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Beyin'e sor"
-          className="block max-h-[160px] min-h-[52px] w-full resize-none [field-sizing:content] border-0 bg-transparent px-4 pt-3.5 pb-1.5 text-[16px] leading-[1.5] text-paper outline-none placeholder:text-grey-5"
-        />
-        <div className="flex items-center gap-1 px-2 pt-1.5 pb-2">
-          <BrainName />
-          <span className="flex-1" />
+    // One row, exactly the conversation's column: the turns use the same COLUMN.
+    <div className="w-full flex-none">
+      <div className={`${COLUMN} pt-1.5 pb-4`}>
+        {paused !== null && (
+          <p role="status" className="num mb-2 leading-normal text-grey-6">
+            {paused}
+          </p>
+        )}
+        <form
+          onSubmit={submit}
+          data-field=""
+          className={`flex items-end gap-1 border border-grey-3 py-[5px] pr-[5px] pl-1.5 transition-colors focus-within:border-grey-5 ${size === "panel" ? "bg-night" : "bg-grey-1"}`}
+        >
+          <div className="flex h-[34px] flex-none items-center">
+            <BrainPick />
+          </div>
+          <label className="sr-only" htmlFor="ask-field">
+            Beyin'e sor
+          </label>
+          <textarea
+            id="ask-field"
+            data-ask-field=""
+            rows={1}
+            value={ask.draft}
+            onChange={(event) => ask.setDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Beyin'e sor"
+            className="block max-h-[160px] min-h-[34px] min-w-0 flex-1 resize-none [field-sizing:content] border-0 bg-transparent px-2 py-[5px] text-[16px] leading-[1.5] text-paper outline-none placeholder:text-grey-5"
+          />
           <button
             type="submit"
             aria-label="Gönder"
@@ -78,8 +160,8 @@ export function Field({ size }: { size: "panel" | "page" }) {
           >
             <Icon name="up" />
           </button>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

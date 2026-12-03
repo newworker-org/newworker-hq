@@ -112,8 +112,12 @@ describe("one Brain", () => {
       false,
     );
     expect(marks.every((i) => i?.getAttribute("style") === null)).toBe(true);
-    // Inside a Brain the page's name, top left, is the Brain's.
-    expect(within(screen.getByRole("banner")).getByText("Örnek Danışmanlık")).toBeTruthy();
+    // Inside a Brain the row of places marks Beyinler.
+    expect(
+      within(screen.getByRole("banner"))
+        .getByRole("link", { name: "Beyinler" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
   });
 
   it("an unknown slug says not found, with a link to Brains that is not marked current", async () => {

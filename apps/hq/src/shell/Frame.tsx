@@ -1,16 +1,15 @@
 // The frame on every page. Every edge has one owner:
-//   top     the command bar (CommandBar.tsx)
+//   top     the bar, 56 px (preview ask-look-2): on a phone the Ask rail's button, the lockup, the
+//           row of places (desk), then Git, Sor, the keys and the person
 //   bottom  the live strip (Strip.tsx)
 //   left and middle  the page's own content
 //   right   one side panel slot, shared by the conversation, a fact and Ayrıntılar (SidePanel.tsx)
 
 import { Menu } from "@base-ui/react/menu";
 import type { apiPerson } from "@hq/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
-import { brainQuery } from "../api/queries.js";
 import { AskProvider } from "../ask/store.js";
 import { Lockup, Moved, Tip } from "../ui/bits.js";
 import { GitList } from "./GitList.js";
@@ -19,6 +18,7 @@ import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider, useKeyboard } from "./keyboard.js";
 import { LiveProvider } from "./liveFeed.js";
 import { PanelProvider, usePanel } from "./panel.js";
+import { RailProvider, useRail } from "./rail.js";
 import { SidePanel } from "./SidePanel.js";
 import { Strip } from "./Strip.js";
 import { useSignOut } from "./signOut.js";
@@ -53,18 +53,47 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
   );
 }
 
-/** The page's name, top left: a place, or the Brain whose page it is. */
-function usePageName(address: string): string {
-  const path = address.replace(/\/+$/, "") || "/";
-  const slug = /^\/brains\/([^/]+)$/.exec(path)?.[1];
-  // The Brain page asks for the same thing: this is one call, not two.
-  const brain = useQuery({ ...brainQuery(slug ?? ""), enabled: slug !== undefined }).data;
-  if (slug !== undefined) return brain?.brain.name ?? "";
-  if (path === "/") return "Ana sayfa";
-  if (path === "/brains") return "Beyinler";
-  if (path === "/live") return "Canlı";
-  if (path === "/ask") return "Konuşma";
-  return "";
+/** The row of places: only screens that exist. The current one is underlined in paper. */
+const PLACES = [
+  { to: "/", name: "Ana sayfa", exact: true },
+  { to: "/brains", name: "Beyinler", exact: false },
+  { to: "/live", name: "Canlı", exact: true },
+] as const;
+
+function Places({ path }: { path: string }) {
+  return (
+    <nav aria-label="Yerler" className="flex gap-1 max-desk:hidden">
+      {PLACES.map((place) => (
+        <Link
+          key={place.to}
+          to={place.to}
+          activeOptions={{ exact: place.exact, includeSearch: false }}
+          // Asking happens in a Brain: on the Ask page Beyinler is underlined, as in the preview.
+          data-here={place.to === "/brains" && path === "/ask" ? "" : undefined}
+          className="flex h-[34px] items-center border-y-2 border-transparent px-2.5 text-[14px] text-grey-5 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper data-[here]:border-b-paper data-[here]:text-paper"
+        >
+          {place.name}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** On a phone, on the Ask page: opens the rail of questions as a drawer, and closes it again. */
+function RailButton() {
+  const rail = useRail();
+  return (
+    <button
+      type="button"
+      aria-label="Sorular"
+      aria-expanded={rail.open}
+      aria-controls="ask-rail"
+      onClick={() => rail.setOpen(!rail.open)}
+      className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 aria-expanded:text-paper desk:hidden"
+    >
+      <Icon name="menu" />
+    </button>
+  );
 }
 
 /** The key map's `?`, one of the four controls at rest. */
@@ -122,7 +151,6 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
   const path = useLocation({ select: (location) => location.pathname });
   const last = useRef(path);
   const moved = useRef(false);
-  const pageName = usePageName(path);
   const panelOpen = usePanel().state.open;
   useEffect(() => {
     if (last.current === path) return;
@@ -140,21 +168,23 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
           if (event.target.tagName !== "H1") moved.current = false;
         }}
       >
-        <header className="flex h-bar flex-none items-center justify-between gap-2 border-b border-grey-2 px-gutter desk:gap-6">
-          <div className="flex min-w-0 flex-1 items-center gap-2 desk:gap-7">
+        <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-grey-2 pr-3 pl-3 desk:gap-7 desk:pr-5 desk:pl-6">
+          <div className="flex min-w-0 flex-1 items-center gap-3 desk:gap-7">
+            {path === "/ask" && <RailButton />}
             <Link
               to="/"
               activeOptions={{ exact: true, includeSearch: false }}
               aria-label="HQ, ana sayfa"
-              className="-mx-2 flex h-7 flex-none items-center gap-3 border-y-2 border-transparent px-2 hover:bg-grey-2 aria-[current=page]:border-b-paper"
+              className="-mx-2 flex h-7 flex-none items-center gap-3 px-2 hover:bg-grey-2"
             >
               <Lockup />
             </Link>
-            <p className="min-w-0 truncate font-medium text-grey-6 max-desk:hidden">{pageName}</p>
+            <Places path={path} />
           </div>
           <div className="flex flex-none items-center gap-1 desk:gap-2">
             <GitList />
-            <SorButton />
+            {/* On the Ask page the conversation is the page: no "Sor" to open it beside. */}
+            {path !== "/ask" && <SorButton />}
             <KeyMapButton />
             <PersonMenu person={person} out={out} />
           </div>
@@ -189,7 +219,9 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
       <AskProvider>
         <KeyboardProvider>
           <LiveProvider>
-            <Bars person={person}>{children}</Bars>
+            <RailProvider>
+              <Bars person={person}>{children}</Bars>
+            </RailProvider>
           </LiveProvider>
         </KeyboardProvider>
       </AskProvider>

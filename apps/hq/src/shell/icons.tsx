@@ -7,12 +7,14 @@ import {
   ArrowUp,
   Bookmark,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock,
   Copy,
   Flag,
   Info,
   Maximize2,
+  Menu,
   MessageSquare,
   Minimize2,
   Plus,
@@ -38,6 +40,8 @@ const ICONS = {
   back: ArrowLeft,
   go: ArrowRight,
   up: ArrowUp,
+  down: ChevronDown,
+  menu: Menu,
 } as const;
 
 export function Icon({
