@@ -13,7 +13,7 @@ import type { Sorted } from "./answerer.js";
 import { askForText } from "./reply.js";
 import { modelSorter } from "./resort.js";
 import type { Handler } from "./run.js";
-import { prepareSearch } from "./search-prep.js";
+import { madeUpAnswer, prepareSearch, rewriteQuestion } from "./search-prep.js";
 
 export type MeasureJob =
   | { kind: "write"; fact: QuestionFact; mode: Mode }
@@ -23,6 +23,10 @@ export type MeasureJob =
   | { kind: "names"; text: string }
   /** "rewrites": also ask the small model for three rewrites and give their meaning (the grid, task S2). */
   | { kind: "sort"; question: string; rewrites?: boolean }
+  /** Task S20: the Answerer's three rewrites of one question (the same call), alone. */
+  | { kind: "rewrites"; question: string }
+  /** Task S20: the made-up answer of one question (m1), alone. `prompt` is config/made-up-answer.txt. */
+  | { kind: "madeup"; question: string; prompt: string }
   /** Task S4: the second sorting of one question's mix (the passages are kept in memory, never in the task). */
   | {
       kind: "resort";
@@ -32,6 +36,8 @@ export type MeasureJob =
       lines?: Map<string, string>;
     };
 export type MeasureResult =
+  | { kind: "rewrites"; rewrites: string[]; ms: number }
+  | { kind: "madeup"; text: string | null; ms: number }
   /** The sorter's picks (zero-based places in `passages`), or null (a step says why), and the seconds of the call. */
   | { kind: "resort"; order: number[] | null; ms: number }
   | { kind: "write"; written: Written }
@@ -98,6 +104,18 @@ export const measurer = (plan: MeasurePlan): Handler =>
         sortMs: prepared.ms.sort,
       });
       return { handover: "Sorted one test question." };
+    }
+    if (job.kind === "rewrites") {
+      const began = Date.now();
+      const rewrites = await rewriteQuestion(tools, job.question);
+      plan.results.set(item, { kind: "rewrites", rewrites, ms: Date.now() - began });
+      return { handover: "Wrote the rewrites of one test question." };
+    }
+    if (job.kind === "madeup") {
+      const began = Date.now();
+      const text = await madeUpAnswer(tools, job.prompt, job.question);
+      plan.results.set(item, { kind: "madeup", text, ms: Date.now() - began });
+      return { handover: text ? "Wrote one made-up answer." : "The made-up answer was not used." };
     }
     if (job.kind === "resort") {
       const began = Date.now();

@@ -25,6 +25,7 @@ import type {
   DraftView,
   FactSearch,
   FoundFacts,
+  NeighbourPassage,
   NewStep,
   PacketPassage,
   PassageFact,
@@ -115,6 +116,8 @@ export type AnswerTools = {
   replacedFacts?(view: AskerView, passageIds: string[]): Promise<ReplacedFact[]>;
   /** Task P10: the other pieces of the tables these passages are pieces of, inside the asker's view, at most `cap`. */
   tablePieces(view: AskerView, passageIds: string[], cap: number): Promise<PacketPassage[]>;
+  /** Task S20 (m3): the passage before and after each of these, inside the asker's view (only with neighbours on). */
+  neighbours?(view: AskerView, passageIds: string[]): Promise<NeighbourPassage[]>;
   /** Task O1: the issuer tag of each of these passages (only with owner_tag on). */
   ownerTagOfPassages?(passageIds: string[]): Promise<Map<string, string | null>>;
   /** Task P10: the table header row kept in each passage's context line (null: none). Only for the count rule. */
@@ -466,7 +469,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   const asked = deps.search ?? PLAIN_SEARCH;
   const searchConfig: SearchConfig = deps.meaning
     ? asked
-    : { ...asked, rewrites: false, rewriteWords: false };
+    : { ...asked, rewrites: false, rewriteWords: false, madeUpAnswer: false };
   const meaning = deps.meaning
     ? createMeaning({ data, provider: deps.meaning, cards, clock, log })
     : null;
@@ -634,6 +637,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.tablePieces(brainId(), view, passageIds, cap);
+        },
+        async neighbours(view, passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.passageNeighbours(brainId(), view, passageIds);
         },
         async ownerTagOfPassages(passageIds) {
           await ready();

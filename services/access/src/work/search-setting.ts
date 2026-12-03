@@ -42,6 +42,18 @@ export type SearchConfig = {
    * The Checker's step writes them, only for facts it holds. Off as shipped: the card and every write are as before.
    */
   readerEndDates: boolean;
+  /**
+   * Task S20 (m1, off): the small model (job "sort") writes a two-sentence made-up answer in Turkish; search treats it as one
+   * more rewrite (one more meaning list, one more word list, same weights). Its instructions are `madeUpPrompt`, read from
+   * config/made-up-answer.txt only while this is true. Needs `meaning`.
+   */
+  madeUpAnswer: boolean;
+  madeUpPrompt?: string;
+  /**
+   * Task S20 (m3, 0 = off): the n best passages of the 20 each bring the passage just before and just after them in the same
+   * record (by start_char), when the asker may see them and they are not already sent. By code. Added after the 20, logged apart.
+   */
+  neighbours: number;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -62,6 +74,8 @@ export const PLAIN_SEARCH: SearchConfig = {
   ownerTag: false,
   questionSplit: false,
   readerEndDates: false,
+  madeUpAnswer: false,
+  neighbours: 0,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

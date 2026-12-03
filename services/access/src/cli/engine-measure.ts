@@ -17,6 +17,7 @@ import { FIXED_SEED } from "../exam/random.js";
 import { gridValue } from "../load/owner.js";
 import { timeGridValue } from "../load/time-window.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
+import { extras, isUse, readExtras } from "../measure/extras.js";
 import { grid } from "../measure/grid.js";
 import { labelOf, ranks } from "../measure/ranks.js";
 import { readFlags, resort } from "../measure/resort.js";
@@ -41,6 +42,11 @@ const USAGE = [
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
+  "      Task S20 (free, adds a summary): [--neighbours <0-20>] [--extras-from <file>] [--use rewrites|madeup|both]. --neighbours n: the n best bring",
+  "       the passage before and after (counts only). --extras-from reads the cache of `extras`; --use says which texts are searched (default both).",
+  "  pnpm engine:measure extras --brain <slug> --questions <file> --label <name> [--cap <dollars>] [--go]",
+  "      (task S20, PAID only with --go: the Answerer's three rewrites and the made-up answer of each question, written to",
+  "       <questions>.extras.<label>.yaml. Without --go it prints the estimate and stops. Needs an open run and stops itself at --cap, default 0.50.)",
   "  pnpm engine:measure resort --brain <slug> --questions <file> --stage 1|2 [--depth <n>] [--cut <chars>] [--cap <dollars>] [--after <stage-1 results>] [--tags <file.tsv>] [--line] [--flags-from <file>] [--label <name>] [--go]",
   "      (task S4, PAID only with --go: the small model sorts the mix's best <depth> (default 100). Without --go it prints the estimate in",
   "       dollars and stops. Stage 1: a fixed sample of 100 questions, cap 0.60. Stage 2 (all questions) only after a stage 1 that passed.",
@@ -72,6 +78,9 @@ const FLAGS = [
   "--flags-from",
   "--owner-b",
   "--time-b",
+  "--neighbours",
+  "--extras-from",
+  "--use",
 ];
 
 export async function engineMeasure(
@@ -136,6 +145,23 @@ export async function engineMeasure(
       (command === "typed" && questions) ||
       ((command === "found" || command === "grid" || command === "time" || command === "used") &&
         questions));
+  if (command === "extras") {
+    const cap = Number(v.get("--cap") ?? 0.5);
+    if (!brain || !questions || !v.has("--label") || !Number.isFinite(cap) || cap <= 0)
+      return usage(say);
+    try {
+      labelOf(v.get("--label"));
+    } catch (e) {
+      say(e instanceof Error ? e.message : "bad label");
+      return 2;
+    }
+    return await paidExtras(
+      env,
+      { brain, questions, cap, go, label: v.get("--label") },
+      say,
+      provider,
+    );
+  }
   if (command === "resort")
     return await paidResort(env, { brain, questions, level, sections, v, go, line }, say, provider);
   const sortWordsFlag = v.get("--sort-words");
@@ -255,6 +281,40 @@ async function freeFound(
     say("--time-b takes only 0, 1/60, 1/40 or 1/30 (0.0167, 0.025, 0.0333). Nothing was searched.");
     return 2;
   }
+  const nbRaw = a.v.get("--neighbours");
+  const neighbours = nbRaw === undefined ? undefined : Number(nbRaw);
+  if (
+    neighbours !== undefined &&
+    !(Number.isInteger(neighbours) && neighbours >= 0 && neighbours <= 20)
+  ) {
+    say("--neighbours takes a whole number from 0 to 20. Nothing was searched.");
+    return 2;
+  }
+  const useRaw = a.v.get("--use");
+  const from = a.v.get("--extras-from");
+  if ((useRaw !== undefined && !isUse(useRaw)) || (useRaw !== undefined && !from)) {
+    say("--use takes rewrites, madeup or both, and goes with --extras-from. Nothing was searched.");
+    return 2;
+  }
+  if (from && ((ownerB ?? 0) > 0 || (timeB ?? 0) > 0)) {
+    say("--extras-from does not go with --owner-b or --time-b. Nothing was searched.");
+    return 2;
+  }
+  if (from && !existsSync(from)) {
+    say(`nothing at ${from}`);
+    return 1;
+  }
+  let extrasArg:
+    | { source: ReturnType<typeof readExtras>; use: "rewrites" | "madeup" | "both" }
+    | undefined;
+  if (from) {
+    try {
+      extrasArg = { source: readExtras(from), use: isUse(useRaw) ? useRaw : "both" };
+    } catch (e) {
+      say(e instanceof Error ? e.message.slice(0, 200) : "the extras file could not be read");
+      return 1;
+    }
+  }
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -295,7 +355,59 @@ async function freeFound(
         timeB: timeB ?? undefined,
         timeAll: process.argv.includes("--time-all"),
         writeSent: a.writeSent,
+        ...(neighbours === undefined ? {} : { neighbours }),
+        ...(extrasArg ? { extras: extrasArg } : {}),
       },
+      say,
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/** extras (task S20): the estimate first, the calls only with --go, inside an open run and its own cap. */
+async function paidExtras(
+  env: NodeJS.ProcessEnv,
+  a: { brain: string; questions: string; cap: number; go: boolean; label: string | undefined },
+  say: (line: string) => void,
+  provider?: (apiKey: string) => ModelProvider,
+): Promise<number> {
+  if (!existsSync(a.questions)) {
+    say(`nothing at ${a.questions}`);
+    return 1;
+  }
+  const url = env.ACCESS_DATABASE_URL?.trim();
+  if (!url) {
+    say(
+      "ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example. No call was made.",
+    );
+    return 2;
+  }
+  const settings = readModelSettings(env);
+  if (a.go && settings.anthropicApiKey === null) {
+    say(`${settings.missing} No call was made.`);
+    return 2;
+  }
+  const pool = nodePool(url, say);
+  try {
+    const data = createData(pool);
+    await data.checkLogin();
+    if (a.go && (await refuseWithoutRun(data, say, false))) return 1;
+    const parts = { data, measure: createMeasureData(pool) };
+    const key = settings.anthropicApiKey ?? "";
+    const loop = {
+      data,
+      provider: provider ? provider(key) : realProvider(key),
+      clock: nodeClock,
+      log: say,
+      handlers: createHandlers(data),
+      meaning: null,
+      search: readSearchConfig(),
+    };
+    return await extras(
+      parts,
+      loop,
+      { slug: a.brain, file: a.questions, cap: a.cap, go: a.go, label: a.label },
       say,
     );
   } finally {

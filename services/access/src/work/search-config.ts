@@ -39,6 +39,8 @@ const shape = z
     owner_tag: z.boolean().default(false),
     question_split: z.boolean().default(false),
     reader_end_dates: z.boolean().default(false),
+    made_up_answer: z.boolean().default(false),
+    neighbours: z.number().int().min(0).max(20).default(0),
     // Fixed, never tuned: a different number is refused (work/join-split.ts SPLIT_WHOLE).
     question_split_whole: z.literal(8).default(8),
     owner_lift: z
@@ -64,6 +66,13 @@ const asMix = (m: z.infer<typeof mix>): Mix => ({ wordWeight: m.word_weight, k: 
 
 export { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 
+/** The made-up answer's instructions (task S20). Read only while the switch is on; an empty file is refused. */
+export function readMadeUpPrompt(file = join(REPO_ROOT, "config", "made-up-answer.txt")): string {
+  const t = readFileSync(file, "utf8").trim();
+  if (t === "") throw new Error(`${file} is empty: made_up_answer needs its instructions.`);
+  return t;
+}
+
 export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")): SearchConfig {
   const c = shape.parse(load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA }));
   return {
@@ -79,6 +88,9 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     ownerTag: c.owner_tag,
     questionSplit: c.question_split,
     readerEndDates: c.reader_end_dates,
+    madeUpAnswer: c.made_up_answer,
+    ...(c.made_up_answer ? { madeUpPrompt: readMadeUpPrompt() } : {}),
+    neighbours: c.neighbours,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {

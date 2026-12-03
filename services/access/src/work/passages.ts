@@ -25,6 +25,8 @@ export type SentPassage = {
   lineTitle?: string;
   /** Task P10: a sibling piece of a table, added after the best 20. Logged apart from the sent ids. */
   extra?: boolean;
+  /** Task S20 (m3): the passage before or after one of the best; part of the extras, logged apart from table pieces. */
+  neighbour?: boolean;
   /** Task P10: the table's header row, from the context line (may end in "…" when cut). Filled when the count rule is on. */
   header?: string;
   /** Task O1: "issuer: own" or "issuer: another firm (name)", shown after the block title when the switch is on. */
@@ -277,12 +279,15 @@ export function sentMessage(
   meaning: boolean,
   found: { visible?: number | null; meaningPath?: string; fallbacks?: number },
   extras: string[] = [],
+  neighbours?: string[],
 ) {
   const visible = found.visible ?? null;
   return {
     passages: ids,
     // Task P10: sibling pieces of a table added after the best 20. Never counted as "found" by the scoreboard.
     extras,
+    // Task S20 (m3): only while the switch is on, so the step is main's step with it off.
+    ...(neighbours ? { neighbours } : {}),
     meaning,
     asked: PASSAGES_ANSWERED,
     visible,

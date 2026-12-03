@@ -108,6 +108,7 @@ import {
   findPassages,
   ownerLifted,
   passageLists,
+  passageNeighbours,
   tablePieces,
   timeLifted,
 } from "./passages.js";
@@ -178,6 +179,7 @@ export type {
   WrittenStep,
 } from "./money.js";
 export type {
+  NeighbourPassage,
   PacketPassage,
   PassageCounts,
   PassageFound,
@@ -586,6 +588,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ids: string[],
       cap: number,
     ) => work(pool, (tx) => tablePieces(tx, brainId, view, ids, cap)),
+    /** Task S20 (m3): the passage before and after each of these, inside the asker's view. */
+    passageNeighbours: (
+      brainId: string,
+      view: Parameters<typeof passageNeighbours>[2],
+      ids: string[],
+    ) => work(pool, (tx) => passageNeighbours(tx, brainId, view, ids)),
     countPassages: (brainId: string, view: Parameters<typeof countPassages>[2]) =>
       work(pool, (tx) => countPassages(tx, brainId, view)),
     /** The drift check of record_seen in one Brain (migration 0012): 0 and 0 when the stored rows hold the rule. */
