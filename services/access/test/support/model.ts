@@ -8,6 +8,14 @@ import type { TestClock } from "./platform.js";
 
 export type FakeUsage = Partial<ModelUsage>;
 
+/**
+ * Whether a request is the Answerer's answer call: its system text is ANSWER_SYSTEM, alone or with the lines a
+ * switch adds after it (answerSystem() in cited-answer.ts). With every switch off it is exactly ANSWER_SYSTEM.
+ */
+export function isAnswerSystem(system: unknown): boolean {
+  return system === ANSWER_SYSTEM || String(system ?? "").startsWith(`${ANSWER_SYSTEM}\n`);
+}
+
 export class FakeModel implements ModelProvider {
   /** Every request sent with create(): one per provider request. */
   readonly sent: ModelRequest[] = [];
@@ -127,7 +135,7 @@ export function cutReply(model: string, outputTokens: number) {
 export type SearchResult = { source: string; title: string; content: { text: string }[] };
 
 /**
- * Makes the fake answer the Answerer's answer call (its system text is ANSWER_SYSTEM) with text
+ * Makes the fake answer the Answerer's answer call (isAnswerSystem) with text
  * blocks and citations built from the search results the request held. `make` gets the results and the
  * question and answers pieces: the sentence and the result (and block range) it cites; a piece with no
  * `result` has no citation. Other calls (the sort) go on to `script`.
@@ -140,7 +148,7 @@ export function answerWithCitations(
   ) => { text: string; result?: number; from?: number; to?: number }[],
 ): void {
   fake.intercept = (req) => {
-    if (req.system !== ANSWER_SYSTEM) return null;
+    if (!isAnswerSystem(req.system)) return null;
     const content = (req.messages[0]?.content ?? []) as {
       type: string;
       text?: string;

@@ -14,10 +14,9 @@ import type { Data } from "../../src/data/index.js";
 import { loadExam, runExam } from "../../src/exam/run.js";
 import { fakeMeaning, type MeaningProvider } from "../../src/model/meaning.js";
 import type { ModelReply, ModelRequest } from "../../src/model/provider.js";
-import { ANSWER_SYSTEM } from "../../src/work/cited-answer.js";
 import { createHandlers } from "../../src/work/handlers.js";
 import { readSearchConfig } from "../../src/work/search-config.js";
-import { FakeModel, reply } from "../support/model.js";
+import { FakeModel, isAnswerSystem, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner } from "./support.js";
 
@@ -110,7 +109,7 @@ export function guardModel(clock: TestClock): FakeModel {
     return "Örnek cevap.";
   };
   fake.intercept = (req) => {
-    if (req.system !== ANSWER_SYSTEM) return null;
+    if (!isAnswerSystem(req.system)) return null;
     const blocks = (req.messages[0]?.content ?? []) as {
       type: string;
       source?: string;

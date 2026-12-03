@@ -50,8 +50,8 @@ describe("the direct answer, off", () => {
       main,
     );
   });
-  it("is off in config/search.yaml", () => {
-    expect(readSearchConfig().directAnswer).toBe(false);
+  it("is on in config/search.yaml (kept by judge 20m, switched on by page 20o)", () => {
+    expect(readSearchConfig().directAnswer).toBe(true);
   });
 });
 
