@@ -15,7 +15,8 @@ export type EndNote =
 
 export type AppliedEnd =
   | { kind: "to"; claim: string; trueTo: string }
-  | { kind: "link"; claim: string; old: string; closeOn: string };
+  /** setOld: this run itself set the old fact's `true_to` (undo clears it only then). */
+  | { kind: "link"; claim: string; old: string; closeOn: string; setOld: boolean };
 
 /** Why a note was not written, counted by the CLI and the step. */
 export type EndRefusal = "not_held" | "no_period" | "already_set" | "gone";
@@ -88,6 +89,11 @@ export async function applyEndDates(
         continue;
       }
       // A link: the old fact is closed on that day and the new fact points at it.
+      const before = await tx.query<{ true_to: string | null }>(
+        "select true_to::text from claim where id = $1 and brain_id = $2",
+        [n.old, brainId],
+      );
+      const setOld = before[0] !== undefined && before[0].true_to === null;
       const old = await tx.query<{ id: string }>(
         `update claim set true_to = $2::date
           where id = $1 and brain_id = $3 and kind = 'fact' and state = 'live'
@@ -107,7 +113,7 @@ export async function applyEndDates(
         `update claim set replaces = $1 where id = $2 and brain_id = $3 and replaces is null`,
         [n.old, n.claim, brainId],
       );
-      applied.push(n);
+      applied.push({ ...n, setOld });
     }
     return { applied, refused };
   });
@@ -163,13 +169,15 @@ export async function undoEndDates(
               [i.claim, i.old, brainId],
             )
           ).length;
-          cleared += (
-            await tx.query(
-              `update claim set true_to = null
-                where id = $1 and brain_id = $3 and true_to = $2::date returning id`,
-              [i.old, i.closeOn, brainId],
-            )
-          ).length;
+          if (i.setOld === true) {
+            cleared += (
+              await tx.query(
+                `update claim set true_to = null
+                  where id = $1 and brain_id = $3 and true_to = $2::date returning id`,
+                [i.old, i.closeOn, brainId],
+              )
+            ).length;
+          }
         }
       }
     }

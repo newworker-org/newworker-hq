@@ -845,14 +845,18 @@ export function readerTests() {
         expect((await notes(id))[0]?.message.items.map((i) => i.kind)).toEqual(["to"]);
       });
 
-      it("the old-value trap: 'eski kira idi' with a date sets an end and replaces nothing", async () => {
-        const rec = await newRecord([{ body: BODY }]);
+      it("the old-value trap: a fact told as the old value replaces nothing, even with a reference", async () => {
+        const rec = await newRecord([{ body: `${BODY} Eski aidat 400 TL idi.` }]);
         const { id } = await run(
           rec,
           {
             facts: [
               old(),
-              next({ quote: "1 Mart 2025'e kadar 40.000 TL idi", replaces_ref: null }),
+              next({
+                statement: "Örnek Depo aidatı 400 TL idi.",
+                quote: "Eski aidat 400 TL idi",
+                replaces_ref: 1,
+              }),
             ],
             gaps: [],
           },
@@ -860,6 +864,41 @@ export function readerTests() {
         );
         const items = (await notes(id))[0]?.message.items ?? [];
         expect(items.map((i) => i.kind)).toEqual(["to"]);
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("ref_old_value 1");
+      });
+
+      it("a fact the schema refuses never shifts a reference: 'fact 4 replaces 3' lands on the model's 3", async () => {
+        const rec = await newRecord([
+          { body: `${BODY} Örnek Depo aidatı 1 Mart 2025'e kadar 500 TL idi.` },
+        ]);
+        const { id } = await run(
+          rec,
+          {
+            facts: [
+              old(),
+              { statement: "bozuk: thing yok" }, // fact 2 fails the schema
+              old({
+                statement: "Örnek Depo aidatı 1 Mart 2025'e kadar 500 TL idi.",
+                quote: "aidatı 1 Mart 2025'e kadar 500 TL idi",
+              }),
+              next({ replaces_ref: 3 }),
+            ],
+            gaps: [],
+          },
+          { search: on },
+        );
+        const items = (await notes(id))[0]?.message.items ?? [];
+        const link = items.find((i) => i.kind === "link");
+        const kept = await asOwner<{ id: string; body: string }>(
+          "select id::text, body from claim where record_id = $1",
+          [rec],
+          true,
+        );
+        // the old side is the model's fact 3 (aidat), never fact 1 (kira with the end date)
+        expect(kept.find((k) => k.id === link?.old)?.body).toContain("aidat");
       });
 
       it("a dry run writes no claim and no note", async () => {

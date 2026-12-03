@@ -636,6 +636,26 @@ export function checkerTests() {
         expect(await ends(b)).toMatchObject({ replaces: null });
       });
 
+      it("undo leaves an end date an earlier run set to the same day", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        await asOwner("update claim set true_to = '2025-03-01' where id = $1", [a], true);
+        await noted(brainA, src.rec, a, [
+          { kind: "link", claim: b, old: a, closeOn: "2025-03-01" },
+        ]);
+        says([
+          { id: a, verdict: "holds" },
+          { id: b, verdict: "holds" },
+        ]);
+        const id = await newCheck(name, brainA, src.rec);
+        await tick(withSwitch(name, true), id);
+        expect(await ends(b)).toMatchObject({ replaces: a });
+        const undone = await data.undoEndDates(brainA, id);
+        expect(undone.cleared).toBe(1);
+        expect(await ends(a)).toMatchObject({ true_to: "2025-03-01" });
+        expect(await ends(b)).toMatchObject({ replaces: null });
+      });
+
       it("undo leaves a value somebody changed since", async () => {
         const name = await newChecker();
         const { src, a, b } = await pair();

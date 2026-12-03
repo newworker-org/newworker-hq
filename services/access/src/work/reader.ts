@@ -139,6 +139,8 @@ export type Parsed =
   | {
       ok: true;
       facts: Fact[];
+      /** Task R19a: each kept fact's own number in the model's list, counted from 1. A refused item leaves its number unused. */
+      places: number[];
       gaps: Gap[];
       /** Items the schema refused, each with where and why. The rest of the reply is kept. */
       skipped: string[];
@@ -182,10 +184,13 @@ export function parseReply(text: string): Parsed {
     return { ok: false, why: 'no "facts" list', reason: 'it had no "facts" list' };
   const skipped: string[] = [];
   const facts: Fact[] = [];
+  const places: number[] = [];
   top.facts.forEach((item, n) => {
     const got = factItem.safeParse(item);
-    if (got.success) facts.push(got.data);
-    else skipped.push(issueText(`facts[${n}]`, item, got.error.issues[0] as z.core.$ZodIssue));
+    if (got.success) {
+      facts.push(got.data);
+      places.push(n + 1);
+    } else skipped.push(issueText(`facts[${n}]`, item, got.error.issues[0] as z.core.$ZodIssue));
   });
   const gaps: Gap[] = [];
   if (top.gaps !== undefined && top.gaps !== null && !Array.isArray(top.gaps)) {
@@ -197,7 +202,7 @@ export function parseReply(text: string): Parsed {
       else skipped.push(issueText(`gaps[${n}]`, item, got.error.issues[0] as z.core.$ZodIssue));
     });
   }
-  return { ok: true, facts, gaps, skipped, repaired };
+  return { ok: true, facts, places, gaps, skipped, repaired };
 }
 
 /** The request's one user message: the sections, then the passages inside the marked block. */
@@ -402,6 +407,7 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
     // An item the schema refused is a counted step. Every other item of the reply is kept.
     for (const why of parsed.skipped) await refuse("bad_item", why);
     for (const [factAt, fact] of parsed.facts.entries()) {
+      const place = parsed.places[factAt] ?? factAt + 1;
       const kind = THING_KINDS[fact.thing.kind];
       const name = fact.thing.name.trim();
       if (name === "") {
@@ -441,8 +447,8 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
           plus(counts.refused, "end_before_start");
           trueTo = null;
         }
-        noted.set(factAt + 1, {
-          pos: factAt + 1,
+        noted.set(place, {
+          pos: place,
           aboutId: thing ?? null,
           section: fact.section,
           passageAt: batch.findIndex((p) => p.id === checked.passage.id),
