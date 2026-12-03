@@ -38,6 +38,7 @@ const shape = z
     count_rule: z.boolean().default(false),
     owner_tag: z.boolean().default(false),
     question_split: z.boolean().default(false),
+    reader_end_dates: z.boolean().default(false),
     // Fixed, never tuned: a different number is refused (work/join-split.ts SPLIT_WHOLE).
     question_split_whole: z.literal(8).default(8),
     owner_lift: z
@@ -77,6 +78,7 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     timeLift: c.time_lift,
     ownerTag: c.owner_tag,
     questionSplit: c.question_split,
+    readerEndDates: c.reader_end_dates,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {

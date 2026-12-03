@@ -30,7 +30,7 @@ it("a step's time: the clock today, the day before that, the year in another yea
 });
 
 it("a month as the service names it, in our own short names", () => {
-  expect(monthName("2026-11")).toBe("Nov");
-  expect(monthName("2027-01")).toBe("Jan");
-  expect(monthName("2026-12")).toBe("Dec");
+  expect(monthName("2026-11")).toBe("Kas");
+  expect(monthName("2027-01")).toBe("Oca");
+  expect(monthName("2026-12")).toBe("Ara");
 });

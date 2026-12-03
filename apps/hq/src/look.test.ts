@@ -190,7 +190,11 @@ describe("the built CSS", () => {
     expect(read("index.css")).toMatch(/--default-transition-timing-function:\s*var\(--nw-ease\)/);
     expect(
       lines(
-        (rule) => /^animation(-iteration-count)?$/.test(rule.name) && /infinite/.test(rule.value),
+        (rule) =>
+          /^animation(-iteration-count)?$/.test(rule.name) &&
+          /infinite/.test(rule.value) &&
+          // The one loop design/README.md names for the screen: the live blink.
+          !/^nw-blink calc\(var\(--nw-sign\) \* 2\) steps\(1, ?end\) infinite$/.test(rule.value),
       ),
     ).toEqual([]);
   });
@@ -267,14 +271,14 @@ describe("the source", () => {
   it('uses yellow only for the logo: it means "needs you" and nothing else', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
-      "ui/bits.tsx:19",
+      "ui/bits.tsx:24",
     ]);
   });
 
   it("shades no token by opacity, except the one scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      "places/NewBrain.tsx:96",
+      "places/NewBrain.tsx:97",
     ]);
   });
 
