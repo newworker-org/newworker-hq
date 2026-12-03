@@ -71,7 +71,7 @@ function Header({ size, foldedHistory }: { size: "panel" | "page"; foldedHistory
   const navigate = useNavigate();
   const title = (
     <>
-      <Mark plain className="size-[9px]" />
+      <Mark className="size-[9px]" />
       <span className="truncate text-name font-medium">{ask.title}</span>
     </>
   );

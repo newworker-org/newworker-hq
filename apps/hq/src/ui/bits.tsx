@@ -8,20 +8,57 @@ import {
   useEffect,
   useRef,
 } from "react";
+import { WORDMARK } from "./wordmark.js";
 
-/** The logo: the square mark with a yellow square in its top-right corner (design/README.md). */
-export function Mark({
-  className = "size-[17px]",
-  plain = false,
-}: {
-  className?: string;
-  /** Paper only, no yellow square: the mark inside the frame's controls (frame.md C16). */
-  plain?: boolean;
-}) {
+/** The pixel size a "size-[Npx]" class gives, or null when the class names none. */
+function sizeOf(className: string): number | null {
+  const found = /(?:^|\s)size-\[(\d+(?:\.\d+)?)px\]/.exec(className);
+  return found ? Number(found[1]) : null;
+}
+
+/** The two drawings of the brand's mark in its 24 by 24 box: normal, and small for under 20 px. */
+const FRAME = {
+  normal: { d: "M14 1.25H1.25V22.75H22.75V10", stroke: "2.5", x: 16, side: 8 },
+  small: { d: "M12 1.75H1.75V22.25H22.25V12", stroke: "3.5", x: 14, side: 10 },
+} as const;
+
+/** The frame and its yellow square, drawn into a 24 by 24 box. */
+function FrameLines({ small = false }: { small?: boolean }) {
+  const { d, stroke, x, side } = small ? FRAME.small : FRAME.normal;
   return (
-    <svg viewBox="0 0 15 15" aria-hidden="true" className={`flex-none ${className}`}>
-      <path d="M0 0H9V6H15V15H0Z" fill="currentColor" />
-      {!plain && <rect x="10" width="5" height="5" className="fill-yellow" />}
+    <>
+      <path d={d} fill="none" stroke="currentColor" strokeWidth={stroke} />
+      <rect x={x} y="0" width={side} height={side} className="fill-yellow" />
+    </>
+  );
+}
+
+/**
+ * The logo: the Frame mark of brand book 1.0, an open frame with the yellow square in its top-right
+ * corner (design/README.md, his word 3 Dec 3:48 PM). The yellow square is always there. Under 20 px the
+ * brand's small mark is drawn: a thicker line and a bigger square, so it still reads.
+ */
+export function Mark({ className = "size-[17px]" }: { className?: string }) {
+  const size = sizeOf(className);
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={`flex-none ${className}`}>
+      <FrameLines small={size !== null && size < 20} />
+    </svg>
+  );
+}
+
+/** The lockup: the Frame mark and the word "newworker", as the brand file draws them. 19 px tall in the frame's bar. */
+export function Lockup({ className = "h-[19px]" }: { className?: string }) {
+  return (
+    <svg viewBox="0 -723 5812.9 735" aria-hidden="true" className={`w-auto flex-none ${className}`}>
+      <g transform="translate(0 -723) scale(30.125)">
+        <FrameLines />
+      </g>
+      <g transform="translate(974.2 0)" fill="currentColor">
+        {WORDMARK.map(([transform, d]) => (
+          <path key={transform} transform={transform} d={d} />
+        ))}
+      </g>
     </svg>
   );
 }
