@@ -676,6 +676,39 @@ describe("a production build asks the access service (batch 3b)", () => {
     error: null,
     at: "2026-12-03T09:00:01.000Z",
   });
+  /** GET turns?limit=1 for conversation 3: its newest turn, in this state. */
+  const newestIs = (state: string) =>
+    [
+      200,
+      {
+        conversation: {
+          id: id(3),
+          day: "2026-12-03",
+          started_at: "2026-12-03T09:00:00.000Z",
+          last_at: "2026-12-03T09:00:00.000Z",
+          turns: 1,
+          title: QUESTION,
+          mine: true,
+        },
+        turns: [
+          {
+            answer_id: id(2),
+            conversation_id: id(3),
+            turn: 1,
+            question: QUESTION,
+            asked_at: "2026-12-03T09:00:00.000Z",
+            state,
+            known: 0,
+            thinking: 0,
+            kept: false,
+            flagged: false,
+            changed: false,
+            asked_back: false,
+          },
+        ],
+        older: 0,
+      },
+    ] as const;
   const live = {
     ...signedIn,
     [`GET ${BRAIN}/conversations`]: [200, { conversations: [], next: null, total: 0 }],
@@ -860,6 +893,126 @@ describe("a production build asks the access service (batch 3b)", () => {
     expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
   });
 
+  it("a new question while the first task still lives after its wait ran out: no second paid ask, a plain sentence, the text stays", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    pollLimit.ms = 30;
+    const app = open("/ask", {
+      ...live,
+      [`POST ${BRAIN}/ask`]: [
+        202,
+        { task_id: id(1), answer_id: id(2), conversation_id: id(3), turn: 1 },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "queued", steps: [] }],
+      [`GET ${BRAIN}/answers/${id(2)}`]: [200, answer("working")],
+    });
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    await app.user.type(field(), `${QUESTION}{Enter}`);
+    await screen.findByRole("button", { name: "Tekrar dene" });
+    pollLimit.ms = 60_000;
+    await app.user.type(field(), "ikinci soru{Enter}");
+    // The money proof: the second question is not posted while the first task lives.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+    await screen.findByText("Önceki soru hâlâ cevaplanıyor. Yazdığınız burada duruyor.");
+    expect((field() as HTMLTextAreaElement).value).toBe("ikinci soru");
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+    // The first task ends: the sentence goes, and only now the new question may be asked.
+    app.replies[`GET ${BRAIN}/answers/${id(2)}`] = [200, answer("ready")];
+    app.replies[`GET ${BRAIN}/conversations/${id(3)}/turns?limit=1`] = newestIs("ready");
+    await screen.findAllByText(SENTENCE);
+    await waitFor(() => expect(screen.queryByText(/Önceki soru hâlâ cevaplanıyor/)).toBeNull());
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+    await app.user.type(field(), "{Enter}");
+    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
+  });
+
+  it.each([
+    [401, "not_signed_in", "Oturumun süresi doldu. Yeniden giriş yapın."],
+    [403, "not_allowed", "Bu Beyin'de bu cevabı görme izniniz yok."],
+    [404, "not_found", "Bu cevap artık yok."],
+  ])(
+    "a %i while following an answer ends the turn with a plain line and frees the field",
+    async (status, error, line) => {
+      vi.stubEnv("DEV", false);
+      pace.pollMs = 5;
+      const app = open("/ask", {
+        ...live,
+        [`POST ${BRAIN}/ask`]: [
+          202,
+          { task_id: id(1), answer_id: id(2), conversation_id: id(3), turn: 1 },
+        ],
+        [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "running", steps: [] }],
+        [`GET ${BRAIN}/answers/${id(2)}`]: [status, { error }],
+      });
+      await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+      await app.user.type(field(), `${QUESTION}{Enter}`);
+      await screen.findByText(line);
+      expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+      await app.user.type(field(), "yeni soru");
+      await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
+    },
+  );
+
+  it("a conversation opened from the history while its task still runs: a new question is not posted until it ends", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    const past = {
+      id: id(3),
+      day: "2026-12-03",
+      started_at: "2026-12-03T09:00:00.000Z",
+      last_at: "2026-12-03T09:00:00.000Z",
+      turns: 1,
+      title: QUESTION,
+      mine: true,
+    };
+    const turnLine = {
+      answer_id: id(2),
+      conversation_id: id(3),
+      turn: 1,
+      question: QUESTION,
+      asked_at: "2026-12-03T09:00:00.000Z",
+      state: "working",
+      known: 0,
+      thinking: 0,
+      kept: false,
+      flagged: false,
+      changed: false,
+      asked_back: false,
+    };
+    const turnsReply = { conversation: past, turns: [turnLine], older: 0 };
+    const app = open("/ask", {
+      ...live,
+      [`GET ${BRAIN}/conversations`]: [200, { conversations: [past], next: null, total: 1 }],
+      [`GET ${BRAIN}/conversations/${id(3)}/turns`]: [200, turnsReply],
+      [`GET ${BRAIN}/conversations/${id(3)}/turns?limit=1`]: [200, turnsReply],
+      [`POST ${BRAIN}/ask`]: [
+        202,
+        { task_id: id(4), answer_id: id(5), conversation_id: id(3), turn: 2 },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "running", steps: [] }],
+      [`GET ${BRAIN}/answers/${id(2)}`]: [200, answer("working")],
+    });
+    const history = await screen.findByRole("complementary", { name: "Geçmiş" });
+    await app.user.click(await within(history).findByText(QUESTION));
+    await app.user.type(field(), "ikinci soru{Enter}");
+    // The money proof: the conversation's task still runs, so nothing is posted.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(0);
+    await screen.findByText("Önceki soru hâlâ cevaplanıyor. Yazdığınız burada duruyor.");
+    expect((field() as HTMLTextAreaElement).value).toBe("ikinci soru");
+    // It ends: now the question goes, once.
+    app.replies[`GET ${BRAIN}/answers/${id(2)}`] = [200, answer("ready")];
+    app.replies[`GET ${BRAIN}/conversations/${id(3)}/turns?limit=1`] = [
+      200,
+      { ...turnsReply, turns: [{ ...turnLine, state: "ready" }] },
+    ];
+    await screen.findAllByText(SENTENCE);
+    await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
+    await app.user.type(field(), "{Enter}");
+    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(1));
+  });
+
   it("a task that ended failed may be asked again: Yeniden dene posts a new ask", async () => {
     vi.stubEnv("DEV", false);
     pace.pollMs = 5;
@@ -872,6 +1025,7 @@ describe("a production build asks the access service (batch 3b)", () => {
       ],
       [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "failed", steps: [] }],
       [`GET ${BRAIN}/answers/${id(2)}`]: [200, { answer: { ...failed.answer, state: "failed" } }],
+      [`GET ${BRAIN}/conversations/${id(3)}/turns?limit=1`]: newestIs("failed"),
     });
     await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
     await app.user.type(field(), `${QUESTION}{Enter}`);
@@ -1075,7 +1229,110 @@ describe("a tap on a question back follows the next turn (A3)", () => {
     expect(second).toEqual({ question: back.question, conversation_id: CONV });
   });
 
-  it("a poll that is refused (not_signed_in) ends the wait: Tekrar dene, and asking is not blocked", async () => {
+  it("Tekrar dene after a tap looks for the engine's next turn first: when it came, it is followed and nothing is paid twice", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    tapLimit.ms = 30;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(1)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [
+        200,
+        { conversation, turns: [line(back)], older: 0 },
+      ],
+    });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
+    const again = await screen.findByRole("button", { name: "Tekrar dene" });
+    // The engine's next turn was queued late (the local loop's round), after the wait ran out.
+    app.replies[`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`] = [
+      200,
+      { conversation, turns: [line(NEXT)], older: 0 },
+    ];
+    app.replies[`GET ${BRAIN}/answers/${NEXT.id}`] = [200, { answer: NEXT }];
+    app.replies[`GET ${BRAIN}/tasks/${NEXT.task_id}/steps?after=0`] = [
+      200,
+      { state: "done", steps: [] },
+    ];
+    await app.user.click(again);
+    // The money proof: no second ask while the tapped next turn may be queued.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+    expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+  });
+
+  it("Tekrar dene after a tap, the next turn still working: it is followed until it ends, and nothing is paid twice", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    tapLimit.ms = 30;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(1)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [
+        200,
+        { conversation, turns: [line(back)], older: 0 },
+      ],
+    });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
+    const again = await screen.findByRole("button", { name: "Tekrar dene" });
+    const running = { ...NEXT, state: "working" as const, known: [], sources: [] };
+    app.replies[`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`] = [
+      200,
+      { conversation, turns: [line(running)], older: 0 },
+    ];
+    app.replies[`GET ${BRAIN}/answers/${NEXT.id}`] = [200, { answer: running }];
+    app.replies[`GET ${BRAIN}/tasks/${NEXT.task_id}/steps?after=0`] = [
+      200,
+      { state: "running", steps: [] },
+    ];
+    await app.user.click(again);
+    await waitFor(() => expect(app.count(`GET ${BRAIN}/answers/${NEXT.id}`)).toBeGreaterThan(2));
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+    expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+    app.replies[`GET ${BRAIN}/answers/${NEXT.id}`] = [200, { answer: NEXT }];
+    expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+  });
+
+  it("Tekrar dene after a tap when the look fails (no network): a plain line, nothing posted, no 'still working'", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    tapLimit.ms = 30;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(1)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [
+        200,
+        { conversation, turns: [line(back)], older: 0 },
+      ],
+    });
+    await screen.findByRole("textbox", { name: "Beyin'e sor" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyin'e sor" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
+    const again = await screen.findByRole("button", { name: "Tekrar dene" });
+    app.replies[`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`] = () =>
+      Promise.reject(new TypeError("Failed to fetch"));
+    await app.user.click(again);
+    await screen.findByText(
+      "Önceki soruya bakılamadı. Yazdığınız burada duruyor, yeniden deneyin.",
+    );
+    expect(screen.queryByText(/Önceki soru hâlâ cevaplanıyor/)).toBeNull();
+    expect(app.count(`POST ${BRAIN}/ask`)).toBe(1);
+  });
+
+  it("a poll that is refused (not_signed_in) ends the wait with a plain line, and asking is not blocked", async () => {
     vi.stubEnv("DEV", false);
     pace.pollMs = 5;
     const app = open("/ask", {
@@ -1089,7 +1346,7 @@ describe("a tap on a question back follows the next turn (A3)", () => {
       `${back.question}{Enter}`,
     );
     await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
-    expect(await screen.findByRole("button", { name: "Tekrar dene" })).toBeTruthy();
+    expect(await screen.findByText("Oturumun süresi doldu. Yeniden giriş yapın.")).toBeTruthy();
     expect(
       (screen.getByRole("textbox", { name: "Beyin'e sor" }) as HTMLTextAreaElement).disabled,
     ).toBe(false);

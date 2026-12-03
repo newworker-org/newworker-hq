@@ -335,6 +335,11 @@ export function Conversation({ size }: { size: "panel" | "page" }) {
           )}
         </div>
       </div>
+      {ask.notice !== null && (
+        <p role="status" className="mx-auto w-full max-w-[760px] px-4 text-[14px] text-grey-6">
+          {ask.notice}
+        </p>
+      )}
       <Field size={size} />
     </section>
   );
