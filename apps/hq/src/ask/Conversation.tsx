@@ -192,7 +192,7 @@ function Turns({
   return <>{out}</>;
 }
 
-/** A conversation read from the access service: the turn lines only. Answers come with the engine. */
+/** The older turns of a conversation read from the access service, as lines. Turns asked here show whole. */
 function Lines() {
   const ask = useAsk();
   return (
@@ -377,7 +377,7 @@ export function Conversation({
     }
   }, [count]);
 
-  const empty = ask.live ? ask.lines.length === 0 : count === 0;
+  const empty = ask.live ? ask.lines.length === 0 && count === 0 : count === 0;
   return (
     <section
       aria-label="Konuşma"
@@ -400,7 +400,10 @@ export function Conversation({
           {empty ? (
             <Empty />
           ) : ask.live ? (
-            <Lines />
+            <>
+              <Lines />
+              <Turns flagFor={flagFor} setFlagFor={setFlagFor} />
+            </>
           ) : (
             <>
               {ask.older > 0 && (

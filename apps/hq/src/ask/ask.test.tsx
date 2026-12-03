@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { KIND_WORDS } from "./format.js";
 import { RECORDING_NAMES, recording } from "./recordings.js";
-import { pace } from "./store.js";
+import { POLL_LIMIT_MS, pace, pollLimit } from "./store.js";
 
 afterEach(() => {
   pace.stepMs = 900;
@@ -521,40 +521,178 @@ describe("the look (acceptance 6)", () => {
   });
 });
 
-describe("a production build shows nothing recorded", () => {
-  it("lists the conversations from the C2 route, keeps typed text with send off, and says asking waits", async () => {
+describe("a production build asks the access service (batch 3b)", () => {
+  const BRAIN = "/api/brains/ornek-hq";
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const QUESTION = "Örnek Yapı teminat tutarı nedir?";
+  const SENTENCE = "Örnek Yapı teminat tutarı 2.500.000 TL olarak belirlendi.";
+  const answer = (state: "working" | "ready") => ({
+    answer: {
+      id: id(2),
+      task_id: id(1),
+      conversation_id: id(3),
+      turn: 1,
+      question: QUESTION,
+      asked_by: { id: id(9), name: "Örnek Kişi" },
+      asked_at: "2026-12-03T09:00:00.000Z",
+      state,
+      known: state === "ready" ? [{ n: 0, sentence: SENTENCE, facts: [id(5)], sources: [1] }] : [],
+      thinking: [],
+      unchecked: [],
+      found: true,
+      sources:
+        state === "ready"
+          ? [
+              {
+                n: 1,
+                record_id: id(6),
+                passage_id: id(7),
+                title: "Örnek teminat notu",
+                kind: "note",
+                quote: SENTENCE,
+              },
+            ]
+          : [],
+      ms_total: state === "ready" ? 4200 : null,
+      oldest_fact: null,
+      level: 2,
+      seen: 3,
+      used: 1,
+      searched: null,
+      cost_usd: 0.01,
+      from_kept: false,
+      kept: null,
+      changed_at: null,
+      flags: [],
+      ask_back: null,
+    },
+  });
+  const step = (n: number, verb: string) => ({
+    n,
+    verb,
+    target: "question",
+    state: "ok",
+    model: null,
+    ms: 10,
+    cost_usd: 0,
+    error: null,
+    at: "2026-12-03T09:00:01.000Z",
+  });
+  const live = {
+    ...signedIn,
+    [`GET ${BRAIN}/conversations`]: [200, { conversations: [], next: null, total: 0 }],
+    [`GET ${BRAIN}/starters`]: [
+      200,
+      {
+        starters: [
+          {
+            text: "Örnek Yapı hakkında ne biliyoruz?",
+            from: "most_checked",
+            ref: { kind: "thing", id: id(8) },
+          },
+        ],
+        empty: false,
+      },
+    ],
+  } as const;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    pace.pollMs = 1000;
+    pollLimit.ms = POLL_LIMIT_MS;
+  });
+
+  it("sends the question to POST ask, follows the answer and its steps, and shows it with its sources", async () => {
     vi.stubEnv("DEV", false);
-    const { user } = open("/ask?ask=turns-3", {
-      ...signedIn,
-      "GET /api/brains/ornek-hq/conversations": [
+    pace.pollMs = 5;
+    let reads = 0;
+    const app = open("/ask", {
+      ...live,
+      [`POST ${BRAIN}/ask`]: [
+        202,
+        { task_id: id(1), answer_id: id(2), conversation_id: id(3), turn: 1 },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [
+        200,
+        { state: "running", steps: [step(1, "asked")] },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=1`]: [
+        200,
+        { state: "done", steps: [step(2, "sent")] },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=2`]: [200, { state: "done", steps: [] }],
+      [`GET ${BRAIN}/answers/${id(2)}`]: () => {
+        reads += 1;
+        return new Response(JSON.stringify(answer(reads < 2 ? "working" : "ready")), {
+          status: 200,
+        });
+      },
+      [`GET ${BRAIN}/conversations/${id(3)}/turns`]: [
         200,
         {
-          conversations: [
-            {
-              id: "00000000-0000-4000-8000-000000000777",
-              day: "2026-12-03",
-              started_at: "2026-12-03T09:00:00+03:00",
-              last_at: "2026-12-03T09:30:00+03:00",
-              turns: 1,
-              title: "Örnek soru",
-              mine: true,
-            },
-          ],
-          next: null,
-          total: 1,
+          conversation: {
+            id: id(3),
+            day: "2026-12-03",
+            started_at: "2026-12-03T09:00:00.000Z",
+            last_at: "2026-12-03T09:00:00.000Z",
+            turns: 1,
+            title: QUESTION,
+            mine: true,
+          },
+          turns: [],
+          older: 0,
         },
       ],
     });
-    await screen.findByText("Örnek soru", { selector: "button" });
-    // No recorded answer, no recorded history.
+    // The starters come from GET starters, not from a recording.
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    expect(screen.queryByText(/Soru sorma şimdilik bekliyor/)).toBeNull();
+    await app.user.type(field(), `${QUESTION}{Enter}`);
+    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(1));
+    expect(app.calls.find((c) => c.call === `POST ${BRAIN}/ask`)?.body).toEqual({
+      question: QUESTION,
+    });
+    // The answer and its source row, under it.
+    expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Örnek teminat notu")).length).toBeGreaterThan(0);
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(app.count(`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`)).toBe(1);
+    expect((field() as HTMLTextAreaElement).value).toBe("");
+    // Polling stopped once the answer was ready.
+    const after = reads;
+    await new Promise((done) => setTimeout(done, 40));
+    expect(reads).toBe(after);
+    // Nothing recorded.
     expect(screen.queryByText(/Sözleşme 31 Mart/)).toBeNull();
-    expect(screen.queryByText("Hangi ürünlerde iade var?")).toBeNull();
-    expect(screen.queryByText("ŞUNU SORABİLİRSİNİZ")).toBeNull();
-    expect(screen.getByText(/Soru sorma şimdilik bekliyor/)).toBeTruthy();
-    await user.type(field(), "bir soru{Enter}");
+  });
+
+  it("a 503 model_down pauses asking (state 6), and the typed text stays", async () => {
+    vi.stubEnv("DEV", false);
+    const app = open("/ask", { ...live, [`POST ${BRAIN}/ask`]: [503, { error: "model_down" }] });
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    await app.user.type(field(), "bir soru{Enter}");
+    await screen.findByText(/Soru sorma şimdilik bekliyor/);
     expect((field() as HTMLTextAreaElement).value).toBe("bir soru");
     expect(send().getAttribute("aria-disabled")).toBe("true");
-    expect(screen.queryByRole("status", { name: "" })?.textContent ?? "").not.toBe("Aranıyor");
-    vi.unstubAllEnvs();
+  });
+
+  it("a wait that runs out shows Tekrar dene, which asks again", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    pollLimit.ms = 30;
+    const app = open("/ask", {
+      ...live,
+      [`POST ${BRAIN}/ask`]: [
+        202,
+        { task_id: id(1), answer_id: id(2), conversation_id: id(3), turn: 1 },
+      ],
+      [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "queued", steps: [] }],
+      [`GET ${BRAIN}/answers/${id(2)}`]: [200, answer("working")],
+    });
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    await app.user.type(field(), `${QUESTION}{Enter}`);
+    const again = await screen.findByRole("button", { name: "Tekrar dene" });
+    await app.user.click(again);
+    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
   });
 });
