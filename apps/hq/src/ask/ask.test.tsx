@@ -69,8 +69,8 @@ describe("the recordings follow the contract's shapes", () => {
 });
 
 describe("one answer, top to bottom (ask.md section 3)", () => {
-  it("shows the question, the status line, Bilinen with marks, Yorum, chips and four icons", async () => {
-    await inPanel("turns-3");
+  it("shows the question, the status line, the claims with a dot per source, Yorum, the sources line and the actions", async () => {
+    const { user } = await inPanel("turns-3");
     const panel = within(side());
     expect(panel.getByRole("region", { name: "Konuşma" })).toBeTruthy();
     expect(panel.getByRole("heading", { level: 2 }).textContent).toBe(
@@ -80,17 +80,23 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     expect(
       panel.getAllByRole("button", { name: /^Kontrol edildi · \d kaynak · \d,\d sn$/ }),
     ).toHaveLength(3);
-    expect(panel.getByText("Sözleşme 31 Mart 2027'de bitiyor.")).toBeTruthy();
-    expect(panel.getAllByRole("button", { name: "Kaynak 1" }).length).toBeGreaterThan(0);
-    expect(panel.getAllByText("YORUM").length).toBe(2);
+    const claim = panel.getByText("Sözleşme 31 Mart 2027'de bitiyor.");
+    // The claim is in the answer face; its dot follows it, in its document's colour.
+    expect(claim.closest("[data-claims]")?.className).toContain("text-[18px]");
+    const dot = panel.getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement;
+    expect(dot.querySelector("circle")?.getAttribute("class")).toMatch(/^fill-data-[1-4]$/);
+    expect(panel.getAllByText("Yorum").length).toBe(2);
     expect(panel.getByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeTruthy();
+    // "N kaynak, M belge" opens the list of all sources.
+    const list = panel.getAllByRole("button", { name: /^\d+ kaynak, \d+ belge$/ }).at(-1);
+    await user.click(list as HTMLElement);
+    expect(list?.getAttribute("aria-expanded")).toBe("true");
     expect(panel.getAllByText("Örnek sözleşme.pdf").length).toBeGreaterThan(0);
-    // Four icons on the selected (newest) answer, each with its name and key on hover.
+    // Kopyala, Sakla and "…": names on screen, the key on hover. No control that does nothing.
     const tips = Array.from(side().querySelectorAll("[role=tooltip]")).map((t) => t.textContent);
-    expect(tips).toEqual(
-      expect.arrayContaining(["Kaydet  k", "Kopyala  c", "Yanlış işaretle  w", "Ayrıntılar  d"]),
-    );
-    expect(panel.getAllByRole("button", { name: "Kaydet" }).length).toBeGreaterThan(0);
+    expect(tips).toEqual(expect.arrayContaining(["Sakla  k", "Kopyala  c", "Daha fazla  w"]));
+    expect(panel.getAllByRole("button", { name: "Sakla" }).length).toBeGreaterThan(0);
+    expect(panel.queryByRole("button", { name: /Düzelt|Daha derin/ })).toBeNull();
   });
 
   it("the header has Geçmiş, Yeni konuşma, Büyüt and Kapat, with Kapat showing Esc", async () => {
@@ -117,8 +123,9 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
   it("Ayrıntılar opens in the panel: time, cost, model, facts looked at and used", async () => {
     const { user } = await inPanel("turns-3");
     await user.click(
-      within(side()).getAllByRole("button", { name: "Ayrıntılar" })[0] as HTMLElement,
+      within(side()).getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement,
     );
+    await user.click(await screen.findByRole("menuitem", { name: "Ayrıntılar" }));
     for (const word of [
       "TOPLAM SÜRE",
       "MALİYET",
@@ -173,15 +180,15 @@ describe("the nine states and the two more (ask.md section 5)", () => {
     expect(
       within(side()).getByText("Sözleşmenin bir kez daha uzatıldığı doğrulanamadı."),
     ).toBeTruthy();
-    expect(within(side()).getByText("YORUM")).toBeTruthy();
+    expect(within(side()).getByText("Yorum")).toBeTruthy();
   });
 
-  it("no access: no Yorum, no marks, nothing checked, no Kaydet, a locked outline", async () => {
+  it("no access: no Yorum, no marks, nothing checked, no Sakla, a locked outline", async () => {
     await inPanel("no-access");
     expect(within(side()).queryByText(/Kontrol edildi/)).toBeNull();
-    expect(within(side()).queryByRole("button", { name: "Kaydet" })).toBeNull();
+    expect(within(side()).queryByRole("button", { name: "Sakla" })).toBeNull();
     expect(side().querySelector("[data-locked]")?.className).toContain("border-grey-3");
-    expect(within(side()).queryByText("YORUM")).toBeNull();
+    expect(within(side()).queryByText("Yorum")).toBeNull();
     expect(within(side()).queryByRole("button", { name: /^Kaynak/ })).toBeNull();
   });
 
@@ -204,10 +211,10 @@ describe("the nine states and the two more (ask.md section 5)", () => {
 
   it("not saved: a keep that is not stored shows Kaydedilmedi on the answer", async () => {
     const { user } = await inPanel("not-saved");
-    await user.click(within(side()).getAllByRole("button", { name: "Kaydet" })[0] as HTMLElement);
+    await user.click(within(side()).getAllByRole("button", { name: "Sakla" })[0] as HTMLElement);
     expect(within(side()).getAllByText("Kaydedilmedi").length).toBe(2);
     expect(
-      within(side()).getAllByRole("button", { name: "Kaydet" })[0]?.getAttribute("aria-pressed"),
+      within(side()).getAllByRole("button", { name: "Sakla" })[0]?.getAttribute("aria-pressed"),
     ).toBe("false");
   });
 });
@@ -265,7 +272,7 @@ describe("keys", () => {
     expect((field() as HTMLTextAreaElement).value).toBe("kcwdsz,?g1");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).queryByText(/^Kaydedildi/)).toBeNull();
+    expect(within(side()).queryByText(/^Saklandı/)).toBeNull();
     expect(within(side()).queryByText(/İşaretlendi/)).toBeNull();
     expect(within(side()).queryByText("TOPLAM SÜRE")).toBeNull();
     expect(within(side()).queryByText(/Kaynak 1 · kontrol/)).toBeNull();
@@ -281,20 +288,51 @@ describe("keys", () => {
     });
     await user.keyboard("{Escape}");
     await user.keyboard("k");
-    expect(within(side()).getByText(/^Kaydedildi/)).toBeTruthy();
+    expect(within(side()).getByText(/^Saklandı/)).toBeTruthy();
     expect(
-      within(side())
-        .getAllByRole("button", { name: "Kaydet" })
-        .at(-1)
-        ?.getAttribute("aria-pressed"),
+      within(side()).getAllByRole("button", { name: "Sakla" }).at(-1)?.getAttribute("aria-pressed"),
     ).toBe("true");
     await user.keyboard("z");
-    expect(within(side()).queryByText(/^Kaydedildi/)).toBeNull();
+    expect(within(side()).queryByText(/^Saklandı/)).toBeNull();
     await user.keyboard("c");
-    expect(within(side()).getByText("Kopyalandı")).toBeTruthy();
+    expect(within(side()).getAllByText("Kopyalandı").length).toBeGreaterThan(0);
     expect(write).toHaveBeenCalledOnce();
     await user.keyboard("1");
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
+  });
+
+  it("the paper names the checked claim of a source, never a Yorum line that names it too", async () => {
+    const { user } = await inPanel("smoke-a2");
+    await user.click(within(side()).getByRole("button", { name: "Kaynak 6" }));
+    expect(within(side()).getByText("Kaynak 6 · kontrol edildi")).toBeTruthy();
+    const paper = within(side()).getByText("Kaynak 6 · kontrol edildi")
+      .parentElement as HTMLElement;
+    expect(paper.textContent).toContain('Müşteriye "el sıkışmadan 12 hafta sonra canlı" deriz.');
+    expect(paper.textContent).not.toContain("Uzun sözleşme uzarsa süre de uzar.");
+  });
+
+  it("İşareti kaldır takes back the flag, never the keep, when both stand", async () => {
+    const { user } = await inPanel("turns-3");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn(async () => {}) },
+      configurable: true,
+    });
+    const more = () =>
+      within(side()).getAllByRole("button", { name: "Daha fazla" }).at(-1) as HTMLElement;
+    const keep = () =>
+      within(side()).getAllByRole("button", { name: "Sakla" }).at(-1) as HTMLElement;
+    await user.click(keep());
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Bilgi eksik" }));
+    // A copy after the flag: the last mark is no longer the flag.
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Kopyala" }).at(-1) as HTMLElement,
+    );
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "İşareti kaldır" }));
+    expect(keep().getAttribute("aria-pressed")).toBe("true");
+    await user.click(more());
+    expect(await screen.findByRole("menuitem", { name: "Bilgi eksik" })).toBeTruthy();
   });
 
   it("the proof shows the kind of a source in Turkish, never the stored word", async () => {
@@ -310,7 +348,7 @@ describe("keys", () => {
   it("a flag takes one reason, shows it, and Geri al brings it back", async () => {
     const { user } = await inPanel("turns-3");
     await user.click(
-      within(side()).getAllByRole("button", { name: "Yanlış işaretle" }).at(-1) as HTMLElement,
+      within(side()).getAllByRole("button", { name: "Daha fazla" }).at(-1) as HTMLElement,
     );
     await user.click(await screen.findByRole("menuitem", { name: "Bilgi eksik" }));
     expect(within(side()).getByText(/İşaretlendi: Bilgi eksik/)).toBeTruthy();
@@ -406,9 +444,9 @@ describe("one conversation in two sizes", () => {
     expect(
       labels.filter((t) => /^(KAYDEDİLENLER|BUGÜN|DÜN|\d+ [A-ZŞİĞÜÖÇ]+)$/.test(t ?? "")),
     ).toEqual(["KAYDEDİLENLER", "BUGÜN", "DÜN", "1 ARALIK", "28 KASIM"]);
-    expect(within(history).getAllByText("Yıllık ciro hedefi", { selector: "button" })).toHaveLength(
-      2,
-    );
+    expect(
+      within(history).getAllByText("Yıllık ciro hedefi", { selector: "button > span" }),
+    ).toHaveLength(2);
     expect(within(history).getByText("4 soru soruldu")).toBeTruthy();
     expect(page.querySelector("[data-ask] .max-w-\\[760px\\]")).toBeTruthy();
     await user.click(within(page).getByRole("button", { name: "Küçült" }));
@@ -469,7 +507,7 @@ describe("the Brain asks back (acceptance 7)", () => {
     for (const other of [/Örnek Tekstil A.Ş./, /Örnek Tekstil Lojistik/, /hepsi/]) {
       const b = within(group).getByRole("button", { name: other });
       expect(b.getAttribute("aria-pressed")).toBe("false");
-      expect(b.className).toContain("text-grey-4");
+      expect(b.className).toContain("text-grey-5");
     }
     // Local state only: nothing was sent to the access service.
     expect(fetch.mock.calls.some(([path]) => String(path).includes("/pick"))).toBe(false);
@@ -486,7 +524,7 @@ describe("the Brain asks back (acceptance 7)", () => {
     const pressed = within(group)
       .getAllByRole("button")
       .filter((b) => b.getAttribute("aria-pressed") === "true");
-    expect(pressed.map((b) => b.textContent)).toEqual(["2Örnek Tekstil Pazarlama"]);
+    expect(pressed.map((b) => b.textContent)).toEqual(["Örnek Tekstil Pazarlama"]);
   });
 });
 
@@ -509,7 +547,7 @@ describe("the look (acceptance 6)", () => {
     }
   });
 
-  it("uses yellow in three places only: the send button, the on-state of Kaydet and Yanlış işaretle, the proof line", () => {
+  it("uses yellow in one place only: the send button (a finished answer carries none)", () => {
     const hits = sources.flatMap(([file, text]) =>
       text
         .split("\n")
@@ -517,7 +555,7 @@ describe("the look (acceptance 6)", () => {
           /(?<![\w-])(bg|text|border|fill|outline)-yellow/.test(line) ? [file] : [],
         ),
     );
-    expect(hits.sort()).toEqual(["Conversation.tsx", "Proof.tsx", "Turn.tsx", "Turn.tsx"]);
+    expect(hits.sort()).toEqual(["Conversation.tsx"]);
   });
 });
 
@@ -655,6 +693,11 @@ describe("a production build asks the access service (batch 3b)", () => {
     });
     // The answer and its source row, under it.
     expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    await app.user.click(
+      (await screen.findAllByRole("button", { name: /^\d+ kaynak, \d+ belge$/ })).at(
+        -1,
+      ) as HTMLElement,
+    );
     expect((await screen.findAllByText("Örnek teminat notu")).length).toBeGreaterThan(0);
     expect(reads).toBeGreaterThanOrEqual(2);
     expect(app.count(`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`)).toBe(1);

@@ -114,7 +114,7 @@ describe("the a2 answer of the 3b smoke", () => {
     await waitFor(() => expect(side().querySelector('[data-source="smoke-a2"]')).toBeTruthy());
     const panel = within(side());
     expect(await panel.findByText("Kontrol edildi · 8 kaynak · 11,5 sn")).toBeTruthy();
-    const yorum = panel.getByText("YORUM").parentElement as HTMLElement;
+    const yorum = panel.getByText("Yorum").parentElement as HTMLElement;
     expect(Array.from(yorum.querySelectorAll("p"), (p) => p.textContent)).toEqual(A2_YORUM);
     expect(side().textContent).not.toMatch(/\*\*|handshake/);
     // The steps say what they did in Turkish, never an engine name.

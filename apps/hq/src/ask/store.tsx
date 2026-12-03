@@ -120,7 +120,8 @@ export type Ask = {
   toggleOld(answerId: string): void;
   keep(answerId: string): void;
   flag(answerId: string, reason: FlagReason): void;
-  undo(answerId: string): void;
+  /** Takes back the last mark; `kind` names which one when both a keep and a flag stand. */
+  undo(answerId: string, kind?: "keep" | "flag"): void;
   copy(answerId: string): void;
   pick(answerId: string, n: number): void;
   /** The page that was open before the Ask page, for "Küçült". */
@@ -646,13 +647,15 @@ export function AskProvider({ children }: { children: ReactNode }) {
     setLast(answerId, "flag");
   };
 
-  const undo = (answerId: string) => {
+  const undo = (answerId: string, kind?: "keep" | "flag") => {
     const found = findAnswer(answerId);
     if (found === null) return;
     const [conversation, turn] = found;
     const wasFlag =
-      local[answerId]?.last === "flag" ||
-      (turn.answer.kept === null && turn.answer.flags.length > 0);
+      kind !== undefined
+        ? kind === "flag"
+        : local[answerId]?.last === "flag" ||
+          (turn.answer.kept === null && turn.answer.flags.length > 0);
     if (live && slug !== undefined) {
       const brain = slug;
       const mark = wasFlag ? turn.answer.flags.at(-1) : turn.answer.kept;

@@ -285,7 +285,7 @@ function useKeys(active: boolean, setFlagFor: (id: string | null) => void) {
     "flag",
     () => {
       if (!turn) return;
-      if (turn.answer.flags.length > 0) ask.undo(turn.answer.id);
+      if (turn.answer.flags.length > 0) ask.undo(turn.answer.id, "flag");
       else setFlagFor(turn.answer.id);
     },
     on,
@@ -394,9 +394,9 @@ export function Conversation({
           // At the bottom, a new line keeps it there. Higher up, the person's place stays.
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         }}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
+        className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
       >
-        <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-[26px] px-4 pt-5 pb-3">
+        <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-14 px-4 pt-10 pb-3 @min-[1080px]:max-w-[1116px] @min-[1080px]:px-10">
           {empty ? (
             <Empty />
           ) : ask.live ? (
