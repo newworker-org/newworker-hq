@@ -107,6 +107,15 @@ beforeAll(async () => {
     trust: "draft",
     replaces: claim.dOld,
   });
+  // A correction: the old fact is superseded. It is not "replaced on a date".
+  const r7 = await passage(brain, "corOld", "Örnek Yanlış 5 TL idi.");
+  const r8 = await passage(brain, "corNew", "Örnek Doğru 6 TL.");
+  await fact(brain, "cOld", r7, "corOld", { quote: "Örnek Yanlış 5 TL idi.", state: "superseded" });
+  await fact(brain, "cNew", r8, "corNew", {
+    quote: "Örnek Doğru 6 TL.",
+    replaces: claim.cOld,
+    from: "2025-05-01",
+  });
   // A third pair, hidden from a low asker by level.
   const r5 = await passage(brain, "hiOld", "Örnek Gizli 1 TL idi.");
   const r6 = await passage(brain, "hiNew", "Örnek Gizli artık 2 TL.");
@@ -152,6 +161,13 @@ describe("replacedFacts", () => {
       oldStatement: "Kira old",
       newStatement: "Kira new",
     });
+  });
+  it("never reads a superseded (corrected) old fact", async () => {
+    const rows = await data.replacedFacts(brain, { level: 2, sections: ["B"] }, [
+      pas.corOld as string,
+      pas.corNew as string,
+    ]);
+    expect(rows).toHaveLength(0);
   });
   it("hides a pair above the asker's level and a pair outside the asker's areas", async () => {
     const high = await data.replacedFacts(brain, { level: 4, sections: ["B"] }, ids());

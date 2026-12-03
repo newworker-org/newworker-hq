@@ -35,6 +35,11 @@ export type SearchConfig = {
    * and the 20 sent are 8 from the whole question and the rest split evenly (work/join-split.ts). Off as shipped.
    */
   questionSplit: boolean;
+  /**
+   * Task R19a: the Reader may write an end date (`true_to`) and "this replaces fact N" for a fact, from the same call.
+   * The Checker's step writes them, only for facts it holds. Off as shipped: the card and every write are as before.
+   */
+  readerEndDates: boolean;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -53,6 +58,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   ownerLift: 0,
   ownerTag: false,
   questionSplit: false,
+  readerEndDates: false,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

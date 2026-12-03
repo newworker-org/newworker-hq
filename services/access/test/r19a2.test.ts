@@ -4,12 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  MAX_EXTRAS,
-  readerEndDatesOn,
-  replacedLines,
-  replacedSentence,
-} from "../src/links/answer-side.js";
+import { MAX_EXTRAS, replacedLines, replacedSentence } from "../src/links/answer-side.js";
 import { readCited } from "../src/work/cited-answer.js";
 import {
   bodyWithoutReplaced,
@@ -58,21 +53,6 @@ describe("off equals today", () => {
     expect(holdsReplacedFact(p, at, at + 5)).toBe(true);
     expect(bodyWithoutReplaced(p)).toBe(` ${BODY.slice(at + OLD.length)}`.replace(/^ /, " "));
     expect(bodyWithoutReplaced({ ...p, keep: [], told: [] })).toBe(bodyWithoutReplaced(p));
-  });
-  it("the switch is off when the key or the file is missing, on only when true", () => {
-    const dir = mkdtempSync(join(tmpdir(), "r19a2-"));
-    expect(readerEndDatesOn(join(dir, "none.yaml"))).toBe(false);
-    writeFileSync(join(dir, "a.yaml"), "meaning: true\n");
-    expect(readerEndDatesOn(join(dir, "a.yaml"))).toBe(false);
-    writeFileSync(join(dir, "b.yaml"), "reader_end_dates: true\n");
-    expect(readerEndDatesOn(join(dir, "b.yaml"))).toBe(true);
-    expect(readerEndDatesOn()).toBe(false);
-  });
-  it("the answerer reads the switch and passes it to retiredQuotes", async () => {
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("../src/work/answerer.ts", import.meta.url), "utf8");
-    expect(src).toContain("if (endDates) {");
-    expect(src).toContain("readerEndDatesOn()");
   });
 });
 

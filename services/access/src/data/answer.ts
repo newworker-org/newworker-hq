@@ -392,8 +392,8 @@ export type ReplacedFact = {
 
 /**
  * Pairs (old fact, live checked newer fact that replaces it) where either fact was read from one of these passages and
- * the asker may see both (level and areas). An old fact stays live with its period closed (data.md rule 11), or is
- * superseded. The ids and the passages are parameters; the Brain is named by the seal and by $1.
+ * the asker may see both (level and areas). An old fact stays live with its period closed (data.md rule 11). A
+ * superseded fact is a correction (rule 2), never read here. The ids and the passages are parameters; the Brain is named by the seal and by $1.
  */
 export async function replacedFacts(
   tx: Tx,
@@ -410,7 +410,7 @@ export async function replacedFacts(
          from claim n
          join claim o on o.brain_id = n.brain_id and o.id = n.replaces
         where n.brain_id = $1 and n.state = 'live' and n.trust in ('checked', 'confirmed')
-          and o.state in ('live', 'superseded') and o.kind <> 'relation' and n.kind <> 'relation'
+          and o.state = 'live' and o.kind <> 'relation' and n.kind <> 'relation'
           and coalesce(o.quote, '') <> '' and coalesce(n.quote, '') <> ''
           and o.passage_id is not null and n.passage_id is not null
           and (o.passage_id = any($2::uuid[]) or n.passage_id = any($2::uuid[]))

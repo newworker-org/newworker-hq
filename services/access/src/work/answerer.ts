@@ -8,7 +8,7 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import type { PacketPassage } from "../data/passages.js";
-import { linkNotes, readerEndDatesOn, replacedLines } from "../links/answer-side.js";
+import { linkNotes, replacedLines } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
 import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
 import { searchWithSplit, sortSystem } from "./join-split.js";
@@ -280,7 +280,7 @@ export const answerer: Handler = async (task, card, tools) => {
   }
   // Task R19a2 (switch reader_end_dates, off = nothing here): one plain line for each old fact a live, checked newer
   // fact replaced, with the newer fact's passage as one of the two extras; the quote check then accepts the old quote.
-  const endDates = readerEndDatesOn();
+  const endDates = tools.search.readerEndDates === true;
   if (endDates) {
     const said = await lap("replaced", () =>
       replacedLines(tools, view, sent, linkAdd.extras.length),
