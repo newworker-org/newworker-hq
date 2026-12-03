@@ -30,6 +30,17 @@
   --nw-data-4: #7db3b3;
   --nw-data-5: #b79bc4;
   --nw-data-6: #cc917c;
+  /* Names for a job, each one brand colour above (design/README.md, "Tokens"). No new colour.
+     The three grounds: night to read on; grey-1 for the rail, the field, the question and the paper;
+     grey-2 for hover, selected and menus. The document colours: one per document, for its dot,
+     its margin note, its line and its paper's rule (his word, 3 Dec 7:53 PM). */
+  --nw-ground: var(--nw-night);
+  --nw-ground-raised: var(--nw-grey-1);
+  --nw-ground-hover: var(--nw-grey-2);
+  --nw-doc-1: var(--nw-data-1);
+  --nw-doc-2: var(--nw-data-2);
+  --nw-doc-3: var(--nw-data-3);
+  --nw-doc-4: var(--nw-data-4);
   --nw-sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --nw-mono: "Chivo Mono", ui-monospace, Menlo, monospace;
   --nw-unit: 8px;
@@ -42,8 +53,9 @@
 }
 
 @theme {
-  /* Every colour of the look, by its token. Yellow is "needs you" and nothing else.
-     Risk is red, inside the product only. Data colours are for data, only when asked. */
+  /* Every colour of the look, by its token. Yellow is "alive or needs you" and nothing else.
+     Risk is red, inside the product only. Data colours are for data, and the doc names give
+     data-1 to 4 their second job: one colour per document. */
   --color-*: initial;
   --color-night: var(--nw-night);
   --color-paper: var(--nw-paper);
@@ -62,6 +74,13 @@
   --color-data-4: var(--nw-data-4);
   --color-data-5: var(--nw-data-5);
   --color-data-6: var(--nw-data-6);
+  --color-ground: var(--nw-ground);
+  --color-ground-raised: var(--nw-ground-raised);
+  --color-ground-hover: var(--nw-ground-hover);
+  --color-doc-1: var(--nw-doc-1);
+  --color-doc-2: var(--nw-doc-2);
+  --color-doc-3: var(--nw-doc-3);
+  --color-doc-4: var(--nw-doc-4);
 
   /* A motion that names no time takes these. */
   --default-transition-duration: var(--nw-fast);
