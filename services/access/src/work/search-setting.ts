@@ -31,6 +31,8 @@ export type SearchConfig = {
    * its good quotes, word for word, as Known instead. Off as shipped.
    */
   quoteFallback: boolean;
+  /** Task A20j: a reply whose first text block says the files do not say it leaves Known empty. Off as shipped. */
+  noSayEmpty: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
   /** Task R19b: the date lift of passages whose stated date is in the window the question's time words name. 0 = off. */
@@ -75,6 +77,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   tablePieces: 0,
   countRule: false,
   quoteFallback: false,
+  noSayEmpty: false,
   ownerLift: 0,
   timeLift: 0,
   ownerTag: false,
