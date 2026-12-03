@@ -41,6 +41,7 @@
     "engine:read": "tsx services/access/src/cli/engine-read.ts",
     "engine:links": "tsx services/access/src/cli/engine-links.ts",
     "engine:links-a": "tsx services/access/src/cli/engine-links-a.ts",
+    "engine:replace": "tsx services/access/src/cli/engine-replace.ts",
     "engine:match": "tsx services/access/src/cli/engine-match.ts",
     "engine:exam": "tsx services/access/src/cli/engine-exam.ts",
     "engine:number-check": "tsx services/access/src/cli/engine-number-check.ts",

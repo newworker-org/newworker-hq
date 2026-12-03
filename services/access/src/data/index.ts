@@ -12,6 +12,7 @@
 
 import type { BrainState, Person, PersonRole } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
+import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
 import type { AskerView } from "./answer.js";
 import {
@@ -136,6 +137,14 @@ import {
   sectionsOfBrain,
 } from "./reading.js";
 import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
+import {
+  REPLACE_WORKER,
+  replaceFacts,
+  replaceOwnKeys,
+  replacePassages,
+  undoReplace,
+  writeReplaceMarks,
+} from "./replace.js";
 import {
   lastRunName,
   openRun,
@@ -720,6 +729,36 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     undoEndDates: (brainId: string, taskId: string) =>
       work(pool, (tx) => undoEndDates(tx, brainId, taskId)),
     linksWritten: (brainId: string) => work(pool, (tx) => linksWritten(tx, brainId)),
+    // ---------- Task R20b: step (c), the replaced-fact pass (src/data/replace.ts) ----------
+    replaceFacts: (brainId: string) => work(pool, (tx) => replaceFacts(tx, brainId)),
+    replacePassages: (brainId: string, recordId: string) =>
+      work(pool, (tx) => replacePassages(tx, brainId, recordId)),
+    replaceOwnKeys: (brainId: string) => work(pool, (tx) => replaceOwnKeys(tx, brainId)),
+    /**
+     * The task a replace run's note sits under: worker "replacer", by hand, started now. The model
+     * wrapper caps a run's calls at the task's budget, so a run that calls the model passes its
+     * dollar cap here (config/replace.yaml `usd_cap`); "0" only for a run with no call.
+     */
+    startReplaceTask: (brainId: string, budgetUsd = "0") =>
+      work(pool, (tx) =>
+        startTask(tx, {
+          brainId,
+          worker: REPLACE_WORKER,
+          kind: "manual",
+          trigger: "hand",
+          askedBy: null,
+          budgetUsd,
+          dryRun: false,
+        }),
+      ),
+    writeReplaceMarks: (
+      brainId: string,
+      taskId: string,
+      marks: Mark[],
+      counts: Record<string, number>,
+    ) => work(pool, (tx) => writeReplaceMarks(tx, brainId, taskId, marks, counts)),
+    undoReplace: (brainId: string, taskId: string) =>
+      work(pool, (tx) => undoReplace(tx, brainId, taskId)),
     endCounts: (brainId: string) => work(pool, (tx) => endCounts(tx, brainId)),
     endReasons: (brainId: string) => work(pool, (tx) => reasonCounts(tx, brainId)),
     queueCheck: (brainId: string, recordId: string, budgetUsd: string) =>
