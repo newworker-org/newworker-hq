@@ -1,0 +1,17 @@
+# Step (c), the replaced-fact pass (reports/r19-replaced-design.md, sections 1b(c) and 3; task R20b).
+# A held fact is set against older held facts about the same thing. Code picks the candidates; one small call per
+# fact with candidates says which one it replaces; code decides. The model is not named here: job "check" picks it
+# from config/models.yaml, as every call does.
+# Off: nothing runs on its own. "pnpm engine:replace <slug> --write" runs only when this is true, or with
+# --force-off-switch (the gate runs it by hand on a copy Brain).
+replace_on_write: false
+# At most this many candidates in one call, nearest date first.
+max_candidates: 5
+# A run stops calling after this many calls. The facts left are counted "over_cap".
+max_calls_per_run: 1000
+# Share of words two statements must share to be candidates (digits left out). Tuned on the working half only.
+overlap_min: 0.3
+# A run stops calling when the dollars it spent reach this. The facts left are counted "over_cap".
+usd_cap: 0.70
+# The routing job of the call.
+job: check

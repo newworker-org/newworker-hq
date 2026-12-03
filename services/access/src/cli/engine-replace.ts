@@ -1,12 +1,15 @@
 // pnpm engine:replace <brain-slug> --dry
 // pnpm engine:replace <brain-slug> --undo <task id>
+// pnpm engine:replace <brain-slug> --write [--force-off-switch] [--sample N --seed S --sheet <file>]
+// pnpm engine:replace <brain-slug> --sample N --seed S --sheet <file>
+// pnpm engine:replace <brain-slug> --traps <file>
 //
 // Task R20b: step (c), the replaced-fact pass (switch replace_on_write, off). No model, no money.
 // --dry reads the Brain's facts and runs the code part of the pass: the new-side refusals, then the candidate filters
 // (direction "older", then "newer" for an older paper read after the newer one). It prints COUNTS only: facts seen,
 // refusals by code, facts that would get a model call, pairs, and how many pool facts each filter dropped. No quote,
 // no name, nothing written. --undo <task id> clears what that replace run wrote (true_to and replaces, where they still
-// hold the values its note names). The call and the write (--write, --sample, --traps) come with task R20b's PR C.
+// hold the values its note names). The call and the write (--write, --sample, --traps) are in ./replace-call.ts.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +18,7 @@ import { createData } from "../data/index.js";
 import { nodePool } from "../platform/node.js";
 import { findCandidates, isHeld, newSideRefusal } from "../replace/candidates.js";
 import type { FactRow, PassageText } from "../replace/types.js";
+import { callFlags, replaceCall } from "./replace-call.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 
@@ -116,7 +120,8 @@ const line = (counts: Record<string, number>) =>
     .map(([k, n]) => `${k} ${n}`)
     .join(", ") || "none";
 
-const USE = "Use: pnpm engine:replace <brain-slug> --dry | --undo <task id>";
+const USE =
+  "Use: pnpm engine:replace <brain-slug> --dry | --undo <task id> | --write [--force-off-switch] [--sample N --seed S --sheet <file>] | --sample N --seed S --sheet <file> | --traps <file>";
 
 export async function replaceCommand(
   env: NodeJS.ProcessEnv,
@@ -125,6 +130,16 @@ export async function replaceCommand(
   root = REPO_ROOT,
 ): Promise<number> {
   const slug = argv[0];
+  const call = callFlags(argv);
+  if (call !== null) {
+    const alone = !argv.includes("--dry") && !argv.includes("--undo");
+    if (typeof call === "string" || !slug || slug.startsWith("--") || !alone) {
+      if (typeof call === "string") say(call);
+      say(USE);
+      return 2;
+    }
+    return replaceCall(env, slug, call, say);
+  }
   const dry = argv.includes("--dry");
   const at = argv.indexOf("--undo");
   const undo = at < 0 ? null : (argv[at + 1] ?? "");
