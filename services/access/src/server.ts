@@ -10,9 +10,7 @@ import { createData } from "./data/index.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
-import { readAskConfig } from "./work/ask-config.js";
-import { askRunner } from "./work/ask-runner.js";
-import { meaningFromEnv, readSearchConfig } from "./work/search-config.js";
+import { askRunnerFromEnv } from "./work/ask-runner.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -48,14 +46,11 @@ const platform = nodePlatform({
 // 503 model_down and queues nothing.
 const model = readModelSettings(process.env);
 if (model.anthropicApiKey !== null) {
-  platform.asks = askRunner({
+  platform.asks = askRunnerFromEnv(process.env, {
     data: createData(platform.db),
     provider: realProvider(model.anthropicApiKey),
     clock: platform.clock,
     log: platform.log,
-    meaning: meaningFromEnv(process.env),
-    search: readSearchConfig(),
-    tapNextTurn: readAskConfig().tapNextTurn,
   });
 }
 

@@ -12,7 +12,7 @@ import type { AskRunner } from "../../src/platform/types.js";
 import { askRunner } from "../../src/work/ask-runner.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { readSearchConfig } from "../../src/work/search-config.js";
-import { type TapDeps, tapRound } from "../../src/work/tap-round.js";
+import { type TapDeps, tapRound, tapRoundInTick } from "../../src/work/tap-round.js";
 import { devSettings } from "../support/platform.js";
 import {
   GUARD_ASKER,
@@ -173,6 +173,9 @@ export function tapTurnTests() {
       });
       expect(await tapRound({ data: spy, log: () => {}, tapNextTurn: false })).toEqual([]);
       expect(await tapRound({ data: spy, log: () => {} })).toEqual([]);
+      // The tick's way in, with the switch off and with it left out.
+      expect(await tapRoundInTick({ data: spy, log: () => {}, tapNextTurn: false }, 0)).toEqual([]);
+      expect(await tapRoundInTick({ data: spy, log: () => {} }, 0)).toEqual([]);
       expect(calls).toEqual([]);
     });
 
@@ -243,7 +246,9 @@ export function tapTurnTests() {
         handlers: {},
         tapNextTurn: true,
       };
-      await tick(deps, made.answer);
+      // A task id, not an answer id: the turn's own task, so the tick takes this task and skips the round.
+      const first = (await turnsOf(made.conv))[0];
+      await tick(deps, first?.task_id ?? "");
       expect((await turnsOf(made.conv)).map((t) => t.turn)).toEqual([1]);
       await tick(deps);
       expect((await turnsOf(made.conv)).map((t) => t.turn)).toEqual([1, 2]);
