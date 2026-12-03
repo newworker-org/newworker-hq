@@ -50,6 +50,22 @@ describe("one line of Yorum", () => {
     expect(isLifted("Kurulum el sıkışmadan sonra başlar.", [quote])).toBe(false);
   });
 
+  it("a cited sentence with no fact stays, also when it repeats its quote (a1: the price)", () => {
+    expect(
+      yorumLines(["Kanıt ücreti 3.000 $."], [], ["Kanıt ücreti 3.000 $. Kurulumdan düşülür."]),
+    ).toEqual(["Kanıt ücreti 3.000 $."]);
+    // Uncited thinking that repeats a source is still left out.
+    expect(
+      yorumLines([], ["Kanıt ücreti 3.000 $."], ["Kanıt ücreti 3.000 $. Kurulumdan düşülür."]),
+    ).toEqual([]);
+  });
+
+  it("may start with a percent or money sign; glued table cells are a table", () => {
+    expect(asSentence("%40 el sıkışmada ödenir.")).toBe("%40 el sıkışmada ödenir.");
+    expect(asSentence("$500 aylık bakım ücretidir.")).toBe("$500 aylık bakım ücretidir.");
+    expect(looksLikeCode("20 haftaİlk toplantıdan canlıya geçişe.")).toBe(true);
+  });
+
   it("a refused sentence keeps its word in front", () => {
     expect(yorumLines([], ["Doğrulanamadı: Süre **14 hafta**."], [])).toEqual([
       "Doğrulanamadı: Süre 14 hafta.",
@@ -57,7 +73,15 @@ describe("one line of Yorum", () => {
   });
 });
 
+// The eight cited sentences with no fact passed the quote check: checked content, so they stay (the
+// YAML line and the glued table row are not sentences). Then the Brain's own uncited lines.
 const A2_YORUM = [
+  "İlk iki müşteride 0. gün iki kısa kâğıt: sipariş formu, veri belgesi.",
+  "Uzun sözleşme 4. haftaya kadar. 12. haftada dar Beyin canlı.",
+  "El sıkıştığımız gün 0. gündür.",
+  "2–4. hafta: hukuk adımı. Dosyalarınız bu adımdan önce taşınmaz.",
+  "4–6. hafta: kendi dosyalarınız, 20 sorunuz. 6–12. hafta: kurulum ve canlıya geçiş.",
+  '"El sıkışmadan 12 hafta sonra canlıya geçiş. Sonra her ay bir sürüm." Uzun sözleşme uzarsa süre de uzar.',
   "Örnek Müze ile kurulum süresi 12 hafta.",
   "Müşteriye gün değil hafta verilir.",
   "Örnek Müze'nin el sıkışması plan varsayımında 3. aydır.",
@@ -65,7 +89,7 @@ const A2_YORUM = [
 ];
 
 describe("the a2 answer of the 3b smoke", () => {
-  it("Bilinen is its one sentence with a fact; Yorum is four short plain lines", () => {
+  it("Bilinen is its one sentence with a fact; Yorum is ten plain lines, no markup or fragment", () => {
     const p = parts(smokeA2().answer);
     expect(p.bilinen.map((k) => k.sentence)).toEqual([
       'Müşteriye "el sıkışmadan 12 hafta sonra canlı" deriz. Gün vermeyiz.',

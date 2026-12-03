@@ -30,7 +30,9 @@ export function looksLikeCode(line: string): boolean {
   return (
     /[{}<>=|`\\[\]]/.test(line) ||
     /(^|\s)#\s?\S/.test(line) ||
-    /^[a-z_][a-z0-9_]*\s*:/.test(line.trim())
+    /^[a-z_][a-z0-9_]*\s*:/.test(line.trim()) ||
+    // Table cells glued together ("20 haftaİlk toplantıdan"): a row of a table, not a sentence (call).
+    /\p{Ll}\p{Lu}/u.test(line)
   );
 }
 
@@ -69,7 +71,7 @@ export function asSentence(raw: string): string | null {
   let line = plain(raw);
   if (line === "" || looksLikeCode(line)) return null;
   if (words(line).length < MIN_WORDS) return null;
-  if (!/^["'“‘(«]?[\p{Lu}\p{N}]/u.test(line)) return null;
+  if (!/^["'“‘(«]?[\p{Lu}\p{N}%$€₺]/u.test(line)) return null;
   if (/:$/.test(line)) line = `${line.slice(0, -1).trimEnd()}.`;
   if (!/[.!?…]["'”’)»]?$/u.test(line)) return null;
   return line;
@@ -79,10 +81,10 @@ const REFUSED = /^Doğrulanamadı:\s*/u;
 
 /**
  * Yorum's lines: the Known sentences with no fact, then the stored thinking, each cleaned, with
- * lifted text, fragments and repeats left out. "Doğrulanamadı: …" keeps its word in front.
+ * fragments and repeats left out, and uncited thinking lifted from a source left out. "Doğrulanamadı: …" keeps its word in front.
  */
 export function yorumLines(
-  noFact: readonly { sentence: string; quotes: readonly string[] }[],
+  noFact: readonly string[],
   thinking: readonly string[],
   allQuotes: readonly string[],
 ): string[] {
@@ -90,10 +92,9 @@ export function yorumLines(
   const add = (line: string | null) => {
     if (line !== null && !out.includes(line)) out.push(line);
   };
-  for (const k of noFact) {
-    if (isLifted(plain(k.sentence), k.quotes)) continue;
-    add(asSentence(k.sentence));
-  }
+  // A Known sentence with no fact was cited and passed the quote check: it stays, cleaned (ask.md: "shown as
+  // Yorum"). Only uncited thinking is tested for text lifted from a source.
+  for (const k of noFact) add(asSentence(k));
   for (const raw of thinking) {
     const refused = REFUSED.exec(raw.trim());
     const body = refused ? raw.trim().slice(refused[0].length) : raw;

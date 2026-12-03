@@ -58,15 +58,14 @@ export const FLAG_WORDS = {
 
 /**
  * Bilinen and Yorum, as ask.md section 8 asks: a sentence with no fact id is never a fact, so it
- * may only go under Yorum. Yorum shows only short plain sentences of the Brain's own (./clean.ts):
- * text lifted from a source, fragments cut around a citation, headings and markdown are left out.
+ * may only go under Yorum. Yorum shows only short plain sentences (./clean.ts): fragments cut around
+ * a citation, headings, code and markdown are left out, and so is uncited text lifted from a source.
  * A turn that found nothing says the refusal string and nothing else.
  */
 export function parts(answer: Answer) {
   if (!answer.found) {
     return { bilinen: [], yorum: [] as string[], notKnown: true };
   }
-  const quoteOf = (n: number) => answer.sources.find((s) => s.n === n)?.quote ?? null;
   const allQuotes = answer.sources.flatMap((s) => (s.quote === null ? [] : [s.quote]));
   return {
     bilinen: answer.known
@@ -75,10 +74,7 @@ export function parts(answer: Answer) {
     yorum: yorumLines(
       answer.known
         .filter((k) => k.facts.length === 0 && k.sentence !== NOT_KNOWN)
-        .map((k) => ({
-          sentence: k.sentence,
-          quotes: k.sources.flatMap((n) => quoteOf(n) ?? []),
-        })),
+        .map((k) => k.sentence),
       answer.thinking,
       allQuotes,
     ),

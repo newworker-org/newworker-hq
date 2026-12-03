@@ -134,7 +134,6 @@ export function Page({
   );
 }
 
-/** "3 claims", "1 gap". */
 /** "4327 bilgi": a number and its word. Turkish keeps the word singular after a number. */
 export function Count({ n, word }: { n: number; word: string }) {
   return (
