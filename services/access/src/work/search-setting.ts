@@ -26,6 +26,11 @@ export type SearchConfig = {
   tablePieces: number;
   /** Task P10: a count passes when it equals the table rows the sentence cites; the answer prompt gets one more line. */
   countRule: boolean;
+  /**
+   * Task A20f: a cited sentence refused only for a word beside a right number (near_word, hedge, scale_word, unit) gives
+   * its good quotes, word for word, as Known instead. Off as shipped.
+   */
+  quoteFallback: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
   /** Task R19b: the date lift of passages whose stated date is in the window the question's time words name. 0 = off. */
@@ -69,6 +74,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   tableHeader: false,
   tablePieces: 0,
   countRule: false,
+  quoteFallback: false,
   ownerLift: 0,
   timeLift: 0,
   ownerTag: false,

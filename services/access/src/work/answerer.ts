@@ -405,6 +405,7 @@ export const answerer: Handler = async (task, card, tools) => {
       // 5. Read it: each text block alone, Known only with a good citation, then the code checks.
       const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts, {
         countRule: tools.search.countRule,
+        quoteFallback: tools.search.quoteFallback,
       });
       // One step per answer, with counts only: why an answer is empty, without reading any text.
       await tools.step({
