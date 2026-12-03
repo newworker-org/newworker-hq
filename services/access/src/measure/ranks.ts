@@ -271,7 +271,7 @@ export function timeSummary(rows: QuestionRanks[]) {
 }
 
 /** Middle and 19 in 20 of the numbers (nearest rank). */
-const quantiles = (xs: number[]) => {
+export const quantiles = (xs: number[]) => {
   const v = [...xs].sort((a, b) => a - b);
   const at = (q: number) =>
     v[Math.min(v.length - 1, Math.max(0, Math.ceil(q * v.length) - 1))] ?? 0;
