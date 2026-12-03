@@ -350,4 +350,76 @@ describe("meaning (0009)", () => {
     expect(changed).toBe(0);
     expect(await meaningOf("claim", fo)).toBe(false);
   });
+  describe("meaning_line (0014)", () => {
+    const vec = `[${new Array(MEANING_DIMENSIONS).fill(0.1).join(",")}]`;
+    const lineOf = async (id: string) =>
+      (
+        await asOwner<{ line: string | null }>(
+          "select meaning_line as line from passage where id = $1",
+          [id],
+          true,
+        )
+      )[0]?.line;
+
+    it("the line writer stores the build name; the plain writer stores null", async () => {
+      const p = await passage(brain, record, "Örnek satırlı metin.");
+      await data.writeMeanings(brain, "passages", [{ id: p, vector: vec }], "line-1");
+      expect(await lineOf(p)).toBe("line-1");
+      await data.writeMeanings(brain, "passages", [{ id: p, vector: vec }]);
+      expect(await lineOf(p)).toBeNull();
+      expect(await meaningOf("passage", p)).toBe(true);
+    });
+
+    it("meaning:fill writes null, the line fill writes line-1", async () => {
+      const p = await passage(brain, record, "Örnek doldurulacak metin.");
+      const t = await task(brain);
+      const run = (line: { recordIds: string[] | null }) =>
+        fillMeanings({
+          data,
+          meaning: door(),
+          brainId: brain,
+          task: { id: t, worker: "ornek-meaning" },
+          only: "passages",
+          line,
+          say: () => {},
+        });
+      await run({ recordIds: [record] });
+      expect(await lineOf(p)).toBe("line-1");
+      await fillMeanings({
+        data,
+        meaning: door(),
+        brainId: brain,
+        task: { id: t, worker: "ornek-meaning" },
+        only: "passages",
+        again: true,
+        say: () => {},
+      });
+      expect(await lineOf(p)).toBeNull();
+    });
+
+    it("a changed body clears the meaning and the line with it", async () => {
+      const p = await passage(brain, record, "Örnek eski gövde.");
+      await data.writeMeanings(brain, "passages", [{ id: p, vector: vec }], "line-1");
+      await asOwner("update passage set body = 'Örnek yeni gövde.' where id = $1", [p], true);
+      expect(await meaningOf("passage", p)).toBe(false);
+      expect(await lineOf(p)).toBeNull();
+    });
+
+    it("setting the meaning to null by hand clears the line; another change keeps it", async () => {
+      const p = await passage(brain, record, "Örnek elle metin.");
+      await data.writeMeanings(brain, "passages", [{ id: p, vector: vec }], "line-1");
+      await asOwner("update passage set context = 'Örnek bağlam' where id = $1", [p], true);
+      expect(await lineOf(p)).toBe("line-1");
+      await asOwner("update passage set meaning = null where id = $1", [p], true);
+      expect(await lineOf(p)).toBeNull();
+    });
+
+    it("the claim trigger still clears a fact's meaning (claim has no such column)", async () => {
+      const f = await fact(brain, record, "Örnek eski olgu.");
+      await data.writeMeanings(brain, "facts", [{ id: f, vector: vec }]);
+      expect(await meaningOf("claim", f)).toBe(true);
+      await asOwner("update claim set body = 'Örnek yeni olgu.' where id = $1", [f], true);
+      expect(await meaningOf("claim", f)).toBe(false);
+    });
+  });
 });
