@@ -26,6 +26,10 @@ count_rule: false
 # every number of it is in its good quotes with the same value, each good quote of at most 600 characters becomes Known word for
 # word, as cut from our passage. The refused sentence still goes to Thinking. Any other refusal does not fall back. Judged later.
 quote_fallback: false
+# Task A20j (off): when the first text block of the reply says the files do not say it, nothing becomes Known: every sentence
+# that would have been Known (and every fallback quote) goes to refused, and the answer is "not found". A "do not say" line
+# that is not the first block changes nothing. Judged later.
+no_say_empty: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
 # There is no penalty. Fixed grid, set before any run: 0, 1/60, 1/40, 1/30 (services/access/src/load/owner.ts).
