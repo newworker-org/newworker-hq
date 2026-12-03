@@ -197,7 +197,8 @@ function Lines() {
             {line.question ?? `${line.turn}. soru`}
           </div>
           <p className="num text-grey-5">
-            {line.known} bilinen · {line.thinking} yorum
+            {/* Not line.thinking: it counts the raw stored lines, not the Yorum the screen shows. */}
+            {line.known} bilinen
           </p>
         </div>
       ))}
@@ -331,7 +332,9 @@ export function Conversation({
         }}
         className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
       >
-        <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-14 px-4 pt-10 pb-3 @min-[1080px]:max-w-[1116px] @min-[1080px]:px-10">
+        {/* One centred column (his 3 Dec 8:53 PM): the question, the answer and the field share
+            its edges, 760 px with 16 px sides as the field's. Margin notes hang outside it. */}
+        <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-14 px-4 pt-10 pb-3">
           {empty ? (
             <Empty />
           ) : ask.live ? (

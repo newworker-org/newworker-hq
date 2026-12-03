@@ -9,7 +9,10 @@ import { HistoryList } from "./History.js";
 
 export function AskPage() {
   useTitle("Konuşma");
-  const folded = usePanel().state.open;
+  // The paper opens beside the conversation and the rail stays (preview, paper open): only the
+  // conversation column narrows. Anything else in the panel folds the history into "Geçmiş".
+  const { open, current } = usePanel().state;
+  const folded = open && current?.kind !== "proof";
   return (
     <div data-middle="" className="flex h-full min-h-0">
       {!folded && (

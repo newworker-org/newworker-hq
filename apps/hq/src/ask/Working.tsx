@@ -9,7 +9,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Answer, Step } from "./types.js";
 
-export const STEP_NAMES = ["Ara", "Oku", "Yaz", "Denetle"] as const;
+/**
+ * The names the screen shows. Oku and Yaz are one model call today (the engine reports no end of
+ * reading), so they are one step with one name until the engine reports reading apart.
+ */
+export const STEP_NAMES = ["Ara", "Oku ve yaz", "Denetle"] as const;
+/** Which of the drawing's four steps (0 Ara, 1 Oku, 2 Yaz, 3 Denetle) each name stands for. */
+const NAME_STEPS: readonly (readonly number[])[] = [[0], [1, 2], [3]];
 
 /** Where a working answer stands, from what its task reported. */
 export type Phase = {
@@ -29,15 +35,26 @@ export type Phase = {
  * Any other verb (skipped, flagged, failed, ...) says nothing about the step and moves nothing.
  */
 export function phaseOf(steps: readonly Step[]): Phase {
-  const ok = steps.filter((s) => s.state === "ok");
   let reached = 0; // 0 searching, 1 reading and writing, 2 checking, 3 all done
   let sawSent = false;
-  for (const s of ok) {
+  let rewriting = false;
+  let cut = false;
+  for (const s of steps) {
+    if (s.state === "failed" && s.verb === "failed" && sawSent && CUT.test(s.error ?? "")) {
+      // The answer came back cut at its cap (services/access/src/work/reply.ts): it is asked once
+      // more, so it is being written again, not checked. A second cut ends the writing.
+      rewriting = AGAIN.test(s.error ?? "");
+      cut = !rewriting;
+      reached = Math.min(reached, 1);
+      continue;
+    }
+    if (s.state !== "ok") continue;
     if (s.verb === "sent" || s.verb === "found") {
       sawSent = true;
       reached = Math.max(reached, 1);
     } else if (s.verb === "asked" && sawSent) {
       reached = Math.max(reached, 2);
+      rewriting = false;
     } else if (s.verb === "read" && s.target !== "answer") {
       // The recorded mode: the model call that read the passages and wrote the answer.
       reached = Math.max(reached, 2);
@@ -45,12 +62,19 @@ export function phaseOf(steps: readonly Step[]): Phase {
       reached = 3;
     }
   }
+  if (cut) return { on: [], done: [0, 1, 2], sentence: "Bitiriyor" };
+  if (reached === 1 && rewriting)
+    return { on: [1, 2], done: [0], sentence: "Cevap yarıda kesildi, yeniden yazıyor" };
   if (reached === 0) return { on: [0], done: [], sentence: "Kaynakları arıyor" };
   if (reached === 1) return { on: [1, 2], done: [0], sentence: "Okuyor ve cevabı yazıyor" };
   if (reached === 2)
     return { on: [3], done: [0, 1, 2], sentence: "Her cümleyi kaynağıyla karşılaştırıyor" };
   return { on: [], done: [0, 1, 2, 3], sentence: "Bitiriyor" };
 }
+
+/** A failed step of a reply cut at its cap, and the words that say it is asked once more. */
+const CUT = /cut at its cap/;
+const AGAIN = /asking once more/;
 
 /** How many of the four steps really ran, for the folded line. */
 export function stepsRan(steps: readonly Step[]): number {
@@ -239,24 +263,24 @@ export function Working({ steps }: { steps: readonly Step[] }) {
         {phase.sentence}
         <span className="text-grey-5">…</span>
       </span>
-      <span className="ml-auto flex gap-1.5 text-[12px] text-grey-5">
-        {STEP_NAMES.map((name, i) => (
-          <span key={name} className="flex gap-1.5 py-0.5">
-            {i > 0 && <span aria-hidden="true">·</span>}
-            <span
-              data-on={phase.on.includes(i) || undefined}
-              className={
-                phase.on.includes(i)
-                  ? "text-paper"
-                  : phase.done.includes(i)
-                    ? "text-grey-6"
-                    : "text-grey-5"
-              }
-            >
-              {name}
+      {/* On a phone the names are left out: the sentence says the step (preview, phone). */}
+      <span className="ml-auto flex gap-1.5 text-[12px] text-grey-5 max-[640px]:hidden">
+        {STEP_NAMES.map((name, i) => {
+          const own = NAME_STEPS[i] ?? [];
+          const on = own.some((k) => phase.on.includes(k));
+          const done = own.every((k) => phase.done.includes(k));
+          return (
+            <span key={name} className="flex gap-1.5 py-0.5">
+              {i > 0 && <span aria-hidden="true">·</span>}
+              <span
+                data-on={on || undefined}
+                className={on ? "text-paper" : done ? "text-grey-6" : "text-grey-5"}
+              >
+                {name}
+              </span>
             </span>
-          </span>
-        ))}
+          );
+        })}
       </span>
     </div>
   );

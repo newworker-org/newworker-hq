@@ -102,10 +102,7 @@ export function AnswerText({
     lit === null ? null : (answer.sources.find((s) => s.n === lit)?.record_id ?? null);
 
   return (
-    <div
-      ref={box}
-      className="relative grid gap-x-14 @min-[1080px]:grid-cols-[minmax(0,680px)_300px]"
-    >
+    <div ref={box} className="relative">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: leaving only takes the line away */}
       <div
         data-claims=""
@@ -164,7 +161,7 @@ export function AnswerText({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: leaving only takes the line away */}
       <div
         ref={margin}
-        className="relative hidden @min-[1080px]:block"
+        className="absolute top-0 bottom-0 left-full ml-12 hidden w-[min(300px,calc((100cqw-728px)/2-64px))] @min-[1160px]:block"
         onMouseLeave={() => setLit(null)}
       >
         {/* Each note sits at its claim's height: a foreignObject's y, so no style is set. */}

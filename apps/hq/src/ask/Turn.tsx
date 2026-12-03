@@ -84,6 +84,67 @@ function AskBack({ answer }: { answer: Answer }) {
   );
 }
 
+/** Said in the answer face when no sentence of the answer was checked against a source. */
+export const NO_CHECKED = "Kaynaklarla doğrulanmış bir cümle yok.";
+
+/** What Yorum shows, in order: the cleaned lines, then the unchecked ones with their word. */
+function yorumOf(answer: Answer, yorum: readonly string[]) {
+  return [
+    ...yorum.map((text) => ({ text, unchecked: false })),
+    ...answer.unchecked.map((line) => ({ text: plain(line), unchecked: true })),
+  ];
+}
+
+/**
+ * Yorum, folded under the checked answer: one quiet line "Yorum · N satır" opens the lines in
+ * place and closes them again. With no checked sentence it stands open, marked "Doğrulanmadı".
+ */
+function Yorum({
+  id,
+  lines,
+  checked,
+}: {
+  id: string;
+  lines: { text: string; unchecked: boolean }[];
+  checked: boolean;
+}) {
+  const [open, setOpen] = useState(!checked);
+  if (lines.length === 0) return null;
+  return (
+    <div className="mt-3.5 grid justify-items-start gap-1 text-[14px] leading-[1.55] text-grey-6">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen((was) => !was);
+        }}
+        className="inline-flex cursor-pointer items-center gap-2 py-0.5 text-[13px] text-grey-5 hover:text-paper"
+      >
+        <span>
+          Yorum · {lines.length} satır{checked ? "" : " · Doğrulanmadı"}
+        </span>
+        <Icon
+          name="chevron"
+          size={12}
+          className={`transition-transform ${open ? "rotate-90" : ""}`}
+        />
+      </button>
+      {open && (
+        <div id={id} className="grid gap-1">
+          {lines.map((line) => (
+            <p key={line.text}>
+              {line.text}
+              {line.unchecked && <span className="text-grey-5"> kontrol edilmedi</span>}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Status({ turn, id }: { turn: TurnData; id: string }) {
   const ask = useAsk();
   const { answer, steps } = turn;
@@ -175,11 +236,15 @@ export function Turn({
       onClick={() => ask.select(answer.id)}
       className="group/turn flex flex-col"
     >
-      <div className="mb-6 w-fit max-w-[680px] bg-grey-1 px-4 py-2.5 text-[15px] leading-[1.5] break-words text-paper">
+      {/* His own question on the right of the column, the Brain's answer on the left. */}
+      <div
+        data-question=""
+        className="mb-6 w-fit max-w-[80%] self-end bg-grey-1 px-4 py-2.5 text-[15px] leading-[1.5] break-words text-paper"
+      >
         {answer.question}
       </div>
       {turn.unsaved === "question" && (
-        <p role="status" className="-mt-4 mb-4 text-[13px] text-grey-5">
+        <p role="status" className="-mt-4 mb-4 self-end text-[13px] text-grey-5">
           Kaydedilmedi
         </p>
       )}
@@ -238,25 +303,21 @@ export function Turn({
               </div>
             ) : (
               <AnswerText answer={answer} claims={p.bilinen} open={openPaper}>
-                {(p.yorum.length > 0 || answer.unchecked.length > 0) && (
-                  <div className="mt-3.5 grid gap-1 text-[14px] leading-[1.55] text-grey-6">
-                    <span className="text-[12px] font-medium text-grey-5">Yorum</span>
-                    {p.yorum.map((line) => (
-                      <p key={line}>{line}</p>
-                    ))}
-                    {answer.unchecked.map((line) => (
-                      <p key={line}>
-                        {plain(line)} <span className="text-grey-5">kontrol edilmedi</span>
-                      </p>
-                    ))}
-                  </div>
+                {p.bilinen.length === 0 && (
+                  // Nothing checked: the screen says so plainly, and Yorum stands open, marked.
+                  <p data-none-checked="">{NO_CHECKED}</p>
                 )}
+                <Yorum
+                  id={`yorum-${answer.id}`}
+                  lines={yorumOf(answer, p.yorum)}
+                  checked={p.bilinen.length > 0}
+                />
               </AnswerText>
             ))}
         </>
       )}
       {ready && (
-        <div className="mt-[22px] flex max-w-[680px] flex-wrap items-center gap-x-[18px] gap-y-1.5">
+        <div className="mt-[22px] flex flex-wrap items-center gap-x-[18px] gap-y-1.5">
           {answered && !p.notKnown && <Sources answer={answer} open={openPaper} />}
           <Actions turn={turn} moreOpen={flagOpen} setMoreOpen={setFlagOpen} />
           <div aria-live="polite" className="min-h-4 w-full text-[12px] text-grey-5">
