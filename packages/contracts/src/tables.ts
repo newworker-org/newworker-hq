@@ -15,6 +15,7 @@
 import { z } from "zod";
 import {
   ANSWER_FACT_USES,
+  ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
   BRAIN_STATES,
   CHECK_VERDICTS,
@@ -35,6 +36,8 @@ import {
   EXAM_MARKS,
   EXAM_QUESTION_KINDS,
   EXAMS,
+  FLAG_REASONS,
+  MARK_KINDS,
   PERSON_ROLES,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
@@ -286,6 +289,9 @@ export const claim = z.object({
   words_plain: text,
   // 0009. The meaning of body and quote: 1,024 numbers, read as text, or null. See passage.meaning.
   meaning: text.nullable(),
+  // 0013. When the fact left "live". Written only by the database, in the statement that moves it; null again
+  // when it comes back. A value written here is ignored.
+  retired_at: timestamp.nullable(),
 });
 
 /**
@@ -492,6 +498,59 @@ export const answer = z.object({
   // Worked out by the database. A value written here is ignored.
   sensitivity: level,
   created_at: timestamp,
+  // 0013. The conversation and the turn number in it: both or neither. The exam and the command line write neither.
+  conversation_id: uuid.nullable(),
+  turn: int.min(1).nullable(),
+  // 0013. The question folded the Turkish way, Turkish letters as Latin ones. Stored by the database, for search.
+  question_plain: text,
+  // 0013. What the asker could see. Both or neither; the exam path leaves them empty.
+  asked_as_level: level.nullable(),
+  asked_as_sections: z.array(text).nullable(),
+  // 0013. The sentences that failed their check, as { sentence, why }. The engine line fills it.
+  unchecked: z.array(z.unknown()),
+  // 0013. How many items the search looked over, the "of N". Null: not counted.
+  searched: int.min(0).nullable(),
+  // 0013. A question back instead of an answer, only on a turn. The tap: which choice and when, both or neither.
+  ask_back: text.min(1).max(300).nullable(),
+  ask_back_pick: int.min(0).max(ASK_BACK_MAX_CHOICES).nullable(),
+  ask_back_picked_at: timestamp.nullable(),
+});
+
+/** 0013. A group of turns one person started. Its day and title are worked out, never stored. */
+export const conversation = z.object({
+  id: uuid,
+  brain_id: uuid,
+  started_by: uuid,
+  created_at: timestamp,
+});
+
+/** 0013. A person's keep or flag on an answer, a fact, or both. Only added; an undo is a mark_undo row. */
+export const mark = z.object({
+  id: uuid,
+  brain_id: uuid,
+  kind: z.enum(MARK_KINDS),
+  answer_id: uuid.nullable(),
+  claim_id: uuid.nullable(),
+  reason: z.enum(FLAG_REASONS).nullable(),
+  by_person: uuid,
+  at: timestamp,
+});
+
+/** 0013. A person took a mark back. At most one per mark. Only added. */
+export const markUndo = z.object({
+  brain_id: uuid,
+  mark_id: uuid,
+  by_person: uuid,
+  at: timestamp,
+});
+
+/** 0013. One choice of a question back. 1 to 5 name a thing of the same Brain; 0 is "hepsi" and names none. */
+export const askBackChoice = z.object({
+  brain_id: uuid,
+  answer_id: uuid,
+  n: int.min(0).max(ASK_BACK_MAX_CHOICES),
+  label: text.min(1).max(80),
+  thing_id: uuid.nullable(),
 });
 
 /** A fact in an answer's packet. "sentence" is the Known sentence that names it, from 0. */
@@ -760,6 +819,10 @@ export const tables = {
   answer,
   answer_fact: answerFact,
   record_seen: recordSeen,
+  conversation,
+  mark,
+  mark_undo: markUndo,
+  ask_back_choice: askBackChoice,
   exam_question: examQuestion,
   exam_run: examRun,
   exam_mark: examMark,
@@ -796,6 +859,10 @@ export type ThingMatch = z.infer<typeof thingMatch>;
 export type Answer = z.infer<typeof answer>;
 export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
+export type Conversation = z.infer<typeof conversation>;
+export type Mark = z.infer<typeof mark>;
+export type MarkUndo = z.infer<typeof markUndo>;
+export type AskBackChoice = z.infer<typeof askBackChoice>;
 export type ExamQuestion = z.infer<typeof examQuestion>;
 export type ExamRun = z.infer<typeof examRun>;
 export type ExamMark = z.infer<typeof examMark>;

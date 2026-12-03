@@ -16,8 +16,8 @@ const square = () => strip().querySelector("button i") as HTMLElement;
 const feed = (...steps: unknown[]) =>
   ({
     ...signedIn,
-    "GET /api/live": [200, { steps, cursor: "3" }],
-    "GET /api/live?after=3": [200, { steps: [], cursor: "3" }],
+    "GET /api/live": [200, { steps, cursor: "3", reset: false }],
+    "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
   }) as const;
 
 describe("the live strip", () => {
@@ -92,7 +92,11 @@ describe("the live strip", () => {
     expect(first?.className).toContain("duration-(--nw-fast)");
     replies["GET /api/live?after=3"] = [
       200,
-      { steps: [sample.step(4, { worker: "checker", verb: "checked" })], cursor: "4" },
+      {
+        steps: [sample.step(4, { worker: "checker", verb: "checked" })],
+        cursor: "4",
+        reset: false,
+      },
     ];
     const next = (
       await within(strip()).findByText(
@@ -109,7 +113,7 @@ describe("the live strip", () => {
     const many = Array.from({ length: 9 }, (_, i) => sample.step(i + 1, { worker: `w${i + 1}` }));
     const { user } = await show("/brains", {
       ...feed(...many),
-      "GET /api/live?after=9": [200, { steps: [], cursor: "9" }],
+      "GET /api/live?after=9": [200, { steps: [], cursor: "9", reset: false }],
     });
     await within(strip()).findByText("w9", { selector: "[data-newest] span" });
     const grown = () => strip().querySelector("[data-grown]");

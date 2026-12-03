@@ -21,6 +21,10 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Packet | `answer_fact` | The facts an answer saw and used. This table is the proof of an answer, not its text |
 | Exam question | `exam_question` | A question with its true answer, written by a person before the engine answers |
 | Exam run, mark | `exam_run`, `exam_mark` | One run of the exam, and a person's mark for each question |
+| Conversation | `conversation` | A group of turns one person asked, in order |
+| Mark | `mark` | A person's keep or flag on an answer or a fact. Only added |
+| Undo | `mark_undo` | A person took a mark back. Only added |
+| Choice | `ask_back_choice` | One answer the person can tap when the Brain asks back. Only added |
 
 ## The engine's words (migration 0006)
 
@@ -49,7 +53,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
@@ -84,6 +88,13 @@ A claim has two things that say where it stands. `state` says whether it is curr
 **Hard keys.** A key is a fact with its source and its level: `key_kind` (`email`, `tax_no`, `registry_no`, `contract_no`) and `key_value`, both or neither. The value is kept in one written form, like `person.email`: no A to Z in capitals, no space, tab or line break. An e-mail key is personal data: its writer states level 3 or more (`sensitivity_stated`). A name alone is never a key.
 
 **In clash and Old** are worked out when they are shown, never stored: in clash is a `clashes` tie whose two claims are both `live` with periods that overlap; old is a `true_to` in the past.
+
+**When a fact left `live` (`claim.retired_at`, migration 0013).**
+- The database sets it in the statement that changes the state from `live` to anything else, whoever runs it.
+- It keeps it on every other write, and clears it when the fact comes back to `live`.
+- It ignores a value from code, on insert and on update.
+- A fact that left `live` before 0013 has none. That is safe: the HQ shows only turns, and every turn is newer than 0013.
+- A fact's words and dates are never changed in place: a fix is a new fact, and the old one is set to `superseded`.
 
 ## The stored word lists (migration 0008)
 
@@ -129,6 +140,29 @@ Six new knowledge tables. Each has a `brain_id` and is sealed exactly like the s
 - **`exam_mark`**: one question in one run, its answer, what code checked (`code_check`), the `mark` (`right`, `partly`, `wrong`, `missed`), `made_up`, `leak`, `why` (`fact_missing`, `fact_wrong`, `wording`). A mark is empty until a person gives it, and then names who and when.
 
 New values with 0006: `thing.kind` adds `product` and `brand`. `task.kind` adds `check`, `match` and `exam`. `queue_item.kind` adds `match`.
+
+## Conversations, keeps and flags (migration 0013)
+
+- **`conversation`**: who started it, and when. Its day is `created_at` in Europe/Istanbul. Its title is the question of turn 1. Both are worked out, never stored. It is written in the same piece of work as its first answer.
+- **`answer.conversation_id` and `turn`**: both or neither, and one answer per turn number. The exam and the command line write neither.
+- **Only turns are shown.** The HQ reads, lists, searches, keeps and flags only answers with a conversation. An answer without one is the exam's or the command line's, and never shows on screen.
+- **`answer.question_plain`**: the question folded the Turkish way, with the Turkish letters as Latin ones. The database keeps it. Only the Turkish capitals, A to Z and the Latin-1 capitals (À to Þ) are made small, by a fixed letter swap and never by `lower()`. So it comes out the same on every server. Other capitals, such as `Œ` or `Ł`, are kept as they are. Its twin in code is `plainQuestion()` in the access service's data module; a test holds the two equal. No text-match index serves a search under the seal. The search reads the Brain's turns row by row, newest first, through an index that holds turns only.
+- **`answer.asked_as_level` and `asked_as_sections`**: what the asker could see. Until wave 5, every signed-in person is "us". The exam leaves them empty.
+- **`answer.unchecked`**: the sentences that failed their check, as `{ sentence, why }`. Shown only under Yorum.
+- **`answer.searched`**: how many items the search looked over. Null means not counted.
+- **Changed**: an answer is changed when a fact in its packet, used or seen, has a `retired_at` later than the answer's `created_at`. It is worked out when read, never stored. A kept answer is reused only while it is kept now and not changed.
+- **`mark`**: kinds `keep` and `flag`; reasons `wrong`, `missing` and `badly_told`; who and when. A keep names an answer. A flag names an answer, a fact, or both, and has a reason. A question back can be flagged, never kept.
+- **`mark_undo`**: at most one row per mark. A mark stands while no undo names it. An undo is never undone: to keep again, keep again.
+- A keep is added under a lock on its answer row, so one answer has at most one keep that stands.
+
+## The Brain asks back (migration 0013)
+
+- A turn can be a question back: `answer.ask_back` holds its text, and the turn has no Bilinen. Only a turn in a conversation can be one.
+- **`ask_back_choice`**: up to five choices, `n` 1 to 5, each a short label and the thing it means (a `thing` of the same Brain). Choice 0 is "hepsi" and names no thing.
+- **`answer.ask_back_pick` and `ask_back_picked_at`**: the choice the person tapped, and when. Both or neither. The pick must be a choice of that same turn. It is written once.
+- The choice holds for the rest of the conversation. The engine reads it from the conversation's latest tapped turn. `conversation` has no copy of it.
+- One question back per conversation is the engine's rule. The database does not hold it.
+- Erasing an answer erases its choices.
 
 ## Money in a task
 
@@ -210,6 +244,8 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes |
 | `passage_word` | nothing. It cannot read it | reads it in the Brain it named. Writes nothing: the database keeps it with `passage` |
 | `record_seen` | nothing. It cannot read it | reads it in the Brain it named. Only the database's triggers write it |
+| `conversation`, `mark`, `mark_undo`, `ask_back_choice` | nothing. It cannot read them | reads and adds them in the Brain it named. Never changes or deletes one. The Answerer writes `answer.ask_back` and the choices when its turn ends; only the tap route writes `ask_back_pick` and `ask_back_picked_at` |
+| `claim.retired_at`, `answer.question_plain` | nothing | nothing. Only the database writes them |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
@@ -262,7 +298,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the fourteen knowledge tables. It adds and changes nothing |
+| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the eighteen knowledge tables. It adds and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -307,7 +343,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing.** The rights `hq_maint` can read and delete rows of the fourteen knowledge tables, and write a line to `audit`. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the eighteen knowledge tables, and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
 
 ## Changing this contract
 

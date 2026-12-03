@@ -20,12 +20,13 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 | Call | Success | Refusals |
 |---|---|---|
 | `GET /api/health` | `200 { ok: true }` | none. No sign-in needed |
-| `GET /api/me` | `200 { person }` | `401 not_signed_in`: no valid session and no valid Cloudflare Access token. `403 not_on_the_list`: Cloudflare let the address in, but it is not a person in the HQ, the person is switched off, or the person is a `guest` |
+| `GET /api/me` | `200 { person, own_brain }`. `own_brain` is `{ slug, name }` of the one Brain of kind `own`, or `null`. Home then reads only `GET /api/brains/:slug` | `401 not_signed_in`: no valid session and no valid Cloudflare Access token. `403 not_on_the_list`: Cloudflare let the address in, but it is not a person in the HQ, the person is switched off, or the person is a `guest` |
 | `POST /api/sign-out` | `200 { next }`. The HQ session is ended. `next` is an address the screen must go to right after, or empty. In production it is Cloudflare's own sign-out address, because Cloudflare keeps a session of its own | none but `403 cross_site` |
 | `GET /api/brains` | `200 { brains: BrainCard[] }`, our own Brain first, then by name in Turkish order. Archived Brains are listed too, with their state | `401` |
 | `GET /api/brains/:slug` | `200 { brain: BrainCard, summary, sections: SectionCount[] }` | `401`, `404 not_found` |
 | `POST /api/brains` with `{ name, kind, state?, sector? }` | `201 { brain: BrainCard }`. `kind` is `company` or `sector`. With no `state`, a company Brain starts as `target` and a sector Brain as `sector`. A company Brain takes `target`, `prospect`, `customer` or `archived`; a sector Brain takes `sector` or `archived`. Anything else, `ours` included, is `400 bad_request`: there is one own Brain, made by the seed. The slug is made from the name, with Turkish letters folded | `400 bad_request`, `401`, `409 slug_taken` |
-| `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor }`. The screen asks again every second with the cursor it got. With no cursor, the latest 50 steps. With a cursor, the steps after it and up to 500 numbers behind it. At most 1,000 steps in one answer, oldest first. A cursor above every step there is (a database made again) is answered like no cursor. See `events.md` | `400 bad_request`: a cursor that is not 1 to 18 digits, or `after` given twice. `401` |
+| `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor, reset }`. The screen asks again every second with the cursor it got. With no cursor, the latest 50 steps. With a cursor, the steps after it; the steps up to 500 numbers behind it come again only when a step was saved late among them. At most 1,000 steps in one answer, oldest first. `reset: true` means the answer is the latest 50 steps, as with no cursor, and the screen replaces its whole list: the step the cursor names is gone or is another step (the database was made again or restored), or the cursor is above every step. See `events.md` | `400 bad_request`: a cursor that is not one the service makes, or `after` given twice. `401` |
+| `GET /api/live/today` | `200 { day, lines }`. `day` is today in Europe/Istanbul; `lines` counts the steps written since it began. The strip asks on load and again when the day changes, and adds the new steps it sees in between | `401` |
 | `GET /api/month` | `200 { month, spent_usd, cap_usd }`. `month` is `YYYY-MM`, the month the caps count (the money wrapper's month window). `spent_usd` is the sum of `run_step.cost_usd` of the steps written in that month, never `task.spent_usd` or `task.held_usd` (`events.md`, Money rule 7). `cap_usd` is the `budget` row `month`, or `null` when there is none. Money is a number, as in `LiveStep.cost_usd`. The top bar asks it on load and after each new step it sees in Live | `401` |
 
 `person` is `{ id, name, email, role }`.
@@ -34,7 +35,50 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 `SectionCount` is `{ code, name, color, us_only, pos, claims }`.
 
-`LiveStep` is one `run_step` row without `message` and `call_id`, plus the Brain's `slug` and `name`. It carries `seq`, the step's number. `cursor` is the highest `seq` sent so far, as text. An answer may hold steps the screen already has, because the service reads a short way behind the cursor: the screen drops them by `seq`.
+`LiveStep` is one `run_step` row without `message` and `call_id`, plus the Brain's `slug` and `name`. It carries `seq`, the step's number. `cursor` is text the screen only sends back and never reads: `<seq>.<count>.<task_id>.<n>`, or `0` when there is no step. `seq` is the highest step number sent; `count` is how many steps had numbers from `seq - 500` (not included) up to `seq`; `task_id.n` names the step at `seq`. A cursor of digits only, from an older screen, is still taken. An answer may hold steps the screen already has, because the service sends the range behind the cursor again when its count changed: the screen drops them by `seq`.
+
+## Phase 2: Ask and the frame (migration 0013)
+
+**Rules.**
+- **New error codes.** The screen decides from the code, never the message.
+  - `503 model_down`: asking waits; reading still works.
+  - `429 budget_reached`: a cap is spent (HTTP 402 is "reserved").
+  - `403 not_allowed`: the person may not do this to this row.
+  - `400 wrong_choice`: the tapped number is not a choice of that question back.
+  - `409 already_tapped`: the question back was answered already.
+  - `409 not_a_question_back`: the turn does not ask back, is still working, or a newer turn has passed it.
+- **Only turns.** Every Ask call reads only answers that belong to a conversation. Any other answer id answers `404 not_found`.
+- **Question text.** A question's text, and a question back with its choices, go only to its asker and a "Yönetici" (in wave 2, the role `founder`). Others see that a question was asked, never its words. Search finds only their own questions.
+- **`asked_as`** is built by the service: level 4 and every area of the Brain's kind, for every signed-in person, until wave 5.
+- **The measure guard.** A first turn sends the Answerer exactly what the exam sends, the same task input. Its test is the engine line's. A question back never happens on the exam path: an answer without a conversation cannot hold one.
+- **No stop.** Ask has no "Durdur" and no stop call (Muhammed, 3 Dec, 11:49 AM). An answer that hangs ends by the time limit on the call. A task can still end `stopped` when the money wrapper refuses its next call (a cap reached); the screen shows that like a failure.
+- **"Today"** on screen is the day in Europe/Istanbul. The month for money stays the money wrapper's window (`/api/month`), because the caps count in it.
+
+**Calls.** Each path starts with `/api/brains/:slug/`. A Brain you may not see answers `404 not_found`. Every write can answer `403 cross_site`. Every call can answer `401`.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST ask` with `{ question, conversation_id? }` | `202 { task_id, answer_id, conversation_id, turn }`. Without `conversation_id`, a new conversation starts at turn 1. The panel, the Ask page and "Git" send the same body | `400 bad_request` (empty, or over 2,000 characters). `404` (the conversation is not in this Brain). `403 not_allowed` (someone else's conversation). `503 model_down`. `429 budget_reached` |
+| `GET answers/:answer_id` | `200 { answer: AnswerReply }`. The screen asks about once a second until `state` is no longer `working`. A question back comes with `ask_back` set | `404` (not in this Brain, or not a turn). `403 not_allowed` (someone else's question, and you are not a Yönetici) |
+| `POST answers/:answer_id/pick` with `{ n }` (0 is "hepsi", 1 to 5 a choice) | `200 { ask_back: AskBackView }`. The tap is stored, nothing else: no turn is added and no task is queued. What follows a tap is the engine's (batch 3b) | `400 bad_request` (`n` not a whole number from 0 to 5). `400 wrong_choice` (no such choice on this turn). `409 already_tapped`. `409 not_a_question_back` (no question back, still working, or not the newest turn). `404` (the answer is not in this Brain, or not a turn). `403 not_allowed` (not the conversation's starter) |
+| `GET tasks/:task_id/steps?after=<n>` | `200 { state, steps: AskStep[] }`: the steps after number `n`, oldest first, at most 200 | `400`. `404` (the task is not in this Brain) |
+| `POST marks` with `{ kind: "keep", answer_id }` or `{ kind: "flag", reason, answer_id?, claim_id? }` | `201 { mark: MarkView }`. A keep of an answer that is already kept answers `200` with the existing mark | `400` (also: a keep of a question back). `404` (the answer or fact is not in this Brain, or the answer is not a turn) |
+| `POST marks/:mark_id/undo` | `201 { mark: MarkView }`, with `undone_at` set. A mark already undone answers `200` with the same shape | `404`. `403 not_allowed` (not your mark, and you are not a Yönetici) |
+| `GET conversations?before=<moment>&limit=<1..50>` | `200 { conversations: ConversationLine[], next, total }`, newest first. The screen groups them by `day` | `400` |
+| `GET conversations/:id/turns?before_turn=<n>&limit=<1..50>` | `200 { conversation: ConversationLine, turns: TurnLine[], older }`, newest first. The screen then reads the newest 10 answers whole, by id | `400`. `404`. `403 not_allowed` |
+| `GET answers?q=&filter=<kept\|flagged\|thinking>&before=<moment>&limit=<1..50>` | `200 { answers: TurnLine[], next }`. Serves search on question text (wildcards escaped) and the lists "Kaydedilenler", "İşaretli" and "Yorumlu". Turns only | `400` (`q` under 2 or over 200 characters) |
+| `GET starters` | `200 { starters: Starter[], empty }`: at most 5. `empty` is true when the Brain has no source yet. "Most used" counts the facts of turns only | none beyond the rules |
+| `GET counts` (the frame's count line) | `200 { facts, checked, in_clash, latest_at }`. `facts`: live facts. `checked`: live facts whose trust is `checked` or `confirmed`. `in_clash`: live facts in a `clashes` tie with another live fact whose periods overlap (data.md's "in clash"). `latest_at`: when the newest fact was written, in any state, or null | none beyond the rules |
+
+`MarkView` is `{ id, kind, reason, answer_id, claim_id, by: { id, name }, at, undone_at }`.
+
+`AskBackView` is `{ question, choices: { n, label, thing_id }[], picked, picked_at, open }`. `open` is true while it is not tapped and is still the conversation's newest turn.
+
+`ConversationLine` is `{ id, day, started_at, last_at, turns, title, mine }`. `title` is the question of turn 1, or `null` when it is not yours and you are not a Yönetici.
+
+`TurnLine` is `{ answer_id, conversation_id, turn, question, asked_at, state, known, thinking, kept, flagged, changed, asked_back }`. `question` is `null` on the same rule. `known` and `thinking` are counts. `changed` is true when a fact in its packet left `live` after it was made.
+
+`AnswerState` is `working`, `ready`, `failed` or `stopped`, from the task's state.
 
 ## Later phases
 

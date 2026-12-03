@@ -6,6 +6,7 @@ import {
   apiError,
   brainReply,
   brainsReply,
+  LIVE_CURSOR,
   liveReply,
   meReply,
   monthReply,
@@ -95,11 +96,8 @@ export const api = {
     return ask(brainReply, `/brains/${slug}`);
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
-  // The cursor is only ever one the service sent: digits. Anything else asks with none.
+  // The cursor is only ever one the service sent (LIVE_CURSOR). Anything else asks with none.
   live: (after: string | null) =>
-    ask(
-      liveReply,
-      after !== null && /^[0-9]{1,18}$/.test(after) ? `/live?after=${after}` : "/live",
-    ),
+    ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
   month: () => ask(monthReply, "/month"),
 };

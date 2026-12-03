@@ -8,6 +8,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 
 export const me: z.input<typeof meReply> = {
   person: { id: uuid(1), name: "Örnek Kişi", email: "ornek.kisi@example.com", role: "founder" },
+  own_brain: { slug: "ornek-hq", name: "Örnek HQ" },
 };
 
 function card(n: number, slug: string, name: string, rest: Partial<BrainCard> = {}): BrainCard {

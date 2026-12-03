@@ -45,6 +45,9 @@ async function step(taskId: string, brainId: string | null, extra: { message?: u
   return Number(rows[0]?.seq);
 }
 
+/** The step number at the top of a cursor. Only a test reads a cursor: the screen never does. */
+const seqOf = (cursor: string) => Number(cursor.split(".")[0]);
+
 async function live(after?: string) {
   const reply = await h.call(after === undefined ? "/api/live" : `/api/live?after=${after}`);
   return reply;
@@ -94,7 +97,8 @@ describe("GET /api/live", () => {
     expect(seqs.length).toBeLessThanOrEqual(LATEST);
     expect([...seqs].sort((x, y) => x - y)).toEqual(seqs);
     expect(seqs).toEqual(expect.arrayContaining(mine));
-    expect(got.cursor).toBe(String(seqs.at(-1)));
+    expect(seqOf(got.cursor)).toBe(seqs.at(-1));
+    expect(got.reset).toBe(false);
   });
 
   it("with a cursor: the steps after it, and the ones just behind it again", async () => {
@@ -105,7 +109,7 @@ describe("GET /api/live", () => {
     expect(seqs).toContain(first); // read again: it is just behind the cursor
     expect(seqs).toContain(second);
     expect(seqs.every((s) => s > first - OVERLAP)).toBe(true);
-    expect(Number(got.cursor)).toBeGreaterThanOrEqual(second);
+    expect(seqOf(got.cursor)).toBeGreaterThanOrEqual(second);
   });
 
   it("a step saved late, with a lower number, still comes back on the next call", async () => {
@@ -143,7 +147,7 @@ describe("GET /api/live", () => {
     const got = liveReply.parse(reply.json);
     const mine = got.steps.find((s) => s.seq === seq);
     expect(mine).toBeDefined();
-    expect(Object.keys(reply.json as object)).toEqual(["steps", "cursor"]);
+    expect(Object.keys(reply.json as object)).toEqual(["steps", "cursor", "reset"]);
     const raw = (reply.json as { steps: Record<string, unknown>[] }).steps;
     expect(raw.every((s) => !("message" in s))).toBe(true);
   });
@@ -189,7 +193,7 @@ describe("GET /api/live", () => {
     const firstSeq = seqs[0] ?? 0;
     const one = await liveOk(String(firstSeq - 1));
     expect(one.steps.length).toBe(MOST);
-    expect(Number(one.cursor)).toBe(one.steps.at(-1)?.seq);
+    expect(seqOf(one.cursor)).toBe(one.steps.at(-1)?.seq);
     const two = await liveOk(one.cursor);
     const all = new Set([...one.steps, ...two.steps].map((s) => s.seq));
     // Each answer re-sends up to OVERLAP steps from behind its cursor, so how many answers it takes
@@ -204,17 +208,64 @@ describe("GET /api/live", () => {
     }
     expect(seqs.every((q) => all.has(q))).toBe(true);
     // The second answer reached past what the first could send.
-    expect(Number(two.cursor)).toBeGreaterThan(Number(one.cursor));
+    expect(seqOf(two.cursor)).toBeGreaterThan(seqOf(one.cursor));
     // Steps more than OVERLAP numbers behind the cursor are not sent again.
-    expect(two.steps.every((s) => s.seq > Number(one.cursor) - OVERLAP)).toBe(true);
+    expect(two.steps.every((s) => s.seq > seqOf(one.cursor) - OVERLAP)).toBe(true);
   });
 
-  it("a cursor above every step there is: answered like no cursor, with the real cursor", async () => {
+  it("a cursor above every step there is: answered like no cursor, with reset and the real cursor", async () => {
     const top = await step(taskA, a.id);
     const got = await liveOk(String(top + 1_000_000));
-    expect(Number(got.cursor)).toBeGreaterThanOrEqual(top);
-    expect(Number(got.cursor)).toBeLessThan(top + 1_000_000);
+    expect(seqOf(got.cursor)).toBeGreaterThanOrEqual(top);
+    expect(seqOf(got.cursor)).toBeLessThan(top + 1_000_000);
     expect(got.steps.length).toBeLessThanOrEqual(LATEST);
+    expect(got.reset).toBe(true);
+    const made = await liveOk(`${top + 1_000_000}.3.${taskA}.1`);
+    expect(made.reset).toBe(true);
+  });
+
+  it("an empty poll sends no step and keeps the cursor, in a few dozen bytes", async () => {
+    await step(taskA, a.id);
+    const first = await liveOk();
+    // Other test files write steps at the same moment: poll until one answer is empty.
+    let cursor = first.cursor;
+    let empty: { bytes: number; cursor: string } | null = null;
+    for (let i = 0; i < 20 && empty === null; i++) {
+      const reply = await live(cursor);
+      const got = liveReply.parse(reply.json);
+      expect(got.reset).toBe(false);
+      if (got.steps.length === 0)
+        empty = { bytes: JSON.stringify(reply.json).length, cursor: got.cursor };
+      cursor = got.cursor;
+    }
+    expect(empty).not.toBeNull();
+    expect(empty?.cursor).toBe(cursor);
+    expect(empty?.bytes).toBeLessThan(200);
+  });
+
+  it("the cursor's step gone or another step (a database made again): the latest steps, with reset", async () => {
+    const seq = await step(taskA, a.id);
+    const got = await liveOk();
+    const [, count] = got.cursor.split(".");
+    // The same number, but another step at it.
+    const other = await liveOk(`${seq}.${count}.${taskB}.1`);
+    expect(other.reset).toBe(true);
+    expect(other.steps.length).toBeLessThanOrEqual(LATEST);
+    expect(other.steps.length).toBeGreaterThan(0);
+  });
+
+  it("with the same step and count, only newer steps come; a higher count sends the range again", async () => {
+    const one = await step(taskA, a.id);
+    const now = await liveOk(String(one - 1));
+    const two = await step(taskA, a.id);
+    const next = await liveOk(now.cursor);
+    expect(next.steps.map((s) => s.seq)).toContain(two);
+    expect(next.steps.every((s) => s.seq > seqOf(now.cursor))).toBe(true);
+    // A cursor that counted fewer steps in its range than there are: the range comes again.
+    const [top, , task, n] = next.cursor.split(".");
+    const again = await liveOk(`${top}.0.${task}.${n}`);
+    expect(again.reset).toBe(false);
+    expect(again.steps.map((s) => s.seq)).toContain(one);
   });
 
   it.each([
@@ -227,6 +278,10 @@ describe("GET /api/live", () => {
     "0x10",
     "1234567890123456789", // 19 digits: past a bigint
     "%00",
+    "12.3",
+    "12.3.not-a-guid.1",
+    "12.3.00000000-0000-4000-8000-000000000001",
+    "12.3.00000000-0000-4000-8000-000000000001.x",
   ])("a bad cursor %j: 400 bad_request", async (cursor) => {
     const reply = await live(cursor);
     expect(reply.status).toBe(400);

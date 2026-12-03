@@ -137,7 +137,7 @@ describe("signing out from the menu", () => {
 
   it("the phone shows the first letter of the name as it was typed, never changed by code", async () => {
     const person = { ...sample.me.person, name: "ilker ışık" };
-    open("/", { ...signedIn, "GET /api/me": [200, { person }] });
+    open("/", { ...signedIn, "GET /api/me": [200, { ...sample.me, person }] });
     const trigger = await screen.findByRole("button", { name: "ilker ışık" });
     expect(trigger.querySelector("[aria-hidden]")?.textContent).toBe("i");
   });

@@ -49,6 +49,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((key_value IS NULL) OR ((key_value <> ''::text) AND (key_value !~ '[ABCDEFGHIJKLMNOPQRSTUVWXYZ \\t\\n\\r\\f\\v]'::text))))",
     // mirrored by claimProblems(): an e-mail key is personal data, stated level 3 or more
     "CHECK (((key_kind IS DISTINCT FROM 'email'::text) OR (COALESCE((sensitivity_stated)::integer, 0) >= 3)))",
+    // 0013. mirrored by claim.retired_at: a fact that is live has no retired_at (the database writes it)
+    "CHECK (((retired_at IS NULL) OR (state <> 'live'::text)))",
   ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
@@ -61,6 +63,31 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((jsonb_typeof(known) = 'array'::text))",
     "CHECK ((ms_total >= 0))",
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    // 0013. mirrored by answer.turn (from 1); the pair is the database's alone: a turn has its conversation, or neither
+    "CHECK ((turn >= 1))",
+    "CHECK (((conversation_id IS NULL) = (turn IS NULL)))",
+    // 0013. mirrored by answer.asked_as_level (1 to 4); the pair is the database's alone
+    "CHECK (((asked_as_level >= 1) AND (asked_as_level <= 4)))",
+    "CHECK (((asked_as_level IS NULL) = (asked_as_sections IS NULL)))",
+    // 0013. mirrored by answer.unchecked (a list) and answer.searched (never below zero)
+    "CHECK ((jsonb_typeof(unchecked) = 'array'::text))",
+    "CHECK ((searched >= 0))",
+    // 0013. mirrored by answer.ask_back (1 to 300 characters). The rest is the database's alone: a question back
+    // sits on a turn, its tap has a time, and only a question back can be tapped
+    "CHECK (((char_length(ask_back) >= 1) AND (char_length(ask_back) <= 300)))",
+    "CHECK (((ask_back IS NULL) OR (conversation_id IS NOT NULL)))",
+    "CHECK (((ask_back_pick IS NULL) = (ask_back_picked_at IS NULL)))",
+    "CHECK (((ask_back_pick IS NULL) OR (ask_back IS NOT NULL)))",
+  ],
+  // 0013. mirrored by markBody in api.ts: a keep names an answer only; a flag has a reason and a target
+  mark: [
+    "CHECK (\nCASE\n    WHEN (kind = 'keep'::text) THEN ((answer_id IS NOT NULL) AND (claim_id IS NULL) AND (reason IS NULL))\n    ELSE ((reason IS NOT NULL) AND ((answer_id IS NOT NULL) OR (claim_id IS NOT NULL)))\nEND)",
+  ],
+  // 0013. mirrored by askBackChoice: n 0 to 5, a short label, a thing for 1 to 5 and none for 0 ("hepsi")
+  ask_back_choice: [
+    "CHECK (((n >= 0) AND (n <= 5)))",
+    "CHECK (((char_length(label) >= 1) AND (char_length(label) <= 80)))",
+    "CHECK (((n = 0) = (thing_id IS NULL)))",
   ],
   // 0006. mirrored by answerFact.sentence: counted from 0
   answer_fact: ["CHECK ((sentence >= 0))"],

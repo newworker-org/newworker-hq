@@ -87,7 +87,7 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
       "/api/month": sample.month,
       "/api/brains": { brains: sample.brains },
       "/api/brains/ornek-danismanlik": sample.brain,
-      "/api/live": { steps: [], cursor: "0" },
+      "/api/live": { steps: [], cursor: "0", reset: false },
     };
     server = createServer((req, res) => {
       const path = (req.url ?? "/").split("?")[0] ?? "/";
