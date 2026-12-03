@@ -137,17 +137,19 @@ async function why(tx: Tx, brainId: string, claim: string, date: string): Promis
 /**
  * Undo of one run: clears `true_to` and `replaces` where they still hold the values the run's
  * step names. The ids come from that step's own message. Returns how many facts were cleared.
+ * `verb` names the step to read: step (a) by default; step (c) passes "replace_applied".
  */
 export async function undoEndDates(
   tx: Tx,
   brainId: string,
   taskId: string,
+  verb = "end_dates_applied",
 ): Promise<{ cleared: number; steps: number }> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ message: unknown }>(
       `select message from run_step
-        where brain_id = $1 and task_id = $2 and verb = 'end_dates_applied' and state = 'ok'`,
-      [brainId, taskId],
+        where brain_id = $1 and task_id = $2 and verb = $3 and state = 'ok'`,
+      [brainId, taskId, verb],
     );
     let cleared = 0;
     for (const r of rows) {
