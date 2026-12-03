@@ -4,6 +4,7 @@
 // A question back is made by hand here (rows written as the owner): nothing in src writes one yet.
 
 import { apiError, pickReply } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
@@ -22,7 +23,7 @@ import {
   guardSetUp,
   seedGuardBrain,
 } from "./ask-guard-scenario.js";
-import { ACCESS_URL, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const errorOf = (json: unknown) => apiError.parse(json).error;
 
@@ -272,6 +273,33 @@ export function tapTurnTests() {
       const turns = (await turnsOf(made.conv)).map((t) => t.turn);
       // Typed first: the round sees a newer turn and adds none. Round first: the typed turn is 3.
       expect(turns).toEqual(added.length === 1 ? [1, 2, 3] : [1, 2]);
+    });
+
+    it("a write holding the newest turn's row (a keep mark) does not make the round miss the tap", async () => {
+      const made = await backMadeByHand();
+      await asOwner(
+        "update answer set ask_back_pick = 1, ask_back_picked_at = now() where id = $1",
+        [made.answer],
+        true,
+      );
+      const holder = new pg.Client({ connectionString: OWNER_URL });
+      await holder.connect();
+      try {
+        await holder.query("begin");
+        await holder.query("set local hq.all_brains = 'on'");
+        await holder.query("select 1 from answer where id = $1 for update", [made.answer]);
+        const round = tapRound(
+          { data, log: () => {}, tapNextTurn: true },
+          { brainId: made.brainId, answerId: made.answer },
+        );
+        await new Promise((done) => setTimeout(done, 300));
+        await holder.query("commit");
+        const added = await round;
+        expect(added).toHaveLength(1);
+        expect((await turnsOf(made.conv)).map((t) => t.turn)).toEqual([1, 2]);
+      } finally {
+        await holder.end();
+      }
     });
 
     it("a clash on the turn number: tried once more, then left for the next round", async () => {

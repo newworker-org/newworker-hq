@@ -697,7 +697,7 @@ export async function addTappedTurn(
       `select a.id::text, a.question, a.turn, a.ask_back_pick, a.asked_as_level, a.asked_as_sections
          from answer a
         where a.brain_id = $1 and a.conversation_id = $2
-        order by a.turn desc limit 1 for update skip locked`,
+        order by a.turn desc limit 1 for update`,
       [brainId, conversationId],
     ),
   );

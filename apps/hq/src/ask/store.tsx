@@ -747,7 +747,11 @@ export function AskProvider({ children }: { children: ReactNode }) {
           }
         } catch (error) {
           const code = failureCode(error);
-          if (code === "not_found" || code === "not_allowed" || code === "not_signed_in") return;
+          if (code === "not_found" || code === "not_allowed" || code === "not_signed_in") {
+            // The waiting turn must not stay "working" for ever: it ends as a wait that ran out.
+            changeTurn(conversation, waitId, (t) => ({ ...t, waitEnded: true }));
+            return;
+          }
         }
         if (Date.now() - started < tapLimit.ms) again();
         else changeTurn(conversation, waitId, (t) => ({ ...t, waitEnded: true }));

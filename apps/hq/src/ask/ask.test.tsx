@@ -920,4 +920,24 @@ describe("a tap on a question back follows the next turn (A3)", () => {
     const second = app.calls.filter((c) => c.call === `POST ${BRAIN}/ask`)[1]?.body;
     expect(second).toEqual({ question: back.question, conversation_id: CONV });
   });
+
+  it("a poll that is refused (not_signed_in) ends the wait: Tekrar dene, and asking is not blocked", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(1)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [401, { error: "not_signed_in" }],
+    });
+    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
+    expect(await screen.findByRole("button", { name: "Tekrar dene" })).toBeTruthy();
+    expect(
+      (screen.getByRole("textbox", { name: "Beyne sorun" }) as HTMLTextAreaElement).disabled,
+    ).toBe(false);
+  });
 });
