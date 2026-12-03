@@ -121,6 +121,39 @@ describe("what the row rules say, against values.ts", () => {
     expect(forced.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
   });
 
+  it("the four tables of 0013 have the four rules of the seal; the access service only reads and adds", async () => {
+    const owner = String((await client.query("select current_user as u")).rows[0]?.u);
+    for (const table of ["ask_back_choice", "conversation", "mark", "mark_undo"]) {
+      const names = rules
+        .filter((r) => r.tablename === table)
+        .map((r) => `${r.policyname} ${r.roles}`);
+      expect(names.sort(), table).toEqual([
+        `${table}_app {hq_app}`,
+        `${table}_maint {hq_maint}`,
+        `${table}_maint_erase {hq_maint}`,
+        `${table}_owner {${owner}}`,
+      ]);
+      const grants = (
+        await client.query<{ grantee: string; privilege_type: string }>(
+          `select grantee, privilege_type from information_schema.role_table_grants
+            where table_name = $1 and grantee <> $2 order by 1, 2`,
+          [table, owner],
+        )
+      ).rows.map((r) => `${r.grantee} ${r.privilege_type}`);
+      expect(grants, table).toEqual([
+        "hq_app INSERT",
+        "hq_app SELECT",
+        "hq_maint DELETE",
+        "hq_maint SELECT",
+      ]);
+      const forced = await client.query(
+        "select relrowsecurity, relforcerowsecurity from pg_class where relname = $1",
+        [table],
+      );
+      expect(forced.rows[0], table).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+    }
+  });
+
   it("the record service's rules name RECORD_SERVICE_WORKERS and no other worker", () => {
     const ingest = rules.filter(
       (r) =>

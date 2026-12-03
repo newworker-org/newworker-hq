@@ -1,7 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { hang, heading, headingIs, later, open, type Replies, signedIn } from "../test/open.js";
+import {
+  hang,
+  heading,
+  headingIs,
+  jump,
+  later,
+  open,
+  type Replies,
+  signedIn,
+} from "../test/open.js";
 
 const h1 = () => screen.getByRole("heading", { level: 1, hidden: true }).textContent;
 
@@ -38,15 +47,17 @@ describe("Brains", () => {
 
   it("says so when there is no other Brain", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [sample.own] }] });
-    expect(await screen.findByText("No Brains yet.")).toBeTruthy();
+    expect(
+      await screen.findByText("Henüz Beyin yok. Eklediğiniz Beyinler burada görünür."),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("has its heading while it waits, then says it is loading", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": hang });
     await headingIs("Brains");
-    expect(screen.queryByText("Loading.")).toBeNull();
-    expect(await screen.findByText("Loading.")).toBeTruthy();
+    expect(screen.queryByText("Yükleniyor.")).toBeNull();
+    expect(await screen.findByText("Yükleniyor.")).toBeTruthy();
   });
 
   it("a failure keeps Try again in place, and it asks again", async () => {
@@ -54,12 +65,12 @@ describe("Brains", () => {
       ...signedIn,
       "GET /api/brains": [500, "no"],
     });
-    const again = await screen.findByRole("button", { name: "TRY AGAIN" });
-    expect(screen.getByRole("status").textContent).toBe("The HQ did not answer.");
+    const again = await screen.findByRole("button", { name: "YENİDEN DENE" });
+    expect(screen.getByRole("alert").textContent).toBe("HQ yanıt vermedi.");
     const slow = later();
     replies["GET /api/brains"] = slow.reply;
     await user.click(again);
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Asking again."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Yeniden soruluyor."));
     expect(document.activeElement).toBe(again);
     expect(count("GET /api/brains")).toBe(2);
     slow.answer(200, { brains: sample.brains });
@@ -71,9 +82,9 @@ describe("Brains", () => {
     await heading();
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     delete replies["GET /api/brains"];
-    await user.click(screen.getByRole("link", { name: "BRAINS" }));
-    expect(await screen.findByText("You are offline.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "TRY AGAIN" })).toBeTruthy();
+    await jump(user, "Beyinler");
+    expect(await screen.findByText("Çevrimdışısınız.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "YENİDEN DENE" })).toBeTruthy();
     expect(screen.getByRole("banner")).toBeTruthy();
   });
 });
@@ -101,8 +112,8 @@ describe("one Brain", () => {
       false,
     );
     expect(marks.every((i) => i?.getAttribute("style") === null)).toBe(true);
-    // Inside a Brain the place is still Brains.
-    expect(screen.getByRole("link", { name: "BRAINS" }).getAttribute("aria-current")).toBe("page");
+    // Inside a Brain the page's name, top left, is the Brain's.
+    expect(within(screen.getByRole("banner")).getByText("Örnek Danışmanlık")).toBeTruthy();
   });
 
   it("an unknown slug says not found, with a link to Brains that is not marked current", async () => {
@@ -119,8 +130,9 @@ describe("one Brain", () => {
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
     await headingIs("Not found");
-    // Only what the frame asks on every page: who is there, and the month for the top bar.
-    expect(calls.map((c) => c.call).sort()).toEqual(["GET /api/me", "GET /api/month"]);
+    // Only what the frame asks on every page: who is there, and the strip's feed. Nothing about a
+    // Brain.
+    expect(calls.map((c) => c.call).sort()).toEqual(["GET /api/live", "GET /api/me"]);
   });
 
   it("a reply that does not fit the contract is not drawn, and Try again asks again", async () => {
@@ -129,12 +141,12 @@ describe("one Brain", () => {
       ...signedIn,
       "GET /api/brains/ornek-danismanlik": [200, broken],
     });
-    expect(await screen.findByText("The HQ did not answer.")).toBeTruthy();
+    expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
     expect(h1()).toBe("Brain");
     expect(screen.queryByText("Identity")).toBeNull();
     expect(screen.queryByText("Örnek Danışmanlık")).toBeNull();
     replies["GET /api/brains/ornek-danismanlik"] = [200, sample.brain];
-    await user.click(screen.getByRole("button", { name: "TRY AGAIN" }));
+    await user.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
     await waitFor(() => expect(h1()).toBe("Örnek Danışmanlık"));
     expect(count("GET /api/brains/ornek-danismanlik")).toBe(2);
   });
@@ -211,7 +223,7 @@ describe("New Brain", () => {
     expect(h1()).toBe("Live");
     // The list is marked old all the same: Brains asks again when they come back.
     expect(count("GET /api/brains")).toBe(1);
-    await user.click(screen.getByRole("link", { name: "BRAINS" }));
+    await jump(user, "Beyinler");
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
   });
 
@@ -283,7 +295,7 @@ describe("New Brain", () => {
     });
     const dialog = await fill(user);
     await user.click(dialog.getByRole("button", { name: "Create" }));
-    expect(await screen.findByText("Sign in with your e-mail.")).toBeTruthy();
+    expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("The HQ did not answer.")).toBeNull();
   });

@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Outlet, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { doorQuery, meQuery, useAsked } from "../api/queries.js";
-import { button, failureLine, Mark, TryAgain, useTitle, Waiting } from "../ui/bits.js";
+import { button, Mark, useTitle } from "../ui/bits.js";
+import { failureLine, Loading, NoAccess, TryAgain } from "../ui/states.js";
 import { Frame } from "./Frame.js";
 import { useSignOut } from "./signOut.js";
 
@@ -29,9 +30,9 @@ function SignIn() {
   // In production Cloudflare Access sits in front and answers that load with its e-mail code page.
   const here = useLocation({ select: (location) => location.href });
   return (
-    <Bare line="Sign in with your e-mail.">
+    <Bare line="E-postanızla giriş yapın.">
       <a href={here} className={button(true)}>
-        SIGN IN
+        GİRİŞ YAPIN
       </a>
     </Bare>
   );
@@ -40,11 +41,15 @@ function SignIn() {
 function NotOnTheList() {
   const out = useSignOut();
   return (
-    <Bare line="This address is not on the list.">
-      <button type="button" className={button()} onClick={() => out.mutate()}>
-        SIGN OUT
-      </button>
-      {out.isError && <p role="alert">Sign out did not work.</p>}
+    <Bare line="Bu adres listede yok.">
+      <NoAccess
+        action={
+          <button type="button" className={button()} onClick={() => out.mutate()}>
+            ÇIKIŞ
+          </button>
+        }
+      />
+      {out.isError && <p role="alert">Çıkış yapılamadı.</p>}
     </Bare>
   );
 }
@@ -66,7 +71,7 @@ export function Gate() {
   if (me.code === null) {
     return (
       <main className="grid h-full place-items-center p-gutter">
-        <Waiting />
+        <Loading />
       </main>
     );
   }

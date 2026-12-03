@@ -8,6 +8,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainsQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
+import { NotSaved } from "../ui/states.js";
 
 const KINDS = [
   { value: "company", label: "COMPANY" },
@@ -168,6 +169,8 @@ export function NewBrain() {
             </div>
             <div className="grid gap-3 p-pad">
               {formLine !== null && <p role="alert">{formLine}</p>}
+              {/* A Brain that could not be made stays marked until it is. */}
+              {code !== null && code !== "not_signed_in" && !made && <NotSaved />}
               {made ? (
                 <Link to="/brains" className={`${button()} justify-self-start`} onClick={close}>
                   BRAINS

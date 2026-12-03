@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   apiError,
   brainsReply,
+  LIVE_CURSOR,
   liveReply,
+  markBody,
   meReply,
   monthReply,
   newBrain,
+  pickBody,
+  pickReply,
   signOutReply,
   slug,
 } from "../src/index.js";
@@ -16,8 +20,11 @@ describe("the shapes under /api", () => {
   it("a person, as the screen gets it", () => {
     const reply = {
       person: { id: id(1), name: "Örnek Kişi", email: "ornek@example.com", role: "founder" },
+      own_brain: { slug: "ornek", name: "Örnek" },
     };
     expect(meReply.parse(reply)).toEqual(reply);
+    expect(meReply.parse({ ...reply, own_brain: null }).own_brain).toBeNull();
+    expect(meReply.safeParse({ person: reply.person }).success).toBe(false);
   });
 
   it("a refusal has a fixed code", () => {
@@ -92,16 +99,21 @@ describe("the shapes under /api", () => {
     const parsed = liveReply.parse({
       steps: [{ ...step, message: { secret: true } }],
       cursor: "7",
+      reset: false,
     });
     expect(parsed.steps[0]).toEqual(step);
-    expect(liveReply.safeParse({ steps: [{ ...step, seq: undefined }], cursor: "7" }).success).toBe(
-      false,
-    );
-    const split = { ...step, tokens_cache_write: 40, tokens_cache_write_1h: 2000 };
-    expect(liveReply.parse({ steps: [split], cursor: "7" }).steps[0]).toEqual(split);
     expect(
-      liveReply.safeParse({ steps: [{ ...step, tokens_cache_write_1h: -1.5 }], cursor: "7" })
+      liveReply.safeParse({ steps: [{ ...step, seq: undefined }], cursor: "7", reset: false })
         .success,
+    ).toBe(false);
+    const split = { ...step, tokens_cache_write: 40, tokens_cache_write_1h: 2000 };
+    expect(liveReply.parse({ steps: [split], cursor: "7", reset: false }).steps[0]).toEqual(split);
+    expect(
+      liveReply.safeParse({
+        steps: [{ ...step, tokens_cache_write_1h: -1.5 }],
+        cursor: "7",
+        reset: false,
+      }).success,
     ).toBe(false);
   });
 
@@ -115,5 +127,25 @@ describe("the shapes under /api", () => {
     expect(monthReply.safeParse({ ...month, spent_usd: -1 }).success).toBe(false);
     expect(monthReply.safeParse({ ...month, spent_usd: "37.59" }).success).toBe(false);
     expect(monthReply.safeParse({ month: "2026-11", spent_usd: 0 }).success).toBe(false);
+  });
+
+  it("Ask (0013): a mark body, a tap, and the live cursor", () => {
+    expect(markBody.safeParse({ kind: "keep", answer_id: id(1) }).success).toBe(true);
+    expect(markBody.safeParse({ kind: "flag", reason: "wrong", claim_id: id(1) }).success).toBe(
+      true,
+    );
+    expect(markBody.safeParse({ kind: "flag", reason: "wrong" }).success).toBe(false);
+    expect(markBody.safeParse({ kind: "flag", reason: "nice", answer_id: id(1) }).success).toBe(
+      false,
+    );
+    expect(pickBody.safeParse({ n: 0 }).success).toBe(true);
+    expect(pickBody.safeParse({ n: 6 }).success).toBe(false);
+    // The tap replies with the question back only: nothing is queued (F3-1).
+    const view = { question: "Hangi?", choices: [], picked: 1, picked_at: null, open: false };
+    expect(pickReply.parse({ ask_back: view, next: {} })).toEqual({ ask_back: view });
+    expect(LIVE_CURSOR.test("0")).toBe(true);
+    expect(LIVE_CURSOR.test(`12.3.${id(5)}.4`)).toBe(true);
+    expect(LIVE_CURSOR.test("12.3")).toBe(false);
+    expect(LIVE_CURSOR.test(`12.3.${id(5)}`)).toBe(false);
   });
 });

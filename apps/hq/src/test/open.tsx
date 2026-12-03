@@ -18,8 +18,8 @@ export const signedIn: Replies = {
   "GET /api/me": [200, sample.me],
   "GET /api/month": [200, sample.month],
   // Live with nothing running: the first ask, and every ask after it.
-  "GET /api/live": [200, { steps: [], cursor: "0" }],
-  "GET /api/live?after=0": [200, { steps: [], cursor: "0" }],
+  "GET /api/live": [200, { steps: [], cursor: "0", reset: false }],
+  "GET /api/live?after=0": [200, { steps: [], cursor: "0", reset: false }],
   "GET /api/brains": [200, { brains: sample.brains }],
   "GET /api/brains/ornek-danismanlik": [200, sample.brain],
 };
@@ -89,4 +89,16 @@ export function everShown() {
     seen.push(document.body.textContent ?? "");
     return seen.some((shown) => shown.includes(text));
   };
+}
+
+/** Opens "Git" as a person does: press its button. The field is there at once. */
+export async function openGit(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: /^Git/ }));
+  return screen.findByRole("combobox", { name: "Git" });
+}
+
+/** Goes to a place by its name in "Git": open it, pick the name. */
+export async function jump(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await openGit(user);
+  await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
 }

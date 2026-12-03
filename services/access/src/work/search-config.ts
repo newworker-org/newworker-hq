@@ -6,6 +6,7 @@ import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { Mix } from "../data/fuse.js";
 import { OWNER_GRID } from "../load/owner.js";
+import { TIME_GRID } from "../load/time-window.js";
 import { httpMeaning, type MeaningProvider } from "../model/meaning.js";
 import type { SearchConfig } from "./search-setting.js";
 
@@ -37,6 +38,7 @@ const shape = z
     count_rule: z.boolean().default(false),
     owner_tag: z.boolean().default(false),
     question_split: z.boolean().default(false),
+    reader_end_dates: z.boolean().default(false),
     // Fixed, never tuned: a different number is refused (work/join-split.ts SPLIT_WHOLE).
     question_split_whole: z.literal(8).default(8),
     owner_lift: z
@@ -45,6 +47,13 @@ const shape = z
       .refine((x) => OWNER_GRID.some((g) => Math.abs(g - x) < 1e-9), {
         message:
           "owner_lift must be one of 0, 1/60, 1/40, 1/30 (0, 0.016666666666666666, 0.025, 0.03333333333333333)",
+      }),
+    time_lift: z
+      .number()
+      .default(0)
+      .refine((x) => TIME_GRID.some((g) => Math.abs(g - x) < 1e-9), {
+        message:
+          "time_lift must be one of 0, 1/60, 1/40, 1/30 (0, 0.016666666666666666, 0.025, 0.03333333333333333)",
       }),
     facts: mix,
     passages: mix,
@@ -66,8 +75,10 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     tablePieces: c.table_pieces,
     countRule: c.count_rule,
     ownerLift: c.owner_lift,
+    timeLift: c.time_lift,
     ownerTag: c.owner_tag,
     questionSplit: c.question_split,
+    readerEndDates: c.reader_end_dates,
     facts: asMix(c.facts),
     passages: asMix(c.passages),
     secondSort: {

@@ -20,14 +20,38 @@ import {
   findFacts,
   questionOf,
   queueAnswer,
+  replacedFacts,
   retiredQuotes,
   writeAnswer,
 } from "./answer.js";
 import { factsOfPassages, notesOfTask } from "./answer-facts.js";
+import {
+  type AnswerFilter,
+  addMark,
+  brainCounts,
+  conversations,
+  conversationTurns,
+  findTurns,
+  type MarkInput,
+  ownBrain,
+  pickChoice,
+  stepsToday,
+  undoMark,
+  type Viewer,
+} from "./ask.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
+import {
+  applyEndDates,
+  type EndRefusal,
+  endCounts,
+  linksWritten,
+  notesOfRecord,
+  reasonCounts,
+  undoEndDates,
+} from "./end-dates.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -79,7 +103,14 @@ import {
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
-import { countPassages, findPassages, ownerLifted, passageLists, tablePieces } from "./passages.js";
+import {
+  countPassages,
+  findPassages,
+  ownerLifted,
+  passageLists,
+  tablePieces,
+  timeLifted,
+} from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -108,7 +139,7 @@ import {
 } from "./runs.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
+import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type {
@@ -120,8 +151,10 @@ export type {
   FactSearch,
   FoundFacts,
   PacketFact,
+  ReplacedFact,
 } from "./answer.js";
 export type { PassageFact } from "./answer-facts.js";
+export type { AnswerFilter, MarkInput, PickResult, Viewer } from "./ask.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
 export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
@@ -174,6 +207,20 @@ export type NewBrainRow = {
   sector: string | null;
   madeBy: string;
 };
+
+/**
+ * Names the Brain with this slug for "run", which gets its id. Null when there is no such Brain: the caller
+ * answers 404 as for a Brain it may not see.
+ */
+async function inBrainOf<T>(
+  tx: Tx,
+  slug: string,
+  run: (brainId: string) => Promise<T>,
+): Promise<T | null> {
+  const rows = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [slug]);
+  const id = rows[0]?.id;
+  return id === undefined ? null : inBrain(tx, id, () => run(id));
+}
 
 /**
  * "poolWaitMs": how long the money work that comes before a model call is sent waits for a free
@@ -294,6 +341,38 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- Live ----------
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
+    /** "bugün N satır": the day in Europe/Istanbul at "now", and the steps written since it began. */
+    stepsToday: (now: Date) => work(pool, (tx) => stepsToday(tx, now)),
+    /** Our own Brain's slug and name, for Home, or null. */
+    ownBrain: () => work(pool, (tx) => ownBrain(tx)),
+
+    // ---------- Ask (src/data/ask.ts, migration 0013). Null: no Brain with this slug ----------
+    conversations: (slug: string, viewer: Viewer, page: Parameters<typeof conversations>[3]) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page))),
+    conversationTurns: (
+      slug: string,
+      viewer: Viewer,
+      conversationId: string,
+      page: Parameters<typeof conversationTurns>[4],
+    ) =>
+      work(pool, (tx) =>
+        inBrainOf(tx, slug, (id) => conversationTurns(tx, id, viewer, conversationId, page)),
+      ),
+    findTurns: (
+      slug: string,
+      viewer: Viewer,
+      search: { q: string | null; filter: AnswerFilter | null; before: Date | null; limit: number },
+    ) => work(pool, (tx) => inBrainOf(tx, slug, (id) => findTurns(tx, id, viewer, search))),
+    addMark: (slug: string, personId: string, input: MarkInput) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => addMark(tx, id, personId, input))),
+    undoMark: (slug: string, viewer: Viewer, markId: string) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => undoMark(tx, id, viewer, markId))),
+    /** A tap on a question back: stores the choice, nothing else. */
+    pickChoice: (slug: string, viewer: Viewer, answerId: string, n: number) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => pickChoice(tx, id, viewer, answerId, n))),
+    /** The frame's count line. */
+    brainCounts: (slug: string) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => brainCounts(tx, id))),
 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */
@@ -490,6 +569,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       fused: Parameters<typeof ownerLifted>[2],
       owner: Parameters<typeof ownerLifted>[3],
     ) => work(pool, (tx) => inBrain(tx, brainId, () => ownerLifted(tx, brainId, fused, owner))),
+    /** Task R19b, for the measure: a mixed list with the date lift of a time word. */
+    timeLifted: (
+      brainId: string,
+      fused: Parameters<typeof timeLifted>[2],
+      time: Parameters<typeof timeLifted>[3],
+    ) => work(pool, (tx) => inBrain(tx, brainId, () => timeLifted(tx, brainId, fused, time))),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */
@@ -536,8 +621,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: AskerView,
       by: { ids?: string[]; recordIds?: string[]; limitPerRecord?: number },
     ) => work(pool, (tx) => extraPassages(tx, brainId, view, by)),
-    retiredQuotes: (brainId: string, passageIds: string[]) =>
-      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds)),
+    retiredQuotes: (brainId: string, passageIds: string[], endDates = false) =>
+      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds, endDates)),
+    replacedFacts: (brainId: string, view: AskerView, passageIds: string[]) =>
+      work(pool, (tx) => replacedFacts(tx, brainId, view, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>
       work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
     queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>
@@ -568,6 +655,36 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         });
         return { results, step: written };
       }),
+    /** Task R19a: after the Checker, writes the Reader's noted end dates for facts it holds, and the step that says so. */
+    writeEndDates: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      recordId: string,
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no end date was written");
+        }
+        const notes = await notesOfRecord(tx, brainId, recordId);
+        const done = await applyEndDates(tx, brainId, notes);
+        const refused: Partial<Record<EndRefusal, number>> = {};
+        for (const [k, n] of Object.entries(done.refused)) if (n > 0) refused[k as EndRefusal] = n;
+        if (done.applied.length > 0 || notes.length > 0) {
+          await writeStep(tx, {
+            ...step,
+            verb: "end_dates_applied",
+            claims: 0,
+            message: { items: done.applied, refused },
+          });
+        }
+        return { noted: notes.length, applied: done.applied.length, refused };
+      }),
+    undoEndDates: (brainId: string, taskId: string) =>
+      work(pool, (tx) => undoEndDates(tx, brainId, taskId)),
+    linksWritten: (brainId: string) => work(pool, (tx) => linksWritten(tx, brainId)),
+    endCounts: (brainId: string) => work(pool, (tx) => endCounts(tx, brainId)),
+    endReasons: (brainId: string) => work(pool, (tx) => reasonCounts(tx, brainId)),
     queueCheck: (brainId: string, recordId: string, budgetUsd: string) =>
       work(pool, (tx) => queueCheck(tx, brainId, recordId, budgetUsd)),
     checkSummary: (brainId: string, recordId: string) =>

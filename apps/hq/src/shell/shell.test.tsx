@@ -6,6 +6,7 @@ import {
   hang,
   heading,
   headingIs,
+  jump,
   later,
   open,
   redirect,
@@ -22,9 +23,11 @@ const signOutTo = (next: string | null) => ({ "POST /api/sign-out": [200, { next
 describe("signed in or not", () => {
   it("not signed in: one line and a link that loads the same address again, no bar and no strip", async () => {
     open("/brains?x=1", { "GET /api/me": [401, { error: "not_signed_in" }] });
-    await headingIs("Sign in with your e-mail.");
+    await headingIs("E-postanızla giriş yapın.");
     // The address the person is at, not the top of the HQ. A plain link: the browser loads it whole.
-    expect(screen.getByRole("link", { name: "SIGN IN" }).getAttribute("href")).toBe("/brains?x=1");
+    expect(screen.getByRole("link", { name: "GİRİŞ YAPIN" }).getAttribute("href")).toBe(
+      "/brains?x=1",
+    );
     expect(document.title).toBe("HQ");
     noFrame();
   });
@@ -34,7 +37,7 @@ describe("signed in or not", () => {
     ["a redirect to another site", redirect],
   ] as const)("%s is not signed in too", async (_, reply) => {
     open("/", { "GET /api/me": reply });
-    await headingIs("Sign in with your e-mail.");
+    await headingIs("E-postanızla giriş yapın.");
   });
 
   it("not on the list: says so, and sign out leads to the sign-in screen", async () => {
@@ -42,38 +45,38 @@ describe("signed in or not", () => {
       "GET /api/me": [403, { error: "not_on_the_list" }],
       ...signOutTo(null),
     });
-    await headingIs("This address is not on the list.");
+    await headingIs("Bu adres listede yok.");
     noFrame();
-    await user.click(screen.getByRole("button", { name: "SIGN OUT" }));
-    expect(await screen.findByText("Sign in with your e-mail.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "ÇIKIŞ" }));
+    expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
     expect(count("POST /api/sign-out")).toBe(1);
   });
 
   it("not on the list: a sign out that fails says so", async () => {
     const { user } = open("/", { "GET /api/me": [403, { error: "not_on_the_list" }] });
-    await user.click(await screen.findByRole("button", { name: "SIGN OUT" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Sign out did not work.");
-    await headingIs("This address is not on the list.");
+    await user.click(await screen.findByRole("button", { name: "ÇIKIŞ" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Çıkış yapılamadı.");
+    await headingIs("Bu adres listede yok.");
   });
 
   it("while it waits for the first answer: nothing, then one quiet line", async () => {
     open("/", { "GET /api/me": hang });
     expect(document.body.textContent).toBe("");
     expect((await screen.findByRole("status")).textContent).toBe("");
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Loading."));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Yükleniyor."));
     noFrame();
   });
 
   it("any other failure: says so, and Try again stays put with the focus while it asks again", async () => {
     const { user, replies, count } = open("/", {});
-    await headingIs("The HQ did not answer.");
+    await headingIs("HQ yanıt vermedi.");
     noFrame();
     const slow = later();
     Object.assign(replies, signedIn, { "GET /api/me": slow.reply });
-    const again = screen.getByRole("button", { name: "TRY AGAIN" });
+    const again = screen.getByRole("button", { name: "YENİDEN DENE" });
     await user.click(again);
-    await headingIs("Asking again.");
-    expect(screen.getByRole("button", { name: "TRY AGAIN" })).toBe(again);
+    await headingIs("Yeniden soruluyor.");
+    expect(screen.getByRole("button", { name: "YENİDEN DENE" })).toBe(again);
     expect(document.activeElement).toBe(again);
     await user.click(again);
     expect(count("GET /api/me")).toBe(2);
@@ -84,12 +87,12 @@ describe("signed in or not", () => {
   it("without a network: says you are offline", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     open("/brains", {});
-    await headingIs("You are offline.");
+    await headingIs("Çevrimdışısınız.");
   });
 
   it("a reply that does not fit the contract is a failure, not a page", async () => {
     open("/", { ...signedIn, "GET /api/me": [200, { person: { name: "Örnek Kişi" } }] });
-    await headingIs("The HQ did not answer.");
+    await headingIs("HQ yanıt vermedi.");
     expect(screen.queryByText("Örnek Kişi")).toBeNull();
   });
 });
@@ -97,13 +100,13 @@ describe("signed in or not", () => {
 describe("signing out from the menu", () => {
   const pressSignOut = async (user: ReturnType<typeof open>["user"]) => {
     await user.click(await screen.findByRole("button", { name: sample.me.person.name }));
-    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Çıkış" }));
   };
 
   it("without a next address: the sign-in screen, and /api/me is not asked again", async () => {
     const { user, count } = open("/brains", { ...signedIn, ...signOutTo(null) });
     await pressSignOut(user);
-    expect(await screen.findByText("Sign in with your e-mail.")).toBeTruthy();
+    expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
     noFrame();
     expect(count("POST /api/sign-out")).toBe(1);
     expect(count("GET /api/me")).toBe(1);
@@ -124,7 +127,7 @@ describe("signing out from the menu", () => {
     const { user } = open("/brains", { ...signedIn, "POST /api/sign-out": [500, "no"] });
     await headingIs("Brains");
     await pressSignOut(user);
-    expect((await screen.findByRole("alert")).textContent).toBe("Sign out did not work.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Çıkış yapılamadı.");
     expect(screen.getByRole("banner")).toBeTruthy();
     await headingIs("Brains");
     // Opening the menu again takes the line away.
@@ -134,7 +137,7 @@ describe("signing out from the menu", () => {
 
   it("the phone shows the first letter of the name as it was typed, never changed by code", async () => {
     const person = { ...sample.me.person, name: "ilker ışık" };
-    open("/", { ...signedIn, "GET /api/me": [200, { person }] });
+    open("/", { ...signedIn, "GET /api/me": [200, { ...sample.me, person }] });
     const trigger = await screen.findByRole("button", { name: "ilker ışık" });
     expect(trigger.querySelector("[aria-hidden]")?.textContent).toBe("i");
   });
@@ -142,29 +145,40 @@ describe("signing out from the menu", () => {
 
 describe("the frame", () => {
   const places = [
-    ["/", "HQ, home", "Örnek Şirket", "Home · HQ"],
-    ["/?x=1", "HQ, home", "Örnek Şirket", "Home · HQ"],
-    ["/brains", "BRAINS", "Brains", "Brains · HQ"],
-    ["/brains/", "BRAINS", "Brains", "Brains · HQ"],
-    ["/live", "LIVE", "Live", "Live · HQ"],
+    ["/", "Örnek Şirket", "Home · HQ", "Ana sayfa"],
+    ["/?x=1", "Örnek Şirket", "Home · HQ", "Ana sayfa"],
+    ["/brains", "Brains", "Brains · HQ", "Beyinler"],
+    ["/brains/", "Brains", "Brains · HQ", "Beyinler"],
+    ["/live", "Live", "Live · HQ", "Canlı"],
   ] as const;
 
   it.each(places)(
-    "%s: one heading, its place is the current one, its name is in the tab",
-    async (address, link, title, tab) => {
+    "%s: one heading, the page's name top left, its name is in the tab",
+    async (address, title, tab, name) => {
       open(address);
       await waitFor(() =>
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title),
       );
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       const bar = within(screen.getByRole("banner"));
-      const current = bar.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
-      expect(current.map((a) => a.getAttribute("aria-label") ?? a.textContent)).toEqual([link]);
-      expect(bar.getByRole("navigation", { name: "Places" })).toBeTruthy();
+      expect(bar.getByText(name, { selector: "p" })).toBeTruthy();
+      // The mark leads home, and is the current place only on Home.
+      const mark = bar.getByRole("link", { name: "HQ, ana sayfa" });
+      expect(mark.getAttribute("aria-current") === "page").toBe(
+        address.startsWith("/?") || address === "/",
+      );
       expect(screen.getByRole("main")).toBeTruthy();
       expect(document.title).toBe(tab);
     },
   );
+
+  it("the frame has no list of places: the bar and the keys are the way", async () => {
+    open("/brains");
+    const bar = within(await screen.findByRole("banner"));
+    expect(bar.queryByRole("navigation")).toBeNull();
+    expect(bar.queryByRole("link", { name: "BRAINS" })).toBeNull();
+    expect(bar.queryByText("LIVE")).toBeNull();
+  });
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(
     "%s is no place: not found, no current mark, a way back",
@@ -173,18 +187,11 @@ describe("the frame", () => {
       await headingIs("Not found");
       expect(document.title).toBe("Not found · HQ");
       const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
-      expect(marked.map((a) => a.textContent)).toEqual(address === "/live/extra" ? ["LIVE"] : []);
+      expect(marked).toEqual([]);
       const back = within(screen.getByRole("main")).getByRole("link", { name: "BRAINS" });
       expect(back.getAttribute("href")).toBe("/brains");
     },
   );
-
-  it("the menu shows the two places that remain, and no others", async () => {
-    open("/brains");
-    const bar = within(await screen.findByRole("banner"));
-    const places = within(bar.getByRole("navigation", { name: "Places" }));
-    expect(places.getAllByRole("link").map((a) => a.textContent)).toEqual(["BRAINS", "LIVE"]);
-  });
 
   it.each(["/agents", "/queue", "/rules", "/brains/ornek-yok/report"])(
     "%s is no place any more",
@@ -194,13 +201,6 @@ describe("the frame", () => {
     },
   );
 
-  it("the strip says all idle and draws no worker squares", async () => {
-    open("/live");
-    const strip = within(await screen.findByRole("contentinfo"));
-    expect(strip.getByText("All idle")).toBeTruthy();
-    expect(strip.queryByRole("list")).toBeNull();
-  });
-
   it("after a move the focus is on the heading, also when the heading comes later", async () => {
     const slow = later();
     const { user } = open("/live", {
@@ -208,7 +208,7 @@ describe("the frame", () => {
       "GET /api/brains/ornek-danismanlik": slow.reply,
     });
     expect(await heading()).not.toBe(document.activeElement);
-    await user.click(screen.getByRole("link", { name: "BRAINS" }));
+    await jump(user, "Beyinler");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Brains"));
     expect(document.activeElement?.tagName).toBe("H1");
     await user.click(await screen.findByRole("link", { name: "Örnek Danışmanlık" }));
@@ -232,16 +232,16 @@ describe("Home", () => {
   it("says so when our own Brain is not there", async () => {
     const others = sample.brains.filter((b) => b.kind !== "own");
     open("/", { ...signedIn, "GET /api/brains": [200, { brains: others }] });
-    expect(await screen.findByText("Our own Brain is not here yet.")).toBeTruthy();
+    expect(await screen.findByText("Kendi Beynimiz henüz burada değil.")).toBeTruthy();
     await headingIs("Home");
   });
 
   it("has its heading while it waits, and Try again asks again", async () => {
     const { user, replies, count } = open("/", { ...signedIn, "GET /api/brains": [500, "no"] });
-    expect(await screen.findByText("The HQ did not answer.")).toBeTruthy();
+    expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
     await headingIs("Home");
     replies["GET /api/brains"] = [200, { brains: sample.brains }];
-    await user.click(screen.getByRole("button", { name: "TRY AGAIN" }));
+    await user.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
@@ -255,9 +255,9 @@ describe("a session that ends, and an HQ that stops answering, while a page is o
     await heading();
     replies["GET /api/brains"] = [401, { error: "not_signed_in" }];
     const shown = everShown();
-    await user.click(screen.getByRole("link", { name: "BRAINS" }));
-    expect(await screen.findByText("Sign in with your e-mail.")).toBeTruthy();
-    expect(shown("The HQ did not answer.")).toBe(false);
+    await user.keyboard("gb");
+    expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
+    expect(shown("HQ yanıt vermedi.")).toBe(false);
     // The 401 is believed as it is: /api/me is not asked a second time.
     expect(count("GET /api/me")).toBe(1);
     noFrame();
@@ -279,7 +279,7 @@ describe("a session that ends, and an HQ that stops answering, while a page is o
     await screen.findByRole("table");
     replies["GET /api/me"] = [403, { error: "not_on_the_list" }];
     await queries.invalidateQueries({ queryKey: ["me"] });
-    await headingIs("This address is not on the list.");
+    await headingIs("Bu adres listede yok.");
     noFrame();
   });
 });

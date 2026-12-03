@@ -243,6 +243,12 @@ export const EXAM_QUESTION_KINDS = ["lookup", "count", "across", "over_time", "r
 /** Missed: the engine refused a question it could answer. */
 export const EXAM_MARKS = ["right", "partly", "wrong", "missed"] as const;
 export const EXAM_MARK_WHY = ["fact_missing", "fact_wrong", "wording"] as const;
+/** 0013. A person's keep or flag on an answer or a fact. */
+export const MARK_KINDS = ["keep", "flag"] as const;
+/** 0013. Why a flag: "Bilgi yanlış", "Bilgi eksik", "Kötü anlatım". */
+export const FLAG_REASONS = ["wrong", "missing", "badly_told"] as const;
+/** 0013. A question back offers choices 1 to 5; choice 0 is "hepsi" (all). */
+export const ASK_BACK_MAX_CHOICES = 5;
 
 export type PersonRole = (typeof PERSON_ROLES)[number];
 export type BrainKind = (typeof BRAIN_KINDS)[number];
@@ -279,6 +285,8 @@ export type Exam = (typeof EXAMS)[number];
 export type ExamQuestionKind = (typeof EXAM_QUESTION_KINDS)[number];
 export type ExamMarkValue = (typeof EXAM_MARKS)[number];
 export type ExamMarkWhy = (typeof EXAM_MARK_WHY)[number];
+export type MarkKind = (typeof MARK_KINDS)[number];
+export type FlagReason = (typeof FLAG_REASONS)[number];
 
 /**
  * Every "column in (...)" check in the database, as "table.column".
@@ -322,4 +330,6 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "exam_question.kind": EXAM_QUESTION_KINDS,
   "exam_mark.mark": EXAM_MARKS,
   "exam_mark.why": EXAM_MARK_WHY,
+  "mark.kind": MARK_KINDS,
+  "mark.reason": FLAG_REASONS,
 };

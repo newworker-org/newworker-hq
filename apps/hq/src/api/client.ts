@@ -6,6 +6,8 @@ import {
   apiError,
   brainReply,
   brainsReply,
+  conversationsReply,
+  LIVE_CURSOR,
   liveReply,
   meReply,
   monthReply,
@@ -13,6 +15,7 @@ import {
   newBrainReply,
   signOutReply,
   slug as slugShape,
+  turnsReply,
 } from "@hq/contracts";
 import type { z } from "zod";
 
@@ -95,11 +98,19 @@ export const api = {
     return ask(brainReply, `/brains/${slug}`);
   },
   newBrain: (body: NewBrain) => ask(newBrainReply, "/brains", { method: "POST", body }),
-  // The cursor is only ever one the service sent: digits. Anything else asks with none.
+  // The cursor is only ever one the service sent (LIVE_CURSOR). Anything else asks with none.
   live: (after: string | null) =>
-    ask(
-      liveReply,
-      after !== null && /^[0-9]{1,18}$/.test(after) ? `/live?after=${after}` : "/live",
-    ),
+    ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
   month: () => ask(monthReply, "/month"),
+  // Ask: the list of conversations and one conversation's turn lines (docs/contracts/api.md).
+  conversations: async (slug: string) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    return ask(conversationsReply, `/brains/${slug}/conversations`);
+  },
+  turns: async (slug: string, conversation: string) => {
+    if (!slugShape.safeParse(slug).success || !/^[0-9a-f-]{36}$/i.test(conversation)) {
+      throw new ApiFailure("not_found", null);
+    }
+    return ask(turnsReply, `/brains/${slug}/conversations/${conversation}/turns`);
+  },
 };

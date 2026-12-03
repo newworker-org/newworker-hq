@@ -1,0 +1,67 @@
+// The small icons of the frame and of Ask: lucide's, 16 px, a 1.6 line, square ends and joins as
+// in the approved preview, one colour (the text's). Icon by icon, nothing else (ask.md, C24).
+
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bookmark,
+  Check,
+  ChevronRight,
+  Clock,
+  Copy,
+  Flag,
+  Info,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
+
+const ICONS = {
+  find: Search,
+  ask: MessageSquare,
+  history: Clock,
+  plus: Plus,
+  grow: Maximize2,
+  shrink: Minimize2,
+  close: X,
+  search: Search,
+  keep: Bookmark,
+  copy: Copy,
+  flag: Flag,
+  info: Info,
+  check: Check,
+  chevron: ChevronRight,
+  back: ArrowLeft,
+  go: ArrowRight,
+  up: ArrowUp,
+} as const;
+
+export function Icon({
+  name,
+  size = 16,
+  filled = false,
+  className = "",
+}: {
+  name: keyof typeof ICONS;
+  size?: number;
+  /** The on-state of "Kaydet" and "Yanlış işaretle": the shape is filled. */
+  filled?: boolean;
+  className?: string;
+}) {
+  const Glyph = ICONS[name];
+  return (
+    <Glyph
+      aria-hidden="true"
+      size={size}
+      strokeWidth={1.6}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      fill={filled ? "currentColor" : "none"}
+      className={`flex-none ${className}`}
+    />
+  );
+}

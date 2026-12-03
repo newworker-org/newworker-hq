@@ -8,8 +8,9 @@
 import { z } from "zod";
 import type { AnswerPacket, PacketFact } from "../data/index.js";
 import type { PacketPassage } from "../data/passages.js";
-import { linkNotes } from "../links/answer-side.js";
+import { linkNotes, replacedLines } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
+import { timeLiftLine } from "../load/time-window.js";
 import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
 import { searchWithSplit, sortSystem } from "./join-split.js";
 import {
@@ -192,9 +193,12 @@ export const answerer: Handler = async (task, card, tools) => {
       alsoWords: prepared.alsoWords,
       parts,
       secondSortOn: secondSort.mode !== "off",
+      overTime: sorted.kind === "over_time",
     }),
   );
   const fetchedPassages = searched.whole;
+  const timeApplied = fetchedPassages.timeLift;
+  const timeNote = timeApplied ? timeLiftLine(timeApplied, timeApplied.lifted) : null;
   timing.search_whole = searched.wholeMs;
   const partLists = searched.partLists;
 
@@ -278,6 +282,26 @@ export const answerer: Handler = async (task, card, tools) => {
       message: { passages: linkAdd.extras.map((p) => p.id) },
     });
   }
+  // Task R19a2 (switch reader_end_dates, off = nothing here): one plain line for each old fact a live, checked newer
+  // fact replaced, with the newer fact's passage as one of the two extras; the quote check then accepts the old quote.
+  const endDates = tools.search.readerEndDates === true;
+  if (endDates) {
+    const said = await lap("replaced", () =>
+      replacedLines(tools, view, sent, linkAdd.extras.length),
+    );
+    linkAdd.notes.push(...said.notes);
+    if (said.extras.length > 0) {
+      sent.push(...said.extras);
+      linkAdd.extras.push(...said.extras);
+      await tools.step({
+        kind: "note",
+        verb: "extra",
+        target: "passages",
+        state: "ok",
+        message: { passages: said.extras.map((p) => p.id), replaced: true },
+      });
+    }
+  }
   // Task S3: the block's title is the line of context. Only the title: the text, the quote check and the number
   // check are what they were. Task P10: with "table_header" the same for table pieces only, so every piece of a split
   // table carries its header.
@@ -306,7 +330,10 @@ export const answerer: Handler = async (task, card, tools) => {
     }
   }
   const [, facts] = await lap("passage_reads", async () => {
-    const o = await tools.brain.answers.retiredQuotes(sent.map((p) => p.id));
+    const o = await tools.brain.answers.retiredQuotes(
+      sent.map((p) => p.id),
+      endDates,
+    );
     for (const p of sent) p.retired = o.get(p.id) ?? [];
     // Facts read from these passages: never sent. They name a Known quote in `used` and give it a date.
     return [o, await tools.brain.answers.factsOfPassages(sent.map((p) => p.id))] as const;
@@ -337,6 +364,7 @@ export const answerer: Handler = async (task, card, tools) => {
               content: [
                 ...sent.map(searchResultBlock),
                 ...linkAdd.notes.map((text) => ({ type: "text" as const, text })),
+                ...(timeNote ? [{ type: "text" as const, text: timeNote }] : []),
                 { type: "text", text: `Question: ${question}` },
               ],
             },

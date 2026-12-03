@@ -85,9 +85,19 @@
   --spacing-pad: 12px;
   --spacing-square: 11px;
   --spacing-left: 232px;
+  /* The side panel and the page middle. These are the only places the numbers live (calls, wave 2
+     batch 2): the panel is 432 px; the page middle is at most 1168 wide and its left edge does not move (see page-left).
+     From --breakpoint-wide (1600 px) the panel takes the empty right margin: the middle is at most
+     --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
+     (1024 px) the middle narrows by 432. Under that the panel lies over the page.
+     shell/layout.test.ts checks the sums. */
+  --spacing-panel: 432px;
+  --spacing-page: 1168px;
 
   --breakpoint-*: initial;
   --breakpoint-desk: 861px;
+  --breakpoint-side: 1024px;
+  --breakpoint-wide: 1600px;
 
   --radius-*: initial;
   --shadow-*: initial;
@@ -126,13 +136,39 @@
   #root {
     isolation: isolate;
   }
-  /* Focus from the keyboard: a 2 px paper line around the thing. (call) */
+  /* Focus from the keyboard: a 1 px paper line around the thing. (call) */
   :focus-visible {
-    outline: 2px solid var(--color-paper);
+    outline: 1px solid var(--color-paper);
     outline-offset: 2px;
   }
   ::placeholder {
     color: var(--color-grey-5);
+  }
+}
+
+/* The page middle's left edge from --breakpoint-wide (1600 px): max(0, min((W - 1168) / 2, W - 1600)),
+   open panel or not, so opening the panel never moves the page (1600: 0, 1920: 320, 2560: 696,
+   centred). 1600 is where 1168 + 432 stops fitting beside the centre. shell/layout.ts is the same
+   rule in code, and layout.test.ts checks both. */
+@utility page-left {
+  margin-left: max(
+    0px,
+    min(calc((100vw - var(--spacing-page)) / 2), calc(100vw - var(--breakpoint-wide)))
+  );
+}
+
+/* The live blink: the strip's square, while something runs. A hard blink, on and off with no
+   fade. It is one of the two loops design/README.md names (the other is the Map's slow turn),
+   and it stops for a person who asked for less motion. look.test.ts allows this one name. */
+@keyframes nw-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@utility live-blink {
+  animation: nw-blink calc(var(--nw-sign) * 2) steps(1, end) infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }
 

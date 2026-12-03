@@ -353,21 +353,73 @@ export async function retiredQuotes(
   tx: Tx,
   brainId: string,
   passageIds: string[],
+  /**
+   * Task R19a2 (switch reader_end_dates): a fact counts as replaced only when the newer fact that replaces it is live
+   * with trust checked or confirmed. A draft, or a fact the Checker broke, retires nothing. Off: as it was.
+   */
+  endDates = false,
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (passageIds.length === 0) return out;
   return inBrain(tx, brainId, async () => {
+    const replaced = endDates
+      ? `exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id
+                   and n.state = 'live' and n.trust in ('checked', 'confirmed'))`
+      : `exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id)`;
     const rows = await tx.query<{ passage_id: string; quote: string }>(
       `select c.passage_id::text, c.quote from claim c
         where c.brain_id = $1 and c.passage_id = any($2::uuid[]) and coalesce(c.quote, '') <> ''
           and c.kind <> 'relation'
-          and (c.state in ('superseded', 'rejected')
-               or exists (select 1 from claim n where n.brain_id = $1 and n.replaces = c.id))`,
+          and (c.state in ('superseded', 'rejected') or ${replaced})`,
       [brainId, passageIds],
     );
     for (const r of rows) out.set(r.passage_id, [...(out.get(r.passage_id) ?? []), r.quote]);
     return out;
   });
+}
+
+/** A fact and the live, checked newer fact that replaces it (task R19a2). Statements are claim.body. */
+export type ReplacedFact = {
+  oldPassageId: string;
+  oldQuote: string;
+  oldStatement: string;
+  /** The day the old fact ended: its true_to, else the newer fact's true_from (YYYY-MM-DD). Null: neither is known. */
+  replacedOn: string | null;
+  newPassageId: string;
+  newQuote: string;
+  newStatement: string;
+};
+
+/**
+ * Pairs (old fact, live checked newer fact that replaces it) where either fact was read from one of these passages and
+ * the asker may see both (level and areas). An old fact stays live with its period closed (data.md rule 11). A
+ * superseded fact is a correction (rule 2), never read here. The ids and the passages are parameters; the Brain is named by the seal and by $1.
+ */
+export async function replacedFacts(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  passageIds: string[],
+): Promise<ReplacedFact[]> {
+  if (passageIds.length === 0) return [];
+  return inBrain(tx, brainId, () =>
+    tx.query<ReplacedFact>(
+      `select o.passage_id::text as "oldPassageId", o.quote as "oldQuote", o.body as "oldStatement",
+              to_char(coalesce(o.true_to, n.true_from), 'YYYY-MM-DD') as "replacedOn",
+              n.passage_id::text as "newPassageId", n.quote as "newQuote", n.body as "newStatement"
+         from claim n
+         join claim o on o.brain_id = n.brain_id and o.id = n.replaces
+        where n.brain_id = $1 and n.state = 'live' and n.trust in ('checked', 'confirmed')
+          and o.state = 'live' and o.kind <> 'relation' and n.kind <> 'relation'
+          and coalesce(o.quote, '') <> '' and coalesce(n.quote, '') <> ''
+          and o.passage_id is not null and n.passage_id is not null
+          and (o.passage_id = any($2::uuid[]) or n.passage_id = any($2::uuid[]))
+          and o.sensitivity <= $3 and o.section_code = any($4::text[])
+          and n.sensitivity <= $3 and n.section_code = any($4::text[])
+        order by n.created_at, n.id`,
+      [brainId, passageIds, view.level, view.sections],
+    ),
+  );
 }
 
 export type AnswerWrite = {

@@ -1,0 +1,107 @@
+// "?" opens the key map: every verb and its key, on one screen. Esc closes it.
+
+import { useEffect, useRef } from "react";
+import { Kbd } from "../ui/bits.js";
+import { useKeyboard } from "./keyboard.js";
+import { FRAME_KEYS, PLACES, VERBS, type Verb } from "./keys.js";
+
+function Rows({ verbs }: { verbs: readonly Verb[] }) {
+  return (
+    <ul>
+      {verbs.map((verb) => (
+        <li
+          key={verb.id}
+          className="flex h-row items-center justify-between gap-3 border-t border-grey-2 first:border-t-0"
+        >
+          <span>{verb.name}</span>
+          <Kbd>{verb.key}</Kbd>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const head = "lbl flex h-row items-center border-b border-grey-2 text-grey-5";
+
+export function KeyMap() {
+  const { keyMapOpen, closeKeyMap } = useKeyboard();
+  const box = useRef<HTMLDivElement>(null);
+  const before = useRef<HTMLElement | null>(null);
+
+  // The focus goes into the map, and back to where it was when the map closes.
+  useEffect(() => {
+    if (!keyMapOpen) return;
+    before.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    box.current?.focus();
+    return () => before.current?.focus();
+  }, [keyMapOpen]);
+
+  if (!keyMapOpen) return null;
+  return (
+    <div
+      ref={box}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tuşlar"
+      tabIndex={-1}
+      className="fixed top-bar right-0 bottom-row left-0 z-30 overflow-auto bg-night outline-none transition-opacity duration-(--nw-panel) ease-(--nw-ease) starting:opacity-0"
+      onKeyDown={(event) => {
+        // Tab stays inside the map: it has one button.
+        if (event.key === "Tab") {
+          event.preventDefault();
+          event.currentTarget.querySelector("button")?.focus();
+        }
+      }}
+    >
+      <div className="mx-auto grid max-w-page gap-gutter p-gutter desk:grid-cols-3">
+        <section aria-labelledby="km-shared">
+          <h2 id="km-shared" className={head}>
+            SIK KULLANILAN
+          </h2>
+          <Rows verbs={VERBS.filter((v) => v.group === "shared")} />
+        </section>
+        <section aria-labelledby="km-more">
+          <h2 id="km-more" className={head}>
+            DAHA
+          </h2>
+          <Rows verbs={VERBS.filter((v) => v.group === "more")} />
+        </section>
+        <section aria-labelledby="km-frame">
+          <h2 id="km-frame" className={head}>
+            ÇERÇEVE
+          </h2>
+          <ul>
+            {FRAME_KEYS.map((k) => (
+              <li
+                key={k.id}
+                className="flex h-row items-center justify-between gap-3 border-t border-grey-2 first:border-t-0"
+              >
+                <span>{k.name}</span>
+                <Kbd>{k.key}</Kbd>
+              </li>
+            ))}
+            {PLACES.map((p) => (
+              <li
+                key={p.id}
+                className="flex h-row items-center justify-between gap-3 border-t border-grey-2"
+              >
+                <span>{p.name}</span>
+                <span className="flex gap-1">
+                  <Kbd>g</Kbd>
+                  <Kbd>{p.key}</Kbd>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={closeKeyMap}
+            className="lbl mt-gutter inline-flex h-7 cursor-pointer items-center gap-2 border border-grey-2 px-2.5 hover:bg-grey-2"
+          >
+            KAPAT <Kbd>Esc</Kbd>
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}
