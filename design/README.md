@@ -25,9 +25,9 @@ The Frame mark of brand book 1.0: an open frame with the yellow square in its to
 <svg viewBox="0 0 24 24"><path d="M14 1.25H1.25V22.75H22.75V10" fill="none" stroke="currentColor" stroke-width="2.5"/><rect x="16" y="0" width="8" height="8" fill="var(--nw-yellow)"/></svg>
 ```
 
-Under 20 px, the small mark: `M12 1.75H1.75V22.25H22.25V12`, stroke 3.5, the square 10 by 10 at x 14. The favicon is the small mark on night.
+A mark drawn alone under 20 px (the favicon, small marks in lists) uses the small mark: `M12 1.75H1.75V22.25H22.25V12`, stroke 3.5, the square 10 by 10 at x 14. The favicon is the small mark on night.
 
-- The logo block in the frame's bar is the lockup: the mark and the word "newworker", 19 px tall, as in the approved preview. (his word, 3 Dec 7:53 PM)
+- The logo block in the frame's bar is the lockup: the mark and the word "newworker", 19 px tall, as in the approved preview; the lockup is drawn from the brand file as it is, not from the small mark. (his word, 3 Dec 7:53 PM)
 - The logo is never a loading sign, and never sits inside an answer. (his word, 3 Dec 7:53 PM)
 - In code: `Mark` and `Lockup` in `apps/hq/src/ui/bits.tsx`.
 
