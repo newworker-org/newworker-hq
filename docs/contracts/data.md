@@ -102,6 +102,8 @@ They live on the row, so the Brain's rules cover them and no text crosses Brains
 
 The meaning lives on the row, so the Brain's rules cover it and no meaning crosses Brains. A share link reads claims and passages by column lists that do not include it. The record service holds a whole-table grant on `passage`, so it may write a passage's meaning in its own Brain, as it may already change the passage's text. When `body` or `quote` changes and the same statement brings no new meaning, the database clears the meaning, so a meaning never belongs to old text. There is no index: the search orders by distance inside the asker's view, because an approximate index would pick its nearest rows from every Brain first and could leave the asker with too few. The extension `vector` is made by the server's own account, once per database and in `template1` (the plain owner cannot).
 
+Since 0014, `passage.meaning_line` says which build of the line of context made the passage's meaning (such as `line-1`). Null means made without the line, or no meaning. The meaning writers set it with the meaning (`meaning:shares import --line` and the line fill write the build name, `meaning:fill` writes null), and the database clears it whenever the meaning is cleared. Search does not read it yet.
+
 ## Who may see a passage, stored once (migration 0012)
 
 A passage is shown to an asker only when its own level is at most the asker's, its record has at least one fact, and every fact of that record (any state, any trust) and every thing those facts are about or point to is at the asker's level or below and in one of the asker's areas. The database keeps what that needs, once per record, in `record_seen`:

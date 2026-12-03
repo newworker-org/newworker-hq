@@ -197,6 +197,9 @@ export const passage = z.object({
   // 0009. The meaning of the body: 1,024 numbers, read as text ("[0.1,...]"), or null (no meaning
   // yet: found by words only). Written by the fill command and the model call, never by a person.
   meaning: text.nullable(),
+  // 0014. The build of the line of context that made `meaning` (such as "line-1"), or null: made without
+  // the line, or no meaning. The database clears it when `meaning` is cleared.
+  meaning_line: text.nullable(),
 });
 
 // 0011. One row for each stored word of a passage: from `words` (weight 1) and from `words_plain` (weight 0.5).

@@ -5,7 +5,7 @@
 
 import type { Data } from "../data/index.js";
 import type { MeaningKind } from "../data/meaning.js";
-import { lineText, passageLine } from "../load/line.js";
+import { LINE_BUILD, lineText, passageLine } from "../load/line.js";
 import { MEANING_BATCH, type Meaning, vectorText } from "../model/meaning.js";
 
 const PAGE = 128;
@@ -115,6 +115,7 @@ async function fillWithLine(input: {
         brainId,
         "passages",
         batch.map((b, n) => ({ id: b.id, vector: vectorText(got.vectors[n] ?? []) })),
+        LINE_BUILD,
       );
       done.passages += batch.length;
     }

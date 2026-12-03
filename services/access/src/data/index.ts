@@ -461,8 +461,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       kind: MeaningKind,
       options: Parameters<typeof rowsWithoutMeaning>[3],
     ) => work(pool, (tx) => rowsWithoutMeaning(tx, brainId, kind, options)),
-    writeMeanings: (brainId: string, kind: MeaningKind, rows: { id: string; vector: string }[]) =>
-      work(pool, (tx) => writeMeanings(tx, brainId, kind, rows)),
+    writeMeanings: (
+      brainId: string,
+      kind: MeaningKind,
+      rows: { id: string; vector: string }[],
+      line: string | null = null,
+    ) => work(pool, (tx) => writeMeanings(tx, brainId, kind, rows, line)),
     meaningCounts: (brainId: string) => work(pool, (tx) => meaningCounts(tx, brainId)),
     recordsWithoutFact: (brainId: string, limit: number) =>
       work(pool, (tx) => recordsWithoutFact(tx, brainId, limit)),

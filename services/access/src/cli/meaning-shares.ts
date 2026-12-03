@@ -272,7 +272,17 @@ export async function meaningShares(
               ),
             }))
         : (ids) => data.passageTexts(brain.id, ids),
-      write: (rows) => data.writeMeanings(brain.id, "passages", rows),
+      write: (rows) =>
+        data.writeMeanings(
+          brain.id,
+          "passages",
+          rows,
+          argv.includes("--line")
+            ? argv.includes("--no-company")
+              ? `${LINE_BUILD}-nocompany`
+              : LINE_BUILD
+            : null,
+        ),
       say,
       ...(only.length > 0 ? { shares: only } : {}),
     });
