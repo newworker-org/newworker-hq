@@ -161,7 +161,7 @@ export function AnswerText({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: leaving only takes the line away */}
       <div
         ref={margin}
-        className="absolute top-0 bottom-0 left-full ml-12 hidden w-[min(300px,calc((100cqw-728px)/2-64px))] @min-[1160px]:block"
+        className="absolute top-0 bottom-0 left-full ml-10 hidden w-[min(300px,calc((100cqw-728px)/2-56px))] @min-[1160px]:block"
         onMouseLeave={() => setLit(null)}
       >
         {/* Each note sits at its claim's height: a foreignObject's y, so no style is set. */}

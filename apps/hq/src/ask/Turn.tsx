@@ -133,8 +133,9 @@ function Yorum({
       </button>
       {open && (
         <div id={id} className="grid gap-1">
-          {lines.map((line) => (
-            <p key={line.text}>
+          {lines.map((line, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: two lines may read the same; the order is fixed
+            <p key={i}>
               {line.text}
               {line.unchecked && <span className="text-grey-5"> kontrol edilmedi</span>}
             </p>
