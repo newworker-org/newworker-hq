@@ -10,10 +10,35 @@
 
 import type { AskRunner } from "../platform/types.js";
 import { answerer } from "./answerer.js";
+import { readAskConfig } from "./ask-config.js";
 import { type LoopDeps, stopIfNotTaken, tick } from "./run.js";
+import { meaningFromEnv, readSearchConfig, type SearchConfig } from "./search-config.js";
 import { tapRound } from "./tap-round.js";
 
 export const ASK_WORKER = "answerer";
+
+/**
+ * The runner as the server builds it: the search setting, the tap switch and (unless the caller names one) the
+ * meaning server all come from the files and the environment, here and nowhere else. src/server.ts and the
+ * measure guard (test/db/ask-engine.ts) both call this, so a change in the wiring is seen by the guard.
+ * "parts" is what only the caller has: the data module, the provider, the clock, the log. A test also names its
+ * own meaning server and its waits.
+ */
+export function askRunnerFromEnv(
+  env: NodeJS.ProcessEnv,
+  parts: Omit<LoopDeps, "handlers" | "search" | "tapNextTurn" | "meaning"> &
+    Partial<Pick<LoopDeps, "meaning">>,
+): AskRunner & { readonly search: SearchConfig } {
+  const search = readSearchConfig();
+  const runner = askRunner({
+    ...parts,
+    meaning: parts.meaning === undefined ? meaningFromEnv(env) : parts.meaning,
+    search,
+    tapNextTurn: readAskConfig().tapNextTurn,
+  });
+  // "search" is the setting the runner holds, so the guard records what ran and not a second read of the file.
+  return { ...runner, search };
+}
 
 /** The runner. "deps.handlers" is ignored: the map is the Answerer's alone. */
 export function askRunner(deps: Omit<LoopDeps, "handlers">): AskRunner {

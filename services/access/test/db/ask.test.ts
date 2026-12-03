@@ -409,6 +409,52 @@ describe("GET /api/brains/:slug/answers: search and the three lists, turns only"
   });
 });
 
+describe("the lists hide a question from a person who did not ask and may not read it", () => {
+  let shown: { slug: string };
+  let turn: string;
+  const SECRET = "Örnek gizli soru metni";
+
+  beforeAll(async () => {
+    const own = await brain("Örnek Gizli");
+    shown = own;
+    const t = await newTask(own.id);
+    const c = await conversation(own.id, askerId);
+    turn = await answer(own.id, {
+      task: t,
+      question: SECRET,
+      by: askerId,
+      conversation: c,
+      turn: 1,
+      thinking: "Örnek: bir düşünce",
+    });
+    for (const [kind, reason] of [
+      ["keep", null],
+      ["flag", "wrong"],
+    ] as const) {
+      await asOwner(
+        "insert into mark (brain_id, kind, answer_id, reason, by_person) values ($1, $2, $3, $4, $5)",
+        [own.id, kind, turn, reason, askerId],
+        true,
+      );
+    }
+  });
+
+  const lineOf = async (who: H, query: string) => {
+    const reply = await who.call(`/api/brains/${shown.slug}/answers${query}`);
+    expect(reply.status, JSON.stringify(reply.json)).toBe(200);
+    return answersReply.parse(reply.json).answers.find((x) => x.answer_id === turn);
+  };
+
+  it.each(["", "?filter=kept", "?filter=flagged", "?filter=thinking"])(
+    "the list %j: another person's line has question null; the asker and a Yönetici read it",
+    async (query) => {
+      expect((await lineOf(looker, query))?.question).toBeNull();
+      expect((await lineOf(asker, query))?.question).toBe(SECRET);
+      expect((await lineOf(founder, query))?.question).toBe(SECRET);
+    },
+  );
+});
+
 describe("keep, flag and undo (POST …/marks, …/marks/:id/undo)", () => {
   let c: string;
   let turn: string;

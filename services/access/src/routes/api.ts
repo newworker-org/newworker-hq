@@ -34,6 +34,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import type { Data, LiveRow } from "../data/index.js";
+import { withTurnRetry } from "../data/turn-retry.js";
 import { monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import type { Platform } from "../platform/types.js";
@@ -42,8 +43,6 @@ import { startersOf } from "../starters.js";
 import { readLoopCard } from "../work/card.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
-
-import { withTurnRetry } from "../data/turn-retry.js";
 
 /** The worker an Ask queues: the Answerer, and only it. */
 const ASK_WORKER = "answerer";

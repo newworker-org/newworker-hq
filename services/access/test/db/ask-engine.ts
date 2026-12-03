@@ -12,8 +12,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { monthWindow } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { AskRunner } from "../../src/platform/types.js";
-import { askRunner } from "../../src/work/ask-runner.js";
-import { readSearchConfig } from "../../src/work/search-config.js";
+import { askRunnerFromEnv } from "../../src/work/ask-runner.js";
 import { devSettings } from "../support/platform.js";
 import {
   canonical,
@@ -73,13 +72,12 @@ export function askEngineTests() {
       const clock = guardClock();
       const fake = guardModel(clock);
       const m = guardMeaning();
-      const inner = askRunner({
+      const inner = askRunnerFromEnv(process.env, {
         data,
         provider: fake,
         clock,
         log: () => {},
         meaning: m.meaning,
-        search: readSearchConfig(),
         settleMs: 2_000,
         stepRetryMs: [0, 0],
       });
@@ -91,7 +89,14 @@ export function askEngineTests() {
           return run;
         },
       };
-      return { fake, meaning: m, asks, runs, settle: () => Promise.all(runs) };
+      return {
+        fake,
+        meaning: m,
+        asks,
+        runs,
+        search: inner.search,
+        settle: () => Promise.all(runs),
+      };
     }
 
     /** What the screen sends and reads, as the guard's asker. */
@@ -128,7 +133,7 @@ export function askEngineTests() {
               counted: r.fake.counted,
               meaning: r.meaning.asked,
               taskInputs: await taskInputs(brain.id),
-              search: readSearchConfig(),
+              search: r.search,
               steps: await stepsOf(brain.id),
             },
             names,
@@ -294,12 +299,73 @@ export function askEngineTests() {
               (await h.call(`/api/brains/${slug}/tasks/${queued.task_id}/steps`)).json,
             );
             expect(steps.state).toBe("stopped");
+            // The money: the wrapper refused the call (so the loop did take the task), and nothing was spent.
+            const refused = await asOwner<{ state: string; cost: string; error: string | null }>(
+              "select state, cost_usd::text as cost, error from run_step where task_id = $1 and state = 'skipped'",
+              [queued.task_id],
+              true,
+            );
+            expect(refused.length).toBeGreaterThan(0);
+            for (const step of refused) {
+              expect(step.error ?? "").toMatch(/cap/i);
+              expect(Number(step.cost)).toBe(0);
+            }
+            const money = await asOwner<{ spent: string; held: string; sum: string }>(
+              `select spent_usd::text as spent, held_usd::text as held,
+                      (select coalesce(sum(cost_usd), 0) from run_step where task_id = t.id)::text as sum
+                 from task t where id = $1`,
+              [queued.task_id],
+              true,
+            );
+            expect(Number(money[0]?.spent)).toBe(0);
+            expect(Number(money[0]?.held)).toBe(0);
+            expect(Number(money[0]?.sum)).toBe(0);
+            const items = await asOwner<{ kind: string; payload: { why?: string; cap?: string } }>(
+              "select kind, payload from queue_item where task_id = $1",
+              [queued.task_id],
+              true,
+            );
+            expect(items.length).toBeGreaterThan(0);
+            for (const item of items) {
+              expect(item.kind).toBe("spend");
+              expect(item.payload).toMatchObject({ why: "cap", cap: "month" });
+            }
           } finally {
             await late.end();
           }
         } finally {
           await asOwner("update budget set usd = 1000 where scope = 'month'");
         }
+      });
+
+      it("POST ask: 429 budget_reached when the open run is full, and nothing is queued", async () => {
+        const before = await asOwner("select 1 from task where brain_id = $1", [brainId]);
+        const name = unique("ornek-ask-run");
+        const opened = await data.startRun({
+          name,
+          capUsd: "5",
+          personId: null,
+          lockWaitMs: 5_000,
+        });
+        if (opened.kind !== "opened") throw new Error("no run");
+        try {
+          await asOwner(
+            "insert into audit (action, object, detail) values ('run.full', $1, '{}')",
+            [`run:${name}`],
+          );
+          const res = await askAs(h, slug, { question: "Soru?" });
+          expect(res.status).toBe(429);
+          expect(errorOf(res.json)).toBe("budget_reached");
+          expect(await asOwner("select 1 from task where brain_id = $1", [brainId])).toHaveLength(
+            before.length,
+          );
+        } finally {
+          await data.stopRun({ personId: null, lockWaitMs: 5_000 });
+        }
+        // With the run closed the same question is taken again.
+        const again = await askAs(h, slug, { question: "Soru?" });
+        expect(again.status).toBe(202);
+        await r.settle();
       });
 
       it("GET answers/:id: 403 for another's question; 404 for an exam answer, a bad id, or another Brain", async () => {
