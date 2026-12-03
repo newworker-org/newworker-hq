@@ -26,7 +26,9 @@ export function stepTime(moment: string, now = new Date()): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]}${tail}`;
 }
 
-/** "2026-11" becomes "Nov". The months the caps count are calendar months in UTC. */
+const AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+
+/** "2026-11" becomes "Kas". The months the caps count are calendar months in UTC. */
 export function monthName(month: string): string {
-  return MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
+  return AYLAR[Number(month.slice(5, 7)) - 1] ?? month;
 }

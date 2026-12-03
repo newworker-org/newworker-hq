@@ -267,14 +267,14 @@ describe("the source", () => {
   it('uses yellow only for the logo: it means "needs you" and nothing else', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
-      "ui/bits.tsx:19",
+      "ui/bits.tsx:24",
     ]);
   });
 
   it("shades no token by opacity, except the one scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      "places/NewBrain.tsx:96",
+      "places/NewBrain.tsx:97",
     ]);
   });
 

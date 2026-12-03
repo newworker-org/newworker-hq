@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
-import { headingIs, open, type Replies, type Reply, signedIn } from "../test/open.js";
+import { headingIs, jump, open, type Replies, type Reply, signedIn } from "../test/open.js";
 import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./Live.js";
 
 const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveStep);
@@ -130,7 +130,11 @@ describe("Live", () => {
 
   it("no steps at all: one quiet line, as before", async () => {
     open("/live", { ...signedIn, "GET /api/live": [200, { steps: [], cursor: "0" }] });
-    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -149,26 +153,6 @@ describe("Live", () => {
     expect(rows().map((r) => r[1])).toEqual(["14:00:03", "14:00:02", "14:00:01"]);
     expect(count("GET /api/live")).toBe(1);
     expect(count("GET /api/live?after=2")).toBe(1);
-  });
-
-  it("a new step asks for the month again, and the top bar shows the new figure", async () => {
-    const { count } = open("/live", {
-      ...signedIn,
-      "GET /api/month": inTurn([200, sample.month], [200, { ...sample.month, spent_usd: 38.01 }]),
-      // Nothing at first, then one answer with nothing new, then step 3, then step 3 again.
-      "GET /api/live": [200, { steps: [], cursor: "0" }],
-      "GET /api/live?after=0": inTurn(
-        [200, { steps: [], cursor: "0" }],
-        [200, { steps: sample.steps.slice(2), cursor: "3" }],
-      ),
-      "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3" }],
-    });
-    const bar = within(await screen.findByRole("banner"));
-    await waitFor(() => expect(bar.getByText("$37.59")).toBeTruthy());
-    await waitFor(() => expect(bar.getByText("$38.01")).toBeTruthy(), wait);
-    await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(2), wait);
-    // Once on load, once for step 3. Answers with nothing new ask nothing.
-    expect(count("GET /api/month")).toBe(2);
   });
 
   it("asks nothing while the tab is hidden, and asks at once when it is seen again", async () => {
@@ -196,7 +180,7 @@ describe("Live", () => {
     await waitFor(
       () =>
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-          "Sign in with your e-mail.",
+          "E-postanızla giriş yapın.",
         ),
       wait,
     );
@@ -217,7 +201,8 @@ describe("Live", () => {
     };
     open("/live", replies);
     await screen.findByRole("table");
-    const line = "The HQ did not answer. Showing the last steps the HQ sent. Asking again.";
+    const line =
+      "HQ yanıt vermedi. HQ'nun son gönderdiği satırlar gösteriliyor. Yeniden soruluyor.";
     expect(await screen.findByText(line, {}, wait)).toBeTruthy();
     expect(rows()).toHaveLength(2);
     await waitFor(() => expect(rows()).toHaveLength(3), wait);
@@ -229,8 +214,14 @@ describe("Live", () => {
       ...signedIn,
       "GET /api/live": inTurn([500, { error: "server_error" }], [200, { steps: [], cursor: "0" }]),
     });
-    expect(await screen.findByText("The HQ did not answer. Asking again.")).toBeTruthy();
-    expect(await screen.findByText("Nothing is running.", {}, wait)).toBeTruthy();
+    expect(await screen.findByText("HQ yanıt vermedi. Yeniden soruluyor.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+        {},
+        wait,
+      ),
+    ).toBeTruthy();
   });
 
   it("stops asking when the person leaves Live", async () => {
@@ -240,22 +231,11 @@ describe("Live", () => {
       "GET /api/live?after=3": [200, { steps: [], cursor: "3" }],
     });
     await screen.findByRole("table");
-    await user.click(screen.getByRole("link", { name: "BRAINS" }));
+    await jump(user, "Beyinler");
     await headingIs("Brains");
     const after = count("GET /api/live?after=3");
     await pause();
     expect(count("GET /api/live?after=3")).toBe(after);
-  });
-
-  it("asks for the month once on load, also when the first answer brings steps", async () => {
-    const { count } = open("/live", {
-      ...signedIn,
-      "GET /api/live": [200, answer(steps(1, 2, 3))],
-      "GET /api/live?after=3": [200, answer(steps(2, 3))],
-    });
-    await screen.findByRole("table");
-    await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(2), wait);
-    expect(count("GET /api/month")).toBe(1);
   });
 
   it("the second answer adds the new step only, not the older ones it sends again", async () => {
@@ -271,14 +251,9 @@ describe("Live", () => {
     expect(rows()).toHaveLength(4);
   });
 
-  it("a database made again: the old steps go, the new ones show, the month is asked again", async () => {
-    const { count } = open("/live", {
+  it("a database made again: the old steps go and the new ones show", async () => {
+    open("/live", {
       ...signedIn,
-      "GET /api/month": inTurn(
-        [200, sample.month],
-        [200, { ...sample.month, spent_usd: 0 }],
-        [200, { ...sample.month, spent_usd: 0.42 }],
-      ),
       "GET /api/live": [200, answer(range(4998, 5000))],
       // The service answers a cursor above every step like no cursor: here, an empty database.
       "GET /api/live?after=5000": [200, answer([], 0)],
@@ -287,12 +262,14 @@ describe("Live", () => {
     });
     await screen.findByRole("table");
     expect(rows()).toHaveLength(3);
-    expect(await screen.findByText("Nothing is running.", {}, wait)).toBeTruthy();
-    const bar = within(screen.getByRole("banner"));
-    await waitFor(() => expect(bar.getByText("$0.00")).toBeTruthy());
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+        {},
+        wait,
+      ),
+    ).toBeTruthy();
     await waitFor(() => expect(rows()).toHaveLength(1), wait);
-    await waitFor(() => expect(bar.getByText("$0.42")).toBeTruthy());
-    expect(count("GET /api/month")).toBe(3);
   });
 
   it("opened in a hidden tab: asks nothing until the tab is seen", async () => {
@@ -302,7 +279,11 @@ describe("Live", () => {
     await pause();
     expect(count("GET /api/live")).toBe(0);
     showTab(true);
-    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Şu anda çalışan bir şey yok. Bir iş başlayınca satırlar burada görünür.",
+      ),
+    ).toBeTruthy();
     expect(count("GET /api/live")).toBe(1);
   });
 

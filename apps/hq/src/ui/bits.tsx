@@ -7,16 +7,21 @@ import {
   useContext,
   useEffect,
   useRef,
-  useState,
 } from "react";
-import type { Asked } from "../api/queries.js";
 
 /** The logo: the square mark with a yellow square in its top-right corner (design/README.md). */
-export function Mark({ className = "size-[17px]" }: { className?: string }) {
+export function Mark({
+  className = "size-[17px]",
+  plain = false,
+}: {
+  className?: string;
+  /** Paper only, no yellow square: the mark inside the frame's controls (frame.md C16). */
+  plain?: boolean;
+}) {
   return (
     <svg viewBox="0 0 15 15" aria-hidden="true" className={`flex-none ${className}`}>
       <path d="M0 0H9V6H15V15H0Z" fill="currentColor" />
-      <rect x="10" width="5" height="5" className="fill-yellow" />
+      {!plain && <rect x="10" width="5" height="5" className="fill-yellow" />}
     </svg>
   );
 }
@@ -66,50 +71,43 @@ export function Note({ children, live = false }: { children: ReactNode; live?: b
   );
 }
 
-/** Says "Loading." once the wait is long enough to notice. Before that, nothing. */
-export function Waiting() {
-  const [long, setLong] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLong(true), 400);
-    return () => clearTimeout(timer);
-  }, []);
-  return <Note live>{long && "Loading."}</Note>;
-}
-
-/** What a failed ask says, in the same words everywhere. */
-export function failureLine(asked: Pick<Asked<unknown>, "code" | "asking">): string {
-  if (asked.asking) return "Asking again.";
-  return asked.code === "offline" ? "You are offline." : "The HQ did not answer.";
-}
-
-/** "Try again" stays where it is, with the focus, while the page asks again. */
-export function TryAgain({ asked }: { asked: Pick<Asked<unknown>, "asking" | "again"> }) {
+/**
+ * The name of an action and its key, shown on hover or keyboard focus of the button it sits in
+ * (the button needs the class "group relative"). At rest no key is drawn. `?` lists them all.
+ */
+export function Tip({
+  name,
+  keys,
+  align = "right",
+}: {
+  name: string;
+  keys?: string;
+  align?: "left" | "right";
+}) {
   return (
-    <button
-      type="button"
-      className={button()}
-      aria-disabled={asked.asking}
-      onClick={() => asked.asking || asked.again()}
+    <span
+      role="tooltip"
+      className={`lbl pointer-events-none absolute top-[calc(100%+6px)] z-30 hidden bg-paper px-[7px] py-[3px] text-night group-hover:block group-focus-visible:block ${align === "right" ? "right-0" : "left-0"}`}
     >
-      TRY AGAIN
-    </button>
+      {keys ? `${name}  ${keys}` : name}
+    </span>
+  );
+}
+
+/** A key, in small mono type, beside the action it does. */
+export function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="num inline-flex h-[18px] min-w-[18px] items-center justify-center border border-grey-3 px-1 text-grey-5">
+      {children}
+    </kbd>
   );
 }
 
 /**
- * What a page shows while it has no answer: a wait, or the failure with "Try again".
- * "Not signed in" shows nothing: the gate is switching to the sign-in screen.
+ * The page middle: at most 1168 px, and from 1600 px its left edge is fixed, so it does not move
+ * when the side panel opens (index.css, page-left). Every page puts its content in one.
  */
-export function Unready({ asked }: { asked: Asked<unknown> }) {
-  if (asked.code === "not_signed_in") return null;
-  if (asked.code === null) return <Waiting />;
-  return (
-    <div className="grid justify-items-start gap-3">
-      <Note live>{failureLine(asked)}</Note>
-      <TryAgain asked={asked} />
-    </div>
-  );
-}
+export const middle = "mx-auto max-w-page wide:mr-auto wide:page-left";
 
 /** A plain page: its name, at most one action, and what it holds. */
 export function Page({
@@ -123,7 +121,7 @@ export function Page({
 }) {
   useTitle(title);
   return (
-    <div className="mx-auto grid max-w-[calc(1180px+2*var(--spacing-gutter))] gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter">
+    <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
       <div className="flex min-h-7 items-end justify-between gap-4">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{title}</H1>
         {action}

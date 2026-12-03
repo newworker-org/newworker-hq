@@ -90,3 +90,15 @@ export function everShown() {
     return seen.some((shown) => shown.includes(text));
   };
 }
+
+/** Opens "Git" as a person does: press its button. The field is there at once. */
+export async function openGit(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: /^Git/ }));
+  return screen.findByRole("combobox", { name: "Git" });
+}
+
+/** Goes to a place by its name in "Git": open it, pick the name. */
+export async function jump(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await openGit(user);
+  await user.click(await screen.findByRole("option", { name: new RegExp(`^${name}`) }));
+}
