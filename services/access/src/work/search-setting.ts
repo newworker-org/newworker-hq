@@ -37,7 +37,7 @@ export type SearchConfig = {
   noSayEmpty: boolean;
   /**
    * Task A20r: the answer prompt gets ANSWER_SHAPE (work/cited-answer.ts) in place of DIRECT_ANSWER, and a sentence put
-   * into Turkish from an English quote is checked without the word beside a number (answer-check.ts,
+   * into Turkish from an English quote is checked on numbers and counted words, failing closed (answer-check.ts,
    * translatedProblem). Off as shipped.
    */
   answerShape: boolean;

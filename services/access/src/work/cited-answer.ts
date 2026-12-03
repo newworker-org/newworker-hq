@@ -373,7 +373,8 @@ export function readCited(
     // The places of replaced facts are left out: a number of an old statement makes nothing Known.
     const wide = cites.map((c) => `${c.title} ${bodyWithoutReplaced(c)}`).join(" ");
     // Task A20r, only with `answer_shape`: a sentence in another language than its quotes (Turkish from English) is
-    // checked on its numbers, dates, units, names, hedged or not, and denies or not (answer-check.ts); and there a
+    // checked on its numbers, dates, units and counted words, names, how a number is bent, rise or fall, and denies
+    // or not (answer-check.ts; page 20t: what it does not know, it refuses); and there a
     // name or a denial that does not match refuses, since nothing else is left to hold the sentence to its quote.
     const translated =
       options.answerShape === true &&
