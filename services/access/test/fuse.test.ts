@@ -133,6 +133,7 @@ describe("config/search.yaml", () => {
       countRule: false,
       quoteFallback: false,
       directAnswer: false,
+      noSayEmpty: false,
       ownerLift: 0,
       timeLift: 0,
       ownerTag: false,

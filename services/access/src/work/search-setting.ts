@@ -33,6 +33,8 @@ export type SearchConfig = {
   quoteFallback: boolean;
   /** Task A20j: the answer prompt gets one more line, DIRECT_ANSWER (work/cited-answer.ts). Off as shipped. */
   directAnswer: boolean;
+  /** Task A20j: a reply whose first text block is uncited and says the files do not say it leaves Known empty. Off as shipped. */
+  noSayEmpty: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
   /** Task R19b: the date lift of passages whose stated date is in the window the question's time words name. 0 = off. */
@@ -78,6 +80,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   countRule: false,
   quoteFallback: false,
   directAnswer: false,
+  noSayEmpty: false,
   ownerLift: 0,
   timeLift: 0,
   ownerTag: false,

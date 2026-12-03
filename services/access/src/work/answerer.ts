@@ -402,6 +402,7 @@ export const answerer: Handler = async (task, card, tools) => {
       const read = readCited(call.message.content as Parameters<typeof readCited>[0], sent, facts, {
         countRule: tools.search.countRule,
         quoteFallback: tools.search.quoteFallback,
+        noSayEmpty: tools.search.noSayEmpty,
       });
       // One step per answer, with counts only: why an answer is empty, without reading any text.
       await tools.step({
