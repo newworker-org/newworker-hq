@@ -343,6 +343,11 @@ describe("page 20t: what the translated check does not know, it refuses", () => 
     expect(textLanguage(label)).not.toBe("en");
     expect(on(label, "Şirketin 2023 zararı 5 milyon TL oldu.")).toEqual([]);
     expect(textLanguage(EN)).toBe("en");
+    // Review 20t: a Turkish counted word written without Turkish letters is Turkish.
+    const exports = "Ihracat: 500 kamyon (as of the end of the year 2023)";
+    expect(textLanguage(exports)).not.toBe("en");
+    expect(on(exports, "Şirketin 2023 ithalatı 500 kamyon.")).toEqual([]);
+    expect(textLanguage("The company had 5 projects at the depot in 2023.")).toBe("en");
     // Two English words among many unknown ones are not enough: one word in five must be a small English word.
     expect(
       textLanguage(

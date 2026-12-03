@@ -45,7 +45,8 @@ no_say_empty: true
 # units, names, the counted word after a number (years, km, MW, people, trucks...), about / at least / at most, rise
 # or fall both ways, denies or not. Page 20t, fail closed: a counted word neither list knows, on either side, or an
 # unknown word after a percent ("higher", "eksildi") refuses, and the quote may come back in its place.
-# Not compared: which thing a number belongs to, which verb is denied, first or last, tense. Review reports/r20r-review.md.
+# Not compared: which thing a number belongs to (a rise or fall is read for the whole sentence, not per number),
+# which verb is denied, first or last, tense, an adjective beside a known counted word ("old" or "new" trucks). Review reports/r20r-review.md.
 answer_shape: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.

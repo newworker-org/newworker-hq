@@ -929,6 +929,10 @@ const TURKISH_WORDS = new Set(
 /** Turkish scale and money words (the English ones are "million", "dollar"...). */
 const TURKISH_UNIT = /^(?:bin|milyon|milyar|trilyon|lira|kurus|dolar|avro|sterlin)/;
 
+/** Turkish counted words and units, read by unitOf. */
+const TURKISH_COUNTED =
+  /^(?:yil|sene|ay|hafta|gun|saat|dakika|kisi|calisan|personel|isci|adet|parca|puan|yuzde|metrekare|hektar|donum|kamyon|tir|arac|gemi|ucak|magaza|sube|musteri|urun|proje|ulke|sehir|tesis|fabrika|depo)/;
+
 /** A Turkish ending after an apostrophe ("Lojistik'in") is no English "in". */
 const withoutEndings = (text: string) => text.replace(/['’][\p{L}]+/gu, "");
 
@@ -948,7 +952,15 @@ function languageCounts(text: string): {
   for (const raw of wordsOf(withoutEndings(text))) {
     // Page 20t: a Turkish scale or money word ("milyon", "lira") is a Turkish word, letters or not.
     const uw = unitWord(raw);
-    if (TURKISH_WORDS.has(plain(raw)) || (uw !== null && TURKISH_UNIT.test(plain(raw)))) tr += 1;
+    if (
+      TURKISH_WORDS.has(plain(raw)) ||
+      (uw !== null && TURKISH_UNIT.test(plain(raw))) ||
+      // Review 20t: a Turkish counted word ("kamyon", "adet", "kişi") is a Turkish word, letters or not.
+      (TURKISH_COUNTED.test(plain(raw)) &&
+        !/^(?:projects?|depots?)$/i.test(raw) &&
+        unitOf(raw) !== null)
+    )
+      tr += 1;
     else if (/[çğıöşüÇĞİÖŞÜ]/u.test(raw)) {
       if (/^\p{Lu}/u.test(raw)) names += 1;
       else tr += 1;
