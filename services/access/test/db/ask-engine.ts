@@ -306,11 +306,25 @@ export function askEngineTests() {
         const res = await other.call(`/api/brains/${slug}/answers/${first.answer_id}`);
         expect(res.status).toBe(403);
         expect(errorOf(res.json)).toBe("not_allowed");
-        const examAnswer = await asOwner<{ id: string; task_id: string }>(
-          "select id::text, task_id::text from answer where conversation_id is null limit 1",
-          [],
+        // An answer with no conversation, in this same Brain (as the exam and engine:ask write one), so the
+        // 404 can come only from "only turns". Its task is closed, so no other test's loop takes it.
+        const exam = await data.queueAnswer(
+          brainId,
+          {
+            question: "Örnek sınav sorusu?",
+            asked_by: askerId,
+            asked_as: { level: 4, sections: ["B"] },
+          },
+          "0.5",
+        );
+        await asOwner("update task set state = 'done' where id = $1", [exam.task]);
+        const examAnswer = [{ id: exam.answer, task_id: exam.task }];
+        const sameBrain = await asOwner<{ brain_id: string }>(
+          "select brain_id::text from answer where id = $1",
+          [exam.answer],
           true,
         );
+        expect(sameBrain[0]?.brain_id).toBe(brainId);
         const id = examAnswer[0]?.id ?? "";
         expect((await h.call(`/api/brains/${slug}/answers/${id}`)).status).toBe(404);
         expect((await h.call(`/api/brains/${slug}/answers/nope`)).status).toBe(404);
@@ -335,7 +349,15 @@ export function askEngineTests() {
           (await h.call(`/api/brains/${slug}/tasks/${first.task_id}/steps?after=3`)).json,
         );
         expect(later.steps.map((s) => s.n)).toEqual(all.steps.slice(3).map((s) => s.n));
-        for (const q of ["after=-1", "after=x", "after=1&after=2"]) {
+        for (const q of [
+          "after=-1",
+          "after=x",
+          "after=1&after=2",
+          "after=",
+          "after=1e2",
+          "after=0x10",
+          "after=1.5",
+        ]) {
           expect(
             (await h.call(`/api/brains/${slug}/tasks/${first.task_id}/steps?${q}`)).status,
           ).toBe(400);

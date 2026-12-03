@@ -320,7 +320,11 @@ export function apiRoutes(platform: Platform, data: Data) {
     const n =
       after === undefined
         ? { success: true as const, data: 0 }
-        : z.coerce.number().int().min(0).safeParse(after);
+        : z
+            .string()
+            .regex(/^\d{1,9}$/)
+            .transform(Number)
+            .safeParse(after);
     if (after === null || !n.success) return badRequest(c);
     const read = await data.askSteps(slug, taskId, n.data);
     if (read === null || read === undefined) return notFound(c);

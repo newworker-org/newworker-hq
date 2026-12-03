@@ -600,6 +600,7 @@ describe("a production build asks the access service (batch 3b)", () => {
     vi.unstubAllEnvs();
     pace.pollMs = 1000;
     pollLimit.ms = POLL_LIMIT_MS;
+    pace.pauseMs = 30_000;
   });
 
   it("sends the question to POST ask, follows the answer and its steps, and shows it with its sources", async () => {
@@ -674,6 +675,34 @@ describe("a production build asks the access service (batch 3b)", () => {
     await screen.findByText(/Soru sorma şimdilik bekliyor/);
     expect((field() as HTMLTextAreaElement).value).toBe("bir soru");
     expect(send().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("a 429 budget_reached pauses asking (state 7), and the pause lifts so the next send tries again", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pauseMs = 40;
+    const app = open("/ask", {
+      ...live,
+      [`POST ${BRAIN}/ask`]: [429, { error: "budget_reached" }],
+    });
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    await app.user.type(field(), "bir soru{Enter}");
+    await screen.findByText(/Bu ayın bütçesi doldu/);
+    expect((field() as HTMLTextAreaElement).value).toBe("bir soru");
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
+    expect(screen.queryByText(/Bu ayın bütçesi doldu/)).toBeNull();
+    await app.user.click(send());
+    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
+  });
+
+  it("a paused screen asks again when the window comes back into focus", async () => {
+    vi.stubEnv("DEV", false);
+    const app = open("/ask", { ...live, [`POST ${BRAIN}/ask`]: [503, { error: "model_down" }] });
+    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+    await app.user.type(field(), "bir soru{Enter}");
+    await screen.findByText(/Soru sorma şimdilik bekliyor/);
+    fireEvent.focus(window);
+    await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
   });
 
   it("a wait that runs out shows Tekrar dene, which asks again", async () => {

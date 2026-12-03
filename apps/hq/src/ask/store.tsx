@@ -52,7 +52,7 @@ export const WHOLE_TURNS = 10;
  * How long the recorded engine takes for each of its three steps, and how often a production build
  * asks for a working answer (about once a second, api.md). Tests make them short.
  */
-export const pace = { stepMs: 900, pollMs: 1000 };
+export const pace = { stepMs: 900, pollMs: 1000, pauseMs: 30_000 };
 /** A production build stops asking for an answer that is still working after this long. */
 export const POLL_LIMIT_MS = 10 * 60 * 1000;
 /** Tests make the limit short. */
@@ -390,7 +390,15 @@ export function AskProvider({ children }: { children: ReactNode }) {
         })
         .catch((error: unknown) => {
           const code = failureCode(error);
-          if (code === "model_down" || code === "budget_reached") setLiveAsking(code);
+          if (code === "model_down" || code === "budget_reached") {
+            setLiveAsking(code);
+            // The pause lifts after a while, so the next Gönder tries again (a key set, a cap raised).
+            const timer = setTimeout(() => {
+              timers.current.delete(timer);
+              setLiveAsking("ok");
+            }, pace.pauseMs);
+            timers.current.add(timer);
+          }
           // The typed text stays: it goes back in the field when the field is empty.
           setDraft((now) => (now.trim() === "" ? question : now));
         })
@@ -401,6 +409,14 @@ export function AskProvider({ children }: { children: ReactNode }) {
   );
 
   const asking = live ? liveAsking : rec.asking;
+
+  // Coming back to the window lifts a pause at once: the next Gönder asks the access service again.
+  useEffect(() => {
+    if (!live || liveAsking === "ok") return;
+    const lift = () => setLiveAsking("ok");
+    window.addEventListener("focus", lift);
+    return () => window.removeEventListener("focus", lift);
+  }, [liveAsking]);
 
   const send = useCallback(
     (text: string): boolean => {
