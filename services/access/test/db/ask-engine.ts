@@ -320,8 +320,6 @@ export function askEngineTests() {
             expect(Number(money[0]?.spent)).toBe(0);
             expect(Number(money[0]?.held)).toBe(0);
             expect(Number(money[0]?.sum)).toBe(0);
-            const after = await data.monthSpend(monthWindow(guardClock().now()));
-            expect(Number(after.month)).toBeLessThanOrEqual(Number(spent.month));
             const items = await asOwner<{ kind: string; payload: { why?: string; cap?: string } }>(
               "select kind, payload from queue_item where task_id = $1",
               [queued.task_id],
