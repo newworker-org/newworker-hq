@@ -734,8 +734,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     replacePassages: (brainId: string, recordId: string) =>
       work(pool, (tx) => replacePassages(tx, brainId, recordId)),
     replaceOwnKeys: (brainId: string) => work(pool, (tx) => replaceOwnKeys(tx, brainId)),
-    /** The task a replace run's note sits under: worker "replacer", by hand, started now, no budget of its own. */
-    startReplaceTask: (brainId: string) =>
+    /**
+     * The task a replace run's note sits under: worker "replacer", by hand, started now. The model
+     * wrapper caps a run's calls at the task's budget, so a run that calls the model passes its
+     * dollar cap here (config/replace.yaml `usd_cap`); "0" only for a run with no call.
+     */
+    startReplaceTask: (brainId: string, budgetUsd = "0") =>
       work(pool, (tx) =>
         startTask(tx, {
           brainId,
@@ -743,7 +747,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           kind: "manual",
           trigger: "hand",
           askedBy: null,
-          budgetUsd: "0",
+          budgetUsd,
           dryRun: false,
         }),
       ),
