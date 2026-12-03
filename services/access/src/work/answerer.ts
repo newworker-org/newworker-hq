@@ -11,7 +11,7 @@ import type { PacketPassage } from "../data/passages.js";
 import { linkNotes, replacedLines } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
 import { timeLiftLine } from "../load/time-window.js";
-import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
+import { answerSystem, readCited } from "./cited-answer.js";
 import { searchWithSplit, sortSystem } from "./join-split.js";
 import { chooseNeighbours } from "./neighbours.js";
 import {
@@ -378,11 +378,7 @@ export const answerer: Handler = async (task, card, tools) => {
         {
           job: "answer",
           target: "question",
-          system: [
-            ANSWER_SYSTEM,
-            ...(tools.search.ownerTag ? [OWNER_RULE] : []),
-            ...(tools.search.countRule ? [COUNT_RULE] : []),
-          ].join("\n"),
+          system: answerSystem(tools.search, OWNER_RULE),
           messages: [
             {
               role: "user",

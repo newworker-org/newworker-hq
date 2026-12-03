@@ -31,7 +31,9 @@ export type SearchConfig = {
    * its good quotes, word for word, as Known instead. Off as shipped.
    */
   quoteFallback: boolean;
-  /** Task A20j: a reply whose first text block says the files do not say it leaves Known empty. Off as shipped. */
+  /** Task A20j: the answer prompt gets one more line, DIRECT_ANSWER (work/cited-answer.ts). Off as shipped. */
+  directAnswer: boolean;
+  /** Task A20j: a reply whose first text block is uncited and says the files do not say it leaves Known empty. Off as shipped. */
   noSayEmpty: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
@@ -77,6 +79,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   tablePieces: 0,
   countRule: false,
   quoteFallback: false,
+  directAnswer: false,
   noSayEmpty: false,
   ownerLift: 0,
   timeLift: 0,

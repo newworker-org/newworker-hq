@@ -45,6 +45,23 @@ export const ANSWER_SYSTEM = [
 export const COUNT_RULE =
   "When you count items of a table, say what you counted, and cite each counted row (not the header row): the count must equal the rows you cite.";
 
+/** Task A20j (only with the `direct_answer` switch): one more line for the answer prompt. */
+export const DIRECT_ANSWER =
+  "If the documents do not say what the question asks, your first sentence says only that the files do not say, without a citation, and you add nothing about another year, another company or a nearby subject. Otherwise begin with the direct answer to the question: one sentence in Turkish that carries its citation, with no heading and no uncited line before it.";
+
+/** The system text of the answer call: ANSWER_SYSTEM, and one more line for each switch that is on. */
+export function answerSystem(
+  search: { ownerTag?: boolean; countRule?: boolean; directAnswer?: boolean },
+  ownerRule: string,
+): string {
+  return [
+    ANSWER_SYSTEM,
+    ...(search.ownerTag ? [ownerRule] : []),
+    ...(search.countRule ? [COUNT_RULE] : []),
+    ...(search.directAnswer ? [DIRECT_ANSWER] : []),
+  ].join("\n");
+}
+
 /** One piece of a reply: the text of one text block, and the citations the provider attached. */
 export type ReplyBlock = { type: string; text?: string; citations?: Citation[] | null };
 
