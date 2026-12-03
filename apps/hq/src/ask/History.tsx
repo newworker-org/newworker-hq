@@ -5,11 +5,11 @@
 import { useState } from "react";
 import { Icon } from "../shell/icons.js";
 import { foldName } from "../ui/fold.js";
-import { dayWord } from "./format.js";
+import { dayCaps } from "./format.js";
 import { type Ask, useAsk } from "./store.js";
 import type { Conversation } from "./types.js";
 
-const dayLabel = "num px-2 pt-2.5 pb-1 text-[11px] tracking-[0.08em] text-grey-5";
+const dayLabel = "num px-2 font-medium pt-2.5 pb-1 text-[11px] tracking-[0.08em] text-grey-5";
 
 function titleOf(c: Conversation): string {
   return c.title ?? `${c.turns} soru soruldu`;
@@ -81,7 +81,7 @@ export function HistoryList({ limit, onPicked }: { limit?: number; onPicked?: ()
           <>
             {saved.length > 0 && (
               <>
-                <p className={dayLabel}>Kaydedilenler</p>
+                <p className={dayLabel}>KAYDEDİLENLER</p>
                 {saved.map((s) =>
                   item(`k-${s.answerId}`, s.text, false, () => open(s.conversationId, s.answerId)),
                 )}
@@ -89,7 +89,7 @@ export function HistoryList({ limit, onPicked }: { limit?: number; onPicked?: ()
             )}
             {days.map(({ day, items }) => (
               <div key={day} className="grid gap-0.5">
-                <p className={dayLabel}>{dayWord(day, ask.today)}</p>
+                <p className={dayLabel}>{dayCaps(day, ask.today)}</p>
                 {items.map((c) =>
                   item(
                     c.id,

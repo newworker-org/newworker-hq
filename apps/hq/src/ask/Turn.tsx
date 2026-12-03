@@ -6,7 +6,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Icon } from "../shell/icons.js";
 import { usePanel } from "../shell/panel.js";
 import { Tip } from "../ui/bits.js";
-import { FLAG_WORDS, parts, seconds, stepText, workingWord } from "./format.js";
+import { FLAG_WORDS, KIND_WORDS, parts, seconds, stepText, workingWord } from "./format.js";
 import { type Ask, useAsk } from "./store.js";
 import { type Answer, type FlagReason, NOT_KNOWN, type Turn as TurnData } from "./types.js";
 
@@ -51,7 +51,7 @@ function Chips({ answer }: { answer: Answer }) {
         <button
           key={s.n}
           type="button"
-          title={s.kind}
+          title={KIND_WORDS[s.kind]}
           onClick={() => panel.open("proof", { answerId: answer.id, n: s.n })}
           className="num inline-flex max-w-full cursor-pointer items-center gap-[7px] border border-grey-2 py-[3px] pr-[9px] pl-[3px] text-grey-6 hover:border-paper hover:text-paper"
         >
@@ -169,7 +169,7 @@ function Actions({
     <div className="relative -mt-1 -ml-1.5 flex items-center gap-0.5">
       <div className={`flex gap-0.5 ${shown}`}>
         {/* A question back has nothing to reuse, so it cannot be kept (C2, section 3). */}
-        {answer.ask_back === null && (
+        {answer.ask_back === null && turn.refusal !== "no_access" && (
           <button
             type="button"
             aria-label="Kaydet"
@@ -366,9 +366,13 @@ export function Turn({
         </div>
       ) : (
         <>
-          <Status turn={turn} id={`steps-${answer.id}`} />
+          {turn.refusal !== "no_access" && <Status turn={turn} id={`steps-${answer.id}`} />}
           {turn.refusal === "no_access" && ready && (
-            <p className="text-[15px] leading-[1.55]">
+            // Nothing was checked: a locked outline and the sentence (frame section 5, line 8).
+            <p
+              data-locked=""
+              className="border border-grey-3 px-3 py-2.5 text-[15px] leading-[1.55] text-grey-6"
+            >
               Bu bilgi kapalı bir alanda. Erişim isteyin.
             </p>
           )}

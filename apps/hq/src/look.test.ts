@@ -270,11 +270,14 @@ describe("the source", () => {
 
   it('uses yellow only for the logo and the three places ask.md names: it means "needs you"', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
-    // ask.md, "Settled by the control thread" 1: the send button when the field has text, the
-    // highlighted proof line, and the on-state of Kaydet and Yanlış işaretle. ask/ask.test.tsx
-    // checks that those are the only three.
-    const outside = shipped.filter((file) => !/[/\\]ask[/\\]/.test(file));
-    expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, outside)).toEqual([
+    // ask.md, "Settled by the control thread" 1 allows three places: the send button when the field
+    // has text, the highlighted proof line, and the on-state of Kaydet and Yanlış işaretle. They are
+    // listed by line, so one more yellow anywhere, in any file or folder, fails here.
+    expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
+      "ask/Conversation.tsx:264",
+      "ask/Proof.tsx:32",
+      "ask/Turn.tsx:118",
+      "ask/Turn.tsx:178",
       "ui/bits.tsx:24",
     ]);
   });

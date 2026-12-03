@@ -7,6 +7,7 @@
 // called. A tap on a question back changes local state only: the route (POST .../pick) exists on
 // the base, but the recorded ids are not in the database, so the call would only fail.
 
+import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import {
   createContext,
@@ -18,9 +19,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { api } from "../api/client.js";
+import { meQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { copyText } from "./format.js";
-import { recording, sampleAnswer } from "./recordings.js";
+// Type only: the recordings are loaded by import() in development and tests, and in no other
+// build (src/ask/production.test.ts holds that).
+import type * as Recorded from "./recordings.js";
 import type {
   Answer,
   Asking,
@@ -30,6 +35,7 @@ import type {
   Starter,
   Step,
   Turn,
+  TurnLine,
 } from "./types.js";
 
 /** How many older turns one "Daha eski" brings (ask.md section 7). */
@@ -62,6 +68,9 @@ export type Ask = {
   conversationId: string | null;
   title: string;
   turns: Turn[];
+  /** Production: no recorded answer is shown, only the turn lines the access service gives. */
+  live: boolean;
+  lines: TurnLine[];
   /** How many older turns are not loaded yet. */
   older: number;
   busy: boolean;
@@ -109,17 +118,75 @@ function fromAddress(search: string): { name: string; open: boolean } {
   return { name: params.get("ask") ?? "empty", open: params.get("open") === "1" };
 }
 
+/**
+ * What a production build shows: nothing recorded. Asking waits (state 6 of ask.md, until the
+ * engine comes in batch 3b), so the field keeps typed text with send off. The list of
+ * conversations comes from the access service.
+ */
+function offline(): Recording {
+  return {
+    name: "live",
+    today: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" }),
+    asking: "model_down",
+    brainEmpty: false,
+    loading: false,
+    markFails: false,
+    conversations: [],
+    currentId: null,
+    turns: {},
+    older: {},
+    starters: [],
+  };
+}
+
 export function AskProvider({ children }: { children: ReactNode }) {
   const panel = usePanel();
   const path = useLocation({ select: (l) => l.pathname });
   const searchStr = useLocation({ select: (l) => l.searchStr });
   const first = useRef(fromAddress(searchStr));
-  const [rec] = useState<Recording>(() => recording(first.current.name));
-
-  const [conversations, setConversations] = useState(rec.conversations);
+  const [rec, setRec] = useState<Recording>(offline);
+  const recorded = useRef<typeof Recorded | null>(null);
+  const [recordedConversations, setConversations] = useState(rec.conversations);
   const [byConversation, setByConversation] = useState(rec.turns);
   const [olderBy, setOlderBy] = useState(rec.older);
   const [conversationId, setConversationId] = useState(rec.currentId);
+
+  // Development and tests only: load the recording. A production build drops this branch, and
+  // with it every recorded answer.
+  useEffect(() => {
+    let alive = true;
+    // The condition is written this way so the build drops the import() with it.
+    if (import.meta.env.DEV) {
+      void import("./recordings.js").then((module) => {
+        if (!alive) return;
+        recorded.current = module;
+        const next = module.recording(first.current.name);
+        setRec(next);
+        setConversations(next.conversations);
+        setByConversation(next.turns);
+        setOlderBy(next.older);
+        setConversationId(next.currentId);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Production: the list of conversations and a conversation's turn lines come from the C2 routes.
+  const live = !import.meta.env.DEV;
+  const slug = useQuery({ ...meQuery, enabled: live }).data?.own_brain?.slug;
+  const listed = useQuery({
+    queryKey: ["ask", "conversations", slug],
+    queryFn: () => api.conversations(slug as string),
+    enabled: live && slug !== undefined,
+  }).data;
+  const turned = useQuery({
+    queryKey: ["ask", "turns", slug, conversationId],
+    queryFn: () => api.turns(slug as string, conversationId as string),
+    enabled: live && slug !== undefined && conversationId !== null,
+  }).data;
+  const conversations = live ? (listed?.conversations ?? []) : recordedConversations;
   const [draft, setDraft] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
@@ -164,7 +231,9 @@ export function AskProvider({ children }: { children: ReactNode }) {
       asked_at: string,
       id: number,
     ) => {
-      const done = sampleAnswer(id, conversation, turn, question, asked_at, rec.brainEmpty);
+      const sample = recorded.current?.sampleAnswer;
+      if (sample === undefined) return;
+      const done = sample(id, conversation, turn, question, asked_at, rec.brainEmpty);
       const total = done.steps.length;
       const wait = (ms: number, then: () => void) => {
         const timer = setTimeout(() => {
@@ -204,6 +273,8 @@ export function AskProvider({ children }: { children: ReactNode }) {
     (text: string): boolean => {
       const question = text.trim();
       if (question === "" || busy || rec.asking !== "ok" || rec.loading) return false;
+      const sampleAnswer = recorded.current?.sampleAnswer;
+      if (sampleAnswer === undefined) return false;
       const id = ++counter.current;
       let conversation = conversationId;
       if (conversation === null) {
@@ -416,7 +487,8 @@ export function AskProvider({ children }: { children: ReactNode }) {
     if (entry?.kind !== "conversation" || entry.payload.text === "" || handed.current.has(entry.id))
       return;
     handed.current.add(entry.id);
-    send(entry.payload.text);
+    // Asking waits (paused, or no engine yet): the text goes in the field and stays there.
+    if (!send(entry.payload.text)) setDraft(entry.payload.text);
   }, [entry, send]);
 
   // A link for a recording may open the panel (development and tests only).
@@ -441,7 +513,8 @@ export function AskProvider({ children }: { children: ReactNode }) {
     [byConversation],
   );
 
-  const title = turns[0]?.answer.question ?? older[0]?.answer.question ?? "Konuşma";
+  const liveTitle = live ? turned?.turns[0]?.question : undefined;
+  const title = turns[0]?.answer.question ?? older[0]?.answer.question ?? liveTitle ?? "Konuşma";
   const ask: Ask = {
     source: rec.name,
     today: rec.today,
@@ -454,7 +527,9 @@ export function AskProvider({ children }: { children: ReactNode }) {
     conversationId,
     title: conversationId === null ? "Konuşma" : title,
     turns,
-    older: older.length,
+    live,
+    lines: live ? (turned?.turns ?? []) : [],
+    older: live ? (turned?.older ?? 0) : older.length,
     busy,
     draft,
     selected: current,

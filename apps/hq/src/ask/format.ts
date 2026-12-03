@@ -1,5 +1,6 @@
 // Small words and numbers of the Ask screen.
 
+import type { RecordKind } from "@hq/contracts";
 import type { Answer, Step } from "./types.js";
 import { NOT_KNOWN } from "./types.js";
 
@@ -90,4 +91,39 @@ export function copyText(answer: Answer): string {
 /** The day a moment falls on in Istanbul, as "2026-12-03". */
 export function dayOf(moment: string): string {
   return new Date(moment).toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" });
+}
+
+/** The kind of a source, in words (a call). */
+export const KIND_WORDS: Record<RecordKind, string> = {
+  web: "Web sayfası",
+  file: "Dosya",
+  note: "Not",
+  registry: "Sicil kaydı",
+  notice: "İlan",
+  meeting: "Toplantı",
+  own: "Kendi kaydımız",
+};
+
+const CAPS_MONTHS = [
+  "OCAK",
+  "ŞUBAT",
+  "MART",
+  "NİSAN",
+  "MAYIS",
+  "HAZİRAN",
+  "TEMMUZ",
+  "AĞUSTOS",
+  "EYLÜL",
+  "EKİM",
+  "KASIM",
+  "ARALIK",
+];
+
+/** The history's day labels are typed in capitals, as in the preview (no CSS case change). */
+export function dayCaps(day: string, today: string): string {
+  if (day === today) return "BUGÜN";
+  if (Date.parse(`${day}T00:00:00Z`) === Date.parse(`${today}T00:00:00Z`) - 86_400_000)
+    return "DÜN";
+  const [, month = 1, date = 1] = day.split("-").map(Number);
+  return `${date} ${CAPS_MONTHS[month - 1]}`;
 }

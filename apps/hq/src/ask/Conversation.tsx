@@ -123,6 +123,7 @@ function Empty() {
       </p>
     );
   }
+  if (ask.starters.length === 0 && !ask.brainEmpty) return null;
   if (ask.brainEmpty) {
     return <p className="my-auto text-[14.5px] text-grey-6">Beyin henüz boş. Kaynak ekleyin.</p>;
   }
@@ -189,6 +190,25 @@ function Turns({
     );
   });
   return <>{out}</>;
+}
+
+/** A conversation read from the access service: the turn lines only. Answers come with the engine. */
+function Lines() {
+  const ask = useAsk();
+  return (
+    <>
+      {ask.lines.map((line) => (
+        <div key={line.answer_id} className="flex flex-col gap-3">
+          <div className="max-w-[88%] self-end bg-grey-2 px-3 py-2 text-[14.5px] leading-[1.45] break-words">
+            {line.question ?? `${line.turn}. soru`}
+          </div>
+          <p className="num text-grey-5">
+            {line.known} bilinen · {line.thinking} yorum
+          </p>
+        </div>
+      ))}
+    </>
+  );
 }
 
 function Field({ size }: { size: "panel" | "page" }) {
@@ -259,7 +279,7 @@ function useKeys(active: boolean, setFlagFor: (id: string | null) => void) {
   const ready = turn?.answer.state === "ready" && turn.answer.ask_back === null;
   const on = active && ready;
 
-  useVerb("keep", () => turn && ask.keep(turn.answer.id), on);
+  useVerb("keep", () => turn && ask.keep(turn.answer.id), on && turn?.refusal !== "no_access");
   useVerb("copy", () => turn && ask.copy(turn.answer.id), on);
   useVerb(
     "flag",
@@ -357,11 +377,12 @@ export function Conversation({
     }
   }, [count]);
 
-  const empty = count === 0;
+  const empty = ask.live ? ask.lines.length === 0 : count === 0;
   return (
     <section
       aria-label="Konuşma"
       data-ask={size}
+      data-source={ask.source}
       className={`flex h-full min-h-0 min-w-0 flex-col ${size === "panel" ? "bg-grey-1" : "bg-night"}`}
     >
       <Header size={size} foldedHistory={foldedHistory} />
@@ -378,6 +399,8 @@ export function Conversation({
         <div className="mx-auto flex min-h-full w-full max-w-[760px] flex-col gap-[26px] px-4 pt-5 pb-3">
           {empty ? (
             <Empty />
+          ) : ask.live ? (
+            <Lines />
           ) : (
             <>
               {ask.older > 0 && (

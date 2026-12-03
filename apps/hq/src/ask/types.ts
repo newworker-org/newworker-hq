@@ -1,15 +1,23 @@
 // What the Ask screen holds. The shapes are the contract's (packages/contracts, migration 0013):
-// an answer is exactly what GET .../answers/:id gives, its steps what GET .../steps gives.
+// an answer has the shape of answerReply, its steps the shape of stepsReply.
 // Nothing here is a new shape of the service. The few things the contract does not give yet
 // sit in Turn and Recording, and the report names each one.
 
-import type { answerReply, askStep, conversationLine, FLAG_REASONS, starter } from "@hq/contracts";
+import type {
+  answerReply,
+  askStep,
+  conversationLine,
+  FLAG_REASONS,
+  starter,
+  turnLine,
+} from "@hq/contracts";
 import type { z } from "zod";
 
 export type Answer = z.infer<typeof answerReply>["answer"];
 export type AnswerSource = Answer["sources"][number];
 export type Step = z.infer<typeof askStep>;
 export type Conversation = z.infer<typeof conversationLine>;
+export type TurnLine = z.infer<typeof turnLine>;
 export type Starter = z.infer<typeof starter>;
 export type FlagReason = (typeof FLAG_REASONS)[number];
 

@@ -3,7 +3,7 @@
 
 import { Icon } from "../shell/icons.js";
 import { stepCost } from "../ui/money.js";
-import { seconds, stepText } from "./format.js";
+import { KIND_WORDS, seconds, stepText } from "./format.js";
 import { useAsk } from "./store.js";
 
 export function ProofView({ answerId, n }: { answerId: string; n: number }) {
@@ -25,7 +25,7 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
       )}
       <p className="num flex justify-between gap-2 border-t border-grey-2 pt-3 text-grey-6">
         <span>{source.title}</span>
-        <span>{source.kind}</span>
+        <span>{KIND_WORDS[source.kind]}</span>
       </p>
       {source.quote !== null && (
         <blockquote className="m-0 border-l-2 border-grey-2 pl-3 text-[14.5px] leading-[1.6] text-grey-6">

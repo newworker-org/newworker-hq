@@ -274,6 +274,8 @@ function history(rec: Recording): Recording {
     ];
   }
   rec.conversations.push(line(1004, null, "2026-12-01", 4, false));
+  // The route's order: newest first (data/ask.ts, order by created_at desc).
+  rec.conversations.sort((a, b) => b.last_at.localeCompare(a.last_at));
   return rec;
 }
 

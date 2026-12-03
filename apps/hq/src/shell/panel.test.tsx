@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -10,6 +11,7 @@ import { act, render, renderHook, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
+import { makeQueryClient } from "../api/queries.js";
 import { AskProvider } from "../ask/store.js";
 import { KeyboardProvider } from "./keyboard.js";
 import { closedPanel, type Panel, PanelProvider, panelReducer, usePanel } from "./panel.js";
@@ -114,11 +116,13 @@ function Wrap({ children }: { children: ReactNode }) {
 // The slot holds the conversation, which needs the Ask state and a router.
 function Slot({ children }: { children: ReactNode }) {
   return (
-    <PanelProvider>
-      <AskProvider>
-        <KeyboardProvider>{children}</KeyboardProvider>
-      </AskProvider>
-    </PanelProvider>
+    <QueryClientProvider client={makeQueryClient()}>
+      <PanelProvider>
+        <AskProvider>
+          <KeyboardProvider>{children}</KeyboardProvider>
+        </AskProvider>
+      </PanelProvider>
+    </QueryClientProvider>
   );
 }
 

@@ -3,10 +3,18 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerReply, askStep, conversationLine, startersReply, stepsReply } from "@hq/contracts";
+import {
+  answerReply,
+  askStep,
+  conversationLine,
+  RECORD_KINDS,
+  startersReply,
+  stepsReply,
+} from "@hq/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { headingIs, open } from "../test/open.js";
+import { headingIs, open, signedIn } from "../test/open.js";
+import { KIND_WORDS } from "./format.js";
 import { RECORDING_NAMES, recording } from "./recordings.js";
 import { pace } from "./store.js";
 
@@ -25,6 +33,8 @@ async function inPanel(name: string) {
   const app = open(panelAt(name));
   await headingIs("Brains");
   await waitFor(() => expect(side().getAttribute("aria-hidden")).toBe("false"));
+  // The recording loads by import() a moment after the first draw.
+  await waitFor(() => expect(side().querySelector(`[data-source="${name}"]`)).toBeTruthy());
   return app;
 }
 
@@ -166,8 +176,11 @@ describe("the nine states and the two more (ask.md section 5)", () => {
     expect(within(side()).getByText("YORUM")).toBeTruthy();
   });
 
-  it("no access: no Yorum, no marks", async () => {
+  it("no access: no Yorum, no marks, nothing checked, no Kaydet, a locked outline", async () => {
     await inPanel("no-access");
+    expect(within(side()).queryByText(/Kontrol edildi/)).toBeNull();
+    expect(within(side()).queryByRole("button", { name: "Kaydet" })).toBeNull();
+    expect(side().querySelector("[data-locked]")?.className).toContain("border-grey-3");
     expect(within(side()).queryByText("YORUM")).toBeNull();
     expect(within(side()).queryByRole("button", { name: /^Kaynak/ })).toBeNull();
   });
@@ -284,6 +297,16 @@ describe("keys", () => {
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
   });
 
+  it("the proof shows the kind of a source in Turkish, never the stored word", async () => {
+    const { user } = await inPanel("turns-3");
+    await user.click(within(side()).getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);
+    expect(within(side()).getByText("Dosya")).toBeTruthy();
+    for (const kind of RECORD_KINDS) {
+      expect(within(side()).queryByText(kind)).toBeNull();
+    }
+    for (const kind of RECORD_KINDS) expect(KIND_WORDS[kind]).toMatch(/\p{Lu}/u);
+  });
+
   it("a flag takes one reason, shows it, and Geri al brings it back", async () => {
     const { user } = await inPanel("turns-3");
     await user.click(
@@ -375,9 +398,14 @@ describe("one conversation in two sizes", () => {
     const history = within(page).getByRole("complementary", { name: "Geçmiş" });
     expect(history.className).toContain("w-[248px]");
     expect(within(history).getByRole("searchbox", { name: "Geçmişte ara" })).toBeTruthy();
-    expect(within(history).getByText("Kaydedilenler")).toBeTruthy();
-    expect(within(history).getByText("Bugün")).toBeTruthy();
-    expect(within(history).getByText("Dün")).toBeTruthy();
+    expect(within(history).getByText("KAYDEDİLENLER")).toBeTruthy();
+    expect(within(history).getByText("BUGÜN")).toBeTruthy();
+    expect(within(history).getByText("DÜN")).toBeTruthy();
+    // The days run newest first, as the route sends them, with the saved ones pinned on top.
+    const labels = Array.from(history.querySelectorAll("p")).map((p) => p.textContent);
+    expect(
+      labels.filter((t) => /^(KAYDEDİLENLER|BUGÜN|DÜN|\d+ [A-ZŞİĞÜÖÇ]+)$/.test(t ?? "")),
+    ).toEqual(["KAYDEDİLENLER", "BUGÜN", "DÜN", "1 ARALIK", "28 KASIM"]);
     expect(within(history).getAllByText("Yıllık ciro hedefi", { selector: "button" })).toHaveLength(
       2,
     );
@@ -464,7 +492,8 @@ describe("the Brain asks back (acceptance 7)", () => {
 
 describe("the look (acceptance 6)", () => {
   const dir = import.meta.dirname;
-  const sources = readdirSync(dir)
+  // Every file under ask/, in subfolders too.
+  const sources = readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((f) => /\.tsx?$/.test(f) && !f.includes("test"))
     .map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
 
@@ -484,8 +513,48 @@ describe("the look (acceptance 6)", () => {
     const hits = sources.flatMap(([file, text]) =>
       text
         .split("\n")
-        .flatMap((line) => (/(?<![\w-])(bg|text|border|fill)-yellow/.test(line) ? [file] : [])),
+        .flatMap((line) =>
+          /(?<![\w-])(bg|text|border|fill|outline)-yellow/.test(line) ? [file] : [],
+        ),
     );
     expect(hits.sort()).toEqual(["Conversation.tsx", "Proof.tsx", "Turn.tsx", "Turn.tsx"]);
+  });
+});
+
+describe("a production build shows nothing recorded", () => {
+  it("lists the conversations from the C2 route, keeps typed text with send off, and says asking waits", async () => {
+    vi.stubEnv("DEV", false);
+    const { user } = open("/ask?ask=turns-3", {
+      ...signedIn,
+      "GET /api/brains/ornek-hq/conversations": [
+        200,
+        {
+          conversations: [
+            {
+              id: "00000000-0000-4000-8000-000000000777",
+              day: "2026-12-03",
+              started_at: "2026-12-03T09:00:00+03:00",
+              last_at: "2026-12-03T09:30:00+03:00",
+              turns: 1,
+              title: "Örnek soru",
+              mine: true,
+            },
+          ],
+          next: null,
+          total: 1,
+        },
+      ],
+    });
+    await screen.findByText("Örnek soru", { selector: "button" });
+    // No recorded answer, no recorded history.
+    expect(screen.queryByText(/Sözleşme 31 Mart/)).toBeNull();
+    expect(screen.queryByText("Hangi ürünlerde iade var?")).toBeNull();
+    expect(screen.queryByText("ŞUNU SORABİLİRSİNİZ")).toBeNull();
+    expect(screen.getByText(/Soru sorma şimdilik bekliyor/)).toBeTruthy();
+    await user.type(field(), "bir soru{Enter}");
+    expect((field() as HTMLTextAreaElement).value).toBe("bir soru");
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("status", { name: "" })?.textContent ?? "").not.toBe("Aranıyor");
+    vi.unstubAllEnvs();
   });
 });
