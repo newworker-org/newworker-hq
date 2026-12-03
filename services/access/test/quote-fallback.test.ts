@@ -59,8 +59,8 @@ describe("the quote fallback, off", () => {
     }
     expect(readCited([text(NEAR, [cite(p, 0, 1)])], [p], []).known).toEqual([]);
   });
-  it("is off in config/search.yaml", () => {
-    expect(readSearchConfig().quoteFallback).toBe(false);
+  it("is on in config/search.yaml (kept by the judge of page 20h)", () => {
+    expect(readSearchConfig().quoteFallback).toBe(true);
   });
 });
 
