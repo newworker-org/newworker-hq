@@ -295,7 +295,7 @@ describe("the source", () => {
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
-      "ask/Working.tsx:208",
+      "ask/Working.tsx:232",
       "ui/bits.tsx:31",
     ]);
   });

@@ -1,7 +1,7 @@
 // Task C3a: a real answer reads clean. The 3b smoke's a2 and a3 answers, rebuilt from their
 // screenshots (recordings.ts), are the proof. No engine, no model.
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { headingIs, open } from "../test/open.js";
 import { asSentence, isLifted, looksLikeCode, plain, yorumLines } from "./clean.js";
@@ -114,8 +114,12 @@ describe("the a2 answer of the 3b smoke", () => {
     await waitFor(() => expect(side().querySelector('[data-source="smoke-a2"]')).toBeTruthy());
     const panel = within(side());
     expect(await panel.findByText("4 adımda buldu · 11,5 sn")).toBeTruthy();
-    const yorum = panel.getByText("Yorum").parentElement as HTMLElement;
-    expect(Array.from(yorum.querySelectorAll("p"), (p) => p.textContent)).toEqual(A2_YORUM);
+    // Folded: the line counts what it opens, the lines shown after cleaning.
+    const fold = panel.getByRole("button", { name: `Yorum · ${A2_YORUM.length} satır` });
+    expect(side().textContent).not.toContain(A2_YORUM[0]);
+    act(() => fold.click());
+    const box = document.getElementById(fold.getAttribute("aria-controls") ?? "") as HTMLElement;
+    expect(Array.from(box.querySelectorAll("p"), (p) => p.textContent)).toEqual(A2_YORUM);
     expect(side().textContent).not.toMatch(/\*\*|handshake/);
     // The steps say what they did in Turkish, never an engine name.
     expect(smokeA2().steps.map(stepText)).toEqual([

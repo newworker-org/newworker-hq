@@ -333,6 +333,33 @@ const partly = (): Recording =>
     }),
   ]);
 
+/** Nothing checked: the answer has no sentence with a fact, only Yorum and an unchecked line. */
+const unchecked = (): Recording =>
+  single("unchecked", [
+    readyTurn({
+      id: 13,
+      conversation: C,
+      turn: 1,
+      question: Q1,
+      known: [],
+      unchecked: ["Sözleşmenin bir kez daha uzatıldığı doğrulanamadı."],
+      thinking: [FIRST_NOTE, "Yenileme çoğunlukla otomatik olur."],
+    }),
+  ]);
+
+/** Two passages of one document cited in one answer: the paper shows both, the cited one ruled. */
+const twoPassages = (): Recording =>
+  single("two-passages", [
+    readyTurn({
+      id: 14,
+      conversation: C,
+      turn: 1,
+      question: Q1,
+      known: [...FIRST_KNOWN, known(3, "Bildirimler iadeli taahhütlü posta ile yapılır.", 3, 21)],
+      sources: [1, 2, 3].map((n) => SOURCES[n] as AnswerSource),
+    }),
+  ]);
+
 const failed = (): Recording =>
   single("failed", [
     {
@@ -629,6 +656,8 @@ const RECORDINGS: Record<string, () => Recording> = {
   "turns-300": () => longConversation(300, 50),
   working,
   partly,
+  unchecked,
+  "two-passages": twoPassages,
   failed,
   "model-down": () => single("model-down", threeTurns(), undefined, { asking: "model_down" }),
   budget: () => single("budget", threeTurns(), undefined, { asking: "budget_reached" }),

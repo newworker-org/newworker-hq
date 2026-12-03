@@ -15,6 +15,14 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
     return <p className="leading-normal text-grey-6">Bu kaynak bulunamadı.</p>;
   }
   const ink = inkOf(answer, n);
+  // One passage once: two sources of a record may quote the same words; the cited one stays.
+  const passages: typeof answer.sources = [];
+  for (const s of answer.sources) {
+    if (s.record_id !== source.record_id || s.quote === null) continue;
+    const twin = passages.findIndex((p) => p.quote === s.quote);
+    if (twin === -1) passages.push(s);
+    else if (s.n === n) passages[twin] = s;
+  }
   // Only a claim with facts is "checked": a Yorum line that names the source is never shown here.
   const statement = parts(answer).bilinen.find((k) => k.sources.includes(n))?.sentence;
   // The paper (preview "Cevap", paper open): the document, its kind, the quote under a rule in the
@@ -26,11 +34,24 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
         <b className="min-w-0 truncate text-[15px] font-medium">{source.title}</b>
         <span className="text-[13px] text-grey-5">{KIND_WORDS[source.kind]}</span>
       </header>
-      {source.quote !== null && (
-        <p className={`border-l-2 pl-3.5 text-[16px] leading-[1.65] text-paper ${ink.border}`}>
-          {source.quote}
-        </p>
-      )}
+      {/* The document's passages the answer gives (GET answers/:id: its sources of this record),
+          in order, the cited one ruled in the document's colour. The API has no call for a
+          document's other passages, so only these are shown. */}
+      <div data-passages="" className="grid gap-3.5">
+        {passages.map((p) => {
+          const cited = p.n === n;
+          return (
+            <p
+              key={p.n}
+              data-passage={p.n}
+              data-cited={cited || undefined}
+              className={`border-l-2 pl-3.5 text-[16px] leading-[1.65] ${cited ? `text-paper ${ink.border}` : "border-grey-2 text-grey-6"}`}
+            >
+              {p.quote}
+            </p>
+          );
+        })}
+      </div>
       {statement !== undefined && (
         <div className="grid gap-1 text-[14px] leading-[1.55] text-grey-6">
           <span className="text-[12px] text-grey-5">Kaynak {n} · kontrol edildi</span>
