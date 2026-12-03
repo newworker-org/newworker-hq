@@ -167,7 +167,8 @@ export function findCandidates(
     if (f.aboutId === null || p.aboutId !== f.aboutId) drop("other_thing");
     else if (p.section !== f.section) drop("other_section");
     else if (!sameView(p.paper, f.paper)) drop("other_view");
-    else if (!isHeld(p)) drop("not_held");
+    // Both sides held: in direction "newer" the arriving fact `f` is the old side (review fix).
+    else if (!isHeld(p) || !isHeld(f)) drop("not_held");
     else if (oldF.replacedBy || oldF.trueTo !== null) drop("already_replaced");
     else if (!older && newSideRefusal(newF, []) !== null) drop("new_side_refused");
     else if (!replaceOwnerOk(f.paper, p.paper, own)) drop("owner");

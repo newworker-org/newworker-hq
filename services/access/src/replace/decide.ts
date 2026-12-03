@@ -4,8 +4,11 @@
 import { fold } from "../work/fold.js";
 import { findAll, normal } from "../work/quote.js";
 import { datesIn, MONTHS } from "../work/reader-text.js";
-import { laterPassage, orderDate, quoteDate } from "./candidates.js";
+import { laterPassage, newSideRefusal, orderDate, quoteDate } from "./candidates.js";
 import type { Decision, FactRow, PassageText, Reply } from "./types.js";
+
+/** The replacing quote must hold at least this many words: a lone "değiştirilmiştir" proves nothing (call). */
+export const MIN_QUOTE_WORDS = 5;
 
 /** Words after a month that make it a start or an end ("Mart'tan itibaren"), not a period. */
 const EDGE_WORDS = ["itibar", "sonra", "kadar", "başla", "from", "until", "since"];
@@ -57,6 +60,10 @@ export function decide(
   reply: Reply | null,
   newerPassages: PassageText[],
 ): Decision {
+  // The new side's own guards run again here, with its passages (draft words in the quote's
+  // passage), so the out-of-order path cannot skip them (review fix).
+  const side = newSideRefusal(newer, newerPassages);
+  if (side !== null) return { refused: side };
   if (reply === null) return { refused: "bad_reply" };
   if (reply.replaces === null) return { refused: "none_named" };
   const old = candidates[reply.replaces - 1];
@@ -77,6 +84,8 @@ export function decide(
     }
   }
   if (!hit) return { refused: "quote_not_found" };
+  if ((normal(hit.text).text.match(/[\p{L}\p{N}]+/gu) ?? []).length < MIN_QUOTE_WORDS)
+    return { refused: "quote_not_found" };
   if (normal(old.quote).text.includes(normal(hit.text).text)) return { refused: "quote_in_old" };
   if (isSeries(old, newer)) return { refused: "series" };
 

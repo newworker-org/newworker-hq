@@ -226,5 +226,8 @@ describe("findCandidates", () => {
       direction: "newer",
     });
     expect(later.counts).toEqual({ not_later: 1 });
+    // A draft arriving fact is never the old side either (review fix).
+    const draft = run(oldRent({ trust: "draft" }), [newRent()], { ...OPTS, direction: "newer" });
+    expect(draft.counts).toEqual({ not_held: 1 });
   });
 });

@@ -73,6 +73,24 @@ describe("decide: the quote", () => {
   });
 });
 
+describe("decide: review fixes", () => {
+  it("a quote of fewer than five words writes nothing, even when found", () => {
+    const short = reply({ quote: "değiştirilmiştir" });
+    const body = `${NEW_BODY} Kira değiştirilmiştir.`;
+    expect(refusal(decide(newRent(), [oldRent()], short, newPassages(body)))).toBe(
+      "quote_not_found",
+    );
+  });
+  it("draft words in the new fact's passage refuse the mark (out-of-order path too)", () => {
+    const d = decide(newRent(), [oldRent()], reply(), newPassages(`${NEW_BODY} (taslak)`));
+    expect(refusal(d)).toBe("draft_words");
+  });
+  it("a new side that is not held writes nothing", () => {
+    const d = decide(newRent({ trust: "draft" }), [oldRent()], reply(), newPassages());
+    expect(refusal(d)).toBe("not_held");
+  });
+});
+
 describe("decide: the nine traps", () => {
   it("trap 1: two projects under one company, the model says not the same scope", () => {
     const old = oldRent({ statement: "Örnek Köprü projesi bütçesi 4,2 milyon TL" });
