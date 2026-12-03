@@ -41,15 +41,6 @@ export function stepText(step: Step): string {
   return step.target && !isEngineName(step.target) ? `${word} · ${step.target}` : word;
 }
 
-/** What the working line says: the step that runs now, from the steps that are done. */
-export function workingWord(steps: readonly Step[]): string {
-  const last = steps.filter((s) => s.state === "ok").at(-1)?.verb;
-  if (last === "checked") return "Alıntılar kontrol ediliyor";
-  if (last === "read") return "Alıntılar kontrol ediliyor";
-  if (last === "found" || last === "sent") return "Okunuyor";
-  return "Aranıyor";
-}
-
 export const FLAG_WORDS = {
   wrong: "Bilgi yanlış",
   missing: "Bilgi eksik",

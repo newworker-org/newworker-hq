@@ -515,8 +515,24 @@ export function AskProvider({ children }: { children: ReactNode }) {
       if (conversationId === null || busy) return;
       const turn = turns.find((t) => t.answer.id === answerId);
       if (turn === undefined) return;
-      // Production: asking again is a new turn of the same question (call).
       if (live) {
+        // The wait ran out while the task was still queued or working: it may still be answered, and a
+        // new POST ask would pay for the same question twice (spot check sc2, point 1). Follow the same
+        // answer again instead. Only a task that ended (failed, stopped) is asked again.
+        if (
+          turn.waitEnded === true &&
+          turn.answer.state === "working" &&
+          !answerId.startsWith(WAITING) &&
+          slug !== undefined
+        ) {
+          changeTurn(conversationId, answerId, (t) => {
+            const { waitEnded: _, ...rest } = t;
+            return rest;
+          });
+          follow(slug, conversationId, answerId, turn.answer.task_id);
+          return;
+        }
+        // Asking again is a new turn of the same question (call).
         // A turn that only waited for the next turn after a tap is dropped: asking again makes a real one.
         if (answerId.startsWith(WAITING)) {
           setByConversation((all) => ({
@@ -541,7 +557,7 @@ export function AskProvider({ children }: { children: ReactNode }) {
         ++counter.current,
       );
     },
-    [busy, changeTurn, conversationId, run, send, turns],
+    [busy, changeTurn, conversationId, follow, run, send, slug, turns],
   );
 
   const setLast = (answerId: string, last: Local["last"], notSaved = false) =>

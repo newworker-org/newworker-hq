@@ -173,7 +173,7 @@ describe("the slot in a page", () => {
     act(() => get().open("conversation", { text: "Ne kadar?" }));
     const panel = within(side());
     expect(panel.getAllByText("Ne kadar?").length).toBeGreaterThan(0);
-    expect(panel.getByRole("textbox", { name: "Beyne sorun" })).toBeTruthy();
+    expect(panel.getByRole("textbox", { name: "Beyin'e sor" })).toBeTruthy();
   });
 
   it("shows the back line only when there is something to go back to, and back works", async () => {
@@ -185,7 +185,7 @@ describe("the slot in a page", () => {
     const back = screen.getByRole("button", { name: /geri/ });
     expect(back.textContent).toContain("← Konuşma");
     await user.click(back);
-    expect(within(side()).getByRole("textbox", { name: "Beyne sorun" })).toBeTruthy();
+    expect(within(side()).getByRole("textbox", { name: "Beyin'e sor" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
   });
 

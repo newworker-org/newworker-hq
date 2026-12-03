@@ -98,7 +98,7 @@ describe("Git", () => {
     const panel = within(side());
     // The question is asked at once: it shows as the question of a turn, and the title.
     expect(panel.getAllByText("Örnek Enerji ne zaman toplantı yapacak?").length).toBeGreaterThan(0);
-    expect(panel.getByRole("status").textContent).toBe("Aranıyor");
+    expect(panel.getByRole("status").textContent).toMatch(/^Kaynakları arıyor…/);
     // The list is gone, the page stays alive beside it, and the cursor is in the panel's field.
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Brains");
@@ -370,7 +370,7 @@ describe("the panel's key", () => {
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     // The cursor is in the panel's one field.
-    const box = within(side()).getByRole("textbox", { name: "Beyne sorun" });
+    const box = within(side()).getByRole("textbox", { name: "Beyin'e sor" });
     expect(document.activeElement).toBe(box);
   });
 
@@ -382,12 +382,12 @@ describe("the panel's key", () => {
     expect(side().getAttribute("aria-hidden")).toBe("false");
     await user.keyboard("{Escape}");
     expect(document.activeElement).not.toBe(
-      within(side()).getByRole("textbox", { name: "Beyne sorun" }),
+      within(side()).getByRole("textbox", { name: "Beyin'e sor" }),
     );
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(document.activeElement).toBe(
-      within(side()).getByRole("textbox", { name: "Beyne sorun" }),
+      within(side()).getByRole("textbox", { name: "Beyin'e sor" }),
     );
     await user.keyboard("{Escape}{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");

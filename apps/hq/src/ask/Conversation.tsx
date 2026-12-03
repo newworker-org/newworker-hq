@@ -6,19 +6,13 @@
 
 import { Popover } from "@base-ui/react/popover";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../shell/icons.js";
 import { useKeyboard, useVerb } from "../shell/keyboard.js";
 import { typingIn } from "../shell/keys.js";
 import { usePanel } from "../shell/panel.js";
 import { H1, Mark, Tip } from "../ui/bits.js";
+import { Field } from "./Field.js";
 import { dayOf, dayWord } from "./format.js";
 import { HistoryList } from "./History.js";
 import { useAsk, WHOLE_TURNS } from "./store.js";
@@ -208,65 +202,6 @@ function Lines() {
         </div>
       ))}
     </>
-  );
-}
-
-function Field({ size }: { size: "panel" | "page" }) {
-  const ask = useAsk();
-  const field = useRef<HTMLTextAreaElement>(null);
-  const can = ask.draft.trim() !== "" && !ask.busy && ask.asking === "ok" && !ask.loading;
-  const paused =
-    ask.asking === "model_down"
-      ? "Soru sorma şimdilik bekliyor. Yazdığınız burada duruyor."
-      : ask.asking === "budget_reached"
-        ? "Bu ayın bütçesi doldu. Soru sorma duruyor, yazdığınız burada duruyor. Bir yönetici açabilir."
-        : null;
-
-  function submit(event?: FormEvent) {
-    event?.preventDefault();
-    if (can) ask.send(ask.draft);
-  }
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    // Enter sends. While an answer runs it does nothing, and the text stays.
-    event.preventDefault();
-    submit();
-  }
-  return (
-    <div className="mx-auto w-full max-w-[760px] flex-none px-4 pt-1.5 pb-4">
-      {paused !== null && (
-        <p role="status" className="num mb-2 leading-normal text-grey-6">
-          {paused}
-        </p>
-      )}
-      <form
-        onSubmit={submit}
-        className={`flex items-end gap-2 border border-grey-2 py-[7px] pr-[7px] pl-3 focus-within:border-paper ${size === "panel" ? "bg-night" : "bg-grey-1"}`}
-      >
-        <label className="sr-only" htmlFor="ask-field">
-          Beyne sorun
-        </label>
-        <textarea
-          id="ask-field"
-          ref={field}
-          data-ask-field=""
-          rows={1}
-          value={ask.draft}
-          onChange={(event) => ask.setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Beyne sorun"
-          className="max-h-[132px] min-w-0 flex-1 resize-none [field-sizing:content] border-0 bg-transparent py-1 text-[15px] leading-[1.45] outline-none placeholder:text-grey-5"
-        />
-        <button
-          type="submit"
-          aria-label="Gönder"
-          aria-disabled={!can}
-          className={`relative grid size-[30px] flex-none place-items-center ${can ? "cursor-pointer bg-yellow text-night" : "bg-grey-2 text-grey-5"}`}
-        >
-          <Icon name="up" />
-        </button>
-      </form>
-    </div>
   );
 }
 

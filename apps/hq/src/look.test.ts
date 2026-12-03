@@ -291,11 +291,11 @@ describe("the source", () => {
 
   it('uses yellow only for the logo and the three places ask.md names: it means "alive or needs you"', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
-    // The approved Ask look (preview 2): yellow only for alive or needs-you, never on a finished
+    // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
-      "ask/Conversation.tsx:264",
+      "ask/Working.tsx:208",
       "ui/bits.tsx:31",
     ]);
   });
