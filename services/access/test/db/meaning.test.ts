@@ -373,20 +373,28 @@ describe("meaning (0009)", () => {
     it("meaning:fill writes null, the line fill writes line-1", async () => {
       const p = await passage(brain, record, "Örnek doldurulacak metin.");
       const t = await task(brain);
-      const run = (line?: { recordIds: string[] | null }) =>
+      const run = (line: { recordIds: string[] | null }) =>
         fillMeanings({
           data,
           meaning: door(),
           brainId: brain,
           task: { id: t, worker: "ornek-meaning" },
           only: "passages",
-          ...(line ? { line } : {}),
+          line,
           say: () => {},
         });
-      await run();
-      expect(await lineOf(p)).toBeNull();
       await run({ recordIds: [record] });
       expect(await lineOf(p)).toBe("line-1");
+      await fillMeanings({
+        data,
+        meaning: door(),
+        brainId: brain,
+        task: { id: t, worker: "ornek-meaning" },
+        only: "passages",
+        again: true,
+        say: () => {},
+      });
+      expect(await lineOf(p)).toBeNull();
     });
 
     it("a changed body clears the meaning and the line with it", async () => {

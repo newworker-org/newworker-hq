@@ -32,7 +32,7 @@ const USAGE = [
   "  pnpm meaning:shares import <brain-slug> --dir <folder> [--share <share-NNN>]...",
   "  Task S3: add --line to export and to import (a line of context in front of each passage, a whole swap:",
   "  export then takes every passage, or --records <tags.tsv> --kinds original,look-alike). Use a folder of its own,",
-  "  and --test-copy <database name> (a test copy only: the Brain keeps no mark of which build made a meaning).",
+  "  and --test-copy <database name> (a test copy only: search does not read the mark of which build made a meaning yet).",
 ];
 const PAGE = 1000;
 
