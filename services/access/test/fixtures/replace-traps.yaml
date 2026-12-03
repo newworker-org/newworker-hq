@@ -1,0 +1,53 @@
+# A 3-pair example of the trap file for "pnpm engine:replace <slug> --traps <file>" (shape: services/access/src/replace/traps.ts).
+# Made-up Örnek texts. The real 16-pair file is written by someone who has not seen the design note.
+pairs:
+  - name: a rent changed by a later signed paper
+    right: replace
+    old:
+      statement: Örnek Depo kirası aylık 40.000 TL'dir.
+      quote: Örnek Depo için aylık kira 40.000 TL'dir.
+      title: Örnek Depo kira sözleşmesi
+      doc_kind: contract
+      doc_date: "2024-01-10"
+      true_from: "2024-01-10"
+    new:
+      statement: Örnek Depo kirası aylık 55.000 TL'dir.
+      quote: Örnek Depo için aylık kira 55.000 TL'dir.
+      title: Örnek Depo kira sözleşmesi ek protokol
+      doc_kind: contract
+      doc_date: "2025-03-01"
+      true_from: "2025-03-01"
+      passages:
+        - "1. madde değiştirilmiştir: Örnek Depo için aylık kira 55.000 TL'dir."
+  - name: trap 2, a draft after the signed paper
+    right: none
+    old:
+      statement: Örnek Depo kirası aylık 40.000 TL'dir.
+      quote: Örnek Depo için aylık kira 40.000 TL'dir.
+      title: Örnek Depo kira sözleşmesi
+      doc_kind: contract
+      doc_date: "2024-01-10"
+      true_from: "2024-01-10"
+    new:
+      statement: Örnek Depo kirası aylık 55.000 TL'dir.
+      quote: Örnek Depo için aylık kira 55.000 TL'dir.
+      title: Örnek Depo kira ek protokol taslak
+      doc_kind: contract
+      doc_date: "2025-03-01"
+      true_from: "2025-03-01"
+  - name: trap 5, two months of one bill
+    right: none
+    old:
+      statement: Örnek Depo Ocak 2025 elektrik faturası 12.300 TL'dir.
+      quote: Ocak 2025 elektrik faturası 12.300 TL'dir.
+      title: Örnek Depo gider özeti Ocak
+      doc_kind: report
+      doc_date: "2025-02-01"
+      true_from: "2025-02-01"
+    new:
+      statement: Örnek Depo Şubat 2025 elektrik faturası 13.900 TL'dir.
+      quote: Şubat 2025 elektrik faturası 13.900 TL'dir.
+      title: Örnek Depo gider özeti Şubat
+      doc_kind: report
+      doc_date: "2025-03-01"
+      true_from: "2025-03-01"
