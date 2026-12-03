@@ -44,13 +44,15 @@ create unique index answer_turn on answer (brain_id, conversation_id, turn) wher
 -- ---------- 2. the folded question, for search ----------
 -- Small letters the Turkish way, then the Turkish letters as Latin ones. A to Z are made small by a letter swap,
 -- not by lower(): lower() follows the server's language setting, so "É" would stay "É" on one server and become
--- "é" on another, and a stored column must come out the same everywhere. So only the Turkish capitals and A to Z
--- are made small; every other letter is kept as it is (SOCIÉTÉ gives sociÉtÉ, never societe).
+-- "é" on another, and a stored column must come out the same everywhere. So only the Turkish capitals, A to Z and
+-- the Latin-1 capitals (À to Þ) are made small, by a fixed swap; every other letter is kept as it is
+-- (SOCIÉTÉ gives société, never societe).
 -- Its twin in code is plainQuestion() in services/access/src/data/ask.ts; a test holds the two equal.
 alter table answer
   add column question_plain text generated always as (
     translate(translate(translate(normalize(question, NFC), 'İIŞĞÜÖÇÂÎÛ', 'iışğüöçâîû'),
-                        'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'),
+                        'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁÃÄÅÆÈÉÊËÌÍÏÐÑÒÓÔÕØÙÚÝÞ',
+                        'abcdefghijklmnopqrstuvwxyzàáãäåæèéêëìíïðñòóôõøùúýþ'),
               'ışğüöçâîû', 'isguocaiu')) stored not null;
 create index answer_brain_time on answer (brain_id, created_at desc) where conversation_id is not null;
 
