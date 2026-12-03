@@ -592,6 +592,9 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
             ...(search.owner
               ? { owner: { question: search.owner.question, b: searchConfig.ownerLift } }
               : {}),
+            ...(search.time
+              ? { time: { question: search.time.question, b: searchConfig.timeLift } }
+              : {}),
           });
         },
         async meaningOf(texts) {

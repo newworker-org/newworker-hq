@@ -6,6 +6,7 @@ import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import type { Mix } from "../data/fuse.js";
 import { OWNER_GRID } from "../load/owner.js";
+import { TIME_GRID } from "../load/time-window.js";
 import { httpMeaning, type MeaningProvider } from "../model/meaning.js";
 import type { SearchConfig } from "./search-setting.js";
 
@@ -46,6 +47,13 @@ const shape = z
         message:
           "owner_lift must be one of 0, 1/60, 1/40, 1/30 (0, 0.016666666666666666, 0.025, 0.03333333333333333)",
       }),
+    time_lift: z
+      .number()
+      .default(0)
+      .refine((x) => TIME_GRID.some((g) => Math.abs(g - x) < 1e-9), {
+        message:
+          "time_lift must be one of 0, 1/60, 1/40, 1/30 (0, 0.016666666666666666, 0.025, 0.03333333333333333)",
+      }),
     facts: mix,
     passages: mix,
     second_sort: secondSort.default({ mode: "off", depth: 100, cut_chars: 0 }),
@@ -66,6 +74,7 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     tablePieces: c.table_pieces,
     countRule: c.count_rule,
     ownerLift: c.owner_lift,
+    timeLift: c.time_lift,
     ownerTag: c.owner_tag,
     questionSplit: c.question_split,
     facts: asMix(c.facts),

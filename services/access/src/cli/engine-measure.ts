@@ -15,6 +15,7 @@ import { createData } from "../data/index.js";
 import { createMeasureData } from "../data/measure.js";
 import { FIXED_SEED } from "../exam/random.js";
 import { gridValue } from "../load/owner.js";
+import { timeGridValue } from "../load/time-window.js";
 import { DEFAULT_COUNT } from "../measure/draw.js";
 import { grid } from "../measure/grid.js";
 import { labelOf, ranks } from "../measure/ranks.js";
@@ -36,7 +37,7 @@ const USAGE = [
   "Use:",
   "  pnpm engine:measure make  --brain <slug> --out <folder>/exam/q1-<seed>.yaml [--seed <n>] [--count <n>] [--per-file <n>] [--level <1-4>] [--sections <B3,C1>] [--no-run]",
   "  pnpm engine:measure found --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file>] [--no-run]",
-  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>] [--owner-b <0, 0.0167, 0.025 or 0.0333>] [--write-sent]",
+  "  pnpm engine:measure found --no-rewrites --brain <slug> --questions <file> [--level <1-4>] [--sections <B3,C1>] [--tags <file.tsv>] [--label <name>] [--owner-b <0, 0.0167, 0.025 or 0.0333>] [--time-b <0, 0.0167, 0.025 or 0.0333>] [--time-all] [--write-sent]",
   "      (free: no model call, no key, no run. Searches with the question's own words and own meaning only, and writes the",
   "       place of the right passage in each list down to 500 to its own file, <questions>.ranks.<label>.yaml. Its counts are",
   "       lower than found with rewrites. Needs HQ_MEANING_URL.)",
@@ -70,6 +71,7 @@ const FLAGS = [
   "--after",
   "--flags-from",
   "--owner-b",
+  "--time-b",
 ];
 
 export async function engineMeasure(
@@ -89,7 +91,8 @@ export async function engineMeasure(
       a !== "--no-rewrites" &&
       a !== "--go" &&
       a !== "--line" &&
-      a !== "--write-sent",
+      a !== "--write-sent" &&
+      a !== "--time-all",
   );
   const v = new Map<string, string>();
   for (let i = 0; i < tail.length; i += 2) {
@@ -247,6 +250,11 @@ async function freeFound(
     );
     return 2;
   }
+  const timeB = a.v.has("--time-b") ? timeGridValue(Number(a.v.get("--time-b"))) : undefined;
+  if (timeB === null) {
+    say("--time-b takes only 0, 1/60, 1/40 or 1/30 (0.0167, 0.025, 0.0333). Nothing was searched.");
+    return 2;
+  }
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
@@ -284,6 +292,8 @@ async function freeFound(
         tags,
         label: a.v.get("--label"),
         ownerB: ownerB ?? undefined,
+        timeB: timeB ?? undefined,
+        timeAll: process.argv.includes("--time-all"),
         writeSent: a.writeSent,
       },
       say,

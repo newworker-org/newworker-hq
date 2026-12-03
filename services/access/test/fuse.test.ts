@@ -132,6 +132,7 @@ describe("config/search.yaml", () => {
       tablePieces: 0,
       countRule: false,
       ownerLift: 0,
+      timeLift: 0,
       ownerTag: false,
       questionSplit: false,
       facts: { wordWeight: 0.25, k: 20 },
