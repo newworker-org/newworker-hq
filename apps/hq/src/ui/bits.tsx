@@ -79,15 +79,18 @@ export function Tip({
   name,
   keys,
   align = "right",
+  above = false,
 }: {
   name: string;
   keys?: string;
   align?: "left" | "right";
+  /** Over the button, not under it (the icons under an answer). */
+  above?: boolean;
 }) {
   return (
     <span
       role="tooltip"
-      className={`lbl pointer-events-none absolute top-[calc(100%+6px)] z-30 hidden bg-paper px-[7px] py-[3px] text-night group-hover:block group-focus-visible:block ${align === "right" ? "right-0" : "left-0"}`}
+      className={`lbl pointer-events-none absolute ${above ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"} z-30 hidden bg-paper px-[7px] py-[3px] text-night group-hover:block group-focus-visible:block ${align === "right" ? "right-0" : "left-0"}`}
     >
       {keys ? `${name}  ${keys}` : name}
     </span>

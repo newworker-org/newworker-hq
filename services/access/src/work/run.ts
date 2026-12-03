@@ -325,10 +325,20 @@ async function workersWithoutModel(data: Data, workers: string[]): Promise<strin
   return free;
 }
 
-/** One tick of the loop. "only" takes that one task, or none (pnpm model:try, tests). */
-export async function tick(deps: LoopDeps, only?: string): Promise<TickResult> {
-  await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
-  await ownerRound(deps);
+/**
+ * One tick of the loop. "only" takes that one task, or none (pnpm model:try, tests). "rounds: false" skips the two
+ * rounds before step 1 (follow-up money, whose paper): an Ask's tick (src/work/ask-runner.ts) runs its Answerer
+ * task and nothing else. Every other caller, the exam among them, leaves it as it was.
+ */
+export async function tick(
+  deps: LoopDeps,
+  only?: string,
+  options: { rounds?: boolean } = {},
+): Promise<TickResult> {
+  if (options.rounds !== false) {
+    await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
+    await ownerRound(deps);
+  }
   const reached = await runCapReached(deps.data);
   const all = Object.keys(deps.handlers);
   const workers = reached === null ? all : await workersWithoutModel(deps.data, all);

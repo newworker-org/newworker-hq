@@ -28,6 +28,8 @@ import { factsOfPassages, notesOfTask } from "./answer-facts.js";
 import {
   type AnswerFilter,
   addMark,
+  answerOf,
+  askSteps,
   brainCounts,
   conversations,
   conversationTurns,
@@ -35,6 +37,8 @@ import {
   type MarkInput,
   ownBrain,
   pickChoice,
+  queueTurn,
+  starterPicks,
   stepsToday,
   undoMark,
   type Viewer,
@@ -92,6 +96,7 @@ import {
   markUnrecorded,
   moneyPlan,
   monthMoney,
+  monthSpend,
   type NewStep,
   priceOn,
   type Refusal,
@@ -372,6 +377,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** A tap on a question back: stores the choice, nothing else. */
     pickChoice: (slug: string, viewer: Viewer, answerId: string, n: number) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => pickChoice(tx, id, viewer, answerId, n))),
+    /**
+     * POST ask: a turn and the Answerer's task (data/ask.ts, queueTurn). Null: no Brain with this slug.
+     */
+    queueTurn: (slug: string, input: Parameters<typeof queueTurn>[2]) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => queueTurn(tx, id, input))),
+    /** GET answers/:answer_id: one turn's answer with its sources. */
+    answerOf: (slug: string, viewer: Viewer, answerId: string) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => answerOf(tx, id, viewer, answerId))),
+    /** GET tasks/:task_id/steps. Null inside: not the task of a turn in this Brain. */
+    askSteps: (slug: string, taskId: string, after: number) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after))),
+    /** GET starters: the picks the starter questions are made from. */
+    starterPicks: (slug: string) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => starterPicks(tx, id))),
+    /** The month's money as the caps count it (spent and held), and its cap: POST ask checks it first. */
+    monthSpend: (month: MonthWindow) => work(pool, (tx) => monthSpend(tx, month)),
     /** The frame's count line. */
     brainCounts: (slug: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => brainCounts(tx, id))),
@@ -542,8 +563,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       kind: MeaningKind,
       options: Parameters<typeof rowsWithoutMeaning>[3],
     ) => work(pool, (tx) => rowsWithoutMeaning(tx, brainId, kind, options)),
-    writeMeanings: (brainId: string, kind: MeaningKind, rows: { id: string; vector: string }[]) =>
-      work(pool, (tx) => writeMeanings(tx, brainId, kind, rows)),
+    writeMeanings: (
+      brainId: string,
+      kind: MeaningKind,
+      rows: { id: string; vector: string }[],
+      line: string | null = null,
+    ) => work(pool, (tx) => writeMeanings(tx, brainId, kind, rows, line)),
     meaningCounts: (brainId: string) => work(pool, (tx) => meaningCounts(tx, brainId)),
     recordsWithoutFact: (brainId: string, limit: number) =>
       work(pool, (tx) => recordsWithoutFact(tx, brainId, limit)),

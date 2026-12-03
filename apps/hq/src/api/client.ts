@@ -3,17 +3,26 @@
 
 import {
   type API_ERROR_CODES,
+  answerReply,
   apiError,
+  type askBody,
+  askReply,
   brainReply,
   brainsReply,
+  conversationsReply,
   LIVE_CURSOR,
   liveReply,
+  type markBody,
+  markReply,
   meReply,
   monthReply,
   type newBrain,
   newBrainReply,
   signOutReply,
   slug as slugShape,
+  startersReply,
+  stepsReply,
+  turnsReply,
 } from "@hq/contracts";
 import type { z } from "zod";
 
@@ -100,4 +109,54 @@ export const api = {
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
   month: () => ask(monthReply, "/month"),
+  // Ask: the list of conversations and one conversation's turn lines (docs/contracts/api.md).
+  conversations: async (slug: string) => {
+    if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+    return ask(conversationsReply, `/brains/${slug}/conversations`);
+  },
+  turns: async (slug: string, conversation: string) => {
+    if (!slugShape.safeParse(slug).success || !/^[0-9a-f-]{36}$/i.test(conversation)) {
+      throw new ApiFailure("not_found", null);
+    }
+    return ask(turnsReply, `/brains/${slug}/conversations/${conversation}/turns`);
+  },
+  // Ask: a question, its answer by id, its task's steps, the starters, and keep, flag and undo.
+  ask: async (slug: string, body: z.input<typeof askBody>) => {
+    brainSlug(slug);
+    return ask(askReply, `/brains/${slug}/ask`, { method: "POST", body });
+  },
+  answer: async (slug: string, answerId: string) => {
+    brainSlug(slug);
+    return ask(answerReply, `/brains/${slug}/answers/${anId(answerId)}`);
+  },
+  steps: async (slug: string, taskId: string, after: number) => {
+    brainSlug(slug);
+    const n = Number.isInteger(after) && after > 0 ? after : 0;
+    return ask(stepsReply, `/brains/${slug}/tasks/${anId(taskId)}/steps?after=${n}`);
+  },
+  starters: async (slug: string) => {
+    brainSlug(slug);
+    return ask(startersReply, `/brains/${slug}/starters`);
+  },
+  mark: async (slug: string, body: z.input<typeof markBody>) => {
+    brainSlug(slug);
+    return ask(markReply, `/brains/${slug}/marks`, { method: "POST", body });
+  },
+  undoMark: async (slug: string, markId: string) => {
+    brainSlug(slug);
+    return ask(markReply, `/brains/${slug}/marks/${anId(markId)}/undo`, { method: "POST" });
+  },
 };
+
+/** A slug without the contract's shape names no Brain, and is never put in an address. */
+function brainSlug(slug: string): void {
+  if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+}
+
+/** An id goes into an address only when it is one. */
+function anId(id: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new ApiFailure("not_found", null);
+  }
+  return id;
+}

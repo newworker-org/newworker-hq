@@ -1,9 +1,12 @@
-// The calls of docs/contracts/api.md, phase 1.
+// The calls of docs/contracts/api.md, phases 1 and 2.
 // Shapes are in packages/contracts/src/api.ts. Every refusal is { error: code }.
 
 import {
   ANSWER_FILTERS,
+  answerReply,
   answersReply,
+  askBody,
+  askReply,
   type BrainState,
   brainReply,
   brainsReply,
@@ -21,6 +24,8 @@ import {
   pickReply,
   signOutReply,
   slug as slugShape,
+  startersReply,
+  stepsReply,
   todayReply,
   turnsReply,
 } from "@hq/contracts";
@@ -30,8 +35,39 @@ import { z } from "zod";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import type { Data, LiveRow } from "../data/index.js";
 import { monthWindow } from "../model/index.js";
+import { usdToAtto } from "../model/price.js";
 import type { Platform } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
+import { startersOf } from "../starters.js";
+import { readLoopCard } from "../work/card.js";
+
+/** The unique rule that gives each turn of a conversation its own number (migration 0013). */
+const TURN_RULE = "answer_turn";
+
+/** True for the database's refusal of a second answer with the same turn number. */
+export function isTurnTaken(cause: unknown): boolean {
+  const e = cause as { code?: unknown; constraint?: unknown } | null;
+  return e !== null && typeof e === "object" && e.code === "23505" && e.constraint === TURN_RULE;
+}
+
+/**
+ * A turn's piece of work, tried once more when another turn of the same conversation took its
+ * number at the same moment. A second clash answers "turn_taken", never a 500. (queueTurn also
+ * waits on a lock per conversation, so this is the fallback the lines note names.)
+ */
+export async function withTurnRetry<T>(run: () => Promise<T>): Promise<T | "turn_taken"> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await run();
+    } catch (cause) {
+      if (!isTurnTaken(cause)) throw cause;
+    }
+  }
+  return "turn_taken";
+}
+
+/** The worker an Ask queues: the Answerer, and only it. */
+const ASK_WORKER = "answerer";
 
 /** Where the screen goes after signing out when Cloudflare Access is in front: its own sign-out. */
 export const ACCESS_SIGN_OUT = "/cdn-cgi/access/logout";
@@ -195,6 +231,111 @@ export function apiRoutes(platform: Platform, data: Data) {
     const counts = slug === null ? null : await data.brainCounts(slug);
     if (counts === null) return notFound(c);
     return c.json(countsReply.parse(counts));
+  });
+
+  // ---------- asking (the engine side; brief w2b3b) ----------
+
+  /**
+   * Why no question can be queued now, as a refusal, or null. 503 model_down: no runner (no model key here), or
+   * no current Answerer card. 429 budget_reached: the month's money spent and held is at its cap, or the open
+   * named run is full. The money wrapper checks every call again; this only keeps a question from waiting on a
+   * cap that is spent already.
+   */
+  const askRefusal = async (): Promise<
+    | { error: "model_down"; status: 503 }
+    | { error: "budget_reached"; status: 429 }
+    | { budgetUsd: string }
+  > => {
+    if (!platform.asks) return { error: "model_down", status: 503 };
+    const row = await data.currentCard(ASK_WORKER);
+    if (!row) return { error: "model_down", status: 503 };
+    let budgetUsd: string;
+    try {
+      budgetUsd = String(readLoopCard(ASK_WORKER, row.card, row.n).budgetUsd ?? "0");
+    } catch {
+      return { error: "model_down", status: 503 };
+    }
+    const month = await data.monthSpend(monthWindow(platform.clock.now()));
+    if (
+      month.monthCapUsd !== null &&
+      usdToAtto(month.month, "up") >= usdToAtto(month.monthCapUsd, "down")
+    ) {
+      return { error: "budget_reached", status: 429 };
+    }
+    const run = await data.openRun();
+    if (
+      run !== null &&
+      (run.full ||
+        usdToAtto(run.spentUsd, "up") + usdToAtto(run.heldUsd, "up") >=
+          usdToAtto(run.capUsd, "down"))
+    ) {
+      return { error: "budget_reached", status: 429 };
+    }
+    return { budgetUsd };
+  };
+
+  // A question: a turn and the Answerer's task, then the runner runs it. The reply does not wait for the answer.
+  api.post("/brains/:slug/ask", small, async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const asked = askBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    if ((await data.brainBySlug(slug)) === null) return notFound(c);
+    const room = await askRefusal();
+    if ("error" in room) return c.json({ error: room.error }, room.status);
+    const queued = await withTurnRetry(() =>
+      data.queueTurn(slug, {
+        question: asked.data.question,
+        personId: c.get("person").id,
+        conversationId: asked.data.conversation_id ?? null,
+        budgetUsd: room.budgetUsd,
+      }),
+    );
+    // Two turns took the same number twice in a row. The contract has no code of its own for it
+    // (call: server_error with 409, reported); the screen keeps the typed text, as for any refusal.
+    if (queued === "turn_taken") return c.json({ error: "server_error" }, 409);
+    if (queued === null || queued.kind === "not_found") return notFound(c);
+    if (queued.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
+    // Not awaited: the runner logs its own end, and a failure ends the task, never the reply.
+    void platform.asks?.start(queued.task_id);
+    const { kind: _kind, ...reply } = queued;
+    return c.json(askReply.parse(reply), 202);
+  });
+
+  api.get("/brains/:slug/answers/:answer_id", async (c) => {
+    const slug = slugOf(c);
+    const answerId = c.req.param("answer_id");
+    if (slug === null || !ID.safeParse(answerId).success) return notFound(c);
+    const read = await data.answerOf(slug, viewerOf(c), answerId);
+    if (read === null || read.kind === "not_found") return notFound(c);
+    if (read.kind === "not_allowed") return c.json({ error: "not_allowed" }, 403);
+    return c.json(answerReply.parse({ answer: read.answer }));
+  });
+
+  api.get("/brains/:slug/tasks/:task_id/steps", async (c) => {
+    const slug = slugOf(c);
+    const taskId = c.req.param("task_id");
+    if (slug === null || !ID.safeParse(taskId).success) return notFound(c);
+    const after = one(c, "after");
+    const n =
+      after === undefined
+        ? { success: true as const, data: 0 }
+        : z
+            .string()
+            .regex(/^\d{1,9}$/)
+            .transform(Number)
+            .safeParse(after);
+    if (after === null || !n.success) return badRequest(c);
+    const read = await data.askSteps(slug, taskId, n.data);
+    if (read === null || read === undefined) return notFound(c);
+    return c.json(stepsReply.parse(read));
+  });
+
+  api.get("/brains/:slug/starters", async (c) => {
+    const slug = slugOf(c);
+    const read = slug === null ? null : await data.starterPicks(slug);
+    if (read === null) return notFound(c);
+    return c.json(startersReply.parse({ starters: startersOf(read.picks), empty: read.empty }));
   });
 
   api.get("/brains/:slug/conversations", async (c) => {

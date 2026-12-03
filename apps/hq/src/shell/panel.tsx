@@ -17,8 +17,10 @@ export type PanelPayloads = {
   conversation: { text: string };
   /** A fact, by its id. The fact panel is built in batch 3. */
   fact: { id: string };
-  /** "Ayrıntılar" of something. Built later. */
+  /** "Ayrıntılar" of an answer, by the answer's id. */
   details: { about: string };
+  /** A numbered mark or chip of an answer: its source line (the proof). */
+  proof: { answerId: string; n: number };
 };
 export type PanelKind = keyof PanelPayloads;
 

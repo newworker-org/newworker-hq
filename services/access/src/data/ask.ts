@@ -8,11 +8,29 @@
 // - A question's text, and a question back with its choices, go only to its asker and a Yönetici (in wave 2,
 //   the role "founder"). People are not part of the seal: code holds that rule, with tests.
 // - SQL takes parameters only. The filters are parameters too, never pieces of text.
-// - No engine logic here: nothing queues a task, nothing calls a model.
+// - No engine logic here: nothing calls a model. queueTurn writes the Answerer's task through queueAnswer, the
+//   same task input the exam's queue writes (the measure guard, test/db/ask-guard.ts); the loop runs it.
 
-import type { AnswerState, AskBackView, ConversationLine, MarkView, TurnLine } from "@hq/contracts";
+import type {
+  AnswerState,
+  AskBackView,
+  answerReply,
+  askStep,
+  ConversationLine,
+  MarkView,
+  RecordKind,
+  STARTER_FROM,
+  TaskState,
+  TurnLine,
+} from "@hq/contracts";
+import type { z } from "zod";
 import { CAPITALS, LATIN_FROM, LATIN_TO, SMALLS } from "../work/fold.js";
-import type { Tx } from "./tx.js";
+import { queueAnswer } from "./answer.js";
+import { inBrain, type Tx } from "./tx.js";
+
+type AnswerReply = z.infer<typeof answerReply>;
+type AskStep = z.infer<typeof askStep>;
+type StarterFrom = (typeof STARTER_FROM)[number];
 
 /** Who is asking: their person id, and whether they are a Yönetici (role founder in wave 2). */
 export type Viewer = { id: string; admin: boolean };
@@ -538,4 +556,350 @@ export async function stepsToday(tx: Tx, now: Date): Promise<{ day: string; line
   const row = rows[0];
   if (!row) throw new Error("the day was not worked out");
   return row;
+}
+
+// ---------- asking: a turn, its answer, its steps, the starters ----------
+
+/** asked_as until wave 5 (api.md): level 4, and every area of the Brain's kind, in screen order. */
+export async function askedAsOf(
+  tx: Tx,
+  brainId: string,
+): Promise<{ level: number; sections: string[] }> {
+  const rows = await tx.query<{ code: string }>(
+    `select s.code from section s join brain b on b.kind = s.brain_kind
+      where b.id = $1 order by s.pos, s.code`,
+    [brainId],
+  );
+  return { level: 4, sections: rows.map((r) => r.code) };
+}
+
+export type QueueTurnResult =
+  | { kind: "queued"; task_id: string; answer_id: string; conversation_id: string; turn: number }
+  | { kind: "not_found" }
+  | { kind: "not_allowed" };
+
+/**
+ * One turn: a new conversation (turn 1) or the next turn of the asker's own one, and the Answerer's task with its
+ * answer row, all in one piece of work. The task and the row are written by queueAnswer exactly as for a
+ * question with no conversation; then the row gets its conversation, turn and asked_as. So the task input is the
+ * exam's ({answer_id, asked_by, asked_as}) on every turn: earlier turns are not sent yet (the engine line's).
+ * Two asks at once in one conversation wait for each other on a lock held to the end of the piece of work, so
+ * each gets its own turn number (call: a lock in place of the retry the lines note names).
+ */
+export async function queueTurn(
+  tx: Tx,
+  brainId: string,
+  input: { question: string; personId: string; conversationId: string | null; budgetUsd: string },
+): Promise<QueueTurnResult> {
+  let conversationId = input.conversationId;
+  let turn = 1;
+  if (conversationId === null) {
+    const made = await tx.query<{ id: string }>(
+      "insert into conversation (brain_id, started_by) values ($1, $2) returning id::text",
+      [brainId, input.personId],
+    );
+    conversationId = made[0]?.id ?? null;
+    if (conversationId === null) throw new Error("the conversation was not written");
+  } else {
+    const found = await tx.query<{ started_by: string }>(
+      "select started_by::text from conversation where brain_id = $1 and id = $2",
+      [brainId, conversationId],
+    );
+    const head = found[0];
+    if (!head) return { kind: "not_found" };
+    if (head.started_by !== input.personId) return { kind: "not_allowed" };
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [conversationId]);
+    const last = await tx.query<{ turn: number | null }>(
+      `select max(a.turn) as turn from answer a
+        where a.brain_id = $1 and a.conversation_id = $2 and a.conversation_id is not null`,
+      [brainId, conversationId],
+    );
+    turn = (last[0]?.turn ?? 0) + 1;
+  }
+  const askedAs = await askedAsOf(tx, brainId);
+  const queued = await queueAnswer(
+    tx,
+    brainId,
+    { question: input.question, asked_by: input.personId, asked_as: askedAs },
+    input.budgetUsd,
+  );
+  // queueAnswer names no Brain when it ends, so the row is changed with the Brain named again.
+  const placed = await inBrain(tx, brainId, () =>
+    tx.query(
+      `update answer set conversation_id = $3, turn = $4, asked_as_level = $5, asked_as_sections = $6::text[]
+        where brain_id = $1 and id = $2 and conversation_id is null returning id`,
+      [brainId, queued.answer, conversationId, turn, askedAs.level, askedAs.sections],
+    ),
+  );
+  if (placed.length !== 1) throw new Error("the turn was not written on its answer");
+  return {
+    kind: "queued",
+    task_id: queued.task,
+    answer_id: queued.answer,
+    conversation_id: conversationId,
+    turn,
+  };
+}
+
+type AnswerRow = {
+  id: string;
+  task_id: string;
+  conversation_id: string;
+  turn: number;
+  question: string;
+  asked_by: string | null;
+  asked_by_name: string | null;
+  asked_at: Date;
+  task_state: string;
+  known: {
+    n?: number;
+    sentence?: string;
+    facts?: string[];
+    passages?: { id: string; quote: string }[];
+  }[];
+  thinking: string | null;
+  unchecked: unknown[];
+  found: boolean;
+  ms_total: number | null;
+  oldest_fact: string | null;
+  level: number;
+  searched: number | null;
+  from_kept: boolean;
+  seen: number;
+  used: number;
+  cost_usd: string;
+  changed_at: Date | null;
+};
+
+/** A line of the unchecked list: the engine line writes {sentence, why}; a plain string is taken as it is. */
+const uncheckedText = (u: unknown): string =>
+  typeof u === "string"
+    ? u
+    : u !== null &&
+        typeof u === "object" &&
+        typeof (u as { sentence?: unknown }).sentence === "string"
+      ? (u as { sentence: string }).sentence
+      : "";
+
+export type AnswerReadResult =
+  | { kind: "ok"; answer: AnswerReply["answer"] }
+  | { kind: "not_found" }
+  | { kind: "not_allowed" };
+
+/**
+ * One turn's answer, whole, with its sources under it: each passage a Known sentence quotes, numbered [1] to [n]
+ * in the order the sentences first quote them, with its record. Only a turn; only its asker or a Yönetici.
+ */
+export async function answerOf(
+  tx: Tx,
+  brainId: string,
+  viewer: Viewer,
+  answerId: string,
+): Promise<AnswerReadResult> {
+  const rows = await tx.query<AnswerRow>(
+    `select a.id::text, a.task_id::text, a.conversation_id::text, a.turn, a.question,
+            a.asked_by::text as asked_by, p.name as asked_by_name, a.created_at as asked_at,
+            t.state as task_state, a.known, a.thinking, a.unchecked, a.found, a.ms_total,
+            a.oldest_fact::text, a.sensitivity::int as level, a.searched, a.from_kept,
+            (select count(*)::int from answer_fact f
+              where f.brain_id = a.brain_id and f.answer_id = a.id and f.use = 'seen') as seen,
+            (select count(distinct f.claim_id)::int from answer_fact f
+              where f.brain_id = a.brain_id and f.answer_id = a.id and f.use = 'used') as used,
+            (select coalesce(sum(s.cost_usd), 0)::text from run_step s where s.task_id = a.task_id) as cost_usd,
+            (select max(c.retired_at) from answer_fact f
+               join claim c on c.brain_id = f.brain_id and c.id = f.claim_id
+              where f.brain_id = a.brain_id and f.answer_id = a.id and c.retired_at > a.created_at) as changed_at
+       from answer a join task t on t.id = a.task_id
+       left join person p on p.id = a.asked_by
+      where a.brain_id = $1 and a.id = $2 and a.conversation_id is not null`,
+    [brainId, answerId],
+  );
+  const row = rows[0];
+  if (!row) return { kind: "not_found" };
+  if (!mayRead(viewer, row.asked_by)) return { kind: "not_allowed" };
+  const order: string[] = [];
+  for (const k of row.known) {
+    for (const p of k.passages ?? []) if (!order.includes(p.id)) order.push(p.id);
+  }
+  const passages =
+    order.length === 0
+      ? []
+      : await tx.query<{ id: string; record_id: string; title: string; kind: RecordKind }>(
+          `select p.id::text, r.id::text as record_id, r.title, r.kind from passage p
+             join record r on r.brain_id = p.brain_id and r.id = p.record_id
+            where p.brain_id = $1 and p.id = any($2::uuid[])`,
+          [brainId, order],
+        );
+  const byId = new Map(passages.map((p) => [p.id, p]));
+  const quoteOf = (id: string) =>
+    row.known.flatMap((k) => k.passages ?? []).find((p) => p.id === id)?.quote ?? null;
+  const sources = order.flatMap((id) => {
+    const p = byId.get(id);
+    return p
+      ? [
+          {
+            record_id: p.record_id,
+            passage_id: id,
+            title: p.title,
+            kind: p.kind,
+            quote: quoteOf(id),
+          },
+        ]
+      : [];
+  });
+  const numbered = sources.map((s, i) => ({ n: i + 1, ...s }));
+  const numberOf = new Map(numbered.map((s) => [s.passage_id, s.n]));
+  const marks = await tx.query<MarkRow>(
+    `select ${MARK_COLUMNS} from mark m join person p on p.id = m.by_person
+      where m.brain_id = $1 and m.answer_id = $2 and ${STANDS} order by m.at, m.id`,
+    [brainId, answerId],
+  );
+  const keep = marks.find((m) => m.kind === "keep");
+  return {
+    kind: "ok",
+    answer: {
+      id: row.id,
+      task_id: row.task_id,
+      conversation_id: row.conversation_id,
+      turn: row.turn,
+      question: row.question,
+      asked_by: row.asked_by === null ? null : { id: row.asked_by, name: row.asked_by_name ?? "" },
+      asked_at: row.asked_at.toISOString(),
+      state: answerState(row.task_state),
+      known: row.known.map((k, i) => ({
+        n: k.n ?? i,
+        sentence: k.sentence ?? "",
+        facts: k.facts ?? [],
+        sources: [...new Set((k.passages ?? []).flatMap((p) => numberOf.get(p.id) ?? []))],
+      })),
+      thinking: (row.thinking ?? "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0),
+      unchecked: row.unchecked.map(uncheckedText).filter((l) => l.length > 0),
+      found: row.found,
+      sources: numbered,
+      ms_total: row.ms_total,
+      oldest_fact: row.oldest_fact,
+      level: row.level,
+      seen: row.seen,
+      used: row.used,
+      searched: row.searched,
+      cost_usd: Number(row.cost_usd),
+      from_kept: row.from_kept,
+      kept: keep ? markView(keep) : null,
+      changed_at: row.changed_at?.toISOString() ?? null,
+      flags: marks.filter((m) => m.kind === "flag").map(markView),
+      ask_back: await askBackView(tx, brainId, answerId),
+    },
+  };
+}
+
+/** The most steps one read sends. */
+export const STEPS_LIMIT = 200;
+
+/**
+ * The steps of an Ask's task after number "after", oldest first. Only the task of a turn in this Brain: any other
+ * task answers null, as if it were not there. Steps carry no content (events.md), so no text rule applies.
+ */
+export async function askSteps(
+  tx: Tx,
+  brainId: string,
+  taskId: string,
+  after: number,
+): Promise<{ state: TaskState; steps: AskStep[] } | null> {
+  const tasks = await tx.query<{ state: TaskState }>(
+    `select t.state from task t
+      where t.id = $2 and t.brain_id = $1
+        and exists (select from answer a where a.brain_id = $1 and a.task_id = t.id
+                      and a.conversation_id is not null)`,
+    [brainId, taskId],
+  );
+  const task = tasks[0];
+  if (!task) return null;
+  const steps = await tx.query<{
+    n: number;
+    verb: string;
+    target: string | null;
+    state: AskStep["state"];
+    model: string | null;
+    ms: number | null;
+    cost_usd: string;
+    error: string | null;
+    at: Date;
+  }>(
+    `select n, verb, target, state, model, ms, cost_usd::text, error, at from run_step
+      where task_id = $1 and n > $2 order by n limit $3`,
+    [taskId, after, STEPS_LIMIT],
+  );
+  return {
+    state: task.state,
+    steps: steps.map((s) => ({ ...s, cost_usd: Number(s.cost_usd), at: s.at.toISOString() })),
+  };
+}
+
+export type StarterPick = {
+  from: StarterFrom;
+  ref: { kind: "thing" | "record" | "claim"; id: string };
+  /** The name, title or short line the starter's text is made from (src/starters.ts). */
+  name: string;
+};
+
+/**
+ * What the starters are made from, by code, no model (api.md, GET starters): the thing turns used most, the newest
+ * source, a fact in a live clash, the newest hole, and the thing with the most checked facts. "empty": the Brain
+ * has no source yet. Live facts only; every pick is one the "us" view may see (level 4, every area).
+ */
+export async function starterPicks(
+  tx: Tx,
+  brainId: string,
+): Promise<{ picks: StarterPick[]; empty: boolean }> {
+  const any = await tx.query("select 1 from record where brain_id = $1 limit 1", [brainId]);
+  if (any.length === 0) return { picks: [], empty: true };
+  const picks: StarterPick[] = [];
+  const one = async (from: StarterFrom, kind: StarterPick["ref"]["kind"], sql: string) => {
+    const rows = await tx.query<{ id: string; name: string }>(sql, [brainId]);
+    const r = rows[0];
+    if (r && r.name.trim().length > 0) picks.push({ from, ref: { kind, id: r.id }, name: r.name });
+  };
+  await one(
+    "most_used",
+    "thing",
+    `select t.id::text, t.name from answer_fact f
+       join answer a on a.brain_id = f.brain_id and a.id = f.answer_id and a.conversation_id is not null
+       join claim c on c.brain_id = f.brain_id and c.id = f.claim_id
+       join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+      where f.brain_id = $1 and f.use = 'used' and c.state = 'live' and t.merged_into is null
+      group by t.id, t.name order by count(*) desc, t.name limit 1`,
+  );
+  await one(
+    "newest_source",
+    "record",
+    `select id::text, title as name from record
+      where brain_id = $1 and state = 'parsed' order by fetched_at desc, id limit 1`,
+  );
+  await one(
+    "clash",
+    "claim",
+    `select a.id::text, a.short as name from claim_tie t
+       join claim a on a.brain_id = t.brain_id and a.id = t.from_id
+       join claim b on b.brain_id = t.brain_id and b.id = t.to_id
+      where t.brain_id = $1 and t.tie = 'clashes' and a.state = 'live' and b.state = 'live'
+      order by a.created_at desc, a.id limit 1`,
+  );
+  await one(
+    "newest_gap",
+    "claim",
+    `select id::text, short as name from claim
+      where brain_id = $1 and kind = 'gap' and state = 'live' order by created_at desc, id limit 1`,
+  );
+  await one(
+    "most_checked",
+    "thing",
+    `select t.id::text, t.name from claim c join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+      where c.brain_id = $1 and c.state = 'live' and c.trust in ('checked', 'confirmed')
+        and t.merged_into is null
+      group by t.id, t.name order by count(*) desc, t.name limit 1`,
+  );
+  return { picks, empty: false };
 }

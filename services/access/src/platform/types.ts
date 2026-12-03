@@ -83,6 +83,14 @@ export interface Cards {
   get(worker: string): Promise<WorkerCard | null>;
 }
 
+/**
+ * Runs the Answerer's task of one Ask, after POST ask has queued it (src/work/ask-runner.ts on Node). It answers
+ * at once and runs on its own; the promise ends when the task has ended, for tests.
+ */
+export interface AskRunner {
+  start(taskId: string): Promise<unknown>;
+}
+
 export interface Platform {
   settings: Settings;
   /** The pool that signs in as hq_access (ACCESS_DATABASE_URL). Never the owner. */
@@ -96,4 +104,9 @@ export interface Platform {
   files: FileStore;
   /** One line for the service's log. Never a token, a cookie or a password. */
   log: (line: string) => void;
+  /**
+   * Who runs an Ask's Answerer. Missing or null: no model key is set here (or, on the Worker, no runner is built
+   * yet: the machine for it is task 2.4a), so POST ask answers 503 model_down and queues nothing.
+   */
+  asks?: AskRunner | null;
 }
