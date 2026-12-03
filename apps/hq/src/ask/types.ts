@@ -37,7 +37,15 @@ export type Turn = {
    * it was still working: the screen offers "Tekrar dene" instead of waiting for ever.
    */
   waitEnded?: true;
+  /**
+   * Not in the contract. Following this answer was refused (401, 403 or 404): the turn ends with a plain line, and
+   * the field is free. Set together with waitEnded.
+   */
+  lost?: Lost;
 };
+
+/** Why following an answer stopped for good: the failure codes of GET answers/:id. */
+export type Lost = "not_signed_in" | "not_allowed" | "not_found";
 
 /** Asking may be paused: the model is down (state 6) or the month's budget is reached (state 7). */
 export type Asking = "ok" | "model_down" | "budget_reached";

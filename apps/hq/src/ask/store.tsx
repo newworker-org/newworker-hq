@@ -39,6 +39,7 @@ import type {
   Asking,
   Conversation,
   FlagReason,
+  Lost,
   Recording,
   Starter,
   Step,
@@ -69,6 +70,25 @@ export const tapLimit = { ms: TAP_LIMIT_MS };
 /** The id of the turn shown while the next turn after a tap is awaited. It is replaced by the real one. */
 const WAITING = "tap-next-";
 
+/** The plain line a turn ends with when following it is refused (spot check sc2, point 3). */
+export const LOST: Record<Lost, string> = {
+  not_signed_in: "Oturumun süresi doldu. Yeniden giriş yapın.",
+  not_allowed: "Bu Beyin'de bu cevabı görme izniniz yok.",
+  not_found: "Bu cevap artık yok.",
+};
+/** Said under the conversation when a new question waits for the one before it (one paid ask at a time). */
+export const STILL_WORKING = "Önceki soru hâlâ cevaplanıyor. Yazdığınız burada duruyor.";
+/** Said when the screen could not look whether the question before it still runs: nothing was asked. */
+export const NO_LOOK = "Önceki soruya bakılamadı. Yazdığınız burada duruyor, yeniden deneyin.";
+
+function lostOf(error: unknown): Lost | null {
+  const code = failureCode(error);
+  return code === "not_found" || code === "not_allowed" || code === "not_signed_in" ? code : null;
+}
+
+/** A turn whose paid task may still be queued or running: working, and not refused (a wait that ran out counts). */
+const mayRun = (t: Turn) => t.answer.state === "working" && t.lost === undefined;
+
 const clock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Istanbul" });
 
 const ME = { id: "00000000-0000-4000-8000-000000000001", name: "Örnek Kişi" };
@@ -98,6 +118,8 @@ export type Ask = {
   /** How many older turns are not loaded yet. */
   older: number;
   busy: boolean;
+  /** One short sentence when a new question waits for the previous one, else null. */
+  notice: string | null;
   draft: string;
   selected: string | null;
   openSteps: ReadonlySet<string>;
@@ -258,6 +280,7 @@ export function AskProvider({ children }: { children: ReactNode }) {
   const [liveAsking, setLiveAsking] = useState<Asking>("ok");
   /** A question on its way to POST ask: nothing more goes until it is answered. */
   const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
@@ -373,8 +396,12 @@ export function AskProvider({ children }: { children: ReactNode }) {
             return;
           }
         } catch (error) {
-          const code = failureCode(error);
-          if (code === "not_found" || code === "not_allowed" || code === "not_signed_in") return;
+          const lost = lostOf(error);
+          if (lost !== null) {
+            // The turn ends with a plain line and frees the field (spot check sc2, point 3).
+            changeTurn(conversation, answerId, (t) => ({ ...t, waitEnded: true, lost }));
+            return;
+          }
         }
         if (Date.now() - started < pollLimit.ms) again();
         else changeTurn(conversation, answerId, (t) => ({ ...t, waitEnded: true }));
@@ -382,6 +409,82 @@ export function AskProvider({ children }: { children: ReactNode }) {
       again();
     },
     [changeTurn, queries],
+  );
+
+  /**
+   * The one money rule (page 4b, task 1): while a paid task of this conversation may still be queued or running
+   * (also after its wait ran out, and the turn awaited after a tap), nothing posts another ask. send and retry both
+   * ask this first. It looks once at that turn: "following" when it still runs (the screen follows it again),
+   * "shown" when it ended meanwhile (the screen now shows how it ended), "free" when no turn can still be answered.
+   */
+  const settle = useCallback(
+    async (
+      brain: string,
+      conversation: string,
+      list: Turn[],
+    ): Promise<"free" | "shown" | "following" | "unknown"> => {
+      /** Shows a turn the server holds in place of `replacing` (or after the others), and follows it. */
+      const adopt = async (answerId: string, replacing?: string) => {
+        const { answer } = await api.answer(brain, answerId);
+        setByConversation((all) => ({
+          ...all,
+          [conversation]: [
+            ...(all[conversation] ?? []).filter((t) => t.answer.id !== replacing),
+            { answer, steps: [] },
+          ],
+        }));
+        setSelected(answer.id);
+        void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
+        follow(brain, conversation, answer.id, answer.task_id);
+        return answer.state === "working" ? "following" : "shown";
+      };
+      const open = list.find(mayRun);
+      if (open === undefined) {
+        // No turn asked in this tab may run. The conversation may still have one (opened from the history, or
+        // after a reload): its newest turn says so.
+        try {
+          const line = (await api.turns(brain, conversation, 1)).turns[0];
+          if (line === undefined || line.state !== "working") return "free";
+          if (list.some((t) => t.answer.id === line.answer_id)) return "free";
+          return await adopt(line.answer_id);
+        } catch (error) {
+          return lostOf(error) !== null ? "free" : "unknown";
+        }
+      }
+      const id = open.answer.id;
+      try {
+        if (id.startsWith(WAITING)) {
+          // After a tap: the engine's next turn may be queued already. Look for it before anything is asked.
+          const line = (await api.turns(brain, conversation, 1)).turns[0];
+          if (line === undefined || line.turn < (open.answer.turn ?? 1)) {
+            // None came, so none is queued: asking again makes the real next turn.
+            setByConversation((all) => ({
+              ...all,
+              [conversation]: (all[conversation] ?? []).filter((t) => t.answer.id !== id),
+            }));
+            return "free";
+          }
+          return await adopt(line.answer_id, id);
+        }
+        const { answer } = await api.answer(brain, id);
+        changeTurn(conversation, id, ({ waitEnded: _, ...t }) => ({ ...t, answer }));
+        follow(brain, conversation, id, open.answer.task_id);
+        return answer.state === "working" ? "following" : "shown";
+      } catch (error) {
+        const lost = lostOf(error);
+        if (lost !== null) {
+          changeTurn(conversation, id, (t) => ({ ...t, waitEnded: true, lost }));
+          return "free";
+        }
+        // After a tap nothing can be followed: say plainly that the look failed, and ask nothing.
+        if (id.startsWith(WAITING)) return "unknown";
+        // Not known: the task may still run, so it is followed again and nothing is asked.
+        changeTurn(conversation, id, ({ waitEnded: _, ...t }) => t);
+        follow(brain, conversation, id, open.answer.task_id);
+        return "following";
+      }
+    },
+    [changeTurn, follow, queries],
   );
 
   /** Production: the question goes to POST ask; the turn shows at once, working, and is followed. */
@@ -439,6 +542,11 @@ export function AskProvider({ children }: { children: ReactNode }) {
 
   const asking = live ? liveAsking : rec.asking;
 
+  // The sentence goes once the question before it no longer runs (or another conversation is open).
+  useEffect(() => {
+    if (!turns.some((t) => t.answer.state === "working" && t.waitEnded !== true)) setNotice(null);
+  }, [turns]);
+
   // Coming back to the window lifts a pause at once: the next Gönder asks the access service again.
   useEffect(() => {
     if (!live || liveAsking === "ok") return;
@@ -451,7 +559,20 @@ export function AskProvider({ children }: { children: ReactNode }) {
     (text: string): boolean => {
       const question = text.trim();
       if (question === "" || busy || asking !== "ok" || rec.loading) return false;
-      if (live) return sendLive(question);
+      if (live) {
+        if (slug === undefined || conversationId === null) return sendLive(question);
+        const [brain, conversation] = [slug, conversationId];
+        setSending(true);
+        setNotice(null);
+        void settle(brain, conversation, turns).then((now) => {
+          setSending(false);
+          if (now === "free" || now === "shown") return void sendLive(question);
+          // The question before it still runs (or could not be looked at): say so, and keep the typed text.
+          setNotice(now === "following" ? STILL_WORKING : NO_LOOK);
+          setDraft((text) => (text.trim() === "" ? question : text));
+        });
+        return true;
+      }
       const sampleAnswer = recorded.current?.sampleAnswer;
       if (sampleAnswer === undefined) return false;
       const id = ++counter.current;
@@ -507,6 +628,9 @@ export function AskProvider({ children }: { children: ReactNode }) {
       rec.today,
       run,
       sendLive,
+      settle,
+      slug,
+      turns,
     ],
   );
 
@@ -516,31 +640,17 @@ export function AskProvider({ children }: { children: ReactNode }) {
       const turn = turns.find((t) => t.answer.id === answerId);
       if (turn === undefined) return;
       if (live) {
-        // The wait ran out while the task was still queued or working: it may still be answered, and a
-        // new POST ask would pay for the same question twice (spot check sc2, point 1). Follow the same
-        // answer again instead. Only a task that ended (failed, stopped) is asked again.
-        if (
-          turn.waitEnded === true &&
-          turn.answer.state === "working" &&
-          !answerId.startsWith(WAITING) &&
-          slug !== undefined
-        ) {
-          changeTurn(conversationId, answerId, (t) => {
-            const { waitEnded: _, ...rest } = t;
-            return rest;
-          });
-          follow(slug, conversationId, answerId, turn.answer.task_id);
-          return;
-        }
-        // Asking again is a new turn of the same question (call).
-        // A turn that only waited for the next turn after a tap is dropped: asking again makes a real one.
-        if (answerId.startsWith(WAITING)) {
-          setByConversation((all) => ({
-            ...all,
-            [conversationId]: (all[conversationId] ?? []).filter((t) => t.answer.id !== answerId),
-          }));
-        }
-        send(turn.answer.question);
+        // Asking again is a new turn of the same question (call), and only when no task of this conversation can
+        // still be answered: a wait that ran out is followed again, a tap's next turn is looked up first.
+        if (slug === undefined || asking !== "ok") return;
+        const [brain, conversation] = [slug, conversationId];
+        setSending(true);
+        setNotice(null);
+        void settle(brain, conversation, turns).then((now) => {
+          setSending(false);
+          if (now === "free") sendLive(turn.answer.question);
+          if (now === "unknown") setNotice(NO_LOOK);
+        });
         return;
       }
       changeTurn(conversationId, answerId, (t) => ({
@@ -557,7 +667,7 @@ export function AskProvider({ children }: { children: ReactNode }) {
         ++counter.current,
       );
     },
-    [busy, changeTurn, conversationId, follow, run, send, slug, turns],
+    [asking, busy, changeTurn, conversationId, run, sendLive, settle, slug, turns],
   );
 
   const setLast = (answerId: string, last: Local["last"], notSaved = false) =>
@@ -765,10 +875,10 @@ export function AskProvider({ children }: { children: ReactNode }) {
             return;
           }
         } catch (error) {
-          const code = failureCode(error);
-          if (code === "not_found" || code === "not_allowed" || code === "not_signed_in") {
-            // The waiting turn must not stay "working" for ever: it ends as a wait that ran out.
-            changeTurn(conversation, waitId, (t) => ({ ...t, waitEnded: true }));
+          const lost = lostOf(error);
+          if (lost !== null) {
+            // The waiting turn must not stay "working" for ever: it ends with a plain line.
+            changeTurn(conversation, waitId, (t) => ({ ...t, waitEnded: true, lost }));
             return;
           }
         }
@@ -913,6 +1023,7 @@ export function AskProvider({ children }: { children: ReactNode }) {
       : [],
     older: live ? (turned?.older ?? 0) : older.length,
     busy,
+    notice,
     draft,
     selected: current,
     openSteps,
