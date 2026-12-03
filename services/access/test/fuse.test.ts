@@ -134,6 +134,7 @@ describe("config/search.yaml", () => {
       quoteFallback: false,
       directAnswer: false,
       noSayEmpty: false,
+      answerShape: false,
       ownerLift: 0,
       timeLift: 0,
       ownerTag: false,

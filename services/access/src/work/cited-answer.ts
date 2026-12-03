@@ -9,6 +9,7 @@ import {
   amountsOf,
   type FactText,
   type Mismatch,
+  otherLanguage,
   type Problem,
   sentenceMismatch,
   unitWord,
@@ -49,16 +50,28 @@ export const COUNT_RULE =
 export const DIRECT_ANSWER =
   "If the documents do not say what the question asks, your first sentence says only that the files do not say, without a citation, and you add nothing about another year, another company or a nearby subject. Otherwise begin with the direct answer to the question: one sentence in Turkish that carries its citation, with no heading and no uncited line before it.";
 
+/**
+ * Task A20r (only with the `answer_shape` switch): the shape of the answer, page 20r. It holds what DIRECT_ANSWER asks
+ * (the "files do not say" first sentence, then the direct answer first), so it takes that line's place: said once.
+ */
+export const ANSWER_SHAPE =
+  "If the documents do not say what the question asks, your first sentence says only that the files do not say, without a citation, and you stop there: nothing about another year, another company or a nearby subject. Otherwise shape the answer like this. The first sentence answers the question directly (yes or no, the number, the name): one Turkish sentence of less than 200 characters that carries its citation, with no heading and no uncited line before it. Then at most three more Turkish sentences, joined to it and to each other as one short answer, each with its citation, only what helps the answer. Write each sentence in your own Turkish words: put a document's English into Turkish, and keep every number, date, unit and name exactly as the document writes it. Never use a quote as a sentence, and never write a cut sentence, a table cell or a label.";
+
 /** The system text of the answer call: ANSWER_SYSTEM, and one more line for each switch that is on. */
 export function answerSystem(
-  search: { ownerTag?: boolean; countRule?: boolean; directAnswer?: boolean },
+  search: {
+    ownerTag?: boolean;
+    countRule?: boolean;
+    directAnswer?: boolean;
+    answerShape?: boolean;
+  },
   ownerRule: string,
 ): string {
   return [
     ANSWER_SYSTEM,
     ...(search.ownerTag ? [ownerRule] : []),
     ...(search.countRule ? [COUNT_RULE] : []),
-    ...(search.directAnswer ? [DIRECT_ANSWER] : []),
+    ...(search.answerShape ? [ANSWER_SHAPE] : search.directAnswer ? [DIRECT_ANSWER] : []),
   ].join("\n");
 }
 
@@ -115,6 +128,8 @@ export type ReadCounts = {
   fallback_skipped?: Record<string, number>;
   /** Task A20j, only while `no_say_empty` is on: sentences moved from Known to refused because the first block says the files do not say. */
   no_say_emptied?: number;
+  /** Task A20r, only while `answer_shape` is on: cited sentences in another language than their quotes, checked as such. */
+  translated?: number;
 };
 
 /** Task A20f: the refusals that may fall back to the quote. The number is right; a word beside it is not. */
@@ -270,7 +285,12 @@ export function readCited(
   content: readonly ReplyBlock[],
   sent: readonly SentPassage[],
   facts: readonly PassageFact[],
-  options: { countRule: boolean; quoteFallback?: boolean; noSayEmpty?: boolean } = {
+  options: {
+    countRule: boolean;
+    quoteFallback?: boolean;
+    noSayEmpty?: boolean;
+    answerShape?: boolean;
+  } = {
     countRule: false,
   },
 ): Reading {
@@ -289,6 +309,7 @@ export function readCited(
     says_files_do_not_say: false,
     ...(options.quoteFallback ? { fallback: 0, fallback_skipped: {} } : {}),
     ...(options.noSayEmpty ? { no_say_emptied: 0 } : {}),
+    ...(options.answerShape ? { translated: 0 } : {}),
   };
   const skipped = (why: string) => {
     const s = counts.fallback_skipped as Record<string, number>;
@@ -351,12 +372,26 @@ export function readCited(
     const cites = [...new Set(quotes.map((q) => q.passage))];
     // The places of replaced facts are left out: a number of an old statement makes nothing Known.
     const wide = cites.map((c) => `${c.title} ${bodyWithoutReplaced(c)}`).join(" ");
+    // Task A20r, only with `answer_shape`: a sentence in another language than its quotes (Turkish from English) is
+    // checked on its numbers, dates, units, names, hedged or not, and denies or not (answer-check.ts); and there a
+    // name or a denial that does not match refuses, since nothing else is left to hold the sentence to its quote.
+    const translated =
+      options.answerShape === true &&
+      otherLanguage(
+        sentence,
+        quotes.map((q) => q.text),
+      );
+    if (translated) (counts as { translated: number }).translated += 1;
     const against = (text: string) =>
-      sentenceMismatch({ sentence: lowerFirst(sentence, text), facts: [evidence(text)] });
+      sentenceMismatch({
+        sentence: lowerFirst(sentence, text),
+        facts: [evidence(text)],
+        ...(translated ? { translated: true } : {}),
+      });
     // Only a name or a denial is soft. A dropped hedge reads like a denial in problemKind, but the
     // check says it is a hedge, and that refuses.
     const hard = (p: Problem | null) =>
-      p !== null && !(p.kind === "other" && SOFT.has(problemKind(p.why)));
+      p !== null && (translated || !(p.kind === "other" && SOFT.has(problemKind(p.why))));
     // The old name of a refusal by its kind of check: number or date.
     const label = (p: Problem) =>
       p.kind === "other" || p.kind === "sum"
@@ -365,7 +400,9 @@ export function readCited(
           ? "date"
           : "number";
     let found = against(held);
-    if (hard(found)) found = against(wide);
+    // A translated sentence is held to its quotes only: with the word beside a number not compared, a number or
+    // year from elsewhere in the passage would say nothing about what the quote says.
+    if (hard(found) && !translated) found = against(wide);
     // Task P10: a count is not written in a file. It passes when it equals the distinct rows the sentence cites,
     // and everything else in the sentence still passes the check.
     let countedRows: number | undefined;
@@ -373,9 +410,13 @@ export function readCited(
       const stated = statedCount(sentence, citedRows(quotes));
       if (stated !== null) {
         const without = (text: string) =>
-          sentenceMismatch({ sentence: lowerFirst(stated.without, text), facts: [evidence(text)] });
+          sentenceMismatch({
+            sentence: lowerFirst(stated.without, text),
+            facts: [evidence(text)],
+            ...(translated ? { translated: true } : {}),
+          });
         let again = without(held);
-        if (hard(again)) again = without(wide);
+        if (hard(again) && !translated) again = without(wide);
         if (!hard(again)) {
           found = again;
           countedRows = citedRows(quotes);

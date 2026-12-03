@@ -35,6 +35,12 @@ export type SearchConfig = {
   directAnswer: boolean;
   /** Task A20j: a reply whose first text block is uncited and says the files do not say it leaves Known empty. Off as shipped. */
   noSayEmpty: boolean;
+  /**
+   * Task A20r: the answer prompt gets ANSWER_SHAPE (work/cited-answer.ts) in place of DIRECT_ANSWER, and a sentence put
+   * into Turkish from an English quote is checked without the word beside a number (answer-check.ts,
+   * translatedProblem). Off as shipped.
+   */
+  answerShape: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
   /** Task R19b: the date lift of passages whose stated date is in the window the question's time words name. 0 = off. */
@@ -81,6 +87,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   quoteFallback: false,
   directAnswer: false,
   noSayEmpty: false,
+  answerShape: false,
   ownerLift: 0,
   timeLift: 0,
   ownerTag: false,
