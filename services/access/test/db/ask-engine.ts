@@ -9,6 +9,7 @@ import { answerReply, apiError, askReply, startersReply, stepsReply } from "@hq/
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createExamData, type ExamData } from "../../src/data/exam.js";
 import { createData, type Data } from "../../src/data/index.js";
+import { monthWindow } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { AskRunner } from "../../src/platform/types.js";
 import { askRunner } from "../../src/work/ask-runner.js";
@@ -280,10 +281,10 @@ export function askEngineTests() {
           });
           try {
             const queued = askReply.parse((await askAs(late, slug, { question: "Soru?" })).json);
-            const spent = await asOwner<{ month: string }>(
-              "select coalesce(sum(cost_usd), 0)::text as month from run_step",
-            );
-            await asOwner("update budget set usd = $1 where scope = 'month'", [spent[0]?.month]);
+            // The cap set to what the runner's month has spent and holds now, as the wrapper counts it:
+            // no room for even the smallest call. Steps other test files write only take more room.
+            const spent = await data.monthSpend(monthWindow(guardClock().now()));
+            await asOwner("update budget set usd = $1 where scope = 'month'", [spent.month]);
             await r.asks.start(queued.task_id);
             const read = answerReply.parse(
               (await h.call(`/api/brains/${slug}/answers/${queued.answer_id}`)).json,
