@@ -41,13 +41,13 @@ function BrainLine() {
   const counts = useQuery({
     queryKey: ["ask", "counts", ask.brain],
     queryFn: () => api.counts(ask.brain as string),
-    enabled: ask.live && ask.brain !== undefined,
+    enabled: ask.brain !== undefined,
   }).data;
   return (
     <div data-rail-brain="" className="mt-auto flex-none p-3 text-[12px] text-grey-5">
       <b className="block truncate text-[13px] font-medium text-grey-6">{name}</b>
       {counts && (
-        <span className="num">
+        <span className="tabular-nums">
           {n(counts.facts)} bilgi · {n(counts.checked)} doğrulanmış
         </span>
       )}

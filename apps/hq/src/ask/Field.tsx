@@ -79,7 +79,7 @@ function BrainPick() {
                     className="grid w-full cursor-pointer grid-cols-[1fr_auto_18px] items-baseline gap-x-3 gap-y-1 px-3.5 py-2.5 text-left outline-none data-[highlighted]:bg-grey-3"
                   >
                     <b className="truncate text-[14px] font-medium text-paper">{b.name}</b>
-                    <em className="num col-start-2 row-start-1 text-[12px] not-italic text-grey-6">
+                    <em className="col-start-2 tabular-nums row-start-1 text-[12px] not-italic text-grey-6">
                       {b.claims.toLocaleString("tr-TR")} bilgi
                     </em>
                     <Menu.RadioItemIndicator className="col-start-3 row-span-2 row-start-1 self-center text-paper">
