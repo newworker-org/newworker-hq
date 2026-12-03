@@ -14,7 +14,7 @@ import type { LoopDeps } from "../work/run.js";
 import { readMadeUpPrompt } from "../work/search-config.js";
 import { REWRITE_INSTRUCTIONS } from "../work/search-prep.js";
 import { readQuestions, refusedPath } from "./file.js";
-import { labelOf } from "./ranks.js";
+import { labelOf, quantiles } from "./ranks.js";
 import { estimateOf, sortPrice, wouldPassCap } from "./resort.js";
 import { capStop, type Parts, start } from "./run.js";
 
@@ -68,13 +68,6 @@ export type ExtrasInput = {
   cap: number;
   go: boolean;
   label?: string;
-};
-
-const quant = (xs: number[]) => {
-  const v = [...xs].sort((a, b) => a - b);
-  const at = (q: number) =>
-    v[Math.min(v.length - 1, Math.max(0, Math.ceil(q * v.length) - 1))] ?? 0;
-  return { middle: at(0.5), p95: at(0.95) };
 };
 
 export async function extras(
@@ -169,8 +162,8 @@ export async function extras(
     dollars,
     dollars_rewrites_a_question: spentRewrites / n,
     dollars_madeup_a_question: spentMadeUp / n,
-    seconds_rewrites: quant(secs.rewrites),
-    seconds_madeup: quant(secs.madeup),
+    seconds_rewrites: quantiles(secs.rewrites),
+    seconds_madeup: quantiles(secs.madeup),
   };
   await mkdir(dirname(out), { recursive: true });
   await writeFile(

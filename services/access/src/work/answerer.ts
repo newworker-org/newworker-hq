@@ -169,8 +169,9 @@ export const answerer: Handler = async (task, card, tools) => {
     rewrites: prepared.ms.rewrites,
     meaning_question: prepared.ms.meaningQuestion,
     meaning_rewrites: prepared.ms.meaningRewrites,
-    // Task P11: only when the split asked for it, so the step is main's step with the switch off.
+    // Task S20: only when the made-up answer switch asked for it.
     ...(prepared.ms.madeUp == null ? {} : { madeup: prepared.ms.madeUp }),
+    // Task P11: only when the split asked for it, so the step is main's step with the switch off.
     ...(prepared.ms.meaningParts == null ? {} : { meaning_parts: prepared.ms.meaningParts }),
   };
   const lap = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
