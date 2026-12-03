@@ -22,10 +22,11 @@ table_pieces: 0
 # Task P10 (off): a count in a sentence passes when it equals the distinct table rows (not the header) the sentence cites; the
 # answer prompt gets one more line about counting. Judged only in a paid answer run.
 count_rule: false
-# Task A20f (off): when a cited sentence is refused only for a word beside its number (near_word, hedge, scale_word, unit) and
+# Task A20f (on since 3 Dec 2026): when a cited sentence is refused only for a word beside its number (near_word, hedge, scale_word, unit) and
 # every number of it is in its good quotes with the same value, each good quote of at most 600 characters becomes Known word for
-# word, as cut from our passage. The refused sentence still goes to Thinking. Any other refusal does not fall back. Judged later.
-quote_fallback: false
+# word, as cut from our passage. The refused sentence still goes to Thinking. Any other refusal does not fall back. Judged on 60 unseen
+# questions (exam hidden3, page 20h): 6 more right answers by both blind checkers, none worse, no added cost or time.
+quote_fallback: true
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
 # There is no penalty. Fixed grid, set before any run: 0, 1/60, 1/40, 1/30 (services/access/src/load/owner.ts).
