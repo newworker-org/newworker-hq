@@ -136,9 +136,9 @@
   #root {
     isolation: isolate;
   }
-  /* Focus from the keyboard: a 2 px paper line around the thing. (call) */
+  /* Focus from the keyboard: a 1 px paper line around the thing. (call) */
   :focus-visible {
-    outline: 2px solid var(--color-paper);
+    outline: 1px solid var(--color-paper);
     outline-offset: 2px;
   }
   ::placeholder {

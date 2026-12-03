@@ -10,11 +10,18 @@ import {
 } from "react";
 
 /** The logo: the square mark with a yellow square in its top-right corner (design/README.md). */
-export function Mark({ className = "size-[17px]" }: { className?: string }) {
+export function Mark({
+  className = "size-[17px]",
+  plain = false,
+}: {
+  className?: string;
+  /** Paper only, no yellow square: the mark inside the frame's controls (frame.md C16). */
+  plain?: boolean;
+}) {
   return (
     <svg viewBox="0 0 15 15" aria-hidden="true" className={`flex-none ${className}`}>
       <path d="M0 0H9V6H15V15H0Z" fill="currentColor" />
-      <rect x="10" width="5" height="5" className="fill-yellow" />
+      {!plain && <rect x="10" width="5" height="5" className="fill-yellow" />}
     </svg>
   );
 }

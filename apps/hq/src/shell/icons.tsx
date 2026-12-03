@@ -1,24 +1,20 @@
-// The small icons of the top line, as in product/specs/structure/hq-chat-preview.html: 16 px,
-// a 1.6 line, square ends, one colour (the text's). They are plain paths: no icon package.
+// The small icons of the top line: lucide's Search and MessageSquare, 16 px, a 1.6 line,
+// square ends and joins as in the approved preview, one colour (the text's).
 
-const PATHS = {
-  find: (
-    <>
-      <circle cx="11" cy="11" r="6" />
-      <path d="M20 20l-4.5-4.5" />
-    </>
-  ),
-  ask: <path d="M4 4h16v12H10l-6 4z" />,
-} as const;
+import { MessageSquare, Search } from "lucide-react";
 
-export function Icon({ name }: { name: keyof typeof PATHS }) {
+const ICONS = { find: Search, ask: MessageSquare } as const;
+
+export function Icon({ name }: { name: keyof typeof ICONS }) {
+  const Glyph = ICONS[name];
   return (
-    <svg
-      viewBox="0 0 24 24"
+    <Glyph
       aria-hidden="true"
-      className="size-4 flex-none fill-none stroke-current stroke-[1.6] [stroke-linecap:square] [stroke-linejoin:miter]"
-    >
-      {PATHS[name]}
-    </svg>
+      size={16}
+      strokeWidth={1.6}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      className="flex-none"
+    />
   );
 }

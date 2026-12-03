@@ -74,6 +74,12 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
           (event.target as HTMLElement).blur();
           event.preventDefault();
         } else if (now.panel.state.open) {
+          // The panel goes inert when it closes: a focus left inside it would fall to the body.
+          // So it moves to "Sor" first, the button that opens the panel again.
+          const inside = document.querySelector("aside[aria-label='Yan panel']");
+          if (inside?.contains(document.activeElement)) {
+            document.querySelector<HTMLElement>("[data-sor]")?.focus();
+          }
           now.panel.close();
           event.preventDefault();
         }

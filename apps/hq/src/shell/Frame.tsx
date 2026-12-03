@@ -10,10 +10,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
-import { brainQuery, monthQuery } from "../api/queries.js";
+import { brainQuery } from "../api/queries.js";
 import { Mark, Moved, Tip } from "../ui/bits.js";
-import { monthName } from "../ui/dates.js";
-import { cap, spent } from "../ui/money.js";
 import { GitList } from "./GitList.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
@@ -28,12 +26,13 @@ type Person = z.infer<typeof apiPerson>;
 function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof useSignOut> }) {
   return (
     <Menu.Root onOpenChange={(open) => open && out.reset()}>
-      <Menu.Trigger className="flex h-7 flex-none cursor-pointer items-center border border-grey-2 px-2 font-medium text-grey-6 hover:bg-grey-2 data-[popup-open]:bg-grey-3 max-desk:w-7 max-desk:justify-center desk:max-w-[240px] desk:border-transparent">
-        {/* The phone has room for one letter, as it was typed. The whole name is still read out. */}
-        <span className="max-desk:sr-only desk:truncate">{person.name}</span>
-        <span className="desk:hidden" aria-hidden="true">
-          {Array.from(person.name.trim())[0] ?? "?"}
-        </span>
+      <Menu.Trigger
+        aria-label={person.name}
+        title={person.name}
+        className="flex h-7 min-w-7 flex-none cursor-pointer items-center justify-center border border-grey-2 px-1.5 font-medium text-grey-6 hover:bg-grey-2 data-[popup-open]:bg-grey-3"
+      >
+        {/* Only the first letter shows. The whole name is in the tooltip and is read out. */}
+        <span aria-hidden="true">{Array.from(person.name.trim())[0] ?? "?"}</span>
       </Menu.Trigger>
       <Menu.Portal>
         {/* Beside the name, inside the bar: it never covers what the page offers. */}
@@ -52,34 +51,6 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
   );
 }
 
-/**
- * This month's spend against the month's cap: "$37.59 / $150 · Kas".
- * With no cap, the spend alone. Asked when the page loads, and again when Live sees a new step.
- * Until the first answer, nothing: the bar never shows a figure it was not sent. When a later
- * ask fails, the last figure stays.
- */
-function MonthSpend() {
-  const month = useQuery(monthQuery).data;
-  if (!month) return null;
-  return (
-    <p
-      title="Bu ay tüm Beyinlerde model ve arama maliyeti, ay sınırına karşı."
-      className="num flex h-7 flex-none items-center px-2 whitespace-nowrap text-grey-6 max-desk:hidden"
-    >
-      {/* One box for the line: a flex box would drop the space after the figure. */}
-      <span>
-        {/* Read out as "Bu ay harcanan: $37.59 / $150, Kas". The dot is only for the eye. */}
-        <span className="sr-only">Bu ay harcanan: </span>
-        <b className="font-medium text-paper">{spent(month.spent_usd)}</b>
-        {month.cap_usd === null ? "" : ` / ${cap(month.cap_usd)}`}
-        <span aria-hidden="true"> · </span>
-        <span className="sr-only">, </span>
-        {monthName(month.month)}
-      </span>
-    </p>
-  );
-}
-
 /** The page's name, top left: a place, or the Brain whose page it is. */
 function usePageName(address: string): string {
   const path = address.replace(/\/+$/, "") || "/";
@@ -93,7 +64,7 @@ function usePageName(address: string): string {
   return "";
 }
 
-/** The three things in sight at rest on the right: the key map, the month, and your mark. */
+/** The key map's `?`, one of the four controls at rest. */
 function KeyMapButton() {
   const { openKeyMap } = useKeyboard();
   return (
@@ -103,7 +74,9 @@ function KeyMapButton() {
       onClick={openKeyMap}
       className="group relative flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 text-grey-6 hover:bg-grey-2"
     >
-      <span className="max-desk:sr-only">Tuşlar</span>
+      <span aria-hidden="true" className="font-medium">
+        ?
+      </span>
       <Tip name="Tuşlar" keys="?" />
     </button>
   );
@@ -123,6 +96,7 @@ function SorButton() {
   return (
     <button
       type="button"
+      data-sor=""
       aria-pressed={state.open}
       aria-label={state.ready ? "Sor: cevap hazır" : "Sor"}
       onClick={press}
@@ -171,7 +145,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
               aria-label="HQ, ana sayfa"
               className="-mx-2 flex h-7 flex-none items-center gap-3 border-y-2 border-transparent px-2 hover:bg-grey-2 aria-[current=page]:border-b-paper"
             >
-              <Mark />
+              <Mark plain />
               <span className="text-head leading-none font-medium tracking-[-0.01em] max-desk:hidden">
                 HQ
               </span>
@@ -181,7 +155,6 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
           <div className="flex flex-none items-center gap-1 desk:gap-2">
             <GitList />
             <SorButton />
-            <MonthSpend />
             <KeyMapButton />
             <PersonMenu person={person} out={out} />
           </div>

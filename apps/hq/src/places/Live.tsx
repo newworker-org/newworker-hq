@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { z } from "zod";
 import { api, type FailureCode, failureCode } from "../api/client.js";
-import { doorQuery, monthQuery } from "../api/queries.js";
+import { doorQuery } from "../api/queries.js";
 import { Note, Page } from "../ui/bits.js";
 import { stepTime } from "../ui/dates.js";
 import { stepCost } from "../ui/money.js";
@@ -39,7 +39,7 @@ function newestFirst(steps: readonly LiveStep[], keep: number): LiveStep[] {
  * Takes one answer of /api/live. "sent" is the cursor the page asked with, null the first time.
  * Answers the new list, and whether it holds a step the page did not have before.
  *
- * - The first answer starts the list. It is not new: the top bar asked for the month on load.
+ * - The first answer starts the list..
  * - An answer whose cursor is below the one sent comes from a database made again, or restored
  *   from a backup: its steps replace the list, and that counts as new.
  * - Any other answer adds the steps the page does not have, by seq. The service sends up to
@@ -100,8 +100,6 @@ export function useLive(): LiveState {
         cursor = reply.cursor;
         const taken = takeAnswer(list, sent, reply);
         list = taken.list;
-        // A new step may have cost money: the top bar asks for the month again.
-        if (taken.fresh) void queries.invalidateQueries({ queryKey: monthQuery.queryKey });
         setState({ steps: list.steps, failed: null });
       } catch (error) {
         if (stopped) return;
