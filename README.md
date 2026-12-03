@@ -247,6 +247,8 @@ pnpm meaning:shares import <brain> --dir <folder> [--share share-NNN]   # put th
 DATABASE_URL=<owner url> pnpm exec tsx scripts/meaning-index.ts <brain>   # a Brain's own meaning index, built concurrently (owner only)
 ```
 
+`config/ask.yaml` holds `tap_next_turn` (default `false`). With `true`, a tap on a question back makes the next turn of the conversation: the same question, asked again with the choice stored. With `false`, a tap is only stored. Nothing asks back by itself yet.
+
 The Answerer uses meaning when `HQ_MEANING_URL` is set and `config/search.yaml` says `meaning: true`. Otherwise it searches by words alone.
 
 ### Read one file

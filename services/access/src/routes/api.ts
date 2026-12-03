@@ -41,30 +41,9 @@ import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { readLoopCard } from "../work/card.js";
 
-/** The unique rule that gives each turn of a conversation its own number (migration 0013). */
-const TURN_RULE = "answer_turn";
+export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
-/** True for the database's refusal of a second answer with the same turn number. */
-export function isTurnTaken(cause: unknown): boolean {
-  const e = cause as { code?: unknown; constraint?: unknown } | null;
-  return e !== null && typeof e === "object" && e.code === "23505" && e.constraint === TURN_RULE;
-}
-
-/**
- * A turn's piece of work, tried once more when another turn of the same conversation took its
- * number at the same moment. A second clash answers "turn_taken", never a 500. (queueTurn also
- * waits on a lock per conversation, so this is the fallback the lines note names.)
- */
-export async function withTurnRetry<T>(run: () => Promise<T>): Promise<T | "turn_taken"> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      return await run();
-    } catch (cause) {
-      if (!isTurnTaken(cause)) throw cause;
-    }
-  }
-  return "turn_taken";
-}
+import { withTurnRetry } from "../data/turn-retry.js";
 
 /** The worker an Ask queues: the Answerer, and only it. */
 const ASK_WORKER = "answerer";
@@ -413,7 +392,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(markReply.parse({ mark: undone.mark }), undone.kind === "undone" ? 201 : 200);
   });
 
-  // A tap on a question back. It stores the choice only: no turn, no task, no money (F3-1).
+  // A tap on a question back. The route stores the choice only: no turn, no task, no money (F3-1).
   api.post("/brains/:slug/answers/:answer_id/pick", small, async (c) => {
     const slug = slugOf(c);
     const answerId = c.req.param("answer_id");
@@ -426,6 +405,13 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (tap.kind === "wrong_choice") return c.json({ error: "wrong_choice" }, 400);
     if (tap.kind === "already_tapped" || tap.kind === "not_a_question_back") {
       return c.json({ error: tap.kind }, 409);
+    }
+    // With tap_next_turn on (config/ask.yaml) the runner adds the next turn now. Off: nothing more than the tap.
+    // Not awaited: the runner logs its own end, and a failure never changes the tap's reply.
+    const tapped = platform.asks?.tapped;
+    if (tapped) {
+      const brain = await data.brainBySlug(slug);
+      if (brain) void tapped.call(platform.asks, brain.id, answerId);
     }
     return c.json(pickReply.parse({ ask_back: tap.ask_back }), 200);
   });

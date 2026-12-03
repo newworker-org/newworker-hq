@@ -58,6 +58,7 @@ import { type LoopCard, readLoopCard } from "./card.js";
 import { ownerRound, queueFollowUps } from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
+import { tapRoundInTick } from "./tap-round.js";
 
 /** The lease a take starts with, before the card says how long the run may take. */
 export const TAKE_LEASE_SECONDS = 60;
@@ -194,6 +195,8 @@ export type LoopDeps = {
   meaning?: MeaningProvider | null;
   /** config/search.yaml: the mix and the rewrites. Left out: equal weights, no rewrites (PLAIN_SEARCH). */
   search?: SearchConfig;
+  /** config/ask.yaml, tap_next_turn: a tapped question back gets its next turn (work/tap-round.ts). Left out: off. */
+  tapNextTurn?: boolean;
   /** Tests make these short. */
   settleMs?: number;
   lockWaitMs?: number;
@@ -338,6 +341,13 @@ export async function tick(
   if (options.rounds !== false) {
     await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
     await ownerRound(deps);
+    // A tapped question back gets its next turn (config/ask.yaml, off). Never on a tick that takes one named task:
+    // that is the exam's way, and its path stays as it was.
+    if (!only)
+      await tapRoundInTick(
+        { data: deps.data, log: deps.log, tapNextTurn: deps.tapNextTurn },
+        deps.clock.now().getTime(),
+      );
   }
   const reached = await runCapReached(deps.data);
   const all = Object.keys(deps.handlers);
