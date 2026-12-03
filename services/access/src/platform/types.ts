@@ -89,6 +89,11 @@ export interface Cards {
  */
 export interface AskRunner {
   start(taskId: string): Promise<unknown>;
+  /**
+   * After a tap on a question back (task A3): adds the next turn if the switch tap_next_turn is on, and runs its
+   * task. Only there when the switch is on: the route calls it when it exists, and does nothing more when not.
+   */
+  tapped?(brainId: string, answerId: string): Promise<unknown>;
 }
 
 export interface Platform {

@@ -18,6 +18,7 @@ import {
   monthReply,
   type newBrain,
   newBrainReply,
+  pickReply,
   signOutReply,
   slug as slugShape,
   startersReply,
@@ -114,11 +115,15 @@ export const api = {
     if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
     return ask(conversationsReply, `/brains/${slug}/conversations`);
   },
-  turns: async (slug: string, conversation: string) => {
+  turns: async (slug: string, conversation: string, limit?: number) => {
     if (!slugShape.safeParse(slug).success || !/^[0-9a-f-]{36}$/i.test(conversation)) {
       throw new ApiFailure("not_found", null);
     }
-    return ask(turnsReply, `/brains/${slug}/conversations/${conversation}/turns`);
+    const page = limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= 50;
+    return ask(
+      turnsReply,
+      `/brains/${slug}/conversations/${conversation}/turns${page ? `?limit=${limit}` : ""}`,
+    );
   },
   // Ask: a question, its answer by id, its task's steps, the starters, and keep, flag and undo.
   ask: async (slug: string, body: z.input<typeof askBody>) => {
@@ -137,6 +142,14 @@ export const api = {
   starters: async (slug: string) => {
     brainSlug(slug);
     return ask(startersReply, `/brains/${slug}/starters`);
+  },
+  // A tap on a question back: the choice is stored, nothing else. The next turn is the engine's (api.md).
+  pick: async (slug: string, answerId: string, n: number) => {
+    brainSlug(slug);
+    return ask(pickReply, `/brains/${slug}/answers/${anId(answerId)}/pick`, {
+      method: "POST",
+      body: { n },
+    });
   },
   mark: async (slug: string, body: z.input<typeof markBody>) => {
     brainSlug(slug);

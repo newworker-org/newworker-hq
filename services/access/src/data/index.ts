@@ -28,6 +28,7 @@ import { factsOfPassages, notesOfTask } from "./answer-facts.js";
 import {
   type AnswerFilter,
   addMark,
+  addTappedTurn,
   answerOf,
   askSteps,
   brainCounts,
@@ -40,6 +41,7 @@ import {
   queueTurn,
   starterPicks,
   stepsToday,
+  tappedConversations,
   undoMark,
   type Viewer,
 } from "./ask.js";
@@ -386,6 +388,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET tasks/:task_id/steps. Null inside: not the task of a turn in this Brain. */
     askSteps: (slug: string, taskId: string, after: number) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => askSteps(tx, id, taskId, after))),
+    /** The tap round (work/tap-round.ts): conversations whose newest turn is a tapped question back. */
+    tappedConversations: (brainId: string, answerId: string | null) =>
+      work(pool, (tx) => tappedConversations(tx, brainId, answerId)),
+    /** The tap round: the next turn of one tapped question back, and its task. One piece of work. */
+    addTappedTurn: (brainId: string, conversationId: string, budgetUsd: string) =>
+      work(pool, (tx) => addTappedTurn(tx, brainId, conversationId, budgetUsd)),
     /** GET starters: the picks the starter questions are made from. */
     starterPicks: (slug: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => starterPicks(tx, id))),

@@ -10,6 +10,7 @@ import { createData } from "./data/index.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
+import { readAskConfig } from "./work/ask-config.js";
 import { askRunner } from "./work/ask-runner.js";
 import { meaningFromEnv, readSearchConfig } from "./work/search-config.js";
 
@@ -54,6 +55,7 @@ if (model.anthropicApiKey !== null) {
     log: platform.log,
     meaning: meaningFromEnv(process.env),
     search: readSearchConfig(),
+    tapNextTurn: readAskConfig().tapNextTurn,
   });
 }
 

@@ -11,7 +11,9 @@
 // GET answers/:id about once a second until the answer is no longer "working", with its task's steps
 // from GET tasks/:id/steps; the starters from GET starters; keep, flag and undo through POST marks.
 // A refusal of 503 model_down or 429 budget_reached pauses asking (states 6 and 7), and the typed
-// text stays in the field.
+// text stays in the field. A tap on a question back goes to POST pick; the screen then asks for the newest turn
+// about once a second (up to two minutes) and follows the turn that comes after it like an answer. If none comes
+// (the switch tap_next_turn in config/ask.yaml is off, and the screen cannot see it), the wait ends with "Tekrar dene".
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
@@ -57,6 +59,15 @@ export const pace = { stepMs: 900, pollMs: 1000, pauseMs: 30_000 };
 export const POLL_LIMIT_MS = 10 * 60 * 1000;
 /** Tests make the limit short. */
 export const pollLimit = { ms: POLL_LIMIT_MS };
+/**
+ * After a tap, a production build waits this long for the next turn to appear (A3). When none comes (the switch
+ * tap_next_turn is off, or nothing runs the loop), the turn it showed stops waiting and offers "Tekrar dene".
+ */
+export const TAP_LIMIT_MS = 2 * 60 * 1000;
+/** Tests make the limit short. */
+export const tapLimit = { ms: TAP_LIMIT_MS };
+/** The id of the turn shown while the next turn after a tap is awaited. It is replaced by the real one. */
+const WAITING = "tap-next-";
 
 const clock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Istanbul" });
 
@@ -149,6 +160,43 @@ function offline(): Recording {
     turns: {},
     older: {},
     starters: [],
+  };
+}
+
+/** A turn on its way: working, nothing known yet. */
+function workingAnswer(
+  id: string,
+  taskId: string,
+  conversation: string,
+  turn: number,
+  question: string,
+): Answer {
+  return {
+    id,
+    task_id: taskId,
+    conversation_id: conversation,
+    turn,
+    question,
+    asked_by: null,
+    asked_at: new Date().toISOString(),
+    state: "working",
+    known: [],
+    thinking: [],
+    unchecked: [],
+    found: true,
+    sources: [],
+    ms_total: null,
+    oldest_fact: null,
+    level: 1,
+    seen: 0,
+    used: 0,
+    searched: null,
+    cost_usd: 0,
+    from_kept: false,
+    kept: null,
+    changed_at: null,
+    flags: [],
+    ask_back: null,
   };
 }
 
@@ -347,33 +395,13 @@ export function AskProvider({ children }: { children: ReactNode }) {
           ...(conversationId === null ? {} : { conversation_id: conversationId }),
         })
         .then((reply) => {
-          const answer: Answer = {
-            id: reply.answer_id,
-            task_id: reply.task_id,
-            conversation_id: reply.conversation_id,
-            turn: reply.turn,
+          const answer = workingAnswer(
+            reply.answer_id,
+            reply.task_id,
+            reply.conversation_id,
+            reply.turn,
             question,
-            asked_by: null,
-            asked_at: new Date().toISOString(),
-            state: "working",
-            known: [],
-            thinking: [],
-            unchecked: [],
-            found: true,
-            sources: [],
-            ms_total: null,
-            oldest_fact: null,
-            level: 1,
-            seen: 0,
-            used: 0,
-            searched: null,
-            cost_usd: 0,
-            from_kept: false,
-            kept: null,
-            changed_at: null,
-            flags: [],
-            ask_back: null,
-          };
+          );
           setByConversation((all) => ({
             ...all,
             [reply.conversation_id]: [...(all[reply.conversation_id] ?? []), { answer, steps: [] }],
@@ -488,6 +516,13 @@ export function AskProvider({ children }: { children: ReactNode }) {
       if (turn === undefined) return;
       // Production: asking again is a new turn of the same question (call).
       if (live) {
+        // A turn that only waited for the next turn after a tap is dropped: asking again makes a real one.
+        if (answerId.startsWith(WAITING)) {
+          setByConversation((all) => ({
+            ...all,
+            [conversationId]: (all[conversationId] ?? []).filter((t) => t.answer.id !== answerId),
+          }));
+        }
         send(turn.answer.question);
         return;
       }
@@ -660,11 +695,109 @@ export function AskProvider({ children }: { children: ReactNode }) {
     timers.current.add(timer);
   };
 
+  /**
+   * Production: a tap goes to POST pick, which stores the choice and nothing else. The screen then follows the next
+   * turn like an answer: it asks for the newest turn about once a second until one above this appears (A3).
+   * A choice is sent once (a second click while it is on its way is not sent).
+   */
+  const tapping = useRef(new Set<string>());
+  const followNext = useCallback(
+    (brain: string, conversation: string, from: Turn) => {
+      const waitId = `${WAITING}${from.answer.id}`;
+      const waiting = workingAnswer(
+        waitId,
+        "",
+        conversation,
+        (from.answer.turn ?? 1) + 1,
+        from.answer.question,
+      );
+      setByConversation((all) => ({
+        ...all,
+        [conversation]: [
+          ...(all[conversation] ?? []).filter((t) => t.answer.id !== waitId),
+          { answer: waiting, steps: [] },
+        ],
+      }));
+      setSelected(waitId);
+      const started = Date.now();
+      const again = () => {
+        const timer = setTimeout(() => {
+          timers.current.delete(timer);
+          void once();
+        }, pace.pollMs);
+        timers.current.add(timer);
+      };
+      const once = async () => {
+        try {
+          const { turns: newest } = await api.turns(brain, conversation, 1);
+          const line = newest[0];
+          if (line !== undefined && line.turn > (from.answer.turn ?? 1)) {
+            const { answer } = await api.answer(brain, line.answer_id);
+            setByConversation((all) => ({
+              ...all,
+              [conversation]: [
+                ...(all[conversation] ?? []).filter((t) => t.answer.id !== waitId),
+                { answer, steps: [] },
+              ],
+            }));
+            setSelected(answer.id);
+            void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
+            if (answer.state === "working") follow(brain, conversation, answer.id, answer.task_id);
+            return;
+          }
+        } catch (error) {
+          const code = failureCode(error);
+          if (code === "not_found" || code === "not_allowed" || code === "not_signed_in") return;
+        }
+        if (Date.now() - started < tapLimit.ms) again();
+        else changeTurn(conversation, waitId, (t) => ({ ...t, waitEnded: true }));
+      };
+      again();
+    },
+    [changeTurn, follow, queries],
+  );
+
   const pick = (answerId: string, n: number) => {
     const found = findAnswer(answerId);
     const back = found?.[1].answer.ask_back;
     if (!found || !back?.open || back.picked !== null) return;
     if (!back.choices.some((c) => c.n === n)) return;
+    if (live && slug !== undefined) {
+      if (tapping.current.has(answerId)) return;
+      tapping.current.add(answerId);
+      const brain = slug;
+      const [conversation, turn] = found;
+      const mark = (view: NonNullable<Answer["ask_back"]>) =>
+        changeTurn(conversation, answerId, (t) => ({
+          ...t,
+          answer: { ...t.answer, ask_back: view },
+        }));
+      mark({ ...back, picked: n, open: false });
+      api
+        .pick(brain, answerId, n)
+        .then((reply) => {
+          mark(reply.ask_back);
+          followNext(brain, conversation, turn);
+        })
+        .catch((error: unknown) => {
+          const code = failureCode(error);
+          if (code === "already_tapped" || code === "not_a_question_back") {
+            // Someone tapped, or a newer turn came: read the turn again, and follow what came after it.
+            void api
+              .answer(brain, answerId)
+              .then(({ answer }) => {
+                changeTurn(conversation, answerId, (t) => ({ ...t, answer }));
+                followNext(brain, conversation, { ...turn, answer });
+              })
+              .catch(() => tapping.current.delete(answerId));
+            return;
+          }
+          // Not stored: the choices open again.
+          tapping.current.delete(answerId);
+          mark(back);
+        });
+      return;
+    }
     changeTurn(found[0], answerId, (t) => ({
       ...t,
       answer: {

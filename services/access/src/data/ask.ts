@@ -641,6 +641,90 @@ export async function queueTurn(
   };
 }
 
+/** Conversations whose newest turn is a tapped question back: the round's to-do list. One Brain; one answer, or all. */
+export async function tappedConversations(
+  tx: Tx,
+  brainId: string,
+  answerId: string | null,
+): Promise<string[]> {
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ conversation_id: string }>(
+      `select a.conversation_id::text from answer a
+        where a.brain_id = $1 and ($2::uuid is null or a.id = $2)
+          and a.conversation_id is not null and a.ask_back_pick is not null
+          and not exists (select from answer b where b.brain_id = a.brain_id
+                            and b.conversation_id = a.conversation_id and b.turn > a.turn)
+        order by a.conversation_id limit 50`,
+      [brainId, answerId],
+    ),
+  );
+  return rows.map((r) => r.conversation_id);
+}
+
+export type AddedTurn =
+  | { kind: "added"; task_id: string; answer_id: string; turn: number }
+  | { kind: "none" };
+
+/**
+ * A tapped question back gets its next turn: the same question, the exam's task input, one piece of work.
+ * It waits on the conversation's lock (the one queueTurn holds), then looks again: still the newest turn, still
+ * tapped, or nothing is added. The turn's asked_as is turn N's own (what the asker could see then).
+ */
+export async function addTappedTurn(
+  tx: Tx,
+  brainId: string,
+  conversationId: string,
+  budgetUsd: string,
+): Promise<AddedTurn> {
+  await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [conversationId]);
+  const heads = await inBrain(tx, brainId, () =>
+    tx.query<{ started_by: string }>(
+      "select started_by::text from conversation where brain_id = $1 and id = $2",
+      [brainId, conversationId],
+    ),
+  );
+  const starter = heads[0]?.started_by;
+  if (starter === undefined) return { kind: "none" };
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{
+      id: string;
+      question: string;
+      turn: number;
+      ask_back_pick: number | null;
+      asked_as_level: number | null;
+      asked_as_sections: string[] | null;
+    }>(
+      `select a.id::text, a.question, a.turn, a.ask_back_pick, a.asked_as_level, a.asked_as_sections
+         from answer a
+        where a.brain_id = $1 and a.conversation_id = $2
+        order by a.turn desc limit 1 for update skip locked`,
+      [brainId, conversationId],
+    ),
+  );
+  const last = rows[0];
+  if (!last || last.ask_back_pick === null) return { kind: "none" };
+  const asked =
+    last.asked_as_level !== null && last.asked_as_sections !== null
+      ? { level: last.asked_as_level, sections: last.asked_as_sections }
+      : await askedAsOf(tx, brainId);
+  const queued = await queueAnswer(
+    tx,
+    brainId,
+    { question: last.question, asked_by: starter, asked_as: asked },
+    budgetUsd,
+  );
+  const turn = last.turn + 1;
+  const placed = await inBrain(tx, brainId, () =>
+    tx.query(
+      `update answer set conversation_id = $3, turn = $4, asked_as_level = $5, asked_as_sections = $6::text[]
+        where brain_id = $1 and id = $2 and conversation_id is null returning id`,
+      [brainId, queued.answer, conversationId, turn, asked.level, asked.sections],
+    ),
+  );
+  if (placed.length !== 1) throw new Error("the turn was not written on its answer");
+  return { kind: "added", task_id: queued.task, answer_id: queued.answer, turn };
+}
+
 type AnswerRow = {
   id: string;
   task_id: string;

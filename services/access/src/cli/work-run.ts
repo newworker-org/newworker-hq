@@ -13,6 +13,7 @@ import { realProvider } from "../model/real.js";
 import { nodeClock, nodePool } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
 import { readModelSettings } from "../settings.js";
+import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
 import { type Handler, tick } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
@@ -64,6 +65,7 @@ export async function workRun(
       handlers: options.handlers ?? createHandlers(data),
       meaning: meaningFromEnv(env),
       search: readSearchConfig(),
+      tapNextTurn: readAskConfig().tapNextTurn,
     };
     let ticks = 0;
     let saidCap: string | null = null;

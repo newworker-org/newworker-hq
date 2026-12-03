@@ -47,6 +47,7 @@ import { measureTests } from "./measure.js";
 import { namedRunTests } from "./named-run.js";
 import { readerTests } from "./reader.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
+import { tapTurnTests } from "./tap-turn.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
 
@@ -1994,6 +1995,7 @@ checkerTests();
 readerTests();
 answerTests();
 askEngineTests();
+tapTurnTests();
 examTests();
 sampleTests();
 measureTests();

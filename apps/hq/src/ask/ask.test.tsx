@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { KIND_WORDS } from "./format.js";
 import { RECORDING_NAMES, recording } from "./recordings.js";
-import { POLL_LIMIT_MS, pace, pollLimit } from "./store.js";
+import { POLL_LIMIT_MS, pace, pollLimit, TAP_LIMIT_MS, tapLimit } from "./store.js";
 
 afterEach(() => {
   pace.stepMs = 900;
@@ -723,5 +723,201 @@ describe("a production build asks the access service (batch 3b)", () => {
     const again = await screen.findByRole("button", { name: "Tekrar dene" });
     await app.user.click(again);
     await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
+  });
+});
+
+describe("a tap on a question back follows the next turn (A3)", () => {
+  const BRAIN = "/api/brains/ornek-hq";
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  // The question back is the recorded one (recordings.ts "ask-back"). Nothing here is a real answer.
+  const back = (() => {
+    const found = Object.values(recording("ask-back").turns)[0]?.at(-1)?.answer;
+    if (found === undefined || found.ask_back === null)
+      throw new Error("no recorded question back");
+    return found;
+  })();
+  const CONV = back.conversation_id;
+  const SENTENCE = "Örnek Tekstil Pazarlama sözleşmesi 31 Mart 2027 tarihinde bitiyor.";
+  const NEXT: typeof back = {
+    ...back,
+    id: id(21),
+    task_id: id(20),
+    turn: (back.turn ?? 1) + 1,
+    state: "ready",
+    ask_back: null,
+    found: true,
+    used: 1,
+    known: [{ n: 0, sentence: SENTENCE, facts: [id(5)], sources: [1] }],
+    sources: [
+      {
+        n: 1,
+        record_id: id(6),
+        passage_id: id(7),
+        title: "Örnek sözleşme notu",
+        kind: "note",
+        quote: SENTENCE,
+      },
+    ],
+  };
+  const picked = (n: number) => ({
+    ask_back: {
+      ...back.ask_back,
+      picked: n,
+      picked_at: "2026-12-03T09:33:00.000Z",
+      open: false,
+    },
+  });
+  const line = (answer: typeof back) => ({
+    answer_id: answer.id,
+    conversation_id: CONV,
+    turn: answer.turn,
+    question: answer.question,
+    asked_at: "2026-12-03T09:32:00.000Z",
+    state: answer.state,
+    known: 0,
+    thinking: 0,
+    kept: false,
+    flagged: false,
+    changed: false,
+    asked_back: answer.ask_back !== null,
+  });
+  const conversation = {
+    id: CONV,
+    day: "2026-12-03",
+    started_at: "2026-12-03T09:00:00.000Z",
+    last_at: "2026-12-03T09:32:00.000Z",
+    turns: 2,
+    title: back.question,
+    mine: true,
+  };
+  /** The screen asks once (POST ask) and gets the recorded question back as the answer. */
+  const asked = {
+    ...signedIn,
+    [`GET ${BRAIN}/conversations`]: [200, { conversations: [], next: null, total: 0 }],
+    [`GET ${BRAIN}/starters`]: [200, { starters: [], empty: false }],
+    [`POST ${BRAIN}/ask`]: [
+      202,
+      { task_id: back.task_id, answer_id: back.id, conversation_id: CONV, turn: back.turn },
+    ],
+    [`GET ${BRAIN}/tasks/${back.task_id}/steps?after=0`]: [200, { state: "done", steps: [] }],
+    [`GET ${BRAIN}/answers/${back.id}`]: [200, { answer: back }],
+    [`GET ${BRAIN}/conversations/${CONV}/turns`]: [200, { conversation, turns: [], older: 0 }],
+  } as const;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    pace.pollMs = 1000;
+    tapLimit.ms = TAP_LIMIT_MS;
+  });
+
+  const group = () => screen.findByRole("group", { name: "Hangi şirketin sözleşmesi?" });
+
+  it("a tap sends POST pick once (also on a double click), polls the turns until the next turn comes, and shows its answer", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    let looks = 0;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(2)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: () => {
+        looks += 1;
+        const newest = looks < 3 ? back : NEXT;
+        return new Response(JSON.stringify({ conversation, turns: [line(newest)], older: 0 }), {
+          status: 200,
+        });
+      },
+      [`GET ${BRAIN}/answers/${NEXT.id}`]: [200, { answer: NEXT }],
+      [`GET ${BRAIN}/tasks/${NEXT.task_id}/steps?after=0`]: [200, { state: "done", steps: [] }],
+    });
+    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      `${back.question}{Enter}`,
+    );
+    const choices = await group();
+    const tap = within(choices).getByRole("button", { name: /Örnek Tekstil Pazarlama/ });
+    await app.user.dblClick(tap);
+    expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    expect(app.count(`POST ${BRAIN}/answers/${back.id}/pick`)).toBe(1);
+    expect(app.calls.find((c) => c.call.includes("/pick"))?.body).toEqual({ n: 2 });
+    expect(looks).toBeGreaterThanOrEqual(3);
+    // The tap stands on the question back.
+    expect(
+      within(await group())
+        .getByRole("button", { name: /Örnek Tekstil Pazarlama/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    // Polling for turns stopped once the turn came.
+    const after = looks;
+    await new Promise((done) => setTimeout(done, 40));
+    expect(looks).toBe(after);
+  });
+
+  it("hepsi sends n: 0", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(0)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [
+        200,
+        { conversation, turns: [line(NEXT)], older: 0 },
+      ],
+      [`GET ${BRAIN}/answers/${NEXT.id}`]: [200, { answer: NEXT }],
+    });
+    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /hepsi/ }));
+    expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    expect(app.calls.find((c) => c.call.includes("/pick"))?.body).toEqual({ n: 0 });
+  });
+
+  it("409 already_tapped reads the turn again and follows the next turn", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [409, { error: "already_tapped" }],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [
+        200,
+        { conversation, turns: [line(NEXT)], older: 0 },
+      ],
+      [`GET ${BRAIN}/answers/${NEXT.id}`]: [200, { answer: NEXT }],
+    });
+    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /hepsi/ }));
+    expect((await screen.findAllByText(SENTENCE)).length).toBeGreaterThan(0);
+    expect(app.count(`POST ${BRAIN}/answers/${back.id}/pick`)).toBe(1);
+  });
+
+  it("no next turn comes (the switch is off): the wait ends with Tekrar dene, which asks the same question in the same conversation", async () => {
+    vi.stubEnv("DEV", false);
+    pace.pollMs = 5;
+    tapLimit.ms = 30;
+    const app = open("/ask", {
+      ...asked,
+      [`POST ${BRAIN}/answers/${back.id}/pick`]: [200, picked(1)],
+      [`GET ${BRAIN}/conversations/${CONV}/turns?limit=1`]: [
+        200,
+        { conversation, turns: [line(back)], older: 0 },
+      ],
+    });
+    await screen.findByRole("textbox", { name: "Beyne sorun" });
+    await app.user.type(
+      screen.getByRole("textbox", { name: "Beyne sorun" }),
+      `${back.question}{Enter}`,
+    );
+    await app.user.click(within(await group()).getByRole("button", { name: /Örnek Tekstil A.Ş./ }));
+    await app.user.click(await screen.findByRole("button", { name: "Tekrar dene" }));
+    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
+    const second = app.calls.filter((c) => c.call === `POST ${BRAIN}/ask`)[1]?.body;
+    expect(second).toEqual({ question: back.question, conversation_id: CONV });
   });
 });

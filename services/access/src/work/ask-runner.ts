@@ -11,26 +11,40 @@
 import type { AskRunner } from "../platform/types.js";
 import { answerer } from "./answerer.js";
 import { type LoopDeps, stopIfNotTaken, tick } from "./run.js";
+import { tapRound } from "./tap-round.js";
 
 export const ASK_WORKER = "answerer";
 
 /** The runner. "deps.handlers" is ignored: the map is the Answerer's alone. */
 export function askRunner(deps: Omit<LoopDeps, "handlers">): AskRunner {
   const loop: LoopDeps = { ...deps, handlers: { [ASK_WORKER]: answerer } };
+  const start = async (taskId: string) => {
+    try {
+      const done = await tick(loop, taskId, { rounds: false });
+      // The open run's cap kept the loop from taking it: stopped, so it never runs later outside the cap.
+      await stopIfNotTaken(deps.data, taskId, done);
+      if (done.kind === "ran") deps.log(`ask ${taskId}: ${done.state}: ${done.why}`.slice(0, 300));
+      else deps.log(`ask ${taskId}: not taken${done.why ? `: ${done.why}` : ""}`.slice(0, 300));
+      return done;
+    } catch (cause) {
+      deps.log(`ask ${taskId} failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+      return null;
+    }
+  };
   return {
-    start: async (taskId) => {
-      try {
-        const done = await tick(loop, taskId, { rounds: false });
-        // The open run's cap kept the loop from taking it: stopped, so it never runs later outside the cap.
-        await stopIfNotTaken(deps.data, taskId, done);
-        if (done.kind === "ran")
-          deps.log(`ask ${taskId}: ${done.state}: ${done.why}`.slice(0, 300));
-        else deps.log(`ask ${taskId}: not taken${done.why ? `: ${done.why}` : ""}`.slice(0, 300));
-        return done;
-      } catch (cause) {
-        deps.log(`ask ${taskId} failed: ${cause instanceof Error ? cause.message : String(cause)}`);
-        return null;
-      }
-    },
+    start,
+    // Only with the switch on (config/ask.yaml). The round looks at the tapped conversation alone, then each turn
+    // it added runs like a typed question.
+    ...(deps.tapNextTurn === true
+      ? {
+          tapped: async (brainId: string, answerId: string) => {
+            const added = await tapRound(
+              { data: deps.data, log: deps.log, tapNextTurn: true },
+              { brainId, answerId },
+            );
+            return Promise.all(added.map((a) => start(a.taskId)));
+          },
+        }
+      : {}),
   };
 }

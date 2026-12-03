@@ -1,0 +1,6 @@
+# Settings of Ask (task A3). Read like config/search.yaml: strict, an unknown key is refused.
+#
+# tap_next_turn: when the person taps a choice of a question back, the loop adds the next turn of the
+# conversation (the same question, the same Answerer task as a typed question). With false, a tap is only
+# stored and nothing follows. Off until it is ruled on.
+tap_next_turn: false
