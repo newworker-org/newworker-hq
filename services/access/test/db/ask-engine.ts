@@ -13,6 +13,7 @@ import { monthWindow } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { AskRunner } from "../../src/platform/types.js";
 import { askRunnerFromEnv } from "../../src/work/ask-runner.js";
+import { ANSWER_SYSTEM, DIRECT_ANSWER } from "../../src/work/cited-answer.js";
 import { devSettings } from "../support/platform.js";
 import {
   canonical,
@@ -41,20 +42,56 @@ const OFF = (v: unknown) => v === false || v === 0;
  * Switches a judge kept and main switched on. Only a switch that acts on the model's reply, after everything is
  * sent, may stand here: the recording below still has to match request for request with it on.
  * quoteFallback: task A20f, kept by the judge of page 20h (3 Dec 2026).
+ * noSayEmpty: task A20j, kept by judge 20m (3 Dec 2026). It reads the reply's first text block in readCited(), after
+ * the answer call came back; nothing it does is sent, and its count is not among the steps the guard records.
  */
-const KEPT_ON = new Set(["quoteFallback"]);
+const KEPT_ON = new Set(["quoteFallback", "noSayEmpty"]);
+
+/**
+ * Switches a judge kept that DO change what is sent. Each names its one known difference, as a change to the
+ * recording: the guard then expects exactly that, and still fails on any other change. Never a key that is
+ * left out of the comparison.
+ * directAnswer: task A20j, kept by judge 20m (3 Dec 2026). The answer call's system text gets DIRECT_ANSWER as one
+ * more line after ANSWER_SYSTEM (answerSystem() in cited-answer.ts), in the request sent and in the request counted.
+ */
+const PINNED: Record<string, (rec: GuardRecording) => GuardRecording> = {
+  directAnswer: (rec) => {
+    let changed = 0;
+    const add = (list: unknown[]) =>
+      list.map((x) => {
+        const r = x as { system?: unknown };
+        if (r.system !== ANSWER_SYSTEM) return x;
+        changed += 1;
+        return { ...r, system: `${ANSWER_SYSTEM}\n${DIRECT_ANSWER}` };
+      });
+    const out = { ...rec, requests: add(rec.requests), counted: add(rec.counted) };
+    // The recording holds one answer call, sent once and counted once: the pin cannot pass by matching nothing.
+    if (changed !== 2)
+      throw new Error(`directAnswer pin: ${changed} answer calls in the recording, not 2`);
+    return out;
+  },
+};
 
 /**
  * The search setting as the recording holds it: the keys it had at 775213d, equal; every key added since, off
- * (or named in KEPT_ON).
- * Answers the setting cut to the recording's keys, and the added keys that are not off.
+ * (or named in KEPT_ON or PINNED).
+ * Answers the setting cut to the recording's keys, the added keys that are not off, and the recording as it
+ * must now be: with the known difference of each PINNED switch that is on.
  */
-function sameSearch(now: Record<string, unknown>, then: Record<string, unknown>) {
+function sameSearch(
+  now: Record<string, unknown>,
+  then: Record<string, unknown>,
+  rec: GuardRecording,
+) {
   const cut = Object.fromEntries(Object.keys(then).map((k) => [k, now[k]]));
   const added = Object.entries(now).filter(([k]) => !(k in then));
+  const expected = added
+    .filter(([k, v]) => !OFF(v) && k in PINNED)
+    .reduce((r, [k]) => (PINNED[k] as (x: GuardRecording) => GuardRecording)(r), rec);
   return {
     cut,
-    notOff: added.filter(([k, v]) => !OFF(v) && !KEPT_ON.has(k)).map(([k]) => k),
+    notOff: added.filter(([k, v]) => !OFF(v) && !KEPT_ON.has(k) && !(k in PINNED)).map(([k]) => k),
+    expected,
   };
 }
 
@@ -118,12 +155,13 @@ export function askEngineTests() {
     describe("the measure guard: a first question takes the exam's path (spec 7a line 16)", () => {
       it("main's exam path still sends exactly what it sent at 775213d", async () => {
         const now = await recordExamWay({ data, exam }, askerId, unique("ornek-guard-exam"));
-        const { cut, notOff } = sameSearch(
+        const { cut, notOff, expected } = sameSearch(
           now.search as Record<string, unknown>,
           recording.search as Record<string, unknown>,
+          recording,
         );
         expect(notOff).toEqual([]);
-        expect(canonical({ ...now, search: cut })).toEqual(canonical(recording));
+        expect(canonical({ ...now, search: cut })).toEqual(canonical(expected));
       });
 
       it("a first Ask turn sends the recorded requests, meaning texts and task input, and nothing else runs", async () => {
@@ -149,12 +187,13 @@ export function askEngineTests() {
             },
             names,
           );
-          const { cut, notOff } = sameSearch(
+          const { cut, notOff, expected } = sameSearch(
             now.search as Record<string, unknown>,
             recording.search as Record<string, unknown>,
+            recording,
           );
           expect(notOff).toEqual([]);
-          expect(canonical({ ...now, search: cut })).toEqual(canonical(recording));
+          expect(canonical({ ...now, search: cut })).toEqual(canonical(expected));
           // Only the Answerer's task: no Reader, Checker or Matcher task appears for a question.
           const tasks = await asOwner<{ worker: string; kind: string; state: string }>(
             "select worker, kind, state from task where brain_id = $1",

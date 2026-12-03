@@ -47,8 +47,8 @@ describe("no_say_empty, off", () => {
     expect(readCited(firstNo, [p], [], { ...off, noSayEmpty: false })).toEqual(main);
     expect(main.counts).not.toHaveProperty("no_say_emptied");
   });
-  it("is off in config/search.yaml", () => {
-    expect(readSearchConfig().noSayEmpty).toBe(false);
+  it("is on in config/search.yaml (kept by judge 20m, switched on by page 20o)", () => {
+    expect(readSearchConfig().noSayEmpty).toBe(true);
   });
 });
 
