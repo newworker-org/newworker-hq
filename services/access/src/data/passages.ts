@@ -654,6 +654,51 @@ export async function tablePieces(
   });
 }
 
+/** Task S20 (m3): a passage next to another in the same record: "before" or "after" `of`. */
+export type NeighbourPassage = { of: string; side: "before" | "after"; passage: PacketPassage };
+
+/**
+ * Task S20 (m3): for each given passage, the one just before and the one just after it in the same record, by
+ * (start_char, id), when the asker may see it (the rule above). The neighbour is the very next passage of the record:
+ * a hidden one is dropped, never skipped over. Given passages are not removed here (the caller decides what is sent).
+ */
+export async function passageNeighbours(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+): Promise<NeighbourPassage[]> {
+  if (ids.length === 0) return [];
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<PassageRow & { of: string; side: "before" | "after" }>(
+      `with src as materialized (
+         select s.id, s.record_id, s.start_char from passage s where s.brain_id = $1 and s.id = any($4::uuid[])),
+       adj as materialized (
+         select s.id as of, 'before'::text as side, n.id
+           from src s cross join lateral (
+             select p.id from passage p where p.brain_id = $1 and p.record_id = s.record_id
+                and (p.start_char, p.id) < (s.start_char, s.id)
+              order by p.start_char desc, p.id desc limit 1) n
+         union all
+         select s.id, 'after'::text, n.id
+           from src s cross join lateral (
+             select p.id from passage p where p.brain_id = $1 and p.record_id = s.record_id
+                and (p.start_char, p.id) > (s.start_char, s.id)
+              order by p.start_char, p.id limit 1) n),
+       seen as materialized (${SEEN_IDS} and p.id in (select a.id from adj a))
+       select a.of::text as of, a.side, p.id::text, p.record_id::text, r.title, r.doc_date::text, p.body,
+              (select array_agg(c.id::text order by c.id) from claim c
+                where c.brain_id = $1 and c.record_id = p.record_id) as anchors, 0::float8 as score
+         from adj a
+         join passage p on p.brain_id = $1 and p.id = a.id
+         join record r on r.brain_id = p.brain_id and r.id = p.record_id
+        where p.id in (select v.id from seen v) and ${ASKER_PARAMS}`,
+      [brainId, view.level, view.sections, ids],
+    );
+    return rows.map((r) => ({ of: r.of, side: r.side, passage: toPassage(r) }));
+  });
+}
+
 /** Task O1: the mix with the lift of whose paper it is (./owner.ts). Off (no setting, or b 0): the list as it is. */
 export async function ownerLifted(
   tx: Tx,

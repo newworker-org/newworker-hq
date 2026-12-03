@@ -13,6 +13,7 @@ import { OWNER_RULE } from "../load/owner.js";
 import { timeLiftLine } from "../load/time-window.js";
 import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
 import { searchWithSplit, sortSystem } from "./join-split.js";
+import { chooseNeighbours } from "./neighbours.js";
 import {
   isTablePiece,
   type SentPassage,
@@ -169,6 +170,7 @@ export const answerer: Handler = async (task, card, tools) => {
     meaning_question: prepared.ms.meaningQuestion,
     meaning_rewrites: prepared.ms.meaningRewrites,
     // Task P11: only when the split asked for it, so the step is main's step with the switch off.
+    ...(prepared.ms.madeUp == null ? {} : { madeup: prepared.ms.madeUp }),
     ...(prepared.ms.meaningParts == null ? {} : { meaning_parts: prepared.ms.meaningParts }),
   };
   const lap = async <T>(name: string, run: () => Promise<T>): Promise<T> => {
@@ -251,6 +253,27 @@ export const answerer: Handler = async (task, card, tools) => {
       sent.push(p);
     }
   }
+  // Task S20 (m3, off at 0): the passage before and after each of the n best, if the asker may see it and it is not sent
+  // yet. By code. Added after the 20 (and after the table pieces), logged apart, no rank of their own.
+  const nbN = tools.search.neighbours;
+  if (nbN > 0 && tools.brain.answers.neighbours) {
+    const rows = await lap("neighbours", () =>
+      (tools.brain.answers.neighbours as NonNullable<typeof tools.brain.answers.neighbours>)(
+        view,
+        bestIds.slice(0, nbN),
+      ),
+    );
+    const chosen = chooseNeighbours(rows, bestIds, nbN, new Set(sent.map((p) => p.id)));
+    for (const p of sendPassages(
+      chosen.map((c) => c.passage),
+      chosen.length,
+      sent.length,
+    )) {
+      p.extra = true;
+      p.neighbour = true;
+      sent.push(p);
+    }
+  }
   await tools.step({
     kind: "note",
     verb: "sent",
@@ -266,7 +289,8 @@ export const answerer: Handler = async (task, card, tools) => {
       bestIds,
       prepared.vectors !== null,
       fetchedPassages,
-      sent.filter((p) => p.extra).map((p) => p.id),
+      sent.filter((p) => p.extra && !p.neighbour).map((p) => p.id),
+      nbN > 0 ? sent.filter((p) => p.neighbour).map((p) => p.id) : undefined,
     ),
   });
   // Task P9: notes on old and new papers, and at most 2 extra passages (the proof, the newer paper's best). The

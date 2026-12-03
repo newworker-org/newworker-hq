@@ -20,8 +20,11 @@ import { readWindow } from "../load/time-window.js";
 import type { MeaningProvider } from "../model/meaning.js";
 import { MEANING_BATCH, vectorText } from "../model/meaning.js";
 import { fallbackSort, passageWords } from "../work/answerer.js";
+import { chooseNeighbours } from "../work/neighbours.js";
 import { PASSAGES_ANSWERED } from "../work/passages.js";
 import { readSearchConfig } from "../work/search-config.js";
+import { wordsOf } from "../work/search-prep.js";
+import { type ExtrasSource, extrasTexts, type Use } from "./extras.js";
 import { type Asker, readQuestions, refusedPath } from "./file.js";
 import { askerOf, ownIds, type Parts } from "./run.js";
 import { TAG_KINDS, type TagKind, type Tags, UNTAGGED } from "./tags.js";
@@ -55,13 +58,36 @@ export type QuestionRanks = {
   best20?: Record<ListName, { own: number; lookalike_of_own: number; other: number }>;
   /** Task R19b, only in a time measure: look-alike papers (any) among the 20 sent, and how many were sent. */
   time?: { lookalikes_in_20: number; sent: number };
+  /** Task S20 (m3), only with --neighbours: what the passages next to the best bring. Ids and counts, never text. */
+  neighbours?: NeighbourRow;
   /** With --write-sent: the ids of the best 20 of the mix, in order (what the Answerer would send without rewrites). */
   sent?: string[];
   seconds: number;
 };
 
-/** The lists of one question, ids best first. */
-export type DeepLists = { meaning: string[]; words: string[] };
+/** Task S20 (m3): what the neighbours of one question's best passages do. */
+export type NeighbourRow = {
+  /** The ids added after the 20 (neighbours of the best n, not already among the 20), in order. */
+  added: string[];
+  /** Characters added. */
+  chars: number;
+  /** The right passage is in (best 5 and their neighbours) / (best 20 and the neighbours of the best n). */
+  right_in_5_with_nb: boolean | null;
+  right_in_20_with_nb: boolean | null;
+  /** The right passage or one of its own two neighbours is in the best 5 / best 20. */
+  right_or_nb_in_5: boolean | null;
+  right_or_nb_in_20: boolean | null;
+  /** With a tag list: look-alikes of the own source among the enlarged set, and how many passages that set holds. */
+  enlarged?: { lookalike_of_own: number; sent: number };
+};
+
+/** The lists of one question, ids best first. With extras (task S20): the more word lists and meaning lists of the extra texts. */
+export type DeepLists = {
+  meaning: string[];
+  words: string[];
+  moreWords?: string[][];
+  moreMeanings?: string[][];
+};
 
 /**
  * The lists: "meaning", "words" and "mix_deep" from the deep search; "meaning_100" and "mix" from the search as the
@@ -78,13 +104,20 @@ export function listsOf(
   const usual = product ?? {
     words: deep.words.slice(0, PASSAGE_FETCH_CAP),
     meaning: deep.meaning.slice(0, MEANING_DEPTH),
+    moreWords: deep.moreWords?.map((l) => l.slice(0, PASSAGE_FETCH_CAP)),
+    moreMeanings: deep.moreMeanings?.map((l) => l.slice(0, MEANING_DEPTH)),
   };
+  // With no extra text the call is exactly the old one (single lists): nothing changes.
+  const mixOf = (l: DeepLists) =>
+    l.moreWords || l.moreMeanings
+      ? ids(fuse([l.words, ...(l.moreWords ?? [])], [l.meaning, ...(l.moreMeanings ?? [])], mix))
+      : ids(fuse(l.words, l.meaning, mix));
   return {
     meaning: deep.meaning,
     meaning_100: usual.meaning,
     words: deep.words,
-    mix: ids(fuse(usual.words, usual.meaning, mix)),
-    mix_deep: ids(fuse(deep.words, deep.meaning, mix)),
+    mix: mixOf(usual),
+    mix_deep: mixOf(deep),
   };
 }
 
@@ -237,6 +270,64 @@ export function timeSummary(rows: QuestionRanks[]) {
   };
 }
 
+/** Middle and 19 in 20 of the numbers (nearest rank). */
+const quantiles = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const at = (q: number) =>
+    v[Math.min(v.length - 1, Math.max(0, Math.ceil(q * v.length) - 1))] ?? 0;
+  return { middle: at(0.5), p95: at(0.95) };
+};
+
+/**
+ * Task S20: the counts of one run in the form the page asks for: the right passage in the best 5 and 20, the near-copy share
+ * of the passages sent (look-alikes of the question's own source; needs a tag list), seconds a question (middle, 19 in 20),
+ * and, when the neighbours were asked, what they add. Counts only.
+ */
+export function summaryOf(rows: QuestionRanks[]) {
+  const sc = rows.filter((r) => r.source_passage !== null);
+  const within = (n: number) => sc.filter((r) => (r.ranks.mix ?? Infinity) <= n).length;
+  const tagged = rows.filter((r) => r.best20);
+  const look = tagged.reduce((a, r) => a + (r.best20?.mix.lookalike_of_own ?? 0), 0);
+  const sent = tagged.reduce(
+    (a, r) =>
+      a + (r.best20 ? r.best20.mix.own + r.best20.mix.lookalike_of_own + r.best20.mix.other : 0),
+    0,
+  );
+  const pct = (a: number, b: number) => (b === 0 ? null : Math.round((a / b) * 10000) / 100);
+  const out: Record<string, unknown> = {
+    scorable: sc.length,
+    right_in_5: within(5),
+    right_in_20: within(20),
+    near_copy_share: tagged.length
+      ? { lookalike_of_own: look, sent, percent: pct(look, sent) }
+      : null,
+    seconds_a_question: quantiles(rows.map((r) => r.seconds)),
+  };
+  const nb = rows.filter((r) => r.neighbours);
+  if (nb.length > 0) {
+    const count = (f: (n: NeighbourRow) => boolean | null) =>
+      sc.filter((r) => r.neighbours && f(r.neighbours) === true).length;
+    const chars = nb.map((r) => (r.neighbours as NeighbourRow).chars);
+    const enlarged = nb.filter((r) => r.neighbours?.enlarged);
+    const eLook = enlarged.reduce((a, r) => a + (r.neighbours?.enlarged?.lookalike_of_own ?? 0), 0);
+    const eSent = enlarged.reduce((a, r) => a + (r.neighbours?.enlarged?.sent ?? 0), 0);
+    out.neighbours = {
+      right_in_5_with_nb: count((x) => x.right_in_5_with_nb),
+      right_in_20_with_nb: count((x) => x.right_in_20_with_nb),
+      right_or_nb_in_5: count((x) => x.right_or_nb_in_5),
+      right_or_nb_in_20: count((x) => x.right_or_nb_in_20),
+      chars_added: {
+        middle: quantiles(chars).middle,
+        mean: Math.round(chars.reduce((a, c) => a + c, 0) / chars.length),
+      },
+      near_copy_share_enlarged: enlarged.length
+        ? { lookalike_of_own: eLook, sent: eSent, percent: pct(eLook, eSent) }
+        : null,
+    };
+  }
+  return out;
+}
+
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
 /** A label fit for a file name. Left out: the time. */
@@ -271,6 +362,10 @@ export async function ranks(
     timeAll?: boolean;
     /** Task P11: write each question's best 20 ids (`sent`) into its row. Off: the file is as it was. */
     writeSent?: boolean;
+    /** Task S20 (m3): the n best bring their neighbours (0 = measure the base with the same summary). Undefined: not asked. */
+    neighbours?: number;
+    /** Task S20 (m1): the saved rewrites and made-up answers of the questions, and which of them are searched. */
+    extras?: { source: ExtrasSource; use: Use };
   },
   say: Say,
 ): Promise<number> {
@@ -309,6 +404,20 @@ export async function ranks(
     const got = await meaning.embed(texts.slice(i, i + MEANING_BATCH));
     vectors.push(...got.vectors.map(vectorText));
   }
+  // Task S20: the extra texts of each question (saved rewrites and/or made-up answer) and their numbers. Free (meaning server).
+  const extraTexts = file.questions.map((q) =>
+    input.extras ? extrasTexts(input.extras.source, q.id, input.extras.use) : [],
+  );
+  const extraVectors: string[][] = extraTexts.map(() => []);
+  if (input.extras) {
+    const flat = extraTexts.flatMap((t, qi) => t.map((text) => ({ qi, text })));
+    for (let i = 0; i < flat.length; i += MEANING_BATCH) {
+      const chunk = flat.slice(i, i + MEANING_BATCH);
+      const got = await meaning.embed(chunk.map((c) => c.text.slice(0, 4000)));
+      for (const [j, v] of got.vectors.entries())
+        extraVectors[(chunk[j] as { qi: number }).qi]?.push(vectorText(v));
+    }
+  }
   const rows: QuestionRanks[] = [];
   const seconds: number[] = [];
   let shortest = Number.POSITIVE_INFINITY;
@@ -317,15 +426,23 @@ export async function ranks(
   let exactCheck: { overlap: number; of: number } | null = null;
   for (const [i, q] of file.questions.entries()) {
     const began = Date.now();
+    const more = extraVectors[i] ?? [];
     const search = {
       words: passageWords(fallbackSort(q.question)),
-      meaning: vectors[i] as string,
+      meaning: more.length > 0 ? [vectors[i] as string, ...more] : (vectors[i] as string),
+      ...(more.length > 0 ? { alsoWords: (extraTexts[i] ?? []).map((t) => wordsOf(t)) } : {}),
       depth: RANK_DEPTH,
     };
     const lists = await parts.data.passageLists(brain.id, asker, search);
     const deep: DeepLists = {
       meaning: lists.meanings[0] ?? [],
       words: lists.words.map((p) => p.id),
+      ...(more.length > 0
+        ? {
+            moreWords: lists.also.map((l) => l.map((p) => p.id)),
+            moreMeanings: lists.meanings.slice(1),
+          }
+        : {}),
     };
     shortest = Math.min(shortest, deep.meaning.length);
     fallbacks += lists.fallbacks;
@@ -348,7 +465,18 @@ export async function ranks(
     const four = listsOf(
       deep,
       mix,
-      usual ? { meaning: usual.meanings[0] ?? [], words: usual.words.map((p) => p.id) } : undefined,
+      usual
+        ? {
+            meaning: usual.meanings[0] ?? [],
+            words: usual.words.map((p) => p.id),
+            ...(more.length > 0
+              ? {
+                  moreWords: usual.also.map((l) => l.map((p) => p.id)),
+                  moreMeanings: usual.meanings.slice(1),
+                }
+              : {}),
+          }
+        : undefined,
     );
     if ((input.ownerB ?? 0) > 0 || (input.timeB ?? 0) > 0) {
       const ownerSearch = { question: q.question, b: input.ownerB as number };
@@ -411,6 +539,46 @@ export async function ranks(
         }).length,
       };
     }
+    if (input.neighbours !== undefined) {
+      const best = four.mix.slice(0, PASSAGES_ANSWERED);
+      const n = input.neighbours;
+      const found = await parts.data.passageNeighbours(brain.id, asker, [
+        ...best,
+        ...(source !== null && !best.includes(source) ? [source] : []),
+      ]);
+      const asNb = (xs: { passage: { id: string } }[]) => xs.map((x) => x.passage.id);
+      const added = n > 0 ? chooseNeighbours(found, best, n, new Set(best)) : [];
+      const around5 = new Set([
+        ...best.slice(0, 5),
+        ...asNb(chooseNeighbours(found, best, 5, new Set())),
+      ]);
+      const around20 = new Set([...best, ...asNb(added)]);
+      const own2 = new Set(found.filter((f) => f.of === source).map((f) => f.passage.id));
+      const nearRight = (k: number) =>
+        source === null ? null : best.slice(0, k).some((id) => id === source || own2.has(id));
+      row.neighbours = {
+        added: asNb(added),
+        chars: added.reduce((a, x) => a + x.passage.body.length, 0),
+        right_in_5_with_nb: source === null ? null : around5.has(source),
+        right_in_20_with_nb: source === null ? null : around20.has(source),
+        right_or_nb_in_5: nearRight(5),
+        right_or_nb_in_20: nearRight(20),
+      };
+      if (input.tags && source !== null) {
+        const tagRecs = await parts.measure.recordsOfPassages(brain.id, [source]);
+        const srcRec = tagRecs.get(source) ?? null;
+        const isOwnLook = (rec: string) =>
+          srcRec !== null &&
+          input.tags?.kinds.get(rec) === "look-alike" &&
+          input.tags.madeFrom.get(rec) === srcRec;
+        row.neighbours.enlarged = {
+          lookalike_of_own:
+            (row.best20?.mix.lookalike_of_own ?? 0) +
+            added.filter((x) => isOwnLook(x.passage.recordId)).length,
+          sent: best.length + added.length,
+        };
+      }
+    }
     row.seconds = (Date.now() - began) / 1000;
     seconds.push(row.seconds);
     rows.push(row);
@@ -439,6 +607,18 @@ export async function ranks(
         index_vs_exact_first_question: exactCheck,
         seconds_a_question: { middle: median(seconds), slowest: Math.max(0, ...seconds) },
         counts,
+        ...(input.neighbours !== undefined || input.extras
+          ? {
+              neighbours: input.neighbours ?? null,
+              extras: input.extras
+                ? {
+                    use: input.extras.use,
+                    questions_without_extras: extraTexts.filter((t) => t.length === 0).length,
+                  }
+                : null,
+              summary: summaryOf(rows),
+            }
+          : {}),
         results: rows,
       },
       { lineWidth: -1, noRefs: true },
@@ -462,6 +642,8 @@ export async function ranks(
   say(
     `Seconds a question: middle ${median(seconds).toFixed(2)}, slowest ${Math.max(0, ...seconds).toFixed(2)}.`,
   );
+  if (input.neighbours !== undefined || input.extras)
+    say(`Summary (task S20): ${JSON.stringify(summaryOf(rows))}`);
   say(`Results kept in ${out}`);
   return 0;
 }
