@@ -150,3 +150,67 @@ describe("the quote fallback, an English quote and a Turkish sentence", () => {
     expect(r.refused).toHaveLength(1);
   });
 });
+
+describe("the quote fallback, the review's guards", () => {
+  const two = (a: string, b: string, aTitle = "Örnek rapor.pdf") =>
+    sendPassages([
+      {
+        id: "pid-a",
+        recordId: "ra",
+        recordTitle: aTitle,
+        recordDate: null,
+        body: a,
+        anchors: ["a1"],
+        score: 1,
+      },
+      {
+        id: "pid-b",
+        recordId: "rb",
+        recordTitle: "Örnek diğer.pdf",
+        recordDate: null,
+        body: b,
+        anchors: ["b1"],
+        score: 1,
+      },
+    ]) as [SentPassage, SentPassage];
+
+  it("a reply that says the files do not say it gets no fallback: Known stays empty", () => {
+    const r = readCited(
+      [text("Dosyalar bunu söylemiyor."), text(NEAR, [cite(p, 0, 1)])],
+      [p],
+      [],
+      on,
+    );
+    expect(r.known).toEqual([]);
+    expect(r.refused).toHaveLength(1);
+    expect(r.counts.fallback_skipped).toEqual({ says_files_do_not_say: 1 });
+  });
+
+  it("only a quote that holds a number of the sentence becomes Known", () => {
+    const [a, b] = two(BODY, "Örnek Ticaret yeni deposunu Örnek Sokak üzerinde açtığını duyurdu.");
+    const r = readCited([text(NEAR, [cite(a, 0, 1), cite(b, 0, 1)])], [a, b], [], on);
+    expect(r.known.map((k) => k.quotes[0]?.passage.id)).toEqual(["pid-a"]);
+    expect(r.counts.fallback).toBe(1);
+    expect(r.counts.fallback_skipped).toEqual({ no_number_of_sentence: 1 });
+  });
+
+  it("a number found only in the passage's title, not in the quote, does not fall back", () => {
+    const [a] = two(
+      "Şirketin satış geliri 5 milyon TL olarak gerçekleşti ve hedefin üzerinde kaldı.",
+      "Örnek Ticaret yeni deposunu açtı.",
+      "Örnek A.Ş. 2024 raporu.pdf",
+    );
+    const r = readCited([text(NEAR, [cite(a, 0, 1)])], [a], [], on);
+    expect(r.refused).toHaveLength(1);
+    expect(r.known).toEqual([]);
+    expect(r.counts.fallback_skipped).toEqual({ number_not_in_quote: 1 });
+  });
+
+  it("a quote already Known from an earlier block is not Known twice", () => {
+    const r = readCited([text(NEAR, [cite(p, 0, 1)]), text(NEAR, [cite(p, 0, 1)])], [p], [], on);
+    expect(r.known).toHaveLength(1);
+    expect(r.refused).toHaveLength(2);
+    expect(r.counts.fallback).toBe(1);
+    expect(r.counts.fallback_skipped).toEqual({ already_known: 1 });
+  });
+});

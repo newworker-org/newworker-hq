@@ -5,6 +5,7 @@
 
 import type { PassageFact } from "../data/answer-facts.js";
 import {
+  type Amount,
   amountsOf,
   type FactText,
   type Mismatch,
@@ -110,11 +111,17 @@ export function numbersInQuotes(sentence: string, quotes: string): boolean {
   const said = amountsOf(sentence);
   if (said.length === 0) return false;
   const held = amountsOf(quotes);
-  return said.every((a) =>
-    held.some((b) =>
-      a.value !== null && b.value !== null ? a.value === b.value : a.num === b.num,
-    ),
-  );
+  return said.every((a) => held.some((b) => sameAmount(a, b)));
+}
+
+/** Task A20f: the quote holds at least one digit number of the sentence, with the same value. */
+export function sharesNumber(sentence: string, quote: string): boolean {
+  const held = amountsOf(quote);
+  return amountsOf(sentence).some((a) => held.some((b) => sameAmount(a, b)));
+}
+
+function sameAmount(a: Amount, b: Amount): boolean {
+  return a.value !== null && b.value !== null ? a.value === b.value : a.num === b.num;
 }
 
 /** The reply's plain "the files do not say" in Turkish or English (call: a pattern, not a promise). */
@@ -284,6 +291,8 @@ export function readCited(
     return f ? [f] : [];
   };
   const texts = content.filter((b) => b.type === "text" && (b.text ?? "").trim() !== "");
+  // Task A20f: a reply that says the files do not say it stays "not found": no fallback in it.
+  const saysNo = texts.some((b) => NO_SAY.test(b.text ?? ""));
   const cited: boolean[] = [];
   for (const b of texts) {
     const sentence = (b.text ?? "").trim();
@@ -365,12 +374,18 @@ export function readCited(
       // Task A20f: the number is in the cited quote and only a word beside it is the model's own. Then the quote
       // itself, cut from our passage, is the Known sentence: nothing unquoted can enter.
       if (options.quoteFallback) {
-        if (!FALLBACK_KINDS.has(found.kind)) skipped("other_refusal");
+        if (saysNo) skipped("says_files_do_not_say");
+        else if (!FALLBACK_KINDS.has(found.kind)) skipped("other_refusal");
         else if (!numbersInQuotes(sentence, held)) skipped("number_not_in_quote");
         else {
           for (const q of quotes) {
             if (q.text.length > FALLBACK_MAX_CHARS) {
               skipped("too_long");
+              continue;
+            }
+            // A quote that holds none of the sentence's numbers is not what the sentence said.
+            if (!sharesNumber(sentence, q.text)) {
+              skipped("no_number_of_sentence");
               continue;
             }
             if (
@@ -405,7 +420,7 @@ export function readCited(
   }
   counts.known = out.known.length;
   counts.uncited_only = texts.length > 0 && counts.cited_blocks === 0;
-  counts.says_files_do_not_say = texts.some((b) => NO_SAY.test(b.text ?? ""));
+  counts.says_files_do_not_say = saysNo;
   out.uncitedBeside = cited.filter(
     (c, i) => !c && (cited[i - 1] === true || cited[i + 1] === true),
   ).length;
