@@ -153,7 +153,7 @@ describe("the frame", () => {
   ] as const;
 
   it.each(places)(
-    "%s: one heading, the page's name top left, its name is in the tab",
+    "%s: one heading, the place marked in the bar's row, its name is in the tab",
     async (address, title, tab, name) => {
       open(address);
       await waitFor(() =>
@@ -161,7 +161,10 @@ describe("the frame", () => {
       );
       expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
       const bar = within(screen.getByRole("banner"));
-      expect(bar.getByText(name, { selector: "p" })).toBeTruthy();
+      const marked = bar
+        .getAllByRole("link")
+        .filter((a) => a.getAttribute("aria-current") === "page");
+      expect(marked.map((a) => a.textContent || a.getAttribute("aria-label"))).toContain(name);
       // The mark leads home, and is the current place only on Home.
       const mark = bar.getByRole("link", { name: "HQ, ana sayfa" });
       expect(mark.getAttribute("aria-current") === "page").toBe(
@@ -172,12 +175,16 @@ describe("the frame", () => {
     },
   );
 
-  it("the frame has no list of places: the bar and the keys are the way", async () => {
+  it("the bar's row of places holds only screens that exist, at the preview's 56 px", async () => {
     open("/brains");
-    const bar = within(await screen.findByRole("banner"));
-    expect(bar.queryByRole("navigation")).toBeNull();
-    expect(bar.queryByRole("link", { name: "BRAINS" })).toBeNull();
-    expect(bar.queryByText("LIVE")).toBeNull();
+    const banner = await screen.findByRole("banner");
+    expect(banner.className).toContain("h-14");
+    const nav = within(within(banner).getByRole("navigation", { name: "Yerler" }));
+    expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Ana sayfa", "/"],
+      ["Beyinler", "/brains"],
+      ["Canlı", "/live"],
+    ]);
   });
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(

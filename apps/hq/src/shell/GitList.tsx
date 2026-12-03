@@ -106,7 +106,7 @@ export function GitList() {
         className="group relative flex h-7 flex-none cursor-pointer items-center gap-2 px-2 text-grey-6 hover:bg-grey-2 aria-expanded:bg-grey-3 aria-expanded:text-paper"
       >
         <Icon name="find" />
-        <span className="max-desk:sr-only">Git</span>
+        <span className="sr-only">Git</span>
         <Tip name="Git" keys="/" />
       </button>
       {gitOpen && (

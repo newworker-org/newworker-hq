@@ -31,7 +31,10 @@ describe("the top line", () => {
     expect(screen.getByRole("banner").querySelector("kbd")).toBeNull();
     expect(git().querySelector("[role=tooltip]")?.className).toContain("group-hover:block");
     expect(git().querySelector("[role=tooltip]")?.className).toContain("hidden");
-    expect(banner.getByText("Beyinler", { selector: "p" })).toBeTruthy();
+    // The row of places, as the preview: the current one is marked.
+    expect(banner.getByRole("link", { name: "Beyinler" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
   });
 
   it("carries the logo: the Frame mark with its yellow square, and the word, at the top left", async () => {

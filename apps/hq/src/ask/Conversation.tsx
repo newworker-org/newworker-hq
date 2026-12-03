@@ -29,7 +29,7 @@ function HeaderButton({
 }: {
   name: string;
   keys?: string;
-  icon: "plus" | "grow" | "shrink" | "close";
+  icon: "plus" | "grow" | "close";
   onClick: () => void;
 }) {
   return (
@@ -59,50 +59,33 @@ function HistoryDropdown() {
   );
 }
 
-function Header({ size, foldedHistory }: { size: "panel" | "page"; foldedHistory: boolean }) {
+function Header({ size }: { size: "panel" | "page" }) {
   const ask = useAsk();
   const panel = usePanel();
   const navigate = useNavigate();
-  const title = (
-    <>
-      <Mark className="size-[9px]" />
-      <span className="truncate text-name font-medium">{ask.title}</span>
-    </>
-  );
+  if (size === "page") {
+    // The page has no header strip (preview): the rail holds "Yeni soru", the bar holds the rest.
+    // The heading stays for the screen reader and for the focus after a move.
+    return <H1 className="sr-only">{ask.title}</H1>;
+  }
   return (
-    <div
-      className={`mx-auto flex h-bar w-full flex-none items-center justify-between gap-2 pr-2 pl-4 ${size === "panel" ? "border-b border-grey-2" : "max-w-[760px]"}`}
-    >
-      {size === "page" ? (
-        <H1 className="flex min-w-0 items-center gap-[9px] outline-none">{title}</H1>
-      ) : (
-        <h2 className="flex min-w-0 items-center gap-[9px]">{title}</h2>
-      )}
+    <div className="flex h-bar w-full flex-none items-center justify-between gap-2 border-b border-grey-2 pr-2 pl-4">
+      <h2 className="flex min-w-0 items-center gap-[9px]">
+        <Mark className="size-[9px]" />
+        <span className="truncate text-name font-medium">{ask.title}</span>
+      </h2>
       <div className="flex flex-none gap-0.5">
-        {(size === "panel" || foldedHistory) && <HistoryDropdown />}
+        <HistoryDropdown />
         <HeaderButton name="Yeni konuşma" icon="plus" onClick={ask.newConversation} />
-        {size === "panel" ? (
-          <>
-            <HeaderButton
-              name="Büyüt"
-              icon="grow"
-              onClick={() => {
-                panel.close();
-                void navigate({ to: "/ask" });
-              }}
-            />
-            <HeaderButton name="Kapat" keys="Esc" icon="close" onClick={panel.close} />
-          </>
-        ) : (
-          <HeaderButton
-            name="Küçült"
-            icon="shrink"
-            onClick={() => {
-              void navigate({ to: ask.lastPage });
-              panel.open("conversation", { text: "" });
-            }}
-          />
-        )}
+        <HeaderButton
+          name="Büyüt"
+          icon="grow"
+          onClick={() => {
+            panel.close();
+            void navigate({ to: "/ask" });
+          }}
+        />
+        <HeaderButton name="Kapat" keys="Esc" icon="close" onClick={panel.close} />
       </div>
     </div>
   );
@@ -263,13 +246,7 @@ function useKeys(active: boolean, setFlagFor: (id: string | null) => void) {
   }, []);
 }
 
-export function Conversation({
-  size,
-  foldedHistory = false,
-}: {
-  size: "panel" | "page";
-  foldedHistory?: boolean;
-}) {
+export function Conversation({ size }: { size: "panel" | "page" }) {
   const ask = useAsk();
   const panel = usePanel();
   const box = useRef<HTMLDivElement>(null);
@@ -320,7 +297,7 @@ export function Conversation({
       data-source={ask.source}
       className={`flex h-full min-h-0 min-w-0 flex-col ${size === "panel" ? "bg-grey-1" : "bg-night"}`}
     >
-      <Header size={size} foldedHistory={foldedHistory} />
+      <Header size={size} />
       <div
         ref={box}
         onScroll={(event) => {

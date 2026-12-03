@@ -126,6 +126,10 @@ export type Ask = {
   pick(answerId: string, n: number): void;
   /** The page that was open before the Ask page, for "Küçült". */
   lastPage: string;
+  /** The Brain the field asks, by slug: the one picked, else the person's own. */
+  brain: string | undefined;
+  /** Picks the Brain to ask. A new conversation starts; while an answer runs nothing changes. */
+  chooseBrain(slug: string): void;
 };
 
 const AskContext = createContext<Ask | null>(null);
@@ -237,7 +241,11 @@ export function AskProvider({ children }: { children: ReactNode }) {
 
   // Production: the list of conversations and a conversation's turn lines come from the C2 routes.
   const live = !import.meta.env.DEV;
-  const slug = useQuery({ ...meQuery, enabled: live }).data?.own_brain?.slug;
+  // The Brain asked: the one picked in the field, else the person's own (GET me).
+  const ownSlug = useQuery(meQuery).data?.own_brain?.slug;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const brain = chosen ?? ownSlug;
+  const slug = live ? brain : undefined;
   const listed = useQuery({
     queryKey: ["ask", "conversations", slug],
     queryFn: () => api.conversations(slug as string),
@@ -945,6 +953,14 @@ export function AskProvider({ children }: { children: ReactNode }) {
     copy,
     pick,
     lastPage: lastPage.current,
+    brain,
+    chooseBrain: (next) => {
+      if (busy || next === brain) return;
+      setChosen(next);
+      setConversationId(null);
+      setSelected(null);
+      place.current = null;
+    },
   };
   return <AskContext.Provider value={ask}>{children}</AskContext.Provider>;
 }
