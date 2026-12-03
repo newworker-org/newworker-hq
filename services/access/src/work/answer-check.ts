@@ -921,10 +921,17 @@ const ENGLISH_WORDS = new Set(
 );
 /** Common Turkish words with no Turkish letter. */
 const TURKISH_WORDS = new Set(
-  "ve bir bu ile olarak de da ki olan daha gibi ise veya icin olup sonra kadar yili yilinda".split(
+  "ve bir bu ile olarak de da ki olan daha gibi ise veya icin olup sonra kadar yili yilinda toplam gelir gider satis kar zarar yil donem sonu oldu tutar".split(
     " ",
   ),
 );
+
+/** Turkish scale and money words (the English ones are "million", "dollar"...). */
+const TURKISH_UNIT = /^(?:bin|milyon|milyar|trilyon|lira|kurus|dolar|avro|sterlin)/;
+
+/** Turkish counted words and units, read by unitOf. */
+const TURKISH_COUNTED =
+  /^(?:yil|sene|ay|hafta|gun|saat|dakika|kisi|calisan|personel|isci|adet|parca|puan|yuzde|metrekare|hektar|donum|kamyon|tir|arac|gemi|ucak|magaza|sube|musteri|urun|proje|ulke|sehir|tesis|fabrika|depo)/;
 
 /** A Turkish ending after an apostrophe ("Lojistik'in") is no English "in". */
 const withoutEndings = (text: string) => text.replace(/['’][\p{L}]+/gu, "");
@@ -934,12 +941,26 @@ const withoutEndings = (text: string) => text.replace(/['’][\p{L}]+/gu, "");
  * Turkish letter (an English quote may name "Örnek Lojistik"); "tr" counts every other Turkish word. Plain lower
  * case for English ("In" is "in").
  */
-function languageCounts(text: string): { tr: number; names: number; en: number } {
+function languageCounts(text: string): {
+  tr: number;
+  names: number;
+  en: number;
+} {
   let tr = 0;
   let names = 0;
   let en = 0;
   for (const raw of wordsOf(withoutEndings(text))) {
-    if (TURKISH_WORDS.has(plain(raw))) tr += 1;
+    // Page 20t: a Turkish scale or money word ("milyon", "lira") is a Turkish word, letters or not.
+    const uw = unitWord(raw);
+    if (
+      TURKISH_WORDS.has(plain(raw)) ||
+      (uw !== null && TURKISH_UNIT.test(plain(raw))) ||
+      // Review 20t: a Turkish counted word ("kamyon", "adet", "kişi") is a Turkish word, letters or not.
+      (TURKISH_COUNTED.test(plain(raw)) &&
+        !/^(?:projects?|depots?)$/i.test(raw) &&
+        unitOf(raw) !== null)
+    )
+      tr += 1;
     else if (/[çğıöşüÇĞİÖŞÜ]/u.test(raw)) {
       if (/^\p{Lu}/u.test(raw)) names += 1;
       else tr += 1;
@@ -955,7 +976,10 @@ function languageCounts(text: string): { tr: number; names: number; en: number }
  */
 export function textLanguage(text: string): "tr" | "en" | null {
   const { tr, names, en } = languageCounts(text);
-  if (tr === 0 && en >= 2) return "en";
+  // Page 20t: English only when positively English: two small English words or more, at least one word in five of
+  // them, and no Turkish word at all. Anything else is checked as a same-language pair, as on main.
+  const all = wordsOf(withoutEndings(text)).length;
+  if (tr === 0 && en >= 2 && en * 5 >= all) return "en";
   if (tr + names > en) return "tr";
   return null;
 }
@@ -1136,6 +1160,34 @@ function unitOf(word: string): string | null {
 }
 /** Words passed over between a number and its unit: scale and money words, hedges, and a few small words. */
 const PASS_OVER = new Set("or and to of ve ile ila a an the".split(" "));
+/**
+ * Page 20t: words that end the search for a counted word, known to name no counted thing: verbs of being and small
+ * linking words. A word that is none of these, no unit, no scale, money or hedge word and no rise or fall word is
+ * unknown: when no known counted word follows within three words, the number counts something unknown and refuses.
+ */
+const NOT_COUNTED = new Set(
+  "was were is are be been being had has have in on at for by from into since than as with which that this while after before during until between compared against per oldu olarak olan idi iken icin gibi vardi var yok yoktu olmus olup sonra once arasinda ocak subat mart nisan mayis haziran temmuz agustos eylul ekim kasim aralik".split(
+    " ",
+  ),
+);
+/**
+ * Page 20t: a comparative by its shape: "daha", or an English word ending in "er" that no list knows ("higher",
+ * "lower", "greater"). A unit ("meter", "customer"), a hedge ("under", "over") or a small word ("after") is not one.
+ */
+function comparative(word: string): boolean {
+  const low = word.toLowerCase();
+  if (plain(word) === "daha") return true;
+  if (!/^[a-z]{4,}er$/.test(low)) return false;
+  return (
+    !NOT_COUNTED.has(low) &&
+    !PASS_OVER.has(low) &&
+    unitOf(word) === null &&
+    unitWord(word) === null &&
+    bendOf(word, undefined) === null
+  );
+}
+/** Page 20t: an unknown word beside a number. It never matches, not even another unknown word. */
+const UNKNOWN = "?";
 
 type Mark = { bend: string; unit: string | null };
 
@@ -1150,8 +1202,12 @@ function numberMarks(text: string): Map<string, Mark[]> {
   );
   type Tok = { num: string | null; word: string };
   const tokens: Tok[] = [
-    ...joined.matchAll(/(?<![\p{L}\p{N}])[-−]?\d+(?:[.,]\d+)*|[\p{L}²³\d]+|%/gu),
-  ].map((m) => ({ num: /^[-−]?\d/.test(m[0]) ? (numbersOf(m[0])[0] ?? null) : null, word: m[0] }));
+    ...joined.matchAll(/(?<![\p{L}\p{N}])[-−]?\d+(?:[.,]\d+)*|[\p{L}²³\d]+|%|[₺€$£]|[.,;:!?()]/gu),
+  ].map((m) => ({
+    num: /^[-−]?\d/.test(m[0]) ? (numbersOf(m[0])[0] ?? null) : null,
+    // Page 20t: a mark between words ends the search for a counted word.
+    word: /^[.,;:!?()]$/.test(m[0]) ? "." : m[0],
+  }));
   const bends = new Map<number, Set<Bend>>();
   for (const [j, t] of tokens.entries()) {
     if (t.num) continue;
@@ -1175,29 +1231,75 @@ function numberMarks(text: string): Map<string, Mark[]> {
     if (to >= 0) bends.set(to, (bends.get(to) ?? new Set()).add(bend));
   }
   const out = new Map<string, Mark[]>();
+  const known = (k: number) => {
+    const w = tokens[k] as Tok;
+    const low = w.word.toLowerCase();
+    return (
+      PASS_OVER.has(low) ||
+      NOT_COUNTED.has(low) ||
+      NOT_COUNTED.has(plain(w.word)) ||
+      direction(w.word) !== null ||
+      bendOf(w.word, tokens[k - 1]?.word) !== null
+    );
+  };
   for (const [i, t] of tokens.entries()) {
     if (!t.num) continue;
-    let unit: string | null = tokens[i - 1]?.word === "%" ? "pct" : null;
-    if (unit === null && tokens[i - 1] && plain(tokens[i - 1]?.word ?? "") === "yuzde")
-      unit = "pct";
-    for (let k = i + 1; unit === null && k < tokens.length && k <= i + 4; k++) {
+    const before = tokens[i - 1]?.word ?? "";
+    // A number that may be a year ("2023 geliri"): an unknown word after it is not its unit, a known one still is
+    // ("2000 trucks" is not "2000 gemi").
+    const year = /^(?:19|20)\d\d$/.test(t.word);
+    let unit: string | null = before === "%" || plain(before) === "yuzde" ? "pct" : null;
+    // A money or weight word on either side: the general check compares it, the word after is not a counted thing.
+    let measured = /^[₺€$£]$/.test(before) || (unitWord(before)?.currency ?? "PCT") !== "PCT";
+    let unknown = false;
+    // Page 20t: a comparative the lists cannot read beside the number ("higher", "daha düşük", "5 puan kazandı").
+    let odd = false;
+    let words = 0;
+    for (let k = i + 1; k < tokens.length && words < 3; k++) {
       const w = tokens[k] as Tok;
-      if (w.num) break;
+      if (w.num || w.word === ".") break;
+      if (unit !== null) {
+        // The word after the unit: an unknown comparative refuses; after a percent or points, any unknown word does,
+        // since that is where a rise or fall the lists cannot read sits ("eksildi", "kazandı").
+        const loose = !known(k) && unitWord(w.word) === null && unitOf(w.word) === null;
+        if (comparative(w.word) || ((unit === "pct" || unit === "point") && loose)) odd = true;
+        break;
+      }
       if (w.word === "%") {
         unit = "pct";
-        break;
+        continue;
       }
       const u = unitOf(w.word);
       if (u !== null) {
         unit = u;
-        break;
+        continue;
       }
       const uw = unitWord(w.word);
-      if ((uw !== null && uw.currency !== "PCT") || PASS_OVER.has(w.word.toLowerCase())) continue;
-      if (bendOf(w.word, tokens[k - 1]?.word) !== null) continue;
-      break;
+      if (uw !== null && uw.currency !== "PCT") {
+        if (uw.currency !== undefined || uw.weight !== undefined) measured = true;
+        continue;
+      }
+      if (PASS_OVER.has(w.word.toLowerCase()) || bendOf(w.word, tokens[k - 1]?.word) !== null)
+        continue;
+      if (comparative(w.word)) {
+        odd = true;
+        break;
+      }
+      if (known(k)) break;
+      unknown = true;
+      words += 1;
     }
-    const mark = { bend: [...(bends.get(i) ?? [])].sort().join(",") || "none", unit };
+    // Before the number, two words back: "daha" or a comparative ("higher by 5 percent").
+    for (const k of [i - 1, i - 2]) {
+      const w = tokens[k];
+      if (!year && w && !w.num && w.word !== "." && comparative(w.word)) odd = true;
+    }
+    if (odd) unit = UNKNOWN;
+    else if (unknown && !year && (unit === null || unit === "pct") && !measured) unit = UNKNOWN;
+    const mark = {
+      bend: [...(bends.get(i) ?? [])].sort().join(",") || "none",
+      unit,
+    };
     out.set(t.num, [...(out.get(t.num) ?? []), mark]);
   }
   return out;
@@ -1208,12 +1310,15 @@ const RISE =
   /^(?:rose|rise|rises|risen|rising|increase|increased|increases|increasing|grew|grow|grows|grown|growing|climbed|gained|surged|jumped|artt\w*|artis\w*|artar\w*|artmis\w*|artan\w*|yukseldi\w*|yukselis\w*|yukselen\w*|yukselmis\w*|buyudu\w*|buyume\w*|buyuyen\w*)$/;
 const FALL =
   /^(?:fell|fall|falls|fallen|falling|decrease|decreased|decreases|decreasing|declined|decline|declines|declining|dropped|drop|drops|shrank|shrunk|shrinks|plunged|azald\w*|azalis\w*|azalan\w*|azalmis\w*|dustu\w*|dusus\w*|dusen\w*|dusmus\w*|geriledi\w*|gerileme\w*|gerileyen\w*|daraldi\w*|daralma\w*|kuculdu\w*|kuculme\w*)$/;
+function direction(raw: string): "rise" | "fall" | null {
+  const w = /[çğıöşü]/iu.test(raw) ? plain(raw) : raw.toLowerCase();
+  return RISE.test(w) ? "rise" : FALL.test(w) ? "fall" : null;
+}
 function directions(text: string): Set<"rise" | "fall"> {
   const out = new Set<"rise" | "fall">();
   for (const raw of wordsOf(withoutEndings(text))) {
-    const w = /[çğıöşü]/iu.test(raw) ? plain(raw) : raw.toLowerCase();
-    if (RISE.test(w)) out.add("rise");
-    else if (FALL.test(w)) out.add("fall");
+    const d = direction(raw);
+    if (d !== null) out.add(d);
   }
   return out;
 }
@@ -1248,7 +1353,11 @@ function translatedProblem(
         `the number ${a.num} is ${ours.map((o) => o.bend).join("/")} and in its fact (another language) ${theirs.map((t) => t.bend).join("/")}`,
       );
     }
-    if (!ours.some((o) => theirs.some((t) => t.bend === o.bend && t.unit === o.unit))) {
+    if (
+      !ours.some((o) =>
+        theirs.some((t) => t.bend === o.bend && t.unit === o.unit && t.unit !== UNKNOWN),
+      )
+    ) {
       return no(
         "unit",
         `the number ${a.num} counts ${ours.map((o) => o.unit ?? "nothing named").join("/")} and in its fact (another language) ${theirs.map((t) => t.unit ?? "nothing named").join("/")}`,
@@ -1257,9 +1366,15 @@ function translatedProblem(
   }
   const mine = directions(sentence);
   const theirsDir = directions(fact.statement);
+  // Page 20t: both ways. A rise or fall on one side only refuses; it is the word beside a number, so the quote may
+  // come back in its place.
   for (const d of mine) {
     if (!theirsDir.has(d))
-      return no("other", `the sentence says a ${d} its fact (another language) does not`);
+      return no("near_word", `the sentence says a ${d} its fact (another language) does not`);
+  }
+  for (const d of theirsDir) {
+    if (!mine.has(d))
+      return no("near_word", `its fact (another language) says a ${d} the sentence does not`);
   }
   const factDenies = hasDenial(negationOf(fact.statement)) || ENGLISH_DENIAL.test(fact.statement);
   if (hasDenial(negationOf(sentence)) !== factDenies) {

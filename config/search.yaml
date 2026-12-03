@@ -40,10 +40,13 @@ no_say_empty: true
 # same first sentence, so it is said once): the first sentence answers directly, in Turkish, under 200 characters, cited;
 # then at most three connected cited Turkish sentences; English put into Turkish with numbers, dates, units and names
 # kept; never a quote, a cut sentence, a table cell or a label; if the files do not say it, say so and stop.
-# And a Turkish sentence whose every quote is English is held to its quotes only. Compared: numbers, dates (English
-# month names read), money, scale, percent and weight units, names, the unit word after a number when either side
-# names a known one (years, km, MW, people, trucks...), about / at least / at most, rise or fall, denies or not.
-# Not compared: any other word beside a number, which verb is denied. Free measure 20p; review reports/r20r-review.md.
+# And a Turkish sentence whose every quote is plainly English (no Turkish word, one word in five a small English word)
+# is held to its quotes only. Compared: numbers, dates (English month names read), money, scale, percent and weight
+# units, names, the counted word after a number (years, km, MW, people, trucks...), about / at least / at most, rise
+# or fall both ways, denies or not. Page 20t, fail closed: a counted word neither list knows, on either side, or an
+# unknown word after a percent ("higher", "eksildi") refuses, and the quote may come back in its place.
+# Not compared: which thing a number belongs to (a rise or fall is read for the whole sentence, not per number),
+# which verb is denied, first or last, tense, an adjective beside a known counted word ("old" or "new" trucks). Review reports/r20r-review.md.
 answer_shape: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
