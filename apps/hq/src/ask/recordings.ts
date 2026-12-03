@@ -455,6 +455,171 @@ const askBack = (picked: number | null): Recording => {
   ]);
 };
 
+// ---------- the 3b smoke's answers, rebuilt from the text visible in its screenshots ----------
+// shots/w2b3b-smoke/a2.png and a3.png (task C3a). The words are as the screen showed them, with the
+// company names made "Örnek" (rule 6). They are what the 3b answer view sent: raw, before the clean-up.
+
+/** The Answerer's own steps, as a production build reads them. */
+function engineSteps(ms: (number | null)[]): Step[] {
+  const rows: [string, string][] = [
+    ["asked", "question"],
+    ["ran", "meaning:question"],
+    ["sent", "passages"],
+    ["asked", "question"],
+    ["read", "answer"],
+    ["timed", "answer"],
+  ];
+  return rows.map(([verb, target], i) => ({
+    n: i + 1,
+    verb,
+    target,
+    state: "ok",
+    model: verb === "asked" ? "ornek-model" : null,
+    ms: ms[i] ?? null,
+    cost_usd: verb === "asked" ? 0.02 : 0,
+    error: null,
+    at: at(TODAY, `11:25:0${i}`),
+  }));
+}
+
+const smokeSource = (n: number, title: string, quote: string): AnswerSource => ({
+  n,
+  record_id: uuid(700 + n),
+  passage_id: uuid(800 + n),
+  title,
+  kind: "file",
+  quote,
+});
+
+/** The a2 answer's source quotes: each passage's text around what a sentence cites. */
+export const SMOKE_A2_SOURCES: AnswerSource[] = [
+  smokeSource(
+    1,
+    "Örnek Şirket kitabı",
+    "İlk iki müşteride 0. gün iki kısa kâğıt: sipariş formu, veri belgesi. Ayrı bir kanıt adımı yok.",
+  ),
+  smokeSource(
+    2,
+    "Örnek Müze'nin Beyni",
+    "Uzun sözleşme 4. haftaya kadar. 12. haftada dar Beyin canlı.",
+  ),
+  smokeSource(3, "Örnek Müze'nin Beyni", "El sıkıştığımız gün 0. gündür."),
+  smokeSource(4, "Örnek Şirket", "2–4. hafta: hukuk adımı. Dosyalarınız bu adımdan önce taşınmaz."),
+  smokeSource(
+    5,
+    "Örnek Şirket kitabı",
+    "4–6. hafta: kendi dosyalarınız, 20 sorunuz. 6–12. hafta: kurulum ve canlıya geçiş.",
+  ),
+  smokeSource(
+    6,
+    "Örnek Şirket kitabı",
+    '"El sıkışmadan 12 hafta sonra canlıya geçiş. Sonra her ay bir sürüm." Uzun sözleşme uzarsa süre de uzar.',
+  ),
+  smokeSource(
+    7,
+    "Örnek rakamlar",
+    "handshake: {Örnek İdema: 1, Örnek Müze: 3} # month of the handshake, 0 = December 2026.",
+  ),
+  smokeSource(
+    8,
+    "Örnek Şirket kitabı",
+    "| 20 hafta | İlk toplantıdan canlıya geçişe. Ürün kuruluma hazır olunca, 3. müşteriden itibaren geçerli. |",
+  ),
+];
+
+const noFact = (n: number, sentence: string, source: number) => ({
+  n,
+  sentence,
+  facts: [] as string[],
+  sources: [source],
+});
+
+/** a2: one sentence with a fact, eight cited sentences with none, and the uncited blocks as lines. */
+export function smokeA2(): Turn {
+  return {
+    answer: answer({
+      id: 61,
+      conversation: C,
+      turn: 1,
+      question: "Örnek Müze ile yapılan anlaşmada kurulum süresi kaç hafta?",
+      known: [
+        noFact(0, "İlk iki müşteride 0. gün iki kısa kâğıt: sipariş formu, veri belgesi.", 1),
+        noFact(1, "Uzun sözleşme 4. haftaya kadar. 12. haftada dar Beyin canlı.", 2),
+        noFact(2, "El sıkıştığımız gün 0. gündür.", 3),
+        noFact(3, "2–4. hafta: hukuk adımı. Dosyalarınız bu adımdan önce taşınmaz.", 4),
+        noFact(
+          4,
+          "4–6. hafta: kendi dosyalarınız, 20 sorunuz. 6–12. hafta: kurulum ve canlıya geçiş.",
+          5,
+        ),
+        noFact(
+          5,
+          '"El sıkışmadan 12 hafta sonra canlıya geçiş. Sonra her ay bir sürüm." Uzun sözleşme uzarsa süre de uzar.',
+          6,
+        ),
+        {
+          n: 6,
+          sentence: 'Müşteriye "el sıkışmadan 12 hafta sonra canlı" deriz. Gün vermeyiz.',
+          facts: [uuid(360)],
+          sources: [6],
+        },
+        noFact(
+          7,
+          "handshake: {Örnek İdema: 1, Örnek Müze: 3} # month of the handshake, 0 = December 2026.",
+          7,
+        ),
+        noFact(
+          8,
+          "20 haftaİlk toplantıdan canlıya geçişe. Ürün kuruluma hazır olunca, 3. müşteriden itibaren geçerli.",
+          8,
+        ),
+      ],
+      thinking: [
+        "Örnek Müze ile kurulum süresi **12 hafta**:",
+        "Örnek Müze'ye verilen belgede de süre",
+        "diye geçer.",
+        "**Haftalara göre süreç**",
+        "-",
+        "-",
+        "**Süreyi uzatabilecek durum ve tarihler**",
+        "- Süre için verilen söz",
+        "- Müşteriye gün değil hafta verilir:",
+        "- Örnek Müze'nin el sıkışması plan varsayımında 3. aydır:",
+        "**20 haftalık süre Örnek Müze için geçerli değil**",
+        "Belgelerdeki 20 haftalık süre başka müşteriler içindir:",
+      ],
+      sources: SMOKE_A2_SOURCES,
+      ms_total: 11_500,
+      used: 1,
+      seen: 0,
+      asked_at: at(TODAY, "11:25:00"),
+    }),
+    steps: engineSteps([1900, 300, 600, 7600, 40, null]),
+  };
+}
+
+/** a3: nothing found. The stored thinking starts with the refusal string, as the Answerer writes it. */
+export function smokeA3(): Turn {
+  return {
+    answer: answer({
+      id: 66,
+      conversation: C,
+      turn: 1,
+      question: "Örnek Şirket'in kurucuları kimler?",
+      found: false,
+      known: [],
+      thinking: [`${NOT_KNOWN}.`],
+      sources: [],
+      ms_total: 4500,
+      used: 0,
+      seen: 0,
+      oldest_fact: null,
+      asked_at: at(TODAY, "11:26:00"),
+    }),
+    steps: engineSteps([1700, 300, 500, 1900, 30]).slice(0, 5),
+  };
+}
+
 const RECORDINGS: Record<string, () => Recording> = {
   empty: () => ({ ...base("empty") }),
   "brain-empty": () => ({ ...base("brain-empty"), brainEmpty: true, starters: [] }),
@@ -472,6 +637,8 @@ const RECORDINGS: Record<string, () => Recording> = {
   unknown,
   "ask-back": () => askBack(null),
   "ask-back-tapped": () => askBack(2),
+  "smoke-a2": () => single("smoke-a2", [smokeA2()]),
+  "smoke-a3": () => single("smoke-a3", [smokeA3()]),
 };
 
 export const RECORDING_NAMES = Object.keys(RECORDINGS);

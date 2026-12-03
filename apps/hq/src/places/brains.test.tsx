@@ -95,8 +95,8 @@ describe("one Brain", () => {
     await user.click(await screen.findByRole("link", { name: "Örnek Danışmanlık" }));
     await waitFor(() => expect(h1()).toBe("Örnek Danışmanlık"));
     expect(document.title).toBe("Örnek Danışmanlık · HQ");
-    expect(screen.getByText("TARGET")).toBeTruthy();
-    expect(screen.getByText("11", { selector: "b" }).parentElement?.textContent).toBe("11 claims");
+    expect(screen.getByText("HEDEF")).toBeTruthy();
+    expect(screen.getByText("11", { selector: "b" }).parentElement?.textContent).toBe("11 bilgi");
     const sections = within(screen.getByRole("region", { name: "Sections" }));
     expect(sections.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Identity7",
@@ -142,7 +142,7 @@ describe("one Brain", () => {
       "GET /api/brains/ornek-danismanlik": [200, broken],
     });
     expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
-    expect(h1()).toBe("Brain");
+    expect(h1()).toBe("Beyin");
     expect(screen.queryByText("Identity")).toBeNull();
     expect(screen.queryByText("Örnek Danışmanlık")).toBeNull();
     replies["GET /api/brains/ornek-danismanlik"] = [200, sample.brain];

@@ -1,6 +1,8 @@
 // Small words and numbers of the Ask screen.
 
 import type { RecordKind } from "@hq/contracts";
+import { isEngineName } from "../ui/words.js";
+import { plain, yorumLines } from "./clean.js";
 import type { Answer, Step } from "./types.js";
 import { NOT_KNOWN } from "./types.js";
 
@@ -26,6 +28,8 @@ const ENGINE: Record<string, string> = {
   skipped: "Atlandı",
   stopped: "Durdu",
   failed: "Olmadı",
+  extra: "Ek kaynak eklendi",
+  split: "Soru bölündü",
 };
 
 /** One unfolded step: "Arandı · 40 kaynak tarandı". */
@@ -33,7 +37,8 @@ export function stepText(step: Step): string {
   const engine = step.verb === "read" && step.target === "answer" ? "Okundu" : ENGINE[step.verb];
   if (engine !== undefined) return engine;
   const word = DONE[step.verb] ?? "Adım";
-  return step.target ? `${word} · ${step.target}` : word;
+  // An engine name ("passages") is not a word a person reads (call).
+  return step.target && !isEngineName(step.target) ? `${word} · ${step.target}` : word;
 }
 
 /** What the working line says: the step that runs now, from the steps that are done. */
@@ -53,18 +58,26 @@ export const FLAG_WORDS = {
 
 /**
  * Bilinen and Yorum, as ask.md section 8 asks: a sentence with no fact id is never a fact, so it
- * goes under Yorum. A turn that found nothing says the refusal string and nothing else.
+ * may only go under Yorum. Yorum shows only short plain sentences (./clean.ts): fragments cut around
+ * a citation, headings, code and markdown are left out, and so is uncited text lifted from a source.
+ * A turn that found nothing says the refusal string and nothing else.
  */
 export function parts(answer: Answer) {
   if (!answer.found) {
     return { bilinen: [], yorum: [] as string[], notKnown: true };
   }
+  const allQuotes = answer.sources.flatMap((s) => (s.quote === null ? [] : [s.quote]));
   return {
-    bilinen: answer.known.filter((k) => k.facts.length > 0 && k.sentence !== NOT_KNOWN),
-    yorum: [
-      ...answer.known.filter((k) => k.facts.length === 0).map((k) => k.sentence),
-      ...answer.thinking,
-    ],
+    bilinen: answer.known
+      .filter((k) => k.facts.length > 0 && k.sentence !== NOT_KNOWN)
+      .map((k) => ({ ...k, sentence: plain(k.sentence) })),
+    yorum: yorumLines(
+      answer.known
+        .filter((k) => k.facts.length === 0 && k.sentence !== NOT_KNOWN)
+        .map((k) => k.sentence),
+      answer.thinking,
+      allQuotes,
+    ),
     notKnown: false,
   };
 }
