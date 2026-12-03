@@ -2,12 +2,18 @@
 // "Büyüt" and "Küçült" move between them and nothing is lost: the draft, which steps are open,
 // which answer is selected, and where the person had scrolled to.
 //
-// Recorded data only (batch 3a): the data is a Recording (recordings.ts), and a new question gets
+// Development and tests (batch 3a): the data is a Recording (recordings.ts), and a new question gets
 // a recorded answer after the three steps. Nothing is sent to the access service, and no model is
 // called. A tap on a question back changes local state only: the route (POST .../pick) exists on
 // the base, but the recorded ids are not in the database, so the call would only fail.
+//
+// A production build (batch 3b) holds no recorded data and asks the access service: POST ask, then
+// GET answers/:id about once a second until the answer is no longer "working", with its task's steps
+// from GET tasks/:id/steps; the starters from GET starters; keep, flag and undo through POST marks.
+// A refusal of 503 model_down or 429 budget_reached pauses asking (states 6 and 7), and the typed
+// text stays in the field.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import {
   createContext,
@@ -19,7 +25,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { api } from "../api/client.js";
+import { api, failureCode } from "../api/client.js";
 import { meQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { copyText } from "./format.js";
@@ -42,8 +48,15 @@ import type {
 export const PAGE_OF_TURNS = 50;
 /** The newest turns shown whole. Older ones fold to one line (call C21). */
 export const WHOLE_TURNS = 10;
-/** How long the recorded engine takes for each of its three steps. Tests make it short. */
-export const pace = { stepMs: 900 };
+/**
+ * How long the recorded engine takes for each of its three steps, and how often a production build
+ * asks for a working answer (about once a second, api.md). Tests make them short.
+ */
+export const pace = { stepMs: 900, pollMs: 1000, pauseMs: 30_000 };
+/** A production build stops asking for an answer that is still working after this long. */
+export const POLL_LIMIT_MS = 10 * 60 * 1000;
+/** Tests make the limit short. */
+export const pollLimit = { ms: POLL_LIMIT_MS };
 
 const clock = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Istanbul" });
 
@@ -119,15 +132,15 @@ function fromAddress(search: string): { name: string; open: boolean } {
 }
 
 /**
- * What a production build shows: nothing recorded. Asking waits (state 6 of ask.md, until the
- * engine comes in batch 3b), so the field keeps typed text with send off. The list of
- * conversations comes from the access service.
+ * What a production build starts from: nothing recorded. Asking is on; the access service says
+ * when it waits (503 model_down, 429 budget_reached), and then the field keeps the typed text. The
+ * conversations, the starters and every answer come from the access service.
  */
 function offline(): Recording {
   return {
     name: "live",
     today: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Istanbul" }),
-    asking: "model_down",
+    asking: "ok",
     brainEmpty: false,
     loading: false,
     markFails: false,
@@ -187,6 +200,15 @@ export function AskProvider({ children }: { children: ReactNode }) {
     enabled: live && slug !== undefined && conversationId !== null,
   }).data;
   const conversations = live ? (listed?.conversations ?? []) : recordedConversations;
+  const liveStarters = useQuery({
+    queryKey: ["ask", "starters", slug],
+    queryFn: () => api.starters(slug as string),
+    enabled: live && slug !== undefined,
+  }).data;
+  const queries = useQueryClient();
+  const [liveAsking, setLiveAsking] = useState<Asking>("ok");
+  /** A question on its way to POST ask: nothing more goes until it is answered. */
+  const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
@@ -200,7 +222,8 @@ export function AskProvider({ children }: { children: ReactNode }) {
 
   const turns = (conversationId !== null ? byConversation[conversationId] : undefined) ?? [];
   const older = (conversationId !== null ? olderBy[conversationId] : undefined) ?? [];
-  const busy = turns.some((t) => t.answer.state === "working");
+  // A turn whose wait ran out no longer holds the field: "Tekrar dene" asks again.
+  const busy = sending || turns.some((t) => t.answer.state === "working" && t.waitEnded !== true);
   const newest = turns.at(-1)?.answer.id ?? null;
   const current =
     selected !== null && turns.some((t) => t.answer.id === selected) ? selected : newest;
@@ -269,10 +292,137 @@ export function AskProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /**
+   * Production: asks for the answer about once a second, and for its task's new steps, until the
+   * answer is no longer working (or ten minutes passed). A call that fails is asked again next time.
+   */
+  const follow = useCallback(
+    (brain: string, conversation: string, answerId: string, taskId: string) => {
+      const started = Date.now();
+      let after = 0;
+      let steps: Step[] = [];
+      const again = () => {
+        const timer = setTimeout(() => {
+          timers.current.delete(timer);
+          void once();
+        }, pace.pollMs);
+        timers.current.add(timer);
+      };
+      const once = async () => {
+        try {
+          const more = await api.steps(brain, taskId, after);
+          if (more.steps.length > 0) {
+            steps = [...steps, ...more.steps];
+            after = more.steps.at(-1)?.n ?? after;
+          }
+          const { answer } = await api.answer(brain, answerId);
+          changeTurn(conversation, answerId, (t) => ({ ...t, answer, steps }));
+          if (answer.state !== "working") {
+            if (!latest.current.panelOpen && latest.current.path !== "/ask")
+              latest.current.markReady();
+            void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
+            return;
+          }
+        } catch (error) {
+          const code = failureCode(error);
+          if (code === "not_found" || code === "not_allowed" || code === "not_signed_in") return;
+        }
+        if (Date.now() - started < pollLimit.ms) again();
+        else changeTurn(conversation, answerId, (t) => ({ ...t, waitEnded: true }));
+      };
+      again();
+    },
+    [changeTurn, queries],
+  );
+
+  /** Production: the question goes to POST ask; the turn shows at once, working, and is followed. */
+  const sendLive = useCallback(
+    (question: string): boolean => {
+      if (slug === undefined) return false;
+      const brain = slug;
+      setSending(true);
+      api
+        .ask(brain, {
+          question,
+          ...(conversationId === null ? {} : { conversation_id: conversationId }),
+        })
+        .then((reply) => {
+          const answer: Answer = {
+            id: reply.answer_id,
+            task_id: reply.task_id,
+            conversation_id: reply.conversation_id,
+            turn: reply.turn,
+            question,
+            asked_by: null,
+            asked_at: new Date().toISOString(),
+            state: "working",
+            known: [],
+            thinking: [],
+            unchecked: [],
+            found: true,
+            sources: [],
+            ms_total: null,
+            oldest_fact: null,
+            level: 1,
+            seen: 0,
+            used: 0,
+            searched: null,
+            cost_usd: 0,
+            from_kept: false,
+            kept: null,
+            changed_at: null,
+            flags: [],
+            ask_back: null,
+          };
+          setByConversation((all) => ({
+            ...all,
+            [reply.conversation_id]: [...(all[reply.conversation_id] ?? []), { answer, steps: [] }],
+          }));
+          setConversationId(reply.conversation_id);
+          setSelected(reply.answer_id);
+          setDraft((now) => (now.trim() === question ? "" : now));
+          place.current = null;
+          setLiveAsking("ok");
+          if (reply.turn === 1) {
+            void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
+          }
+          follow(brain, reply.conversation_id, reply.answer_id, reply.task_id);
+        })
+        .catch((error: unknown) => {
+          const code = failureCode(error);
+          if (code === "model_down" || code === "budget_reached") {
+            setLiveAsking(code);
+            // The pause lifts after a while, so the next Gönder tries again (a key set, a cap raised).
+            const timer = setTimeout(() => {
+              timers.current.delete(timer);
+              setLiveAsking("ok");
+            }, pace.pauseMs);
+            timers.current.add(timer);
+          }
+          // The typed text stays: it goes back in the field when the field is empty.
+          setDraft((now) => (now.trim() === "" ? question : now));
+        })
+        .finally(() => setSending(false));
+      return true;
+    },
+    [conversationId, follow, queries, slug],
+  );
+
+  const asking = live ? liveAsking : rec.asking;
+
+  // Coming back to the window lifts a pause at once: the next Gönder asks the access service again.
+  useEffect(() => {
+    if (!live || liveAsking === "ok") return;
+    const lift = () => setLiveAsking("ok");
+    window.addEventListener("focus", lift);
+    return () => window.removeEventListener("focus", lift);
+  }, [liveAsking]);
+
   const send = useCallback(
     (text: string): boolean => {
       const question = text.trim();
-      if (question === "" || busy || rec.asking !== "ok" || rec.loading) return false;
+      if (question === "" || busy || asking !== "ok" || rec.loading) return false;
+      if (live) return sendLive(question);
       const sampleAnswer = recorded.current?.sampleAnswer;
       if (sampleAnswer === undefined) return false;
       const id = ++counter.current;
@@ -318,15 +468,16 @@ export function AskProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [
+      asking,
       busy,
       byConversation,
       conversationId,
       olderBy,
-      rec.asking,
       rec.brainEmpty,
       rec.loading,
       rec.today,
       run,
+      sendLive,
     ],
   );
 
@@ -335,6 +486,11 @@ export function AskProvider({ children }: { children: ReactNode }) {
       if (conversationId === null || busy) return;
       const turn = turns.find((t) => t.answer.id === answerId);
       if (turn === undefined) return;
+      // Production: asking again is a new turn of the same question (call).
+      if (live) {
+        send(turn.answer.question);
+        return;
+      }
       changeTurn(conversationId, answerId, (t) => ({
         ...t,
         steps: [],
@@ -349,7 +505,7 @@ export function AskProvider({ children }: { children: ReactNode }) {
         ++counter.current,
       );
     },
-    [busy, changeTurn, conversationId, run, turns],
+    [busy, changeTurn, conversationId, run, send, turns],
   );
 
   const setLast = (answerId: string, last: Local["last"], notSaved = false) =>
@@ -374,10 +530,47 @@ export function AskProvider({ children }: { children: ReactNode }) {
     undone_at: null,
   });
 
+  /** Production: a keep, a flag or an undo is stored by the access service; a refusal says "not saved". */
+  const stored = (
+    answerId: string,
+    last: "keep" | "flag",
+    call: () => Promise<{ mark: Answer["flags"][number] }>,
+    apply: (t: Turn, mark: Answer["flags"][number]) => Turn,
+  ) => {
+    const found = findAnswer(answerId);
+    if (found === null) return;
+    call()
+      .then(({ mark }) => {
+        changeTurn(found[0], answerId, (t) => apply(t, mark));
+        setLast(answerId, mark.undone_at === null ? last : undefined);
+      })
+      .catch(() => setLast(answerId, last, true));
+  };
+
   const keep = (answerId: string) => {
     const found = findAnswer(answerId);
     if (found === null) return;
     const [conversation, turn] = found;
+    if (live && slug !== undefined) {
+      const brain = slug;
+      const kept = turn.answer.kept;
+      if (kept !== null) {
+        stored(
+          answerId,
+          "keep",
+          () => api.undoMark(brain, kept.id),
+          (t) => ({ ...t, answer: { ...t.answer, kept: null } }),
+        );
+      } else {
+        stored(
+          answerId,
+          "keep",
+          () => api.mark(brain, { kind: "keep", answer_id: answerId }),
+          (t, mark) => ({ ...t, answer: { ...t.answer, kept: mark } }),
+        );
+      }
+      return;
+    }
     if (turn.answer.kept !== null) {
       changeTurn(conversation, answerId, (t) => ({ ...t, answer: { ...t.answer, kept: null } }));
       setLast(answerId, undefined);
@@ -397,6 +590,16 @@ export function AskProvider({ children }: { children: ReactNode }) {
   const flag = (answerId: string, reason: FlagReason) => {
     const found = findAnswer(answerId);
     if (found === null) return;
+    if (live && slug !== undefined) {
+      const brain = slug;
+      stored(
+        answerId,
+        "flag",
+        () => api.mark(brain, { kind: "flag", reason, answer_id: answerId }),
+        (t, mark) => ({ ...t, answer: { ...t.answer, flags: [...t.answer.flags, mark] } }),
+      );
+      return;
+    }
     if (rec.markFails) {
       setLast(answerId, "flag", true);
       return;
@@ -415,6 +618,24 @@ export function AskProvider({ children }: { children: ReactNode }) {
     const wasFlag =
       local[answerId]?.last === "flag" ||
       (turn.answer.kept === null && turn.answer.flags.length > 0);
+    if (live && slug !== undefined) {
+      const brain = slug;
+      const mark = wasFlag ? turn.answer.flags.at(-1) : turn.answer.kept;
+      if (!mark) return;
+      stored(
+        answerId,
+        wasFlag ? "flag" : "keep",
+        () => api.undoMark(brain, mark.id),
+        (t) =>
+          wasFlag
+            ? {
+                ...t,
+                answer: { ...t.answer, flags: t.answer.flags.filter((f) => f.id !== mark.id) },
+              }
+            : { ...t, answer: { ...t.answer, kept: null } },
+      );
+      return;
+    }
     changeTurn(conversation, answerId, (t) =>
       wasFlag
         ? { ...t, answer: { ...t.answer, flags: t.answer.flags.slice(0, -1) } }
@@ -519,16 +740,21 @@ export function AskProvider({ children }: { children: ReactNode }) {
     source: rec.name,
     today: rec.today,
     loading: rec.loading,
-    asking: rec.asking,
-    brainEmpty: rec.brainEmpty,
-    starters: rec.starters,
+    asking,
+    brainEmpty: live ? (liveStarters?.empty ?? false) : rec.brainEmpty,
+    starters: live ? (liveStarters?.starters ?? []) : rec.starters,
     conversations,
     saved,
     conversationId,
     title: conversationId === null ? "Konuşma" : title,
     turns,
     live,
-    lines: live ? (turned?.turns ?? []) : [],
+    // The turns this screen asked show whole (above); the older ones as lines, oldest first.
+    lines: live
+      ? (turned?.turns ?? [])
+          .filter((l) => !turns.some((t) => t.answer.id === l.answer_id))
+          .sort((x, y) => x.turn - y.turn)
+      : [],
     older: live ? (turned?.older ?? 0) : older.length,
     busy,
     draft,

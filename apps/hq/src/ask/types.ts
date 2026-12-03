@@ -32,6 +32,11 @@ export type Turn = {
   refusal?: "no_access";
   /** Not in the contract. State 9: the question itself was not stored. */
   unsaved?: "question";
+  /**
+   * Not in the contract. A production build stopped waiting for this answer (POLL_LIMIT_MS) while
+   * it was still working: the screen offers "Tekrar dene" instead of waiting for ever.
+   */
+  waitEnded?: true;
 };
 
 /** Asking may be paused: the model is down (state 6) or the month's budget is reached (state 7). */

@@ -13,8 +13,25 @@ const DONE: Record<string, string> = {
   checked: "Alıntılar kontrol edildi",
 };
 
+/**
+ * The Answerer's own steps (events.md verbs), as a production build reads them. Their targets are
+ * the engine's names ("meaning:question"), so they show without one (call).
+ */
+const ENGINE: Record<string, string> = {
+  asked: "Model soruldu",
+  ran: "Anlam arandı",
+  sent: "Kaynaklar seçildi",
+  answered: "Cevap yazıldı",
+  timed: "Süre ölçüldü",
+  skipped: "Atlandı",
+  stopped: "Durdu",
+  failed: "Olmadı",
+};
+
 /** One unfolded step: "Arandı · 40 kaynak tarandı". */
 export function stepText(step: Step): string {
+  const engine = step.verb === "read" && step.target === "answer" ? "Okundu" : ENGINE[step.verb];
+  if (engine !== undefined) return engine;
   const word = DONE[step.verb] ?? "Adım";
   return step.target ? `${word} · ${step.target}` : word;
 }
@@ -24,7 +41,7 @@ export function workingWord(steps: readonly Step[]): string {
   const last = steps.filter((s) => s.state === "ok").at(-1)?.verb;
   if (last === "checked") return "Alıntılar kontrol ediliyor";
   if (last === "read") return "Alıntılar kontrol ediliyor";
-  if (last === "found") return "Okunuyor";
+  if (last === "found" || last === "sent") return "Okunuyor";
   return "Aranıyor";
 }
 

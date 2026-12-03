@@ -351,6 +351,20 @@ export function Turn({
       )}
       {answer.ask_back !== null ? (
         <AskBack answer={answer} />
+      ) : turn.waitEnded === true && answer.state === "working" ? (
+        // The wait for this answer ran out: nothing runs the loop on a timer, so it may never come.
+        <div className="grid justify-items-start gap-2">
+          <p role="alert" className="text-[15px] leading-[1.55]">
+            Cevap gelmedi.
+          </p>
+          <button
+            type="button"
+            onClick={() => ask.retry(answer.id)}
+            className="num cursor-pointer border border-grey-2 px-2.5 py-1.5 text-paper hover:bg-grey-2"
+          >
+            Tekrar dene
+          </button>
+        </div>
       ) : failed ? (
         <div className="grid justify-items-start gap-2">
           <p role="alert" className="text-[15px] leading-[1.55]">
