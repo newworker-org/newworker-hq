@@ -7,6 +7,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { AskPage } from "./ask/AskPage.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
@@ -18,7 +19,13 @@ const at = <const P extends string>(path: P, component: () => ReactNode) =>
 
 const brain = createRoute({ getParentRoute: () => root, path: "brains/$slug", component: Brain });
 
-const routeTree = root.addChildren([at("/", Home), at("brains", Brains), brain, at("live", Live)]);
+const routeTree = root.addChildren([
+  at("/", Home),
+  at("brains", Brains),
+  brain,
+  at("live", Live),
+  at("ask", AskPage),
+]);
 
 export function makeRouter(history?: RouterHistory) {
   // "/BRAINS" is no place. Addresses are read exactly as written.

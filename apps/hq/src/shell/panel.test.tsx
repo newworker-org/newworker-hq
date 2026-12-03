@@ -1,9 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
+import { makeQueryClient } from "../api/queries.js";
+import { AskProvider } from "../ask/store.js";
+import { KeyboardProvider } from "./keyboard.js";
 import { closedPanel, type Panel, PanelProvider, panelReducer, usePanel } from "./panel.js";
 import { SidePanel } from "./SidePanel.js";
 
@@ -103,6 +113,18 @@ describe("the slot's rules (the reducer)", () => {
 function Wrap({ children }: { children: ReactNode }) {
   return <PanelProvider>{children}</PanelProvider>;
 }
+// The slot holds the conversation, which needs the Ask state and a router.
+function Slot({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider client={makeQueryClient()}>
+      <PanelProvider>
+        <AskProvider>
+          <KeyboardProvider>{children}</KeyboardProvider>
+        </AskProvider>
+      </PanelProvider>
+    </QueryClientProvider>
+  );
+}
 
 const held: { panel: Panel | undefined } = { panel: undefined };
 function Probe() {
@@ -111,20 +133,28 @@ function Probe() {
 }
 
 describe("the slot in a page", () => {
-  const harness = () => {
+  const harness = async () => {
     held.panel = undefined;
-    render(
-      <Wrap>
-        <Probe />
-        <SidePanel />
-      </Wrap>,
-    );
+    const root = createRootRoute({
+      component: () => (
+        <Slot>
+          <Probe />
+          <SidePanel />
+        </Slot>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("complementary", { hidden: true });
     return () => held.panel as Panel;
   };
   const side = () => screen.getByRole("complementary", { hidden: true });
 
-  it("closed it is out of sight and out of the tab order; open it is a named place", () => {
-    const get = harness();
+  it("closed it is out of sight and out of the tab order; open it is a named place", async () => {
+    const get = await harness();
     expect(side().getAttribute("aria-hidden")).toBe("true");
     expect(side().hasAttribute("inert")).toBe(true);
     expect(side().className).toContain("side:w-0");
@@ -138,30 +168,30 @@ describe("the slot in a page", () => {
     expect(side().className).toContain("w-panel");
   });
 
-  it("holds the typed text and one plain line that Ask is built next", () => {
-    const get = harness();
+  it("holds the conversation: a question handed over is asked, in the panel's own field", async () => {
+    const get = await harness();
     act(() => get().open("conversation", { text: "Ne kadar?" }));
     const panel = within(side());
-    expect(panel.getByText("Ne kadar?")).toBeTruthy();
-    expect(panel.getByText(/bir sonraki adımda yapılacak/)).toBeTruthy();
+    expect(panel.getAllByText("Ne kadar?").length).toBeGreaterThan(0);
+    expect(panel.getByRole("textbox", { name: "Beyne sorun" })).toBeTruthy();
   });
 
   it("shows the back line only when there is something to go back to, and back works", async () => {
     const user = userEvent.setup();
-    const get = harness();
-    act(() => get().open("conversation", { text: "Ne kadar?" }));
+    const get = await harness();
+    act(() => get().open("conversation", { text: "" }));
     expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
     act(() => get().open("fact", { id: "F-1" }));
     const back = screen.getByRole("button", { name: /geri/ });
     expect(back.textContent).toContain("← Konuşma");
     await user.click(back);
-    expect(within(side()).getByText("Ne kadar?")).toBeTruthy();
+    expect(within(side()).getByRole("textbox", { name: "Beyne sorun" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
   });
 
-  it("closing keeps what it showed and the scroll place; reopening restores both", () => {
-    const get = harness();
-    act(() => get().open("conversation", { text: "Ne kadar?" }));
+  it("closing keeps what it showed and the scroll place; reopening restores both", async () => {
+    const get = await harness();
+    act(() => get().open("fact", { id: "F-1" }));
     const box = side().querySelector<HTMLElement>(".overflow-auto");
     if (!box) throw new Error("no scroll box");
     // jsdom does not scroll: the box keeps the number it was given, as a browser would.
@@ -173,11 +203,11 @@ describe("the slot in a page", () => {
     top = 140;
     act(() => get().close());
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    // Another thing is shown meanwhile and scrolled elsewhere: the place of each is its own.
     act(() => get().reopen());
     expect(top).toBe(140);
-    expect(within(side()).getByText("Ne kadar?")).toBeTruthy();
-    act(() => get().open("fact", { id: "F-1" }));
+    expect(within(side()).getByText("Bilgi sayfası daha yapılmadı.")).toBeTruthy();
+    // Another thing is shown meanwhile and scrolled elsewhere: the place of each is its own.
+    act(() => get().open("details", { about: "yok" }));
     expect(top).toBe(0);
     act(() => get().back());
     expect(top).toBe(140);

@@ -6,7 +6,10 @@
 // From 1600 px the page middle has a top width of 1168, so it keeps it. Under 1024 px the panel
 // lies over the page, between the top bar and the strip.
 
+import { useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
+import { Conversation } from "../ask/Conversation.js";
+import { DetailsView, ProofView } from "../ask/Proof.js";
 import { Tip } from "../ui/bits.js";
 import { type PanelEntry, usePanel } from "./panel.js";
 
@@ -14,28 +17,19 @@ const TITLES: Record<PanelEntry["kind"], string> = {
   conversation: "Konuşma",
   fact: "Bilgi",
   details: "Ayrıntılar",
+  proof: "Kaynak",
 };
 
 function Body({ entry }: { entry: PanelEntry }) {
   switch (entry.kind) {
     case "conversation":
-      return (
-        <div className="grid gap-4">
-          {entry.payload.text !== "" && (
-            <div className="grid gap-2">
-              <p className="lbl text-grey-5">SORUNUZ</p>
-              <p className="font-medium break-words whitespace-pre-wrap">{entry.payload.text}</p>
-            </div>
-          )}
-          <p className="leading-normal text-grey-6">
-            Soruları yanıtlama bir sonraki adımda yapılacak. Yazdığınız burada duruyor.
-          </p>
-        </div>
-      );
+      return null;
     case "fact":
       return <p className="leading-normal text-grey-6">Bilgi sayfası daha yapılmadı.</p>;
     case "details":
-      return <p className="leading-normal text-grey-6">Ayrıntılar daha yapılmadı.</p>;
+      return <DetailsView about={entry.payload.about} />;
+    case "proof":
+      return <ProofView answerId={entry.payload.answerId} n={entry.payload.n} />;
   }
 }
 
@@ -59,6 +53,10 @@ export function SidePanel() {
     box.scrollTop = current === null ? 0 : (places.current.get(current.id) ?? 0);
   }, [current]);
 
+  // The conversation has its own header and field. On the Ask page the page is the conversation,
+  // so the panel does not hold a second one there.
+  const onAsk = useLocation({ select: (l) => l.pathname }) === "/ask";
+  const talk = current?.kind === "conversation";
   const before = state.back.at(-1);
   // Closed, it still holds what it showed, out of sight and out of the tab order.
   const place = open
@@ -72,39 +70,45 @@ export function SidePanel() {
       inert={!open}
       data-open={open}
       tabIndex={-1}
-      className={`fixed top-bar right-0 bottom-row z-10 w-panel max-w-full flex-none overflow-hidden outline-none border-l border-grey-2 bg-night transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) side:static side:z-auto side:max-w-none ${place}`}
+      className={`fixed top-bar right-0 bottom-row z-10 w-panel max-w-full flex-none overflow-hidden outline-none border-l border-grey-2 bg-grey-1 transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) side:static side:z-auto side:max-w-none ${place}`}
     >
       <div className="flex h-full w-panel max-w-[100vw] flex-col">
-        <div className="flex h-row flex-none items-center border-b border-grey-2 pl-pad">
-          {before !== undefined && (
-            <button
-              type="button"
-              onClick={back}
-              className="num mr-3 flex h-7 cursor-pointer items-center gap-1.5 px-1.5 text-grey-6 hover:bg-grey-2"
+        {talk ? (
+          !onAsk && <Conversation size="panel" />
+        ) : (
+          <>
+            <div className="flex h-row flex-none items-center border-b border-grey-2 pl-pad">
+              {before !== undefined && (
+                <button
+                  type="button"
+                  onClick={back}
+                  className="num mr-3 flex h-7 cursor-pointer items-center gap-1.5 px-1.5 text-grey-6 hover:bg-grey-2"
+                >
+                  <span aria-hidden="true">←</span> {TITLES[before.kind]}
+                  <span className="sr-only"> (geri)</span>
+                </button>
+              )}
+              <h2 className="lbl flex-1 truncate text-grey-6">
+                {current === null ? "" : TITLES[current.kind]}
+              </h2>
+              <button
+                type="button"
+                onClick={close}
+                aria-label="Paneli kapat"
+                className="group relative flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
+              >
+                Kapat
+                <Tip name="Kapat" keys="Esc" />
+              </button>
+            </div>
+            <div
+              ref={scroller}
+              className="min-h-0 flex-1 overflow-auto p-pad [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
             >
-              <span aria-hidden="true">←</span> {TITLES[before.kind]}
-              <span className="sr-only"> (geri)</span>
-            </button>
-          )}
-          <h2 className="lbl flex-1 truncate text-grey-6">
-            {current === null ? "" : TITLES[current.kind]}
-          </h2>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Paneli kapat"
-            className="group relative flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
-          >
-            Kapat
-            <Tip name="Kapat" keys="Esc" />
-          </button>
-        </div>
-        <div
-          ref={scroller}
-          className="min-h-0 flex-1 overflow-auto p-pad [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
-        >
-          {current !== null && <Body entry={current} />}
-        </div>
+              {current !== null && <Body entry={current} />}
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );
