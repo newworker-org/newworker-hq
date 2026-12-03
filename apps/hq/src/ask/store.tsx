@@ -78,6 +78,8 @@ export const LOST: Record<Lost, string> = {
 };
 /** Said under the conversation when a new question waits for the one before it (one paid ask at a time). */
 export const STILL_WORKING = "Önceki soru hâlâ cevaplanıyor. Yazdığınız burada duruyor.";
+/** Said when the screen could not look whether the question before it still runs: nothing was asked. */
+export const NO_LOOK = "Önceki soruya bakılamadı. Yazdığınız burada duruyor, yeniden deneyin.";
 
 function lostOf(error: unknown): Lost | null {
   const code = failureCode(error);
@@ -420,14 +422,36 @@ export function AskProvider({ children }: { children: ReactNode }) {
       brain: string,
       conversation: string,
       list: Turn[],
-    ): Promise<"free" | "shown" | "following"> => {
-      const open = list.find(mayRun);
-      if (open === undefined) return "free";
-      const id = open.answer.id;
-      const end = (lost: Lost) => {
-        changeTurn(conversation, id, (t) => ({ ...t, waitEnded: true, lost }));
-        return "free" as const;
+    ): Promise<"free" | "shown" | "following" | "unknown"> => {
+      /** Shows a turn the server holds in place of `replacing` (or after the others), and follows it. */
+      const adopt = async (answerId: string, replacing?: string) => {
+        const { answer } = await api.answer(brain, answerId);
+        setByConversation((all) => ({
+          ...all,
+          [conversation]: [
+            ...(all[conversation] ?? []).filter((t) => t.answer.id !== replacing),
+            { answer, steps: [] },
+          ],
+        }));
+        setSelected(answer.id);
+        void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
+        follow(brain, conversation, answer.id, answer.task_id);
+        return answer.state === "working" ? "following" : "shown";
       };
+      const open = list.find(mayRun);
+      if (open === undefined) {
+        // No turn asked in this tab may run. The conversation may still have one (opened from the history, or
+        // after a reload): its newest turn says so.
+        try {
+          const line = (await api.turns(brain, conversation, 1)).turns[0];
+          if (line === undefined || line.state !== "working") return "free";
+          if (list.some((t) => t.answer.id === line.answer_id)) return "free";
+          return await adopt(line.answer_id);
+        } catch (error) {
+          return lostOf(error) !== null ? "free" : "unknown";
+        }
+      }
+      const id = open.answer.id;
       try {
         if (id.startsWith(WAITING)) {
           // After a tap: the engine's next turn may be queued already. Look for it before anything is asked.
@@ -440,18 +464,7 @@ export function AskProvider({ children }: { children: ReactNode }) {
             }));
             return "free";
           }
-          const { answer } = await api.answer(brain, line.answer_id);
-          setByConversation((all) => ({
-            ...all,
-            [conversation]: [
-              ...(all[conversation] ?? []).filter((t) => t.answer.id !== id),
-              { answer, steps: [] },
-            ],
-          }));
-          setSelected(answer.id);
-          void queries.invalidateQueries({ queryKey: ["ask", "conversations", brain] });
-          follow(brain, conversation, answer.id, answer.task_id);
-          return answer.state === "working" ? "following" : "shown";
+          return await adopt(line.answer_id, id);
         }
         const { answer } = await api.answer(brain, id);
         changeTurn(conversation, id, ({ waitEnded: _, ...t }) => ({ ...t, answer }));
@@ -459,12 +472,15 @@ export function AskProvider({ children }: { children: ReactNode }) {
         return answer.state === "working" ? "following" : "shown";
       } catch (error) {
         const lost = lostOf(error);
-        if (lost !== null) return end(lost);
-        // Not known: the task may still run, so it is followed again and nothing is asked.
-        if (!id.startsWith(WAITING)) {
-          changeTurn(conversation, id, ({ waitEnded: _, ...t }) => t);
-          follow(brain, conversation, id, open.answer.task_id);
+        if (lost !== null) {
+          changeTurn(conversation, id, (t) => ({ ...t, waitEnded: true, lost }));
+          return "free";
         }
+        // After a tap nothing can be followed: say plainly that the look failed, and ask nothing.
+        if (id.startsWith(WAITING)) return "unknown";
+        // Not known: the task may still run, so it is followed again and nothing is asked.
+        changeTurn(conversation, id, ({ waitEnded: _, ...t }) => t);
+        follow(brain, conversation, id, open.answer.task_id);
         return "following";
       }
     },
@@ -544,15 +560,15 @@ export function AskProvider({ children }: { children: ReactNode }) {
       const question = text.trim();
       if (question === "" || busy || asking !== "ok" || rec.loading) return false;
       if (live) {
-        if (slug === undefined || conversationId === null || !turns.some(mayRun))
-          return sendLive(question);
+        if (slug === undefined || conversationId === null) return sendLive(question);
         const [brain, conversation] = [slug, conversationId];
         setSending(true);
+        setNotice(null);
         void settle(brain, conversation, turns).then((now) => {
           setSending(false);
-          if (now !== "following") return void sendLive(question);
-          // The question before it still runs: say so, and keep the typed text.
-          setNotice(STILL_WORKING);
+          if (now === "free" || now === "shown") return void sendLive(question);
+          // The question before it still runs (or could not be looked at): say so, and keep the typed text.
+          setNotice(now === "following" ? STILL_WORKING : NO_LOOK);
           setDraft((text) => (text.trim() === "" ? question : text));
         });
         return true;
@@ -629,9 +645,11 @@ export function AskProvider({ children }: { children: ReactNode }) {
         if (slug === undefined || asking !== "ok") return;
         const [brain, conversation] = [slug, conversationId];
         setSending(true);
+        setNotice(null);
         void settle(brain, conversation, turns).then((now) => {
           setSending(false);
           if (now === "free") sendLive(turn.answer.question);
+          if (now === "unknown") setNotice(NO_LOOK);
         });
         return;
       }
