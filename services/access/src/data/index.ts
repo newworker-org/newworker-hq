@@ -89,7 +89,14 @@ import {
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
-import { countPassages, findPassages, ownerLifted, passageLists, tablePieces } from "./passages.js";
+import {
+  countPassages,
+  findPassages,
+  ownerLifted,
+  passageLists,
+  tablePieces,
+  timeLifted,
+} from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -497,6 +504,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       fused: Parameters<typeof ownerLifted>[2],
       owner: Parameters<typeof ownerLifted>[3],
     ) => work(pool, (tx) => inBrain(tx, brainId, () => ownerLifted(tx, brainId, fused, owner))),
+    /** Task R19b, for the measure: a mixed list with the date lift of a time word. */
+    timeLifted: (
+      brainId: string,
+      fused: Parameters<typeof timeLifted>[2],
+      time: Parameters<typeof timeLifted>[3],
+    ) => work(pool, (tx) => inBrain(tx, brainId, () => timeLifted(tx, brainId, fused, time))),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */

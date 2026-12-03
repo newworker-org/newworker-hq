@@ -10,6 +10,7 @@ import type { AnswerPacket, PacketFact } from "../data/index.js";
 import type { PacketPassage } from "../data/passages.js";
 import { linkNotes, replacedLines } from "../links/answer-side.js";
 import { OWNER_RULE } from "../load/owner.js";
+import { timeLiftLine } from "../load/time-window.js";
 import { ANSWER_SYSTEM, COUNT_RULE, readCited } from "./cited-answer.js";
 import { searchWithSplit, sortSystem } from "./join-split.js";
 import {
@@ -192,9 +193,12 @@ export const answerer: Handler = async (task, card, tools) => {
       alsoWords: prepared.alsoWords,
       parts,
       secondSortOn: secondSort.mode !== "off",
+      overTime: sorted.kind === "over_time",
     }),
   );
   const fetchedPassages = searched.whole;
+  const timeApplied = fetchedPassages.timeLift;
+  const timeNote = timeApplied ? timeLiftLine(timeApplied, timeApplied.lifted) : null;
   timing.search_whole = searched.wholeMs;
   const partLists = searched.partLists;
 
@@ -360,6 +364,7 @@ export const answerer: Handler = async (task, card, tools) => {
               content: [
                 ...sent.map(searchResultBlock),
                 ...linkAdd.notes.map((text) => ({ type: "text" as const, text })),
+                ...(timeNote ? [{ type: "text" as const, text: timeNote }] : []),
                 { type: "text", text: `Question: ${question}` },
               ],
             },

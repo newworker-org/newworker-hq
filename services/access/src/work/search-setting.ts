@@ -28,6 +28,8 @@ export type SearchConfig = {
   countRule: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
+  /** Task R19b: the date lift of passages whose stated date is in the window the question's time words name. 0 = off. */
+  timeLift: number;
   /** Task O1: each block title carries the issuer tag and the prompt one more sentence. Judged only in the exam run. */
   ownerTag: boolean;
   /**
@@ -56,6 +58,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   tablePieces: 0,
   countRule: false,
   ownerLift: 0,
+  timeLift: 0,
   ownerTag: false,
   questionSplit: false,
   readerEndDates: false,
