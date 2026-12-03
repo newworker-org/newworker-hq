@@ -47,7 +47,7 @@ export const COUNT_RULE =
 
 /** Task A20j (only with the `direct_answer` switch): one more line for the answer prompt. */
 export const DIRECT_ANSWER =
-  "Begin with the direct answer to the question: one sentence in Turkish that carries its citation, with no heading and no uncited line before it. If the files do not say it, your first sentence says only that the files do not say, and you add nothing from nearby documents.";
+  "If the documents do not say what the question asks, your first sentence says only that the files do not say, without a citation, and you add nothing about another year, another company or a nearby subject. Otherwise begin with the direct answer to the question: one sentence in Turkish that carries its citation, with no heading and no uncited line before it.";
 
 /** The system text of the answer call: ANSWER_SYSTEM, and one more line for each switch that is on. */
 export function answerSystem(

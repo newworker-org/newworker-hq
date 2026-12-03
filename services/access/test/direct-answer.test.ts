@@ -63,12 +63,17 @@ describe("the direct answer, on", () => {
   });
   it("the line keeps 'files do not say', and is two sentences at most", () => {
     expect(DIRECT_ANSWER).toContain("files do not say");
+    // The "not in the files" case comes first, so a nearby fact is never asked for before it.
+    expect(DIRECT_ANSWER.indexOf("files do not say")).toBeLessThan(
+      DIRECT_ANSWER.indexOf("direct answer"),
+    );
     expect(DIRECT_ANSWER.split(/(?<=\.)\s/)).toHaveLength(2);
   });
 });
 
+// A guard of main's reading, not of this switch: what the line asks for is read as Known[0] as it stands.
 describe("a reply that begins with a cited direct sentence", () => {
-  it("gives that sentence as Known[0]", () => {
+  it("gives that sentence as Known[0] (main's reading, unchanged)", () => {
     const first = "Şirketin 2024 yılı satış geliri 5 milyon TL olarak gerçekleşti.";
     const r = readCited([text(first, [cite(0, 1)]), text("Başka bir şey eklenmedi.")], [p], []);
     expect(r.known[0]?.sentence).toBe(first);

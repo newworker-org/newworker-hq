@@ -27,8 +27,8 @@ count_rule: false
 # word, as cut from our passage. The refused sentence still goes to Thinking. Any other refusal does not fall back. Judged on 60 unseen
 # questions (exam hidden3, page 20h): 6 more right answers by both blind checkers, none worse, no added cost or time.
 quote_fallback: true
-# Task A20j (off): the answer prompt gets one more line: begin with the direct answer, one cited Turkish sentence; if the files
-# do not say it, the first sentence says only that and adds nothing from nearby documents. Judged later.
+# Task A20j (off): the answer prompt gets one more line: if the files do not say it, the first sentence says only that, uncited,
+# and adds nothing about another year, firm or subject; else begin with the direct answer, one cited Turkish sentence. Judged later.
 direct_answer: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
