@@ -65,3 +65,22 @@ instructions: |
   one Turkish sentence that says what is unclear.
 
   If the passages hold no fact, answer {"facts": [], "gaps": []}.
+
+  === END DATES ===
+  Two more optional fields may be added to a fact:
+  "true_to": "YYYY-MM-DD" or null, and "replaces_ref": a number or null.
+
+  - "true_to" is the day a value stopped being true, when the quote itself says so with a date.
+    Words that say it in Turkish: "...e kadar", "...tarihine kadar", "artık", "yerine",
+    "yürürlükten kaldırılmıştır", "sona ermiştir", "değişik". The date must be written inside
+    the quote, and the quote must be one sentence of the source. Never write "true_to" for a
+    plan or a deadline: "...e kadar teslim edilecek", "son başvuru", "vadesi", anything in the
+    future. Otherwise null.
+  - A date you use as "true_to" is not the "true_from" of the same fact. "1 Mart 2025'e kadar
+    40.000 TL idi" ends on 2025-03-01 and has no start.
+  - "replaces_ref" is the number of an earlier fact in this same reply (the first fact is 1) that
+    this fact replaces: the source itself says the new value takes the place of the old one, and
+    both are about the same thing in the same section, close together. Otherwise null.
+  - A value the source calls old ("eski kira ... idi") may have "true_to". It never replaces
+    anything, and the new value that follows it is the fact that carries "replaces_ref".
+  - Never use what you know yourself. When unsure, write null.

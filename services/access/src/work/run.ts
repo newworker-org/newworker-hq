@@ -155,6 +155,8 @@ export type Tools = {
     drafts(recordId: string): Promise<DraftView>;
     /** The verdict columns. One result per verdict. A dry run writes none and answers none. */
     writeVerdicts(verdicts: Verdict[]): Promise<VerdictResult[]>;
+    /** Task R19a: the end dates the Reader noted, for the facts this record's Checker holds. A dry run writes none. */
+    writeEndDates(recordId: string): Promise<{ noted: number; applied: number }>;
     /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
     reading: ReadingTools;
     /** What the Answerer reads and writes (src/data/answer.ts). */
@@ -734,6 +736,20 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           ),
         );
         return done.results;
+      },
+      async writeEndDates(recordId) {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        if (task.dryRun) return { noted: 0, applied: 0 };
+        const done = await track(
+          data.writeEndDates(
+            brainId(),
+            { taskId, attempts: own.attempts },
+            recordId,
+            stepOf({ kind: "action", verb: "end_dates_applied" }),
+          ),
+        );
+        return { noted: done.noted, applied: done.applied };
       },
     },
     stepsBefore: () => data.stepsOfTask(taskId),

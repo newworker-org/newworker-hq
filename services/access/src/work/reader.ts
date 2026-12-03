@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { PassageRow, WorkerClaim } from "../data/index.js";
 import type { LoopCard } from "./card.js";
+import { cardText, endDateOf, firstDateExcept, linkProblem, type Side } from "./reader-ends.js";
 import {
   batches,
   dateIn,
@@ -64,6 +65,9 @@ const factItem = z.object({
     .object({ kind: z.enum(KEY_KINDS), value: z.string() })
     .nullable()
     .optional(),
+  // Task R19a: read only while reader_end_dates is on. Kept loose here so a slip in these two never loses the fact.
+  true_to: z.unknown().optional(),
+  replaces_ref: z.unknown().optional(),
 });
 const gapItem = z.object({ text: z.string(), section: z.string() });
 type Fact = z.infer<typeof factItem>;
@@ -261,13 +265,20 @@ export function datesFor(
   fact: Pick<Fact, "true_from" | "date_basis">,
   quote: string,
   headings: string[],
+  /** Task R19a: a date used as the end date is never also the start. Undefined: as before. */
+  endDate?: string,
 ): { trueFrom: string | null; dateBasis: WorkerClaim["dateBasis"] } {
-  const inQuote = dateIn(quote);
+  const inQuote = endDate ? firstDateExcept(quote, endDate) : dateIn(quote);
   if (inQuote) return { trueFrom: inQuote, dateBasis: "stated" };
-  const inHeading = headingDate(headings);
+  const inHeading = endDate
+    ? headings
+        .map((h) => firstDateExcept(h, endDate))
+        .reverse()
+        .find((d) => d)
+    : headingDate(headings);
   if (inHeading) return { trueFrom: inHeading, dateBasis: "stated" };
   const own = fact.true_from ? dateIn(fact.true_from) : null;
-  if (own) {
+  if (own && own !== endDate) {
     // Not found in the text, so never "stated".
     const basis =
       fact.date_basis === "relative" || fact.date_basis === "file" ? fact.date_basis : "assumed";
@@ -327,11 +338,14 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
       .map((s) => s.target),
   );
   const counts: Counts = { kept: 0, gaps: 0, already: 0, refused: {} };
+  // Task R19a: the switch, read once per run. Off: nothing below changes a byte of what is asked or written.
+  const ends = tools.search.readerEndDates;
   let read = 0;
   for (const [i, batch] of parts.entries()) {
     const target = `record:${recordId} batch ${i + 1}/${parts.length}`;
     if (done.has(target)) continue;
     const user = requestText(rec.title, sections, batch);
+    const instructions = cardText(card.instructions, ends);
     // The reply is read once, and asked for once more when it is not the one form (task G3).
     let parsed: Extract<Parsed, { ok: true }> | null = null;
     let note = "";
@@ -340,7 +354,7 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         tools,
         {
           target,
-          system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
+          system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
           messages: [{ role: "user", content: `${user}${note}` }],
           maxTokens: MAX_TOKENS,
           effort: EFFORT,
@@ -365,6 +379,8 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
     }
     if (!parsed) continue;
     const claims: WorkerClaim[] = [];
+    /** Task R19a: what the Reader noted for each fact, by its place in the reply. Written after the Checker holds. */
+    const noted = new Map<number, Side & { claimAt: number; ref: unknown }>();
     const refuse = async (why: string, what: string) => {
       plus(counts.refused, why);
       await tools.step({
@@ -385,7 +401,7 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
     }
     // An item the schema refused is a counted step. Every other item of the reply is kept.
     for (const why of parsed.skipped) await refuse("bad_item", why);
-    for (const fact of parsed.facts) {
+    for (const [factAt, fact] of parsed.facts.entries()) {
       const kind = THING_KINDS[fact.thing.kind];
       const name = fact.thing.name.trim();
       if (name === "") {
@@ -412,10 +428,32 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         continue;
       }
       const thing = await brain.reading.thing({ name, kind, section: fact.section });
-      const { trueFrom, dateBasis } = datesFor(fact, checked.quote, checked.headings);
+      const end = ends ? endDateOf(fact.true_to, checked.quote) : null;
+      if (end && "drop" in end) plus(counts.refused, end.drop);
+      const trueToday = end && "trueTo" in end ? end.trueTo : undefined;
+      const { trueFrom, dateBasis } = datesFor(fact, checked.quote, checked.headings, trueToday);
       const key = keyFor(fact.key, checked.quote);
       if (fact.key && !key) plus(counts.refused, "key_dropped");
       seen.add(`${checked.passage.id}|${normal(checked.quote).text}|${thing ?? ""}`);
+      if (ends) {
+        let trueTo = trueToday ?? null;
+        if (trueTo && trueFrom && trueTo < trueFrom) {
+          plus(counts.refused, "end_before_start");
+          trueTo = null;
+        }
+        noted.set(factAt + 1, {
+          pos: factAt + 1,
+          aboutId: thing ?? null,
+          section: fact.section,
+          passageAt: batch.findIndex((p) => p.id === checked.passage.id),
+          quote: checked.quote,
+          trueFrom,
+          dateBasis: dateBasis ?? null,
+          trueTo,
+          claimAt: claims.length,
+          ref: fact.replaces_ref,
+        });
+      }
       claims.push({
         kind: "fact",
         section: fact.section,
@@ -465,6 +503,17 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         if (c.kind === "gap") gaps += 1;
         else kept += 1;
       });
+      if (ends) {
+        await noteEnds(
+          tools,
+          counts,
+          noted,
+          claims,
+          wrote.ids,
+          refusedAt,
+          `record:${recordId} batch ${i + 1}/${parts.length}`,
+        );
+      }
     }
     counts.kept += kept;
     counts.gaps += gaps;
@@ -518,4 +567,53 @@ export function handoverOf(counts: Counts, read: number, total: number, dry: boo
     `Already there: ${counts.already}.`,
     `Refused: ${refused || "none"}.`,
   ].join(" ");
+}
+
+/**
+ * Task R19a: records what the Reader saw, as one step of ids and dates (no quote text). The Checker's
+ * step writes it later, and only for facts it holds. `replaces_ref` becomes a claim id here, after
+ * refused and duplicate facts are out; a reference to a fact that was dropped is discarded, never shifted.
+ */
+async function noteEnds(
+  tools: Tools,
+  counts: Counts,
+  noted: Map<number, Side & { claimAt: number; ref: unknown }>,
+  claims: WorkerClaim[],
+  ids: string[],
+  refusedAt: Set<number>,
+  target: string,
+): Promise<void> {
+  if (ids.length === 0) return; // a dry run writes no claim, so there is nothing to note
+  const idOf = new Map<number, string>();
+  let next = 0;
+  claims.forEach((_c, n) => {
+    if (refusedAt.has(n)) return;
+    const id = ids[next++];
+    if (id) idOf.set(n, id);
+  });
+  const items: unknown[] = [];
+  for (const b of noted.values()) {
+    const newId = idOf.get(b.claimAt);
+    if (!newId) continue;
+    if (b.trueTo) items.push({ kind: "to", claim: newId, trueTo: b.trueTo });
+    if (b.ref === undefined || b.ref === null) continue;
+    const refPos = typeof b.ref === "number" ? b.ref : Number.NaN;
+    const a = noted.get(refPos);
+    const oldId = a ? idOf.get(a.claimAt) : undefined;
+    if (!a || !oldId) {
+      plus(counts.refused, "ref_dropped");
+      continue;
+    }
+    const got = linkProblem(a, b);
+    if ("problem" in got) plus(counts.refused, got.problem);
+    else items.push({ kind: "link", claim: newId, old: oldId, closeOn: got.closeOn });
+  }
+  if (items.length === 0) return;
+  await tools.step({
+    verb: "end_dates",
+    target,
+    kind: "note",
+    error: `${items.length} end date notes, written after the Checker holds the facts`,
+    message: { items },
+  });
 }

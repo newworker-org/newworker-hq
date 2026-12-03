@@ -9,6 +9,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { checker } from "../../src/work/checker.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
+import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
 import { cutReply, FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -555,6 +556,179 @@ export function checkerTests() {
         expect(steps.filter((x) => x.state === "failed")).toHaveLength(2);
         expect(JSON.stringify(steps)).not.toContain("fixed form");
         expect(await claim(c as string)).toMatchObject({ trust: "draft", check_verdict: null });
+      });
+    });
+
+    describe("end dates written after the Checker (R19a)", () => {
+      const withSwitch = (name: string, on: boolean): LoopDeps => ({
+        ...deps(name),
+        search: { ...PLAIN_SEARCH, readerEndDates: on },
+      });
+      /** What the Reader's step holds: ids and dates only, under the Reader's own task. */
+      async function noted(brain: string, rec: string, anyClaim: string, items: unknown[]) {
+        const t = (
+          await asOwner<{ task_id: string }>(
+            "select task_id::text from claim where id = $1",
+            [anyClaim],
+            true,
+          )
+        )[0]?.task_id as string;
+        await asOwner(
+          `insert into run_step (task_id, n, brain_id, worker, kind, verb, target, state, message)
+           values ($1, 100, $2, $3, 'note', 'end_dates', $4, 'ok', $5::jsonb)`,
+          [t, brain, reader, `record:${rec} batch 1/1`, JSON.stringify({ items })],
+        );
+      }
+      const ends = async (id: string) =>
+        (
+          await asOwner<{ true_to: string | null; replaces: string | null; state: string }>(
+            "select true_to::text, replaces::text, state from claim where id = $1",
+            [id],
+            true,
+          )
+        )[0];
+      const pair = async (brain = brainA) => {
+        const src = await newRecord(brain);
+        const [a, b] = await draft(brain, src, [
+          "Örnek Ortak sözleşmeyi imzalamadı.",
+          "Örnek Şirket yeni ofis için 5 milyon lira ayırmayı önerdi.",
+        ]);
+        return { src, a: a as string, b: b as string };
+      };
+
+      it("both facts held: the old one gets its end date and stays live, the new one points at it", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        await noted(brainA, src.rec, a, [
+          { kind: "to", claim: a, trueTo: "2025-03-01" },
+          { kind: "link", claim: b, old: a, closeOn: "2025-03-01" },
+        ]);
+        expect(await ends(a)).toMatchObject({ true_to: null, replaces: null });
+        says([
+          { id: a, verdict: "holds" },
+          { id: b, verdict: "holds" },
+        ]);
+        const id = await newCheck(name, brainA, src.rec);
+        const ran = await tick(withSwitch(name, true), id);
+        expect(ran.kind === "ran" && ran.why).toContain("End dates: 2 of 2 written");
+        expect(await ends(a)).toEqual({ true_to: "2025-03-01", replaces: null, state: "live" });
+        expect(await ends(b)).toMatchObject({ replaces: a, state: "live" });
+        // the step names ids and dates, never a quote
+        const step = await asOwner<{ message: unknown }>(
+          "select message from run_step where task_id = $1 and verb = 'end_dates_applied'",
+          [id],
+        );
+        expect(JSON.stringify(step[0]?.message)).not.toContain("sözleşmeyi");
+
+        // the link list for the gate: both quotes, no verdict
+        const written = await data.linksWritten(brainA);
+        expect(written.find((l) => l.oldId === a)).toMatchObject({
+          newId: b,
+          trueTo: "2025-03-01",
+        });
+        expect((await data.endCounts(brainA)).draftWithEnd).toBe(0);
+        expect((await data.endReasons(brainA)).written).toBeGreaterThanOrEqual(2);
+
+        // undo: clears both, where they still hold what the run wrote
+        const undone = await data.undoEndDates(brainA, id);
+        expect(undone.cleared).toBe(2);
+        expect(await ends(a)).toMatchObject({ true_to: null });
+        expect(await ends(b)).toMatchObject({ replaces: null });
+      });
+
+      it("undo leaves a value somebody changed since", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        await noted(brainA, src.rec, a, [
+          { kind: "link", claim: b, old: a, closeOn: "2025-03-01" },
+        ]);
+        says([
+          { id: a, verdict: "holds" },
+          { id: b, verdict: "holds" },
+        ]);
+        const id = await newCheck(name, brainA, src.rec);
+        await tick(withSwitch(name, true), id);
+        await asOwner("update claim set true_to = '2025-04-01' where id = $1", [a], true);
+        const undone = await data.undoEndDates(brainA, id);
+        expect(undone.cleared).toBe(1);
+        expect(await ends(a)).toMatchObject({ true_to: "2025-04-01" });
+        expect(await ends(b)).toMatchObject({ replaces: null });
+      });
+
+      it("a new fact the Checker breaks retires nothing", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        await noted(brainA, src.rec, a, [
+          { kind: "link", claim: b, old: a, closeOn: "2025-03-01" },
+        ]);
+        says([
+          { id: a, verdict: "holds" },
+          { id: b, verdict: "broken", reason: "quote_does_not_say_it" },
+        ]);
+        const id = await newCheck(name, brainA, src.rec);
+        await tick(withSwitch(name, true), id);
+        expect(await ends(a)).toMatchObject({ true_to: null, replaces: null, state: "live" });
+        expect(await ends(b)).toMatchObject({ replaces: null, state: "rejected" });
+      });
+
+      it("a fact left as a draft gets nothing either", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        await noted(brainA, src.rec, a, [
+          { kind: "to", claim: a, trueTo: "2025-03-01" },
+          { kind: "link", claim: b, old: a, closeOn: "2025-03-01" },
+        ]);
+        says([{ id: b, verdict: "holds" }]);
+        const id = await newCheck(name, brainA, src.rec);
+        await tick(withSwitch(name, true), id);
+        expect(await ends(a)).toMatchObject({ true_to: null });
+        expect(await ends(b)).toMatchObject({ replaces: null });
+      });
+
+      it("the switch off: the Checker writes none, as today", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        await noted(brainA, src.rec, a, [
+          { kind: "to", claim: a, trueTo: "2025-03-01" },
+          { kind: "link", claim: b, old: a, closeOn: "2025-03-01" },
+        ]);
+        says([
+          { id: a, verdict: "holds" },
+          { id: b, verdict: "holds" },
+        ]);
+        const id = await newCheck(name, brainA, src.rec);
+        const ran = await tick(withSwitch(name, false), id);
+        expect(ran.kind === "ran" && ran.why).not.toContain("End dates");
+        expect(await ends(a)).toMatchObject({ true_to: null, replaces: null });
+        expect(await ends(b)).toMatchObject({ replaces: null });
+        expect((await stepsOf(id)).some((x) => x.verb === "end_dates_applied")).toBe(false);
+      });
+
+      it("never across Brains: a note that names a fact of another Brain writes nothing there", async () => {
+        const name = await newChecker();
+        const { src, a, b } = await pair();
+        const other = await pair(brainB);
+        for (const held of [other.a, other.b]) {
+          await asOwner(
+            `update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'ornek-checker-x',
+                              checked_at = now() where id = $1`,
+            [held],
+            true,
+          );
+        }
+        await noted(brainA, src.rec, a, [
+          { kind: "link", claim: b, old: other.a, closeOn: "2025-03-01" },
+          { kind: "to", claim: other.b, trueTo: "2025-03-01" },
+        ]);
+        says([
+          { id: a, verdict: "holds" },
+          { id: b, verdict: "holds" },
+        ]);
+        const id = await newCheck(name, brainA, src.rec);
+        await tick(withSwitch(name, true), id);
+        expect(await ends(b)).toMatchObject({ replaces: null });
+        expect(await ends(other.a)).toMatchObject({ true_to: null });
+        expect(await ends(other.b)).toMatchObject({ true_to: null });
       });
     });
   });

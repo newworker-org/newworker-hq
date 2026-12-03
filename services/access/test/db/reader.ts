@@ -11,6 +11,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { reader } from "../../src/work/reader.js";
 import { tick } from "../../src/work/run.js";
+import { PLAIN_SEARCH, type SearchConfig } from "../../src/work/search-setting.js";
 import { cutReply, FakeModel, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -70,7 +71,7 @@ export function readerTests() {
     async function run(
       recordId: string,
       model: unknown,
-      o: { dryRun?: boolean; budget?: string } = {},
+      o: { dryRun?: boolean; budget?: string; search?: SearchConfig } = {},
     ) {
       fake.answer = reply(MODEL, { input_tokens: 20, output_tokens: 10 }, JSON.stringify(model));
       const t = await asOwner<{ id: string }>(
@@ -89,6 +90,7 @@ export function readerTests() {
           handlers: { reader },
           settleMs: 2_000,
           stepRetryMs: [0, 0],
+          ...(o.search ? { search: o.search } : {}),
         },
         id,
       );
@@ -708,6 +710,166 @@ export function readerTests() {
           id,
         ]);
         expect(row[0]?.handover).toContain("Read 0 of 1 batches");
+      });
+    });
+
+    describe("end dates (R19a)", () => {
+      const on = { ...PLAIN_SEARCH, readerEndDates: true };
+      const BODY =
+        "Örnek Depo kirası 1 Mart 2025'e kadar 40.000 TL idi; bu tarihten sonra 55.000 TL'dir. Örnek Depo aidatı 500 TL olarak kaldı.";
+      const old = (o: Record<string, unknown> = {}) =>
+        fact({
+          thing: { name: "Örnek Depo", kind: "project" },
+          statement: "Örnek Depo kirası 1 Mart 2025'e kadar 40.000 TL idi.",
+          quote: "1 Mart 2025'e kadar 40.000 TL idi",
+          true_to: "2025-03-01",
+          ...o,
+        });
+      const next = (o: Record<string, unknown> = {}) =>
+        fact({
+          thing: { name: "Örnek Depo", kind: "project" },
+          statement: "Örnek Depo kirası 55.000 TL'dir.",
+          quote: "bu tarihten sonra 55.000 TL'dir",
+          replaces_ref: 1,
+          ...o,
+        });
+      const ends = (rec: string) =>
+        asOwner<{ true_to: string | null; true_from: string | null; replaces: string | null }>(
+          "select true_to::text, true_from::text, replaces::text from claim where record_id = $1 order by created_at, id",
+          [rec],
+          true,
+        );
+      const notes = (taskId: string) =>
+        asOwner<{ target: string; message: { items: Record<string, string>[] } }>(
+          "select target, message from run_step where task_id = $1 and verb = 'end_dates'",
+          [taskId],
+        );
+
+      it("on: a draft keeps no end date and replaces nothing; the Reader notes ids and dates only", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        const { id } = await run(rec, { facts: [old(), next()], gaps: [] }, { search: on });
+        const rows = await ends(rec);
+        expect(rows).toHaveLength(2);
+        expect(rows.every((r) => r.true_to === null && r.replaces === null)).toBe(true);
+        // the date used as the end is not also the start
+        expect(rows.every((r) => r.true_from === null)).toBe(true);
+        const [n] = await notes(id);
+        const ids = (await claims(rec)).length;
+        expect(ids).toBe(2);
+        expect(n?.message.items.map((i) => i.kind)).toEqual(["to", "link"]);
+        expect(n?.message.items[1]).toMatchObject({ closeOn: "2025-03-01" });
+        expect(JSON.stringify(n?.message)).not.toContain("kadar");
+      });
+
+      it("off equals today: the fields are ignored, no note, today's start date, today's card", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        const { id } = await run(rec, { facts: [old(), next()], gaps: [] });
+        expect(await notes(id)).toEqual([]);
+        const rows = await ends(rec);
+        expect(rows.every((r) => r.true_to === null && r.replaces === null)).toBe(true);
+        expect(rows.map((r) => r.true_from)).toContain("2025-03-01"); // today's reading
+        const system = JSON.stringify(fake.sent[0]?.system);
+        expect(system).not.toContain("true_to");
+        expect(system).not.toContain("replaces_ref");
+      });
+
+      it("on: the card sent holds the end-dates part", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        await run(rec, { facts: [old()], gaps: [] }, { search: on });
+        expect(JSON.stringify(fake.sent[0]?.system)).toContain("replaces_ref");
+      });
+
+      it("a reference to a dropped fact is discarded, never shifted", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        // fact 1 has a quote that is not in the text (refused); fact 2 refers to it; fact 3 is good
+        const { id } = await run(
+          rec,
+          {
+            facts: [
+              old({ quote: "bu cümle metinde hiç yok burada", true_to: null }),
+              next({ replaces_ref: 1 }),
+              fact({
+                thing: { name: "Örnek Depo", kind: "project" },
+                statement: "Örnek Depo aidatı 500 TL olarak kaldı.",
+                quote: "Örnek Depo aidatı 500 TL olarak kaldı",
+              }),
+            ],
+            gaps: [],
+          },
+          { search: on },
+        );
+        expect(await notes(id)).toEqual([]);
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("ref_dropped 1");
+        expect((await ends(rec)).every((r) => r.replaces === null)).toBe(true);
+      });
+
+      it("a date outside the quote is dropped and the fact is kept", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        const { id } = await run(
+          rec,
+          {
+            facts: [
+              old({
+                true_to: "2025-03-01",
+                quote: "bu tarihten sonra 55.000 TL'dir",
+                statement: "Örnek Depo kirası 55.000 TL'dir.",
+              }),
+            ],
+            gaps: [],
+          },
+          { search: on },
+        );
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("end_not_in_quote 1");
+        expect(await claims(rec)).toHaveLength(1);
+        expect(await notes(id)).toEqual([]);
+      });
+
+      it("a duplicate fact is dropped, so a reference to it is discarded", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        const { id } = await run(
+          rec,
+          { facts: [old(), old(), next({ replaces_ref: 2 })], gaps: [] },
+          { search: on },
+        );
+        const row = await asOwner<{ handover: string }>("select handover from task where id = $1", [
+          id,
+        ]);
+        expect(row[0]?.handover).toContain("Already there: 1");
+        expect(row[0]?.handover).toContain("ref_dropped 1");
+        expect((await notes(id))[0]?.message.items.map((i) => i.kind)).toEqual(["to"]);
+      });
+
+      it("the old-value trap: 'eski kira idi' with a date sets an end and replaces nothing", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        const { id } = await run(
+          rec,
+          {
+            facts: [
+              old(),
+              next({ quote: "1 Mart 2025'e kadar 40.000 TL idi", replaces_ref: null }),
+            ],
+            gaps: [],
+          },
+          { search: on },
+        );
+        const items = (await notes(id))[0]?.message.items ?? [];
+        expect(items.map((i) => i.kind)).toEqual(["to"]);
+      });
+
+      it("a dry run writes no claim and no note", async () => {
+        const rec = await newRecord([{ body: BODY }]);
+        const { id } = await run(
+          rec,
+          { facts: [old(), next()], gaps: [] },
+          { search: on, dryRun: true },
+        );
+        expect(await notes(id)).toEqual([]);
       });
     });
   });
