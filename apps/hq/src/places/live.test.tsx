@@ -224,7 +224,7 @@ describe("Live", () => {
     ).toBeTruthy();
   });
 
-  it("stops asking when the person leaves Live", async () => {
+  it("goes on asking from every page, because the strip is on every page", async () => {
     const { count, user } = open("/live", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3" }],
@@ -235,7 +235,7 @@ describe("Live", () => {
     await headingIs("Brains");
     const after = count("GET /api/live?after=3");
     await pause();
-    expect(count("GET /api/live?after=3")).toBe(after);
+    expect(count("GET /api/live?after=3")).toBeGreaterThan(after);
   });
 
   it("the second answer adds the new step only, not the older ones it sends again", async () => {

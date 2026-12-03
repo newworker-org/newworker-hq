@@ -16,6 +16,7 @@ import { GitList } from "./GitList.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider, useKeyboard } from "./keyboard.js";
+import { LiveProvider } from "./liveFeed.js";
 import { PanelProvider, usePanel } from "./panel.js";
 import { SidePanel } from "./SidePanel.js";
 import { Strip } from "./Strip.js";
@@ -187,7 +188,9 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
   return (
     <PanelProvider>
       <KeyboardProvider>
-        <Bars person={person}>{children}</Bars>
+        <LiveProvider>
+          <Bars person={person}>{children}</Bars>
+        </LiveProvider>
       </KeyboardProvider>
     </PanelProvider>
   );

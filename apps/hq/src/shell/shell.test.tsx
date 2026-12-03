@@ -201,13 +201,6 @@ describe("the frame", () => {
     },
   );
 
-  it("the strip keeps its place at the bottom, empty until it is filled (F1b)", async () => {
-    open("/live");
-    const strip = await screen.findByRole("contentinfo");
-    expect(strip.textContent).toBe("");
-    expect(within(strip).queryByRole("list")).toBeNull();
-  });
-
   it("after a move the focus is on the heading, also when the heading comes later", async () => {
     const slow = later();
     const { user } = open("/live", {
