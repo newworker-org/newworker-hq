@@ -39,8 +39,8 @@ function newestFirst(steps: readonly LiveStep[], keep: number): LiveStep[] {
  * Answers the new list, and whether it holds a step the page did not have before.
  *
  * - The first answer starts the list. It is not new: the top bar asked for the month on load.
- * - An answer whose cursor is below the one sent comes from a database made again, or restored
- *   from a backup: its steps replace the list, and that counts as new.
+ * - An answer that says "reset" comes from a database made again, or restored from a backup: its
+ *   steps replace the list, and that counts as new. The service decides it; the cursor is never read.
  * - Any other answer adds the steps the page does not have, by seq. The service sends up to
  *   500 numbers behind the cursor again, so only steps above the first answer's oldest are
  *   taken: the list never fills in older steps under the ones it opened with. A step saved a
@@ -50,13 +50,13 @@ function newestFirst(steps: readonly LiveStep[], keep: number): LiveStep[] {
 export function takeAnswer(
   list: LiveList | null,
   sent: string | null,
-  reply: { steps: readonly LiveStep[]; cursor: string },
+  reply: { steps: readonly LiveStep[]; cursor: string; reset: boolean },
   keep = KEEP,
 ): { list: LiveList; fresh: boolean } {
-  const reset = list !== null && sent !== null && BigInt(reply.cursor) < BigInt(sent);
+  const reset = list !== null && sent !== null && reply.reset;
   if (list === null || reset) {
     const steps = newestFirst(reply.steps, keep);
-    return { list: { steps, floor: steps.at(-1)?.seq ?? Number(reply.cursor) }, fresh: reset };
+    return { list: { steps, floor: steps.at(-1)?.seq ?? 0 }, fresh: reset };
   }
   const have = new Set(list.steps.map((s) => s.seq));
   const full = list.steps.length >= keep;

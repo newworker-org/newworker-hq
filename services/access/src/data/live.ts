@@ -1,8 +1,18 @@
 // The steps for the Live page and the strip (docs/contracts/events.md, "Live").
 //
-// Steps are read by their number, seq. With a cursor: every step with a number above
-// (cursor - OVERLAP), so a step that got a lower number but was saved a moment late still
-// comes back. The screen drops the ones it has. Without a cursor: the latest LATEST steps.
+// Steps are read by their number, seq. The cursor is text the screen only sends back:
+// "<seq>.<count>.<task_id>.<n>". "seq" is the highest step sent, "count" how many steps had numbers
+// in (seq - OVERLAP, seq] when it was made, and "task_id.n" the step at seq. On each call one statement
+// counts that range again and looks the step at seq up:
+//   - the same step, the same count: only the steps above seq (usually none, a few bytes);
+//   - the same step, another count: a step was saved late in the range, so the range comes again and
+//     the screen drops what it has by seq;
+//   - the step is gone or is another one (a database made again or restored), or the cursor is above
+//     every step: the latest LATEST steps, with reset, and the screen replaces its list.
+// The count in the new cursor is taken in that same statement, so a step saved between two reads is
+// never counted without being sent. Without a cursor: the latest LATEST steps. A cursor of digits only,
+// from an older screen, is answered as before: the range behind it again, or reset when it is above
+// every step.
 //
 // run_step is not sealed per Brain for hq_app (data.md, "What the seal stops": Live shows every
 // Brain to a founder), so no Brain is named here. The Brain's slug and name come from "brain",
@@ -55,39 +65,75 @@ const STEP_COLUMNS = `s.seq::text as seq, s.task_id, s.n, s.brain_id, s.worker, 
   s.cost_usd::text as cost_usd, s.ms,
   s.claims, left(s.error, ${TEXT_CUT}) as error, s.at, b.slug as brain_slug, b.name as brain_name`;
 
-async function latest(tx: Tx): Promise<LiveRow[]> {
-  const rows = await tx.query<LiveRow>(
-    `select ${STEP_COLUMNS} from run_step s left join brain b on b.id = s.brain_id
-      order by s.seq desc limit $1`,
-    [LATEST],
-  );
-  return rows.reverse();
+type Cursor = { seq: string; count: number; taskId: string | null; n: number | null };
+
+function parseCursor(text: string): Cursor {
+  const [seq = "0", count, taskId, n] = text.split(".");
+  return taskId === undefined
+    ? { seq: BigInt(seq).toString(), count: -1, taskId: null, n: null }
+    : { seq: BigInt(seq).toString(), count: Number(count), taskId, n: Number(n) };
 }
 
+type LiveRead = Partial<LiveRow> & {
+  same: boolean;
+  new_count: string | null;
+};
+
 /**
- * The steps to send, in the order they were numbered, and the cursor to send with them: the
- * highest seq sent, or the one asked with when nothing is new. A cursor above every step there
- * is (a screen from before the database was made again) is answered like no cursor at all.
+ * The steps to send, in the order they were numbered, the cursor to send with them, and whether the
+ * screen must replace its list. All of it from one statement, so it is one picture of the saved steps.
  */
 export async function liveSteps(
   tx: Tx,
   after: string | null,
-): Promise<{ rows: LiveRow[]; cursor: string }> {
-  const top = await tx.query<{ seq: string }>(
-    "select coalesce(max(seq), 0)::text as seq from run_step",
+): Promise<{ rows: LiveRow[]; cursor: string; reset: boolean }> {
+  const asked = after === null ? null : parseCursor(after);
+  // $1 seq, $2 count (-1: an old cursor, so the range always comes again), $3 task, $4 n,
+  // $5 whether a cursor came at all. "same": the cursor's step is still the step at seq.
+  const read = await tx.query<LiveRead>(
+    `with c as (
+       select $5::boolean and (
+                case when $3::uuid is null then $1::bigint <= (select coalesce(max(seq), 0) from run_step)
+                     else exists (select from run_step where seq = $1::bigint and task_id = $3::uuid and n = $4::int) end
+              ) as same,
+              (select count(*) from run_step where seq > $1::bigint - $6 and seq <= $1::bigint) as count_now
+     ),
+     picked as (
+       select s.seq from run_step s, c
+        where c.same and s.seq > case when c.count_now <> $2::bigint then $1::bigint - $6 else $1::bigint end
+        order by s.seq limit $7
+     ),
+     latest as (
+       select s.seq from run_step s, c where not c.same order by s.seq desc limit $8
+     ),
+     sent as (select seq from picked union all select seq from latest),
+     edge as (select max(seq) as seq from sent)
+     select c.same,
+            (select count(*) from run_step r, edge where r.seq > edge.seq - $6 and r.seq <= edge.seq)::text as new_count,
+            x.*
+       from c left join (
+         select ${STEP_COLUMNS}
+           from sent join run_step s on s.seq = sent.seq left join brain b on b.id = s.brain_id
+       ) x on true
+      order by x.seq::bigint`,
+    [
+      asked?.seq ?? "0",
+      asked?.count ?? -1,
+      asked?.taskId ?? null,
+      asked?.n ?? null,
+      asked !== null,
+      OVERLAP,
+      MOST,
+      LATEST,
+    ],
   );
-  const highest = BigInt(top[0]?.seq ?? "0");
-  if (after === null || BigInt(after) > highest) {
-    const rows = await latest(tx);
-    return { rows, cursor: rows.at(-1)?.seq ?? highest.toString() };
-  }
-  const asked = BigInt(after).toString();
-  const rows = await tx.query<LiveRow>(
-    `select ${STEP_COLUMNS} from run_step s left join brain b on b.id = s.brain_id
-      where s.seq > $1::bigint - $2 order by s.seq limit $3`,
-    [asked, OVERLAP, MOST],
-  );
-  const last = rows.at(-1)?.seq;
-  const cursor = last !== undefined && BigInt(last) > BigInt(asked) ? last : asked;
-  return { rows, cursor };
+  const same = read[0]?.same ?? false;
+  const rows = read.filter((r): r is LiveRead & LiveRow => r.seq !== null && r.seq !== undefined);
+  const last = rows.at(-1);
+  let cursor: string;
+  if (last) cursor = `${last.seq}.${read[0]?.new_count ?? "0"}.${last.task_id}.${last.n}`;
+  else if (same && asked) cursor = after ?? "0";
+  else cursor = "0";
+  const steps = rows.map(({ same: _same, new_count: _count, ...row }) => row as LiveRow);
+  return { rows: steps, cursor, reset: asked !== null && !same };
 }

@@ -69,6 +69,7 @@ const sampleClaim = {
   words: "",
   words_plain: "",
   meaning: null,
+  retired_at: null,
 };
 
 describe("row schemas", () => {
@@ -353,10 +354,26 @@ describe("the engine's tables (0006)", () => {
       from_kept: false,
       sensitivity: 2,
       created_at: at,
+      conversation_id: null,
+      turn: null,
+      question_plain: "ornek: who decides?",
+      asked_as_level: null,
+      asked_as_sections: null,
+      unchecked: [],
+      searched: null,
+      ask_back: null,
+      ask_back_pick: null,
+      ask_back_picked_at: null,
     });
     expect(a.oldest_fact).toBe("2026-01-02");
     expect(answer.safeParse({ ...a, known: {} }).success).toBe(false);
     expect(answer.safeParse({ ...a, ms_total: -1 }).success).toBe(false);
+    // 0013: a turn counts from 1, a question back is 1 to 300 characters, a tap is 0 to 5.
+    expect(answer.safeParse({ ...a, conversation_id: id(6), turn: 1 }).success).toBe(true);
+    expect(answer.safeParse({ ...a, turn: 0 }).success).toBe(false);
+    expect(answer.safeParse({ ...a, ask_back: "" }).success).toBe(false);
+    expect(answer.safeParse({ ...a, ask_back_pick: 6 }).success).toBe(false);
+    expect(answer.safeParse({ ...a, unchecked: {} }).success).toBe(false);
     const f = { id: id(5), brain_id: id(2), answer_id: id(1), claim_id: id(4), created_at: at };
     expect(answerFact.safeParse({ ...f, use: "used", sentence: 0 }).success).toBe(true);
     expect(answerFact.safeParse({ ...f, use: "liked", sentence: 0 }).success).toBe(false);

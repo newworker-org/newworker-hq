@@ -8,9 +8,10 @@ const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveS
 const range = (from: number, to: number) =>
   steps(...Array.from({ length: to - from + 1 }, (_, i) => from + i));
 const seqs = (list: readonly LiveStep[]) => list.map((s) => s.seq);
-const answer = (list: LiveStep[], cursor?: number) => ({
+const answer = (list: LiveStep[], cursor?: number, reset = false) => ({
   steps: list,
   cursor: String(cursor ?? list.at(-1)?.seq ?? 0),
+  reset,
 });
 
 describe("taking one answer of /api/live", () => {
@@ -46,9 +47,10 @@ describe("taking one answer of /api/live", () => {
     expect(takeAnswer(two.list, "501", answer(range(1, 501))).fresh).toBe(false);
   });
 
-  it("an empty first answer takes every step after its cursor", () => {
+  it("an empty first answer takes every step the service sends next", () => {
+    // The service sends a step at or below the cursor again only when it was saved late.
     const one = takeAnswer(null, null, answer([], 7)).list;
-    expect(seqs(takeAnswer(one, "7", answer(steps(5, 8, 9))).list.steps)).toEqual([9, 8]);
+    expect(seqs(takeAnswer(one, "7", answer(steps(5, 8, 9))).list.steps)).toEqual([9, 8, 5]);
   });
 
   it("keeps the newest only, and a step that fell off the end never comes back", () => {
@@ -59,13 +61,15 @@ describe("taking one answer of /api/live", () => {
     expect(seqs(takeAnswer(full, "5", answer(steps(2, 6)), 3).list.steps)).toEqual([6, 5, 4]);
   });
 
-  it("a database made again: a cursor below the one sent replaces the list, and is new", () => {
+  it("a database made again: an answer that says reset replaces the list, and is new", () => {
     const full = takeAnswer(null, null, answer(range(4801, 5000)), 200).list;
-    const again = takeAnswer(full, "5000", answer(range(1, 50)), 200);
+    // Without reset the same steps are only an overlap: nothing changes.
+    expect(takeAnswer(full, "5000", answer(range(4990, 5000)), 200).fresh).toBe(false);
+    const again = takeAnswer(full, "5000", answer(range(1, 50), undefined, true), 200);
     expect(seqs(again.list.steps)).toEqual(seqs(range(1, 50)).reverse());
     expect(again.fresh).toBe(true);
     // An empty database: an empty list, and the next steps come in from 1.
-    const empty = takeAnswer(full, "5000", answer([], 0), 200);
+    const empty = takeAnswer(full, "5000", answer([], 0, true), 200);
     expect(empty).toEqual({ list: { steps: [], floor: 0 }, fresh: true });
     expect(seqs(takeAnswer(empty.list, "0", answer(steps(1, 2))).list.steps)).toEqual([2, 1]);
   });
@@ -116,7 +120,10 @@ describe("Live", () => {
   });
 
   it("shows the steps newest first: time, Brain, worker, step and cost", async () => {
-    open("/live", { ...signedIn, "GET /api/live": [200, { steps: sample.steps, cursor: "3" }] });
+    open("/live", {
+      ...signedIn,
+      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
+    });
     await headingIs("Live");
     await screen.findByRole("table");
     const heads = within(screen.getByRole("table")).getAllByRole("columnheader");
@@ -129,7 +136,10 @@ describe("Live", () => {
   });
 
   it("no steps at all: one quiet line, as before", async () => {
-    open("/live", { ...signedIn, "GET /api/live": [200, { steps: [], cursor: "0" }] });
+    open("/live", {
+      ...signedIn,
+      "GET /api/live": [200, { steps: [], cursor: "0", reset: false }],
+    });
     expect(await screen.findByText("Nothing is running.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
@@ -137,10 +147,10 @@ describe("Live", () => {
   it("asks again every second with the cursor it got, and shows a step only once", async () => {
     const { count } = open("/live", {
       ...signedIn,
-      "GET /api/live": [200, { steps: sample.steps.slice(0, 2), cursor: "2" }],
+      "GET /api/live": [200, { steps: sample.steps.slice(0, 2), cursor: "2", reset: false }],
       // The overlap: step 2 comes again with step 3.
-      "GET /api/live?after=2": [200, { steps: sample.steps.slice(1), cursor: "3" }],
-      "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3" }],
+      "GET /api/live?after=2": [200, { steps: sample.steps.slice(1), cursor: "3", reset: false }],
+      "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
     });
     await screen.findByRole("table");
     expect(rows()).toHaveLength(2);
@@ -156,12 +166,12 @@ describe("Live", () => {
       ...signedIn,
       "GET /api/month": inTurn([200, sample.month], [200, { ...sample.month, spent_usd: 38.01 }]),
       // Nothing at first, then one answer with nothing new, then step 3, then step 3 again.
-      "GET /api/live": [200, { steps: [], cursor: "0" }],
+      "GET /api/live": [200, { steps: [], cursor: "0", reset: false }],
       "GET /api/live?after=0": inTurn(
-        [200, { steps: [], cursor: "0" }],
-        [200, { steps: sample.steps.slice(2), cursor: "3" }],
+        [200, { steps: [], cursor: "0", reset: false }],
+        [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
       ),
-      "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3" }],
+      "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
     });
     const bar = within(await screen.findByRole("banner"));
     await waitFor(() => expect(bar.getByText("$37.59")).toBeTruthy());
@@ -174,8 +184,8 @@ describe("Live", () => {
   it("asks nothing while the tab is hidden, and asks at once when it is seen again", async () => {
     const { count } = open("/live", {
       ...signedIn,
-      "GET /api/live": [200, { steps: sample.steps, cursor: "3" }],
-      "GET /api/live?after=3": [200, { steps: [], cursor: "3" }],
+      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
+      "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
     await screen.findByRole("table");
     showTab(false);
@@ -189,7 +199,7 @@ describe("Live", () => {
   it("not signed in: the sign-in screen, and no more asks", async () => {
     const { count } = open("/live", {
       ...signedIn,
-      "GET /api/live": [200, { steps: sample.steps, cursor: "3" }],
+      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [401, { error: "not_signed_in" }],
     });
     await screen.findByRole("table");
@@ -208,12 +218,12 @@ describe("Live", () => {
   it("a failure keeps the last steps and says so, then the next answer clears it", async () => {
     const replies: Replies = {
       ...signedIn,
-      "GET /api/live": [200, { steps: sample.steps.slice(0, 2), cursor: "2" }],
+      "GET /api/live": [200, { steps: sample.steps.slice(0, 2), cursor: "2", reset: false }],
       "GET /api/live?after=2": inTurn(
         [502, "<html>"],
-        [200, { steps: sample.steps.slice(2), cursor: "3" }],
+        [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
       ),
-      "GET /api/live?after=3": [200, { steps: [], cursor: "3" }],
+      "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     };
     open("/live", replies);
     await screen.findByRole("table");
@@ -227,7 +237,10 @@ describe("Live", () => {
   it("a failure before any answer says so and keeps asking", async () => {
     open("/live", {
       ...signedIn,
-      "GET /api/live": inTurn([500, { error: "server_error" }], [200, { steps: [], cursor: "0" }]),
+      "GET /api/live": inTurn(
+        [500, { error: "server_error" }],
+        [200, { steps: [], cursor: "0", reset: false }],
+      ),
     });
     expect(await screen.findByText("The HQ did not answer. Asking again.")).toBeTruthy();
     expect(await screen.findByText("Nothing is running.", {}, wait)).toBeTruthy();
@@ -236,8 +249,8 @@ describe("Live", () => {
   it("stops asking when the person leaves Live", async () => {
     const { count, user } = open("/live", {
       ...signedIn,
-      "GET /api/live": [200, { steps: sample.steps, cursor: "3" }],
-      "GET /api/live?after=3": [200, { steps: [], cursor: "3" }],
+      "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
+      "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
     await screen.findByRole("table");
     await user.click(screen.getByRole("link", { name: "BRAINS" }));
@@ -281,7 +294,7 @@ describe("Live", () => {
       ),
       "GET /api/live": [200, answer(range(4998, 5000))],
       // The service answers a cursor above every step like no cursor: here, an empty database.
-      "GET /api/live?after=5000": [200, answer([], 0)],
+      "GET /api/live?after=5000": [200, answer([], 0, true)],
       "GET /api/live?after=0": inTurn([200, answer([], 0)], [200, answer(steps(1))]),
       "GET /api/live?after=1": [200, answer(steps(1))],
     });

@@ -24,6 +24,20 @@ import {
   writeAnswer,
 } from "./answer.js";
 import { factsOfPassages, notesOfTask } from "./answer-facts.js";
+import {
+  type AnswerFilter,
+  addMark,
+  brainCounts,
+  conversations,
+  conversationTurns,
+  findTurns,
+  type MarkInput,
+  ownBrain,
+  pickChoice,
+  stepsToday,
+  undoMark,
+  type Viewer,
+} from "./ask.js";
 import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
@@ -108,7 +122,7 @@ import {
 } from "./runs.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, work } from "./tx.js";
+import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type {
@@ -122,6 +136,7 @@ export type {
   PacketFact,
 } from "./answer.js";
 export type { PassageFact } from "./answer-facts.js";
+export type { AnswerFilter, MarkInput, PickResult, Viewer } from "./ask.js";
 export type { BrainPage } from "./brains.js";
 export type { CardSync } from "./cards.js";
 export type { CheckSummary, DraftRow, DraftView, Verdict, VerdictResult } from "./checks.js";
@@ -174,6 +189,20 @@ export type NewBrainRow = {
   sector: string | null;
   madeBy: string;
 };
+
+/**
+ * Names the Brain with this slug for "run", which gets its id. Null when there is no such Brain: the caller
+ * answers 404 as for a Brain it may not see.
+ */
+async function inBrainOf<T>(
+  tx: Tx,
+  slug: string,
+  run: (brainId: string) => Promise<T>,
+): Promise<T | null> {
+  const rows = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [slug]);
+  const id = rows[0]?.id;
+  return id === undefined ? null : inBrain(tx, id, () => run(id));
+}
 
 /**
  * "poolWaitMs": how long the money work that comes before a model call is sent waits for a free
@@ -294,6 +323,38 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- Live ----------
     liveSteps: (after: string | null) => work(pool, (tx) => liveSteps(tx, after)),
+    /** "bugün N satır": the day in Europe/Istanbul at "now", and the steps written since it began. */
+    stepsToday: (now: Date) => work(pool, (tx) => stepsToday(tx, now)),
+    /** Our own Brain's slug and name, for Home, or null. */
+    ownBrain: () => work(pool, (tx) => ownBrain(tx)),
+
+    // ---------- Ask (src/data/ask.ts, migration 0013). Null: no Brain with this slug ----------
+    conversations: (slug: string, viewer: Viewer, page: Parameters<typeof conversations>[3]) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => conversations(tx, id, viewer, page))),
+    conversationTurns: (
+      slug: string,
+      viewer: Viewer,
+      conversationId: string,
+      page: Parameters<typeof conversationTurns>[4],
+    ) =>
+      work(pool, (tx) =>
+        inBrainOf(tx, slug, (id) => conversationTurns(tx, id, viewer, conversationId, page)),
+      ),
+    findTurns: (
+      slug: string,
+      viewer: Viewer,
+      search: { q: string | null; filter: AnswerFilter | null; before: Date | null; limit: number },
+    ) => work(pool, (tx) => inBrainOf(tx, slug, (id) => findTurns(tx, id, viewer, search))),
+    addMark: (slug: string, personId: string, input: MarkInput) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => addMark(tx, id, personId, input))),
+    undoMark: (slug: string, viewer: Viewer, markId: string) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => undoMark(tx, id, viewer, markId))),
+    /** A tap on a question back: stores the choice, nothing else. */
+    pickChoice: (slug: string, viewer: Viewer, answerId: string, n: number) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => pickChoice(tx, id, viewer, answerId, n))),
+    /** The frame's count line. */
+    brainCounts: (slug: string) =>
+      work(pool, (tx) => inBrainOf(tx, slug, (id) => brainCounts(tx, id))),
 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */

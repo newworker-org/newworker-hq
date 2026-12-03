@@ -12,6 +12,7 @@
 -- Probes 163 to 169 came with migration 0009 and stand together in part 6c.
 -- Probes 170 to 185 came with migration 0011 and stand together in part 6d.
 -- Probes 186 to 194 came with migration 0012 and stand together in part 6e.
+-- Probes 195 to 212 came with migration 0013 and stand together in part 6f.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -1340,6 +1341,246 @@ select pg_temp.same('p194 a truncate that empties the facts (claim, or thing, pa
   'claim 5>0, thing 5>0, passage 5>0, record 5>0');
 select set_config('hq.all_brains', 'off', true) as _;
 
+-- ---------- 6f. Ask: conversations, keeps and flags, the changed mark, asking back (0013) ----------
+-- As the access service: in Brain A a conversation with three turns (the second asks back, with choices 0 to 2;
+-- the fourth asks back with choice 3), a keep, a flag and its undo; in Brain B a conversation with one turn that
+-- asks back (choices 0 and 1), a keep and its undo. Three hand facts in Brain A for retired_at. All undone at the end.
+savepoint probe_ask;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into conversation (id, brain_id, started_by) values
+  ('00000000-0000-0000-0000-000000000201', current_brain(), '00000000-0000-0000-0000-000000000091');
+insert into answer (id, brain_id, task_id, question, found, sensitivity, conversation_id, turn, ask_back) values
+  ('00000000-0000-0000-0000-000000000211', current_brain(), '00000000-0000-0000-0000-000000000072', 'İSTANBUL Işık', false, 1, '00000000-0000-0000-0000-000000000201', 1, null),
+  ('00000000-0000-0000-0000-000000000212', current_brain(), '00000000-0000-0000-0000-000000000072', 'Örnek: hangi?', false, 1, '00000000-0000-0000-0000-000000000201', 2, 'Hangi şirketin kâğıdı?'),
+  ('00000000-0000-0000-0000-000000000214', current_brain(), '00000000-0000-0000-0000-000000000072', 'SOCIÉTÉ', false, 1, '00000000-0000-0000-0000-000000000201', 3, null),
+  ('00000000-0000-0000-0000-000000000215', current_brain(), '00000000-0000-0000-0000-000000000072', 'Örnek: hangisi?', false, 1, '00000000-0000-0000-0000-000000000201', 4, 'Hangisi?');
+insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values
+  (current_brain(), '00000000-0000-0000-0000-000000000212', 0, 'hepsi', null),
+  (current_brain(), '00000000-0000-0000-0000-000000000212', 1, 'Örnek unit', '00000000-0000-0000-0000-0000000000e1'),
+  (current_brain(), '00000000-0000-0000-0000-000000000212', 2, 'Örnek team', '00000000-0000-0000-0000-0000000000e3'),
+  (current_brain(), '00000000-0000-0000-0000-000000000215', 3, 'Örnek partner', '00000000-0000-0000-0000-0000000000e4');
+insert into mark (id, brain_id, kind, answer_id, claim_id, reason, by_person) values
+  ('00000000-0000-0000-0000-000000000221', current_brain(), 'keep', '00000000-0000-0000-0000-000000000211', null, null, '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-000000000222', current_brain(), 'flag', null, '00000000-0000-0000-0000-0000000000c1', 'wrong', '00000000-0000-0000-0000-000000000091');
+insert into mark_undo (brain_id, mark_id, by_person) values
+  (current_brain(), '00000000-0000-0000-0000-000000000222', '00000000-0000-0000-0000-000000000091');
+insert into claim (id, brain_id, kind, section_code, short, body, origin, seen_by) values
+  ('00000000-0000-0000-0000-0000000002c1', current_brain(), 'fact', 'B', 'Örnek r1', 'x', 'hand', 'room'),
+  ('00000000-0000-0000-0000-0000000002c2', current_brain(), 'fact', 'B', 'Örnek r2', 'x', 'hand', 'room'),
+  ('00000000-0000-0000-0000-0000000002c3', current_brain(), 'fact', 'B', 'Örnek r3', 'x', 'hand', 'room');
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;
+insert into conversation (id, brain_id, started_by) values
+  ('00000000-0000-0000-0000-000000000202', current_brain(), '00000000-0000-0000-0000-000000000092');
+insert into answer (id, brain_id, task_id, question, found, sensitivity, conversation_id, turn, ask_back) values
+  ('00000000-0000-0000-0000-000000000213', current_brain(), '00000000-0000-0000-0000-000000000075', 'Örnek B: hangi?', false, 1, '00000000-0000-0000-0000-000000000202', 1, 'Hangi?');
+insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values
+  (current_brain(), '00000000-0000-0000-0000-000000000213', 0, 'hepsi', null),
+  (current_brain(), '00000000-0000-0000-0000-000000000213', 1, 'Örnek B unit', '00000000-0000-0000-0000-0000000000f1');
+insert into mark (id, brain_id, kind, answer_id, by_person) values
+  ('00000000-0000-0000-0000-000000000223', current_brain(), 'keep', '00000000-0000-0000-0000-000000000213', '00000000-0000-0000-0000-000000000092');
+insert into mark_undo (brain_id, mark_id, by_person) values
+  (current_brain(), '00000000-0000-0000-0000-000000000223', '00000000-0000-0000-0000-000000000092');
+
+-- 1. the seal on the four new tables
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select set_config('probe.ask_a',
+  (select count(*) from conversation) || ' ' || (select count(*) from mark) || ' ' || (select count(*) from mark_undo) || ' '
+  || (select count(*) from ask_back_choice) || ' | '
+  || ((select count(*) from conversation where brain_id <> current_brain()) + (select count(*) from mark where brain_id <> current_brain())
+      + (select count(*) from mark_undo where brain_id <> current_brain()) + (select count(*) from ask_back_choice where brain_id <> current_brain())),
+  true) as _;
+select set_config('hq.brain', '', true) as _;
+select set_config('probe.ask_none',
+  ((select count(*) from conversation) + (select count(*) from mark) + (select count(*) from mark_undo) + (select count(*) from ask_back_choice))::text,
+  true) as _;
+reset role;
+select set_config('probe.ask_owner', case
+  when (select rolsuper or rolbypassrls from pg_roles where rolname = current_user) then '0'
+  else ((select count(*) from conversation) + (select count(*) from mark) + (select count(*) from mark_undo) + (select count(*) from ask_back_choice))::text end,
+  true) as _;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.ask_all',
+  (select count(*) from conversation) || ' ' || (select count(*) from mark) || ' ' || (select count(*) from mark_undo) || ' ' || (select count(*) from ask_back_choice),
+  true) as _;
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p195 conversation, mark, mark_undo and ask_back_choice: the access service in Brain A sees only Brain A; no Brain named, none; the owner, none, and all with hq.all_brains',
+  current_setting('probe.ask_a') || ' / ' || current_setting('probe.ask_none') || ' / ' || current_setting('probe.ask_owner') || ' / ' || current_setting('probe.ask_all'),
+  '1 2 1 4 | 0 / 0 / 0 / 2 3 2 6');
+select pg_temp.all_fail('p196 the access service in Brain A cannot add a row with Brain B''s id to the four new tables', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into conversation (brain_id, started_by) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, answer_id, by_person) values ('00000000-0000-0000-0000-00000000000b', 'keep', '00000000-0000-0000-0000-000000000213', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark_undo (brain_id, mark_id, by_person) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000223', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000213', 2, 'x', '00000000-0000-0000-0000-0000000000f1')$q$]);
+select pg_temp.all_fail('p197 nothing of Ask points into another Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000b', array[
+  $q$update answer set conversation_id = '00000000-0000-0000-0000-000000000201' where id = '00000000-0000-0000-0000-000000000213'$q$,
+  $q$insert into mark (brain_id, kind, answer_id, by_person) values (current_brain(), 'keep', '00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-000000000092')$q$,
+  $q$insert into mark (brain_id, kind, claim_id, reason, by_person) values (current_brain(), 'flag', '00000000-0000-0000-0000-0000000000c1', 'wrong', '00000000-0000-0000-0000-000000000092')$q$,
+  $q$insert into mark_undo (brain_id, mark_id, by_person) values (current_brain(), '00000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-000000000092')$q$,
+  $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000212', 3, 'x', '00000000-0000-0000-0000-0000000000f1')$q$,
+  $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000213', 3, 'x', '00000000-0000-0000-0000-0000000000e1')$q$,
+  $q$update answer set ask_back_pick = 2, ask_back_picked_at = now() where id = '00000000-0000-0000-0000-000000000213'$q$]);
+select pg_temp.all_fail('p198 the access service only adds rows to the four new tables: it cannot change or delete one', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$update conversation set started_by = '00000000-0000-0000-0000-000000000092'$q$, 'delete from conversation',
+  $q$update mark set reason = 'missing'$q$, 'delete from mark',
+  'update mark_undo set at = now()', 'delete from mark_undo',
+  $q$update ask_back_choice set label = 'y'$q$, 'delete from ask_back_choice']);
+select case when x.a like '%: ok' and x.b like '%: ok' then 'p199 the record service and a share link can neither read nor write the four new tables: ok'
+            else 'p199 the record service and a share link can neither read nor write the four new tables: FAIL ' || x.a || ' / ' || x.b end
+  from (select pg_temp.all_fail('the record service', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', array[
+                 'select count(*) from conversation', 'select count(*) from mark', 'select count(*) from mark_undo', 'select count(*) from ask_back_choice',
+                 $q$insert into conversation (brain_id, started_by) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000091')$q$,
+                 'delete from mark']) as a,
+               pg_temp.all_fail('a share link', '42501', 'hq_share', '', array[
+                 'select count(*) from conversation', 'select count(*) from mark', 'select count(*) from mark_undo', 'select count(*) from ask_back_choice',
+                 $q$insert into conversation (brain_id, started_by) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000091')$q$,
+                 'delete from mark'], 'good-token') as b) x;
+set local role hq_maint;
+select set_config('probe.ask_maint',
+  (select count(*) from conversation) || ' ' || (select count(*) from mark) || ' ' || (select count(*) from mark_undo) || ' ' || (select count(*) from ask_back_choice),
+  true) as _;
+reset role;
+select case when x.r = '2 3 2 6' and x.d like '%: ok' and x.f like '%: ok'
+            then 'p200 the erase rights read every Brain''s rows of the four new tables and may delete them, and add or change nothing: ok'
+            else 'p200 the erase rights read every Brain''s rows of the four new tables and may delete them, and add or change nothing: FAIL ' || x.r || ' / ' || x.d || ' / ' || x.f end
+  from (select current_setting('probe.ask_maint') as r,
+               pg_temp.must_work('delete', 'hq_maint', '',
+                 'delete from mark_undo; delete from mark; delete from answer where conversation_id is not null; delete from conversation', 2) as d,
+               pg_temp.all_fail('add or change', '42501', 'hq_maint', '', array[
+                 $q$insert into conversation (brain_id, started_by) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000091')$q$,
+                 $q$insert into mark_undo (brain_id, mark_id, by_person) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-000000000091')$q$,
+                 $q$update mark set reason = 'missing'$q$, $q$update ask_back_choice set label = 'y'$q$,
+                 $q$update conversation set started_by = '00000000-0000-0000-0000-000000000092'$q$]) as f) x;
+
+-- 2. the shapes the database holds
+select pg_temp.all_fail('p201 a wrong mark is refused: a keep without an answer, or with a reason or a fact; a flag without a reason or a target; an unknown reason or kind', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into mark (brain_id, kind, by_person) values (current_brain(), 'keep', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, answer_id, reason, by_person) values (current_brain(), 'keep', '00000000-0000-0000-0000-000000000211', 'wrong', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, answer_id, claim_id, by_person) values (current_brain(), 'keep', '00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, answer_id, by_person) values (current_brain(), 'flag', '00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, reason, by_person) values (current_brain(), 'flag', 'wrong', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, answer_id, reason, by_person) values (current_brain(), 'flag', '00000000-0000-0000-0000-000000000211', 'other', '00000000-0000-0000-0000-000000000091')$q$,
+  $q$insert into mark (brain_id, kind, answer_id, by_person) values (current_brain(), 'pin', '00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.must_fail('p202 a mark is undone at most once: a second undo is refused', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into mark_undo (brain_id, mark_id, by_person) values (current_brain(), '00000000-0000-0000-0000-000000000222', '00000000-0000-0000-0000-000000000091')$q$);
+select case when x.a like '%: ok' and x.b like '%: ok'
+            then 'p203 a turn has its conversation and a number from 1, and one answer per number in a conversation: ok'
+            else 'p203 a turn has its conversation and a number from 1, and one answer per number in a conversation: FAIL ' || x.a || ' / ' || x.b end
+  from (select pg_temp.all_fail('pairs', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+                 $q$insert into answer (brain_id, task_id, question, found, conversation_id) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, '00000000-0000-0000-0000-000000000201')$q$,
+                 $q$insert into answer (brain_id, task_id, question, found, turn) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, 9)$q$,
+                 $q$insert into answer (brain_id, task_id, question, found, conversation_id, turn) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, '00000000-0000-0000-0000-000000000201', 0)$q$]) as a,
+               pg_temp.must_fail('twice', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+                 $q$insert into answer (brain_id, task_id, question, found, conversation_id, turn) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, '00000000-0000-0000-0000-000000000201', 1)$q$) as b) x;
+
+-- 3. when a fact left "live": written only by the database
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update claim set state = 'superseded', retired_reason = 'Örnek: fixed' where id = '00000000-0000-0000-0000-0000000002c1';
+update claim set state = 'rejected', retired_reason = 'Örnek: wrong' where id = '00000000-0000-0000-0000-0000000002c2';
+select set_config('probe.moved', (select string_agg(right(id::text, 3) || ' ' || (retired_at = now())::text, ', ' order by id) from claim
+  where id in ('00000000-0000-0000-0000-0000000002c1', '00000000-0000-0000-0000-0000000002c2')), true) as _;
+update claim set retired_reason = 'Örnek: why, again' where id = '00000000-0000-0000-0000-0000000002c1';
+update claim set short = 'Örnek r3, again' where id = '00000000-0000-0000-0000-0000000002c3';
+select set_config('probe.kept', (select string_agg(right(id::text, 3) || ' ' || coalesce((retired_at = now())::text, 'null'), ', ' order by id) from claim
+  where id in ('00000000-0000-0000-0000-0000000002c1', '00000000-0000-0000-0000-0000000002c3')), true) as _;
+reset role;
+select pg_temp.same('p204 the update that moves a live fact to superseded or rejected sets retired_at in that statement; another write keeps it, and keeps it empty on a live fact',
+  current_setting('probe.moved') || ' | ' || current_setting('probe.kept'), '2c1 true, 2c2 true | 2c1 true, 2c3 null');
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+insert into claim (id, brain_id, kind, section_code, short, body, origin, seen_by, retired_at) values
+  ('00000000-0000-0000-0000-0000000002c4', current_brain(), 'fact', 'B', 'Örnek r4', 'x', 'hand', 'room', '2000-01-01');
+insert into claim (id, brain_id, kind, section_code, short, body, origin, seen_by, state, retired_at) values
+  ('00000000-0000-0000-0000-0000000002c5', current_brain(), 'fact', 'B', 'Örnek r5', 'x', 'hand', 'room', 'proposed', '2000-01-01');
+update claim set retired_at = '2000-01-01' where id = '00000000-0000-0000-0000-0000000002c3';
+update claim set retired_at = '2000-01-01' where id = '00000000-0000-0000-0000-0000000002c2';
+select set_config('probe.written', (select string_agg(right(id::text, 3) || ' ' || coalesce((retired_at = now())::text, 'null'), ', ' order by id) from claim
+  where id in ('00000000-0000-0000-0000-0000000002c2', '00000000-0000-0000-0000-0000000002c3', '00000000-0000-0000-0000-0000000002c4', '00000000-0000-0000-0000-0000000002c5')), true) as _;
+update claim set state = 'live' where id = '00000000-0000-0000-0000-0000000002c2';
+select set_config('probe.back', (select coalesce(retired_at::text, 'null') from claim where id = '00000000-0000-0000-0000-0000000002c2'), true) as _;
+reset role;
+select pg_temp.same('p205 code cannot write retired_at: on insert it is empty, on a live fact it stays empty, on a retired fact it keeps the old time, and back to live it goes',
+  current_setting('probe.written') || ' | ' || current_setting('probe.back'), '2c2 true, 2c3 null, 2c4 null, 2c5 null | null');
+select set_config('hq.all_brains', 'on', true) as _;
+update claim set state = 'closed' where id = '00000000-0000-0000-0000-0000000002c3';
+update claim set retired_at = '2000-01-01' where id = '00000000-0000-0000-0000-0000000002c3';
+select pg_temp.same('p206 the owner with hq.all_brains is held to the same rule, and no live fact has a retired_at',
+  (select (retired_at = now())::text from claim where id = '00000000-0000-0000-0000-0000000002c3') || ' '
+  || (select count(*) from claim where not (retired_at is null or state <> 'live')), 'true 0');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select set_config('probe.plain', (select string_agg(question_plain, ' | ' order by turn) from answer
+  where id in ('00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-000000000214')), true) as _;
+reset role;
+select case when current_setting('probe.plain') = 'istanbul isik | sociÉtÉ' and x.f like '%: ok'
+            then 'p207 question_plain is the Turkish fold of the question, the same on any server (É kept as it is), and nobody writes it: ok'
+            else 'p207 question_plain is the Turkish fold of the question, the same on any server (É kept as it is), and nobody writes it: FAIL ' || current_setting('probe.plain') || ' / ' || x.f end
+  from (select pg_temp.all_fail('write', '428C9', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+          $q$update answer set question_plain = 'x' where id = '00000000-0000-0000-0000-000000000211'$q$,
+          $q$insert into answer (brain_id, task_id, question, found, question_plain) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, 'x')$q$]) as f) x;
+select pg_temp.all_fail('p208 wrong values on an answer are refused: a level without areas, level 5, unchecked that is not a list', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into answer (brain_id, task_id, question, found, asked_as_level) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, 2)$q$,
+  $q$insert into answer (brain_id, task_id, question, found, asked_as_level, asked_as_sections) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, 5, array['B'])$q$,
+  $q$insert into answer (brain_id, task_id, question, found, unchecked) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, '{}')$q$]);
+
+-- 4. asking back
+select case when x.a like '%: ok' and x.b like '%: ok'
+            then 'p209 a wrong choice is refused: n outside 0 to 5, hepsi with a thing, a choice without one, an empty or long label; and one choice per number: ok'
+            else 'p209 a wrong choice is refused: n outside 0 to 5, hepsi with a thing, a choice without one, an empty or long label; and one choice per number: FAIL ' || x.a || ' / ' || x.b end
+  from (select pg_temp.all_fail('shape', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000215', 6, 'x', '00000000-0000-0000-0000-0000000000e1')$q$,
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000215', -1, 'x', '00000000-0000-0000-0000-0000000000e1')$q$,
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000215', 0, 'hepsi', '00000000-0000-0000-0000-0000000000e1')$q$,
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000215', 1, 'x', null)$q$,
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000215', 1, '', '00000000-0000-0000-0000-0000000000e1')$q$,
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000215', 1, repeat('x', 81), '00000000-0000-0000-0000-0000000000e1')$q$]) as a,
+               pg_temp.must_fail('twice', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+                 $q$insert into ask_back_choice (brain_id, answer_id, n, label, thing_id) values (current_brain(), '00000000-0000-0000-0000-000000000212', 1, 'x', '00000000-0000-0000-0000-0000000000e1')$q$) as b) x;
+select pg_temp.all_fail('p210 a question back sits on a turn, is not empty, and its tap has a time; only a question back is tapped', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+  $q$insert into answer (brain_id, task_id, question, found, ask_back) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, 'Hangi?')$q$,
+  $q$insert into answer (brain_id, task_id, question, found, conversation_id, turn, ask_back) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, '00000000-0000-0000-0000-000000000201', 9, '')$q$,
+  $q$update answer set ask_back_pick = 1 where id = '00000000-0000-0000-0000-000000000212'$q$,
+  $q$update answer set ask_back_picked_at = now() where id = '00000000-0000-0000-0000-000000000212'$q$,
+  $q$update answer set ask_back_pick = 0, ask_back_picked_at = now() where id = '00000000-0000-0000-0000-000000000211'$q$]);
+select case when x.a like '%: ok' and x.b like '%: ok'
+            then 'p211 a tap names a choice of its own turn: not a number with no choice, not another turn''s choice; its own choice is taken once: ok'
+            else 'p211 a tap names a choice of its own turn: not a number with no choice, not another turn''s choice; its own choice is taken once: FAIL ' || x.a || ' / ' || x.b end
+  from (select pg_temp.all_fail('other', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
+                 $q$update answer set ask_back_pick = 4, ask_back_picked_at = now() where id = '00000000-0000-0000-0000-000000000212'$q$,
+                 $q$update answer set ask_back_pick = 3, ask_back_picked_at = now() where id = '00000000-0000-0000-0000-000000000212'$q$]) as a,
+               pg_temp.must_work('own', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+                 $q$update answer set ask_back_pick = 1, ask_back_picked_at = now()
+                     where brain_id = current_brain() and id = '00000000-0000-0000-0000-000000000212' and ask_back is not null and ask_back_pick is null$q$, 1) as b) x;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update answer set ask_back_pick = 1, ask_back_picked_at = now() where id = '00000000-0000-0000-0000-000000000212';
+reset role;
+create function pg_temp.erase_tapped() returns text language plpgsql as $$
+declare
+  gone int;
+  left_over bigint;
+begin
+  begin
+    execute 'set local role hq_maint';
+    delete from public.answer where id = '00000000-0000-0000-0000-000000000212';
+    get diagnostics gone = row_count;
+    select count(*) into left_over from public.ask_back_choice c
+      where c.answer_id = '00000000-0000-0000-0000-000000000212'
+         or not exists (select from public.answer a where a.brain_id = c.brain_id and a.id = c.answer_id);
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    reset role;
+    if sqlstate <> 'HQOK1' then return 'refused: ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return gone || ' ' || left_over;
+end $$;
+select pg_temp.same('p212 the erase rights delete a tapped answer, and its choices go with it in that statement',
+  pg_temp.erase_tapped(), '1 0');
+rollback to savepoint probe_ask;
+select set_config('hq.all_brains', 'off', true) as _;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -1351,12 +1592,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the fourteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the eighteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, claim, claim_tie, exam_mark, exam_question, exam_run, passage, passage_word, record, record_seen, section_summary, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, passage, passage_word, record, record_seen, section_summary, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -1385,9 +1626,11 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, '
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, '
+  || 'ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, '
   || 'claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
   || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, '
+  || 'mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, '
   || 'passage_record_same_brain, passage_word_passage_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
