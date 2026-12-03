@@ -1,0 +1,36 @@
+// Who runs an Ask's Answerer on a Node host (pnpm dev:access, src/server.ts): the worker loop, limited to the
+// Answerer and to the one task POST ask queued. It is the exam's way of running a question (tick with that task's
+// id, the same handler, the same card, config/search.yaml and the meaning server as engine:exam reads them), with
+// two differences that no model request can see: only the Answerer's handler is in the map, so no Reader, Checker
+// or Matcher task is taken; and the two rounds before step 1 are skipped, so a question gives no follow-up task
+// its money and reads no file's owner. The measure guard (test/db/ask-guard.ts) holds the requests equal.
+//
+// Every model call goes through the money wrapper inside tick, as every call does: a cap reached ends the task
+// "stopped". Nothing here calls a provider.
+
+import type { AskRunner } from "../platform/types.js";
+import { answerer } from "./answerer.js";
+import { type LoopDeps, stopIfNotTaken, tick } from "./run.js";
+
+export const ASK_WORKER = "answerer";
+
+/** The runner. "deps.handlers" is ignored: the map is the Answerer's alone. */
+export function askRunner(deps: Omit<LoopDeps, "handlers">): AskRunner {
+  const loop: LoopDeps = { ...deps, handlers: { [ASK_WORKER]: answerer } };
+  return {
+    start: async (taskId) => {
+      try {
+        const done = await tick(loop, taskId, { rounds: false });
+        // The open run's cap kept the loop from taking it: stopped, so it never runs later outside the cap.
+        await stopIfNotTaken(deps.data, taskId, done);
+        if (done.kind === "ran")
+          deps.log(`ask ${taskId}: ${done.state}: ${done.why}`.slice(0, 300));
+        else deps.log(`ask ${taskId}: not taken${done.why ? `: ${done.why}` : ""}`.slice(0, 300));
+        return done;
+      } catch (cause) {
+        deps.log(`ask ${taskId} failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return null;
+      }
+    },
+  };
+}

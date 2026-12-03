@@ -189,5 +189,190 @@ export function askEngineTests() {
         }
       });
     });
+
+    describe("the calls", () => {
+      let slug = "";
+      let brainId = "";
+      let r: ReturnType<typeof guardRunner>;
+      let h: ReturnType<typeof harness>;
+      let other: ReturnType<typeof harness>;
+      let first: ReturnType<typeof askReply.parse>;
+
+      beforeAll(async () => {
+        slug = unique("ornek-ask-calls");
+        brainId = (await seedGuardBrain(slug)).id;
+        r = guardRunner();
+        h = harness(devSettings(GUARD_ASKER), { asks: r.asks });
+        const email = `${unique("ornek-muhendis")}@example.com`;
+        await addPerson(data, { email, name: "Örnek Mühendis", role: "engineer" });
+        other = harness(devSettings(email), { asks: r.asks });
+        const res = await askAs(h, slug, { question: GUARD_QUESTION });
+        first = askReply.parse(res.json);
+        await r.settle();
+      });
+      afterAll(async () => {
+        await h.end();
+        await other.end();
+      });
+
+      it("POST ask refuses an empty question, one over 2,000 characters, and a body that is not one", async () => {
+        for (const body of [
+          { question: "" },
+          { question: "   " },
+          { question: "a".repeat(2001) },
+          {},
+          { question: 5 },
+        ]) {
+          const res = await askAs(h, slug, body);
+          expect(res.status).toBe(400);
+          expect(errorOf(res.json)).toBe("bad_request");
+        }
+        const res = await askAs(h, slug, { question: "Soru?", conversation_id: "yok" });
+        expect(res.status).toBe(400);
+      });
+
+      it("POST ask: 404 for a Brain that is not there or a conversation of another Brain; 403 for another's conversation", async () => {
+        expect((await askAs(h, "ornek-yok-boyle", { question: "Soru?" })).status).toBe(404);
+        const elsewhere = await seedGuardBrain(unique("ornek-ask-baska"));
+        const theirs = await askAs(h, elsewhere.slug, { question: "Soru?" });
+        const conv = askReply.parse(theirs.json).conversation_id;
+        await r.settle();
+        const wrong = await askAs(h, slug, { question: "Soru?", conversation_id: conv });
+        expect(wrong.status).toBe(404);
+        const notMine = await askAs(other, slug, {
+          question: "Soru?",
+          conversation_id: first.conversation_id,
+        });
+        expect(notMine.status).toBe(403);
+        expect(errorOf(notMine.json)).toBe("not_allowed");
+      });
+
+      it("POST ask: 503 model_down with no runner (no model key), and nothing is queued", async () => {
+        const off = harness(devSettings(GUARD_ASKER));
+        try {
+          const before = await asOwner("select 1 from task where brain_id = $1", [brainId]);
+          const res = await askAs(off, slug, { question: "Soru?" });
+          expect(res.status).toBe(503);
+          expect(errorOf(res.json)).toBe("model_down");
+          expect(await asOwner("select 1 from task where brain_id = $1", [brainId])).toHaveLength(
+            before.length,
+          );
+        } finally {
+          await off.end();
+        }
+      });
+
+      it("POST ask: 429 budget_reached when the month's cap is spent; a cap reached mid-way ends the task stopped", async () => {
+        const before = await asOwner("select 1 from task where brain_id = $1", [brainId]);
+        try {
+          await asOwner("update budget set usd = 0 where scope = 'month'");
+          const res = await askAs(h, slug, { question: "Soru?" });
+          expect(res.status).toBe(429);
+          expect(errorOf(res.json)).toBe("budget_reached");
+          expect(await asOwner("select 1 from task where brain_id = $1", [brainId])).toHaveLength(
+            before.length,
+          );
+          // Room when queued, none when the Answerer calls: the money wrapper stops the task.
+          await asOwner("update budget set usd = 1000 where scope = 'month'");
+          const held: string[] = [];
+          const late = harness(devSettings(GUARD_ASKER), {
+            asks: { start: async (id) => held.push(id) },
+          });
+          try {
+            const queued = askReply.parse((await askAs(late, slug, { question: "Soru?" })).json);
+            const spent = await asOwner<{ month: string }>(
+              "select coalesce(sum(cost_usd), 0)::text as month from run_step",
+            );
+            await asOwner("update budget set usd = $1 where scope = 'month'", [spent[0]?.month]);
+            await r.asks.start(queued.task_id);
+            const read = answerReply.parse(
+              (await h.call(`/api/brains/${slug}/answers/${queued.answer_id}`)).json,
+            );
+            expect(read.answer.state).toBe("stopped");
+            const steps = stepsReply.parse(
+              (await h.call(`/api/brains/${slug}/tasks/${queued.task_id}/steps`)).json,
+            );
+            expect(steps.state).toBe("stopped");
+          } finally {
+            await late.end();
+          }
+        } finally {
+          await asOwner("update budget set usd = 1000 where scope = 'month'");
+        }
+      });
+
+      it("GET answers/:id: 403 for another's question; 404 for an exam answer, a bad id, or another Brain", async () => {
+        const res = await other.call(`/api/brains/${slug}/answers/${first.answer_id}`);
+        expect(res.status).toBe(403);
+        expect(errorOf(res.json)).toBe("not_allowed");
+        const examAnswer = await asOwner<{ id: string; task_id: string }>(
+          "select id::text, task_id::text from answer where conversation_id is null limit 1",
+          [],
+          true,
+        );
+        const id = examAnswer[0]?.id ?? "";
+        expect((await h.call(`/api/brains/${slug}/answers/${id}`)).status).toBe(404);
+        expect((await h.call(`/api/brains/${slug}/answers/nope`)).status).toBe(404);
+        const elsewhere = await seedGuardBrain(unique("ornek-ask-baska"));
+        expect(
+          (await h.call(`/api/brains/${elsewhere.slug}/answers/${first.answer_id}`)).status,
+        ).toBe(404);
+        // The exam's task is not a turn's: its steps are not there either.
+        expect(
+          (await h.call(`/api/brains/${slug}/tasks/${examAnswer[0]?.task_id ?? ""}/steps`)).status,
+        ).toBe(404);
+      });
+
+      it("GET tasks/:id/steps: the steps after n, oldest first; 400 for a bad n; 404 for a task not in this Brain", async () => {
+        const all = stepsReply.parse(
+          (await h.call(`/api/brains/${slug}/tasks/${first.task_id}/steps`)).json,
+        );
+        expect(all.state).toBe("done");
+        expect(all.steps.map((s) => s.n)).toEqual(all.steps.map((_, i) => i + 1));
+        expect(all.steps.some((s) => s.verb === "asked")).toBe(true);
+        const later = stepsReply.parse(
+          (await h.call(`/api/brains/${slug}/tasks/${first.task_id}/steps?after=3`)).json,
+        );
+        expect(later.steps.map((s) => s.n)).toEqual(all.steps.slice(3).map((s) => s.n));
+        for (const q of ["after=-1", "after=x", "after=1&after=2"]) {
+          expect(
+            (await h.call(`/api/brains/${slug}/tasks/${first.task_id}/steps?${q}`)).status,
+          ).toBe(400);
+        }
+        expect(
+          (await h.call(`/api/brains/${slug}/tasks/00000000-0000-4000-8000-000000000000/steps`))
+            .status,
+        ).toBe(404);
+        const elsewhere = await seedGuardBrain(unique("ornek-ask-baska"));
+        expect(
+          (await h.call(`/api/brains/${elsewhere.slug}/tasks/${first.task_id}/steps`)).status,
+        ).toBe(404);
+      });
+
+      it("GET starters: made by code from the Brain, no model call; an empty Brain says so", async () => {
+        const calls = r.fake.sent.length;
+        const res = await h.call(`/api/brains/${slug}/starters`);
+        expect(res.status).toBe(200);
+        const { starters, empty } = startersReply.parse(res.json);
+        expect(empty).toBe(false);
+        expect(starters.map((s) => s.from)).toEqual(["most_used", "newest_source", "most_checked"]);
+        expect(starters.map((s) => s.text)).toEqual([
+          "Örnek Yapı A.Ş. için son durum ne?",
+          "Örnek sözleşme notu ne anlatıyor?",
+          "Örnek Yapı A.Ş. hakkında ne biliyoruz?",
+        ]);
+        expect(r.fake.sent.length).toBe(calls);
+        const bare = unique("ornek-bos");
+        await asOwner(
+          "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Boş') returning id",
+          [bare],
+        );
+        expect(startersReply.parse((await h.call(`/api/brains/${bare}/starters`)).json)).toEqual({
+          starters: [],
+          empty: true,
+        });
+        expect((await h.call("/api/brains/ornek-yok-boyle/starters")).status).toBe(404);
+      });
+    });
   });
 }

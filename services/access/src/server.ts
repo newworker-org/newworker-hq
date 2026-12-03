@@ -7,8 +7,11 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { buildApp } from "./app.js";
 import { createData } from "./data/index.js";
+import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
-import { readSettings, SettingsError } from "./settings.js";
+import { readModelSettings, readSettings, SettingsError } from "./settings.js";
+import { askRunner } from "./work/ask-runner.js";
+import { meaningFromEnv, readSearchConfig } from "./work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -40,6 +43,20 @@ const platform = nodePlatform({
   storageFolder: storageDir(process.env),
 });
 
+// Who runs an Ask's Answerer: here, in this process, only when the model key is set. Without it POST ask answers
+// 503 model_down and queues nothing.
+const model = readModelSettings(process.env);
+if (model.anthropicApiKey !== null) {
+  platform.asks = askRunner({
+    data: createData(platform.db),
+    provider: realProvider(model.anthropicApiKey),
+    clock: platform.clock,
+    log: platform.log,
+    meaning: meaningFromEnv(process.env),
+    search: readSearchConfig(),
+  });
+}
+
 try {
   const login = await createData(platform.db).checkLogin();
   platform.log(`database login: ${login}`);
@@ -54,9 +71,14 @@ const sign = settings.devSignInEmail
   : settings.access
     ? `sign-in by Cloudflare Access, team ${settings.access.teamDomain}`
     : "no sign-in is configured: every call but /api/health answers 401";
+const asking = platform.asks
+  ? "Ask runs the Answerer here"
+  : `Ask is off (503 model_down): ${model.missing ?? "no model key"}`;
 
 const server = serve({ fetch: buildApp(platform).fetch, port }, (info) => {
-  platform.log(`access service on http://localhost:${info.port} (${settings.env}); ${sign}`);
+  platform.log(
+    `access service on http://localhost:${info.port} (${settings.env}); ${sign}; ${asking}`,
+  );
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
