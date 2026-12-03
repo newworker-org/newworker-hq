@@ -11,6 +11,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { brainQuery } from "../api/queries.js";
+import { AskProvider } from "../ask/store.js";
 import { Mark, Moved, Tip } from "../ui/bits.js";
 import { GitList } from "./GitList.js";
 import { Icon } from "./icons.js";
@@ -62,6 +63,7 @@ function usePageName(address: string): string {
   if (path === "/") return "Ana sayfa";
   if (path === "/brains") return "Beyinler";
   if (path === "/live") return "Canlı";
+  if (path === "/ask") return "Konuşma";
   return "";
 }
 
@@ -187,11 +189,13 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
 export function Frame({ person, children }: { person: Person; children: ReactNode }) {
   return (
     <PanelProvider>
-      <KeyboardProvider>
-        <LiveProvider>
-          <Bars person={person}>{children}</Bars>
-        </LiveProvider>
-      </KeyboardProvider>
+      <AskProvider>
+        <KeyboardProvider>
+          <LiveProvider>
+            <Bars person={person}>{children}</Bars>
+          </LiveProvider>
+        </KeyboardProvider>
+      </AskProvider>
     </PanelProvider>
   );
 }

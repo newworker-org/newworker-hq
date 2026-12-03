@@ -52,6 +52,7 @@ export const PLACES = [
   { id: "home", name: "Ana sayfa", to: "/", key: "h" },
   { id: "brains", name: "Beyinler", to: "/brains", key: "b" },
   { id: "live", name: "Canlı", to: "/live", key: "c" },
+  { id: "ask", name: "Konuşma", to: "/ask", key: "s" },
 ] as const;
 
 /** The key a keydown makes: "s", "Shift+r", "?", ".". Capital letters become Shift+letter. */

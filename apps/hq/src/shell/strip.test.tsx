@@ -148,6 +148,9 @@ describe("the live strip", () => {
     expect(grown()).toBe("true");
     // A question opens the panel too; Esc lets go of the pin first, then of the panel.
     await user.click(within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ }));
+    // The cursor is in the panel's field: the first Esc leaves it, the second lets go of the pin.
+    await user.keyboard("{Escape}");
+    expect(handle.getAttribute("aria-pressed")).toBe("true");
     await user.keyboard("{Escape}");
     expect(handle.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(

@@ -1,0 +1,491 @@
+// The Ask screen from recorded data (batch 3a). No engine, no model, no network for answers.
+// Each test names the acceptance item or the line of ask.md it holds.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { answerReply, askStep, conversationLine, startersReply, stepsReply } from "@hq/contracts";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { headingIs, open } from "../test/open.js";
+import { RECORDING_NAMES, recording } from "./recordings.js";
+import { pace } from "./store.js";
+
+afterEach(() => {
+  pace.stepMs = 900;
+});
+
+const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
+const sor = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ });
+const field = () => screen.getByRole("textbox", { name: "Beyne sorun" });
+const send = () => screen.getByRole("button", { name: "Gönder" });
+const panelAt = (name: string) => `/brains?ask=${name}&open=1`;
+
+/** Opens a page with the panel open on a recording, and waits for the panel's field. */
+async function inPanel(name: string) {
+  const app = open(panelAt(name));
+  await headingIs("Brains");
+  await waitFor(() => expect(side().getAttribute("aria-hidden")).toBe("false"));
+  return app;
+}
+
+describe("the recordings follow the contract's shapes", () => {
+  it("every answer, step list, conversation and starter list parses with the zod shapes", () => {
+    expect(RECORDING_NAMES.length).toBeGreaterThanOrEqual(15);
+    for (const name of RECORDING_NAMES) {
+      const rec = recording(name);
+      for (const c of rec.conversations) conversationLine.parse(c);
+      startersReply.parse({ starters: rec.starters, empty: rec.starters.length === 0 });
+      for (const list of [...Object.values(rec.turns), ...Object.values(rec.older)]) {
+        for (const turn of list) {
+          answerReply.parse({ answer: turn.answer });
+          for (const step of turn.steps) askStep.parse(step);
+          stepsReply.parse({ state: "done", steps: turn.steps });
+        }
+      }
+    }
+  });
+
+  it("holds a conversation of 3, of 30 and of 300, and a question back before and after a tap", () => {
+    expect(Object.values(recording("turns-3").turns)[0]).toHaveLength(3);
+    expect(Object.values(recording("turns-30").turns)[0]).toHaveLength(30);
+    const long = recording("turns-300");
+    expect(Object.values(long.turns)[0]).toHaveLength(50);
+    expect(Object.values(long.older)[0]).toHaveLength(250);
+    const before = Object.values(recording("ask-back").turns)[0]?.at(-1)?.answer.ask_back;
+    const after = Object.values(recording("ask-back-tapped").turns)[0]?.at(-1)?.answer.ask_back;
+    expect(before?.picked).toBeNull();
+    expect(after?.picked).toBe(2);
+  });
+});
+
+describe("one answer, top to bottom (ask.md section 3)", () => {
+  it("shows the question, the status line, Bilinen with marks, Yorum, chips and four icons", async () => {
+    await inPanel("turns-3");
+    const panel = within(side());
+    expect(panel.getByRole("region", { name: "Konuşma" })).toBeTruthy();
+    expect(panel.getByRole("heading", { level: 2 }).textContent).toBe(
+      "Son sözleşme ne zaman bitiyor?",
+    );
+    expect(panel.getAllByText("Son sözleşme ne zaman bitiyor?").length).toBe(2);
+    expect(
+      panel.getAllByRole("button", { name: /^Kontrol edildi · \d kaynak · \d,\d sn$/ }),
+    ).toHaveLength(3);
+    expect(panel.getByText("Sözleşme 31 Mart 2027'de bitiyor.")).toBeTruthy();
+    expect(panel.getAllByRole("button", { name: "Kaynak 1" }).length).toBeGreaterThan(0);
+    expect(panel.getAllByText("YORUM").length).toBe(2);
+    expect(panel.getByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeTruthy();
+    expect(panel.getAllByText("Örnek sözleşme.pdf").length).toBeGreaterThan(0);
+    // Four icons on the selected (newest) answer, each with its name and key on hover.
+    const tips = Array.from(side().querySelectorAll("[role=tooltip]")).map((t) => t.textContent);
+    expect(tips).toEqual(
+      expect.arrayContaining(["Kaydet  k", "Kopyala  c", "Yanlış işaretle  w", "Ayrıntılar  d"]),
+    );
+    expect(panel.getAllByRole("button", { name: "Kaydet" }).length).toBeGreaterThan(0);
+  });
+
+  it("the header has Geçmiş, Yeni konuşma, Büyüt and Kapat, with Kapat showing Esc", async () => {
+    await inPanel("turns-3");
+    const panel = within(side());
+    for (const name of ["Geçmiş", "Yeni konuşma", "Büyüt", "Kapat"]) {
+      expect(panel.getByRole("button", { name })).toBeTruthy();
+    }
+    expect(
+      within(panel.getByRole("button", { name: "Kapat" })).getByRole("tooltip", { hidden: true })
+        .textContent,
+    ).toBe("Kapat  Esc");
+  });
+
+  it("a mark opens its proof in the panel with the back line ← Konuşma, and Backspace goes back", async () => {
+    const { user } = await inPanel("turns-3");
+    await user.click(within(side()).getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);
+    expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
+    expect(within(side()).getByRole("button", { name: /geri/ }).textContent).toContain("← Konuşma");
+    await user.keyboard("{Backspace}");
+    expect(within(side()).getByRole("textbox", { name: "Beyne sorun" })).toBeTruthy();
+  });
+
+  it("Ayrıntılar opens in the panel: time, cost, model, facts looked at and used", async () => {
+    const { user } = await inPanel("turns-3");
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Ayrıntılar" })[0] as HTMLElement,
+    );
+    for (const word of [
+      "TOPLAM SÜRE",
+      "MALİYET",
+      "MODEL",
+      "BAKILAN BİLGİ",
+      "EN ESKİ BİLGİ",
+      "KAYDEDİLDİ",
+    ]) {
+      expect(within(side()).getByText(word)).toBeTruthy();
+    }
+    expect(within(side()).getByText("40 görüldü · 2 kullanıldı")).toBeTruthy();
+  });
+});
+
+describe("the nine states and the two more (ask.md section 5)", () => {
+  const shows: [string, RegExp | string][] = [
+    ["empty", "ŞUNU SORABİLİRSİNİZ"],
+    ["brain-empty", "Beyin henüz boş. Kaynak ekleyin."],
+    ["loading", "Yükleniyor"],
+    ["working", "Okunuyor"],
+    ["partly", "kontrol edilmedi"],
+    ["failed", "Cevap yazılamadı."],
+    ["model-down", /Soru sorma şimdilik bekliyor/],
+    ["budget", /bütçesi doldu/],
+    ["no-access", "Bu bilgi kapalı bir alanda. Erişim isteyin."],
+    ["not-saved", "Kaydedilmedi"],
+    ["unknown", "Bu Beyin'de henüz yok"],
+  ];
+  it.each(shows)("%s shows its words", async (name, text) => {
+    await inPanel(name);
+    expect(within(side()).getAllByText(text).length).toBeGreaterThan(0);
+  });
+
+  it("empty: five starter rows; a click asks it; no model is called", async () => {
+    const { user, fetch } = await inPanel("empty");
+    const rows = within(side())
+      .getAllByRole("button")
+      .filter((b) => b.className.includes("border-t"));
+    expect(rows).toHaveLength(5);
+    await user.click(rows[0] as HTMLElement);
+    expect(within(side()).getByRole("status").textContent).toBe("Aranıyor");
+    expect(fetch.mock.calls.every(([path]) => !String(path).includes("ask"))).toBe(true);
+  });
+
+  it("empty on the Ask page: the history says Henüz konuşma yok", async () => {
+    open("/ask?ask=empty");
+    await screen.findByText("Henüz konuşma yok");
+  });
+
+  it("partly done: a failed line sits under Yorum; no access has no Yorum", async () => {
+    await inPanel("partly");
+    expect(
+      within(side()).getByText("Sözleşmenin bir kez daha uzatıldığı doğrulanamadı."),
+    ).toBeTruthy();
+    expect(within(side()).getByText("YORUM")).toBeTruthy();
+  });
+
+  it("no access: no Yorum, no marks", async () => {
+    await inPanel("no-access");
+    expect(within(side()).queryByText("YORUM")).toBeNull();
+    expect(within(side()).queryByRole("button", { name: /^Kaynak/ })).toBeNull();
+  });
+
+  it("failed: Yeniden dene asks it again and the answer comes", async () => {
+    pace.stepMs = 5;
+    const { user } = await inPanel("failed");
+    await user.click(within(side()).getByRole("button", { name: "Yeniden dene" }));
+    await within(side()).findByText("Sözleşme 31 Mart 2027'de bitiyor.");
+  });
+
+  it.each(["model-down", "budget"])("%s: the typed text stays, and send is off", async (name) => {
+    const { user } = await inPanel(name);
+    await user.type(field(), "bir soru");
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    await user.click(send());
+    await user.keyboard("{Enter}");
+    expect((field() as HTMLTextAreaElement).value).toContain("bir soru");
+    expect(within(side()).queryByText("bir soru", { selector: "div" })).toBeNull();
+  });
+
+  it("not saved: a keep that is not stored shows Kaydedilmedi on the answer", async () => {
+    const { user } = await inPanel("not-saved");
+    await user.click(within(side()).getAllByRole("button", { name: "Kaydet" })[0] as HTMLElement);
+    expect(within(side()).getAllByText("Kaydedilmedi").length).toBe(2);
+    expect(
+      within(side()).getAllByRole("button", { name: "Kaydet" })[0]?.getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+});
+
+describe("the field and the send button", () => {
+  it("yellow only when the field has text; Enter sends, Shift+Enter is a new line", async () => {
+    const { user } = await inPanel("turns-3");
+    expect(send().className).not.toContain("bg-yellow");
+    await user.type(field(), "ilk{Shift>}{Enter}{/Shift}ikinci");
+    expect((field() as HTMLTextAreaElement).value).toBe("ilk\nikinci");
+    expect(send().className).toContain("bg-yellow");
+    await user.keyboard("{Enter}");
+    expect((field() as HTMLTextAreaElement).value).toBe("");
+    expect(send().className).not.toContain("bg-yellow");
+  });
+
+  it("while an answer runs the send button is quiet and does nothing; there is no Durdur", async () => {
+    const { user } = await inPanel("working");
+    await user.type(field(), "yeni soru");
+    expect(send().className).not.toContain("bg-yellow");
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    await user.click(send());
+    await user.keyboard("{Enter}");
+    expect((field() as HTMLTextAreaElement).value).toBe("yeni soru");
+    expect(within(side()).getAllByRole("status")).toHaveLength(1);
+    expect(screen.queryByText(/Durdur/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Durdur/ })).toBeNull();
+  });
+
+  it("the source holds no stop of any kind", () => {
+    const dir = import.meta.dirname;
+    for (const file of readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !f.includes("test"))) {
+      expect(readFileSync(join(dir, file), "utf8")).not.toMatch(/Durdur|\bstop\b/i);
+    }
+  });
+
+  it("a new question gets the three steps and then the recorded answer", async () => {
+    pace.stepMs = 150;
+    const { user } = await inPanel("empty");
+    await user.type(field(), "Ne zaman bitiyor?{Enter}");
+    expect(within(side()).getByRole("status").textContent).toBe("Aranıyor");
+    await within(side()).findByText("Okunuyor");
+    await within(side()).findByText("Alıntılar kontrol ediliyor");
+    await within(side()).findByText("Sözleşme 31 Mart 2027'de bitiyor.");
+    // The title is the first question.
+    expect(within(side()).getByRole("heading", { level: 2 }).textContent).toBe("Ne zaman bitiyor?");
+  });
+});
+
+describe("keys", () => {
+  it("are dead while typing: k c w d s z , ? g 1 are characters and do nothing else", async () => {
+    const { user } = await inPanel("turns-3");
+    await user.click(field());
+    await user.keyboard("kcwdsz,?g1");
+    expect((field() as HTMLTextAreaElement).value).toBe("kcwdsz,?g1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(within(side()).queryByText(/^Kaydedildi/)).toBeNull();
+    expect(within(side()).queryByText(/İşaretlendi/)).toBeNull();
+    expect(within(side()).queryByText("TOPLAM SÜRE")).toBeNull();
+    expect(within(side()).queryByText(/Kaynak 1 · kontrol/)).toBeNull();
+  });
+
+  it("act on the selected answer: k keeps, z takes it back, c copies, 1 opens the mark, d the details", async () => {
+    const { user } = await inPanel("turns-3");
+    // After the user-event setup, which puts a clipboard of its own in place.
+    const write = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: write },
+      configurable: true,
+    });
+    await user.keyboard("{Escape}");
+    await user.keyboard("k");
+    expect(within(side()).getByText(/^Kaydedildi/)).toBeTruthy();
+    expect(
+      within(side())
+        .getAllByRole("button", { name: "Kaydet" })
+        .at(-1)
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    await user.keyboard("z");
+    expect(within(side()).queryByText(/^Kaydedildi/)).toBeNull();
+    await user.keyboard("c");
+    expect(within(side()).getByText("Kopyalandı")).toBeTruthy();
+    expect(write).toHaveBeenCalledOnce();
+    await user.keyboard("1");
+    expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
+  });
+
+  it("a flag takes one reason, shows it, and Geri al brings it back", async () => {
+    const { user } = await inPanel("turns-3");
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Yanlış işaretle" }).at(-1) as HTMLElement,
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Bilgi eksik" }));
+    expect(within(side()).getByText(/İşaretlendi: Bilgi eksik/)).toBeTruthy();
+    await user.click(within(side()).getByRole("button", { name: "Geri al" }));
+    expect(within(side()).queryByText(/İşaretlendi/)).toBeNull();
+  });
+
+  it("arrows move the selected answer", async () => {
+    const { user } = await inPanel("turns-3");
+    await user.keyboard("{Escape}");
+    const turns = () => Array.from(side().querySelectorAll("[data-turn]"));
+    expect(turns().map((t) => t.getAttribute("data-selected"))).toEqual(["false", "false", "true"]);
+    await user.keyboard("{ArrowUp}");
+    expect(turns().map((t) => t.getAttribute("data-selected"))).toEqual(["false", "true", "false"]);
+  });
+});
+
+describe("the place is kept (acceptance 2 and 3)", () => {
+  /** jsdom lays nothing out: give the scroll box a height, as a browser would. */
+  function sized() {
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 5000,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 600,
+    });
+  }
+  const scroller = () => side().querySelector("[data-ask] .overflow-y-auto") as HTMLElement;
+
+  it("scroll up in 30 turns, Esc, `,`: the same place, draft and open folds; focus after Esc is on Sor", async () => {
+    sized();
+    const { user } = await inPanel("turns-30");
+    // The newest 10 are whole, older ones fold to one line.
+    expect(side().querySelectorAll("[data-turn]")).toHaveLength(10);
+    // Open one fold.
+    const folded = within(side()).getByRole("button", { name: /Örnek soru 5:/ });
+    await user.click(folded);
+    expect(side().querySelectorAll("[data-turn]")).toHaveLength(11);
+    // Open the steps of a turn.
+    await user.click(
+      within(side()).getAllByRole("button", { name: /^Kontrol edildi/ })[0] as HTMLElement,
+    );
+    expect(within(side()).getByText("Arandı · 40 kaynak tarandı")).toBeTruthy();
+    await user.type(field(), "yarım kalan soru");
+    // Scroll up.
+    scroller().scrollTop = 1234;
+    fireEvent.scroll(scroller());
+    await user.keyboard("{Escape}{Escape}");
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+    expect(document.activeElement).toBe(sor());
+    await user.keyboard(",");
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(scroller().scrollTop).toBe(1234);
+    expect((field() as HTMLTextAreaElement).value).toBe("yarım kalan soru");
+    expect(within(side()).getByText("Arandı · 40 kaynak tarandı")).toBeTruthy();
+    expect(side().querySelectorAll("[data-turn]")).toHaveLength(11);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("day dividers show when the turns span days", async () => {
+    await inPanel("turns-30");
+    expect(within(side()).getAllByText(/^(Bugün|Dün|\d+ (Kasım|Aralık))$/).length).toBeGreaterThan(
+      1,
+    );
+  });
+
+  it("a long conversation loads 50 more with Daha eski 250 soru", async () => {
+    const { user } = await inPanel("turns-300");
+    await user.click(within(side()).getByRole("button", { name: "Daha eski 250 soru" }));
+    expect(within(side()).getByRole("button", { name: "Daha eski 200 soru" })).toBeTruthy();
+  });
+});
+
+describe("one conversation in two sizes", () => {
+  it("Büyüt goes to the Ask page and Küçült returns to the page with the panel open", async () => {
+    const { user, router } = await inPanel("turns-3");
+    await user.click(within(side()).getByRole("button", { name: "Büyüt" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/ask"));
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+    // The same conversation, in the middle, with the history on the left.
+    const page = screen.getByRole("main");
+    expect(within(page).getByRole("region", { name: "Konuşma" })).toBeTruthy();
+    const history = within(page).getByRole("complementary", { name: "Geçmiş" });
+    expect(history.className).toContain("w-[248px]");
+    expect(within(history).getByRole("searchbox", { name: "Geçmişte ara" })).toBeTruthy();
+    expect(within(history).getByText("Kaydedilenler")).toBeTruthy();
+    expect(within(history).getByText("Bugün")).toBeTruthy();
+    expect(within(history).getByText("Dün")).toBeTruthy();
+    expect(within(history).getAllByText("Yıllık ciro hedefi", { selector: "button" })).toHaveLength(
+      2,
+    );
+    expect(within(history).getByText("4 soru soruldu")).toBeTruthy();
+    expect(page.querySelector("[data-ask] .max-w-\\[760px\\]")).toBeTruthy();
+    await user.click(within(page).getByRole("button", { name: "Küçült" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/brains"));
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(within(side()).getByText("Sözleşme 31 Mart 2027'de bitiyor.")).toBeTruthy();
+  });
+
+  it("`g` `s` goes to the Ask page; `,` there moves the cursor into the page's field", async () => {
+    const { user, router } = open("/brains?ask=turns-3");
+    await headingIs("Brains");
+    await user.keyboard("gs");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/ask"));
+    await user.keyboard(",");
+    expect(document.activeElement).toBe(field());
+    expect(side().getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("with the panel open on the Ask page the history folds into Geçmiş; the proof opens at the right", async () => {
+    const { user } = open("/ask?ask=turns-3");
+    await screen.findByRole("region", { name: "Konuşma" });
+    await user.click(screen.getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Geçmiş" })).toBeNull();
+    expect(within(screen.getByRole("main")).getByRole("button", { name: "Geçmiş" })).toBeTruthy();
+  });
+
+  it("history: a click opens a past conversation, the search finds by question text", async () => {
+    const { user } = open("/ask?ask=turns-3");
+    const history = await screen.findByRole("complementary", { name: "Geçmiş" });
+    await user.type(within(history).getByRole("searchbox"), "iade");
+    expect(within(history).queryByText("Ödeme vadesi kaç gün?")).toBeNull();
+    await user.click(within(history).getByText("Hangi ürünlerde iade var?"));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Hangi ürünlerde iade var?");
+  });
+});
+
+describe("the Brain asks back (acceptance 7)", () => {
+  // The tap route (POST .../answers/:id/pick) exists on this base, but recorded ids are not in
+  // the database, so in this task a tap changes local state only. This test says so.
+  it("renders its text and its choices as taps (one per choice and hepsi); a tap shows as chosen, the others go quiet", async () => {
+    const { user, fetch } = await inPanel("ask-back");
+    const group = within(side()).getByRole("group", { name: "Hangi şirketin sözleşmesi?" });
+    expect(within(group).getAllByRole("button")).toHaveLength(4);
+    expect(within(group).getByRole("button", { name: /hepsi/ })).toBeTruthy();
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .every((b) => b.getAttribute("aria-pressed") === "false"),
+    ).toBe(true);
+    await user.click(within(group).getByRole("button", { name: /Örnek Tekstil Pazarlama/ }));
+    expect(
+      within(group)
+        .getByRole("button", { name: /Örnek Tekstil Pazarlama/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    for (const other of [/Örnek Tekstil A.Ş./, /Örnek Tekstil Lojistik/, /hepsi/]) {
+      const b = within(group).getByRole("button", { name: other });
+      expect(b.getAttribute("aria-pressed")).toBe("false");
+      expect(b.className).toContain("text-grey-4");
+    }
+    // Local state only: nothing was sent to the access service.
+    expect(fetch.mock.calls.some(([path]) => String(path).includes("/pick"))).toBe(false);
+    // A second tap is not taken.
+    await user.click(within(group).getByRole("button", { name: /hepsi/ }));
+    expect(within(group).getByRole("button", { name: /hepsi/ }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+  });
+
+  it("after a tap (recorded): the chosen one stands, the others are quiet", async () => {
+    await inPanel("ask-back-tapped");
+    const group = within(side()).getByRole("group", { name: "Hangi şirketin sözleşmesi?" });
+    const pressed = within(group)
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-pressed") === "true");
+    expect(pressed.map((b) => b.textContent)).toEqual(["2Örnek Tekstil Pazarlama"]);
+  });
+});
+
+describe("the look (acceptance 6)", () => {
+  const dir = import.meta.dirname;
+  const sources = readdirSync(dir)
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes("test"))
+    .map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+
+  it("has no radius, no shadow, no gradient, no colour but the tokens, no inline style", () => {
+    for (const [file, text] of sources) {
+      const code = text
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("//"))
+        .join("\n");
+      expect(code, file).not.toMatch(
+        /(?<![\w-])rounded|(?<![\w-])shadow|gradient|\bstyle=|#[0-9a-fA-F]{3,8}\b|rgba?\(/,
+      );
+    }
+  });
+
+  it("uses yellow in three places only: the send button, the on-state of Kaydet and Yanlış işaretle, the proof line", () => {
+    const hits = sources.flatMap(([file, text]) =>
+      text
+        .split("\n")
+        .flatMap((line) => (/(?<![\w-])(bg|text|border|fill)-yellow/.test(line) ? [file] : [])),
+    );
+    expect(hits.sort()).toEqual(["Conversation.tsx", "Proof.tsx", "Turn.tsx", "Turn.tsx"]);
+  });
+});

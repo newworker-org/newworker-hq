@@ -1,11 +1,11 @@
 // The keyboard of the frame. One listener for the whole page:
 // - single letters do nothing while the cursor is in any place that takes text (Esc still works);
-// - `/` opens Git, `,` is "Sor" (the panel), `?` opens the key map, `g` and a letter goes to a place;
+// - `/` opens Git, `,` is "Sor" (opens the panel and puts the cursor in its field), `?` opens the key map, `g` and a letter goes to a place;
 // - Esc lets go, in this order: the key map, the text field, the side panel (fully);
 // - Backspace goes back on the panel's back line;
 // - a verb's key calls the handler a screen gave it with useVerb. A verb nobody handles does nothing.
 
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
@@ -52,9 +52,10 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
   const pins = useRef<Handler[]>([]);
   const panel = usePanel();
   const navigate = useNavigate();
+  const path = useLocation({ select: (location) => location.pathname });
   // Read by the listener, which is set once.
-  const live = useRef({ keyMapOpen, panel, navigate });
-  live.current = { keyMapOpen, panel, navigate };
+  const live = useRef({ keyMapOpen, panel, navigate, path });
+  live.current = { keyMapOpen, panel, navigate, path };
 
   useEffect(() => {
     let chord: ReturnType<typeof setTimeout> | undefined;
@@ -84,7 +85,9 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
           // The panel goes inert when it closes: a focus left inside it would fall to the body.
           // So it moves to "Sor" first, the button that opens the panel again.
           const inside = document.querySelector("aside[aria-label='Yan panel']");
-          if (inside?.contains(document.activeElement)) {
+          // After the first Esc left the field the focus is on the page's body: it goes there too.
+          const active = document.activeElement;
+          if (inside?.contains(active) || active === document.body || active === null) {
             document.querySelector<HTMLElement>("[data-sor]")?.focus();
           }
           now.panel.close();
@@ -114,11 +117,15 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (combo === ",") {
-        // "Sor": lets go of the panel when it is open, brings it back as it was when it is not,
-        // and opens it empty when it never held anything.
+        // "Sor": opens the panel (as it was, or empty), and puts the cursor in its one field. With
+        // the panel open it only moves the cursor there; Esc is what lets go (frame review R2-6).
+        // On the Ask page the conversation is the page: the cursor goes to its field.
         event.preventDefault();
-        const { panel } = live.current;
-        if (panel.state.open) panel.close();
+        const { panel, path } = live.current;
+        const field = () => document.querySelector<HTMLElement>("[data-ask-field]");
+        if (path === "/ask") field()?.focus();
+        else if (panel.state.open && panel.state.current?.kind === "conversation") field()?.focus();
+        else if (panel.state.open) panel.open("conversation", { text: "" });
         else if (panel.state.current !== null) panel.reopen();
         else panel.open("conversation", { text: "" });
         return;
@@ -188,9 +195,11 @@ export function useKeyboard(): Keyboard {
 }
 
 /** Gives a verb its job while the screen that calls this is shown. */
-export function useVerb(verb: string, run: Handler) {
+export function useVerb(verb: string, run: Handler, enabled = true) {
   const { handle } = useKeyboard();
   const latest = useRef(run);
   latest.current = run;
-  useEffect(() => handle(verb, () => latest.current()), [handle, verb]);
+  useEffect(() => {
+    if (enabled) return handle(verb, () => latest.current());
+  }, [handle, verb, enabled]);
 }

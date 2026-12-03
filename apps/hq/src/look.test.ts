@@ -268,9 +268,13 @@ describe("the source", () => {
     expect(linesWith(/\bstyle\s*=|\.style\b|cssText/)).toEqual([]);
   });
 
-  it('uses yellow only for the logo: it means "needs you" and nothing else', () => {
+  it('uses yellow only for the logo and the three places ask.md names: it means "needs you"', () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
-    expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
+    // ask.md, "Settled by the control thread" 1: the send button when the field has text, the
+    // highlighted proof line, and the on-state of Kaydet and Yanlış işaretle. ask/ask.test.tsx
+    // checks that those are the only three.
+    const outside = shipped.filter((file) => !/[/\\]ask[/\\]/.test(file));
+    expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, outside)).toEqual([
       "ui/bits.tsx:24",
     ]);
   });

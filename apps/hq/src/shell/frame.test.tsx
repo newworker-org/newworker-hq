@@ -50,7 +50,8 @@ describe("the top line", () => {
     await headingIs("Brains");
     expect(screen.queryByRole("button", { name: /paneli aç/ })).toBeNull();
     await user.click(sor());
-    await user.keyboard("{Escape}");
+    // The first Esc leaves the field, the second lets go of the panel.
+    await user.keyboard("{Escape}{Escape}");
     // Closed, holding what it showed: Sor brings it back as it was.
     await user.click(sor());
     expect(side().getAttribute("aria-hidden")).toBe("false");
@@ -81,12 +82,13 @@ describe("Git", () => {
     await user.keyboard("{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     const panel = within(side());
-    expect(panel.getByText("Örnek Enerji ne zaman toplantı yapacak?")).toBeTruthy();
-    expect(panel.getByText(/bir sonraki adımda yapılacak/)).toBeTruthy();
-    // The list is gone, the page stays alive beside it, and the focus is in the panel.
+    // The question is asked at once: it shows as the question of a turn, and the title.
+    expect(panel.getAllByText("Örnek Enerji ne zaman toplantı yapacak?").length).toBeGreaterThan(0);
+    expect(panel.getByRole("status").textContent).toBe("Aranıyor");
+    // The list is gone, the page stays alive beside it, and the cursor is in the panel's field.
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Brains");
-    await waitFor(() => expect(document.activeElement).toBe(side()));
+    await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
   });
 
   it("clicking the last row hands the question over too", async () => {
@@ -95,7 +97,7 @@ describe("Git", () => {
     await openGit(user);
     await user.type(field(), "Ne var ne yok?");
     await user.click(screen.getAllByRole("option").at(-1) as HTMLElement);
-    expect(within(side()).getByText("Ne var ne yok?")).toBeTruthy();
+    expect(within(side()).getAllByText("Ne var ne yok?").length).toBeGreaterThan(0);
   });
 
   it("never shows an answer: the list holds names, verbs and the hand-over row, nothing more", async () => {
@@ -112,12 +114,12 @@ describe("Git", () => {
     await headingIs("Live");
     await openGit(user);
     await user.type(field(), "Ne var ne yok?{Enter}");
-    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await user.click(sor());
     expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).getByText("Ne var ne yok?")).toBeTruthy();
-    await user.click(within(side()).getByRole("button", { name: "Paneli kapat" }));
+    expect(within(side()).getAllByText("Ne var ne yok?").length).toBeGreaterThan(0);
+    await user.click(within(side()).getByRole("button", { name: "Kapat" }));
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
@@ -127,6 +129,9 @@ describe("Git", () => {
     await openGit(user);
     await user.type(field(), "Ne var ne yok?{Enter}");
     await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
+    // The first Esc leaves the field, the second lets go of the panel. The focus ends on Sor.
+    await user.keyboard("{Escape}");
+    expect(side().getAttribute("aria-hidden")).toBe("false");
     await user.keyboard("{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     expect(document.activeElement).toBe(sor());
@@ -183,7 +188,7 @@ describe("Git", () => {
     await openGit(user);
     await user.type(field(), "Can{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).getByText("Can")).toBeTruthy();
+    expect(within(side()).getAllByText("Can").length).toBeGreaterThan(0);
   });
 
   it("shows the top 7 names as you type, and the hand-over row after them", async () => {
@@ -225,7 +230,7 @@ describe("Git", () => {
     await user.type(field(), "T-12");
     expect(options()).toEqual(['Beyne sor: "T-12"SOR']);
     await user.keyboard("{Enter}");
-    expect(within(side()).getByText("T-12")).toBeTruthy();
+    expect(within(side()).getAllByText("T-12").length).toBeGreaterThan(0);
   });
 
   it("Esc goes in order: the list and its field, then the panel", async () => {
@@ -288,8 +293,9 @@ describe("the keys", () => {
     await headingIs("Brains");
     await openGit(user);
     await user.type(field(), "x{Enter}");
-    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}{Escape}");
     await user.click(sor());
+    await user.keyboard("{Escape}");
     await user.keyboard("?");
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
@@ -349,22 +355,31 @@ describe("the panel's key", () => {
     await headingIs("Live");
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).queryByText("SORUNUZ")).toBeNull();
-    await user.keyboard(",");
-    expect(side().getAttribute("aria-hidden")).toBe("true");
+    // The cursor is in the panel's one field.
+    const box = within(side()).getByRole("textbox", { name: "Beyne sorun" });
+    expect(document.activeElement).toBe(box);
   });
 
-  it(", lets go of the panel and brings it back; typed into the bar it is only a comma", async () => {
+  it(", with the panel open moves the cursor into its field; closed it brings the panel back; typed into the bar it is only a comma", async () => {
     const { user } = open("/live");
     await headingIs("Live");
     await openGit(user);
     await user.type(field(), "Ne kadar?{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).not.toBe(
+      within(side()).getByRole("textbox", { name: "Beyne sorun" }),
+    );
     await user.keyboard(",");
+    expect(side().getAttribute("aria-hidden")).toBe("false");
+    expect(document.activeElement).toBe(
+      within(side()).getByRole("textbox", { name: "Beyne sorun" }),
+    );
+    await user.keyboard("{Escape}{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(within(side()).getByText("Ne kadar?")).toBeTruthy();
+    expect(within(side()).getAllByText("Ne kadar?").length).toBeGreaterThan(0);
     await openGit(user);
     await user.keyboard(",");
     expect(field()).toHaveProperty("value", ",");
@@ -426,7 +441,7 @@ describe("the panel and the page", () => {
     await openGit(user);
     await user.type(field(), "Ne kadar?{Enter}");
     expect(frame?.getAttribute("data-panel")).toBe("open");
-    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}{Escape}");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
   });
 
