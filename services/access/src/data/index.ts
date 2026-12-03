@@ -20,6 +20,7 @@ import {
   findFacts,
   questionOf,
   queueAnswer,
+  replacedFacts,
   retiredQuotes,
   writeAnswer,
 } from "./answer.js";
@@ -42,6 +43,15 @@ import { writeAudit } from "./audit.js";
 import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
+import {
+  applyEndDates,
+  type EndRefusal,
+  endCounts,
+  linksWritten,
+  notesOfRecord,
+  reasonCounts,
+  undoEndDates,
+} from "./end-dates.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
@@ -93,7 +103,14 @@ import {
   writeStep,
 } from "./money.js";
 import { ownerRead, ownerTags, recordsForOwner, writeOwners } from "./owner.js";
-import { countPassages, findPassages, ownerLifted, passageLists, tablePieces } from "./passages.js";
+import {
+  countPassages,
+  findPassages,
+  ownerLifted,
+  passageLists,
+  tablePieces,
+  timeLifted,
+} from "./passages.js";
 import {
   addPerson,
   endSession,
@@ -134,6 +151,7 @@ export type {
   FactSearch,
   FoundFacts,
   PacketFact,
+  ReplacedFact,
 } from "./answer.js";
 export type { PassageFact } from "./answer-facts.js";
 export type { AnswerFilter, MarkInput, PickResult, Viewer } from "./ask.js";
@@ -547,6 +565,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       fused: Parameters<typeof ownerLifted>[2],
       owner: Parameters<typeof ownerLifted>[3],
     ) => work(pool, (tx) => inBrain(tx, brainId, () => ownerLifted(tx, brainId, fused, owner))),
+    /** Task R19b, for the measure: a mixed list with the date lift of a time word. */
+    timeLifted: (
+      brainId: string,
+      fused: Parameters<typeof timeLifted>[2],
+      time: Parameters<typeof timeLifted>[3],
+    ) => work(pool, (tx) => inBrain(tx, brainId, () => timeLifted(tx, brainId, fused, time))),
     passageTexts: (brainId: string, ids: string[]) =>
       work(pool, (tx) => passageTexts(tx, brainId, ids)),
     /** Passages beside facts (task S1a). */
@@ -593,8 +617,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       view: AskerView,
       by: { ids?: string[]; recordIds?: string[]; limitPerRecord?: number },
     ) => work(pool, (tx) => extraPassages(tx, brainId, view, by)),
-    retiredQuotes: (brainId: string, passageIds: string[]) =>
-      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds)),
+    retiredQuotes: (brainId: string, passageIds: string[], endDates = false) =>
+      work(pool, (tx) => retiredQuotes(tx, brainId, passageIds, endDates)),
+    replacedFacts: (brainId: string, view: AskerView, passageIds: string[]) =>
+      work(pool, (tx) => replacedFacts(tx, brainId, view, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>
       work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
     queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>
@@ -625,6 +651,36 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         });
         return { results, step: written };
       }),
+    /** Task R19a: after the Checker, writes the Reader's noted end dates for facts it holds, and the step that says so. */
+    writeEndDates: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      recordId: string,
+      step: NewStep,
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no end date was written");
+        }
+        const notes = await notesOfRecord(tx, brainId, recordId);
+        const done = await applyEndDates(tx, brainId, notes);
+        const refused: Partial<Record<EndRefusal, number>> = {};
+        for (const [k, n] of Object.entries(done.refused)) if (n > 0) refused[k as EndRefusal] = n;
+        if (done.applied.length > 0 || notes.length > 0) {
+          await writeStep(tx, {
+            ...step,
+            verb: "end_dates_applied",
+            claims: 0,
+            message: { items: done.applied, refused },
+          });
+        }
+        return { noted: notes.length, applied: done.applied.length, refused };
+      }),
+    undoEndDates: (brainId: string, taskId: string) =>
+      work(pool, (tx) => undoEndDates(tx, brainId, taskId)),
+    linksWritten: (brainId: string) => work(pool, (tx) => linksWritten(tx, brainId)),
+    endCounts: (brainId: string) => work(pool, (tx) => endCounts(tx, brainId)),
+    endReasons: (brainId: string) => work(pool, (tx) => reasonCounts(tx, brainId)),
     queueCheck: (brainId: string, recordId: string, budgetUsd: string) =>
       work(pool, (tx) => queueCheck(tx, brainId, recordId, budgetUsd)),
     checkSummary: (brainId: string, recordId: string) =>

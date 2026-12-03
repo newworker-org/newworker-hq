@@ -18,6 +18,12 @@
 // SQL takes parameters only.
 
 import { leanAllowed, leanOf, liftList } from "../load/owner.js";
+import {
+  liftByWindow,
+  type ResolvedWindow,
+  readWindow,
+  resolveWindow,
+} from "../load/time-window.js";
 import { fold, LATIN_FROM, LATIN_TO, latinSql, unmark } from "../work/fold.js";
 import { type AskerView, asVectors } from "./answer.js";
 import { DEFAULT_MIX, type Fused, fuse, MEANING_DEPTH, type Mix, type Via } from "./fuse.js";
@@ -134,6 +140,8 @@ export type PassageSearch = {
   depth?: number;
   /** Task O1: the question's text and the lift strength. Left out, or b 0: the mix is as it was. */
   owner?: { question: string; b: number };
+  /** Task R19b: the question's text and the date lift strength, for an over_time question. Left out, or b 0: as it was. */
+  time?: { question: string; b: number };
 };
 
 /** The lists a passage search ranks, before they are mixed: the measure (task S2) mixes them its own ways. */
@@ -548,6 +556,8 @@ export type PassageFound = {
   meaningPath: "exact" | "index" | "none";
   /** Meaning lists the index left short that were made again exactly. */
   fallbacks: number;
+  /** Task R19b: set only when the date lift moved passages: the window, and how many were lifted. */
+  timeLift?: { from: string; to: string; newest: boolean; lifted: number };
 };
 
 /**
@@ -577,7 +587,9 @@ export async function findPassages(
       lists.meanings,
       search.mix ?? DEFAULT_MIX,
     );
-    const mixed = await ownerLifted(tx, brainId, fused, search.owner);
+    const owned = await ownerLifted(tx, brainId, fused, search.owner);
+    const timed = await timeLifted(tx, brainId, owned, search.time);
+    const mixed = timed.list;
     const have = new Map([...lists.words, ...lists.also.flat()].map((p) => [p.id, p]));
     const missing = mixed.filter((m) => !have.has(m.id)).map((m) => m.id);
     if (missing.length > 0) {
@@ -598,6 +610,7 @@ export async function findPassages(
         return p ? [{ ...p, via: m.via }] : [];
       }),
       ...info,
+      ...(timed.applied ? { timeLift: timed.applied } : {}),
     };
   });
 }
@@ -657,6 +670,47 @@ export async function ownerLifted(
   if (!leanAllowed(read.kind, read.state)) return fused;
   const lean = leanOf(owner.question, read.own, [...read.metas.values()]);
   return liftList(fused, tiersOf(read), lean, owner.b);
+}
+
+/**
+ * Task R19b: the mix with the date lift. Only for a question with a time word. A passage's stated dates are its record's
+ * doc_date with basis "stated" and the true_from of its facts with basis "stated" (never file, relative or assumed dates, and
+ * no date at all counts as none). Passages in the window move up by b; none is removed. Off (no setting, b 0, no time word,
+ * no stated date among the candidates): the list as it is, and `applied` is null.
+ */
+export async function timeLifted(
+  tx: Tx,
+  brainId: string,
+  fused: Fused[],
+  time: PassageSearch["time"],
+): Promise<{ list: Fused[]; applied: PassageFound["timeLift"] | null }> {
+  if (!time || time.b <= 0 || fused.length === 0) return { list: fused, applied: null };
+  const asked = readWindow(time.question);
+  if (!asked) return { list: fused, applied: null };
+  const rows = await tx.query<{ id: string; d: string }>(
+    `select p.id::text as id, x.d::text as d
+       from passage p
+       join record r on r.brain_id = p.brain_id and r.id = p.record_id
+      cross join lateral (
+        select r.doc_date as d where r.doc_date is not null and r.doc_date_basis = 'stated'
+        union
+        select c.true_from from claim c
+         where c.brain_id = p.brain_id and c.passage_id = p.id and c.true_from is not null and c.date_basis = 'stated') x
+      where p.brain_id = $1 and p.id = any($2::uuid[])`,
+    [brainId, fused.map((f) => f.id)],
+  );
+  const stated = new Map<string, string[]>();
+  for (const r of rows) stated.set(r.id, [...(stated.get(r.id) ?? []), r.d]);
+  const win: ResolvedWindow | null = resolveWindow(
+    asked,
+    rows.map((r) => r.d),
+  );
+  if (!win) return { list: fused, applied: null };
+  const got = liftByWindow(fused, stated, win, time.b);
+  return {
+    list: got.list,
+    applied: got.lifted > 0 ? { ...win, lifted: got.lifted } : null,
+  };
 }
 
 /** What the rule keeps from the Brain's passages for this asker, and what it hides and why. */

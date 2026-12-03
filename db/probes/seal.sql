@@ -1514,9 +1514,9 @@ select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _
 select set_config('probe.plain', (select string_agg(question_plain, ' | ' order by turn) from answer
   where id in ('00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-000000000214')), true) as _;
 reset role;
-select case when current_setting('probe.plain') = 'istanbul isik | sociÉtÉ' and x.f like '%: ok'
-            then 'p207 question_plain is the Turkish fold of the question, the same on any server (É kept as it is), and nobody writes it: ok'
-            else 'p207 question_plain is the Turkish fold of the question, the same on any server (É kept as it is), and nobody writes it: FAIL ' || current_setting('probe.plain') || ' / ' || x.f end
+select case when current_setting('probe.plain') = 'istanbul isik | société' and x.f like '%: ok'
+            then 'p207 question_plain is the Turkish fold of the question, the same on any server (É made small, the same on any server), and nobody writes it: ok'
+            else 'p207 question_plain is the Turkish fold of the question, the same on any server (É made small, the same on any server), and nobody writes it: FAIL ' || current_setting('probe.plain') || ' / ' || x.f end
   from (select pg_temp.all_fail('write', '428C9', 'hq_app', '00000000-0000-0000-0000-00000000000a', array[
           $q$update answer set question_plain = 'x' where id = '00000000-0000-0000-0000-000000000211'$q$,
           $q$insert into answer (brain_id, task_id, question, found, question_plain) values (current_brain(), '00000000-0000-0000-0000-000000000072', 'x', false, 'x')$q$]) as f) x;

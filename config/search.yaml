@@ -26,6 +26,10 @@ count_rule: false
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.
 # There is no penalty. Fixed grid, set before any run: 0, 1/60, 1/40, 1/30 (services/access/src/load/owner.ts).
 owner_lift: 0
+# Task R19b (off at 0): for a question the sort step labels "over_time", a passage with a stated date inside the window the
+# question's time words name ("Mart 2024", "2023 sonunda", "en son") is lifted by this much in the passage mix. A lift, never a
+# filter: file dates, assumed dates and undated papers stay. Grid, set before any run: 0, 1/60, 1/40, 1/30 (reports/r19b.md).
+time_lift: 0
 # Task O1 (off): each passage block's title also says "issuer: own" or "issuer: another firm (name)", and the answer prompt
 # gets one sentence about it. Judged only in the exam run.
 owner_tag: false
@@ -35,6 +39,10 @@ owner_tag: false
 # is skipped while second_sort is on. The share is fixed and never tuned on an exam: if the split fails its measure it is
 # dropped. Adds a "parts" request to the sort call, by code, only while this is true.
 question_split: false
+# Task R19a (off): the Reader may write an end date ("1 Mart 2025'e kadar ... idi") and "this replaces fact N" for a fact, from
+# the same call (workers/reader.yaml, the END DATES part, read only while this is true). The Checker's step writes them, only for
+# facts it holds; a replaced fact stays live with its period closed. Judged on a fresh read, off against on.
+reader_end_dates: false
 question_split_whole: 8
 # The mix, for facts and for passages each. A list's term is its weight / (k + rank). Meaning lists weigh 1;
 # "word_weight" is the weight of the word list. 1 = equal. 0 = meaning order only. k is the mix constant.

@@ -357,11 +357,16 @@ export const checker: Handler = async (task, card, tools) => {
     }
   }
 
+  // Task R19a (switch reader_end_dates, off): only now, with the verdicts written, are the end dates the
+  // Reader noted written. A fact the Checker broke or left alone retires nothing.
+  const ended = tools.search.readerEndDates ? await tools.brain.writeEndDates(recordId) : null;
+
   return {
     handover:
       `Checked a record: ${tally.holds} hold, ${tally.broken} broken, ${tally.notSure} not sure, ` +
       `${tally.refused} refused by the database, ${tally.ignored} ignored answers, ` +
-      `${tally.left} left unchecked.`,
+      `${tally.left} left unchecked.` +
+      (ended ? ` End dates: ${ended.applied} of ${ended.noted} written.` : ""),
     raise: [{ event: "claims.checked", input: { record_id: recordId } }],
   };
 };

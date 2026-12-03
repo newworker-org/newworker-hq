@@ -20,16 +20,20 @@ export type Viewer = { id: string; admin: boolean };
 /** The day edge on screen. The money month stays the wrapper's own window. */
 export const DAY_ZONE = "Europe/Istanbul";
 
+/** A to Z and the Latin-1 capitals, paired by position: the same two lists as the column's swap in 0013. */
+export const OTHER_CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZÀÁÃÄÅÆÈÉÊËÌÍÏÐÑÒÓÔÕØÙÚÝÞ";
+export const OTHER_SMALLS = "abcdefghijklmnopqrstuvwxyzàáãäåæèéêëìíïðñòóôõøùúýþ";
+
 const SMALL = new Map([
   ...[...CAPITALS].map((c, i) => [c, SMALLS[i] ?? c] as const),
-  ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((c) => [c, c.toLowerCase()] as const),
+  ...[...OTHER_CAPITALS].map((c, i) => [c, OTHER_SMALLS[i] ?? c] as const),
 ]);
 const LATIN = new Map([...LATIN_FROM].map((c, i) => [c, LATIN_TO[i] ?? c]));
 
 /**
- * The code twin of answer.question_plain (0013): the Turkish capitals and A to Z made small by a swap, then the
- * Turkish letters as Latin ones. Every other letter stays as it is, as in the column: lower() is not used on
- * either side, because the database's lower() follows its language setting.
+ * The code twin of answer.question_plain (0013): the Turkish capitals, A to Z and the Latin-1 capitals made
+ * small by a fixed swap, then the Turkish letters as Latin ones. Every other letter stays as it is, as in the
+ * column: lower() is not used on either side, because the database's lower() follows its language setting.
  */
 export const plainQuestion = (text: string): string =>
   [...text.normalize("NFC")]

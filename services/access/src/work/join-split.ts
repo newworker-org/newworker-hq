@@ -113,6 +113,8 @@ export async function searchWithSplit<W extends { passages: PacketPassage[] }>(
     alsoWords: string[][];
     parts: SplitPart[];
     secondSortOn: boolean;
+    /** Task R19b: the sort labelled the question over_time, so the whole search may take the date lift. */
+    overTime?: boolean;
   },
 ): Promise<SplitSearch<W>> {
   const owner = { question: o.question, b: 0 };
@@ -139,6 +141,7 @@ export async function searchWithSplit<W extends { passages: PacketPassage[] }>(
           meaning: o.vectors,
           alsoWords: o.alsoWords,
           owner,
+          ...(o.overTime ? { time: { question: o.question, b: 0 } } : {}),
         });
       } finally {
         wholeMs = Date.now() - from;

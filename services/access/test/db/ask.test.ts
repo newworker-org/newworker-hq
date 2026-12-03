@@ -165,8 +165,14 @@ afterAll(async () => {
 });
 
 describe("the folded question (answer.question_plain)", () => {
-  it("the database's column equals its code twin, on any server, and keeps É as it is", async () => {
-    const samples = ["İSTANBUL Işık fiyatı?", "SOCIÉTÉ ŞĞÜÖÇ âîû", "ılık IĞDIR", "Örnek_%\\"];
+  it("the database's column equals its code twin, on any server, and makes É small", async () => {
+    const samples = [
+      "İSTANBUL Işık fiyatı?",
+      "SOCIÉTÉ ŞĞÜÖÇ âîû",
+      "ılık IĞDIR",
+      "Örnek_%\\",
+      "ÇAĞRI SOCIÉTÉ",
+    ];
     for (const q of samples) {
       const id = await answer(a.id, { question: q, by: askerId });
       const rows = await asOwner<{ p: string }>(
@@ -176,7 +182,15 @@ describe("the folded question (answer.question_plain)", () => {
       );
       expect(rows[0]?.p, q).toBe(plainQuestion(q));
     }
-    expect(plainQuestion("SOCIÉTÉ")).toBe("sociÉtÉ");
+    expect(plainQuestion("SOCIÉTÉ")).toBe("société");
+    expect(plainQuestion("ÇAĞRI SOCIÉTÉ")).toBe("cagri société");
+    const stored = await answer(a.id, { question: "SOCIÉTÉ", by: askerId });
+    const rows = await asOwner<{ p: string }>(
+      "select question_plain as p from answer where id = $1",
+      [stored],
+      true,
+    );
+    expect(rows[0]?.p).toBe("société");
     expect(plainQuestion("İSTANBUL Işık")).toBe("istanbul isik");
   });
 

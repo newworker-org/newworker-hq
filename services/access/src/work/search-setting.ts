@@ -28,6 +28,8 @@ export type SearchConfig = {
   countRule: boolean;
   /** Task O1: the lift of papers by whose they are (load/owner.ts). 0 = off. */
   ownerLift: number;
+  /** Task R19b: the date lift of passages whose stated date is in the window the question's time words name. 0 = off. */
+  timeLift: number;
   /** Task O1: each block title carries the issuer tag and the prompt one more sentence. Judged only in the exam run. */
   ownerTag: boolean;
   /**
@@ -35,6 +37,11 @@ export type SearchConfig = {
    * and the 20 sent are 8 from the whole question and the rest split evenly (work/join-split.ts). Off as shipped.
    */
   questionSplit: boolean;
+  /**
+   * Task R19a: the Reader may write an end date (`true_to`) and "this replaces fact N" for a fact, from the same call.
+   * The Checker's step writes them, only for facts it holds. Off as shipped: the card and every write are as before.
+   */
+  readerEndDates: boolean;
   facts: Mix;
   passages: Mix;
   /** The second sorting. Off in the file today. */
@@ -51,8 +58,10 @@ export const PLAIN_SEARCH: SearchConfig = {
   tablePieces: 0,
   countRule: false,
   ownerLift: 0,
+  timeLift: 0,
   ownerTag: false,
   questionSplit: false,
+  readerEndDates: false,
   facts: DEFAULT_MIX,
   passages: DEFAULT_MIX,
   secondSort: { mode: "off", depth: 100, cutChars: 0 },

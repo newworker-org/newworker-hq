@@ -31,6 +31,7 @@ import type {
   PassageFound,
   PassageRow,
   PassageSearch,
+  ReplacedFact,
   TakenTask,
   Verdict,
   VerdictResult,
@@ -40,6 +41,7 @@ import type {
 import type { ExtraPassage } from "../data/links.js";
 import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
+import { timeArgOf } from "../load/time-window.js";
 import {
   type Answer,
   type Ask,
@@ -108,7 +110,9 @@ export type AnswerTools = {
   /** The live checked facts read from these passages. Never sent to the model (task A6). */
   factsOfPassages(passageIds: string[]): Promise<PassageFact[]>;
   /** Quotes of retired or replaced facts read from these passages, to compare in code only. */
-  retiredQuotes(passageIds: string[]): Promise<Map<string, string[]>>;
+  retiredQuotes(passageIds: string[], endDates?: boolean): Promise<Map<string, string[]>>;
+  /** Task R19a2: old facts and the live checked newer facts that replace them, for these passages (switch reader_end_dates). */
+  replacedFacts?(view: AskerView, passageIds: string[]): Promise<ReplacedFact[]>;
   /** Task P10: the other pieces of the tables these passages are pieces of, inside the asker's view, at most `cap`. */
   tablePieces(view: AskerView, passageIds: string[], cap: number): Promise<PacketPassage[]>;
   /** Task O1: the issuer tag of each of these passages (only with owner_tag on). */
@@ -155,6 +159,8 @@ export type Tools = {
     drafts(recordId: string): Promise<DraftView>;
     /** The verdict columns. One result per verdict. A dry run writes none and answers none. */
     writeVerdicts(verdicts: Verdict[]): Promise<VerdictResult[]>;
+    /** Task R19a: the end dates the Reader noted, for the facts this record's Checker holds. A dry run writes none. */
+    writeEndDates(recordId: string): Promise<{ noted: number; applied: number }>;
     /** What the Reader reads and makes beyond that (src/work/reading-tools.ts). */
     reading: ReadingTools;
     /** What the Answerer reads and writes (src/data/answer.ts). */
@@ -592,6 +598,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
             ...(search.owner
               ? { owner: { question: search.owner.question, b: searchConfig.ownerLift } }
               : {}),
+            ...timeArgOf(search.time, searchConfig.timeLift),
           });
         },
         async meaningOf(texts) {
@@ -613,10 +620,15 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
           return data.factsOfPassages(brainId(), passageIds);
         },
-        async retiredQuotes(passageIds) {
+        async retiredQuotes(passageIds, endDates) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.retiredQuotes(brainId(), passageIds);
+          return data.retiredQuotes(brainId(), passageIds, endDates === true);
+        },
+        async replacedFacts(view, passageIds) {
+          await ready();
+          if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
+          return data.replacedFacts(brainId(), view, passageIds);
         },
         async tablePieces(view, passageIds, cap) {
           await ready();
@@ -734,6 +746,20 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           ),
         );
         return done.results;
+      },
+      async writeEndDates(recordId) {
+        await ready();
+        if (job !== "check") throw new Error(`the card of ${worker} is not a check card`);
+        if (task.dryRun) return { noted: 0, applied: 0 };
+        const done = await track(
+          data.writeEndDates(
+            brainId(),
+            { taskId, attempts: own.attempts },
+            recordId,
+            stepOf({ kind: "action", verb: "end_dates_applied" }),
+          ),
+        );
+        return { noted: done.noted, applied: done.applied };
       },
     },
     stepsBefore: () => data.stepsOfTask(taskId),

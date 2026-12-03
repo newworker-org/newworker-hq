@@ -16,6 +16,7 @@ import { dirname } from "node:path";
 import { dump } from "js-yaml";
 import { fuse, MEANING_DEPTH, type Mix } from "../data/fuse.js";
 import { PASSAGE_FETCH_CAP } from "../data/passages.js";
+import { readWindow } from "../load/time-window.js";
 import type { MeaningProvider } from "../model/meaning.js";
 import { MEANING_BATCH, vectorText } from "../model/meaning.js";
 import { fallbackSort, passageWords } from "../work/answerer.js";
@@ -52,6 +53,8 @@ export type QuestionRanks = {
   own_lookalike?: Record<ListName, number | null>;
   /** With a tag list (task S3): of the best 20 passages of each list, how many are of the question's own source file, how many of a look-alike of it, how many other. */
   best20?: Record<ListName, { own: number; lookalike_of_own: number; other: number }>;
+  /** Task R19b, only in a time measure: look-alike papers (any) among the 20 sent, and how many were sent. */
+  time?: { lookalikes_in_20: number; sent: number };
   /** With --write-sent: the ids of the best 20 of the mix, in order (what the Answerer would send without rewrites). */
   sent?: string[];
   seconds: number;
@@ -218,6 +221,22 @@ export const sayCounts = (c: Counts, say: Say) => {
   }
 };
 
+/** Task R19b: the look-alike share of the 20 sent, over the questions with a time word, and the right passage in the 20. */
+export function timeSummary(rows: QuestionRanks[]) {
+  const t = rows.filter((r) => r.time);
+  const sent = t.reduce((n, r) => n + (r.time?.sent ?? 0), 0);
+  const look = t.reduce((n, r) => n + (r.time?.lookalikes_in_20 ?? 0), 0);
+  const sc = rows.filter((r) => r.source_passage !== null);
+  return {
+    questions: rows.length,
+    scorable: sc.length,
+    sent,
+    lookalikes_in_20: look,
+    lookalike_share_percent: sent === 0 ? null : Math.round((look / sent) * 10000) / 100,
+    right_in_20: sc.filter((r) => (r.ranks.mix ?? Infinity) <= PASSAGES_ANSWERED).length,
+  };
+}
+
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
 /** A label fit for a file name. Left out: the time. */
@@ -243,6 +262,13 @@ export async function ranks(
     mix?: Mix;
     /** Task O1: the lift strength b (0 = off). */
     ownerB?: number;
+    /**
+     * Task R19b: a time measure. Defined (0 = off arm): only the questions with a time word are ranked (chosen by code, no
+     * paid label), the date lift of this strength is put on the mix, and each row says how many look-alikes are in the 20.
+     */
+    timeB?: number;
+    /** Task R19b, a stress test: every question is ranked, and read as if it said "en son" (newest first). */
+    timeAll?: boolean;
     /** Task P11: write each question's best 20 ids (`sent`) into its row. Off: the file is as it was. */
     writeSent?: boolean;
   },
@@ -268,6 +294,8 @@ export async function ranks(
     return 1;
   }
   const file = readQuestions(input.file);
+  if (input.timeB !== undefined && !input.timeAll)
+    file.questions = file.questions.filter((q) => readWindow(q.question) !== null);
   const asker: Asker =
     input.level !== undefined || input.sections
       ? await askerOf(parts, brain.id, input.level ?? file.asker.level, input.sections)
@@ -322,7 +350,7 @@ export async function ranks(
       mix,
       usual ? { meaning: usual.meanings[0] ?? [], words: usual.words.map((p) => p.id) } : undefined,
     );
-    if ((input.ownerB ?? 0) > 0) {
+    if ((input.ownerB ?? 0) > 0 || (input.timeB ?? 0) > 0) {
       const ownerSearch = { question: q.question, b: input.ownerB as number };
       const usualLists = usual
         ? { meaning: usual.meanings[0] ?? [], words: usual.words.map((p) => p.id) }
@@ -330,10 +358,18 @@ export async function ranks(
             words: deep.words.slice(0, PASSAGE_FETCH_CAP),
             meaning: deep.meaning.slice(0, MEANING_DEPTH),
           };
-      const lift = async (l: DeepLists) =>
-        (await parts.data.ownerLifted(brain.id, fuse(l.words, l.meaning, mix), ownerSearch)).map(
-          (x) => x.id,
+      const timeSearch = {
+        question: input.timeAll ? `en son ${q.question}` : q.question,
+        b: input.timeB ?? 0,
+      };
+      const lift = async (l: DeepLists) => {
+        const owned = await parts.data.ownerLifted(
+          brain.id,
+          fuse(l.words, l.meaning, mix),
+          (input.ownerB ?? 0) > 0 ? ownerSearch : undefined,
         );
+        return (await parts.data.timeLifted(brain.id, owned, timeSearch)).list.map((x) => x.id);
+      };
       four.mix = await lift(usualLists);
       four.mix_deep = await lift(deep);
     }
@@ -364,6 +400,17 @@ export async function ranks(
       row.own_lookalike = k.own;
       row.best20 = k.best20;
     }
+    if (input.timeB !== undefined && input.tags) {
+      const sent = four.mix.slice(0, PASSAGES_ANSWERED);
+      const recs = await parts.measure.recordsOfPassages(brain.id, sent);
+      row.time = {
+        sent: sent.length,
+        lookalikes_in_20: sent.filter((id) => {
+          const r = recs.get(id);
+          return r !== undefined && input.tags?.kinds.get(r) === "look-alike";
+        }).length,
+      };
+    }
     row.seconds = (Date.now() - began) / 1000;
     seconds.push(row.seconds);
     rows.push(row);
@@ -383,6 +430,9 @@ export async function ranks(
         depth: RANK_DEPTH,
         mix,
         owner_lift: input.ownerB ?? 0,
+        ...(input.timeB === undefined
+          ? {}
+          : { time_lift: input.timeB, time_summary: timeSummary(rows) }),
         meaning_path: paths,
         shortest_meaning_list: Number.isFinite(shortest) ? shortest : null,
         index_fallbacks: fallbacks,
@@ -400,6 +450,8 @@ export async function ranks(
     `Ranks, no rewrites (free, lower than found with rewrites), ${rows.length} questions, depth ${RANK_DEPTH}:`,
   );
   sayCounts(counts, say);
+  if (input.timeB !== undefined)
+    say(`Time measure, time_lift ${input.timeB}: ${JSON.stringify(timeSummary(rows))}`);
   say(
     `Meaning list: ${JSON.stringify(paths)}, shortest list ${Number.isFinite(shortest) ? shortest : "none"}, made again exactly ${fallbacks}.`,
   );
