@@ -14,6 +14,15 @@ export function AskPage() {
   const { setOpen } = rail;
   // Leaving the page closes the drawer, so it never opens by itself on the next visit.
   useEffect(() => () => setOpen(false), [setOpen]);
+  // Esc closes the open drawer.
+  useEffect(() => {
+    if (!rail.open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [rail.open, setOpen]);
   return (
     <div data-middle="" className="relative flex h-full min-h-0">
       <aside
@@ -24,6 +33,17 @@ export function AskPage() {
       >
         <Rail />
       </aside>
+      {rail.open && (
+        // A tap beside the open drawer closes it. Nothing is dimmed: it is a clear layer.
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Soruları kapat"
+          data-rail-outside=""
+          onClick={() => setOpen(false)}
+          className="absolute inset-0 z-30 cursor-default desk:hidden"
+        />
+      )}
       <div className="min-w-0 flex-1">
         <Conversation size="page" />
       </div>

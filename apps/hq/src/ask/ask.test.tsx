@@ -15,6 +15,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
+import { COLUMN } from "./Field.js";
 import { KIND_WORDS } from "./format.js";
 import { RECORDING_NAMES, recording } from "./recordings.js";
 import { POLL_LIMIT_MS, pace, pollLimit, TAP_LIMIT_MS, tapLimit } from "./store.js";
@@ -84,8 +85,18 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     expect(claim.closest("[data-claims]")?.className).toContain("text-[18px]");
     const dot = panel.getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement;
     expect(dot.querySelector("circle")?.getAttribute("class")).toMatch(/^fill-data-[1-4]$/);
-    expect(panel.getAllByText("Yorum").length).toBe(2);
-    expect(panel.getByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeTruthy();
+    // Yorum is folded under the checked answer: one quiet line, "Yorum · N satır", opens it.
+    expect(panel.queryByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeNull();
+    const yorum = panel.getAllByRole("button", { name: /^Yorum · \d+ satır$/ });
+    expect(yorum).toHaveLength(2);
+    const last = yorum[0] as HTMLElement;
+    expect(last.getAttribute("aria-expanded")).toBe("false");
+    await user.click(last);
+    expect(last.getAttribute("aria-expanded")).toBe("true");
+    const lines = panel.getByText("Buna göre bildirim için son gün 30 Ocak 2027.");
+    expect(lines.closest("[class*=text-grey-6]")).toBeTruthy();
+    await user.click(last);
+    expect(panel.queryByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeNull();
     // "N kaynak, M belge" opens the list of all sources.
     const list = panel.getAllByRole("button", { name: /^\d+ kaynak, \d+ belge$/ }).at(-1);
     await user.click(list as HTMLElement);
@@ -96,6 +107,24 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     expect(tips).toEqual(expect.arrayContaining(["Sakla  k", "Kopyala  c", "Daha fazla  w"]));
     expect(panel.getAllByRole("button", { name: "Sakla" }).length).toBeGreaterThan(0);
     expect(panel.queryByRole("button", { name: /Düzelt|Daha derin/ })).toBeNull();
+  });
+
+  it("one column: the question on its right, the answer on its left, the field on the same edges", async () => {
+    open("/ask?ask=turns-3");
+    const page = await screen.findByRole("region", { name: "Konuşma" });
+    const question = page.querySelector<HTMLElement>("[data-question]");
+    expect(question?.className).toContain("self-end");
+    expect(page.querySelector("[data-claims]")?.closest("[data-turn]")).toBeTruthy();
+    // The column and the field have the same width and sides (760 px, 16 px each side).
+    const column = page.querySelector<HTMLElement>("[data-turn]")?.parentElement as HTMLElement;
+    const field = page.querySelector<HTMLElement>("[data-ask-field]")?.closest(".mx-auto");
+    for (const box of [column, field]) {
+      expect(box?.className).toMatch(/max-w-\[760px\].*px-4|px-4.*max-w-\[760px\]/);
+      expect(box?.className).not.toMatch(/@min-\[1080px\]:max-w/);
+    }
+    // Both are built from the one COLUMN, so they cannot drift apart.
+    expect(column.className.startsWith(COLUMN)).toBe(true);
+    expect(field?.className.startsWith(COLUMN)).toBe(true);
   });
 
   it("the header has Geçmiş, Yeni konuşma, Büyüt and Kapat, with Kapat showing Esc", async () => {
@@ -145,7 +174,7 @@ describe("the nine states and the two more (ask.md section 5)", () => {
     ["brain-empty", "Beyin henüz boş. Kaynak ekleyin."],
     ["loading", "Yükleniyor"],
     ["working", "Okuyor ve cevabı yazıyor"],
-    ["partly", "kontrol edilmedi"],
+    ["partly", /^Yorum · \d+ satır$/],
     ["failed", "Cevap yazılamadı."],
     ["model-down", /Soru sorma şimdilik bekliyor/],
     ["budget", /bütçesi doldu/],
@@ -175,11 +204,12 @@ describe("the nine states and the two more (ask.md section 5)", () => {
   });
 
   it("partly done: a failed line sits under Yorum; no access has no Yorum", async () => {
-    await inPanel("partly");
+    const { user } = await inPanel("partly");
+    await user.click(within(side()).getByRole("button", { name: /^Yorum · \d+ satır$/ }));
     expect(
       within(side()).getByText("Sözleşmenin bir kez daha uzatıldığı doğrulanamadı."),
     ).toBeTruthy();
-    expect(within(side()).getByText("Yorum")).toBeTruthy();
+    expect(within(side()).getAllByText("kontrol edilmedi").length).toBeGreaterThan(0);
   });
 
   it("no access: no Yorum, no marks, nothing checked, no Sakla, a locked outline", async () => {
@@ -187,8 +217,32 @@ describe("the nine states and the two more (ask.md section 5)", () => {
     expect(within(side()).queryByText(/adımda buldu/)).toBeNull();
     expect(within(side()).queryByRole("button", { name: "Sakla" })).toBeNull();
     expect(side().querySelector("[data-locked]")?.className).toContain("border-grey-3");
-    expect(within(side()).queryByText("Yorum")).toBeNull();
+    expect(within(side()).queryByRole("button", { name: /^Yorum/ })).toBeNull();
     expect(within(side()).queryByRole("button", { name: /^Kaynak/ })).toBeNull();
+  });
+
+  it("nothing checked: the answer face says so in one sentence, and Yorum stands open, marked Doğrulanmadı", async () => {
+    const { user } = await inPanel("unchecked");
+    const panel = within(side());
+    expect(panel.getByText("Kaynaklarla doğrulanmış bir cümle yok.")).toBeTruthy();
+    const fold = panel.getByRole("button", { name: "Yorum · 3 satır · Doğrulanmadı" });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.getByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeTruthy();
+    await user.click(fold);
+    expect(panel.queryByText("Buna göre bildirim için son gün 30 Ocak 2027.")).toBeNull();
+  });
+
+  it("the paper shows the document's passages the answer has, the cited one ruled in its colour", async () => {
+    const { user } = await inPanel("two-passages");
+    await user.click(within(side()).getAllByRole("button", { name: "Kaynak 3" })[0] as HTMLElement);
+    const passages = Array.from(side().querySelectorAll<HTMLElement>("[data-passage]"));
+    // Sources 1 and 3 are one document; source 2 is another and is not on this paper.
+    expect(passages.map((p) => p.dataset.passage)).toEqual(["1", "3"]);
+    const cited = passages[1] as HTMLElement;
+    expect(cited.dataset.cited).toBe("true");
+    expect(cited.className).toMatch(/border-data-[1-4]/);
+    expect(passages[0]?.className).toContain("border-grey-2");
+    expect(passages[0]?.className).toContain("text-grey-6");
   });
 
   it("failed: Yeniden dene asks it again and the answer comes", async () => {
@@ -499,12 +553,16 @@ describe("one conversation in two sizes", () => {
     expect(side().getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("with the proof open on the Ask page the rail stays; the proof opens at the right", async () => {
+  it("the paper opens at the right beside the conversation and the rail stays, for Ayrıntılar too", async () => {
     const { user } = open("/ask?ask=turns-3");
     await screen.findByRole("region", { name: "Konuşma" });
     await user.click(screen.getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Sorular" })).toBeTruthy();
+    // The page has no header strip, so nothing folds the rail away: Ayrıntılar keeps it too.
+    await user.click(screen.getAllByRole("button", { name: "Daha fazla" })[0] as HTMLElement);
+    await user.click(await screen.findByRole("menuitem", { name: "Ayrıntılar" }));
     expect(screen.getByRole("complementary", { name: "Sorular" })).toBeTruthy();
   });
 
@@ -993,7 +1051,7 @@ describe("a production build asks the access service (batch 3b)", () => {
       [`GET ${BRAIN}/tasks/${id(1)}/steps?after=0`]: [200, { state: "running", steps: [] }],
       [`GET ${BRAIN}/answers/${id(2)}`]: [200, answer("working")],
     });
-    const history = await screen.findByRole("complementary", { name: "Geçmiş" });
+    const history = await screen.findByRole("complementary", { name: "Sorular" });
     await app.user.click(await within(history).findByText(QUESTION));
     await app.user.type(field(), "ikinci soru{Enter}");
     // The money proof: the conversation's task still runs, so nothing is posted.

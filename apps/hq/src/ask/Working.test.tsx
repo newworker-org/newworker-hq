@@ -58,6 +58,23 @@ describe("which step is lit comes from the real steps", () => {
     expect(phaseOf([step(1, "sent", "passages", "failed")]).on).toEqual([0]);
   });
 
+  it("a cut answer asked once more is written again: never Denetle while it is rewritten", () => {
+    const cut = (n: number, again: boolean): Step => ({
+      ...step(n, "failed", "question", "failed"),
+      error: `cut at its cap: 8000 output tokens${again ? "; asking once more with a cap of 16000" : ""}`,
+    });
+    const head = engine(4); // sort, search, sent, the answer call (its reply came back cut)
+    const rewriting = phaseOf([...head, cut(5, true)]);
+    expect(rewriting.on).toEqual([1, 2]);
+    expect(rewriting.on).not.toContain(3);
+    expect(rewriting.sentence).toBe("Cevap yarıda kesildi, yeniden yazıyor");
+    // The second call answers whole: now it is checked.
+    expect(phaseOf([...head, cut(5, true), step(6, "asked", "question")]).on).toEqual([3]);
+    // Cut twice: nothing is checked, the task ends.
+    const twice = phaseOf([...head, cut(5, true), step(6, "asked", "question"), cut(7, false)]);
+    expect(twice).toMatchObject({ on: [], sentence: "Bitiriyor" });
+  });
+
   it("folds to the steps that really ran, found or not", () => {
     const a = { found: true } as Parameters<typeof foldLine>[0];
     expect(foldLine(a, engine(6), "6,8")).toBe("4 adımda buldu · 6,8 sn");
@@ -72,10 +89,16 @@ describe("the sign", () => {
   it("lights the current step names and has seven points", () => {
     const { container, getByText } = render(<Working steps={engine(3)} />);
     expect(container.querySelectorAll("circle")).toHaveLength(7);
-    expect(getByText("Oku").getAttribute("data-on")).toBe("true");
-    expect(getByText("Yaz").getAttribute("data-on")).toBe("true");
+    // Oku and Yaz are one model call: one step, one name, lit once.
+    expect(getByText("Oku ve yaz").getAttribute("data-on")).toBe("true");
+    expect(container.textContent).not.toMatch(/·\s*Oku\s*·|·\s*Yaz\s*·/);
     expect(getByText("Ara").className).toContain("text-grey-6");
     expect(getByText("Denetle").getAttribute("data-on")).toBeNull();
+  });
+
+  it("on a phone the step names are left out, so they never wrap under the sentence", () => {
+    const { getByText } = render(<Working steps={engine(3)} />);
+    expect(getByText("Ara").closest("span.ml-auto")?.className).toContain("max-[640px]:hidden");
   });
 
   it("stands still under prefers-reduced-motion: a still frame, no timer", () => {

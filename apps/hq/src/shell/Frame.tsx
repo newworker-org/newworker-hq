@@ -60,7 +60,7 @@ const PLACES = [
   { to: "/live", name: "Canlı", exact: true },
 ] as const;
 
-function Places() {
+function Places({ path }: { path: string }) {
   return (
     <nav aria-label="Yerler" className="flex gap-1 max-desk:hidden">
       {PLACES.map((place) => (
@@ -68,7 +68,9 @@ function Places() {
           key={place.to}
           to={place.to}
           activeOptions={{ exact: place.exact, includeSearch: false }}
-          className="flex h-[34px] items-center px-2.5 text-[14px] text-grey-5 hover:text-paper border-y-2 border-transparent aria-[current=page]:border-b-paper aria-[current=page]:text-paper"
+          // Asking happens in a Brain: on the Ask page Beyinler is underlined, as in the preview.
+          data-here={place.to === "/brains" && path === "/ask" ? "" : undefined}
+          className="flex h-[34px] items-center border-y-2 border-transparent px-2.5 text-[14px] text-grey-5 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper data-[here]:border-b-paper data-[here]:text-paper"
         >
           {place.name}
         </Link>
@@ -177,7 +179,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
             >
               <Lockup />
             </Link>
-            <Places />
+            <Places path={path} />
           </div>
           <div className="flex flex-none items-center gap-1 desk:gap-2">
             <GitList />

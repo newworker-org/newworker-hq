@@ -13,6 +13,9 @@ import { Icon } from "../shell/icons.js";
 import { Mark } from "../ui/bits.js";
 import { useAsk } from "./store.js";
 
+/** The one centred column: the turns and the field share it, so their edges are the same. */
+export const COLUMN = "mx-auto w-full max-w-[760px] px-4";
+
 const KIND: Record<string, string> = {
   ours: "Kendi şirketimiz",
   customer: "Müşteri",
@@ -120,9 +123,9 @@ export function Field({ size }: { size: "panel" | "page" }) {
     submit();
   }
   return (
-    // One row, as wide as the conversation's column (the same widths as Conversation.tsx's turns).
-    <div className="@container w-full flex-none">
-      <div className="mx-auto w-full max-w-[760px] px-4 pt-1.5 pb-4 @min-[1080px]:max-w-[1116px] @min-[1080px]:px-10">
+    // One row, exactly the conversation's column: the turns use the same COLUMN.
+    <div className="w-full flex-none">
+      <div className={`${COLUMN} pt-1.5 pb-4`}>
         {paused !== null && (
           <p role="status" className="num mb-2 leading-normal text-grey-6">
             {paused}

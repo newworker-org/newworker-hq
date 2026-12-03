@@ -146,8 +146,6 @@ export type Ask = {
   undo(answerId: string, kind?: "keep" | "flag"): void;
   copy(answerId: string): void;
   pick(answerId: string, n: number): void;
-  /** The page that was open before the Ask page, for "Küçült". */
-  lastPage: string;
   /** The Brain the field asks, by slug: the one picked, else the person's own. */
   brain: string | undefined;
   /** Picks the Brain to ask. A new conversation starts; while an answer runs nothing changes. */
@@ -309,8 +307,6 @@ export function AskProvider({ children }: { children: ReactNode }) {
     selected !== null && turns.some((t) => t.answer.id === selected) ? selected : newest;
 
   // The page before the Ask page, so "Küçült" goes back to it.
-  const lastPage = useRef("/");
-  if (path !== "/ask") lastPage.current = path;
 
   const changeTurn = useCallback(
     (conversation: string, answerId: string, change: (t: Turn) => Turn) => {
@@ -1063,11 +1059,14 @@ export function AskProvider({ children }: { children: ReactNode }) {
     undo,
     copy,
     pick,
-    lastPage: lastPage.current,
     brain,
     chooseBrain: (next) => {
       if (busy || next === brain) return;
       setChosen(next);
+      // Nothing of the old Brain stays: its conversations, their turns and its saved answers.
+      setConversations([]);
+      setByConversation({});
+      setOlderBy({});
       setConversationId(null);
       setSelected(null);
       place.current = null;
