@@ -323,6 +323,21 @@ describe("page 20t: what the translated check does not know, it refuses", () => 
     expect(on(fell, "Örnek Lojistik'in geliri 2023'te yüzde 5 değer kazandı.")).toEqual([]);
     expect(on(fell, "Örnek Lojistik'in geliri 2023'te yüzde 5 azaldı.")).toHaveLength(1);
   });
+  it("review 20t: a count that looks like a year keeps its counted word", () => {
+    const trucks = "The fleet of Örnek Lojistik had 2000 trucks in 2023.";
+    expect(on(trucks, "Örnek Lojistik'in 2023'te 2000 gemisi vardı.")).toEqual([]);
+    expect(on(trucks, "Örnek Lojistik'in 2023'te 2000 kamyonu vardı.")).toHaveLength(1);
+  });
+  it("review 20t: a comparative after any unit, or before the number, refuses", () => {
+    const lower = "The score of Örnek Lojistik was 5 points lower in 2023.";
+    expect(on(lower, "Örnek Lojistik'in puanı 2023'te 5 puan daha yüksekti.")).toEqual([]);
+    const lost = "The index of Örnek Lojistik lost 5 points in 2023.";
+    expect(on(lost, "Örnek Lojistik'in endeksi 2023'te 5 puan kazandı.")).toEqual([]);
+    const higher = "The margin of Örnek Lojistik was 5 percent higher in 2023.";
+    expect(on(higher, "Örnek Lojistik'in marjı 2023'te yüzde 5 oldu.")).toEqual([]);
+    const by = "The margin of Örnek Lojistik was higher by 5 percent in 2023.";
+    expect(on(by, "Örnek Lojistik'in marjı 2023'te yüzde 5 oldu.")).toEqual([]);
+  });
   it("Turkish written without Turkish letters beside English words is not English", () => {
     const label = "Toplam gelir (in TL, as reported for 2023): 5 milyon TL";
     expect(textLanguage(label)).not.toBe("en");

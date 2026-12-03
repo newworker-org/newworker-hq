@@ -1158,6 +1158,22 @@ const NOT_COUNTED = new Set(
     " ",
   ),
 );
+/**
+ * Page 20t: a comparative by its shape: "daha", or an English word ending in "er" that no list knows ("higher",
+ * "lower", "greater"). A unit ("meter", "customer"), a hedge ("under", "over") or a small word ("after") is not one.
+ */
+function comparative(word: string): boolean {
+  const low = word.toLowerCase();
+  if (plain(word) === "daha") return true;
+  if (!/^[a-z]{4,}er$/.test(low)) return false;
+  return (
+    !NOT_COUNTED.has(low) &&
+    !PASS_OVER.has(low) &&
+    unitOf(word) === null &&
+    unitWord(word) === null &&
+    bendOf(word, undefined) === null
+  );
+}
 /** Page 20t: an unknown word beside a number. It never matches, not even another unknown word. */
 const UNKNOWN = "?";
 
@@ -1217,28 +1233,24 @@ function numberMarks(text: string): Map<string, Mark[]> {
   for (const [i, t] of tokens.entries()) {
     if (!t.num) continue;
     const before = tokens[i - 1]?.word ?? "";
-    // A year counts nothing: the word after it ("2023 geliri") is not its unit.
-    if (/^(?:19|20)\d\d$/.test(t.word)) {
-      const mark = {
-        bend: [...(bends.get(i) ?? [])].sort().join(",") || "none",
-        unit: null,
-      };
-      out.set(t.num, [...(out.get(t.num) ?? []), mark]);
-      continue;
-    }
+    // A number that may be a year ("2023 geliri"): an unknown word after it is not its unit, a known one still is
+    // ("2000 trucks" is not "2000 gemi").
+    const year = /^(?:19|20)\d\d$/.test(t.word);
     let unit: string | null = before === "%" || plain(before) === "yuzde" ? "pct" : null;
     // A money or weight word on either side: the general check compares it, the word after is not a counted thing.
     let measured = /^[₺€$£]$/.test(before) || (unitWord(before)?.currency ?? "PCT") !== "PCT";
     let unknown = false;
+    // Page 20t: a comparative the lists cannot read beside the number ("higher", "daha düşük", "5 puan kazandı").
+    let odd = false;
     let words = 0;
     for (let k = i + 1; k < tokens.length && words < 3; k++) {
       const w = tokens[k] as Tok;
       if (w.num || w.word === ".") break;
       if (unit !== null) {
-        // Page 20t: after a percent, the next word may not be an unknown comparative ("higher", "daha düşük",
-        // "eksildi", "kazandı"): it is a rise or fall the lists cannot read.
-        if (unit === "pct" && !known(k) && unitWord(w.word) === null && unitOf(w.word) === null)
-          unknown = true;
+        // The word after the unit: an unknown comparative refuses; after a percent or points, any unknown word does,
+        // since that is where a rise or fall the lists cannot read sits ("eksildi", "kazandı").
+        const loose = !known(k) && unitWord(w.word) === null && unitOf(w.word) === null;
+        if (comparative(w.word) || ((unit === "pct" || unit === "point") && loose)) odd = true;
         break;
       }
       if (w.word === "%") {
@@ -1248,7 +1260,7 @@ function numberMarks(text: string): Map<string, Mark[]> {
       const u = unitOf(w.word);
       if (u !== null) {
         unit = u;
-        break;
+        continue;
       }
       const uw = unitWord(w.word);
       if (uw !== null && uw.currency !== "PCT") {
@@ -1257,11 +1269,21 @@ function numberMarks(text: string): Map<string, Mark[]> {
       }
       if (PASS_OVER.has(w.word.toLowerCase()) || bendOf(w.word, tokens[k - 1]?.word) !== null)
         continue;
+      if (comparative(w.word)) {
+        odd = true;
+        break;
+      }
       if (known(k)) break;
       unknown = true;
       words += 1;
     }
-    if (unknown && (unit === null || unit === "pct") && !measured) unit = UNKNOWN;
+    // Before the number, two words back: "daha" or a comparative ("higher by 5 percent").
+    for (const k of [i - 1, i - 2]) {
+      const w = tokens[k];
+      if (!year && w && !w.num && w.word !== "." && comparative(w.word)) odd = true;
+    }
+    if (odd) unit = UNKNOWN;
+    else if (unknown && !year && (unit === null || unit === "pct") && !measured) unit = UNKNOWN;
     const mark = {
       bend: [...(bends.get(i) ?? [])].sort().join(",") || "none",
       unit,
