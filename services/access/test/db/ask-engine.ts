@@ -38,13 +38,24 @@ const FIXTURE = join(import.meta.dirname, "..", "fixtures", "ask-guard-775213d.j
 const OFF = (v: unknown) => v === false || v === 0;
 
 /**
- * The search setting as the recording holds it: the keys it had at 775213d, equal; every key added since, off.
+ * Switches a judge kept and main switched on. Only a switch that acts on the model's reply, after everything is
+ * sent, may stand here: the recording below still has to match request for request with it on.
+ * quoteFallback: task A20f, kept by the judge of page 20h (3 Dec 2026).
+ */
+const KEPT_ON = new Set(["quoteFallback"]);
+
+/**
+ * The search setting as the recording holds it: the keys it had at 775213d, equal; every key added since, off
+ * (or named in KEPT_ON).
  * Answers the setting cut to the recording's keys, and the added keys that are not off.
  */
 function sameSearch(now: Record<string, unknown>, then: Record<string, unknown>) {
   const cut = Object.fromEntries(Object.keys(then).map((k) => [k, now[k]]));
   const added = Object.entries(now).filter(([k]) => !(k in then));
-  return { cut, notOff: added.filter(([, v]) => !OFF(v)).map(([k]) => k) };
+  return {
+    cut,
+    notOff: added.filter(([k, v]) => !OFF(v) && !KEPT_ON.has(k)).map(([k]) => k),
+  };
 }
 
 const errorOf = (json: unknown) => apiError.parse(json).error;
