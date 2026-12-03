@@ -301,6 +301,40 @@ describe("keys", () => {
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
   });
 
+  it("the paper names the checked claim of a source, never a Yorum line that names it too", async () => {
+    const { user } = await inPanel("smoke-a2");
+    await user.click(within(side()).getByRole("button", { name: "Kaynak 6" }));
+    expect(within(side()).getByText("Kaynak 6 · kontrol edildi")).toBeTruthy();
+    const paper = within(side()).getByText("Kaynak 6 · kontrol edildi")
+      .parentElement as HTMLElement;
+    expect(paper.textContent).toContain('Müşteriye "el sıkışmadan 12 hafta sonra canlı" deriz.');
+    expect(paper.textContent).not.toContain("Uzun sözleşme uzarsa süre de uzar.");
+  });
+
+  it("İşareti kaldır takes back the flag, never the keep, when both stand", async () => {
+    const { user } = await inPanel("turns-3");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn(async () => {}) },
+      configurable: true,
+    });
+    const more = () =>
+      within(side()).getAllByRole("button", { name: "Daha fazla" }).at(-1) as HTMLElement;
+    const keep = () =>
+      within(side()).getAllByRole("button", { name: "Sakla" }).at(-1) as HTMLElement;
+    await user.click(keep());
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Bilgi eksik" }));
+    // A copy after the flag: the last mark is no longer the flag.
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Kopyala" }).at(-1) as HTMLElement,
+    );
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "İşareti kaldır" }));
+    expect(keep().getAttribute("aria-pressed")).toBe("true");
+    await user.click(more());
+    expect(await screen.findByRole("menuitem", { name: "Bilgi eksik" })).toBeTruthy();
+  });
+
   it("the proof shows the kind of a source in Turkish, never the stored word", async () => {
     const { user } = await inPanel("turns-3");
     await user.click(within(side()).getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);

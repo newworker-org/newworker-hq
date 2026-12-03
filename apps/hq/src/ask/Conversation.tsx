@@ -285,7 +285,7 @@ function useKeys(active: boolean, setFlagFor: (id: string | null) => void) {
     "flag",
     () => {
       if (!turn) return;
-      if (turn.answer.flags.length > 0) ask.undo(turn.answer.id);
+      if (turn.answer.flags.length > 0) ask.undo(turn.answer.id, "flag");
       else setFlagFor(turn.answer.id);
     },
     on,

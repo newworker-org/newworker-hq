@@ -4,7 +4,7 @@
 import { stepCost } from "../ui/money.js";
 import { Dot } from "./answer/Answer.js";
 import { inkOf } from "./answer/colours.js";
-import { KIND_WORDS, seconds, stepText } from "./format.js";
+import { KIND_WORDS, parts, seconds, stepText } from "./format.js";
 import { useAsk } from "./store.js";
 
 export function ProofView({ answerId, n }: { answerId: string; n: number }) {
@@ -15,7 +15,8 @@ export function ProofView({ answerId, n }: { answerId: string; n: number }) {
     return <p className="leading-normal text-grey-6">Bu kaynak bulunamadı.</p>;
   }
   const ink = inkOf(answer, n);
-  const statement = answer.known.find((k) => k.sources.includes(n))?.sentence;
+  // Only a claim with facts is "checked": a Yorum line that names the source is never shown here.
+  const statement = parts(answer).bilinen.find((k) => k.sources.includes(n))?.sentence;
   // The paper (preview "Cevap", paper open): the document, its kind, the quote under a rule in the
   // document's colour, and the claim it holds up.
   return (

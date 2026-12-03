@@ -143,7 +143,7 @@ export function Actions({
               {flagged ? (
                 // A flag that stands is taken back from the same place.
                 <Menu.Item
-                  onClick={() => ask.undo(answer.id)}
+                  onClick={() => ask.undo(answer.id, "flag")}
                   className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"
                 >
                   <Icon name="flag" size={14} filled />

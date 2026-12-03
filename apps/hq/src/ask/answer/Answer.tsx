@@ -151,10 +151,7 @@ export function AnswerText({
                       }}
                       className="relative mx-px inline-grid h-[7px] w-[11px] cursor-pointer place-items-center align-[0.32em] after:absolute after:-inset-[9px] after:content-['']"
                     >
-                      <Dot
-                        fill={inkOf(answer, n).fill}
-                        className={lit === n ? "outline-1 outline-offset-2 outline-grey-6" : ""}
-                      />
+                      <Dot fill={inkOf(answer, n).fill} />
                     </button>
                   );
                 })}
