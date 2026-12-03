@@ -39,9 +39,11 @@ no_say_empty: true
 # Task A20r (off): the answer's shape. The answer prompt gets one line in place of the direct_answer line (both say the
 # same first sentence, so it is said once): the first sentence answers directly, in Turkish, under 200 characters, cited;
 # then at most three connected cited Turkish sentences; English put into Turkish with numbers, dates, units and names
-# kept; never a quote, a cut sentence, a table cell or a label; if the files do not say it, say so and stop. And a
-# sentence whose quote is in another language (English quote, Turkish sentence) is checked on numbers, dates, units,
-# hedges and names only: the word beside a number and denials are not compared for that pair. Free measure: page 20p.
+# kept; never a quote, a cut sentence, a table cell or a label; if the files do not say it, say so and stop.
+# And a Turkish sentence whose every quote is English is held to its quotes only. Compared: numbers, dates (English
+# month names read), money, scale, percent and weight units, names, the unit word after a number when either side
+# names a known one (years, km, MW, people, trucks...), about / at least / at most, rise or fall, denies or not.
+# Not compared: any other word beside a number, which verb is denied. Free measure 20p; review reports/r20r-review.md.
 answer_shape: false
 # Task O1 (off at 0): a paper that names the Brain's own company is lifted by this much in the passage mix, a paper that
 # names nobody by half of it, a paper of another firm by nothing; a question that names a firm lifts that firm's papers.

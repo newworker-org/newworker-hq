@@ -906,71 +906,257 @@ function holdFact(f: FactText): Held {
 
 // ---------- another language (task A20r) ----------
 
-/** English denials, plain: "not", "no", "never", "none", "neither", "nor", "without", "cannot", and "-n't". */
+/**
+ * English denials: "not", "no", "never", "none", "neither", "nor", "without", "cannot", "-n't", and the verbs and
+ * words that say a thing did not happen ("failed", "unable", "lacks", "refused", "rejected", "nothing", "zero").
+ */
 const ENGLISH_DENIAL =
-  /(?:^|[^\p{L}])(?:not|no|never|none|neither|nor|without|cannot)(?![\p{L}])|\p{L}n['’]t(?![\p{L}])/iu;
+  /(?:^|[^\p{L}])(?:not|no|never|none|neither|nor|without|cannot|fail|fails|failed|failing|unable|lack|lacks|lacked|lacking|refuse|refuses|refused|reject|rejects|rejected|nothing|nobody|zero)(?![\p{L}])|\p{L}n['’]t(?![\p{L}])/iu;
 
-/** English words that make a number approximate or a limit. Broad on purpose, like HEDGES. */
-const ENGLISH_HEDGES =
-  /^(about|approximately|approx|around|nearly|almost|roughly|circa|ca|some|estimated|up|over|under|above|below|more|less|fewer|least|most|than|maximum|minimum|max|min|exceeding|exceeds|exceed|beyond|upto|until|highest|lowest)$/;
-
-/** The words of English and of Turkish that tell the two apart. Small, common words only. */
+/** The words of English that tell it apart. Small, common words only. */
 const ENGLISH_WORDS = new Set(
-  "the and of to in is was for with by on are were that from as at be has have its this which an or not will been".split(
+  "the and of to in is was for with by on are were that from as at be has have had its this which an or not will been than more it they their he she his her can would also but all per".split(
     " ",
   ),
 );
+/** Common Turkish words with no Turkish letter. */
 const TURKISH_WORDS = new Set(
   "ve bir bu ile olarak de da ki olan daha gibi ise veya icin olup sonra kadar yili yilinda".split(
     " ",
   ),
 );
 
+/** A Turkish ending after an apostrophe ("Lojistik'in") is no English "in". */
+const withoutEndings = (text: string) => text.replace(/['’][\p{L}]+/gu, "");
+
 /**
- * Task A20r: the language of a text, by code: "tr", "en", or null when it cannot tell. A word with a Turkish letter
- * (ç ğ ı ö ş ü İ) or a common Turkish word counts for Turkish; a common English word for English. Two English words
- * or more, and more than the Turkish count, make English; more Turkish than English makes Turkish.
+ * Task A20r: Turkish and English words of a text, counted by code. "names" counts only capital-letter words with a
+ * Turkish letter (an English quote may name "Örnek Lojistik"); "tr" counts every other Turkish word. Plain lower
+ * case for English ("In" is "in").
+ */
+function languageCounts(text: string): { tr: number; names: number; en: number } {
+  let tr = 0;
+  let names = 0;
+  let en = 0;
+  for (const raw of wordsOf(withoutEndings(text))) {
+    if (TURKISH_WORDS.has(plain(raw))) tr += 1;
+    else if (/[çğıöşüÇĞİÖŞÜ]/u.test(raw)) {
+      if (/^\p{Lu}/u.test(raw)) names += 1;
+      else tr += 1;
+    } else if (ENGLISH_WORDS.has(raw.toLowerCase())) en += 1;
+  }
+  return { tr, names, en };
+}
+
+/**
+ * Task A20r: the language of a text, by code: "en" only with two English words or more and no Turkish word at all
+ * (a Turkish name aside); "tr" with more Turkish words and names than English words; else null. A text with both (a
+ * bilingual table, an English note in a Turkish report) is never "en", so it keeps every check.
  */
 export function textLanguage(text: string): "tr" | "en" | null {
-  let tr = 0;
-  let en = 0;
-  // A Turkish ending after an apostrophe ("Lojistik'in") is no English "in".
-  for (const raw of wordsOf(text.replace(/['’][\p{L}]+/gu, ""))) {
-    const low = lower(raw);
-    if (/[çğıöşüİ]/u.test(raw) || /[çğıöşü]/u.test(low) || TURKISH_WORDS.has(plain(raw))) tr += 1;
-    else if (ENGLISH_WORDS.has(low)) en += 1;
-  }
-  if (en >= 2 && en > tr) return "en";
-  if (tr > en) return "tr";
+  const { tr, names, en } = languageCounts(text);
+  if (tr === 0 && en >= 2) return "en";
+  if (tr + names > en) return "tr";
   return null;
 }
 
-/** Task A20r: two texts whose languages are both known and differ (a Turkish sentence from an English quote). */
-export function otherLanguage(sentence: string, quote: string): boolean {
-  const a = textLanguage(sentence);
-  const b = textLanguage(quote);
-  return a !== null && b !== null && a !== b;
+/** Task A20r: a Turkish sentence whose every cited quote, each read alone, is English. */
+export function otherLanguage(sentence: string, quotes: string | readonly string[]): boolean {
+  const list = typeof quotes === "string" ? [quotes] : quotes;
+  return (
+    textLanguage(sentence) === "tr" &&
+    list.length > 0 &&
+    list.every((q) => textLanguage(q) === "en")
+  );
 }
 
+const EN_MONTHS: Record<string, string> = {
+  January: "Ocak",
+  February: "Şubat",
+  March: "Mart",
+  April: "Nisan",
+  May: "Mayıs",
+  June: "Haziran",
+  July: "Temmuz",
+  August: "Ağustos",
+  September: "Eylül",
+  October: "Ekim",
+  November: "Kasım",
+  December: "Aralık",
+};
+const EN_MONTH = Object.keys(EN_MONTHS).join("|");
+
 /**
- * Task A20r: for each number of a text, whether it is hedged, in English or Turkish. Each hedge word belongs to the
- * number nearest to it, at most four words away; on a tie, to the one after it ("about 5", "yaklaşık 5"). The same
- * reading for the sentence and its quote, since the two languages put the hedge in different places. A number
- * written twice may be both.
+ * Task A20r: an English quote's month names in Turkish, so its dates read as dates: "March 15, 2024" and
+ * "15 March 2024" become "15 Mart 2024", "March 2024" becomes "Mart 2024". "May" only next to a number.
  */
-function hedgedNumbers(text: string): Map<string, Set<boolean>> {
-  const joined = text
-    .replace(NO_BREAK, " ")
-    .replace(/(\d)[\s](?=\d{3}(?!\d))/g, "$1")
-    .replace(/['’][\p{L}]+/gu, "");
-  const tokens = [...joined.matchAll(/(?<![\p{L}\p{N}])[-−]?\d+(?:[.,]\d+)*|\p{L}+/gu)].map((m) => {
-    const t = m[0];
-    if (/\d/.test(t)) return { num: numbersOf(t)[0] ?? null, hedge: false };
-    return { num: null, hedge: ENGLISH_HEDGES.test(lower(t)) || hedgesOf([t]) !== "" };
-  });
-  const hedged = new Set<number>();
+export function turkishMonths(text: string): string {
+  const tr = (m: string) => EN_MONTHS[m] as string;
+  return text
+    .replace(
+      new RegExp(`\\b(${EN_MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`, "gu"),
+      (_x, m: string, d: string, y: string) => `${d} ${tr(m)} ${y}`,
+    )
+    .replace(
+      new RegExp(
+        `(?<![\\d.,])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${EN_MONTH}),?\\s+(\\d{4})(?!\\d)`,
+        "gu",
+      ),
+      (_x, d: string, m: string, y: string) => `${d} ${tr(m)} ${y}`,
+    )
+    .replace(
+      new RegExp(`\\b(${EN_MONTH}),?\\s+(\\d{4})(?!\\d)`, "gu"),
+      (_x, m: string, y: string) => `${tr(m)} ${y}`,
+    )
+    .replace(new RegExp(`\\b(${EN_MONTH.replace("May|", "")})\\b`, "gu"), (m: string) => tr(m));
+}
+
+/** How a hedge word bends its number: about, at least or more (up), at most or less (down). */
+type Bend = "about" | "up" | "down";
+const EN_BEND: [RegExp, Bend][] = [
+  [/^(about|approximately|approx|around|nearly|almost|roughly|circa|ca|some|estimated)$/, "about"],
+  [/^(more|over|above|exceed|exceeds|exceeded|exceeding|beyond|least|minimum|min|plus)$/, "up"],
+  [/^(less|fewer|under|below|most|up|upto|maximum|max|until|within)$/, "down"],
+];
+const TR_BEND: [RegExp, Bend][] = [
+  [
+    /^(yaklasik\w*|civar\w*|tahmin\w*|takriben|neredeyse|nerdeyse|yakin\w*|dolay\w*|kusur\w*)$/,
+    "about",
+  ],
+  [/^(fazla\w*|uzeri\w*|ustu\w*|ustun\w*|askin|asan|asgari|minimum)$/, "up"],
+  [/^(az|altinda|altina|altindan|asmayan|azami|maksimum|kadar|varan)$/, "down"],
+];
+function bendOf(word: string, before: string | undefined): Bend | null {
+  const w = plain(word);
+  // "en az" is at least; "en fazla", "en çok" are at most.
+  if (before !== undefined && plain(before) === "en") {
+    if (w === "az") return "up";
+    if (w === "cok" || /^fazla/.test(w)) return "down";
+  }
+  for (const [re, b] of EN_BEND) if (re.test(word.toLowerCase())) return b;
+  for (const [re, b] of TR_BEND) if (re.test(w)) return b;
+  return null;
+}
+
+/** Units that only the word beside a number names, in both languages, by what they measure. */
+const TR_TAIL =
+  "(?:l[iu]k|d[ae]|t[ae]|d[iu]r|t[iu]r|[iu]nd[ae]|nd[ae]|[iu]n|s[iu]|l[ae]r|l[ae]|y[ae]|[iu]|[ae])*";
+const UNITS: [RegExp, string][] = [
+  [new RegExp(`^(?:yil|sene)${TR_TAIL}$|^years?$`), "year"],
+  [new RegExp(`^ay${TR_TAIL}$|^months?$`), "month"],
+  [new RegExp(`^hafta${TR_TAIL}$|^weeks?$`), "week"],
+  [new RegExp(`^gun${TR_TAIL}$|^days?$`), "day"],
+  [new RegExp(`^saat${TR_TAIL}$|^hours?$`), "hour"],
+  [new RegExp(`^dakika${TR_TAIL}$|^minutes?$`), "minute"],
+  [new RegExp(`^(?:km|kilometre|kilometer)${TR_TAIL}$|^(?:kilometres|kilometers)$`), "km"],
+  [new RegExp(`^(?:m|metre|meter)${TR_TAIL}$|^(?:metres|meters)$`), "m"],
+  [/^(?:cm|mm|m2|m3|km2|ha)$/, "same"],
+  [new RegExp(`^(?:metrekare|hektar|donum)${TR_TAIL}$|^(?:hectares?|square)$`), "area"],
+  [new RegExp(`^(?:litre|liter)${TR_TAIL}$|^(?:litres|liters|l)$`), "litre"],
+  [/^(?:w|kw|mw|gw|tw|wh|kwh|mwh|gwh|twh|kva|mva)$/, "same"],
+  [
+    new RegExp(
+      `^(?:kisi|calisan|personel|isci)${TR_TAIL}$|^(?:people|persons?|employees?|staff|workers?|personnel)$`,
+    ),
+    "person",
+  ],
+  [new RegExp(`^(?:adet|parca)${TR_TAIL}$|^(?:units?|pieces?|items?)$`), "piece"],
+  [new RegExp(`^puan${TR_TAIL}$|^(?:points?|bps|basis)$`), "point"],
+  [new RegExp(`^yuzde${TR_TAIL}$|^(?:percent|per|pct)$`), "pct"],
+  [
+    new RegExp(
+      `^(?:kamyon|tir|arac|gemi|ucak|magaza|sube|musteri|urun|proje|ulke|sehir|tesis|fabrika|depo)${TR_TAIL}$`,
+    ),
+    "noun-tr",
+  ],
+  [
+    /^(?:trucks?|lorry|lorries|vehicles?|ships?|vessels?|planes?|aircraft|stores?|shops?|branch|branches|customers?|clients?|products?|projects?|countries|country|cities|city|plants?|factories|factory|warehouses?|depots?)$/,
+    "noun-en",
+  ],
+];
+const NOUNS: Record<string, string> = {
+  kamyon: "truck",
+  tir: "truck",
+  truck: "truck",
+  lorry: "truck",
+  lorrie: "truck",
+  arac: "vehicle",
+  vehicle: "vehicle",
+  gemi: "ship",
+  ship: "ship",
+  vessel: "ship",
+  ucak: "plane",
+  plane: "plane",
+  aircraft: "plane",
+  magaza: "store",
+  store: "store",
+  shop: "store",
+  sube: "branch",
+  branch: "branch",
+  branche: "branch",
+  musteri: "customer",
+  customer: "customer",
+  client: "customer",
+  urun: "product",
+  product: "product",
+  proje: "project",
+  project: "project",
+  ulke: "country",
+  countrie: "country",
+  country: "country",
+  sehir: "city",
+  citie: "city",
+  city: "city",
+  tesis: "plant",
+  plant: "plant",
+  fabrika: "factory",
+  factorie: "factory",
+  factory: "factory",
+  depo: "warehouse",
+  warehouse: "warehouse",
+  depot: "warehouse",
+};
+function unitOf(word: string): string | null {
+  const low = word.toLowerCase().replace("²", "2").replace("³", "3");
+  const w = plain(low);
+  for (const [re, kind] of UNITS) {
+    if (!re.test(kind === "noun-en" || kind === "same" ? low : w)) continue;
+    if (kind === "same") return low;
+    if (kind === "noun-tr") {
+      const stem = Object.keys(NOUNS).find((k) => w.startsWith(k));
+      return stem ? (NOUNS[stem] as string) : null;
+    }
+    if (kind === "noun-en") {
+      const one = low.replace(/(?:es|s)$/, "");
+      return NOUNS[one] ?? NOUNS[low] ?? NOUNS[low.replace(/s$/, "")] ?? null;
+    }
+    return kind;
+  }
+  return null;
+}
+/** Words passed over between a number and its unit: scale and money words, hedges, and a few small words. */
+const PASS_OVER = new Set("or and to of ve ile ila a an the".split(" "));
+
+type Mark = { bend: string; unit: string | null };
+
+/**
+ * Task A20r: each number of a text with how it is hedged (each hedge word belongs to the number nearest to it, at
+ * most four words away, on a tie the one after it) and the unit word after it, in English or Turkish. The same
+ * reading for the sentence and its quote. A number written twice has two marks.
+ */
+function numberMarks(text: string): Map<string, Mark[]> {
+  const joined = withoutEndings(
+    text.replace(NO_BREAK, " ").replace(/(\d)[\s](?=\d{3}(?!\d))/g, "$1"),
+  );
+  type Tok = { num: string | null; word: string };
+  const tokens: Tok[] = [
+    ...joined.matchAll(/(?<![\p{L}\p{N}])[-−]?\d+(?:[.,]\d+)*|[\p{L}²³\d]+|%/gu),
+  ].map((m) => ({ num: /^[-−]?\d/.test(m[0]) ? (numbersOf(m[0])[0] ?? null) : null, word: m[0] }));
+  const bends = new Map<number, Set<Bend>>();
   for (const [j, t] of tokens.entries()) {
-    if (!t.hedge) continue;
+    if (t.num) continue;
+    const bend = bendOf(t.word, tokens[j - 1]?.word);
+    if (bend === null) continue;
     let left = -1;
     for (let i = j - 1; i >= 0 && j - i <= 4; i--) {
       if (tokens[i]?.num) {
@@ -986,13 +1172,105 @@ function hedgedNumbers(text: string): Map<string, Set<boolean>> {
       }
     }
     const to = right >= 0 && (left < 0 || right - j <= j - left) ? right : left;
-    if (to >= 0) hedged.add(to);
+    if (to >= 0) bends.set(to, (bends.get(to) ?? new Set()).add(bend));
   }
-  const out = new Map<string, Set<boolean>>();
+  const out = new Map<string, Mark[]>();
   for (const [i, t] of tokens.entries()) {
-    if (t.num) out.set(t.num, (out.get(t.num) ?? new Set()).add(hedged.has(i)));
+    if (!t.num) continue;
+    let unit: string | null = tokens[i - 1]?.word === "%" ? "pct" : null;
+    if (unit === null && tokens[i - 1] && plain(tokens[i - 1]?.word ?? "") === "yuzde")
+      unit = "pct";
+    for (let k = i + 1; unit === null && k < tokens.length && k <= i + 4; k++) {
+      const w = tokens[k] as Tok;
+      if (w.num) break;
+      if (w.word === "%") {
+        unit = "pct";
+        break;
+      }
+      const u = unitOf(w.word);
+      if (u !== null) {
+        unit = u;
+        break;
+      }
+      const uw = unitWord(w.word);
+      if ((uw !== null && uw.currency !== "PCT") || PASS_OVER.has(w.word.toLowerCase())) continue;
+      if (bendOf(w.word, tokens[k - 1]?.word) !== null) continue;
+      break;
+    }
+    const mark = { bend: [...(bends.get(i) ?? [])].sort().join(",") || "none", unit };
+    out.set(t.num, [...(out.get(t.num) ?? []), mark]);
   }
   return out;
+}
+
+/** Words of rise and fall, by code: a sentence may not say a direction its quote does not. */
+const RISE =
+  /^(?:rose|rise|rises|risen|rising|increase|increased|increases|increasing|grew|grow|grows|grown|growing|climbed|gained|surged|jumped|artt\w*|artis\w*|artar\w*|artmis\w*|artan\w*|yukseldi\w*|yukselis\w*|yukselen\w*|yukselmis\w*|buyudu\w*|buyume\w*|buyuyen\w*)$/;
+const FALL =
+  /^(?:fell|fall|falls|fallen|falling|decrease|decreased|decreases|decreasing|declined|decline|declines|declining|dropped|drop|drops|shrank|shrunk|shrinks|plunged|azald\w*|azalis\w*|azalan\w*|azalmis\w*|dustu\w*|dusus\w*|dusen\w*|dusmus\w*|geriledi\w*|gerileme\w*|gerileyen\w*|daraldi\w*|daralma\w*|kuculdu\w*|kuculme\w*)$/;
+function directions(text: string): Set<"rise" | "fall"> {
+  const out = new Set<"rise" | "fall">();
+  for (const raw of wordsOf(withoutEndings(text))) {
+    const w = /[çğıöşü]/iu.test(raw) ? plain(raw) : raw.toLowerCase();
+    if (RISE.test(w)) out.add("rise");
+    else if (FALL.test(w)) out.add("fall");
+  }
+  return out;
+}
+
+/**
+ * Task A20r: what a sentence in another language than its fact may not change, beyond its numbers, dates, units of
+ * money, scale, percent and weight, and names (the general check): how each number is bent (about, at least, at
+ * most, or plain), the unit word after it when either side names a known one, a rise or fall, and a denial.
+ */
+function translatedProblem(
+  sentence: string,
+  said: Held,
+  fact: FactText,
+  held: Held,
+  shared: Shared,
+): Problem | null {
+  const theirMarks = numberMarks(fact.statement);
+  const ourMarks = numberMarks(sentence);
+  const pct = (a: Amount, m: Mark): Mark =>
+    a.currency === "PCT" && m.unit === null ? { ...m, unit: "pct" } : m;
+  for (const a of said.amounts) {
+    if (a.year || shared.numbers.has(a.num)) continue;
+    if (a.value !== null && shared.values.has(a.value)) continue;
+    const same = standsFor(a, held);
+    if (same.length === 0) continue;
+    const theirs = same.flatMap((b) => (theirMarks.get(b.num) ?? []).map((m) => pct(b, m)));
+    const ours = (ourMarks.get(a.num) ?? []).map((m) => pct(a, m));
+    if (theirs.length === 0 || ours.length === 0) continue;
+    if (!ours.some((o) => theirs.some((t) => t.bend === o.bend))) {
+      return no(
+        "hedge",
+        `the number ${a.num} is ${ours.map((o) => o.bend).join("/")} and in its fact (another language) ${theirs.map((t) => t.bend).join("/")}`,
+      );
+    }
+    if (!ours.some((o) => theirs.some((t) => t.bend === o.bend && t.unit === o.unit))) {
+      return no(
+        "unit",
+        `the number ${a.num} counts ${ours.map((o) => o.unit ?? "nothing named").join("/")} and in its fact (another language) ${theirs.map((t) => t.unit ?? "nothing named").join("/")}`,
+      );
+    }
+  }
+  const mine = directions(sentence);
+  const theirsDir = directions(fact.statement);
+  for (const d of mine) {
+    if (!theirsDir.has(d))
+      return no("other", `the sentence says a ${d} its fact (another language) does not`);
+  }
+  const factDenies = hasDenial(negationOf(fact.statement)) || ENGLISH_DENIAL.test(fact.statement);
+  if (hasDenial(negationOf(sentence)) !== factDenies) {
+    return no(
+      "other",
+      factDenies
+        ? "its fact (another language) denies and the sentence does not: a turned-around denial"
+        : "the sentence denies and its fact (another language) does not: a turned-around denial",
+    );
+  }
+  return null;
 }
 
 // ---------- the check ----------
@@ -1232,28 +1510,6 @@ function againstFact(
       );
     }
   }
-  // Task A20r: in another language the hedge words and the word beside a number cannot be compared. Whether the
-  // number is hedged at all can: "yaklaşık 5" needs "about 5", and a bare "5" needs a bare 5.
-  if (translated) {
-    const hedged = hedgedNumbers(fact.statement);
-    const mine = hedgedNumbers(sentence);
-    for (const a of said.amounts) {
-      if (a.year || shared.numbers.has(a.num)) continue;
-      if (a.value !== null && shared.values.has(a.value)) continue;
-      const same = standsFor(a, held);
-      if (same.length === 0) continue;
-      const theirs = new Set(same.flatMap((b) => [...(hedged.get(b.num) ?? [false])]));
-      const ours = [...(mine.get(a.num) ?? [false])];
-      if (!ours.some((h) => theirs.has(h))) {
-        return no(
-          "hedge",
-          ours.includes(true)
-            ? `the number ${a.num} has a hedge its fact (another language) does not have`
-            : `the number ${a.num} is hedged in its fact (another language) and the sentence dropped it`,
-        );
-      }
-    }
-  }
   // A hedge on a number belongs to it: the sentence and the fact carry the same hedges.
   for (const a of translated ? [] : said.amounts) {
     if (a.year || shared.numbers.has(a.num)) continue;
@@ -1297,20 +1553,8 @@ function againstFact(
     if (!held.caps.has(key))
       return no("other", `the name "${shown}" is not in its fact (as a name)`);
   }
-  // Task A20r: in another language the denied verbs cannot be compared; that the text denies can. A Turkish denial
-  // ("değil", "yok", "-madı", "-sız") needs an English one in its fact ("not", "no", "never", "without"), and back.
-  if (translated) {
-    const factDenies = hasDenial(negationOf(fact.statement)) || ENGLISH_DENIAL.test(fact.statement);
-    if (hasDenial(saidNeg) !== factDenies) {
-      return no(
-        "other",
-        factDenies
-          ? "its fact (another language) denies and the sentence does not: a turned-around denial"
-          : "the sentence denies and its fact (another language) does not: a turned-around denial",
-      );
-    }
-    return null;
-  }
+  // Task A20r: in another language the denied verbs are not compared word for word (translatedProblem does what can be).
+  if (translated) return translatedProblem(sentence, said, fact, held, shared);
   // A denial in one is in the other, and it sits on the same verbs.
   const factNeg = negationOf(fact.statement);
   for (const root of saidNeg.roots) {
@@ -1348,7 +1592,15 @@ export function sentenceMismatch(s: Sentence): Problem | null {
       `it names ${s.facts.length} facts and does not count them: a sentence names one fact`,
     );
   }
-  const held = s.facts.map(holdFact);
+  // Task A20r: an English fact's month names are read as Turkish ones, so its dates are dates.
+  const facts = s.translated
+    ? s.facts.map((f) => ({
+        ...f,
+        statement: turkishMonths(f.statement),
+        quote: f.quote === null || f.quote === undefined ? f.quote : turkishMonths(f.quote),
+      }))
+    : s.facts;
+  const held = facts.map(holdFact);
   let shared: Shared = { numbers: new Set(), values: new Set() };
 
   if (s.count !== undefined) {
@@ -1374,7 +1626,7 @@ export function sentenceMismatch(s: Sentence): Problem | null {
   }
   const saidNeg = negationOf(sentence);
   // Each fact the sentence names must hold all of it, except the count, the total and the parts.
-  for (const [i, fact] of s.facts.entries()) {
+  for (const [i, fact] of facts.entries()) {
     const found = againstFact(
       said,
       saidNeg,

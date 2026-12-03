@@ -3,7 +3,12 @@
 // src/work/cited-answer.ts, src/work/answer-check.ts or the switch.
 
 import { describe, expect, it } from "vitest";
-import { otherLanguage, sentenceMismatch, textLanguage } from "../src/work/answer-check.js";
+import {
+  otherLanguage,
+  sentenceMismatch,
+  textLanguage,
+  turkishMonths,
+} from "../src/work/answer-check.js";
 import {
   ANSWER_SHAPE,
   ANSWER_SYSTEM,
@@ -200,5 +205,88 @@ describe("a Turkish sentence from a Turkish quote, switch on", () => {
     ];
     expect(sentenceMismatch({ sentence: TR_OK, facts })?.kind).toBe("near_word");
     expect(sentenceMismatch({ sentence: TR_OK, facts, translated: true })).toBeNull();
+  });
+});
+
+// Review 20r (reports/r20r-review.md): each case passed before the fix, with the switch on.
+describe("review 20r: a translated sentence may not change what its quote says", () => {
+  const plant = (u: string) => `The plant of Örnek Enerji has a capacity of 40 ${u} since 2021.`;
+  const on = (body: string, sentence: string) => known(read(body, sentence, true));
+
+  it("is held to its quote only, not to the rest of the passage", () => {
+    const body =
+      "The revenue of Örnek Lojistik was 5 million dollars in 2023. The profit of Örnek Lojistik was 2 million dollars in 2022.";
+    const p = passage("p2", body);
+    const r = readCited(
+      [text("Örnek Lojistik'in 2022 geliri 2 milyon dolar oldu.", [cite(p, 0, 1)])],
+      [p],
+      [],
+      { countRule: false, answerShape: true },
+    );
+    expect(p.blocks.length).toBeGreaterThan(1);
+    expect(known(r)).toEqual([]);
+  });
+  it("keeps the unit beside a number: MW, years, tons, percent, trucks", () => {
+    expect(
+      on(plant("MW"), "Örnek Enerji'nin santrali 2021'den beri 40 MW kapasitelidir."),
+    ).toHaveLength(1);
+    expect(on(plant("MW"), "Örnek Enerji'nin santrali 2021'den beri 40 kW kapasitelidir.")).toEqual(
+      [],
+    );
+    const years = "The contract of Örnek Lojistik runs for 5 years and was signed in 2022.";
+    expect(
+      on(years, "Örnek Lojistik'in sözleşmesi 5 yıl sürüyor ve 2022'de imzalandı."),
+    ).toHaveLength(1);
+    expect(on(years, "Örnek Lojistik'in sözleşmesi 5 ay sürüyor ve 2022'de imzalandı.")).toEqual(
+      [],
+    );
+    const tons = "The trucks of Örnek Lojistik carried 5 thousand tons in 2023.";
+    expect(on(tons, "Örnek Lojistik'in kamyonları 2023'te 5 bin km yol yaptı.")).toEqual([]);
+    const pct = "The margin of Örnek Lojistik rose by 5 percent in 2023.";
+    expect(on(pct, "Örnek Lojistik'in marjı 2023'te yüzde 5 arttı.")).toHaveLength(1);
+    expect(on(pct, "Örnek Lojistik'in marjı 2023'te 5 puan arttı.")).toEqual([]);
+    const trucks = "Örnek Lojistik had 5 trucks in 2023.";
+    expect(on(trucks, "Örnek Lojistik'in 2023'te 5 kamyonu vardı.")).toHaveLength(1);
+    expect(on(trucks, "Örnek Lojistik'in 2023'te 5 gemisi vardı.")).toEqual([]);
+  });
+  it("keeps the bend of a number: more than, less than, at least, at most", () => {
+    const more = "Örnek Lojistik had more than 500 employees in 2023.";
+    expect(on(more, "Örnek Lojistik'in 2023'te 500'den fazla çalışanı vardı.")).toHaveLength(1);
+    expect(on(more, "Örnek Lojistik'in 2023'te 500'den az çalışanı vardı.")).toEqual([]);
+    const least = "Örnek Lojistik will hire at least 500 people in 2024.";
+    expect(on(least, "Örnek Lojistik 2024'te en az 500 kişi işe alacak.")).toHaveLength(1);
+    expect(on(least, "Örnek Lojistik 2024'te en fazla 500 kişi işe alacak.")).toEqual([]);
+  });
+  it("keeps a rise a rise, and a failure a failure", () => {
+    const rose = "The revenue of Örnek Lojistik rose by 5 percent in 2023.";
+    expect(on(rose, "Örnek Lojistik'in geliri 2023'te yüzde 5 arttı.")).toHaveLength(1);
+    expect(on(rose, "Örnek Lojistik'in geliri 2023'te yüzde 5 düştü.")).toEqual([]);
+    const failed = "Örnek Lojistik failed to reach its target of 5 million dollars in 2023.";
+    expect(on(failed, "Örnek Lojistik 2023'te 5 milyon dolarlık hedefine ulaştı.")).toEqual([]);
+    expect(on(failed, "Örnek Lojistik 2023'te 5 milyon dolarlık hedefine ulaşamadı.")).toHaveLength(
+      1,
+    );
+  });
+  it("a quote with any Turkish word is not English, so it keeps every check", () => {
+    const both =
+      "Örnek Lojistik'in kârı 2 milyon TL, satışları 5 milyon TL oldu. The profit of the company was 2 million TL and the sales were 5 million TL in the year.";
+    expect(textLanguage(both)).not.toBe("en");
+    expect(
+      textLanguage("Net satışlar (in thousands of TL, as reported in the IFRS statements): 5.000"),
+    ).not.toBe("en");
+    expect(otherLanguage("Şirketin kârı 5 milyon TL oldu.", [EN, both])).toBe(false);
+    expect(otherLanguage(TR_OK, [EN])).toBe(true);
+  });
+  it("reads an English month name as a date", () => {
+    expect(turkishMonths("signed on March 15, 2024 and on 2 May 2023")).toBe(
+      "signed on 15 Mart 2024 and on 2 Mayıs 2023",
+    );
+    const signed = "Örnek Lojistik signed the contract on 15 March 2024 for 5 million dollars.";
+    expect(
+      on(signed, "Örnek Lojistik sözleşmeyi 15 Mart 2024'te 5 milyon dolara imzaladı."),
+    ).toHaveLength(1);
+    expect(
+      on(signed, "Örnek Lojistik sözleşmeyi 16 Mart 2024'te 5 milyon dolara imzaladı."),
+    ).toEqual([]);
   });
 });

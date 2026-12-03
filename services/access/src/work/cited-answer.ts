@@ -375,7 +375,12 @@ export function readCited(
     // Task A20r, only with `answer_shape`: a sentence in another language than its quotes (Turkish from English) is
     // checked on its numbers, dates, units, names, hedged or not, and denies or not (answer-check.ts); and there a
     // name or a denial that does not match refuses, since nothing else is left to hold the sentence to its quote.
-    const translated = options.answerShape === true && otherLanguage(sentence, held);
+    const translated =
+      options.answerShape === true &&
+      otherLanguage(
+        sentence,
+        quotes.map((q) => q.text),
+      );
     if (translated) (counts as { translated: number }).translated += 1;
     const against = (text: string) =>
       sentenceMismatch({
@@ -395,7 +400,9 @@ export function readCited(
           ? "date"
           : "number";
     let found = against(held);
-    if (hard(found)) found = against(wide);
+    // A translated sentence is held to its quotes only: with the word beside a number not compared, a number or
+    // year from elsewhere in the passage would say nothing about what the quote says.
+    if (hard(found) && !translated) found = against(wide);
     // Task P10: a count is not written in a file. It passes when it equals the distinct rows the sentence cites,
     // and everything else in the sentence still passes the check.
     let countedRows: number | undefined;
@@ -409,7 +416,7 @@ export function readCited(
             ...(translated ? { translated: true } : {}),
           });
         let again = without(held);
-        if (hard(again)) again = without(wide);
+        if (hard(again) && !translated) again = without(wide);
         if (!hard(again)) {
           found = again;
           countedRows = citedRows(quotes);
