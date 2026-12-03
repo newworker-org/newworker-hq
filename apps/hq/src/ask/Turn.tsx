@@ -10,7 +10,7 @@ import { AnswerText } from "./answer/Answer.js";
 import { Actions, Sheet, Sources } from "./answer/Under.js";
 import { plain } from "./clean.js";
 import { FLAG_WORDS, parts, seconds, stepText } from "./format.js";
-import { type Ask, useAsk } from "./store.js";
+import { type Ask, LOST, useAsk } from "./store.js";
 import { type Answer, NOT_KNOWN, type Turn as TurnData } from "./types.js";
 import { foldLine, Working } from "./Working.js";
 
@@ -189,15 +189,17 @@ export function Turn({
         // The wait for this answer ran out: nothing runs the loop on a timer, so it may never come.
         <div className="grid justify-items-start gap-3">
           <p role="alert" className="text-[18px] leading-[1.62]">
-            Cevap gelmedi.
+            {turn.lost === undefined ? "Cevap gelmedi." : LOST[turn.lost]}
           </p>
-          <button
-            type="button"
-            onClick={() => ask.retry(answer.id)}
-            className="cursor-pointer bg-grey-2 px-3.5 py-2 text-[14px] text-paper hover:bg-grey-3"
-          >
-            Tekrar dene
-          </button>
+          {turn.lost === undefined && (
+            <button
+              type="button"
+              onClick={() => ask.retry(answer.id)}
+              className="cursor-pointer bg-grey-2 px-3.5 py-2 text-[14px] text-paper hover:bg-grey-3"
+            >
+              Tekrar dene
+            </button>
+          )}
         </div>
       ) : failed ? (
         <div className="grid justify-items-start gap-3">
