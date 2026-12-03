@@ -105,6 +105,8 @@ describe("with Cloudflare Access", () => {
     expect(reply.status).toBe(200);
     expect(meReply.parse(reply.json)).toEqual({
       person: { id: person.id, name: "Örnek Kurucu", email: person.email, role: "founder" },
+      // Since 0013: our own Brain, for Home. The seed makes it.
+      own_brain: { slug: "newworker", name: "newworker" },
     });
 
     // The cookie: "__Host-", Secure, HttpOnly, SameSite=Lax, the whole site, 12 hours.
