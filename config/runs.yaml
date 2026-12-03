@@ -16,3 +16,5 @@ runs:
   # The total cap for S4 is 3 dollars. Nothing here is spent until Muhammed answers his money card.
   s4-stage1: 0.6
   s4-stage2: 2.4
+  # Three search methods at size (task S20): one pass of 272 rewrite calls and 272 made-up-answer calls, about 0.15 dollars.
+  s20: 0.55
