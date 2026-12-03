@@ -105,20 +105,27 @@ export async function passageTexts(
   );
 }
 
-/** Gives each row its meaning. A row of another Brain is not touched. Answers how many rows changed. */
+/**
+ * Gives each row its meaning. A row of another Brain is not touched. Answers how many rows changed.
+ * "line" is the build of the line of context that made the vectors (passages only, migration 0014); null, the
+ * default, says they were made without it. A fact has no such column.
+ */
 export async function writeMeanings(
   tx: Tx,
   brainId: string,
   kind: MeaningKind,
   rows: { id: string; vector: string }[],
+  line: string | null = null,
 ): Promise<number> {
   const table = TEXT[kind].table;
+  const set =
+    kind === "passages" ? "meaning = $3::vector, meaning_line = $4::text" : "meaning = $3::vector";
   return inBrain(tx, brainId, async () => {
     let changed = 0;
     for (const r of rows) {
       const done = await tx.query<{ id: string }>(
-        `update ${table} set meaning = $3::vector where brain_id = $1 and id = $2 returning id::text`,
-        [brainId, r.id, r.vector],
+        `update ${table} set ${set} where brain_id = $1 and id = $2 returning id::text`,
+        kind === "passages" ? [brainId, r.id, r.vector, line] : [brainId, r.id, r.vector],
       );
       changed += done.length;
     }
