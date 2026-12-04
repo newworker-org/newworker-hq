@@ -306,7 +306,7 @@ export function createBrainMap(
     const P = D;
     P.areas.forEach((A, ai) => {
       const mine = P.things.filter((t) => t.area === ai);
-      const ball = P.holeBalls[ai];
+      const ball = P.emptyBalls[ai];
       const bodies = [
         ...mine.map((t) => ({ p: at(t.dot), r: t.r, w: Math.max(t.claims, 1) })),
         ...(ball ? [{ p: ball.p.map((x) => (x * 430) / P.radius) as Vec, r: ball.r, w: 1 }] : []),

@@ -153,8 +153,13 @@ describe("GET /api/brains/:slug/map", () => {
 
   it("holes are the questions of its kind without a live claim, counted per section", async () => {
     const brain = await made();
-    const questions = await asOwner<{ code: string; section_code: string; label: string }>(
-      "select code, section_code, label from question where brain_kind = 'company' order by code",
+    const questions = await asOwner<{
+      code: string;
+      section_code: string;
+      label: string;
+      body: string;
+    }>(
+      "select code, section_code, label, body from question where brain_kind = 'company' order by code",
     );
     expect(questions.length).toBeGreaterThan(1);
     const [answered, onlyClosed] = questions;
@@ -166,7 +171,8 @@ describe("GET /api/brains/:slug/map", () => {
       state: "closed",
     });
 
-    const map = mapReply.parse((await h.call(`/api/brains/${brain.slug}/map`)).json);
+    const raw = (await h.call(`/api/brains/${brain.slug}/map`)).json;
+    const map = mapReply.parse(raw);
     const codes = map.holes.map((x) => x.question_code);
     expect(codes).not.toContain(answered.code);
     expect(codes).toContain(onlyClosed.code);
@@ -181,7 +187,9 @@ describe("GET /api/brains/:slug/map", () => {
       expect(s.holes, s.code).toBe(map.holes.filter((x) => x.section_code === s.code).length);
     }
     // Never a question's body.
-    expect(JSON.stringify(map)).not.toContain('"body"');
+    // Checked on the raw reply: the zod parse would strip a stray key.
+    expect(JSON.stringify(raw)).not.toContain('"body"');
+    expect(JSON.stringify(raw)).not.toContain(onlyClosed.body);
   });
 
   it("our own Brain: phase null, its own kind's sections", async () => {

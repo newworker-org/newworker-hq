@@ -50,6 +50,7 @@ export function BrainMapView({ map: whole, view }: Props) {
   const toCard = useCallback(
     (dot: number) => {
       if (dot < 0) return -1;
+      if ((placed.dots.hole[dot] ?? -1) >= 0) return dot;
       if (placed.dots.level[dot] === 2 && (placed.dots.thing[dot] ?? -1) >= 0) {
         return placed.things[placed.dots.thing[dot] ?? 0]?.dot ?? dot;
       }
@@ -357,7 +358,7 @@ function DotCard({
   const area = placed.areas[areaIndex];
   const hole = (placed.dots.hole[dot] ?? -1) >= 0;
   const ti = placed.dots.thing[dot] ?? -1;
-  const thing = ti >= 0 ? placed.things[ti] : undefined;
+  const thing = ti >= 0 && !hole ? placed.things[ti] : undefined;
 
   const tied = thing
     ? placed.ties
@@ -410,7 +411,19 @@ function DotCard({
             "Bu yer henüz boş."
           ) : thing && thing.claims > 0 ? (
             <>
-              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi tutuyor.
+              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi tutuyor
+              {thing.holes > 0 ? (
+                <>
+                  , <b className="num font-medium text-paper">{fmt(thing.holes)}</b> boşluk.
+                </>
+              ) : (
+                "."
+              )}
+            </>
+          ) : thing && thing.holes > 0 ? (
+            <>
+              Henüz boş. <b className="num font-medium text-paper">{fmt(thing.holes)}</b> yer
+              bekliyor.
             </>
           ) : (
             "Henüz bilgi yok."

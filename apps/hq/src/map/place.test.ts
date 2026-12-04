@@ -65,7 +65,7 @@ function brainOf(areas: number, perArea: number, claimsOf: (i: number) => number
 function ballsOf(placed: Placed) {
   return [
     ...placed.things.map((t) => ({ area: t.area, p: t.p, r: t.r })),
-    ...placed.holeBalls.flatMap((b, area) => (b ? [{ area, p: b.p, r: b.r }] : [])),
+    ...placed.emptyBalls.flatMap((b, area) => (b ? [{ area, p: b.p, r: b.r }] : [])),
   ];
 }
 
@@ -100,13 +100,19 @@ describe("place", () => {
   it("rule 1: volume is count, so a ball's radius grows as the cube root of its claims", () => {
     const base = ballRadius(0);
     expect((ballRadius(8 * 27) - base) / (ballRadius(27) - base)).toBeCloseTo(2, 9);
-    for (const t of placed.things) expect(t.r).toBeCloseTo(ballRadius(t.claims), 9);
+    // The count is its claims and its empty places (rule 5).
+    for (const t of placed.things) expect(t.r).toBeCloseTo(ballRadius(t.claims + t.holes), 9);
     // One bilgi dot per bilgi (until a Brain passes MAX_DOTS), all inside their own ball.
     const k = worldScale(placed);
     for (const [i, t] of placed.things.entries()) {
       let count = 0;
       for (let d = 0; d < placed.dots.n; d++) {
-        if (placed.dots.thing[d] !== i || placed.dots.level[d] !== 2) continue;
+        if (
+          placed.dots.thing[d] !== i ||
+          placed.dots.level[d] !== 2 ||
+          (placed.dots.hole[d] ?? -1) >= 0
+        )
+          continue;
         count++;
         const p: Vec = [
           placed.dots.p[d * 3] ?? 0,
@@ -189,16 +195,51 @@ describe("place", () => {
     expect(tiedSum / tiedN).toBeLessThan(otherSum / otherN);
   });
 
-  it("rule 5: holes are outlines, one per unanswered question, in their own area", () => {
-    const holeDots = Array.from(placed.dots.hole).filter((h) => h >= 0);
-    expect(holeDots.length).toBe(sampleMap.holes.length);
+  it("rule 5: holes are outline slots on the outer shell of their area's thing balls", () => {
+    const k = worldScale(placed);
+    const at = (d: number): Vec => [
+      placed.dots.p[d * 3] ?? 0,
+      placed.dots.p[d * 3 + 1] ?? 0,
+      placed.dots.p[d * 3 + 2] ?? 0,
+    ];
+    // One outline per unanswered question, and no separate ball: every area here has things.
+    expect(Array.from(placed.dots.hole).filter((h) => h >= 0)).toHaveLength(sampleMap.holes.length);
+    expect(placed.emptyBalls.every((b) => b === null)).toBe(true);
     for (const h of placed.holes) {
-      expect(placed.dots.hole[h.dot]).toBeGreaterThanOrEqual(0);
-      expect(placed.dots.thing[h.dot]).toBe(-1);
+      const t = placed.things[h.thing] as Placed["things"][number];
+      // In a thing of its own area, inside that thing's ball.
+      expect(placed.dots.thing[h.dot]).toBe(h.thing);
+      expect(t.area).toBe(h.area);
       expect(placed.areas[h.area]?.code).toBe(
         sampleMap.holes.find((x) => x.question_code === h.question_code)?.section_code,
       );
+      const c: Vec = [t.p[0] * k, t.p[1] * k, t.p[2] * k];
+      const d = dist(at(h.dot), c);
+      expect(d).toBeLessThanOrEqual(t.r * k + 1e-3);
+      // On the outside: no bilgi of the same ball sits farther out.
+      for (let b = 0; b < placed.dots.n; b++) {
+        if (placed.dots.thing[b] !== h.thing || placed.dots.level[b] !== 2) continue;
+        if ((placed.dots.hole[b] ?? -1) >= 0) continue;
+        expect(dist(at(b), c)).toBeLessThanOrEqual(d + 1e-3);
+      }
     }
+    // The holes are counted in the ball: a thing with holes is bigger than its claims alone.
+    const holder = placed.things.find((t) => t.holes > 0) as Placed["things"][number];
+    expect(holder.r).toBeGreaterThan(ballRadius(holder.claims));
+    // Dealt in turn, biggest first: in each area no thing has two more holes than another.
+    for (const [a] of placed.areas.entries()) {
+      const counts = placed.things.filter((t) => t.area === a).map((t) => t.holes);
+      if (counts.length) expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("rule 5: an area with holes and no thing gets one ball of outlines only", () => {
+    const map = brainOf(3, 2, () => 10);
+    const lonely = { ...map, things: map.things.filter((t) => t.section_code !== "C") };
+    const p = place(lonely);
+    expect(p.emptyBalls[2]).not.toBeNull();
+    const hole = p.holes.find((h) => h.area === 2);
+    expect(hole?.thing).toBe(-1);
   });
 
   it("colours the areas with the six data tokens by pos", () => {

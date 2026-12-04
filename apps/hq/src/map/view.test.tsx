@@ -108,7 +108,11 @@ describe("the dot card", () => {
     const founder = thing("Örnek Kurucu");
     const card = await screen.findByRole("region", { name: "Örnek Kurucu" });
     expect(card.textContent).toContain(areaName("R"));
-    expect(card.textContent).toContain(`${founder.claims} bilgi tutuyor.`);
+    expect(card.textContent).toContain(
+      founder.holes
+        ? `${founder.claims} bilgi tutuyor, ${founder.holes} boşluk.`
+        : `${founder.claims} bilgi tutuyor.`,
+    );
     expect(card.textContent).toContain("Bağlı olduğu");
     expect(
       within(card)
