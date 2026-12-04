@@ -22,23 +22,24 @@ export const PHASE_LIST: readonly Phase[] = ["P0", "P1", "P2", "P3", "P4", "P5"]
 
 /**
  * The phase colours. The app has no phase tokens, so each phase takes the nearest brand colour to
- * the preview's: P0 grey, then the muted data colours. (call) Written out whole so Tailwind sees them.
+ * the preview's: P0 grey-5, P1 data-1, P2 data-3, P3 data-2, P5 data-5 are the preview's own colours;
+ * P4's light green has no token, so it takes data-4. (call) Written out whole so Tailwind sees them.
  */
 export const PHASE_FILL: Record<Phase, string> = {
   P0: "border-grey-5 bg-grey-5",
-  P1: "border-data-2 bg-data-2",
-  P2: "border-data-5 bg-data-5",
-  P3: "border-data-6 bg-data-6",
+  P1: "border-data-1 bg-data-1",
+  P2: "border-data-3 bg-data-3",
+  P3: "border-data-2 bg-data-2",
   P4: "border-data-4 bg-data-4",
-  P5: "border-data-3 bg-data-3",
+  P5: "border-data-5 bg-data-5",
 };
 export const PHASE_TEXT: Record<Phase, string> = {
   P0: "text-grey-5",
-  P1: "text-data-2",
-  P2: "text-data-5",
-  P3: "text-data-6",
+  P1: "text-data-1",
+  P2: "text-data-3",
+  P3: "text-data-2",
   P4: "text-data-4",
-  P5: "text-data-3",
+  P5: "text-data-5",
 };
 
 /**

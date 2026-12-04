@@ -25,7 +25,7 @@ export const STATE_WORD: Record<FieldState, string> = {
 const STATE_MARK: Record<FieldState, string> = {
   found: "border border-grey-5",
   ours: "bg-grey-5",
-  confirmed: "bg-data-3",
+  confirmed: "bg-data-5",
 };
 
 function StateMark({ state }: { state: FieldState }) {
@@ -144,10 +144,7 @@ export function CompanyWindow({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-night opacity-80" />
-        <Dialog.Popup
-          aria-label="Şirket kartı"
-          className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(760px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none"
-        >
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(760px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none">
           {card ? (
             <Body name={name} card={card} view={view} />
           ) : (

@@ -90,13 +90,18 @@ describe("Brains", () => {
 });
 
 describe("one Brain", () => {
-  it("a row opens it: name, state, counts, its Map, its name in the tab", async () => {
+  it("a row opens it: name, its frame of a public Brain, its Map, its name in the tab", async () => {
     const { user } = open("/brains");
     await user.click(await screen.findByRole("link", { name: "Örnek Danışmanlık" }));
     await waitFor(() => expect(h1()).toBe("Örnek Danışmanlık"));
     expect(document.title).toBe("Örnek Danışmanlık · HQ");
-    expect(screen.getByText("HEDEF")).toBeTruthy();
-    expect(screen.getByText("11", { selector: "b" }).parentElement?.textContent).toBe("11 bilgi");
+    // A company Brain without a phase is drawn as a public Brain: the chip and the public tabs.
+    expect(screen.getByText("Dış Beyin")).toBeTruthy();
+    expect(
+      within(screen.getByRole("navigation", { name: "Beynin sekmeleri" }))
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Harita", "Rapor", "Kaynaklar", "Paylaş"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     // Inside a Brain the row of places marks Beyinler.

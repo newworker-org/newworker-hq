@@ -148,12 +148,16 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
     }))`);
 
   const open = async () => {
-    // "Sor" opens the panel, as a touch does.
-    await run(`document.querySelector('button[aria-label="Sor"]').click()`);
+    // `,` is "Sor": it opens the panel on every page (the top bar has no Sor button since frame round 3).
+    await run(
+      `document.activeElement?.blur(); document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", bubbles: true }))`,
+    );
     await sleep(700);
   };
 
-  const pages = ["/", "/brains/ornek-danismanlik", "/brains", "/live"];
+  // A Brain (Home is our own) fills the whole width since frame round 3: its bar and Map have no
+  // page middle, so only the pages with one are measured here.
+  const pages = ["/brains", "/live"];
   const widths: [number, number][] = [
     [1600, 0],
     [1920, 320],

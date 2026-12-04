@@ -294,8 +294,13 @@ describe("the source", () => {
     // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
+    // Frame round 3 adds three: our own Brain's live square in the Brain bar and in the Brain menu
+    // (alive), and the yellow corner of the company card drawing (the approved drawing, call 3).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
+      "frame/BrainBar.tsx:61",
+      "frame/BrainBar.tsx:72",
+      "frame/BrainBar.tsx:135",
       "ui/bits.tsx:31",
     ]);
   });

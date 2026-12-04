@@ -145,11 +145,13 @@ describe("signing out from the menu", () => {
 
 describe("the frame", () => {
   const places = [
-    ["/", "Örnek Şirket", "Ana sayfa · HQ", "Ana sayfa"],
-    ["/?x=1", "Örnek Şirket", "Ana sayfa · HQ", "Ana sayfa"],
+    ["/", "Örnek Şirket", "Bugün · HQ", "Bugün"],
+    ["/?x=1", "Örnek Şirket", "Bugün · HQ", "Bugün"],
     ["/brains", "Brains", "Brains · HQ", "Beyinler"],
     ["/brains/", "Brains", "Brains · HQ", "Beyinler"],
-    ["/live", "Live", "Live · HQ", "Canlı"],
+    ["/live", "Live", "Live · HQ", "Geçmiş"],
+    ["/teams", "Ekipler", "Ekipler · HQ", "Ekipler"],
+    ["/rules", "Kurallar", "Kurallar · HQ", "Kurallar"],
   ] as const;
 
   it.each(places)(
@@ -175,16 +177,32 @@ describe("the frame", () => {
     },
   );
 
-  it("the bar's row of places holds only screens that exist, at the preview's 56 px", async () => {
+  it("the bar's row of places is frame round 3's five, at 56 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.className).toContain("h-14");
     const nav = within(within(banner).getByRole("navigation", { name: "Yerler" }));
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Ana sayfa", "/"],
+      ["Bugün", "/"],
       ["Beyinler", "/brains"],
-      ["Canlı", "/live"],
+      ["Ekipler", "/teams"],
+      ["Geçmiş", "/live"],
+      ["Kurallar", "/rules"],
     ]);
+    // No ask field, no Sor and no key button in the top bar: search (Git) and the account mark.
+    expect(within(banner).queryByRole("textbox")).toBeNull();
+    expect(within(banner).queryByRole("button", { name: /^Sor/ })).toBeNull();
+    expect(within(banner).getByRole("button", { name: /^Git/ })).toBeTruthy();
+    expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
+  });
+
+  it.each([
+    ["/teams", "Ekipler"],
+    ["/rules", "Kurallar"],
+  ])("%s is a quiet page until its set comes", async (address, name) => {
+    open(address);
+    await headingIs(name);
+    expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
   });
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(
@@ -200,7 +218,7 @@ describe("the frame", () => {
     },
   );
 
-  it.each(["/agents", "/queue", "/rules", "/brains/ornek-yok/report"])(
+  it.each(["/agents", "/queue", "/brains/ornek-yok/report"])(
     "%s is no place any more",
     async (address) => {
       open(address);
@@ -227,13 +245,17 @@ describe("the frame", () => {
 });
 
 describe("Home", () => {
-  it("is our own Brain, with its counts", async () => {
+  it("is our own Brain, with the live square and the Map's health line", async () => {
     open("/");
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
-    expect(screen.getByText("12", { selector: "b" }).parentElement?.textContent).toBe("12 bilgi");
-    expect(screen.getByText("3", { selector: "b" }).parentElement?.textContent).toBe("3 eksik");
+    expect(screen.getByRole("img", { name: "Çalışıyor" })).toBeTruthy();
+    await waitFor(() =>
+      expect(document.querySelector("[data-health]")?.textContent).toMatch(
+        /^[\d.]+ bilgi · [\d.]+ bağ · [\d.]+ boşluk$/,
+      ),
+    );
     // Task C3a: the Brain header is Turkish. Page 5a: Home shows our Brain's Map.
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/claims?|gaps?|No cloud/);
@@ -243,13 +265,13 @@ describe("Home", () => {
     const others = sample.brains.filter((b) => b.kind !== "own");
     open("/", { ...signedIn, "GET /api/brains": [200, { brains: others }] });
     expect(await screen.findByText("Kendi Beynimiz henüz burada değil.")).toBeTruthy();
-    await headingIs("Ana sayfa");
+    await headingIs("Bugün");
   });
 
   it("has its heading while it waits, and Try again asks again", async () => {
     const { user, replies, count } = open("/", { ...signedIn, "GET /api/brains": [500, "no"] });
     expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
-    await headingIs("Ana sayfa");
+    await headingIs("Bugün");
     replies["GET /api/brains"] = [200, { brains: sample.brains }];
     await user.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
     await waitFor(() =>

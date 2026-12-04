@@ -24,6 +24,15 @@ export function AskBar({ slug, name }: { slug: string; name: string }) {
   }, [brain, slug, send]);
 
   const column = panel.state.open && panel.state.current?.kind === "conversation";
+  // When the column closes, a focus that fell to the page's body comes back to the open button.
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasColumn = useRef(column);
+  useEffect(() => {
+    const closed = wasColumn.current && !column;
+    wasColumn.current = column;
+    const active = document.activeElement;
+    if (closed && (active === null || active === document.body)) opener.current?.focus();
+  }, [column]);
   if (column) return null;
 
   const pick = () => {
@@ -62,7 +71,9 @@ export function AskBar({ slug, name }: { slug: string; name: string }) {
         className="min-w-0 flex-1 border-0 bg-transparent text-[14px] text-paper outline-none placeholder:text-grey-5"
       />
       <button
+        ref={opener}
         type="button"
+        data-sor=""
         aria-label={panel.state.ready ? "Sor: aç, cevap hazır" : "Sor: aç"}
         onClick={openColumn}
         className="group relative grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"

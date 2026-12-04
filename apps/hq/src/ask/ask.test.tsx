@@ -25,7 +25,6 @@ afterEach(() => {
 });
 
 const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
-const sor = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ });
 const field = () => screen.getByRole("textbox", { name: "Beyin'e sor" });
 const send = () => screen.getByRole("button", { name: "Gönder" });
 const panelAt = (name: string) => `/brains?ask=${name}&open=1`;
@@ -490,7 +489,8 @@ describe("the place is kept (acceptance 2 and 3)", () => {
     fireEvent.scroll(scroller());
     await user.keyboard("{Escape}{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    expect(document.activeElement).toBe(sor());
+    // Off the Brain pages there is no Sor button (frame round 3): the focus leaves the closed panel.
+    expect(side().contains(document.activeElement)).toBe(false);
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(scroller().scrollTop).toBe(1234);
