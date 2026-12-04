@@ -78,14 +78,16 @@ describe("the tokens", () => {
 
   it("are the colours of design/README.md, all of them and no other", () => {
     const approved = new Set(colours(section));
-    expect(approved.size).toBe(17);
+    expect(approved.size).toBe(21);
     expect([...allowed].sort()).toEqual([...approved].sort());
   });
 
-  it("are the brand names: night, paper, yellow, grey 1 to 7, risk, data 1 to 6", () => {
+  it("are the brand names: night, paper, yellow, grey 1 to 7, risk, data 1 to 6, doc 1 to 4", () => {
     const names = ["night", "paper", "yellow", "risk"];
     for (let i = 1; i <= 7; i++) names.push(`grey-${i}`);
     for (let i = 1; i <= 6; i++) names.push(`data-${i}`);
+    // The document colours keep the first data set, so the Ask look did not change (page 5a).
+    for (let i = 1; i <= 4; i++) names.push(`doc-${i}`);
     expect([...tokens.keys()].sort()).toEqual(names.sort());
   });
 
@@ -107,9 +109,7 @@ describe("the tokens", () => {
       ]),
     );
     expect([...aliases.entries()].sort()).toEqual([...listed.entries()].sort());
-    expect([...aliases.keys()].sort()).toEqual(
-      ["ground", "ground-raised", "ground-hover", "doc-1", "doc-2", "doc-3", "doc-4"].sort(),
-    );
+    expect([...aliases.keys()].sort()).toEqual(["ground", "ground-raised", "ground-hover"].sort());
     for (const target of aliases.values()) expect(tokens.has(target)).toBe(true);
   });
 

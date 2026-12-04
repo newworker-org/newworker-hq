@@ -8,8 +8,10 @@
 //   3 Each area owns a cone of the sphere, with a clear gap to the next. The cone grows with the
 //     area's count.
 //   4 Tied things pull toward each other. Balls never overlap.
-//   5 Empty places (holes: questions no claim answers) are drawn as outlines, in a ball of their
-//     own at the rim of their area's cone.
+//   5 Empty places (holes: questions no claim answers) are outline slots in the balls of their
+//     area's things, counted in the ball's size, on its outer shell. An answer gives a hole only its
+//     area, so an area's holes are dealt to its things in turn, biggest first. An area with no
+//     thing gets one ball of outlines only.
 
 import type { MapReply } from "./types.js";
 
@@ -35,6 +37,8 @@ export type PlacedThing = {
   kind: string;
   area: number;
   claims: number;
+  /** Empty places dealt to this thing: outline slots in its ball. */
+  holes: number;
   /** Ties to other things: how many, and their weight (the sum of n). */
   ties: number;
   weight: number;
@@ -49,6 +53,8 @@ export type PlacedThing = {
 
 export type PlacedHole = {
   area: number;
+  /** The thing whose ball holds it, or -1 in an area with no thing. */
+  thing: number;
   question_code: string;
   label: string;
   dot: number;
@@ -62,7 +68,7 @@ export type Dots = {
   level: Uint8Array;
   /** The area's index, -1 for the centre. */
   area: Int16Array;
-  /** The thing's index, -1 for the centre and for holes. */
+  /** The thing's index (a hole's too), -1 for the centre and for holes of an area with no thing. */
   thing: Int32Array;
   /** The hole's index, -1 for anything else. */
   hole: Int32Array;
@@ -80,8 +86,8 @@ export type Placed = {
   /** Ties by thing index. */
   ties: { a: number; b: number; n: number }[];
   holes: PlacedHole[];
-  /** The hole ball of each area, by area index: its centre and radius, or null. */
-  holeBalls: ({ p: Vec; r: number } | null)[];
+  /** The outline-only ball of each area that has holes but no thing, by area index, else null. */
+  emptyBalls: ({ p: Vec; r: number } | null)[];
   dots: Dots;
 };
 
@@ -257,16 +263,32 @@ export function place(map: MapReply): Placed {
   );
   const cone = cones(sections.map((_, i) => (claimsPer[i] as number) + (holesPer[i] as number)));
 
-  // Rule 1: a ball's radius is the cube root of its count. Holes make one ball per area.
-  const bodies: Body[] = things.map((t) => ({
+  // Rule 5: each area's holes are dealt to its things in turn, biggest thing first.
+  const holesOf: (typeof holes)[] = things.map(() => []);
+  const emptyHoles: (typeof holes)[] = sections.map(() => []);
+  sections.forEach((s, a) => {
+    const mine = holes.filter((h) => h.section_code === s.code);
+    const takers = things
+      .map((t, i) => ({ t, i }))
+      .filter(({ t }) => t.section_code === s.code)
+      .sort((x, y) => y.t.claims - x.t.claims || x.i - y.i);
+    mine.forEach((h, k) => {
+      const taker = takers[k % Math.max(takers.length, 1)];
+      if (taker) holesOf[taker.i]?.push(h);
+      else emptyHoles[a]?.push(h);
+    });
+  });
+
+  // Rule 1: a ball's radius is the cube root of its count: its claims and its empty places.
+  const bodies: Body[] = things.map((t, i) => ({
     area: areaOf.get(t.section_code) as number,
-    r: ballRadius(t.claims),
+    r: ballRadius(t.claims + (holesOf[i]?.length ?? 0)),
     target: 0,
     p: [0, 0, 0],
   }));
   const holeBody: (Body | null)[] = sections.map((_, i) =>
-    (holesPer[i] as number) > 0
-      ? { area: i, r: ballRadius(holesPer[i] as number), target: 0, p: [0, 0, 0] }
+    (emptyHoles[i]?.length ?? 0) > 0
+      ? { area: i, r: ballRadius(emptyHoles[i]?.length ?? 0), target: 0, p: [0, 0, 0] }
       : null,
   );
   const all = [...bodies, ...holeBody.filter((b): b is Body => b !== null)];
@@ -332,6 +354,7 @@ export function place(map: MapReply): Placed {
   const per = Math.max(1, Math.ceil(totalClaims / MAX_DOTS));
   const dotsOf = (claims: number) => (claims === 0 ? 0 : Math.max(1, Math.round(claims / per)));
   const n = 1 + things.reduce((s, t) => s + 1 + dotsOf(t.claims), 0) + holes.length;
+  const placedHoles: PlacedHole[] = [];
   const k = SCALE / rMax;
   const dots: Dots = {
     n,
@@ -377,13 +400,31 @@ export function place(map: MapReply): Placed {
   const placedThings: PlacedThing[] = things.map((t, i) => {
     const b = bodies[i] as Body;
     const hub = add(b.p, 1, b.area, i, -1, 7 + 6 * Math.sqrt(t.claims / maxClaims));
-    fill(b.p, b.r, dotsOf(t.claims), hash(t.id), (p) => add(p, 2, b.area, i, -1, 3.5));
+    // The ball fills from the inside out: bilgi first, then its empty places on the outer shell.
+    const known = dotsOf(t.claims);
+    const empty = holesOf[i] ?? [];
+    fill(b.p, b.r, known + empty.length, hash(t.id), (p, slot) => {
+      const h = slot >= known ? empty[slot - known] : undefined;
+      if (!h) {
+        add(p, 2, b.area, i, -1, 3.5);
+        return;
+      }
+      const dot = add(p, 2, b.area, i, placedHoles.length, 3.5);
+      placedHoles.push({
+        area: b.area,
+        thing: i,
+        question_code: h.question_code,
+        label: h.label,
+        dot,
+      });
+    });
     return {
       id: t.id,
       name: t.name,
       kind: t.kind,
       area: b.area,
       claims: t.claims,
+      holes: empty.length,
       ties: degree[i] as number,
       weight: weight[i] as number,
       rank: rank[i] as number,
@@ -392,16 +433,16 @@ export function place(map: MapReply): Placed {
       dot: hub,
     };
   });
-  const placedHoles: PlacedHole[] = [];
+  // An area with holes and no thing: one ball of outlines only.
   sections.forEach((s, a) => {
     const b = holeBody[a];
     if (!b) return;
-    const mine = holes.filter((h) => h.section_code === s.code);
+    const mine = emptyHoles[a] ?? [];
     fill(b.p, b.r, mine.length, hash(s.code), (p, t) => {
       const h = mine[t];
       if (!h) return;
       const dot = add(p, 2, a, -1, placedHoles.length, 3.5);
-      placedHoles.push({ area: a, question_code: h.question_code, label: h.label, dot });
+      placedHoles.push({ area: a, thing: -1, question_code: h.question_code, label: h.label, dot });
     });
   });
 
@@ -422,7 +463,7 @@ export function place(map: MapReply): Placed {
     things: placedThings,
     ties,
     holes: placedHoles,
-    holeBalls: holeBody.map((b) => (b ? { p: b.p, r: b.r } : null)),
+    emptyBalls: holeBody.map((b) => (b ? { p: b.p, r: b.r } : null)),
     dots,
   };
 }
