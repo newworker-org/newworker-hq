@@ -9,6 +9,7 @@ import {
   askReply,
   brainReply,
   brainsReply,
+  cardReply,
   conversationsReply,
   countsReply,
   LIVE_CURSOR,
@@ -150,6 +151,11 @@ export const api = {
   map: async (slug: string) => {
     brainSlug(slug);
     return ask(mapReply, `/brains/${slug}/map`);
+  },
+  // The company card and the phase, for the Brain bar (page 5a, task 1).
+  card: async (slug: string) => {
+    brainSlug(slug);
+    return ask(cardReply, `/brains/${slug}/card`);
   },
   // The frame's count line: live facts and how many of them are checked.
   counts: async (slug: string) => {

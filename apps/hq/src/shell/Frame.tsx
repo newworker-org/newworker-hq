@@ -1,6 +1,6 @@
 // The frame on every page. Every edge has one owner:
-//   top     the bar, 56 px (preview ask-look-2): on a phone the Ask rail's button, the lockup, the
-//           row of places (desk), then Git, Sor, the keys and the person
+//   top     the bar, 56 px: on a phone the Ask rail's button, the lockup (the mark on a phone),
+//           the row of places (frame round 3), then search (Git) and the person
 //   bottom  the live strip (Strip.tsx)
 //   left and middle  the page's own content
 //   right   one side panel slot, shared by the conversation, a fact and Ayrıntılar (SidePanel.tsx)
@@ -11,11 +11,11 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { AskProvider } from "../ask/store.js";
-import { Lockup, Moved, Tip } from "../ui/bits.js";
+import { Lockup, Mark, Moved } from "../ui/bits.js";
 import { GitList } from "./GitList.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
-import { KeyboardProvider, useKeyboard } from "./keyboard.js";
+import { KeyboardProvider } from "./keyboard.js";
 import { LiveProvider } from "./liveFeed.js";
 import { PanelProvider, usePanel } from "./panel.js";
 import { RailProvider, useRail } from "./rail.js";
@@ -53,16 +53,25 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
   );
 }
 
-/** The row of places: only screens that exist. The current one is underlined in paper. */
+/**
+ * The row of places (frame round 3): Bugün, Beyinler, Ekipler, Geçmiş, Kurallar. The current one is
+ * underlined in paper. Until page 5b, Bugün is our own Brain and Geçmiş is the live list, as today;
+ * Ekipler and Kurallar say "sonraki sette".
+ */
 const PLACES = [
-  { to: "/", name: "Ana sayfa", exact: true },
+  { to: "/", name: "Bugün", exact: true },
   { to: "/brains", name: "Beyinler", exact: false },
-  { to: "/live", name: "Canlı", exact: true },
+  { to: "/teams", name: "Ekipler", exact: true },
+  { to: "/live", name: "Geçmiş", exact: true },
+  { to: "/rules", name: "Kurallar", exact: true },
 ] as const;
 
 function Places({ path }: { path: string }) {
   return (
-    <nav aria-label="Yerler" className="flex gap-1 max-desk:hidden">
+    <nav
+      aria-label="Yerler"
+      className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] max-desk:gap-0"
+    >
       {PLACES.map((place) => (
         <Link
           key={place.to}
@@ -70,7 +79,7 @@ function Places({ path }: { path: string }) {
           activeOptions={{ exact: place.exact, includeSearch: false }}
           // Asking happens in a Brain: on the Ask page Beyinler is underlined, as in the preview.
           data-here={place.to === "/brains" && path === "/ask" ? "" : undefined}
-          className="flex h-[34px] items-center border-y-2 border-transparent px-2.5 text-[14px] text-grey-5 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper data-[here]:border-b-paper data-[here]:text-paper"
+          className="flex h-[34px] flex-none items-center border-y-2 border-transparent px-2.5 text-[14px] whitespace-nowrap max-desk:px-2 text-grey-5 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper data-[here]:border-b-paper data-[here]:text-paper"
         >
           {place.name}
         </Link>
@@ -92,55 +101,6 @@ function RailButton() {
       className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 aria-expanded:text-paper desk:hidden"
     >
       <Icon name="menu" />
-    </button>
-  );
-}
-
-/** The key map's `?`, one of the four controls at rest. */
-function KeyMapButton() {
-  const { openKeyMap } = useKeyboard();
-  return (
-    <button
-      type="button"
-      aria-label="Tuşlar"
-      onClick={openKeyMap}
-      className="group relative flex h-7 flex-none cursor-pointer items-center gap-1.5 px-2 text-grey-6 hover:bg-grey-2"
-    >
-      <span aria-hidden="true" className="font-medium">
-        ?
-      </span>
-      <Tip name="Tuşlar" keys="?" />
-    </button>
-  );
-}
-
-/**
- * "Sor" (ask), key `,`: opens the panel, or lets go of it. It holds the "answer ready" mark while
- * the panel is closed, so there is one control for the panel, not two.
- */
-function SorButton() {
-  const { state, open, close, reopen } = usePanel();
-  const press = () => {
-    if (state.open) close();
-    else if (state.current !== null) reopen();
-    else open("conversation", { text: "" });
-  };
-  return (
-    <button
-      type="button"
-      data-sor=""
-      aria-pressed={state.open}
-      aria-label={state.ready ? "Sor: cevap hazır" : "Sor"}
-      onClick={press}
-      className="group relative flex h-7 flex-none cursor-pointer items-center gap-2 px-2 text-grey-6 hover:bg-grey-2 aria-pressed:bg-grey-3 aria-pressed:text-paper"
-    >
-      <Icon name="ask" />
-      <span className="max-desk:sr-only">Sor</span>
-      <Tip name="Sor" keys="," />
-      {state.ready && (
-        // The grey mark: an answer waits behind the closed panel.
-        <i aria-hidden="true" className="absolute top-0.5 right-0.5 size-1.5 bg-paper" />
-      )}
     </button>
   );
 }
@@ -177,15 +137,15 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
               aria-label="HQ, ana sayfa"
               className="-mx-2 flex h-7 flex-none items-center gap-3 px-2 hover:bg-grey-2"
             >
-              <Lockup />
+              <Lockup className="h-[19px] max-desk:hidden" />
+              <Mark className="size-[20px] desk:hidden" />
             </Link>
             <Places path={path} />
           </div>
           <div className="flex flex-none items-center gap-1 desk:gap-2">
+            {/* Search and the account mark only (frame round 3). Sor lives in the Brain, as one bar
+                at the bottom right; `,` still opens it anywhere, and `?` still opens the keys. */}
             <GitList />
-            {/* On the Ask page the conversation is the page: no "Sor" to open it beside. */}
-            {path !== "/ask" && <SorButton />}
-            <KeyMapButton />
             <PersonMenu person={person} out={out} />
           </div>
         </header>

@@ -11,6 +11,7 @@ import { AskPage } from "./ask/AskPage.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
+import { Rules, Teams } from "./places/Soon.js";
 import { Gate } from "./shell/Gate.js";
 
 const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
@@ -25,6 +26,8 @@ const routeTree = root.addChildren([
   brain,
   at("live", Live),
   at("ask", AskPage),
+  at("teams", Teams),
+  at("rules", Rules),
 ]);
 
 export function makeRouter(history?: RouterHistory) {
