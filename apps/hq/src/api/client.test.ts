@@ -121,3 +121,18 @@ it("signs out with a POST and reads where to go next", async () => {
   replies["POST /api/sign-out"] = [200, { next: "https://example.com/" }];
   expect(await failure(api.signOut())).toMatchObject({ code: "bad_reply" });
 });
+
+it("reads the company card from GET /api/brains/:slug/card and refuses a reply of the wrong shape", async () => {
+  const { sampleCard } = await import("../frame/sampleCard.js");
+  const reply = { phase: "P3", card: sampleCard("Örnek Tekstil") };
+  answerWith({
+    "GET /api/brains/ornek-tekstil/card": [200, reply],
+    "GET /api/brains/ornek-bos/card": [200, { phase: null, card: null }],
+    "GET /api/brains/ornek-bozuk/card": [200, { phase: "P9", card: { tags: "x" } }],
+  });
+  expect(await api.card("ornek-tekstil")).toEqual(reply);
+  expect(await api.card("ornek-bos")).toEqual({ phase: null, card: null });
+  const error = await failure(api.card("ornek-bozuk"));
+  expect(error).toBeInstanceOf(ApiFailure);
+  expect((error as ApiFailure).code).toBe("bad_reply");
+});

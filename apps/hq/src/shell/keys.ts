@@ -49,9 +49,9 @@ export const FRAME_KEYS = [
 
 /** `g` and then a letter goes to a place that exists today. Letters are the first of the name. (call) */
 export const PLACES = [
-  { id: "home", name: "Ana sayfa", to: "/", key: "h" },
+  { id: "home", name: "Bugün", to: "/", key: "h" },
   { id: "brains", name: "Beyinler", to: "/brains", key: "b" },
-  { id: "live", name: "Canlı", to: "/live", key: "c" },
+  { id: "live", name: "Geçmiş", to: "/live", key: "c" },
   { id: "ask", name: "Konuşma", to: "/ask", key: "s" },
 ] as const;
 

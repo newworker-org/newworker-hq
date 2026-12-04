@@ -15,11 +15,13 @@ import { PanelProvider, usePanel } from "./panel.js";
 const field = () => screen.getByRole("combobox", { name: "Git" });
 const side = () => screen.getByRole("complementary", { hidden: true });
 const options = () => screen.queryAllByRole("option").map((o) => o.textContent ?? "");
-const sor = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Sor/ });
+/** Sor in a Brain: the open button of the one bar at the bottom right (frame/AskBar.tsx). */
+const sor = () => screen.getByRole("button", { name: /^Sor: aç/ });
+const home = () => headingIs("Örnek Şirket");
 const git = () => within(screen.getByRole("banner")).getByRole("button", { name: /^Git/ });
 
 describe("the top line", () => {
-  it("holds where you are on the left and two buttons on the right, each with its key, and no bar", async () => {
+  it("holds where you are on the left and search with its key and the person on the right, and no bar", async () => {
     open("/brains");
     await headingIs("Brains");
     const banner = within(screen.getByRole("banner"));
@@ -27,7 +29,7 @@ describe("the top line", () => {
     expect(banner.queryByRole("textbox")).toBeNull();
     // The key shows on hover, with the action's name, not at rest in small mono type.
     expect(within(git()).getByRole("tooltip", { hidden: true }).textContent).toBe("Git  /");
-    expect(within(sor()).getByRole("tooltip", { hidden: true }).textContent).toBe("Sor  ,");
+    expect(banner.queryByRole("button", { name: /^Sor/ })).toBeNull();
     expect(screen.getByRole("banner").querySelector("kbd")).toBeNull();
     expect(git().querySelector("[role=tooltip]")?.className).toContain("group-hover:block");
     expect(git().querySelector("[role=tooltip]")?.className).toContain("hidden");
@@ -51,20 +53,22 @@ describe("the top line", () => {
     expect(home.innerHTML).not.toContain("M0 0H9V6H15V15H0Z");
   });
 
-  it('"Sor" opens the panel and lets go of it; the panel never opens by itself', async () => {
-    const { user } = open("/brains");
-    await headingIs("Brains");
+  it('"Sor" in a Brain opens the column and the column lets go of it; it never opens by itself', async () => {
+    const { user } = open("/");
+    await home();
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await user.click(sor());
     expect(side().getAttribute("aria-hidden")).toBe("false");
-    expect(sor().getAttribute("aria-pressed")).toBe("true");
-    await user.click(sor());
+    // The bar steps aside while the column is open: one field, not two.
+    expect(screen.queryByRole("button", { name: /^Sor: aç/ })).toBeNull();
+    await user.click(within(side()).getByRole("button", { name: "Kapat" }));
     expect(side().getAttribute("aria-hidden")).toBe("true");
+    expect(sor()).toBeTruthy();
   });
 
   it('"Sor" carries the answer-ready mark only while the panel is closed, and one control holds both jobs', async () => {
-    const { user } = open("/brains");
-    await headingIs("Brains");
+    const { user } = open("/");
+    await home();
     expect(screen.queryByRole("button", { name: /paneli aç/ })).toBeNull();
     await user.click(sor());
     // The first Esc leaves the field, the second lets go of the panel.
@@ -127,8 +131,8 @@ describe("Git", () => {
   });
 
   it("a question is never lost: Esc lets go of the panel, and Sor brings it back", async () => {
-    const { user } = open("/live");
-    await headingIs("Live");
+    const { user } = open("/");
+    await home();
     await openGit(user);
     await user.type(field(), "Ne var ne yok?{Enter}");
     await user.keyboard("{Escape}{Escape}");
@@ -141,8 +145,8 @@ describe("Git", () => {
   });
 
   it("Esc that closes the panel from inside it sends the focus to Sor", async () => {
-    const { user } = open("/live");
-    await headingIs("Live");
+    const { user } = open("/");
+    await home();
     await openGit(user);
     await user.type(field(), "Ne var ne yok?{Enter}");
     await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
@@ -151,7 +155,7 @@ describe("Git", () => {
     expect(side().getAttribute("aria-hidden")).toBe("false");
     await user.keyboard("{Escape}");
     expect(side().getAttribute("aria-hidden")).toBe("true");
-    expect(document.activeElement).toBe(sor());
+    await waitFor(() => expect(document.activeElement).toBe(sor()));
   });
 
   it("a name jumps: places and Brains, and Turkish letters fold", async () => {
@@ -180,14 +184,14 @@ describe("Git", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("a place by name: Canlı goes to Live", async () => {
+  it("a place by name: Geçmiş goes to Live", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
     await openGit(user);
     expect(options().map((o) => o.replace(/YER$/, ""))).toEqual(
-      expect.arrayContaining(["Ana sayfa", "Beyinler", "Canlı"]),
+      expect.arrayContaining(["Bugün", "Beyinler", "Geçmiş"]),
     );
-    await user.type(field(), "can");
+    await user.type(field(), "geç");
     await user.keyboard("{ArrowDown}{Enter}");
     await headingIs("Live");
   });
@@ -196,7 +200,7 @@ describe("Git", () => {
     const { user } = open("/brains");
     await headingIs("Brains");
     await openGit(user);
-    await user.type(field(), "Canlı{Enter}");
+    await user.type(field(), "Geçmiş{Enter}");
     await headingIs("Live");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await openGit(user);
@@ -296,18 +300,17 @@ describe("the keys", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("the ? button in the bar shows its key and opens the same map", async () => {
+  it("the bar has no ? button (frame round 3): the key alone opens the map", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
-    const button = within(screen.getByRole("banner")).getByRole("button", { name: "Tuşlar" });
-    expect(within(button).getByRole("tooltip", { hidden: true }).textContent).toBe("Tuşlar  ?");
-    await user.click(button);
+    expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Tuşlar" })).toBeNull();
+    await user.keyboard("?");
     expect(await screen.findByRole("dialog", { name: "Tuşlar" })).toBeTruthy();
   });
 
   it("Esc closes the key map first, and the panel on the next one", async () => {
-    const { user } = open("/brains");
-    await headingIs("Brains");
+    const { user } = open("/");
+    await home();
     await openGit(user);
     await user.type(field(), "x{Enter}");
     await user.keyboard("{Escape}{Escape}");

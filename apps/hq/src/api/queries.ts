@@ -1,5 +1,6 @@
 // What the screen keeps of the access service's answers, and when it asks again.
 
+import type { CardReply } from "@hq/contracts";
 import {
   MutationCache,
   QueryCache,
@@ -36,6 +37,23 @@ export const mapQuery = (slug: string) =>
       return api.map(slug);
     },
   });
+/**
+ * The company card and phase of one Brain: GET /api/brains/:slug/card. Development and tests read an
+ * invented card (frame/sampleCard.ts) until the route is merged and cards are filled; a production
+ * build never holds it.
+ */
+export const cardQuery = (slug: string, name: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "card"],
+    queryFn: async (): Promise<CardReply> => {
+      if (import.meta.env.DEV) {
+        const sample = await import("../frame/sampleCard.js");
+        return { phase: null, card: sample.sampleCard(name) };
+      }
+      return api.card(slug);
+    },
+  });
+
 export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
 
 /**
