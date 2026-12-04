@@ -39,6 +39,7 @@ import {
   FLAG_REASONS,
   MARK_KINDS,
   PERSON_ROLES,
+  PHASES,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
   RECORD_KINDS,
@@ -117,7 +118,15 @@ export const brain = z.object({
   next_meeting: dateOnly.nullable(),
   summary: text.nullable(),
   created_at: timestamp,
+  // 0015
+  phase: z.enum(PHASES).nullable(),
+  card: jsonObject.nullable(),
 });
+
+/** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
+export function brainProblems(b: Pick<z.infer<typeof brain>, "kind" | "phase">): string[] {
+  return b.kind === "own" && b.phase !== null ? ["Our own Brain has no phase."] : [];
+}
 
 export const section = z.object({
   brain_kind: z.enum(BRAIN_KINDS),

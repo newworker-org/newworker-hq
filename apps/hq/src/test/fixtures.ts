@@ -19,6 +19,7 @@ function card(n: number, slug: string, name: string, rest: Partial<BrainCard> = 
     name,
     state: "target",
     sector: null,
+    phase: null,
     next_meeting: null,
     claims: 0,
     gaps: 0,
