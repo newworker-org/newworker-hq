@@ -12,6 +12,17 @@ export const BRAIN_STATES = [
   "sector",
   "archived",
 ] as const;
+/** 0015: where a company stands with us. Our own Brain has none (null). */
+export const PHASES = ["P0", "P1", "P2", "P3", "P4", "P5"] as const;
+/** 0015: the phase the old state gives, as the migration filled it and as a new Brain starts. */
+export const PHASE_OF_STATE = {
+  ours: null,
+  target: "P0",
+  prospect: "P1",
+  customer: "P3",
+  sector: "P0",
+  archived: null,
+} as const;
 
 export const RECORD_KINDS = [
   "web",
@@ -253,6 +264,7 @@ export const ASK_BACK_MAX_CHOICES = 5;
 export type PersonRole = (typeof PERSON_ROLES)[number];
 export type BrainKind = (typeof BRAIN_KINDS)[number];
 export type BrainState = (typeof BRAIN_STATES)[number];
+export type Phase = (typeof PHASES)[number];
 export type RecordKind = (typeof RECORD_KINDS)[number];
 export type RecordOrigin = (typeof RECORD_ORIGINS)[number];
 export type RecordState = (typeof RECORD_STATES)[number];
@@ -296,6 +308,7 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "person.role": PERSON_ROLES,
   "brain.kind": BRAIN_KINDS,
   "brain.state": BRAIN_STATES,
+  "brain.phase": PHASES,
   "section.brain_kind": BRAIN_KINDS,
   "record.kind": RECORD_KINDS,
   "record.origin": RECORD_ORIGINS,

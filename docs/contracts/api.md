@@ -31,7 +31,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 `person` is `{ id, name, email, role }`.
 
-`BrainCard` is `{ id, kind, slug, name, state, sector, next_meeting, claims, gaps, updated_at }`. `claims` counts live claims, `gaps` counts live claims of kind `gap`, `updated_at` is the moment the newest claim was written, in any state, or the Brain's own when it has none.
+`BrainCard` is `{ id, kind, slug, name, state, sector, phase, next_meeting, claims, gaps, updated_at }`. `phase` is `Phase` or `null` (migration 0015; our own Brain is always `null`). `claims` counts live claims, `gaps` counts live claims of kind `gap`, `updated_at` is the moment the newest claim was written, in any state, or the Brain's own when it has none.
 
 `SectionCount` is `{ code, name, color, us_only, pos, claims }`.
 
@@ -79,6 +79,52 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 `TurnLine` is `{ answer_id, conversation_id, turn, question, asked_at, state, known, thinking, kept, flagged, changed, asked_back }`. `question` is `null` on the same rule. `known` and `thinking` are counts. `changed` is true when a fact in its packet left `live` after it was made.
 
 `AnswerState` is `working`, `ready`, `failed` or `stopped`, from the task's state.
+
+## Phase 3: the Map and the frame (migration 0015)
+
+**Rules.** Each path starts with `/api/brains/:slug/`. A Brain you may not see answers `404 not_found`. Every call can answer `401`. Both are reads: no new error codes.
+- **Phase.** `Phase` is `P0`, `P1`, `P2`, `P3`, `P4` or `P5`. Screen words: P0 Bulundu, P1 Görüşüldü, P2 Açıldı, P3 Yükleniyor, P4 Sınanıyor, P5 Çalışıyor. A public Brain is P0 or P1; a customer's Brain is P2 to P5. Our own Brain has `null`. A new Brain starts with the phase its state gives: target P0, prospect P1, customer P3, sector P0, archived `null`.
+- **The Map needs no new knowledge table.** A section is an area, a thing is a hub, the claims whose `about_id` is a thing are its bilgi, and `relation` claims are the ties between things.
+- **Ids, names and counts only.** The Map carries no claim text, and of a question only its short `label`, never its `body`.
+- **Only live.** Every count counts claims in the state `live`. A thing merged into another (`merged_into` set) is left out, with its ties; its claims are not moved onto the thing it was merged into.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET map` | `200 MapReply` | none beyond the rules |
+| `GET card` | `200 { phase, card }`. `phase` is `Phase` or `null`. `card` is `CompanyCard` or `null`: `null` when none is stored, and also when the stored one does not have the shape below. That case goes to the service's log and is never a `500` | none beyond the rules |
+
+`MapReply` is:
+
+```
+{
+  brain:    { slug, name, kind, phase },
+  sections: { code, name, color, pos, us_only, claims, holes }[],
+  things:   { id, name, section_code, kind, claims, latest_at }[],
+  ties:     { a, b, n }[],
+  holes:    { section_code, question_code, label }[],
+  total:    { claims, ties, holes }
+}
+```
+
+- `sections`: the areas of the Brain's kind, by `pos`. `claims` counts the section's live claims (as `SectionCount`); `holes` counts its holes.
+- `things`: the hubs, most claims first. `claims` counts live claims whose `about_id` is the thing (a `relation` claim counts on its first end). `latest_at` is when the newest of them was written, or `null`.
+- `ties`: live `relation` claims between two different things that are not merged, one row per unordered pair, with `a < b` and `n` the number of such claims.
+- `holes`: the `question` rows of the Brain's kind that no live claim of the Brain answers (no live claim carries that `question_code`), in section and question order.
+- `total`: `claims` is every live claim of the Brain (the sum of the sections), `ties` is the sum of `n`, `holes` is the number of holes.
+
+`CompanyCard` is the company card of the research standard, section 7, as kept in `brain.card`:
+
+```
+FieldState  = 'found' | 'ours' | 'confirmed'        // screen: Bulundu, Bizden, Onaylı
+CardField   = { label: string, value: string | null, state: FieldState | null }
+CompanyCard = {
+  title:  string | null,                            // legal title
+  tags:   string[],
+  groups: { key: 'who' | 'shape' | 'what' | 'run', fields: CardField[] }[],   // Kim, Biçim, Ne yapar, Nasıl çalışır
+  voice:  CardField | null,                         // their own words
+  for_us: { label: string, value: string }[]        // "Bizim için": the Biz view only, hidden in the Onlar view
+}
+```
 
 ## Later phases
 

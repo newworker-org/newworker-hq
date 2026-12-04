@@ -651,6 +651,60 @@ try {
     await before0004.drop();
   }
 
+  // 6d. Brains from before 0015. Each gets the phase its state gives; our own Brain and an
+  // archived one get none. Our own Brain can never be given one afterwards.
+  const before0015 = await createScratchDatabase(databaseUrl());
+  try {
+    const upTo0014 = mkdtempSync(join(tmpdir(), "hq-migrations-"));
+    for (const name of files.filter((f) => f < "0015")) {
+      cpSync(join(MIGRATIONS_DIR, name), join(upTo0014, name));
+    }
+    await migrate(before0015.url, upTo0014);
+    await withClient(before0015.url, (c) =>
+      c.query(`insert into brain (kind, slug, name, state) values
+        ('own', 'ornek-biz', 'Örnek Biz', 'ours'),
+        ('company', 'ornek-hedef', 'Örnek Hedef', 'target'),
+        ('company', 'ornek-aday', 'Örnek Aday', 'prospect'),
+        ('company', 'ornek-musteri', 'Örnek Müşteri', 'customer'),
+        ('company', 'ornek-arsiv', 'Örnek Arşiv', 'archived'),
+        ('sector', 'ornek-sektor', 'Örnek Sektör', 'sector')`),
+    );
+    await migrate(before0015.url);
+    const phases = await withClient(before0015.url, (c) =>
+      c.query<{ slug: string; phase: string | null; card: unknown }>(
+        "select slug, phase, card from brain order by slug",
+      ),
+    );
+    assert.deepEqual(phases.rows, [
+      { slug: "ornek-aday", phase: "P1", card: null },
+      { slug: "ornek-arsiv", phase: null, card: null },
+      { slug: "ornek-biz", phase: null, card: null },
+      { slug: "ornek-hedef", phase: "P0", card: null },
+      { slug: "ornek-musteri", phase: "P3", card: null },
+      { slug: "ornek-sektor", phase: "P0", card: null },
+    ]);
+    await fails(
+      () =>
+        withClient(before0015.url, (c) =>
+          c.query("update brain set phase = 'P2' where slug = 'ornek-biz'"),
+        ),
+      /brain_own_has_no_phase/,
+    );
+    await fails(
+      () =>
+        withClient(before0015.url, (c) =>
+          c.query(`update brain set card = '["Örnek"]' where slug = 'ornek-hedef'`),
+        ),
+      /brain_card_check/,
+    );
+    ok(
+      "Brains from before 0015: each gets the phase its old state gives, our own and an archived " +
+        "one none; our own Brain refuses a phase, and a card must be an object",
+    );
+  } finally {
+    await before0015.drop();
+  }
+
   // 7. the three logins. Each signs in, holds nothing by itself, steps into its own role and
   // cannot step into any other: not by SET ROLE, not by set_config, not as the owner.
   const made = await ensureLogins(scratch.url);

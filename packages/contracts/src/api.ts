@@ -7,6 +7,7 @@ import {
   ASK_BACK_MAX_CHOICES,
   FLAG_REASONS,
   MARK_KINDS,
+  PHASES,
   RECORD_KINDS,
   TASK_STATES,
 } from "./values.js";
@@ -55,7 +56,7 @@ export const meReply = z.object({
 });
 
 export const brainCard = brain
-  .pick({ id: true, kind: true, name: true, state: true, sector: true })
+  .pick({ id: true, kind: true, name: true, state: true, sector: true, phase: true })
   .extend({
     slug,
     next_meeting: day.nullable(),
@@ -334,6 +335,69 @@ export const countsReply = z.object({
 });
 /** "bugün N satır": the day in Europe/Istanbul, and the steps written since it began. */
 export const todayReply = z.object({ day, lines: count });
+
+// ---------- Phase 3: the Map and the frame (migration 0015) ----------
+
+/** Where a company stands with us. Screen: P0 Bulundu ... P5 Çalışıyor. Our own Brain has null. */
+export const phase = z.enum(PHASES);
+
+/** GET /api/brains/:slug/map: areas, things as hubs, ties between things, and holes. Ids, names and counts only. */
+export const mapReply = z.object({
+  brain: z.object({
+    slug,
+    name: z.string(),
+    kind: brain.shape.kind,
+    phase: phase.nullable(),
+  }),
+  sections: z.array(
+    section
+      .pick({ code: true, name: true, color: true, pos: true, us_only: true })
+      .extend({ claims: count, holes: count }),
+  ),
+  things: z.array(
+    z.object({
+      id,
+      name: z.string(),
+      section_code: z.string(),
+      kind: z.string(),
+      claims: count,
+      latest_at: moment.nullable(),
+    }),
+  ),
+  ties: z.array(z.object({ a: id, b: id, n: count.min(1) }).refine((t) => t.a < t.b)),
+  holes: z.array(
+    z.object({ section_code: z.string(), question_code: z.string(), label: z.string() }),
+  ),
+  total: z.object({ claims: count, ties: count, holes: count }),
+});
+export type MapReply = z.infer<typeof mapReply>;
+
+/** Screen: Bulundu, Bizden, Onaylı. */
+export const FIELD_STATES = ["found", "ours", "confirmed"] as const;
+export const fieldState = z.enum(FIELD_STATES);
+export type FieldState = z.infer<typeof fieldState>;
+export const cardField = z.object({
+  label: z.string(),
+  value: z.string().nullable(),
+  state: fieldState.nullable(),
+});
+export type CardField = z.infer<typeof cardField>;
+/** Screen: Kim, Biçim, Ne yapar, Nasıl çalışır. Research standard section 7. */
+export const CARD_GROUPS = ["who", "shape", "what", "run"] as const;
+
+/** The company card, as kept in brain.card. "for_us" is shown in the Biz view only. */
+export const companyCard = z.object({
+  title: z.string().nullable(),
+  tags: z.array(z.string()),
+  groups: z.array(z.object({ key: z.enum(CARD_GROUPS), fields: z.array(cardField) })),
+  voice: cardField.nullable(),
+  for_us: z.array(z.object({ label: z.string(), value: z.string() })),
+});
+export type CompanyCard = z.infer<typeof companyCard>;
+
+/** GET /api/brains/:slug/card. */
+export const cardReply = z.object({ phase: phase.nullable(), card: companyCard.nullable() });
+export type CardReply = z.infer<typeof cardReply>;
 
 export type MarkView = z.infer<typeof markView>;
 export type AskBackView = z.infer<typeof askBackView>;

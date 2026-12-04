@@ -7,6 +7,9 @@ import {
   type BrainKind,
   type BrainState,
   brainCard,
+  type MapReply,
+  PHASE_OF_STATE,
+  type Phase,
   sectionCount,
 } from "@hq/contracts";
 import { writeAudit } from "./audit.js";
@@ -24,10 +27,11 @@ type BrainRow = {
   next_meeting: string | null;
   summary: string | null;
   created_at: Date;
+  phase: Phase | null;
 };
 
 const BRAIN_COLUMNS = `id, kind, slug, name, state, sector,
-  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at`;
+  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase`;
 
 export type Counts = { claims: number; gaps: number; newest: Date | null };
 
@@ -71,6 +75,7 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     name: row.name,
     state: row.state,
     sector: row.sector,
+    phase: row.phase,
     next_meeting: row.next_meeting,
     claims: counts.claims,
     gaps: counts.gaps,
@@ -129,13 +134,110 @@ export async function makeBrain(
   },
 ): Promise<BrainCard | "slug_taken"> {
   const rows = await tx.query<BrainRow>(
-    `insert into brain (kind, slug, name, state, sector) values ($1, $2, $3, $4, $5)
+    `insert into brain (kind, slug, name, state, sector, phase) values ($1, $2, $3, $4, $5, $6)
      on conflict (slug) do nothing
      returning ${BRAIN_COLUMNS}`,
-    [input.kind, input.slug, input.name, input.state, input.sector],
+    [input.kind, input.slug, input.name, input.state, input.sector, PHASE_OF_STATE[input.state]],
   );
   const row = rows[0];
   if (!row) return "slug_taken";
   await writeAudit(tx, input.madeBy, "brain.create", `brain:${row.id}`, { slug: row.slug });
   return card(row, { claims: 0, gaps: 0, newest: null });
+}
+
+// ---------- Phase 3: the Map and the frame (migration 0015) ----------
+
+/**
+ * The Map of the Brain named first (inBrain): areas, things, ties and holes. Ids, names and counts
+ * only, never a claim's text or a question's body. A thing merged into another is left out, with
+ * its claims and its ties. Only live claims count.
+ */
+export async function brainMap(
+  tx: Tx,
+  brainId: string,
+  kind: BrainKind,
+): Promise<Omit<MapReply, "brain">> {
+  const holes = await tx.query<MapReply["holes"][number]>(
+    `select q.section_code, q.code as question_code, q.label
+       from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
+      where q.brain_kind = $2
+        and not exists (select 1 from claim c
+                         where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code)
+      order by s.pos, s.code, q.pos, q.code`,
+    [brainId, kind],
+  );
+  const sections = (await sectionCounts(tx, brainId, kind)).map((s) => ({
+    code: s.code,
+    name: s.name,
+    color: s.color,
+    pos: s.pos,
+    us_only: s.us_only,
+    claims: s.claims,
+    holes: holes.filter((h) => h.section_code === s.code).length,
+  }));
+  const things = await tx.query<{
+    id: string;
+    name: string;
+    section_code: string;
+    kind: string;
+    claims: number;
+    latest: Date | null;
+  }>(
+    `select t.id::text, t.name, t.section_code, t.kind,
+            count(c.id)::int as claims, max(c.created_at) as latest
+       from thing t
+       left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
+      where t.brain_id = $1 and t.merged_into is null
+      group by t.id
+      order by count(c.id) desc, t.name, t.id`,
+    [brainId],
+  );
+  const ties = await tx.query<MapReply["ties"][number]>(
+    `select least(c.about_id, c.to_id)::text as a, greatest(c.about_id, c.to_id)::text as b,
+            count(*)::int as n
+       from claim c
+       join thing x on x.brain_id = c.brain_id and x.id = c.about_id and x.merged_into is null
+       join thing y on y.brain_id = c.brain_id and y.id = c.to_id and y.merged_into is null
+      where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.about_id <> c.to_id
+      group by 1, 2
+      order by 1, 2`,
+    [brainId],
+  );
+  return {
+    sections,
+    things: things.map(({ latest, ...t }) => ({ ...t, latest_at: latest?.toISOString() ?? null })),
+    ties,
+    holes,
+    total: {
+      claims: sections.reduce((n, s) => n + s.claims, 0),
+      ties: ties.reduce((n, t) => n + t.n, 0),
+      holes: holes.length,
+    },
+  };
+}
+
+/** The Map of the Brain with this slug, or null when there is none. */
+export async function brainMapOf(tx: Tx, slug: string): Promise<MapReply | null> {
+  const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
+    slug,
+  ]);
+  const row = rows[0];
+  if (!row) return null;
+  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind));
+  return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };
+}
+
+/**
+ * The phase and the stored company card of the Brain with this slug, or null when there is none.
+ * The card comes as stored: the route checks its shape. "brain" holds no knowledge, so no Brain is named.
+ */
+export async function brainCardOf(
+  tx: Tx,
+  slug: string,
+): Promise<{ phase: Phase | null; card: unknown } | null> {
+  const rows = await tx.query<{ phase: Phase | null; card: unknown }>(
+    "select phase, card from brain where slug = $1",
+    [slug],
+  );
+  return rows[0] ?? null;
 }

@@ -166,6 +166,12 @@ New values with 0006: `thing.kind` adds `product` and `brand`. `task.kind` adds 
 - One question back per conversation is the engine's rule. The database does not hold it.
 - Erasing an answer erases its choices.
 
+## A company's phase and card (migration 0015)
+
+- **`brain.phase`**: where a company stands with us, `P0` to `P5` (screen: Bulundu, Görüşüldü, Açıldı, Yükleniyor, Sınanıyor, Çalışıyor). A public Brain is P0 or P1, a customer's Brain P2 to P5. Our own Brain has none: a check refuses one. 0015 filled it once from `state`: target P0, prospect P1, customer P3, sector P0, ours and archived none (an archived Brain's earlier state is not kept). A new Brain starts with the phase its state gives (`PHASE_OF_STATE` in `packages/contracts`). `state` stays; nothing reads phase in its place yet.
+- **`brain.card`**: the company card of research standard section 7, one JSON object or null. Its shape is `CompanyCard` in `packages/contracts/src/api.ts`. The database checks only that it is an object; the access service checks the shape when it reads it.
+- Neither is knowledge, and `brain` is not sealed. The access service reads and changes both. The record service and a share link read neither.
+
 ## Money in a task
 
 Three columns of `task` hold money, all in dollars:
@@ -248,7 +254,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `record_seen` | nothing. It cannot read it | reads it in the Brain it named. Only the database's triggers write it |
 | `conversation`, `mark`, `mark_undo`, `ask_back_choice` | nothing. It cannot read them | reads and adds them in the Brain it named. Never changes or deletes one. The Answerer writes `answer.ask_back` and the choices when its turn ends; only the tap route writes `ask_back_pick` and `ask_back_picked_at` |
 | `claim.retired_at`, `answer.question_plain` | nothing | nothing. Only the database writes them |
-| `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes. A Brain's kind never changes |
+| `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes, `phase` and `card` too (0015). A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
 | `run_step` | adds steps for its own two workers, on their own tasks. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step. Cannot write `call_id` or `seq` | adds and reads, and writes `call_id`. Nobody changes a step |
