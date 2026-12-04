@@ -1,0 +1,460 @@
+// The Map of one Brain, as the approved frame (round 3) shows it: the 3D Map filling the middle,
+// the groups panel on the left (areas with dropdowns; a thing is a subgroup; it shuts to one
+// square), the size chart under the Map with Boşluk, and the card of the dot you pick (name,
+// area, bilgi count, ties, Sor). The drawing part (BrainMap.ts, three.js) is loaded with import()
+// after the page shows, so the first screen stays light.
+
+import { ChevronRight, ListFilter, Maximize, MessageSquare, Pause, Play, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAsk } from "../ask/store.js";
+import { usePanel } from "../shell/panel.js";
+import type { MapHandle } from "./BrainMap.js";
+import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
+import { forView, type Placed, place } from "./place.js";
+import type { MapReply, MapView } from "./types.js";
+
+const fmt = (n: number) => n.toLocaleString("tr-TR");
+const reducedMotion = () =>
+  typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const narrow = () => typeof innerWidth === "number" && innerWidth <= 700;
+
+/** Who a dot is, for the tip and the card. */
+export function dotName(map: MapReply, placed: Placed, dot: number): { name: string; sub: string } {
+  if (dot === 0) return { name: map.brain.name, sub: "" };
+  const hole = placed.dots.hole[dot] ?? -1;
+  const area = placed.areas[placed.dots.area[dot] ?? -1];
+  if (hole >= 0)
+    return { name: placed.holes[hole]?.label ?? "", sub: `${area?.name ?? ""} · Boşluk` };
+  const thing = placed.things[placed.dots.thing[dot] ?? -1];
+  return { name: thing?.name ?? "", sub: area?.name ?? "" };
+}
+
+type Props = { map: MapReply; view: MapView };
+
+export function BrainMapView({ map: whole, view }: Props) {
+  const map = useMemo(() => forView(whole, view), [whole, view]);
+  const placed = useMemo(() => place(map), [map]);
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const overlay = useRef<SVGSVGElement>(null);
+  const groups = useRef<HTMLDivElement>(null);
+  const [handle, setHandle] = useState<MapHandle | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState(-1);
+  const [alone, setFilterState] = useState(-1);
+  const [open, setOpen] = useState(-1);
+  const [shut, setShut] = useState(narrow);
+  const [turning, setTurning] = useState(() => !reducedMotion());
+
+  // A bilgi dot stands for its thing: the card is the thing's. (call)
+  const toCard = useCallback(
+    (dot: number) => {
+      if (dot < 0) return -1;
+      if (placed.dots.level[dot] === 2 && (placed.dots.thing[dot] ?? -1) >= 0) {
+        return placed.things[placed.dots.thing[dot] ?? 0]?.dot ?? dot;
+      }
+      return dot;
+    },
+    [placed],
+  );
+
+  // Load the drawing part once, where WebGL works.
+  useEffect(() => {
+    let alive = true;
+    let made: MapHandle | null = null;
+    const c = canvas.current;
+    const w = wrap.current;
+    const o = overlay.current;
+    if (!c || !w || !o) return;
+    import("./BrainMap.js")
+      .then((m) => {
+        if (!alive) return;
+        made = m.createBrainMap(c, w, o, {
+          select: (dot) => setSelected(dot),
+          turn: (on) => setTurning(on),
+        });
+        setHandle(made);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+      made?.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    handle?.load(placed, (dot) => dotName(map, placed, dot));
+    setSelected(-1);
+    setFilterState(-1);
+  }, [handle, placed, map]);
+
+  // The groups panel keeps its room on the left at desk width.
+  useEffect(() => {
+    if (!handle) return;
+    const width = groups.current?.offsetWidth ?? 0;
+    handle.setPadLeft(!shut && !narrow() ? width + 16 : 0);
+  }, [handle, shut]);
+
+  const select = (dot: number, fly = false) => {
+    const d = toCard(dot);
+    setSelected(d);
+    if (d >= 0) {
+      setFilterState(-1);
+      const area = placed.dots.area[d] ?? -1;
+      if (area >= 0) setOpen(area);
+    }
+    handle?.select(d, fly);
+  };
+  // The drawing part reports a tap: show the card of the thing behind the dot.
+  useEffect(() => {
+    if (selected < 0) return;
+    const d = toCard(selected);
+    if (d !== selected) handle?.select(d);
+    else {
+      const area = placed.dots.area[d] ?? -1;
+      if (area >= 0) setOpen(area);
+    }
+  }, [selected, toCard, handle, placed]);
+
+  const setFilter = (area: number) => {
+    setFilterState(area);
+    setSelected(-1);
+    handle?.setFilter(area);
+  };
+
+  // Esc lets go of the card.
+  useEffect(() => {
+    if (selected < 0) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelected(-1);
+        handle?.select(-1);
+      }
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [selected, handle]);
+
+  const countOf = (code: string) => map.sections.find((s) => s.code === code)?.claims ?? 0;
+  const order = placed.areas
+    .map((a, i) => ({ a, i, n: countOf(a.code) }))
+    .sort((x, y) => y.n - x.n || x.a.pos - y.a.pos);
+  const holes = map.holes.length;
+  const total = order.reduce((s, x) => s + x.n, 0) + holes || 1;
+  const focus = alone >= 0 ? alone : selected > 0 ? (placed.dots.area[selected] ?? -1) : -1;
+  const selThing = selected > 0 ? (placed.dots.thing[selected] ?? -1) : -1;
+
+  return (
+    <div ref={wrap} data-map="" className="relative h-full min-h-0 overflow-hidden bg-night">
+      <canvas
+        ref={canvas}
+        aria-label="Beyin haritası"
+        className="absolute inset-0 block size-full cursor-grab touch-none data-[drag]:cursor-grabbing data-[hit]:cursor-pointer"
+      />
+      <svg
+        ref={overlay}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 size-full"
+      />
+      {failed && (
+        <p className="num absolute top-1/2 left-1/2 -translate-1/2 text-grey-6">
+          Harita bu tarayıcıda çizilemiyor.
+        </p>
+      )}
+
+      {/* The groups panel: its own piece, areas with dropdowns. */}
+      <div
+        ref={groups}
+        data-shut={shut ? "" : undefined}
+        className="absolute top-4 left-gutter z-10 flex max-h-[calc(100%-100px)] w-[232px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] data-[shut]:w-auto max-[700px]:max-h-[60%]"
+      >
+        <div className="flex items-center gap-2 border-grey-2 py-1.5 pr-1.5 pl-3 not-data-[shut]:border-b in-data-[shut]:p-0">
+          {!shut && <span className="lbl flex-1 text-grey-5">Gruplar</span>}
+          <button
+            type="button"
+            aria-label="Grupları aç veya kapat"
+            title="Grupları aç veya kapat"
+            aria-expanded={!shut}
+            onClick={() => setShut((s) => !s)}
+            className="grid size-7 cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
+          >
+            <ListFilter size={16} strokeWidth={1.4} />
+          </button>
+        </div>
+        {!shut && (
+          <ul aria-label="Gruplar" className="overflow-auto py-1">
+            {order.map(({ a, i, n }) => {
+              const isOpen = open === i;
+              const things = placed.things
+                .filter((t) => t.area === i)
+                .sort((x, y) => y.claims - x.claims || (x.name < y.name ? -1 : 1));
+              return (
+                <li key={a.code}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-pressed={alone === i}
+                    onClick={() => {
+                      if (isOpen && alone === i && selected < 0) {
+                        setOpen(-1);
+                        setFilter(-1);
+                      } else {
+                        setOpen(i);
+                        setFilter(i);
+                      }
+                    }}
+                    className="group flex w-full cursor-pointer items-center gap-2 py-1.5 pr-2.5 pl-1.5 text-name text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
+                  >
+                    <span className="grid size-[18px] place-items-center text-grey-5 transition-transform group-aria-expanded:rotate-90">
+                      <ChevronRight size={14} strokeWidth={1.4} />
+                    </span>
+                    <i
+                      aria-hidden="true"
+                      className={`size-[9px] flex-none ${pick(AREA_BG, a.colour)}`}
+                    />
+                    <span className="flex-1 truncate text-left font-medium">{a.name}</span>
+                    <span className="num text-grey-5">{fmt(n)}</span>
+                  </button>
+                  {isOpen && (
+                    <ul
+                      aria-label={a.name}
+                      className="mb-1 ml-3.5 max-h-[216px] overflow-auto border-l border-grey-3"
+                    >
+                      {things.map((t) => (
+                        <li key={t.id}>
+                          <button
+                            type="button"
+                            aria-pressed={selThing === placed.things.indexOf(t)}
+                            onClick={() => select(t.dot, true)}
+                            className="group flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
+                          >
+                            <i
+                              aria-hidden="true"
+                              className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === placed.things.indexOf(t) ? pick(AREA_BG, a.colour) : ""}`}
+                            />
+                            <span className="flex-1 truncate text-left">{t.name}</span>
+                            <span className="num text-grey-5">
+                              {t.claims ? fmt(t.claims) : "boş"}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {/* The tools: the slow turn, and "show all". */}
+      <div className="absolute top-4 right-gutter z-10 flex gap-2">
+        <button
+          type="button"
+          aria-label={turning ? "Dönüşü durdur" : "Dönüşü sürdür"}
+          title="Dönüşü durdur veya sürdür"
+          onClick={() => handle?.setTurn(!turning)}
+          disabled={!handle}
+          className="grid size-7 cursor-pointer place-items-center border border-grey-3 bg-night text-grey-6 hover:bg-grey-2 hover:text-paper disabled:hidden"
+        >
+          {turning ? <Pause size={16} strokeWidth={1.4} /> : <Play size={16} strokeWidth={1.4} />}
+        </button>
+        <button
+          type="button"
+          aria-label="Tümünü göster"
+          title="Tümünü göster"
+          onClick={() => {
+            setOpen(-1);
+            setFilter(-1);
+            handle?.fit();
+          }}
+          className="grid size-7 cursor-pointer place-items-center border border-grey-3 bg-night text-grey-6 hover:bg-grey-2 hover:text-paper"
+        >
+          <Maximize size={16} strokeWidth={1.4} />
+        </button>
+      </div>
+
+      {selected >= 0 && (
+        <DotCard
+          map={map}
+          placed={placed}
+          dot={selected}
+          onSelect={(d) => select(d, true)}
+          onClose={() => select(-1)}
+        />
+      )}
+
+      {/* The size chart under the Map: each area with its count, and Boşluk. */}
+      <ul
+        aria-label="Büyüklük"
+        className="absolute right-gutter bottom-3 left-gutter z-10 flex gap-0.5"
+      >
+        {order.map(({ a, i, n }) => (
+          <li
+            key={a.code}
+            className={`min-w-0 basis-0 grow-${Math.max(Math.round((n / total) * 100), 6)}`}
+          >
+            <button
+              type="button"
+              title={a.name}
+              aria-pressed={focus === i}
+              data-dim={focus >= 0 && focus !== i ? "" : undefined}
+              onClick={() => {
+                setOpen(i);
+                setFilter(i);
+              }}
+              className={`group w-full cursor-pointer truncate border-t-[3px] pt-2 text-left text-num text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
+            >
+              <b className="num mr-1.5 font-medium text-paper in-data-[dim]:text-grey-5">
+                <span className="group-hover:hidden">{fmt(n)}</span>
+                <span className="hidden group-hover:inline">%{Math.round((n / total) * 100)}</span>
+              </b>
+              <span className="max-[700px]:hidden">{a.name}</span>
+            </button>
+          </li>
+        ))}
+        {holes > 0 && (
+          <li
+            title="Boşluklar haritada içi boş halkalar."
+            data-dim={focus >= 0 ? "" : undefined}
+            className={`group min-w-0 basis-0 truncate border-t-[3px] border-dashed border-grey-4 pt-2 text-num text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 6)}`}
+          >
+            <b className="num mr-1.5 font-medium text-paper in-data-[dim]:text-grey-5">
+              <span className="group-hover:hidden">{fmt(holes)}</span>
+              <span className="hidden group-hover:inline">
+                %{Math.round((holes / total) * 100)}
+              </span>
+            </b>
+            <span className="max-[700px]:hidden">Boşluk</span>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/** The card of one dot: name, area, bilgi count, ties, and Sor. */
+function DotCard({
+  map,
+  placed,
+  dot,
+  onSelect,
+  onClose,
+}: {
+  map: MapReply;
+  placed: Placed;
+  dot: number;
+  onSelect(dot: number): void;
+  onClose(): void;
+}) {
+  const ask = useAsk();
+  const panel = usePanel();
+  const { name, sub } = dotName(map, placed, dot);
+  const areaIndex = placed.dots.area[dot] ?? -1;
+  const area = placed.areas[areaIndex];
+  const hole = (placed.dots.hole[dot] ?? -1) >= 0;
+  const ti = placed.dots.thing[dot] ?? -1;
+  const thing = ti >= 0 ? placed.things[ti] : undefined;
+
+  const tied = thing
+    ? placed.ties
+        .filter((t) => t.a === ti || t.b === ti)
+        .map((t) => ({ other: placed.things[t.a === ti ? t.b : t.a], n: t.n }))
+        .filter((x): x is { other: Placed["things"][number]; n: number } => x.other !== undefined)
+        .sort((x, y) => y.n - x.n || y.other.claims - x.other.claims)
+        .slice(0, 8)
+    : [];
+
+  const sor = () => {
+    // The existing Ask, with the thing's name in the field. Nothing is sent until the person sends it.
+    ask.chooseBrain(map.brain.slug);
+    ask.setDraft(`${name} hakkında ne biliyoruz?`);
+    panel.open("conversation", { text: "" });
+  };
+
+  return (
+    <section
+      aria-label={name}
+      className="absolute top-14 right-gutter z-20 flex max-h-[calc(100%-150px)] w-[270px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] max-[700px]:top-auto max-[700px]:bottom-16 max-[700px]:left-gutter max-[700px]:max-h-[46%] max-[700px]:w-auto"
+    >
+      <header className="flex items-start gap-2.5 border-b border-grey-2 py-3 pr-2 pl-3.5">
+        <i
+          aria-hidden="true"
+          className={`mt-1.5 size-2.5 flex-none ${area ? pick(AREA_BG, area.colour) : "bg-paper"}`}
+        />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-head font-medium">{name}</h2>
+          {sub && <p className="text-num text-grey-5">{sub}</p>}
+        </div>
+        <button
+          type="button"
+          aria-label="Kapat"
+          title="Kapat"
+          onClick={onClose}
+          className="grid size-7 cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
+        >
+          <X size={16} strokeWidth={1.4} />
+        </button>
+      </header>
+      <div className="overflow-auto px-3.5 py-3">
+        <p className="mb-3 text-name text-grey-6">
+          {dot === 0 ? (
+            <>
+              <b className="num font-medium text-paper">{fmt(placed.areas.length)}</b> grup,{" "}
+              <b className="num font-medium text-paper">{fmt(placed.things.length)}</b> alt grup.
+            </>
+          ) : hole ? (
+            "Bu yer henüz boş."
+          ) : thing && thing.claims > 0 ? (
+            <>
+              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi tutuyor.
+            </>
+          ) : (
+            "Henüz bilgi yok."
+          )}
+        </p>
+        {tied.length > 0 && (
+          <>
+            <h3 className="lbl text-grey-5">Bağlı olduğu</h3>
+            <ul className="mt-1">
+              {tied.map(({ other, n }) => (
+                <li key={other.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(other.dot)}
+                    className="group flex w-full cursor-pointer items-center gap-2.5 py-1 text-name"
+                  >
+                    <i
+                      aria-hidden="true"
+                      className={`size-2 flex-none ${pick(AREA_BG, placed.areas[other.area]?.colour ?? 1)}`}
+                    />
+                    <span className="flex-1 truncate text-left group-hover:underline">
+                      {other.name}
+                    </span>
+                    <span className="num text-grey-5">{fmt(n)} bağ</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+      {/* Aç waits for the thing's page: a control that goes nowhere is not drawn. (call) */}
+      {!hole && (
+        <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">
+          <button
+            type="button"
+            onClick={sor}
+            className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
+          >
+            <MessageSquare size={16} strokeWidth={1.4} />
+            Sor
+          </button>
+        </footer>
+      )}
+    </section>
+  );
+}

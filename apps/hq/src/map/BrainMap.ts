@@ -1,0 +1,683 @@
+// The Map: one closed part. Placed data in; it draws the dots and lines with three.js and answers
+// touch (turn, zoom, hover, pick, select, one area alone). Ported from the approved Map
+// (preview/hq-map-1/src.html, the BrainMap object). It is loaded with import() so the first
+// screen stays light, and only where WebGL works.
+//
+// Colours come from the --nw-* tokens of index.css, read once at start. The overlay (names, the
+// hover tip, the square round the selected dot) is an SVG drawn by attributes, never inline styles.
+
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  LineSegments,
+  Matrix4,
+  PerspectiveCamera,
+  Points,
+  Scene,
+  ShaderMaterial,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { AREA_FILL, pick as colourClass } from "./colours.js";
+import type { Placed, Vec } from "./place.js";
+
+export type MapEvents = {
+  /** A dot was selected (or -1: nothing). */
+  select(dot: number): void;
+  /** The slow turn stopped or started. */
+  turn(on: boolean): void;
+};
+
+export type MapHandle = {
+  load(placed: Placed, names: (dot: number) => { name: string; sub: string }): void;
+  select(dot: number, fly?: boolean): void;
+  setFilter(area: number): void;
+  fit(): void;
+  setTurn(on: boolean): void;
+  readonly turning: boolean;
+  /** Room kept free on the left for the groups panel, in CSS pixels. */
+  setPadLeft(px: number): void;
+  destroy(): void;
+};
+
+const SVGNS = "http://www.w3.org/2000/svg";
+const TAN = Math.tan((19 * Math.PI) / 180);
+// Line alpha by kind: thing to its bilgi, centre to thing, tie in one area, tie across areas.
+const AL = [0.1, 0.14, 0.36, 0.17];
+
+function unitColour(hex: string): [number, number, number] {
+  const h = hex.trim().replace("#", "");
+  const full = h.length === 3 ? h.replace(/./g, "$&$&") : h;
+  return [0, 2, 4].map((k) => Number.parseInt(full.slice(k, k + 2), 16) / 255) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+const VP = `attribute vec3 col;attribute float lv;attribute float sz;attribute float st;attribute float hole;
+uniform float uPx,uD,uDist;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;
+uniform vec3 uDim;
+void main(){vS=st;vH=hole;vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
+float per=clamp(uDist/-mv.z,.55,1.9);
+float s=sz*pow(uPx,.62)*1.25*per*uD;float mn=(lv<.5?16.:lv<1.5?6.:1.7)*uD;float mx=(lv<.5?34.:lv<1.5?22.:8.)*uD;s=clamp(s,mn,mx);
+if(st>1.5)s*=1.3;gl_PointSize=s;vPx=s;vL=lv;vF=clamp((per-.75)/.5,0.,1.);
+vC=st<.5?uDim:col;}`;
+const FP = `uniform float uD;uniform vec3 uNight;uniform vec3 uPaper;varying vec3 vC;varying float vPx;varying float vL;varying float vF;varying float vS;varying float vH;
+void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;vec3 c=mix(mix(vC,uNight,.3),vC,vF);
+if(vL<.5){c=r<.5?vC:r<.72?uNight:r<.9?vC:uNight;}
+else if(vL<1.5){float e=2.*uD/vPx;c=r<.36?mix(vC,uPaper,vS<.5?0.:.75):r<.36+e?uNight:r>1.-e?uNight:c;}
+else if(vH>.5){if(r<1.-min(.55,2.*uD/vPx))discard;}
+else if(vPx>5.*uD&&r>1.-1.6*uD/vPx)c=uNight;
+gl_FragColor=vec4(c,1.);}`;
+const VL = `attribute vec3 col;attribute float al;attribute float st;uniform vec3 uDimLine;varying vec4 vC;
+void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+float a=st<.5?.03:st>1.5?.6:al;vC=vec4(st<.5?uDimLine:col,a);}`;
+const FL = "varying vec4 vC;void main(){if(vC.a<.01)discard;gl_FragColor=vC;}";
+
+export function createBrainMap(
+  canvas: HTMLCanvasElement,
+  wrap: HTMLElement,
+  overlay: SVGSVGElement,
+  on: MapEvents,
+): MapHandle {
+  const css = getComputedStyle(document.documentElement);
+  const tok = (name: string) => unitColour(css.getPropertyValue(name) || "000");
+  const COL = [1, 2, 3, 4, 5, 6].map((i) => tok(`--nw-data-${i}`));
+  const PAPER = tok("--nw-paper");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const ren = new WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    premultipliedAlpha: false,
+  });
+  // The canvas is not opaque: the page's night shows through (and no hole opens under a card).
+  ren.setClearColor(0x000000, 0);
+  const scene = new Scene();
+  const cam = new PerspectiveCamera(38, 1, 1, 20000);
+  const grp = new Group();
+  const pv = new Group();
+  scene.add(grp);
+  grp.add(pv);
+  const U = {
+    uPx: { value: 1 },
+    uD: { value: 1 },
+    uDist: { value: 900 },
+    uNight: { value: new Vector3(...tok("--nw-night")) },
+    uPaper: { value: new Vector3(...PAPER) },
+    uDim: { value: new Vector3(...tok("--nw-grey-2")) },
+    uDimLine: { value: new Vector3(...tok("--nw-grey-3")) },
+  };
+  const mP = new ShaderMaterial({ uniforms: U, vertexShader: VP, fragmentShader: FP });
+  const mL = new ShaderMaterial({
+    uniforms: U,
+    vertexShader: VL,
+    fragmentShader: FL,
+    transparent: true,
+    depthWrite: false,
+  });
+
+  // The overlay: area names, thing names, the hover tip and the square.
+  const gLabels = document.createElementNS(SVGNS, "g");
+  const marker = document.createElementNS(SVGNS, "rect");
+  marker.setAttribute("class", "fill-none stroke-paper");
+  marker.setAttribute("visibility", "hidden");
+  const tip = document.createElementNS(SVGNS, "g");
+  tip.setAttribute("visibility", "hidden");
+  const tipBox = document.createElementNS(SVGNS, "rect");
+  tipBox.setAttribute("class", "fill-paper");
+  tipBox.setAttribute("height", "20");
+  tipBox.setAttribute("y", "-11");
+  const tipText = document.createElementNS(SVGNS, "text");
+  tipText.setAttribute("class", "fill-night text-num font-medium");
+  tipText.setAttribute("x", "8");
+  tipText.setAttribute("y", "3");
+  tip.append(tipBox, tipText);
+  overlay.append(gLabels, marker, tip);
+
+  let D: Placed | null = null;
+  let names: (dot: number) => { name: string; sub: string } = () => ({ name: "", sub: "" });
+  let pts: Points | null = null;
+  let lines: LineSegments | null = null;
+  let rel: [number, number, number, number][] = [];
+  let adj: { off: Uint32Array; nb: Uint32Array } | null = null;
+  let r3 = 400;
+  let labels: { el: SVGTextElement; p?: Vec; area?: number; dot?: number; r?: number }[] = [];
+  const V = {
+    rx: 0.2,
+    ry: -0.35,
+    dist: 900,
+    dT: 900,
+    t: [0, 0, 0] as Vec,
+    tT: [0, 0, 0] as Vec,
+    turn: !reduced,
+    sel: -1,
+    hov: -1,
+    filt: -1,
+    padL: 0,
+    mx: 0,
+    my: 0,
+    mDirty: false,
+  };
+
+  const width = () => wrap.clientWidth || 1;
+  const height = () => wrap.clientHeight || 1;
+  const pxPer = () => height() / (2 * V.dist * TAN);
+  const colourOf = (dot: number): [number, number, number] => {
+    const a = D?.dots.area[dot] ?? -1;
+    return a < 0 ? PAPER : (COL[((D?.areas[a]?.colour ?? 1) - 1) % 6] as [number, number, number]);
+  };
+  const at = (i: number): Vec => [
+    D?.dots.p[i * 3] ?? 0,
+    D?.dots.p[i * 3 + 1] ?? 0,
+    D?.dots.p[i * 3 + 2] ?? 0,
+  ];
+
+  function fit() {
+    const w = width() - V.padL;
+    const asp = w / height();
+    const pad = height() > 500 ? 1.14 : 1.2;
+    V.dT = Math.max((r3 / TAN) * 0.92, (r3 / (TAN * asp)) * 0.8) * pad;
+    V.tT = [0, -r3 * 0.05, 0];
+  }
+
+  function resize() {
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    ren.setPixelRatio(dpr);
+    ren.setSize(w, h, false);
+    overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    cam.aspect = w / h;
+    if (V.padL) cam.setViewOffset(w, h, -V.padL / 2, 0, w, h);
+    else cam.clearViewOffset();
+    cam.updateProjectionMatrix();
+    U.uD.value = dpr;
+    if (D && V.sel < 0 && V.filt < 0) fit();
+  }
+  const watch = new ResizeObserver(resize);
+  watch.observe(wrap);
+
+  function load(placed: Placed, nameOf: (dot: number) => { name: string; sub: string }) {
+    if (pts && lines) {
+      pv.remove(pts, lines);
+      pts.geometry.dispose();
+      lines.geometry.dispose();
+    }
+    D = placed;
+    names = nameOf;
+    const N = placed.dots.n;
+    const col = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) col.set(colourOf(i), i * 3);
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(placed.dots.p, 3));
+    g.setAttribute("col", new BufferAttribute(col, 3));
+    g.setAttribute("lv", new BufferAttribute(Float32Array.from(placed.dots.level), 1));
+    g.setAttribute("sz", new BufferAttribute(placed.dots.size, 1));
+    g.setAttribute(
+      "hole",
+      new BufferAttribute(
+        Float32Array.from(placed.dots.hole, (h) => (h >= 0 ? 1 : 0)),
+        1,
+      ),
+    );
+    g.setAttribute("st", new BufferAttribute(new Float32Array(N).fill(1), 1));
+    pts = new Points(g, mP);
+    pts.frustumCulled = false;
+    pts.renderOrder = 2;
+
+    // Lines: centre to every thing (the sheaf), thing to its bilgi, ties between things.
+    rel = [];
+    for (const t of placed.things) rel.push([0, t.dot, t.area, 1]);
+    for (let i = 1; i < N; i++) {
+      const th = placed.dots.thing[i] ?? -1;
+      if (placed.dots.level[i] === 2 && th >= 0)
+        rel.push([placed.things[th]?.dot ?? 0, i, placed.dots.area[i] ?? 0, 0]);
+    }
+    for (const t of placed.ties) {
+      const A = placed.things[t.a];
+      const B = placed.things[t.b];
+      if (A && B) rel.push([A.dot, B.dot, A.area, A.area === B.area ? 2 : 3]);
+    }
+    const E = rel.length;
+    const lp = new Float32Array(E * 6);
+    const lc = new Float32Array(E * 6);
+    const la = new Float32Array(E * 2);
+    rel.forEach(([a, c, area, kind], e) => {
+      const rgbA = COL[((placed.areas[area]?.colour ?? 1) - 1) % 6] as number[];
+      for (let k = 0; k < 3; k++) {
+        lp[e * 6 + k] = placed.dots.p[a * 3 + k] ?? 0;
+        lp[e * 6 + 3 + k] = placed.dots.p[c * 3 + k] ?? 0;
+        lc[e * 6 + k] = rgbA[k] ?? 0;
+        lc[e * 6 + 3 + k] = rgbA[k] ?? 0;
+      }
+      la[e * 2] = la[e * 2 + 1] = AL[kind] ?? 0.1;
+    });
+    const g2 = new BufferGeometry();
+    g2.setAttribute("position", new BufferAttribute(lp, 3));
+    g2.setAttribute("col", new BufferAttribute(lc, 3));
+    g2.setAttribute("al", new BufferAttribute(la, 1));
+    g2.setAttribute("st", new BufferAttribute(new Float32Array(E * 2).fill(1), 1));
+    lines = new LineSegments(g2, mL);
+    lines.frustumCulled = false;
+    lines.renderOrder = 1;
+    pv.add(lines, pts);
+
+    const off = new Uint32Array(N + 1);
+    for (const r of rel) {
+      off[r[0] + 1] = (off[r[0] + 1] ?? 0) + 1;
+      off[r[1] + 1] = (off[r[1] + 1] ?? 0) + 1;
+    }
+    for (let i = 0; i < N; i++) off[i + 1] = (off[i + 1] ?? 0) + (off[i] ?? 0);
+    const fp = off.slice(0, N);
+    const nb = new Uint32Array(E * 2);
+    for (const r of rel) {
+      const a = fp[r[0]] ?? 0;
+      const b = fp[r[1]] ?? 0;
+      nb[a] = r[1];
+      fp[r[0]] = a + 1;
+      nb[b] = r[0];
+      fp[r[1]] = b + 1;
+    }
+    adj = { off, nb };
+
+    const d3: number[] = [];
+    for (let i = 0; i < N; i++) d3.push(Math.hypot(...at(i)));
+    d3.sort((x, y) => x - y);
+    r3 = d3[Math.floor(N * 0.99)] ?? 400;
+
+    makeLabels();
+    V.sel = -1;
+    V.hov = -1;
+    V.filt = -1;
+    fit();
+    V.dist = V.dT * 1.25;
+    V.t = [...V.tT];
+  }
+
+  function makeLabels() {
+    gLabels.replaceChildren();
+    labels = [];
+    if (!D) return;
+    const P = D;
+    P.areas.forEach((A, ai) => {
+      const mine = P.things.filter((t) => t.area === ai);
+      const ball = P.holeBalls[ai];
+      const bodies = [
+        ...mine.map((t) => ({ p: at(t.dot), r: t.r, w: Math.max(t.claims, 1) })),
+        ...(ball ? [{ p: ball.p.map((x) => (x * 430) / P.radius) as Vec, r: ball.r, w: 1 }] : []),
+      ];
+      if (!bodies.length) return;
+      let c: Vec = [0, 0, 0];
+      let m = 0;
+      for (const b of bodies) {
+        for (let q = 0; q < 3; q++) c[q] = (c[q] ?? 0) + (b.p[q] ?? 0) * b.w;
+        m += b.w;
+      }
+      c = c.map((x) => x / m) as Vec;
+      const k = 430 / P.radius;
+      let far = 0;
+      for (const b of bodies)
+        far = Math.max(far, Math.hypot(b.p[0] - c[0], b.p[1] - c[1], b.p[2] - c[2]) + b.r * k);
+      const l = Math.hypot(...c) || 1;
+      const el = document.createElementNS(SVGNS, "text");
+      el.setAttribute("class", `lbl ${colourClass(AREA_FILL, A.colour)}`);
+      el.textContent = A.name;
+      gLabels.append(el);
+      labels.push({ el, p: c.map((x) => x + (x / l) * far * 0.9) as Vec, area: ai });
+    });
+    [...P.things]
+      .sort((a, b) => b.claims - a.claims)
+      .slice(0, 40)
+      .forEach((t) => {
+        const el = document.createElementNS(SVGNS, "text");
+        el.setAttribute("class", "fill-grey-6 text-num");
+        el.textContent = t.name;
+        gLabels.append(el);
+        labels.push({ el, dot: t.dot, r: t.r * (430 / P.radius) });
+      });
+  }
+
+  const mvp = new Matrix4();
+  function project(p: Vec): { x: number; y: number; w: number } | null {
+    const e = mvp.elements;
+    const [x, y, z] = p;
+    const w =
+      (e[3] as number) * x + (e[7] as number) * y + (e[11] as number) * z + (e[15] as number);
+    if (w <= 0) return null;
+    return {
+      x:
+        (((e[0] as number) * x + (e[4] as number) * y + (e[8] as number) * z + (e[12] as number)) /
+          w /
+          2 +
+          0.5) *
+        width(),
+      y:
+        (-((e[1] as number) * x + (e[5] as number) * y + (e[9] as number) * z + (e[13] as number)) /
+          w /
+          2 +
+          0.5) *
+        height(),
+      w,
+    };
+  }
+  const sizeOf = (i: number) => {
+    const l = D?.dots.level[i] ?? 2;
+    const s = (D?.dots.size[i] ?? 3) * pxPer() ** 0.62 * 1.25;
+    return Math.min(
+      Math.max(s, l === 0 ? 16 : l === 1 ? 6 : 1.7),
+      l === 0 ? 34 : l === 1 ? 22 : 11,
+    );
+  };
+  const stOf = () =>
+    (pts?.geometry.attributes.st as BufferAttribute | undefined)?.array as Float32Array;
+
+  function pick(mx: number, my: number): number {
+    if (!D) return -1;
+    const st = stOf();
+    let best = -1;
+    let bs = 1e9;
+    for (let i = 0; i < D.dots.n; i++) {
+      if ((st[i] ?? 1) < 0.5) continue;
+      const o = project(at(i));
+      if (!o) continue;
+      const dx = o.x - mx;
+      const dy = o.y - my;
+      const d = dx * dx + dy * dy;
+      const r = sizeOf(i) / 2 + 4;
+      if (d < r * r) {
+        const s = d - (2 - (D.dots.level[i] ?? 2)) * 70 + o.w * 0.02;
+        if (s < bs) {
+          bs = s;
+          best = i;
+        }
+      }
+    }
+    return best;
+  }
+
+  function paint() {
+    if (!D || !pts || !lines || !adj) return;
+    const st = stOf();
+    const ls = (lines.geometry.attributes.st as BufferAttribute).array as Float32Array;
+    const thingOf = D.dots.thing;
+    if (V.sel >= 0) {
+      const S = V.sel;
+      const h = D.dots.level[S] === 1 ? (thingOf[S] ?? -1) : -1;
+      st.fill(0);
+      if (h >= 0) for (let i = 0; i < D.dots.n; i++) if (thingOf[i] === h) st[i] = 1;
+      for (let q = adj.off[S] ?? 0; q < (adj.off[S + 1] ?? 0); q++) st[adj.nb[q] ?? 0] = 1;
+      st[S] = 2;
+      st[0] = Math.max(st[0] ?? 0, 1);
+      rel.forEach((r, e) => {
+        const hit =
+          r[0] === S || r[1] === S || (h >= 0 && thingOf[r[0]] === h && thingOf[r[1]] === h);
+        ls[e * 2] = ls[e * 2 + 1] = hit ? 2 : 0;
+      });
+    } else if (V.filt >= 0) {
+      for (let i = 0; i < D.dots.n; i++) st[i] = D.dots.area[i] === V.filt || i === 0 ? 1 : 0;
+      rel.forEach((r, e) => {
+        ls[e * 2] = ls[e * 2 + 1] = st[r[0]] && st[r[1]] ? 1 : 0;
+      });
+    } else {
+      st.fill(1);
+      ls.fill(1);
+    }
+    (pts.geometry.attributes.st as BufferAttribute).needsUpdate = true;
+    (lines.geometry.attributes.st as BufferAttribute).needsUpdate = true;
+  }
+
+  function select(i: number, fly = false) {
+    V.sel = i;
+    if (i >= 0) V.filt = -1;
+    paint();
+    if (i >= 0 && fly && D) {
+      V.tT = at(i);
+      const th = D.dots.level[i] === 1 ? D.things[D.dots.thing[i] ?? 0] : null;
+      V.dT = Math.min(V.dT, Math.max(240, (th ? th.r * (430 / D.radius) : 30) * 4.2));
+    }
+    on.select(i);
+  }
+
+  function setFilter(a: number) {
+    V.sel = -1;
+    V.filt = a;
+    paint();
+    if (a >= 0 && D) {
+      let c: Vec = [0, 0, 0];
+      let m = 0;
+      let r = 0;
+      for (let i = 0; i < D.dots.n; i += 3) {
+        if (D.dots.area[i] !== a) continue;
+        const p = at(i);
+        c = [c[0] + p[0], c[1] + p[1], c[2] + p[2]];
+        m++;
+      }
+      if (m) {
+        c = c.map((x) => x / m) as Vec;
+        for (let i = 0; i < D.dots.n; i += 3) {
+          if (D.dots.area[i] !== a) continue;
+          const p = at(i);
+          r = Math.max(r, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+        }
+        V.tT = c;
+        const asp = (width() - V.padL) / height();
+        V.dT = Math.max(r / TAN, r / (TAN * asp)) * 1.02 + 60;
+      }
+    } else fit();
+  }
+
+  // Touch: drag turns, wheel and pinch come closer, a tap picks. The slow turn stops on touch.
+  const ptr = new Map<number, [number, number]>();
+  let moved = 0;
+  let pinch = 0;
+  const clampD = (d: number) => Math.min(Math.max(d, 90), r3 * 9);
+  const down = (e: PointerEvent) => {
+    canvas.setPointerCapture(e.pointerId);
+    ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    moved = 0;
+    if (V.turn) {
+      V.turn = false;
+      on.turn(false);
+    }
+    canvas.dataset.drag = "";
+    if (ptr.size === 2) {
+      const [a, b] = [...ptr.values()] as [[number, number], [number, number]];
+      pinch = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    }
+  };
+  const move = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect();
+    V.mx = e.clientX - r.left;
+    V.my = e.clientY - r.top;
+    V.mDirty = true;
+    const p = ptr.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p[0];
+    const dy = e.clientY - p[1];
+    ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (ptr.size === 2) {
+      const q = [...ptr.values()];
+      const a = q[0] as [number, number];
+      const b = q[1] as [number, number];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) V.dT = clampD((V.dT * pinch) / d);
+      pinch = d;
+      return;
+    }
+    V.ry += dx * 0.006;
+    V.rx = Math.max(-1.4, Math.min(1.4, V.rx + dy * 0.006));
+  };
+  const up = (e: PointerEvent) => {
+    ptr.delete(e.pointerId);
+    pinch = 0;
+    delete canvas.dataset.drag;
+    if (e.type === "pointerup" && moved < 6) {
+      const r = canvas.getBoundingClientRect();
+      select(pick(e.clientX - r.left, e.clientY - r.top));
+    }
+  };
+  const leave = () => {
+    V.hov = -1;
+    tip.setAttribute("visibility", "hidden");
+    delete canvas.dataset.hit;
+  };
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    V.dT = clampD(V.dT * Math.exp(e.deltaY * 0.0012));
+  };
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("pointerleave", leave);
+  canvas.addEventListener("wheel", wheel, { passive: false });
+
+  let labT = 0;
+  function drawLabels(now: number) {
+    if (!D || now - labT < 40) return;
+    labT = now;
+    const used: [number, number, number][] = [];
+    const free = (x: number, y: number, w: number) => {
+      for (const u of used) if (x < u[2] && x + w > u[0] && Math.abs(y - u[1]) < 16) return false;
+      used.push([x, y, x + w]);
+      return true;
+    };
+    let shown = 0;
+    for (const L of labels) {
+      let ok = false;
+      const lw = L.el.textContent ? L.el.textContent.length * 7 : 0;
+      if (L.area !== undefined && L.p) {
+        const p = project(L.p);
+        ok = !!p && (V.filt < 0 || V.filt === L.area) && V.sel < 0;
+        if (ok && p) {
+          const x = Math.min(Math.max(p.x - lw / 2, 8), width() - lw - 8);
+          const y = Math.min(Math.max(p.y, 16), height() - 76);
+          L.el.setAttribute("x", String(Math.round(x)));
+          L.el.setAttribute("y", String(Math.round(y)));
+          free(x, y, lw);
+        }
+      } else if (L.dot !== undefined && L.r !== undefined) {
+        const o = project(at(L.dot));
+        if (o) {
+          const px = L.r * (height() / (2 * o.w * TAN));
+          const th = D.dots.thing[L.dot] ?? -1;
+          const area = D.dots.area[L.dot] ?? -1;
+          const inF = (V.filt < 0 || V.filt === area) && (V.sel < 0 || D.dots.thing[V.sel] === th);
+          if (
+            inF &&
+            px > 34 &&
+            shown < (V.sel >= 0 ? 1 : 8) &&
+            o.x > 0 &&
+            o.x < width() - 60 &&
+            o.y > 40 &&
+            o.y < height() - 60
+          ) {
+            const x = o.x + px * 0.75 + 4;
+            if (free(x, o.y, lw || 80)) {
+              ok = true;
+              shown++;
+              L.el.setAttribute("x", String(Math.round(x)));
+              L.el.setAttribute("y", String(Math.round(o.y + 4)));
+            }
+          }
+        }
+      }
+      L.el.setAttribute("visibility", ok ? "visible" : "hidden");
+    }
+  }
+
+  let last = performance.now();
+  let frame = 0;
+  function tick(now: number) {
+    frame = requestAnimationFrame(tick);
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    if (!D) return;
+    // The slow turn: about one turn in two minutes and a half. It stops on touch and while a dot is pointed at.
+    if (V.turn && !ptr.size && V.hov < 0) V.ry += dt * 0.045;
+    const k = reduced ? 1 : 1 - Math.exp(-dt * 5);
+    V.dist += (V.dT - V.dist) * k;
+    for (let q = 0; q < 3; q++) V.t[q] = (V.t[q] ?? 0) + ((V.tT[q] ?? 0) - (V.t[q] ?? 0)) * k;
+    grp.rotation.set(V.rx, V.ry, 0);
+    pv.position.set(-V.t[0], -V.t[1], -V.t[2]);
+    cam.position.set(0, 0, V.dist);
+    cam.near = Math.max(1, V.dist - r3 * 4);
+    cam.far = V.dist + r3 * 4;
+    cam.updateProjectionMatrix();
+    U.uPx.value = pxPer();
+    U.uDist.value = V.dist;
+    grp.updateMatrixWorld(true);
+    cam.updateMatrixWorld();
+    mvp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(pv.matrixWorld);
+    if (V.mDirty && !ptr.size) {
+      V.mDirty = false;
+      V.hov = pick(V.mx, V.my);
+      if (V.hov >= 0) canvas.dataset.hit = "";
+      else delete canvas.dataset.hit;
+    }
+    const o = V.hov >= 0 && V.hov !== V.sel ? project(at(V.hov)) : null;
+    if (o) {
+      const n = names(V.hov);
+      tipText.textContent = n.sub ? `${n.name}  ·  ${n.sub}` : n.name;
+      const w = (tipText.textContent.length || 1) * 6.6 + 16;
+      tipBox.setAttribute("width", String(Math.round(w)));
+      tip.setAttribute("transform", `translate(${Math.round(o.x + 12)},${Math.round(o.y)})`);
+      tip.setAttribute("visibility", "visible");
+    } else tip.setAttribute("visibility", "hidden");
+    const s = V.sel >= 0 ? project(at(V.sel)) : null;
+    if (s) {
+      const size = sizeOf(V.sel) * 1.3 + 10;
+      marker.setAttribute("x", String(s.x - size / 2));
+      marker.setAttribute("y", String(s.y - size / 2));
+      marker.setAttribute("width", String(size));
+      marker.setAttribute("height", String(size));
+      marker.setAttribute("visibility", "visible");
+    } else marker.setAttribute("visibility", "hidden");
+    drawLabels(now);
+    ren.render(scene, cam);
+  }
+  frame = requestAnimationFrame(tick);
+
+  return {
+    load,
+    select,
+    setFilter,
+    fit() {
+      V.rx = 0.2;
+      fit();
+    },
+    setTurn(onNow: boolean) {
+      V.turn = onNow;
+      on.turn(onNow);
+    },
+    get turning() {
+      return V.turn;
+    },
+    setPadLeft(px: number) {
+      V.padL = px;
+      resize();
+    },
+    destroy() {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", up);
+      canvas.removeEventListener("pointerleave", leave);
+      canvas.removeEventListener("wheel", wheel);
+      pts?.geometry.dispose();
+      lines?.geometry.dispose();
+      mP.dispose();
+      mL.dispose();
+      ren.dispose();
+      overlay.replaceChildren();
+    },
+  };
+}

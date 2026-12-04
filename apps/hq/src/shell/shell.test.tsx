@@ -234,8 +234,8 @@ describe("Home", () => {
     );
     expect(screen.getByText("12", { selector: "b" }).parentElement?.textContent).toBe("12 bilgi");
     expect(screen.getByText("3", { selector: "b" }).parentElement?.textContent).toBe("3 eksik");
-    // Task C3a: the Brain header and Home's empty line are Turkish.
-    expect(screen.getByText("Harita henüz yok.")).toBeTruthy();
+    // Task C3a: the Brain header is Turkish. Page 5a: Home shows our Brain's Map.
+    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/claims?|gaps?|No cloud/);
   });
 

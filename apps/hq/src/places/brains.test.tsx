@@ -90,28 +90,15 @@ describe("Brains", () => {
 });
 
 describe("one Brain", () => {
-  it("a row opens it: name, state, counts, views, the sections in their order, its name in the tab", async () => {
+  it("a row opens it: name, state, counts, its Map, its name in the tab", async () => {
     const { user } = open("/brains");
     await user.click(await screen.findByRole("link", { name: "Örnek Danışmanlık" }));
     await waitFor(() => expect(h1()).toBe("Örnek Danışmanlık"));
     expect(document.title).toBe("Örnek Danışmanlık · HQ");
     expect(screen.getByText("HEDEF")).toBeTruthy();
     expect(screen.getByText("11", { selector: "b" }).parentElement?.textContent).toBe("11 bilgi");
-    const sections = within(screen.getByRole("region", { name: "Sections" }));
-    expect(sections.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Identity7",
-      "Business4",
-      "People0",
-      "Data0",
-      "Pain0",
-      "Fit0",
-    ]);
-    // The page sets no colour and passes on none: the mark is the same grey square for every section.
-    const marks = sections.getAllByRole("listitem").map((li) => li.querySelector("i"));
-    expect(marks.some((i) => i?.hasAttribute("data-color") || i?.hasAttribute("data-pos"))).toBe(
-      false,
-    );
-    expect(marks.every((i) => i?.getAttribute("style") === null)).toBe(true);
+    // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
+    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     // Inside a Brain the row of places marks Beyinler.
     expect(
       within(screen.getByRole("banner"))

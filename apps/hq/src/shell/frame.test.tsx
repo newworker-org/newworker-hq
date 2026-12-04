@@ -448,11 +448,10 @@ describe("the panel and the page", () => {
     expect(screen.getByRole("status").textContent).toBe("conversation");
   });
 
-  it("on a page of two columns, one folds while the panel is open between 1024 and 1599 px", async () => {
+  it("a Brain's Map stays while the panel opens and closes beside it", async () => {
     const { user } = open("/brains/ornek-danismanlik");
     await headingIs("Örnek Danışmanlık");
-    const grid = screen.getByText("Identity").closest("section")?.parentElement;
-    expect(grid?.className).toContain("group-data-[panel=open]/frame:side:max-wide:grid-cols-1");
+    expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     const frame = document.querySelector("[data-panel]");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
     await openGit(user);
@@ -460,6 +459,7 @@ describe("the panel and the page", () => {
     expect(frame?.getAttribute("data-panel")).toBe("open");
     await user.keyboard("{Escape}{Escape}");
     expect(frame?.getAttribute("data-panel")).toBe("closed");
+    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
   });
 
   it("from 1600 px the middle is left-aligned, so nothing slides when the panel opens", async () => {

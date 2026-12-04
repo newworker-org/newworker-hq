@@ -26,14 +26,23 @@ describe("the production build", () => {
     for (const chunk of chunks) {
       expect(chunk.fileName).not.toMatch(/recordings/);
       expect(chunk.moduleIds.filter((id) => /ask\/recordings/.test(id))).toEqual([]);
+      // Nor the Map's invented answer (map/sample.ts), until the map route is merged.
+      expect(chunk.moduleIds.filter((id) => /map\/sample/.test(id))).toEqual([]);
       for (const word of [
         "Örnek sözleşme",
         "Sözleşme 31 Mart 2027",
         "Örnek Tekstil",
         "ornek-model",
+        "Örnek Kurucu",
       ]) {
         expect(chunk.code).not.toContain(word);
       }
     }
+    // The Map's drawing part (three.js) is its own chunk, loaded after the first screen.
+    const entry = chunks.find((chunk) => chunk.isEntry);
+    expect(entry?.moduleIds.filter((id) => /node_modules[/\\]three[/\\]/.test(id))).toEqual([]);
+    expect(
+      chunks.some((chunk) => chunk.moduleIds.some((id) => /map[/\\]BrainMap\.ts$/.test(id))),
+    ).toBe(true);
   }, 60_000);
 });

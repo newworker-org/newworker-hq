@@ -9,6 +9,8 @@
 @source not "./test";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
+/* The Map's size chart: each area's share of the width, in whole percent (map/BrainMapView.tsx). */
+@source inline("grow-{1..100}");
 
 /* The brand tokens, edition 1.0 (27 Nov 2026). The list in design/README.md is the same, and a test
    compares them. Nothing else is a colour in this app. */

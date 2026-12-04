@@ -1,0 +1,167 @@
+// The Map's page: the groups panel, the size chart and the dot card. jsdom has no WebGL, so the
+// drawing part (BrainMap.ts) is replaced by a stand-in that records what the page asks of it.
+
+import { screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { open } from "../test/open.js";
+import type { MapEvents } from "./BrainMap.js";
+import { place } from "./place.js";
+import { sampleMap } from "./sample.js";
+
+const drawn = vi.hoisted(() => ({
+  events: null as MapEvents | null,
+  calls: [] as string[],
+  fail: false,
+}));
+
+vi.mock("./BrainMap.js", () => ({
+  createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
+    if (drawn.fail) throw new Error("no WebGL");
+    drawn.events = on;
+    let turning = true;
+    return {
+      load: () => drawn.calls.push("load"),
+      select: (dot: number) => {
+        drawn.calls.push(`select ${dot}`);
+        on.select(dot);
+      },
+      setFilter: (area: number) => drawn.calls.push(`filter ${area}`),
+      fit: () => drawn.calls.push("fit"),
+      setTurn: (now: boolean) => {
+        turning = now;
+        on.turn(now);
+      },
+      get turning() {
+        return turning;
+      },
+      setPadLeft: (px: number) => drawn.calls.push(`pad ${px}`),
+      destroy: () => drawn.calls.push("destroy"),
+    };
+  },
+}));
+
+const placed = place(sampleMap);
+const thing = (name: string) =>
+  placed.things.find((t) => t.name === name) as (typeof placed.things)[number];
+const areaName = (code: string) => sampleMap.sections.find((s) => s.code === code)?.name as string;
+
+async function openMap() {
+  const page = open("/brains/ornek-danismanlik");
+  const groups = await screen.findByRole("list", { name: "Gruplar" });
+  await waitFor(() => expect(drawn.calls).toContain("load"));
+  return { ...page, groups };
+}
+
+beforeEach(() => {
+  drawn.events = null;
+  drawn.calls = [];
+  drawn.fail = false;
+});
+
+describe("the groups panel", () => {
+  it("lists the six areas, biggest first, each with its count", async () => {
+    const { groups } = await openMap();
+    const rows = within(groups).getAllByRole("button");
+    expect(rows).toHaveLength(6);
+    const counts = [...sampleMap.sections].sort((a, b) => b.claims - a.claims);
+    expect(rows.map((r) => r.textContent)).toEqual(
+      counts.map((s) => `${s.name}${s.claims.toLocaleString("tr-TR")}`),
+    );
+  });
+
+  it("opens an area into its things (the subgroups) and shows that area alone", async () => {
+    const { groups, user } = await openMap();
+    await user.click(within(groups).getByRole("button", { name: new RegExp(areaName("M")) }));
+    expect(drawn.calls).toContain(`filter ${placed.areas.findIndex((a) => a.code === "M")}`);
+    const subs = within(groups).getByRole("list", { name: areaName("M") });
+    expect(within(subs).getAllByRole("button")).toHaveLength(10);
+    expect(within(subs).getAllByRole("button")[0]?.textContent).toMatch(/^Örnek Kimya/);
+  });
+
+  it("shuts to one square and opens again", async () => {
+    const { user } = await openMap();
+    const toggle = screen.getByRole("button", { name: "Grupları aç veya kapat" });
+    await user.click(toggle);
+    expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await user.click(toggle);
+    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
+  });
+});
+
+describe("the size chart", () => {
+  it("shows each area's count and Boşluk", async () => {
+    await openMap();
+    const chart = screen.getByRole("list", { name: "Büyüklük" });
+    const items = within(chart).getAllByRole("listitem");
+    expect(items).toHaveLength(7);
+    expect(items.at(-1)?.textContent).toContain(`${sampleMap.holes.length}`);
+    expect(items.at(-1)?.textContent).toContain("Boşluk");
+  });
+});
+
+describe("the dot card", () => {
+  it("shows a thing's name, area, bilgi count and ties, with Sor and no Aç", async () => {
+    const { groups, user } = await openMap();
+    await user.click(within(groups).getByRole("button", { name: new RegExp(areaName("R")) }));
+    await user.click(within(groups).getByRole("button", { name: /^Örnek Kurucu/ }));
+    const founder = thing("Örnek Kurucu");
+    const card = await screen.findByRole("region", { name: "Örnek Kurucu" });
+    expect(card.textContent).toContain(areaName("R"));
+    expect(card.textContent).toContain(`${founder.claims} bilgi tutuyor.`);
+    expect(card.textContent).toContain("Bağlı olduğu");
+    expect(
+      within(card)
+        .getAllByRole("button")
+        .some((b) => b.textContent?.includes("Örnek Kimya")),
+    ).toBe(true);
+    expect(within(card).queryByRole("button", { name: /Aç/ })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Sor" })).toBeTruthy();
+  });
+
+  it("opens for the thing behind a bilgi dot tapped on the Map, and Esc lets go", async () => {
+    const { user } = await openMap();
+    const kimya = thing("Örnek Kimya");
+    const bilgi = Array.from(placed.dots.thing).findIndex(
+      (t, i) => t === placed.things.indexOf(kimya) && placed.dots.level[i] === 2,
+    );
+    drawn.events?.select(bilgi);
+    expect(await screen.findByRole("region", { name: "Örnek Kimya" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Örnek Kimya" })).toBeNull());
+  });
+
+  it("shows a hole as an empty place, with no actions", async () => {
+    await openMap();
+    const hole = placed.holes[0] as (typeof placed.holes)[number];
+    drawn.events?.select(hole.dot);
+    const card = await screen.findByRole("region", { name: hole.label });
+    expect(card.textContent).toContain("Bu yer henüz boş.");
+    expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
+  });
+
+  it("Sor opens the one Ask with the thing's name in the field, and sends nothing", async () => {
+    const { user, calls } = await openMap();
+    drawn.events?.select(thing("Örnek Gıda").dot);
+    const card = await screen.findByRole("region", { name: "Örnek Gıda" });
+    await user.click(within(card).getByRole("button", { name: "Sor" }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("textbox")
+          .some((f) => (f as HTMLTextAreaElement).value === "Örnek Gıda hakkında ne biliyoruz?"),
+      ).toBe(true),
+    );
+    expect(calls.some((c) => c.call.includes("/ask"))).toBe(false);
+  });
+});
+
+describe("without WebGL", () => {
+  it("says the Map cannot be drawn, and keeps the panel and the chart", async () => {
+    drawn.fail = true;
+    open("/brains/ornek-danismanlik");
+    expect(await screen.findByText("Harita bu tarayıcıda çizilemiyor.")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Gruplar" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Büyüklük" })).toBeTruthy();
+  });
+});

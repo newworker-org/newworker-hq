@@ -1,11 +1,11 @@
-// One Brain: its bar with the name, and its sections on the left.
+// One Brain: its bar with the name, and its Map (map/BrainMapView.tsx) filling the rest.
 // Home is our own Brain, shown with the same bar.
 
-import type { BrainCard, sectionCount } from "@hq/contracts";
+import type { BrainCard } from "@hq/contracts";
 import { Link, useParams } from "@tanstack/react-router";
-import type { z } from "zod";
-import { brainQuery, brainsQuery, useAsked } from "../api/queries.js";
-import { button, Count, H1, middle, Note, Page, useTitle } from "../ui/bits.js";
+import { brainQuery, brainsQuery, useAsked, useBrainMap } from "../api/queries.js";
+import { BrainMapView } from "../map/BrainMapView.js";
+import { button, Count, H1, middle, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
 
 const STATES: Record<BrainCard["state"], string> = {
@@ -34,11 +34,9 @@ function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
           {brain.name}
         </H1>
         {!own && (
-          <>
-            <span className="lbl flex-none border border-grey-2 px-1.5 pt-1 pb-[3px] text-grey-6">
-              {STATES[brain.state]}
-            </span>
-          </>
+          <span className="lbl flex-none border border-grey-2 px-1.5 pt-1 pb-[3px] text-grey-6">
+            {STATES[brain.state]}
+          </span>
         )}
         <p className="num flex h-7 flex-none items-center gap-2 text-grey-6 desk:ml-auto">
           <Count n={brain.claims} word="bilgi" />
@@ -49,31 +47,6 @@ function BrainBar({ brain, own = false }: { brain: BrainCard; own?: boolean }) {
         </p>
       </div>
     </div>
-  );
-}
-
-/** The sections of a Brain in their order, each with its colour mark and its count of claims. */
-function Sections({ sections }: { sections: readonly z.infer<typeof sectionCount>[] }) {
-  const inOrder = [...sections].sort((a, b) => a.pos - b.pos);
-  return (
-    <section aria-label="Sections" className="self-start border border-grey-2 bg-night">
-      <h2 className="lbl flex h-row items-center border-b border-grey-2 px-pad text-grey-6">
-        BRAIN
-      </h2>
-      <ul>
-        {inOrder.map((section) => (
-          <li
-            key={section.code}
-            className="box-content grid h-row grid-cols-[12px_minmax(0,1fr)_auto] items-center gap-2.5 border-grey-2 px-pad not-first:border-t"
-          >
-            {/* index.css draws the mark. It takes no colour from the service. */}
-            <i aria-hidden="true" className="section-mark" />
-            <span className="truncate font-medium">{section.name}</span>
-            <span className="num text-grey-6">{section.claims}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -102,15 +75,30 @@ export function Brain() {
     );
   }
   return (
-    <>
+    <div className="flex h-full flex-col">
       <BrainBar brain={asked.data.brain} />
-      <div
-        data-middle=""
-        className={`${middle} grid gap-gutter p-gutter desk:grid-cols-[var(--spacing-left)_minmax(0,1fr)] desk:group-data-[panel=open]/frame:side:max-wide:grid-cols-1`}
-      >
-        <Sections sections={asked.data.sections} />
+      <BrainMapPlace slug={slug} />
+    </div>
+  );
+}
+
+/**
+ * The Map fills the rest of the page. The Brain bar and the frame around it are page 5a's task 3.
+ * The view is ours until the frame's Biz / Onlar switch exists.
+ */
+function BrainMapPlace({ slug }: { slug: string }) {
+  const asked = useBrainMap(slug);
+  if (asked.data === undefined) {
+    return (
+      <div data-middle="" className={`${middle} p-gutter`}>
+        <Unready asked={asked} />
       </div>
-    </>
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1">
+      <BrainMapView map={asked.data} view="our" />
+    </div>
   );
 }
 
@@ -129,11 +117,9 @@ export function Home() {
     );
   }
   return (
-    <>
+    <div className="flex h-full flex-col">
       <BrainBar brain={own} own />
-      <div data-middle="" className={`${middle} p-gutter`}>
-        <Note>Harita henüz yok.</Note>
-      </div>
-    </>
+      <BrainMapPlace slug={own.slug} />
+    </div>
   );
 }
