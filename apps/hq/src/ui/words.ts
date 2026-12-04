@@ -70,3 +70,37 @@ export function stepWords(verb: string, target: string | null): string {
   const on = TARGETS[target] ?? (isEngineName(target) ? null : target);
   return on ? `${word} · ${on}` : word;
 }
+
+/** The team of each worker card (its "team:" line in the workers folder), by the worker's slug. */
+const TEAM_OF: Record<string, string> = {
+  answerer: "think",
+  checker: "check",
+  matcher: "check",
+  "meaning-fill": "intake",
+  measurer: "think",
+  "model-try": "intake",
+  reader: "read",
+  replacer: "check",
+};
+
+/**
+ * The team words on screen, by team code (worker.md). "Beyin ekibi" is frame round 3's own; the
+ * others are plain words of ours. (call) Task 1's strip reuses this map.
+ */
+export const TEAM_WORDS: Record<string, string> = {
+  plan: "Planlama ekibi",
+  find: "Arama ekibi",
+  read: "Okuma ekibi",
+  check: "Denetim ekibi",
+  think: "Düşünme ekibi",
+  meet: "Görüşme ekibi",
+  learn: "Öğrenme ekibi",
+  intake: "Alım ekibi",
+  brain: "Beyin ekibi",
+};
+
+/** "Denetim ekibi" for the Checker. A worker with no known team gives null. */
+export function teamWord(worker: string): string | null {
+  const team = TEAM_OF[worker.trim().toLocaleLowerCase("en").replace(/\s+/g, "-")];
+  return team ? (TEAM_WORDS[team] ?? null) : null;
+}

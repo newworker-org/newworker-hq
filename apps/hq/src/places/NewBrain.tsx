@@ -92,7 +92,7 @@ export function NewBrain() {
         else if (!sending.current) close();
       }}
     >
-      <Dialog.Trigger className={button(true)}>NEW BRAIN</Dialog.Trigger>
+      <Dialog.Trigger className={button(true)}>YENİ BEYİN</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-10 bg-night/60" />
         <Dialog.Popup
@@ -101,7 +101,7 @@ export function NewBrain() {
         >
           <form onSubmit={submit} autoComplete="off" noValidate>
             <div className="flex h-row items-center justify-between border-b border-grey-2 pl-pad">
-              <Dialog.Title className="lbl text-grey-6">NEW BRAIN</Dialog.Title>
+              <Dialog.Title className="lbl text-grey-6">YENİ BEYİN</Dialog.Title>
               <Dialog.Close
                 aria-label="Close"
                 className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-grey-2 text-grey-6 -outline-offset-2 hover:bg-grey-2"

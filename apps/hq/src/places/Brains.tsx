@@ -18,7 +18,8 @@ const fmt = (n: number) => n.toLocaleString("tr-TR");
 
 /** "12 bilgi · 3 boşluk", or one honest line when the Brain holds nothing yet. */
 export function counts(b: Pick<BrainCard, "claims" | "gaps">): string {
-  if (b.claims === 0) return "Henüz bilgi yok";
+  // The small cloud says "Henüz bilgi yok." itself, so the line stays empty.
+  if (b.claims === 0) return "";
   return b.gaps > 0 ? `${fmt(b.claims)} bilgi · ${fmt(b.gaps)} boşluk` : `${fmt(b.claims)} bilgi`;
 }
 

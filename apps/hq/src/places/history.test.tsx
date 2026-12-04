@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, jump, open, type Replies, type Reply, signedIn } from "../test/open.js";
-import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./History.js";
+import { byDay, EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./History.js";
 
 const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveStep);
 const range = (from: number, to: number) =>
@@ -111,6 +111,20 @@ afterEach(() => {
 
 /** Waits this long, in real time: long enough for two or three asks. */
 const pause = () => new Promise((done) => setTimeout(done, EVERY_MS * 2.5));
+
+describe("cutting the days", () => {
+  it("a step saved late (higher seq, older time) joins its own day, so no day shows twice", () => {
+    const at = (day: number, hour: number) => new Date(Date.UTC(2026, 10, day, hour)).toISOString();
+    const list = [
+      sample.step(3, { at: at(27, 9) }),
+      sample.step(4, { at: at(26, 9) }),
+      sample.step(5, { at: at(27, 8) }),
+    ] as LiveStep[];
+    const days = byDay(list);
+    expect(days.map((d) => d.key)).toEqual(["2026-11-27", "2026-11-26"]);
+    expect(days[0]?.steps.map((x) => x.seq)).toEqual([3, 5]);
+  });
+});
 
 describe("Geçmiş", () => {
   // The sample steps are from 27 Nov 2026, 14:00, in the browser's own time. On any other day

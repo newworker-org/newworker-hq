@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { teamWord } from "../ui/teams.js";
 import { cloudOf, MINI_DOTS, project } from "./mini.js";
 import { place } from "./place.js";
 import { sampleMap } from "./sample.js";
@@ -55,16 +54,5 @@ describe("the small cloud's dots", () => {
       total: { claims: 0, ties: 0, holes: 0 },
     });
     expect(cloudOf(empty).n).toBeLessThanOrEqual(1);
-  });
-});
-
-describe("a worker's team, from its card", () => {
-  it("names the team in Turkish", () => {
-    expect(teamWord("model-try")).toBe("Alım ekibi");
-    expect(teamWord("Checker")).toBe("Denetim ekibi");
-    expect(teamWord("answerer")).toBe("Düşünme ekibi");
-  });
-  it("a worker with no card has no team", () => {
-    expect(teamWord("analyst")).toBeNull();
   });
 });

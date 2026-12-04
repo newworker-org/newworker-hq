@@ -8,8 +8,7 @@ import type { FailureCode } from "../api/client.js";
 import { KEEP, type LiveStep, useLiveState } from "../shell/liveFeed.js";
 import { Note, Page } from "../ui/bits.js";
 import { Empty, Loading } from "../ui/states.js";
-import { teamWord } from "../ui/teams.js";
-import { stepWords, workerWord } from "../ui/words.js";
+import { stepWords, teamWord, workerWord } from "../ui/words.js";
 
 const ZONE = "Europe/Istanbul";
 const dayKey = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE });
@@ -47,16 +46,15 @@ export function dayLabel(key: string, today: Date): string {
   }).format(at);
 }
 
-/** The steps in their order, cut into days. */
+/** The steps cut into days, newest day first, each day's steps newest first (by time, then seq). */
 export function byDay(steps: readonly LiveStep[]): { key: string; steps: LiveStep[] }[] {
-  const days: { key: string; steps: LiveStep[] }[] = [];
-  for (const step of steps) {
+  const days = new Map<string, LiveStep[]>();
+  const sorted = [...steps].sort((a, b) => b.at.localeCompare(a.at) || b.seq - a.seq);
+  for (const step of sorted) {
     const key = dayKey.format(new Date(step.at));
-    const last = days.at(-1);
-    if (last?.key === key) last.steps.push(step);
-    else days.push({ key, steps: [step] });
+    days.set(key, [...(days.get(key) ?? []), step]);
   }
-  return days;
+  return [...days].map(([key, list]) => ({ key, steps: list }));
 }
 
 function Line({ step }: { step: LiveStep }) {

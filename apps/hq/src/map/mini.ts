@@ -84,7 +84,7 @@ export const TILT = 0.22;
 
 /**
  * Where each dot falls in a picture w by h, turned by `angle` around the upright axis.
- * Fills x and y (length n). Returns the scale in pixels per Map unit.
+ * Fills x and y (length n).
  */
 export function project(
   cloud: Cloud,
@@ -93,7 +93,7 @@ export function project(
   h: number,
   x: Float32Array,
   y: Float32Array,
-): number {
+): void {
   const scale = Math.min(w, h) / (cloud.radius * 2.25);
   const ca = Math.cos(angle);
   const sa = Math.sin(angle);
@@ -109,7 +109,6 @@ export function project(
     x[i] = w / 2 + x1 * scale;
     y[i] = h / 2 - y1 * scale;
   }
-  return scale;
 }
 
 /** The drawn radius of a dot, in pixels, by its level. */

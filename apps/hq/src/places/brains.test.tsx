@@ -226,8 +226,8 @@ describe("New Brain", () => {
     calls.filter((c) => c.call === "POST /api/brains");
 
   async function fill(user: ReturnType<typeof open>["user"]) {
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "NEW BRAIN" }));
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "YENİ BEYİN" }));
     await user.type(dialog.getByRole("textbox", { name: "NAME" }), "Örnek Sigorta");
     await user.type(dialog.getByRole("textbox", { name: "SECTOR" }), " Insurance ");
     return dialog;
@@ -248,7 +248,7 @@ describe("New Brain", () => {
 
   it("sends the kind that was chosen, and leaves out an empty sector", async () => {
     const { user, calls } = open("/brains", made);
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(dialog.getByRole("radio", { name: "SECTOR BRAIN" }));
     await user.type(dialog.getByRole("textbox", { name: "NAME" }), "Örnek Sigorta{Enter}");
@@ -320,7 +320,7 @@ describe("New Brain", () => {
     expect((await dialog.findByRole("alert")).textContent).toBe("The HQ did not answer.");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(screen.getByRole("button", { name: "NEW BRAIN" }));
+    await user.click(screen.getByRole("button", { name: "YENİ BEYİN" }));
     const again = within(await screen.findByRole("dialog"));
     expect(again.queryByRole("alert")).toBeNull();
     expect(again.getByRole("textbox", { name: "NAME" })).toHaveProperty("value", "");
@@ -366,7 +366,7 @@ describe("New Brain", () => {
 
   it("asks for a name before it calls the HQ", async () => {
     const { user, calls } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.type(dialog.getByRole("textbox", { name: "NAME" }), "   ");
     await user.click(dialog.getByRole("button", { name: "Create" }));
