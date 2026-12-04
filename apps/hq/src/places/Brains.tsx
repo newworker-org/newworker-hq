@@ -1,127 +1,187 @@
-// Brains: every Brain but our own, grouped by where the company stands with us.
+// Beyinler (frame round 3, renderBrains): our own Brain wide on top with its small cloud, then
+// every other Brain by phase, P0 to P5, each as a block with its small cloud. The phase counts are
+// the picker: press one to show only that phase, press it again to show all. Archived Brains
+// (no phase, not ours) sit behind their own pick and are not in "Hepsi".
 
-import type { BrainCard } from "@hq/contracts";
+import type { BrainCard, Phase } from "@hq/contracts";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { brainsQuery, useAsked } from "../api/queries.js";
+import { LiveSquare, PhaseSquares } from "../frame/BrainBar.js";
+import { PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "../frame/kind.js";
+import { MiniCloud } from "../map/MiniCloud.js";
 import { Page } from "../ui/bits.js";
-import { shortDay } from "../ui/dates.js";
 import { Empty, Unready } from "../ui/states.js";
 import { NewBrain } from "./NewBrain.js";
 
-const GROUPS = [
-  { state: "customer", label: "CUSTOMERS" },
-  { state: "prospect", label: "PROSPECTS" },
-  { state: "target", label: "TARGETS" },
-  { state: "sector", label: "SECTOR BRAINS" },
-] as const;
+const fmt = (n: number) => n.toLocaleString("tr-TR");
 
-// On the phone a row is two lines: the name and sector, then the numbers with their words.
-// From the desk width up it is a table row.
-const cell = "desk:h-9 desk:px-[7px] desk:first:pl-pad desk:last:pr-pad";
-const head = "lbl h-row px-[7px] text-left font-medium text-grey-5 first:pl-pad last:pr-pad";
-const number = `num whitespace-nowrap text-grey-6 max-desk:row-start-2 ${cell}`;
+/** "12 bilgi · 3 boşluk", or one honest line when the Brain holds nothing yet. */
+export function counts(b: Pick<BrainCard, "claims" | "gaps">): string {
+  if (b.claims === 0) return "Henüz bilgi yok";
+  return b.gaps > 0 ? `${fmt(b.claims)} bilgi · ${fmt(b.gaps)} boşluk` : `${fmt(b.claims)} bilgi`;
+}
 
-function Row({ brain }: { brain: BrainCard }) {
+const TOP: Record<Phase, string> = {
+  P0: "border-grey-5",
+  P1: "border-data-1",
+  P2: "border-data-3",
+  P3: "border-data-2",
+  P4: "border-data-4",
+  P5: "border-data-5",
+};
+
+/** The pick: a phase, "arşiv", or null for all. */
+type Chosen = Phase | "archive" | null;
+
+function OwnWide({ brain }: { brain: BrainCard }) {
   return (
-    <tr className="relative border-t border-grey-2 -outline-offset-2 outline-paper hover:bg-grey-2 has-[a:focus-visible]:outline-2 max-desk:grid max-desk:grid-cols-[11px_minmax(0,1fr)_auto_auto] max-desk:items-baseline max-desk:gap-x-2.5 max-desk:gap-y-2 max-desk:px-pad max-desk:py-2.5">
-      <td className={cell}>
-        <i
-          aria-hidden="true"
-          className={`block size-square border ${brain.state === "customer" ? "border-paper bg-paper" : "border-grey-5"}`}
-        />
-      </td>
-      <td className={`min-w-0 ${cell}`}>
-        {/* The whole row opens the Brain. On the phone a long name wraps, it is never cut. */}
-        <Link
-          to="/brains/$slug"
-          params={{ slug: brain.slug }}
-          className="block font-medium outline-none after:absolute after:inset-0 max-desk:break-words desk:truncate"
-        >
+    <Link
+      to="/"
+      aria-label={brain.name}
+      className="grid h-[220px] grid-cols-[320px_minmax(0,1fr)] border border-grey-3 outline-none hover:bg-grey-1 focus-visible:outline-2 focus-visible:outline-paper max-desk:h-auto max-desk:grid-cols-1"
+    >
+      <MiniCloud slug={brain.slug} turning className="h-full max-desk:h-[180px]" />
+      <div className="p-5">
+        <h2 className="flex items-center gap-2.5 text-[20px] font-medium">
           {brain.name}
-        </Link>
-      </td>
-      <td
-        className={`truncate text-grey-6 max-desk:col-span-2 max-desk:max-w-[40vw] max-desk:justify-self-end ${cell}`}
-      >
-        {brain.sector}
-      </td>
-      <td className={`max-desk:col-start-3 ${number}`}>
-        {brain.claims}
-        <span className="desk:hidden">{brain.claims === 1 ? " claim" : " claims"}</span>
-      </td>
-      <td className={`max-desk:col-start-4 ${number}`}>
-        {brain.gaps}
-        <span className="desk:hidden">{brain.gaps === 1 ? " gap" : " gaps"}</span>
-      </td>
-      <td className={`truncate text-grey-6 max-desk:col-start-2 max-desk:row-start-2 ${cell}`}>
-        {brain.next_meeting && shortDay(brain.next_meeting)}
-      </td>
-    </tr>
+          <LiveSquare />
+        </h2>
+        <p className="mt-1 text-grey-5">{counts(brain)}</p>
+      </div>
+    </Link>
   );
 }
 
-function Table({ brains }: { brains: readonly BrainCard[] }) {
+function Block({ brain }: { brain: BrainCard }) {
+  // Brains that are being loaded, tested or running turn; the early ones stand still.
+  const turning = brain.phase === "P3" || brain.phase === "P4" || brain.phase === "P5";
   return (
-    <div className="border border-grey-2 bg-night">
-      <table className="w-full table-fixed max-desk:block">
-        <colgroup className="max-desk:hidden">
-          <col className="w-[30px]" />
-          <col />
-          <col className="w-[24%]" />
-          <col className="w-[78px]" />
-          <col className="w-[62px]" />
-          <col className="w-[20%]" />
-        </colgroup>
-        <thead className="max-desk:sr-only">
-          <tr>
-            <td />
-            {["BRAIN", "SECTOR", "CLAIMS", "GAPS", "NEXT MEETING"].map((name) => (
-              <th key={name} scope="col" className={head}>
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        {GROUPS.map((group) => {
-          const rows = brains.filter((b) => b.state === group.state);
-          if (rows.length === 0) return null;
-          return (
-            <tbody key={group.state} className="max-desk:block">
-              <tr className="border-t border-grey-2 bg-grey-1 max-desk:flex max-desk:[tbody:first-of-type>&]:border-t-0">
-                <th
-                  colSpan={5}
-                  scope="rowgroup"
-                  className={`${head} max-desk:flex-1 max-desk:pt-2.5`}
-                >
-                  {group.label}
-                </th>
-                <td className="num pr-pad text-right text-grey-5 max-desk:pt-2.5">{rows.length}</td>
-              </tr>
-              {rows.map((brain) => (
-                <Row key={brain.id} brain={brain} />
-              ))}
-            </tbody>
-          );
-        })}
-      </table>
-    </div>
+    <Link
+      to="/brains/$slug"
+      params={{ slug: brain.slug }}
+      className="flex h-[250px] flex-col border border-grey-2 outline-none hover:border-grey-3 hover:bg-grey-1 focus-visible:outline-2 focus-visible:outline-paper max-desk:h-[200px]"
+    >
+      <MiniCloud slug={brain.slug} turning={turning} className="flex-1" />
+      <span className="truncate px-2.5 pt-2 font-medium">{brain.name}</span>
+      {brain.phase && (
+        <span className="px-2.5 pt-1">
+          <PhaseSquares phase={brain.phase} their={false} />
+        </span>
+      )}
+      <span className="px-2.5 pt-0.5 pb-2 text-[12px] text-grey-5">{counts(brain)}</span>
+    </Link>
+  );
+}
+
+function Filter({
+  on,
+  label,
+  n,
+  square,
+  onPress,
+}: {
+  on: boolean;
+  label: string;
+  n: number;
+  square?: string;
+  onPress: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onPress}
+      className={`flex cursor-pointer items-center gap-1.5 border-b py-1 outline-none focus-visible:outline-2 focus-visible:outline-paper ${on ? "border-paper text-paper" : "border-transparent text-grey-5 hover:text-paper"}`}
+    >
+      {square && <i aria-hidden="true" className={`block size-2 border ${square}`} />}
+      {label} <span className="num">{n}</span>
+    </button>
   );
 }
 
 export function Brains() {
   const asked = useAsked(brainsQuery);
-  // Our own Brain is Home. It is never a row here. A state without a group (archived) is not listed.
-  const others = asked.data?.brains.filter(
-    (b) => b.kind !== "own" && GROUPS.some((g) => g.state === b.state),
-  );
+  const [pick, setPick] = useState<Chosen>(null);
+  const all = asked.data?.brains;
+  const own = all?.find((b) => b.kind === "own");
+  const others = all?.filter((b) => b.kind !== "own");
+  const live = others?.filter((b) => b.phase !== null);
+  const archived = others?.filter((b) => b.phase === null) ?? [];
+  const press = (next: Chosen) => setPick(pick === next ? null : next);
+  const shown = (phase: Phase) => (pick === null || pick === phase ? phase : null);
+
   return (
-    <Page title="Brains" action={<NewBrain />}>
-      {others === undefined ? (
+    <Page title="Beyinler" quiet>
+      {all === undefined || others === undefined || live === undefined ? (
         <Unready asked={asked} />
-      ) : others.length === 0 ? (
-        <Empty what="Henüz Beyin yok. Eklediğiniz Beyinler burada görünür." />
       ) : (
-        <Table brains={others} />
+        <>
+          <div className="flex flex-wrap items-center gap-x-[18px] gap-y-1.5">
+            <Filter
+              on={pick === null}
+              label="Hepsi"
+              n={live.length}
+              onPress={() => setPick(null)}
+            />
+            {PHASE_LIST.map((p) => (
+              <Filter
+                key={p}
+                on={pick === p}
+                label={`${p} ${PHASE_WORD[p]}`}
+                n={live.filter((b) => b.phase === p).length}
+                square={PHASE_FILL[p]}
+                onPress={() => press(p)}
+              />
+            ))}
+            {archived.length > 0 && (
+              <Filter
+                on={pick === "archive"}
+                label="Arşiv"
+                n={archived.length}
+                onPress={() => press("archive")}
+              />
+            )}
+            <span className="ml-auto">
+              <NewBrain />
+            </span>
+          </div>
+          {pick !== "archive" && own && <OwnWide brain={own} />}
+          {others.length === 0 && (
+            <Empty what="Henüz başka Beyin yok. Eklediğiniz Beyinler burada görünür." />
+          )}
+          {pick === "archive" ? (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+              {archived.map((b) => (
+                <Block key={b.id} brain={b} />
+              ))}
+            </div>
+          ) : (
+            PHASE_LIST.map((p) => {
+              const rows = shown(p) ? live.filter((b) => b.phase === p) : [];
+              if (rows.length === 0) return null;
+              return (
+                <section key={p} aria-label={`${p} ${PHASE_WORD[p]}`} className="grid gap-3">
+                  <h2
+                    className={`flex items-baseline gap-1.5 border-t-2 pt-1.5 text-[12px] text-grey-5 ${TOP[p]}`}
+                  >
+                    <b className={`font-medium ${PHASE_TEXT[p]}`}>{p}</b>
+                    {PHASE_WORD[p]}
+                    <span className="num ml-auto">{rows.length}</span>
+                  </h2>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+                    {rows.map((b) => (
+                      <Block key={b.id} brain={b} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })
+          )}
+          {pick !== null && pick !== "archive" && live.every((b) => b.phase !== pick) && (
+            <Empty what="Bu aşamada Beyin yok." />
+          )}
+        </>
       )}
     </Page>
   );

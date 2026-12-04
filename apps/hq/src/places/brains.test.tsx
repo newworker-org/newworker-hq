@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import {
@@ -14,48 +14,116 @@ import {
 
 const h1 = () => screen.getByRole("heading", { level: 1, hidden: true }).textContent;
 
-describe("Brains", () => {
-  it("groups the other Brains by state, never lists our own, and does not count archived ones", async () => {
-    // The sample meetings are in 2026. In another year the rows would show the year.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 26) });
+/** The phase groups as the page draws them: heading text, then the names of its blocks. */
+const groups = () =>
+  screen
+    .getAllByRole("region")
+    .map((g) => [
+      g.querySelector("h2")?.textContent,
+      ...Array.from(g.querySelectorAll("a"), (a) => a.querySelector("span.truncate")?.textContent),
+    ]);
+const picks = () =>
+  within(screen.getByRole("main"))
+    .getAllByRole("button", { pressed: undefined })
+    .filter((b) => b.hasAttribute("aria-pressed"));
+
+describe("Beyinler", () => {
+  it("our own Brain wide on top; the rest by phase, P0 to P5; archived ones are not in it", async () => {
     open("/brains");
-    const table = within(await screen.findByRole("table"));
-    const groups = table.getAllByRole("rowgroup").slice(1);
-    const names = groups.map((group) =>
-      within(group)
-        .getAllByRole("row")
-        .map((row) => (row.querySelector("a") ?? row)?.textContent),
+    await headingIs("Beyinler");
+    const own = await screen.findByRole("link", { name: sample.own.name });
+    expect(own.getAttribute("href")).toBe("/");
+    expect(own.textContent).toContain("12 bilgi · 3 boşluk");
+    expect(within(own).getByRole("img", { name: "Çalışıyor" })).toBeTruthy();
+    expect(groups()).toEqual([
+      ["P0Bulundu3", "Örnek Danışmanlık", "Örnek Sektör", "Örnek Yapı"],
+      ["P1Görüşüldü1", "Örnek Enerji"],
+      ["P3Yükleniyor1", "Örnek Lojistik"],
+    ]);
+    expect(screen.queryByText("Örnek Arşiv")).toBeNull();
+    // Our own Brain is not a block of the grid.
+    expect(screen.getAllByRole("region").some((g) => g.textContent?.includes("Örnek Şirket"))).toBe(
+      false,
     );
-    expect(names).toEqual([
-      ["CUSTOMERS1", "Örnek Lojistik"],
-      ["PROSPECTS1", "Örnek Enerji"],
-      ["TARGETS2", "Örnek Danışmanlık", "Örnek Yapı"],
-      ["SECTOR BRAINS1", "Örnek Sektör"],
+  });
+
+  it("a block is a link to its Brain: name, phase word, numbers from data", async () => {
+    open("/brains");
+    const link = await screen.findByRole("link", { name: /Örnek Enerji/ });
+    expect(link.getAttribute("href")).toBe("/brains/ornek-enerji");
+    expect(link.textContent).toContain("P1 Görüşüldü");
+    expect(link.textContent).toContain("17 bilgi · 5 boşluk");
+    // A Brain with no claims says so, in one line.
+    expect(screen.getByRole("link", { name: /Örnek Sektör/ }).textContent).toContain("4 bilgi");
+  });
+
+  it("the phase counts are the picker: press one to see only that phase, press it again for all", async () => {
+    const { user } = open("/brains");
+    await screen.findByRole("link", { name: /Örnek Enerji/ });
+    const counts = picks().map((b) => b.textContent);
+    expect(counts).toEqual([
+      "Hepsi 5",
+      "P0 Bulundu 3",
+      "P1 Görüşüldü 1",
+      "P2 Açıldı 0",
+      "P3 Yükleniyor 1",
+      "P4 Sınanıyor 0",
+      "P5 Çalışıyor 0",
+      "Arşiv 1",
     ]);
-    expect(table.queryByText(sample.own.name)).toBeNull();
-    expect(table.queryByText("Örnek Arşiv")).toBeNull();
-    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
-    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toEqual([
-      "",
-      "Örnek Enerji",
-      "Energy",
-      "17 claims",
-      "5 gaps",
-      "Mon 30 Nov",
-    ]);
+    await user.click(screen.getByRole("button", { name: /^P1 / }));
+    expect(groups()).toEqual([["P1Görüşüldü1", "Örnek Enerji"]]);
+    expect(screen.getByRole("button", { name: /^P1 / }).getAttribute("aria-pressed")).toBe("true");
+    await user.click(screen.getByRole("button", { name: /^P1 / }));
+    expect(groups()).toHaveLength(3);
+    // A phase with nobody in it says so.
+    await user.click(screen.getByRole("button", { name: /^P4 / }));
+    expect(screen.getByText("Bu aşamada Beyin yok.")).toBeTruthy();
+    expect(screen.queryAllByRole("region")).toHaveLength(0);
+  });
+
+  it("archived Brains are apart, behind their own pick", async () => {
+    const { user } = open("/brains");
+    await screen.findByRole("link", { name: /Örnek Enerji/ });
+    await user.click(screen.getByRole("button", { name: /^Arşiv/ }));
+    expect(screen.getByRole("link", { name: /Örnek Arşiv/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Örnek Enerji/ })).toBeNull();
+  });
+
+  it("asks for a small cloud's Map only when it comes into view", async () => {
+    const watching: IntersectionObserverCallback[] = [];
+    class Watch {
+      constructor(callback: IntersectionObserverCallback) {
+        watching.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", Watch);
+    const { queries } = open("/brains");
+    await screen.findByRole("link", { name: /Örnek Enerji/ });
+    const map = ["brains", "ornek-enerji", "map"];
+    expect(watching.length).toBeGreaterThan(5);
+    expect(queries.getQueryData(map)).toBeUndefined();
+    act(() => {
+      for (const call of watching) {
+        call([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+      }
+    });
+    await waitFor(() => expect(queries.getQueryData(map)).toBeTruthy());
   });
 
   it("says so when there is no other Brain", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [sample.own] }] });
     expect(
-      await screen.findByText("Henüz Beyin yok. Eklediğiniz Beyinler burada görünür."),
+      await screen.findByText("Henüz başka Beyin yok. Eklediğiniz Beyinler burada görünür."),
     ).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByRole("link", { name: sample.own.name })).toBeTruthy();
   });
 
   it("has its heading while it waits, then says it is loading", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": hang });
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(screen.queryByText("Yükleniyor.")).toBeNull();
     expect(await screen.findByText("Yükleniyor.")).toBeTruthy();
   });
@@ -74,7 +142,7 @@ describe("Brains", () => {
     expect(document.activeElement).toBe(again);
     expect(count("GET /api/brains")).toBe(2);
     slow.answer(200, { brains: sample.brains });
-    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /Örnek Enerji/ })).toBeTruthy();
   });
 
   it("without a network it says you are offline, not an empty page", async () => {
@@ -92,7 +160,7 @@ describe("Brains", () => {
 describe("one Brain", () => {
   it("a row opens it: name, its frame of a public Brain, its Map, its name in the tab", async () => {
     const { user } = open("/brains");
-    await user.click(await screen.findByRole("link", { name: "Örnek Danışmanlık" }));
+    await user.click(await screen.findByRole("link", { name: /Örnek Danışmanlık/ }));
     await waitFor(() => expect(h1()).toBe("Örnek Danışmanlık"));
     expect(document.title).toBe("Örnek Danışmanlık · HQ");
     // A company Brain without a phase is drawn as a public Brain: the chip and the public tabs.
@@ -212,11 +280,11 @@ describe("New Brain", () => {
     const dialog = await fill(user);
     await user.click(dialog.getByRole("button", { name: "Create" }));
     await router.navigate({ to: "/live" });
-    await screen.findByText("Live", { selector: "h1" });
+    await screen.findByText("Geçmiş", { selector: "h1" });
     slow.answer(201, { brain: sample.created });
     await new Promise((done) => setTimeout(done, 50));
     expect(router.state.location.pathname).toBe("/live");
-    expect(h1()).toBe("Live");
+    expect(h1()).toBe("Geçmiş");
     // The list is marked old all the same: Brains asks again when they come back.
     expect(count("GET /api/brains")).toBe(1);
     await jump(user, "Beyinler");
@@ -239,7 +307,7 @@ describe("New Brain", () => {
       "false",
     );
     // The dialog stays open over Brains.
-    expect(h1()).toBe("Brains");
+    expect(h1()).toBe("Beyinler");
     await user.type(name, " 2");
     expect(dialog.queryByRole("alert")).toBeNull();
     expect(name.getAttribute("aria-invalid")).toBe("false");
@@ -281,7 +349,7 @@ describe("New Brain", () => {
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
     await user.click(dialog.getByRole("link", { name: "BRAINS" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h1()).toBe("Brains");
+    expect(h1()).toBe("Beyinler");
   });
 
   it("a 401 on create leads to the sign-in screen, not to 'did not answer'", async () => {

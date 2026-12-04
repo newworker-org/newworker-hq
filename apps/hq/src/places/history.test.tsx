@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, jump, open, type Replies, type Reply, signedIn } from "../test/open.js";
-import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./Live.js";
+import { EVERY_MS, KEEP, type LiveStep, takeAnswer } from "./History.js";
 
 const steps = (...seqs: number[]) => seqs.map((seq) => sample.step(seq) as LiveStep);
 const range = (from: number, to: number) =>
@@ -93,10 +93,11 @@ function inTurn(...answers: (readonly [number, unknown?])[]): Reply {
 
 const wait = { timeout: EVERY_MS * 4 };
 const rows = () =>
-  within(screen.getByRole("table"))
-    .getAllByRole("row")
-    .slice(1)
-    .map((row) => Array.from(row.querySelectorAll("td"), (td) => td.textContent));
+  Array.from(within(screen.getByRole("main")).queryAllByRole("listitem"), (li) =>
+    Array.from(li.children, (c) => c.textContent),
+  );
+const days = () =>
+  Array.from(screen.getByRole("main").querySelectorAll("section > h2"), (h) => h.textContent);
 
 let hidden = false;
 Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
@@ -111,7 +112,7 @@ afterEach(() => {
 /** Waits this long, in real time: long enough for two or three asks. */
 const pause = () => new Promise((done) => setTimeout(done, EVERY_MS * 2.5));
 
-describe("Live", () => {
+describe("Geçmiş", () => {
   // The sample steps are from 27 Nov 2026, 14:00, in the browser's own time. On any other day
   // they would show "27 Nov" in place of the clock, so the day is fixed here. The time zone is
   // fixed for every test of the app in vite.config.ts. setTimeout stays real.
@@ -119,20 +120,44 @@ describe("Live", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 15, 0, 0) });
   });
 
-  it("shows the steps newest first: time, Brain, worker, step and cost", async () => {
+  it("shows the steps newest first, under their day: time, agent and team, what it did, Brain", async () => {
     open("/live", {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
     });
-    await headingIs("Live");
-    await screen.findByRole("table");
-    const heads = within(screen.getByRole("table")).getAllByRole("columnheader");
-    expect(heads.map((th) => th.textContent)).toEqual(["TIME", "BRAIN", "WORKER", "STEP", "COST"]);
+    await headingIs("Geçmiş");
+    await screen.findByText("Geçmiş · bütün işler");
+    expect(days()).toEqual(["Bugün"]);
     expect(rows()).toEqual([
-      ["", "14:00:03", "Örnek Danışmanlık", "analyst", "wrote Annual report 20252 claims", "$0.42"],
-      ["", "14:00:02", "Örnek Şirket", "model-try", "read ornek-model", "$0.000007"],
-      ["", "14:00:01", "Örnek Şirket", "model-try", "queued", ""],
+      ["14:00", "Çalışan", "yazıldı · Annual report 20252 bilgi", "Örnek Danışmanlık"],
+      ["14:00", "Model denemesiAlım ekibi", "okundu", "Örnek Şirket"],
+      ["14:00", "Model denemesiAlım ekibi", "sıraya alındı", "Örnek Şirket"],
     ]);
+  });
+
+  it("cuts the days in Istanbul time: Bugün, Dün, then dates", async () => {
+    const at = (day: number, hour: number, minute: number) =>
+      new Date(Date.UTC(2026, 10, day, hour, minute)).toISOString();
+    // 26 Nov 21:30 UTC is already 27 Nov 00:30 in Istanbul (UTC+3).
+    const list = [
+      sample.step(5, { at: at(27, 11, 5) }),
+      sample.step(4, { at: at(26, 21, 30) }),
+      sample.step(3, { at: at(26, 9, 0) }),
+      sample.step(2, { at: at(20, 9, 0) }),
+      sample.step(1, { at: at(20, 8, 0) }),
+    ];
+    open("/live", {
+      ...signedIn,
+      "GET /api/live": [200, { steps: list, cursor: "5", reset: false }],
+    });
+    await screen.findByText("Geçmiş · bütün işler");
+    expect(days()).toEqual(["Bugün", "Dün", "20 Kasım Cuma"]);
+    expect(rows().map((r) => r[0])).toEqual(["14:05", "00:30", "12:00", "12:00", "11:00"]);
+  });
+
+  it("says the page keeps only the newest steps, when it holds that many", async () => {
+    open("/live", { ...signedIn, "GET /api/live": [200, answer(range(1, KEEP))] });
+    expect(await screen.findByText(/En yeni 200 iş gösteriliyor/)).toBeTruthy();
   });
 
   it("no steps at all: one quiet line, as before", async () => {
@@ -156,11 +181,11 @@ describe("Live", () => {
       "GET /api/live?after=2": [200, { steps: sample.steps.slice(1), cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: sample.steps.slice(2), cursor: "3", reset: false }],
     });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     expect(rows()).toHaveLength(2);
     await waitFor(() => expect(rows()).toHaveLength(3), wait);
     await waitFor(() => expect(count("GET /api/live?after=3")).toBeGreaterThanOrEqual(1), wait);
-    expect(rows().map((r) => r[1])).toEqual(["14:00:03", "14:00:02", "14:00:01"]);
+    expect(rows().map((r) => r[0])).toEqual(["14:00", "14:00", "14:00"]);
     expect(count("GET /api/live")).toBe(1);
     expect(count("GET /api/live?after=2")).toBe(1);
   });
@@ -171,7 +196,7 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     showTab(false);
     const before = count("GET /api/live?after=3");
     await pause();
@@ -186,7 +211,7 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [401, { error: "not_signed_in" }],
     });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     await waitFor(
       () =>
         expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
@@ -210,7 +235,7 @@ describe("Live", () => {
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     };
     open("/live", replies);
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     const line =
       "HQ yanıt vermedi. HQ'nun son gönderdiği satırlar gösteriliyor. Yeniden soruluyor.";
     expect(await screen.findByText(line, {}, wait)).toBeTruthy();
@@ -243,9 +268,9 @@ describe("Live", () => {
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
       "GET /api/live?after=3": [200, { steps: [], cursor: "3", reset: false }],
     });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     await jump(user, "Beyinler");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const after = count("GET /api/live?after=3");
     await pause();
     expect(count("GET /api/live?after=3")).toBeGreaterThan(after);
@@ -258,7 +283,7 @@ describe("Live", () => {
       "GET /api/live?after=50": [200, answer(range(1, 51))],
       "GET /api/live?after=51": [200, answer(range(1, 51))],
     });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     await waitFor(() => expect(rows()).toHaveLength(4), wait);
     await pause();
     expect(rows()).toHaveLength(4);
@@ -273,7 +298,7 @@ describe("Live", () => {
       "GET /api/live?after=0": inTurn([200, answer([], 0)], [200, answer(steps(1))]),
       "GET /api/live?after=1": [200, answer(steps(1))],
     });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     expect(rows()).toHaveLength(3);
     expect(
       await screen.findByText(
@@ -288,7 +313,7 @@ describe("Live", () => {
   it("opened in a hidden tab: asks nothing until the tab is seen", async () => {
     hidden = true;
     const { count } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await pause();
     expect(count("GET /api/live")).toBe(0);
     showTab(true);
@@ -302,8 +327,8 @@ describe("Live", () => {
 
   it("keeps at most KEEP steps in memory, the newest", async () => {
     open("/live", { ...signedIn, "GET /api/live": [200, answer(range(1, KEEP + 50))] });
-    await screen.findByRole("table");
+    await screen.findByText("Geçmiş · bütün işler");
     expect(rows()).toHaveLength(KEEP);
-    expect(rows()[0]?.[1]).toBe("14:00:10"); // seq 250: 250 % 60 seconds
+    expect(rows()[0]?.[0]).toBe("14:00");
   });
 });

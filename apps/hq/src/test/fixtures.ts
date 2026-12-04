@@ -40,12 +40,14 @@ export const brains: BrainCard[] = [
   own,
   card(11, "ornek-arsiv", "Örnek Arşiv", { state: "archived" }),
   card(12, "ornek-danismanlik", "Örnek Danışmanlık", {
+    phase: "P0",
     sector: "Consulting",
     next_meeting: "2026-12-03",
     claims: 11,
   }),
   card(13, "ornek-enerji", "Örnek Enerji", {
     state: "prospect",
+    phase: "P1",
     sector: "Energy",
     next_meeting: "2026-11-30",
     claims: 17,
@@ -53,13 +55,24 @@ export const brains: BrainCard[] = [
   }),
   card(14, "ornek-lojistik", "Örnek Lojistik", {
     state: "customer",
+    phase: "P3",
     sector: "Logistics",
     next_meeting: "2026-12-08",
     claims: 23,
     gaps: 1,
   }),
-  card(15, "ornek-sektor", "Örnek Sektör", { kind: "sector", state: "sector", claims: 4 }),
-  card(16, "ornek-yapi", "Örnek Yapı", { sector: "Construction", claims: 9, gaps: 11 }),
+  card(15, "ornek-sektor", "Örnek Sektör", {
+    kind: "sector",
+    state: "sector",
+    phase: "P0",
+    claims: 4,
+  }),
+  card(16, "ornek-yapi", "Örnek Yapı", {
+    phase: "P0",
+    sector: "Construction",
+    claims: 9,
+    gaps: 11,
+  }),
 ];
 
 const section = (code: string, name: string, color: string, pos: number, claims = 0) => ({

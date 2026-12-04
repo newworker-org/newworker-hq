@@ -153,17 +153,24 @@ export const middle = "mx-auto max-w-page wide:mr-auto wide:page-left";
 export function Page({
   title,
   action,
+  quiet = false,
   children,
 }: {
   title: string;
   action?: ReactNode;
+  /** The heading is for screen readers only: the place's own picture says where you are. */
+  quiet?: boolean;
   children: ReactNode;
 }) {
   useTitle(title);
   return (
     <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
-      <div className="flex min-h-7 items-end justify-between gap-4">
-        <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">{title}</H1>
+      <div className={`flex items-end justify-between gap-4 ${quiet ? "" : "min-h-7"}`}>
+        <H1
+          className={quiet ? "sr-only" : "text-title leading-[1.1] font-medium tracking-[-0.01em]"}
+        >
+          {title}
+        </H1>
         {action}
       </div>
       {children}

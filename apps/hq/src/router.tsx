@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { AskPage } from "./ask/AskPage.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
-import { Live } from "./places/Live.js";
+import { History } from "./places/History.js";
 import { Rules, Teams } from "./places/Soon.js";
 import { Gate } from "./shell/Gate.js";
 
@@ -24,7 +24,7 @@ const routeTree = root.addChildren([
   at("/", Home),
   at("brains", Brains),
   brain,
-  at("live", Live),
+  at("live", History),
   at("ask", AskPage),
   at("teams", Teams),
   at("rules", Rules),

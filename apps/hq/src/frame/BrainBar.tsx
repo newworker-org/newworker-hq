@@ -52,7 +52,7 @@ export function PhaseSquares({ phase, their }: { phase: Phase; their: boolean })
 }
 
 /** Our own Brain has no phase: it is always alive. The live blink is one of the two named loops. */
-function LiveSquare() {
+export function LiveSquare() {
   return (
     <i
       role="img"
