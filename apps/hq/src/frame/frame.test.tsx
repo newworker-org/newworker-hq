@@ -68,6 +68,8 @@ describe("our own Brain", () => {
         /bilgi · .* bağ · .* boşluk/,
       ),
     );
+    // The numbers in paper, the words in grey.
+    expect(bar().querySelectorAll("[data-health] b.text-paper")).toHaveLength(3);
     expect(within(bar()).queryByRole("button", { name: "Onlar" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/Durdur|DURDUR|\$/);
   });
@@ -97,16 +99,15 @@ describe("our own Brain", () => {
 });
 
 describe("a public Brain", () => {
-  it('shows the phase squares with "P1 Görüşüldü", the "Dış Beyin" chip with copy and time left, and no money', async () => {
+  it('shows the phase squares with "P1 Görüşüldü", the "Dış Beyin" chip with its time left and no copy, and no money', async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
     const phase = bar().querySelector("[data-phase]") as HTMLElement;
     expect(phase.textContent).toBe("P1 Görüşüldü");
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
     expect(within(bar()).getByText("Dış Beyin")).toBeTruthy();
-    expect(
-      within(bar()).getByRole("button", { name: "Görüntüleme bağlantısını kopyala" }),
-    ).toBeTruthy();
+    // No copy button until a read gives the real view link (review t3, 1).
+    expect(within(bar()).queryByRole("button", { name: /kopyala/ })).toBeNull();
     expect(within(bar()).getByText("4g 12s")).toBeTruthy();
     expect(tabs()).toEqual(["Harita", "Rapor", "Kaynaklar", "Paylaş"]);
     expect(within(bar()).queryByRole("button", { name: "Onlar" })).toBeNull();
@@ -141,6 +142,7 @@ describe("a customer's Brain", () => {
     expect(within(win).getAllByRole("img", { name: "Bizden" }).length).toBeGreaterThan(0);
     expect(within(win).getAllByRole("img", { name: "Bulundu" }).length).toBeGreaterThan(0);
     expect(within(win).getByText("Kendi sözleriyle")).toBeTruthy();
+    expect(win.querySelector("[data-initials]")?.textContent).toBe("ÖT");
     expect(within(win).getByRole("region", { name: "Bizim için" })).toBeTruthy();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -166,6 +168,8 @@ describe("Sor in a Brain", () => {
       expect(within(side).getAllByText("Siparişler nerede?").length).toBeGreaterThan(0),
     );
     expect(screen.queryByRole("textbox", { name: "Örnek Tekstil Beynine sor" })).toBeNull();
+    // It went to this Brain: the column's Brain pick names it.
+    expect(side.querySelector("[data-brain]")?.textContent).toContain("Örnek Tekstil");
     // The column's Büyüt opens the Ask page that is built.
     await user.click(within(side).getByRole("button", { name: "Büyüt" }));
     await waitFor(() => expect(document.querySelector("[data-ask='page']")).toBeTruthy());

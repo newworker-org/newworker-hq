@@ -61,10 +61,27 @@ const GROUP_HEAD: Record<CompanyCard["groups"][number]["key"], string> = {
   run: "NASIL ÇALIŞIR",
 };
 
+/** "ÖT" for "Örnek Tekstil": the first letter of the first two words, as typed. */
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0])
+    .join("");
+}
+
 function Body({ name, card, view }: { name: string; card: CompanyCard; view: MapView }) {
   return (
     <>
       <div className="sticky top-0 flex items-start gap-4 border-b border-grey-2 bg-grey-1 py-4 pr-3 pl-6">
+        <span
+          aria-hidden="true"
+          data-initials=""
+          className="grid size-12 flex-none place-items-center bg-grey-2 text-[15px] font-medium"
+        >
+          {initials(name)}
+        </span>
         <div className="min-w-0 flex-1">
           <Dialog.Title className="text-[20px] font-medium">{name}</Dialog.Title>
           {card.title && <p className="mt-0.5 text-[13px] text-grey-5">{card.title}</p>}

@@ -300,7 +300,7 @@ describe("the source", () => {
       "ask/Working.tsx:232",
       "frame/BrainBar.tsx:61",
       "frame/BrainBar.tsx:72",
-      "frame/BrainBar.tsx:135",
+      "frame/BrainBar.tsx:123",
       "ui/bits.tsx:31",
     ]);
   });

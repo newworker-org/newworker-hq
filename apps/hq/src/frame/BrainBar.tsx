@@ -74,28 +74,16 @@ function CardDrawing() {
   );
 }
 
-/** "Dış Beyin", the copy of the view link, and how long the link still lives. */
+/**
+ * "Dış Beyin" and how long the view link still lives. The copy button waits until a read gives the
+ * real view link: copying the HQ's own address would hand out an internal link. (review t3, 1)
+ */
 function PublicChip() {
-  const [copied, setCopied] = useState(false);
-  // No read gives the view link or its time yet: the address of this page is copied, and the time
-  // left is shown only in development, from the sample. (call)
+  // No read gives the link's time left yet: it is shown only in development, from the sample. (call)
   const left = import.meta.env.DEV ? SAMPLE_LINK_LEFT : null;
   return (
-    <span className="flex h-6 flex-none items-center gap-2 border border-grey-3 pr-1 pl-2 text-[12px] whitespace-nowrap text-grey-6">
+    <span className="flex h-6 flex-none items-center gap-2 border border-grey-3 px-2 text-[12px] whitespace-nowrap text-grey-6">
       Dış Beyin
-      <button
-        type="button"
-        aria-label={copied ? "Kopyalandı" : "Görüntüleme bağlantısını kopyala"}
-        title={copied ? "Kopyalandı" : "Görüntüleme bağlantısını kopyala"}
-        onClick={() => {
-          void navigator.clipboard?.writeText(window.location.href);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1800);
-        }}
-        className="grid size-[22px] cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper"
-      >
-        <Icon name={copied ? "check" : "copy"} size={13} />
-      </button>
       {left && (
         <b className="font-medium text-paper" title="Bağlantının kalan süresi">
           {left}
@@ -146,6 +134,20 @@ function NameMenu({ brain }: { brain: BrainCard }) {
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/** The health line: its numbers in paper and medium weight, the words in grey, as the preview. */
+function HealthLine({ text }: { text: string }) {
+  return text.split(/([\d.]+)/).map((part, i) =>
+    i % 2 === 1 ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed line
+      <b key={i} className="font-medium text-paper">
+        {part}
+      </b>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -230,14 +232,11 @@ export function BrainBar({
           data-health=""
           className="ml-auto text-[13px] whitespace-nowrap text-grey-5 max-[700px]:hidden"
         >
-          {health}
+          <HealthLine text={health} />
         </p>
       )}
       {kind === "customer" && (
-        <fieldset
-          aria-label="Kimin gözünden"
-          className="flex flex-none border border-grey-3 max-[700px]:ml-auto"
-        >
+        <fieldset aria-label="Kimin gözünden" className="flex flex-none border border-grey-3">
           {(
             [
               ["our", "Biz"],
