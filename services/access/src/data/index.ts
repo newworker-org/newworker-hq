@@ -47,7 +47,14 @@ import {
   type Viewer,
 } from "./ask.js";
 import { writeAudit } from "./audit.js";
-import { type BrainPage, brainCards, brainPage, makeBrain } from "./brains.js";
+import {
+  type BrainPage,
+  brainCardOf,
+  brainCards,
+  brainMapOf,
+  brainPage,
+  makeBrain,
+} from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import {
@@ -337,6 +344,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     brainPage: (slug: string): Promise<BrainPage | null> => work(pool, (tx) => brainPage(tx, slug)),
 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
+
+    // ---------- Phase 3: the Map and the frame (migration 0015) ----------
+    brainMap: (slug: string) => work(pool, (tx) => brainMapOf(tx, slug)),
+    brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
 
     ownKeysOf: (brainId: string) =>
       work(pool, (tx) =>

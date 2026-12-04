@@ -3,6 +3,7 @@ import {
   answer,
   answerFact,
   brain,
+  brainProblems,
   CLAIM_TRUST,
   CLAIM_TRUST_SHAREABLE,
   claim,
@@ -84,8 +85,13 @@ describe("row schemas", () => {
       next_meeting: "2026-12-01",
       summary: null,
       created_at: "2026-11-26T10:00:00.000Z",
+      phase: "P0",
+      card: null,
     });
     expect(row.created_at).toBeInstanceOf(Date);
+    expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
+    expect(brainProblems({ kind: "own", phase: null })).toEqual([]);
+    expect(brainProblems({ kind: "company", phase: "P3" })).toEqual([]);
     expect(row.next_meeting).toBe("2026-12-01");
   });
 

@@ -114,6 +114,11 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   passage_word: [
     "CHECK (((weight = (1)::double precision) OR (weight = (0.5)::double precision)))",
   ],
+  // 0015. mirrored by brain.card (an object) and brainProblems() (our own Brain has no phase)
+  brain: [
+    "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
+    "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
+  ],
   thing: [
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK (((sensitivity_stated >= 1) AND (sensitivity_stated <= 4)))",

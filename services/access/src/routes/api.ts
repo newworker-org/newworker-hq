@@ -1,4 +1,4 @@
-// The calls of docs/contracts/api.md, phases 1 and 2.
+// The calls of docs/contracts/api.md, phases 1 to 3.
 // Shapes are in packages/contracts/src/api.ts. Every refusal is { error: code }.
 
 import {
@@ -10,10 +10,13 @@ import {
   type BrainState,
   brainReply,
   brainsReply,
+  cardReply,
+  companyCard,
   conversationsReply,
   countsReply,
   LIVE_CURSOR,
   liveReply,
+  mapReply,
   markBody,
   markReply,
   meReply,
@@ -209,6 +212,29 @@ export function apiRoutes(platform: Platform, data: Data) {
     const counts = slug === null ? null : await data.brainCounts(slug);
     if (counts === null) return notFound(c);
     return c.json(countsReply.parse(counts));
+  });
+
+  // ---------- Phase 3: the Map and the frame (api.md; migration 0015) ----------
+  api.get("/brains/:slug/map", async (c) => {
+    const slug = slugOf(c);
+    const map = slug === null ? null : await data.brainMap(slug);
+    if (map === null) return notFound(c);
+    return c.json(mapReply.parse(map));
+  });
+
+  // A stored card of the wrong shape answers card: null and goes to the log, never a 500:
+  // the frame still opens, with the card empty.
+  api.get("/brains/:slug/card", async (c) => {
+    const slug = slugOf(c);
+    const row = slug === null ? null : await data.brainCompanyCard(slug);
+    if (row === null) return notFound(c);
+    let card = null;
+    if (row.card !== null) {
+      const checked = companyCard.safeParse(row.card);
+      if (checked.success) card = checked.data;
+      else platform.log(`GET /api/brains/${slug}/card: the stored card has the wrong shape`);
+    }
+    return c.json(cardReply.parse({ phase: row.phase, card }));
   });
 
   // ---------- asking (the engine side; brief w2b3b) ----------

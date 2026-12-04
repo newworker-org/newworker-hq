@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   apiError,
+  brainCard,
   brainsReply,
+  cardReply,
+  companyCard,
   LIVE_CURSOR,
   liveReply,
+  mapReply,
   markBody,
   meReply,
   monthReply,
@@ -40,6 +44,7 @@ describe("the shapes under /api", () => {
       name: "Örnek Danışmanlık",
       state: "prospect",
       sector: null,
+      phase: "P1",
       next_meeting: "2026-12-01",
       claims: 76,
       gaps: 3,
@@ -50,6 +55,61 @@ describe("the shapes under /api", () => {
     expect(brainsReply.safeParse({ brains: [{ ...card, next_meeting: "1 Dec" }] }).success).toBe(
       false,
     );
+  });
+
+  it("a Brain card's phase is P0 to P5 or null", () => {
+    const card = {
+      id: id(2),
+      kind: "own",
+      slug: "ornek-biz",
+      name: "Örnek Biz",
+      state: "ours",
+      sector: null,
+      phase: null,
+      next_meeting: null,
+      claims: 0,
+      gaps: 0,
+      updated_at: "2026-11-26T20:00:00.000Z",
+    };
+    expect(brainCard.parse(card).phase).toBeNull();
+    expect(brainCard.safeParse({ ...card, phase: "P6" }).success).toBe(false);
+    expect(brainCard.safeParse({ ...card, phase: undefined }).success).toBe(false);
+  });
+
+  it("the Map: ties have a < b, counts are never below zero", () => {
+    const map = {
+      brain: { slug: "ornek-gida", name: "Örnek Gıda", kind: "company", phase: "P0" },
+      sections: [
+        { code: "B", name: "Örnek", color: "#000000", pos: 1, us_only: false, claims: 2, holes: 1 },
+      ],
+      things: [
+        { id: id(3), name: "Örnek", section_code: "B", kind: "org", claims: 2, latest_at: null },
+      ],
+      ties: [{ a: id(3), b: id(4), n: 1 }],
+      holes: [{ section_code: "B", question_code: "B1", label: "Örnek" }],
+      total: { claims: 2, ties: 1, holes: 1 },
+    };
+    expect(mapReply.parse(map)).toEqual(map);
+    expect(mapReply.safeParse({ ...map, ties: [{ a: id(4), b: id(3), n: 1 }] }).success).toBe(
+      false,
+    );
+    expect(mapReply.safeParse({ ...map, total: { ...map.total, holes: -1 } }).success).toBe(false);
+  });
+
+  it("the card: field states and group keys are fixed words", () => {
+    const card = {
+      title: null,
+      tags: [],
+      groups: [{ key: "who", fields: [{ label: "Örnek", value: null, state: "found" }] }],
+      voice: null,
+      for_us: [],
+    };
+    expect(cardReply.parse({ phase: "P2", card })).toEqual({ phase: "P2", card });
+    expect(companyCard.safeParse({ ...card, groups: [{ key: "other", fields: [] }] }).success).toBe(
+      false,
+    );
+    const field = { label: "Örnek", value: "x", state: "guessed" };
+    expect(companyCard.safeParse({ ...card, voice: field }).success).toBe(false);
   });
 
   it("a slug is safe inside an address", () => {
