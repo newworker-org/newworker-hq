@@ -10,6 +10,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useRef } from "react";
+import type { MapReply } from "../map/types.js";
 import { api, type FailureCode, failureCode } from "./client.js";
 
 export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
@@ -18,6 +19,24 @@ export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.bra
 export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
+
+/**
+ * The Map of one Brain: GET /api/brains/:slug/map. Development and tests read an invented answer
+ * of the same shape (map/sample.ts) until the route is merged; a production build never holds it.
+ */
+export const mapQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "map"],
+    queryFn: async (): Promise<MapReply> => {
+      // The condition is written this way so the build drops the import() with it.
+      if (import.meta.env.DEV) {
+        const sample = await import("../map/sample.js");
+        return { ...sample.sampleMap, brain: { ...sample.sampleMap.brain, slug } };
+      }
+      return api.map(slug);
+    },
+  });
+export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
 
 /**
  * The door: open until any call says "not signed in". It is never asked of the access service.

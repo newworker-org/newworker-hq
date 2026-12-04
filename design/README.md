@@ -5,15 +5,15 @@ The tokens live in `apps/hq/src/index.css` (the `:root` list and the `@theme` th
 
 ## Tokens
 
-Same as `brand/tokens.css`, edition 1.0 (27 Nov 2026). A test checks that this list and the CSS are the same.
+From `brand/tokens.css`, edition 1.0 (27 Nov 2026), with the rich data colours of 3 Dec. A test checks that this list and the CSS are the same.
 
 - Ground and signal: night `#131312`, paper `#F2F2EE`, yellow `#FFD400`.
 - Grey ladder, dark to light: grey-1 `#1B1B19`, grey-2 `#2A2A27`, grey-3 `#4A4A46`, grey-4 `#73736E`, grey-5 `#9C9C96`, grey-6 `#C4C4BD`, grey-7 `#DEDED8`.
 - Status: risk `#E5482D`.
-- Data: data-1 `#CDB98A`, data-2 `#8FA8CC`, data-3 `#9DB58C`, data-4 `#7DB3B3`, data-5 `#B79BC4`, data-6 `#CC917C`.
-- Names for a job, each one colour above, no new colour (his word, 3 Dec 7:53 PM: preview 2 approved):
+- Data: data-1 `#5BA4F5`, data-2 `#F2A54A`, data-3 `#B98CF2`, data-4 `#FFFFFF`, data-5 `#4CC38A`, data-6 `#F07178`. Rich and easy to tell apart, as in the approved Map. (his word, 3 Dec 10:12 PM; the old muted data set lives on as the document colours below)
+- Document colours: doc-1 `#CDB98A`, doc-2 `#8FA8CC`, doc-3 `#9DB58C`, doc-4 `#7DB3B3`. One per document in an answer. They keep the first data set, so the approved Ask look stays as it is. (call, page 5a review)
+- Names for a job, each one colour above (his word, 3 Dec 7:53 PM: preview 2 approved):
   - The three grounds: `--nw-ground` = `--nw-night` (the reading ground), `--nw-ground-raised` = `--nw-grey-1` (rail, field, question, paper), `--nw-ground-hover` = `--nw-grey-2` (hover, selected, menus).
-  - The document colours: `--nw-doc-1` = `--nw-data-1`, `--nw-doc-2` = `--nw-data-2`, `--nw-doc-3` = `--nw-data-3`, `--nw-doc-4` = `--nw-data-4`. One per document in an answer.
 - Sizes now in the app: bar 44 px, row 30 px, gutter 24 px, panel padding 12 px, mark square 11 px. To check against `--nw-unit` (8 px). (call)
 - Where no token is named for a use (hover, press, band, scrim, focus ring, selected), the app uses the grey ladder, night and paper. Each choice is a call. (call)
 
@@ -42,10 +42,10 @@ Tags: "(his word, date)" is his. "(call)" is mine. Sources: brand tokens, his ru
 - A number always has a label. (his word, 26 Nov)
 
 ## 2. Colour and type
-- Only `--nw-*` tokens from `brand/tokens.css`: night, paper, grey-1 to 7, yellow, risk, data-1 to 6. No other hex value. (his word, 27 Nov)
+- Only `--nw-*` tokens: night, paper, grey-1 to 7, yellow, risk, data-1 to 6, doc-1 to 4. No other hex value. (his word, 27 Nov)
 - Yellow `--nw-yellow` has one job: something is alive now, or something needs you. Never on a finished thing; the logo's corner is the one exception. It covers under 5% of a surface. (his word, 3 Dec 7:53 PM; earlier 28 Nov; limit from the brand book)
 - Red `--nw-risk` means risk, inside the product only. (his word, brand book 27 Nov)
-- Data colours are for data. They may also mark documents: in an answer each document has one colour (`--nw-doc-1` to 4), for its dots, its margin note, its line and its paper's rule. (his word, 3 Dec 7:53 PM; was "data only, when asked", 26 Nov)
+- Data colours are for data. Documents have their own colours: in an answer each document has one colour (`--nw-doc-1` to 4), for its dots, its margin note, its line and its paper's rule. (his word, 3 Dec 7:53 PM; was "data only, when asked", 26 Nov)
 - Type: `--nw-sans` (Archivo 400, 500). Space in multiples of `--nw-unit` (8px). Lines are `--nw-line` (1px). (his word, brand book)
 - The mono face is not the screen's voice. Words on screen are Archivo. (his word, 3 Dec 7:53 PM)
 - The answer: Archivo 400 and 500, 18 px, line height 1.62, at most 62 characters a line. (his word, 3 Dec 7:57 PM: "archivo is better")

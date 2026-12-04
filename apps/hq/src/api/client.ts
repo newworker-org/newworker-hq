@@ -27,6 +27,7 @@ import {
   turnsReply,
 } from "@hq/contracts";
 import type { z } from "zod";
+import { mapReply } from "../map/types.js";
 
 /**
  * A code from the contract, or one of our own three:
@@ -143,6 +144,12 @@ export const api = {
   starters: async (slug: string) => {
     brainSlug(slug);
     return ask(startersReply, `/brains/${slug}/starters`);
+  },
+  // The Map: areas, things, ties and holes (page 5a, task 1). Its shape is local until the
+  // contract has it (map/types.ts).
+  map: async (slug: string) => {
+    brainSlug(slug);
+    return ask(mapReply, `/brains/${slug}/map`);
   },
   // The frame's count line: live facts and how many of them are checked.
   counts: async (slug: string) => {

@@ -9,6 +9,8 @@
 @source not "./test";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
+/* The Map's size chart: each area's share of the width, in whole percent (map/BrainMapView.tsx). */
+@source inline("grow-{1..100}");
 
 /* The brand tokens, edition 1.0 (27 Nov 2026). The list in design/README.md is the same, and a test
    compares them. Nothing else is a colour in this app. */
@@ -24,23 +26,25 @@
   --nw-grey-6: #c4c4bd;
   --nw-grey-7: #deded8;
   --nw-risk: #e5482d;
-  --nw-data-1: #cdb98a;
-  --nw-data-2: #8fa8cc;
-  --nw-data-3: #9db58c;
-  --nw-data-4: #7db3b3;
-  --nw-data-5: #b79bc4;
-  --nw-data-6: #cc917c;
-  /* Names for a job, each one brand colour above (design/README.md, "Tokens"). No new colour.
+  --nw-data-1: #5ba4f5;
+  --nw-data-2: #f2a54a;
+  --nw-data-3: #b98cf2;
+  --nw-data-4: #ffffff;
+  --nw-data-5: #4cc38a;
+  --nw-data-6: #f07178;
+  /* Names for a job, each one brand colour above (design/README.md, "Tokens").
      The three grounds: night to read on; grey-1 for the rail, the field, the question and the paper;
      grey-2 for hover, selected and menus. The document colours: one per document, for its dot,
      its margin note, its line and its paper's rule (his word, 3 Dec 7:53 PM). */
   --nw-ground: var(--nw-night);
   --nw-ground-raised: var(--nw-grey-1);
   --nw-ground-hover: var(--nw-grey-2);
-  --nw-doc-1: var(--nw-data-1);
-  --nw-doc-2: var(--nw-data-2);
-  --nw-doc-3: var(--nw-data-3);
-  --nw-doc-4: var(--nw-data-4);
+  /* The document colours keep the first data set, so the approved Ask look does not change when
+     the data colours become the rich set of the Map (page 5a review). */
+  --nw-doc-1: #cdb98a;
+  --nw-doc-2: #8fa8cc;
+  --nw-doc-3: #9db58c;
+  --nw-doc-4: #7db3b3;
   --nw-sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --nw-mono: "Chivo Mono", ui-monospace, Menlo, monospace;
   --nw-unit: 8px;
