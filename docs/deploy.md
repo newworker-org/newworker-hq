@@ -16,6 +16,9 @@ call. Neon's Free plan has a limit to watch: see step 4. The file reader costs a
 dollars a month more on Cloudflare, and it keeps the database awake: see "What the file
 reader costs" below.
 
+A second copy for judging a branch before it reaches main is described in "Staging" at the end
+of this page. It is separate from everything below and never touches this one.
+
 Never paste a key, a password or a database address into a chat, an issue or a file in the
 repository. They go only into GitHub's secrets, in step 10.
 
@@ -415,3 +418,221 @@ The prices above are for a runner that never sleeps. With the working-hours time
 - The logins on Neon. Neon takes a password only in plain text, and hashes it itself when it
   keeps it (neon.com/docs/manage/roles). So away from a laptop, `pnpm db:logins` sends the
   plain password, quoted by the database driver. This has not run against Neon yet.
+
+# Staging
+
+A second HQ at https://hq-staging.newworker.site, for judging work before it reaches main. Any
+branch can be put on it by hand. It has its own database branch, its own Workers, its own file
+bucket and its own secrets. It can break without harm, and it never touches production. Real data
+is on it, so it is signed in by Cloudflare Access for the same people as production.
+
+You set it up once, with the steps S1 to S9. Then you press **Run workflow** (S10) whenever you
+want a branch on staging. Checked against Neon's and Cloudflare's own pages on 2026-12-05.
+Their screens change. If a button has another name, look for the nearest match.
+
+What runs where: the workflow `deploy staging` (`.github/workflows/deploy-staging.yml`) does what
+`deploy` does, with other names. The Worker is `hq-access-staging`, the file reader's Worker
+`hq-record-staging` with its own container, the Hyperdrive config `hq-staging`, the bucket
+`hq-files-staging`. The settings are the section `env.staging` of `services/access/wrangler.jsonc`
+and `infra/record/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
+secrets whose names start with `STAGING_`. A step at its start fails the run when the file names
+the other environment or any other secret. Another step refuses to run when the database is the
+production one.
+
+## S1. The database: a Neon branch called `staging`
+
+1. In Neon (https://console.neon.tech), open the project `newworker-hq`, then **Branches**.
+2. Choose **New branch**. Name: `staging`. Parent branch: `main`. Data: **Current data**. The
+   branch is made in Frankfurt with the project.
+3. Do not make any branch under `staging`. A branch with children cannot be reset from its parent.
+4. Choose **Connect** at the top, with branch `staging`, database `neondb`, role `neondb_owner`.
+   Switch **Connection pooling** off, as in step 4, and copy the whole address. Keep it for S8 as
+   `STAGING_DATABASE_URL`. Its host (the part between `@` and the next `/`) is not the host of
+   production: the workflow checks that.
+5. Also copy the host of the **production** address (step 4): only the host, for
+   example `ep-something-123456.eu-central-1.aws.neon.tech`, no user, no password. Keep it for S8
+   as the repository variable `PRODUCTION_DB_HOST`.
+
+## S2. The Neon key and the two ids, for the reset
+
+The workflow can reset the branch `staging` from `main` before it runs, so staging starts from
+today's real data. That is the box **First reset the Neon branch staging** on the run page. It
+needs a key for Neon's API (the call is `POST /projects/{project_id}/branches/{branch_id}/restore`
+with the parent as the source, read on 2026-12-05 at api-docs.neon.tech and neon.com/docs/guides/reset-from-parent).
+It replaces everything on the branch `staging`. Before it sends anything, the code checks that
+the branch is called `staging`, is not the default, primary or protected one, and has a parent.
+
+1. Make the narrowest key your Neon plan allows. In the Neon Console, switch to your organization,
+   then **Settings**, then **API keys**: choose a **project-scoped** key for `newworker-hq` (only
+   organization admins can make one). If your account has no organization, use a personal key
+   (profile menu, **Account settings**, **API keys**).
+2. Name: `hq-staging-reset`. Copy the key now: it is shown once. Keep it for S8 as
+   `STAGING_NEON_API_KEY`.
+3. Say plainly what that key can do: it reaches the whole project, so it could also change or
+   delete the `main` branch. Neon has no key limited to one branch. Keep it only in the
+   environment `staging` (S8), and revoke it when you stop using staging.
+4. The project id: **Settings** of the project, **General**: the **Project ID**, like
+   `aged-wildflower-123456`. Keep it as `STAGING_NEON_PROJECT_ID`.
+5. The branch id: open **Branches**, then the branch `staging`: the **ID**, like
+   `br-young-forest-a5b6c7d8`. Keep it as `STAGING_NEON_BRANCH_ID`.
+
+## S3. The address `hq-staging.newworker.site`
+
+1. In Cloudflare **DNS** for `newworker.site`, make sure there is no record named `hq-staging`.
+   The first deploy makes the address itself (a custom domain on the Worker), and cannot when a
+   record is already there.
+2. Nothing else to click.
+
+## S4. Cloudflare Access for `hq-staging.newworker.site`
+
+Do this before the first run. The workflow checks at the end that Access is in front.
+
+1. **Zero Trust**, **Access controls**, **Applications**, **Create new application**,
+   **Self-hosted and private**.
+2. Name: `HQ staging`. **Add public hostname**: subdomain `hq-staging`, domain `newworker.site`,
+   no path.
+3. Policy: you may reuse the policy `Founders` of step 7 (choose **Select existing policies**),
+   so the same two people can come in. Identity provider: **One-time PIN** only. Session 24 hours
+   or less. **Create**.
+4. Open the application again (edit). Under **Additional settings**, copy the **Application
+   Audience (AUD) Tag**. It is not the one of the application `HQ`. Keep it for S8 as
+   `STAGING_CF_ACCESS_AUD`.
+5. The team domain is the same as in step 7.1. Keep it for S8 as `STAGING_CF_ACCESS_TEAM_DOMAIN`.
+
+## S5. File storage: the bucket `hq-files-staging`, in the EU
+
+As step 8, with another name. The name cannot be changed later, and neither can the place.
+
+1. **R2 object storage**, **Overview**, **Create bucket**.
+2. Name: `hq-files-staging`, exactly.
+3. **Location**: **Specify jurisdiction**, then **European Union (EU)**. **Create bucket**.
+
+## S6. A key for the staging file reader, for this bucket only
+
+As step 9, with its own key, so that a mistake on staging cannot reach the real files.
+
+1. **R2 object storage**, **Overview**, **Account Details**, next to **API Tokens** choose
+   **Manage**, then **Create Account API token**.
+2. Name: `hq-record-staging`. Permissions: **Object Read & Write**. Scope: specific buckets,
+   only `hq-files-staging`. Set an end date you will remember.
+3. Create it. Copy the **Access Key ID** and the **Secret Access Key** now. Keep them for S8 as
+   `STAGING_R2_ACCESS_KEY_ID` and `STAGING_R2_SECRET_ACCESS_KEY`.
+
+## S7. The Hyperdrive config
+
+Nothing to click. The workflow makes (or puts right) the Hyperdrive config `hq-staging` itself, as
+the staging copy of `hq-access`: the direct address of the branch `staging`, signed in as
+`hq_access`, caching off. It is the reason the token of S8 needs **Hyperdrive Edit**.
+
+## S8. GitHub: the environment `staging` and its secrets
+
+This needs a plan with Environments (step 10). On GitHub Free for a private repository there is
+no environment: see the warning in S9 before you decide anything.
+
+1. **Settings**, **Environments**, **New environment**. Name: `staging`. **Configure environment**.
+2. Under **Deployment branches and tags**: see S9 for what to choose.
+3. If **Required reviewers** is shown, tick it and add yourself. See S9.
+4. Under **Environment secrets**, **Add environment secret** once for each of these. The name
+   exactly as written.
+
+   | Name | Kind | From |
+   |---|---|---|
+   | `STAGING_CLOUDFLARE_API_TOKEN` | secret | a token as in step 3, named `hq-deploy-staging`, with the same five permissions. Make a new one, so you can revoke it alone. It still reaches every Worker of the account: read S9 |
+   | `STAGING_CLOUDFLARE_ACCOUNT_ID` | secret | step 2 |
+   | `STAGING_DATABASE_URL` | secret | S1, the direct address of the branch `staging` |
+   | `STAGING_ANTHROPIC_API_KEY` | secret | a new key as in step 5, named `hq-staging`, with its own spend limit (for example 5 dollars) |
+   | `STAGING_HQ_ACCESS_DB_PASSWORD` | secret | three new passwords as in step 6. They are made on the branch `staging` only |
+   | `STAGING_HQ_GUEST_DB_PASSWORD` | secret | the second |
+   | `STAGING_HQ_RECORD_DB_PASSWORD` | secret | the third |
+   | `STAGING_R2_ACCESS_KEY_ID` | secret | S6 |
+   | `STAGING_R2_SECRET_ACCESS_KEY` | secret | S6 |
+   | `STAGING_NEON_API_KEY` | secret | S2 |
+   | `STAGING_NEON_PROJECT_ID` | secret | S2 |
+   | `STAGING_NEON_BRANCH_ID` | secret | S2 |
+   | `STAGING_CF_ACCESS_TEAM_DOMAIN` | variable | S4.5 |
+   | `STAGING_CF_ACCESS_AUD` | variable | S4.4 |
+
+   The last two are not secret: add them under **Environment variables**. Saved as secrets they
+   work too, and a variable wins over a secret of the same name.
+5. One more value, and it is a **repository** variable, not an environment one (**Settings**,
+   **Secrets and variables**, **Actions**, **Variables**, **New repository variable**):
+   `PRODUCTION_DB_HOST`, the host from S1.5. It is a host only. It is how the workflow knows which
+   database it must refuse.
+6. Do not copy any production secret into the environment `staging` under a `STAGING_` name,
+   least of all `DATABASE_URL`. If the run says "points at the production database", it stopped
+   before it changed anything: put the address of the branch `staging` in `STAGING_DATABASE_URL`.
+
+## S9. Read this: what a branch can do with these secrets
+
+**The warning.** The Cloudflare token can deploy to any Worker in the account, and Cloudflare
+cannot limit a token to one Worker. The workflow may be run from any branch, and a branch decides
+what the workflow does: a branch that edits `deploy-staging.yml` (or the scripts it calls) gets
+the secrets of the environment `staging`, and could use the token to replace `hq-access`, the
+production Worker, or its settings. The check at the start of the workflow ("names no secret but
+STAGING_") does not stop that: the same branch can delete the check. The Neon key of S2 is the
+same: it reaches the whole project. What protects production is who may run a branch on
+`staging`, and when.
+
+**What GitHub offers, safest first:**
+
+1. **Required reviewers** on the environment `staging` (S8.3), with you as the only reviewer. Every
+   run waits until you press **Approve** on the run, and the run page shows you the branch and the
+   commit. Read the diff of `.github/workflows/` and `scripts/` of that commit first. The secrets
+   are given only after you approve. (GitHub's own pages, read on 2026-11-27, say required
+   reviewers in a private repository need GitHub Enterprise: see step 10.)
+2. **Deployment branches** on the environment `staging`: **Selected branches and tags**, with
+   the rule `t/*` (the builders' branches only; step 10a does this for `main`). It does not stop a
+   builder's branch from editing the workflow, so it is useful only together with: nobody but
+   you and the builders can push a branch, and builders' pull requests are read before a run. Also
+   protect `main` and keep `main` changing only through reviewed pull requests.
+3. **A second Cloudflare account for staging**, with its own zone, so that no token of staging
+   reaches production at all. This is the only one that removes the danger. It means another
+   plan of 5 dollars a month and another domain, so it is not set up here.
+
+**Recommended: 1 when your plan has it, because you read the code before it gets the secrets and a
+mistaken or hostile branch never holds them; if it does not, 2 together with giving nobody else
+write access, and run only branches you have read.**
+
+## S10. The first run
+
+1. **Actions**, then **deploy staging** on the left, then **Run workflow**.
+2. **Use workflow from**: the branch you want to look at. Any branch.
+3. **First reset the Neon branch staging**: tick it the first time, and whenever you want staging
+   to start again from today's real data. It replaces everything on staging. Leave it empty to
+   keep what is there and only run this branch's migrations on top.
+4. Person's e-mail and name: the first time, yours, so that the HQ knows you. Leave the model
+   call box empty the first time. **Run workflow**.
+5. If you set up the reviewer (S9), press **Approve** when the run asks.
+6. It takes about five minutes, and the file reader's image is built each time. A red step says
+   why it stopped. A missing secret is named by the first step and nothing is changed. The
+   order is: the file checks itself, the secrets are counted, the database is refused if it is
+   the real one, the branch is reset (only when asked), then the migrations, the seed, the three
+   logins, the page, the Hyperdrive config, the Worker, the file reader and the Access check.
+7. Open https://hq-staging.newworker.site and sign in with a code, as in step 12.
+
+Running it again is safe, as for production. The branch's migrations run on the data that is
+there; if one fails, tick the reset box and run again.
+
+## What staging costs
+
+Read on 2026-12-05 (neon.com/pricing, last updated 2026-12-01; the Cloudflare figures are those
+of "What the file reader costs" above, read 2026-11-27, and have not been read again). In
+dollars a month, on top of production:
+
+| What | Monthly | Why |
+|---|---|---|
+| Cloudflare Workers | 0 | one Workers Paid plan covers both copies, and the calls are far below what it includes |
+| Hyperdrive, Access, the second Worker | 0 | Hyperdrive and Access (up to 50 people) cost nothing extra |
+| R2 `hq-files-staging` | about 0 | R2's free monthly allowance covers a small bucket |
+| The staging file reader's container | about 2.5 to 3 | about a third of the 7 to 8 dollars of production, because the Worker keeps it up on weekdays from 05:00 to 16:59 UTC only |
+| Neon, the branch | up to 1.50 | an extra branch is 1.50 dollars a month, prorated hourly (Launch) |
+| Neon, compute | about 7 | the staging file reader asks for work every 2 seconds, in the same hours, at 0.25 compute and 0.106 dollars a compute hour: about 65 compute hours. Less when nobody runs it |
+| Neon, storage | cents | 0.35 dollars a GB a month, for the copy of the data |
+| Claude | what the test calls use | the key of S8 has its own limit |
+| **In all** | **about 10 to 12 dollars** | |
+
+On Neon's Free plan the 100 compute hours a month are for the whole project, so staging uses the
+hours production needs (step 4). Plan for the Launch plan, as for production.
+
+To stop paying for staging: delete the Worker `hq-record-staging` in Cloudflare (that stops the
+container), and suspend nothing else: the database sleeps by itself after 5 idle minutes.

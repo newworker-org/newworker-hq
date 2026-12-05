@@ -37,6 +37,12 @@ worker_out="$(mktemp -d)"
 # its settings are checked. The deploy builds the image.
 (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
   --containers-rollout none --config ../../infra/record/wrangler.jsonc --outdir "$worker_out/record")
+# The same two for the staging copy (the section env.staging of each settings file).
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
+  --env staging --outdir "$worker_out/staging")
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
+  --containers-rollout none --env staging --config ../../infra/record/wrangler.jsonc \
+  --outdir "$worker_out/record-staging")
 rm -rf "$worker_out"
 
 step "8/8 database: migrations, seed, drift test, access and record service tests, leak probes, old rows, the three logins"

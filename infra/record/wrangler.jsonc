@@ -61,5 +61,42 @@
     "RECORD_AWAKE_MINUTES": "15"
   },
 
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  // Staging (docs/deploy.md, "Staging"): its own Worker hq-record-staging, its own container
+  // (a second application, so a staging deploy never replaces production's runner), its own
+  // bucket hq-files-staging. Every key is written again: an environment inherits none of the
+  // bindings, containers or migrations. The secrets come from the staging workflow, which
+  // reads only STAGING_* values.
+  "env": {
+    "staging": {
+      "name": "hq-record-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "triggers": { "crons": ["*/5 5-16 * * 1-5"] },
+      "containers": [
+        {
+          "class_name": "RecordRunner",
+          "scheduling_policy": "default",
+          "image": "./Dockerfile",
+          "image_build_context": "../..",
+          "instance_type": "basic",
+          "max_instances": 1,
+          "constraints": { "jurisdiction": "eu" }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "RECORD_RUNNER", "class_name": "RecordRunner" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RecordRunner"] }],
+      "vars": {
+        "HQ_ENV": "production",
+        "R2_BUCKET": "hq-files-staging",
+        "HQ_WORKERS_DIR": "/app/workers",
+        "HQ_READ_MEMORY_MB": "768",
+        "RECORD_AWAKE_MINUTES": "15"
+      },
+      "observability": { "enabled": true }
+    }
+  }
 }

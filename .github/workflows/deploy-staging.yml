@@ -1,0 +1,226 @@
+# Puts a branch of the HQ online at hq-staging.newworker.site, the second copy for judging work
+# before it reaches main. Run by hand from any branch: Actions, "deploy staging", "Run workflow".
+# docs/deploy.md, "Staging", says what must be set up first, click by click.
+#
+# It is the twin of deploy.yml with three differences:
+#   - it uses only the GitHub environment "staging" and secrets named STAGING_*. It never uses
+#     the other environment and never a secret of the real HQ. The step "The workflow names no
+#     secret but STAGING_" fails when this file does (a branch that edits this file can remove
+#     that step: see the warning in docs/deploy.md, "Staging", step S9)
+#   - it refuses to run when its database is the real one (the host of STAGING_DATABASE_URL
+#     against the repository variable PRODUCTION_DB_HOST, which holds a host and no secret)
+#   - it can first reset the Neon branch "staging" from its parent, so staging starts from
+#     today's real data, and the branch's new migrations then run on top of it
+#
+# What it does, in order, and it stops at the first step that fails:
+#   1. checks this file, then stops at once, and names each one, when a secret is missing
+#   2. refuses the real database; when asked, resets the Neon branch staging from its parent
+#   3. checks that the database address is Neon's direct one, then the migrations, the seed
+#      and the three service logins, on that address. Then, when given, a person who may sign in
+#   4. builds the HQ page, makes or puts right the Hyperdrive config "hq-staging", deploys the
+#      Worker hq-access-staging
+#   5. builds the file reader's container and deploys it in the EU, with the Worker
+#      hq-record-staging (infra/record/, section env.staging)
+#   6. checks that a visitor without a sign-in is sent to Cloudflare Access
+#   7. only when asked: one real test model call (pnpm model:try)
+#
+# Every action is pinned to a commit, with its version in a comment, because a tag can be moved
+# and this job holds a database address and the Cloudflare token. No step prints a secret.
+name: deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      reset_from_production:
+        description: "First reset the Neon branch staging from its parent, so staging starts from today's real data. Everything now on staging is lost"
+        type: boolean
+        default: false
+      person_email:
+        description: "Optional: the e-mail of one person who may sign in (also listed in Cloudflare Access)"
+        type: string
+        default: ""
+      person_name:
+        description: "Optional: that person's name, as the HQ shows it"
+        type: string
+        default: ""
+      model_try:
+        description: "After the deploy, make one real test model call (pnpm model:try, cap $0.01)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    # The only environment this file may use. Its secrets are the STAGING_ ones.
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      # Points scripts/deploy.ts at the staging copy: its Hyperdrive config, its settings
+      # section and its address.
+      DEPLOY_TARGET: staging
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes: no GitHub token is left in .git/config for later steps.
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1. It takes the pnpm version from package.json
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The workflow names no secret but STAGING_
+        run: pnpm exec tsx scripts/staging.ts lint-workflow .github/workflows/deploy-staging.yml
+
+      - name: Stop if a secret is missing
+        run: bash scripts/staging-check.sh
+        env:
+          RESET_FROM_PRODUCTION: ${{ inputs.reset_from_production }}
+          PRODUCTION_DB_HOST: ${{ vars.PRODUCTION_DB_HOST }}
+          STAGING_CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          STAGING_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_ANTHROPIC_API_KEY: ${{ secrets.STAGING_ANTHROPIC_API_KEY }}
+          STAGING_HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+          STAGING_HQ_GUEST_DB_PASSWORD: ${{ secrets.STAGING_HQ_GUEST_DB_PASSWORD }}
+          STAGING_HQ_RECORD_DB_PASSWORD: ${{ secrets.STAGING_HQ_RECORD_DB_PASSWORD }}
+          STAGING_R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
+          STAGING_R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
+          STAGING_CF_ACCESS_TEAM_DOMAIN: ${{ vars.STAGING_CF_ACCESS_TEAM_DOMAIN || secrets.STAGING_CF_ACCESS_TEAM_DOMAIN }}
+          STAGING_CF_ACCESS_AUD: ${{ vars.STAGING_CF_ACCESS_AUD || secrets.STAGING_CF_ACCESS_AUD }}
+          STAGING_NEON_API_KEY: ${{ secrets.STAGING_NEON_API_KEY }}
+          STAGING_NEON_PROJECT_ID: ${{ secrets.STAGING_NEON_PROJECT_ID }}
+          STAGING_NEON_BRANCH_ID: ${{ secrets.STAGING_NEON_BRANCH_ID }}
+
+      # Before anything changes, and before a reset: this database must not be the real one.
+      - name: Refuse the real database
+        run: pnpm exec tsx scripts/staging.ts guard-host
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          PRODUCTION_DB_HOST: ${{ vars.PRODUCTION_DB_HOST }}
+
+      # The first step that changes anything. The branch keeps its address; the migrations of
+      # this branch of the code then run on top of today's data.
+      - name: Reset the Neon branch staging from its parent
+        if: ${{ inputs.reset_from_production }}
+        run: pnpm exec tsx scripts/staging.ts neon-reset
+        env:
+          STAGING_NEON_API_KEY: ${{ secrets.STAGING_NEON_API_KEY }}
+          STAGING_NEON_PROJECT_ID: ${{ secrets.STAGING_NEON_PROJECT_ID }}
+          STAGING_NEON_BRANCH_ID: ${{ secrets.STAGING_NEON_BRANCH_ID }}
+
+      # The Worker's FILES binding needs this bucket (docs/deploy.md, Staging).
+      - name: Check that the R2 bucket is there
+        working-directory: services/access
+        run: |
+          pnpm exec wrangler r2 bucket info hq-files-staging --jurisdiction eu > /dev/null || {
+            echo "The R2 bucket hq-files-staging in the EU jurisdiction is not there, or the token cannot see it. Make it as docs/deploy.md, Staging, step S5 says, then run this again."
+            exit 1
+          }
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check the database address
+        run: pnpm exec tsx scripts/deploy.ts address
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+
+      - name: Migrations, on the direct address
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+
+      - name: Seed (safe to repeat; keeps routes and budgets as they are)
+        run: pnpm db:seed
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+
+      - name: The three service logins
+        run: pnpm db:logins
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+          HQ_GUEST_DB_PASSWORD: ${{ secrets.STAGING_HQ_GUEST_DB_PASSWORD }}
+          HQ_RECORD_DB_PASSWORD: ${{ secrets.STAGING_HQ_RECORD_DB_PASSWORD }}
+
+      - name: Who may see a passage, stored rows against the rule (0012). Any drift stops the deploy
+        run: pnpm exec tsx scripts/deploy.ts seen-drift
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Add a person who may sign in, when one was given
+        run: pnpm exec tsx scripts/deploy.ts person
+        env:
+          # Through the environment, never pasted into the command: a name is text, not code.
+          PERSON_EMAIL: ${{ inputs.person_email }}
+          PERSON_NAME: ${{ inputs.person_name }}
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+
+      - name: Build the HQ page
+        run: pnpm --filter @hq/app build
+
+      - name: Hyperdrive and the Worker's settings
+        run: pnpm exec tsx scripts/deploy.ts cloudflare
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.STAGING_CF_ACCESS_TEAM_DOMAIN || secrets.STAGING_CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.STAGING_CF_ACCESS_AUD || secrets.STAGING_CF_ACCESS_AUD }}
+
+      - name: Deploy the Worker hq-access-staging
+        working-directory: services/access
+        run: pnpm exec wrangler deploy --config wrangler.deploy.jsonc --env staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+
+      # The file reader's own container, in the EU, with the Worker hq-record-staging. The four
+      # secrets go to the Worker in a file of this step's own, readable by this user only and
+      # removed when the step ends. They are never in the image.
+      - name: Deploy the file reader (a container in the EU)
+        run: |
+          folder="$(mktemp -d)"
+          trap 'rm -rf "$folder"' EXIT
+          pnpm exec tsx scripts/deploy.ts record-secrets "$folder/secrets.json"
+          # wrangler and the docker build it starts must not see the owner's address or the raw values.
+          env -u DATABASE_URL -u HQ_RECORD_DB_PASSWORD -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY \
+            pnpm --filter @hq/access exec wrangler deploy --config ../../infra/record/wrangler.jsonc --env staging --secrets-file "$folder/secrets.json"
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_RECORD_DB_PASSWORD: ${{ secrets.STAGING_HQ_RECORD_DB_PASSWORD }}
+          R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check that Cloudflare Access stands in front
+        run: pnpm exec tsx scripts/deploy.ts front
+        env:
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.STAGING_CF_ACCESS_TEAM_DOMAIN || secrets.STAGING_CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.STAGING_CF_ACCESS_AUD || secrets.STAGING_CF_ACCESS_AUD }}
+
+      - name: One real test model call
+        if: ${{ inputs.model_try }}
+        run: pnpm exec tsx scripts/deploy.ts model-try
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          HQ_ACCESS_DB_PASSWORD: ${{ secrets.STAGING_HQ_ACCESS_DB_PASSWORD }}
+          ANTHROPIC_API_KEY: ${{ secrets.STAGING_ANTHROPIC_API_KEY }}
