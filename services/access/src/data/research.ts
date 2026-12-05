@@ -120,10 +120,12 @@ export async function startRound(
   // The note: a record of kind note, origin typed, level 2, its text in passages like any parsed text.
   let noteId: string | null = null;
   if (input.body.note !== undefined) {
-    const made = await tx.query<{ id: string }>(
-      `insert into record (brain_id, kind, origin, title, sensitivity, state, created_by)
-       values ($1, 'note', 'typed', 'Araştırma notu', 2, 'parsed', $2) returning id::text`,
-      [brain.id, input.personId],
+    const made = await inBrain(tx, brain.id, () =>
+      tx.query<{ id: string }>(
+        `insert into record (brain_id, kind, origin, title, sensitivity, state, created_by)
+         values ($1, 'note', 'typed', 'Araştırma notu', 2, 'parsed', $2) returning id::text`,
+        [brain.id, input.personId],
+      ),
     );
     noteId = made[0]?.id ?? null;
     if (noteId === null) throw new Error("the note was not written");
