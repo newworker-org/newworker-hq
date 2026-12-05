@@ -11,7 +11,8 @@ from datetime import date
 from pathlib import Path
 
 from . import detect as kinds
-from .formats.html import read_html
+from .ai_addressed import MAX_LINES, merge, scan, scan_html
+from .formats.html import decode_html, read_html
 from .formats.ooxml import Kind, Package
 from .formats.pdf import read_pdf
 from .formats.sheets import read_sheets
@@ -64,6 +65,7 @@ def read_file(
     name: str | None = None,
     limits: Limits | None = None,
     file_date: date | None = None,
+    web: bool = False,
 ) -> ReadResult:
     """Read one file. Never raises for a bad file: the result says `skipped` and why.
 
@@ -73,6 +75,9 @@ def read_file(
     `file_date` is the date the file had where it came from, given by the caller. It is used
     when the file states no date of its own. The date of the kept copy on disk is never used:
     after an upload or a download it is only the day the copy was made.
+
+    `web` is set for a fetched web page: its HTML is reduced to its main text, and text that
+    addresses an AI is noted (`ai_lines`), never removed.
     """
     limits = limits or Limits()
     shown_name = name or path.name
@@ -86,6 +91,8 @@ def read_file(
     slow: tuple[int, ...] = ()
     count = 0
     title: str | None = None
+    ai: list[str] = []
+    ai_hidden = False
 
     def result(state: State, reason: str | None) -> ReadResult:
         text, pages, passages = built
@@ -110,6 +117,8 @@ def read_file(
             mime=kind,
             encoding=draft.encoding if draft else None,
             cut=draft.cut if draft and state != "skipped" else (),
+            ai_lines=tuple(ai[:MAX_LINES]),
+            ai_hidden=ai_hidden,
         )
 
     try:
@@ -158,7 +167,13 @@ def read_file(
             finally:
                 package.close()
         elif kind == kinds.HTML:
-            draft = read_html(path.read_bytes(), limits, clock)
+            raw_page = path.read_bytes()
+            if web:
+                # The whole page, hidden parts and comments too: what a person never sees is
+                # where text meant for a model is hidden.
+                found_ai, ai_hidden = scan_html(decode_html(raw_page)[0])
+                ai.extend(found_ai)
+            draft = read_html(raw_page, limits, clock, web)
         elif kind == kinds.PDF:
             draft = read_pdf(path, limits, clock)
         elif kind == kinds.CSV:
@@ -170,6 +185,8 @@ def read_file(
         slow, count = draft.slow_pages, len(draft.pages)
         title = _title(draft, shown_name)
         built = assemble(draft.pages, title, limits, clock)
+        if web:
+            ai[:] = merge(ai, scan(built[0]))
 
         if slow and len(slow) == count:
             return result(

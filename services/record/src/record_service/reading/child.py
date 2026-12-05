@@ -151,6 +151,7 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
         parent = int(job["parent_pid"])
         mime = job.get("mime")
         name = job.get("name")
+        web = job.get("web") is True
         file_date = date.fromisoformat(job["file_date"]) if job.get("file_date") else None
         given = job.get("user")
         user = None if given is None else (int(given[0]), int(given[1]))
@@ -196,7 +197,11 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
             from ..reader import read_file
 
             reader = read_file
-        result = reader(path, mime=mime, name=name, file_date=file_date)
+        # Only a fetched page asks for its main text: a reader that does not know it is not asked.
+        if web:
+            result = reader(path, mime=mime, name=name, file_date=file_date, web=True)
+        else:
+            result = reader(path, mime=mime, name=name, file_date=file_date)
         answer = json.dumps(to_wire(result), ensure_ascii=False)
         with open(answer_fd, "w", encoding="utf-8") as out:  # an fd: no file is opened
             out.write(answer)

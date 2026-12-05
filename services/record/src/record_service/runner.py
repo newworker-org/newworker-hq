@@ -5,7 +5,9 @@
 
 `parser` reads one kept file into text and passages (step 2 of docs/contracts/intake.md).
 Its task's input is {"record_id": "<uuid>"}, and the task's own brain_id names the Brain.
-`fetcher` is not built yet: each of its tasks ends as failed and says so.
+`fetcher` gets one web address into its placeholder record (fetching/), keeps the raw bytes as
+a dropped file is kept, and then goes on through the same parser step. Every way it can end is
+on the record: parsed, skipped or failed, with `meta.reason`.
 
 A paused worker (its switch off in `worker_switch`) takes no task. When a file is read into
 text (`record.parsed`), the runner starts a waiting task for each worker whose card starts on
@@ -24,14 +26,16 @@ nothing in it decides what the runner does next.
 
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import os
 import signal
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
+from typing import Literal, TypeVar
 
 from .cards import followers
 from .db import (
@@ -45,7 +49,10 @@ from .db import (
     is_uuid,
     lost_words,
 )
+from .fetching.client import Fetched, Fetcher
+from .fetching.guard import Refused
 from .r2 import R2Storage
+from .reader.tidy import one_line
 from .reading.confine import (
     RUNNER_CAPABILITIES,
     ancestors_holding,
@@ -62,9 +69,10 @@ from .settings import (
     load_env_file,
     read_settings,
 )
-from .storage import LocalStorage, Storage, StorageError, text_key
+from .storage import LocalStorage, Storage, StorageError, raw_key, text_key
 
 Log = Callable[[str], None]
+T = TypeVar("T")
 
 _TARGET_MAX = 200
 _STEP_STATE: dict[str, StepState] = {
@@ -120,8 +128,14 @@ class Runner:
         *,
         child_command: Sequence[str] = CHILD,
         log: Log = _say,
+        fetcher: Fetcher | None = None,
     ) -> None:
         self.data = data
+        # One fetcher for the life of the runner: it keeps robots.txt files and the pace of each
+        # host. The pace holds per process; v1 runs one record container.
+        self.fetcher = fetcher or Fetcher(settings.fetch)
+        self.fetch_limit = settings.fetch.overall_timeout
+        """The last limit on one whole fetch, in seconds (tests set it short)."""
         self.storage = storage
         self.settings = settings
         self.child_command = tuple(child_command)
@@ -187,15 +201,7 @@ class Runner:
             )
             return
         if task.worker == "fetcher":
-            await self.data.add_step(
-                task,
-                kind="note",
-                verb="failed",
-                target=None,
-                state="failed",
-                error="fetching is not built yet",
-            )
-            await self.data.end_task(task, "failed", "Fetching is not built yet.")
+            await self._fetch(task)
             return
         await self._parse(task)
 
@@ -234,6 +240,185 @@ class Runner:
                 )
         except Exception as second:
             self.log(f"task {task.id}: could not hand it back either ({type(second).__name__})")
+
+    # ---------- the fetcher ----------
+
+    async def _under_beat(self, task: Task, target: str, work: Awaitable[T]) -> T:
+        """Runs `work` while the beat and the lease go on every 5 seconds. Raises LeaseLost, and
+        cancels the work, when the task stops being ours."""
+        why = await self.data.beat(task, target, self.settings.lease_seconds)
+        if why is not None:
+            raise LeaseLost(why)
+        lost: list[str] = []
+        losing = asyncio.Event()
+        beating = asyncio.create_task(self._beat(task, target, lost, losing))
+        job = asyncio.ensure_future(work)
+        waiting = asyncio.create_task(losing.wait())
+        try:
+            await asyncio.wait({job, waiting}, return_when=asyncio.FIRST_COMPLETED)
+            if lost:
+                got = (
+                    job.result()
+                    if job.done() and not job.cancelled() and not job.exception()
+                    else None
+                )
+                await _cancel(job)
+                if isinstance(got, Fetched):  # it finished as the lease went: the file is ours
+                    got.path.unlink(missing_ok=True)
+                await self.data.add_step(
+                    task,
+                    kind="note",
+                    verb="stopped",
+                    target=target,
+                    state="failed" if lost[0] == lost_words("taken", None) else "skipped",
+                    error=lost[0],
+                )
+                raise LeaseLost(lost[0])
+            return job.result()
+        finally:
+            for pending in (job, waiting, beating):
+                await _cancel(pending)
+
+    async def _fetch(self, task: Task) -> None:
+        """A placeholder record (kind web, origin crawl, a url, state received) becomes a kept
+        page: the bytes are fetched, the raw copy stored, and the parser step goes on from there
+        (`_parse`), for HTML with the page's main text only."""
+        record_id = task.input.get("record_id")
+        if task.brain_id is None:
+            await self._fail(task, None, "this task names no Brain")
+            return
+        if not is_uuid(record_id):
+            await self._fail(task, None, "this task names no record")
+            return
+        record = await self.data.record_to_read(task, record_id)
+        if record is None:
+            await self._fail(task, None, "the record is not in this task's Brain")
+            return
+        if record.state not in READABLE:
+            target = record.url or record.title
+            await self.data.add_step(
+                task,
+                kind="note",
+                verb="skipped",
+                target=target[:_TARGET_MAX],
+                state="skipped",
+                error=f"the record is {record.state}, not waiting to be fetched",
+            )
+            await self.data.end_task(
+                task, "done", f"Already fetched (the record is {record.state}). Nothing changed."
+            )
+            return
+        if not record.url:
+            await self._fail(task, record.id, "the record names no address")
+            return
+        if record.storage_key and record.sha256:
+            # An earlier take kept the page and was stopped before it was read: go on from there.
+            await self._parse(task)
+            return
+        url = record.url
+        target = url[:_TARGET_MAX]
+        started = time.monotonic()
+        try:
+            fetched = await self._under_beat(task, target, self._fetch_within(url))
+        except Refused as refused:
+            ms = int((time.monotonic() - started) * 1000)
+            await self._stop(task, record.id, target, refused, ms)
+            return
+        try:
+            kept = await self._keep(
+                task, record, fetched, target, int((time.monotonic() - started) * 1000)
+            )
+        finally:
+            fetched.path.unlink(missing_ok=True)
+        if kept:
+            # Fetched and kept: now the same step a dropped file goes through.
+            await self._parse(task)
+
+    async def _fetch_within(self, url: str) -> Fetched:
+        """The fetch, with a last limit on all of it. The socket is cut at each request's total
+        time already; this is the backstop if anything else (a lookup, a pause) holds it."""
+        try:
+            return await asyncio.wait_for(self.fetcher.fetch(url), self.fetch_limit)
+        except TimeoutError:
+            raise Refused("timeout", "failed", "the fetch took too long") from None
+
+    async def _stop(
+        self, task: Task, record_id: str, target: str, refused: Refused, ms: int
+    ) -> None:
+        meta: dict[str, object] = {"reason": refused.reason}
+        if refused.detail:
+            meta["detail"] = refused.detail
+        if refused.status is not None:
+            meta["http_status"] = refused.status
+        state: Literal["skipped", "failed"] = "skipped" if refused.state == "skipped" else "failed"
+        words = f"Not fetched: {refused.words}."
+        await self.data.write_fetch_end(task, record_id, state=state, meta=meta, handover=words)
+        await self.data.add_step(
+            task,
+            kind="tool",
+            verb="fetched",
+            target=target,
+            state="skipped" if state == "skipped" else "failed",
+            ms=ms,
+            error=refused.reason,
+        )
+        self.log(f"task {task.id}: {state}: {refused.reason}")
+
+    async def _keep(
+        self, task: Task, record: RecordToRead, fetched: Fetched, target: str, ms: int
+    ) -> bool:
+        """Stores the raw bytes under the same key a dropped file has, and names them on the
+        record. The same content under another address ends as skipped, reason duplicate (the task
+        is over then: False). True: the page is kept and waits to be read."""
+        assert task.brain_id is not None
+        meta: dict[str, object] = {"http_status": fetched.status}
+        if fetched.url != record.url:
+            meta["final_url"] = fetched.url[:2000]
+        if fetched.mime:
+            meta["content_type"] = fetched.mime
+        other = await self.data.find_duplicate(task, record.id, fetched.sha256)
+        if other is None:
+            key = raw_key(task.brain_id, fetched.sha256)
+            # A big file takes a while to send: the beat goes on meanwhile.
+            await self._under_beat(
+                task, target, asyncio.to_thread(self.storage.put_file, key, fetched.path)
+            )
+            other = await self.data.write_fetched(
+                task,
+                record.id,
+                storage_key=key,
+                sha256=fetched.sha256,
+                size=fetched.size,
+                mime=fetched.mime or "application/octet-stream",
+                title=(record.url or record.title)[:500],
+                meta=meta,
+            )
+        if other is None:
+            await self.data.add_step(
+                task, kind="tool", verb="fetched", target=target, state="ok", ms=ms
+            )
+            return True
+        meta = {"reason": "duplicate", "duplicate_of": other, "http_status": fetched.status}
+        await self.data.write_fetch_end(
+            task,
+            record.id,
+            state="skipped",
+            meta=meta,
+            handover="Not kept: the same content is already in this Brain.",
+            mime=fetched.mime or None,
+            size=fetched.size,
+        )
+        await self.data.add_step(
+            task,
+            kind="tool",
+            verb="fetched",
+            target=target,
+            state="skipped",
+            ms=ms,
+            error="duplicate",
+        )
+        self.log(f"task {task.id}: skipped: duplicate of {other}")
+        return False
 
     # ---------- the parser ----------
 
@@ -321,11 +506,15 @@ class Runner:
         assert record.storage_key is not None
         try:
             async with _copy_of(self.storage, record.storage_key) as path:
+                web = record.origin == "crawl" and record.url is not None
                 name = record.meta.get("file_name")
                 return await read_in_child(
                     path,
                     mime=record.mime,
-                    name=name if isinstance(name, str) else record.title,
+                    # A fetched page: its address is its name, so a page with no title of its
+                    # own takes the address, as it should.
+                    name=record.url if web else (name if isinstance(name, str) else record.title),
+                    web=web,
                     # The file's own date as the Keep step gave it. Never the stored copy's date
                     # on disk: that is only the day the copy was made.
                     file_date=record.file_day,
@@ -368,6 +557,12 @@ class Runner:
             self.log(f"task {task.id}: failed: {outcome.reason}")
             return
 
+        extra: dict[str, object] = {}
+        title: str | None = None
+        if record.origin == "crawl" and record.url is not None:
+            outcome, extra, title = _as_web_page(
+                outcome, record, self.settings.fetch.min_text_chars
+            )
         # The text's own SHA-256 is in its key: two runs of one record never overwrite each
         # other's text, and the record points at the text its passages were cut from.
         key = (
@@ -386,6 +581,8 @@ class Runner:
             text_key=key,
             handover=handover_for(outcome),
             follow_ups=() if passages_only else self.follow_ups,
+            extra_meta=extra,
+            title=title,
         )
         if written == "written":
             await self.data.add_step(
@@ -415,6 +612,39 @@ class Runner:
                 if written == "already_read"
                 else "the record is gone from this Brain",
             )
+
+
+def _as_web_page(
+    outcome: Reading, record: RecordToRead, min_chars: int
+) -> tuple[Reading, dict[str, object], str | None]:
+    """What a fetched page adds to the reader's answer: the lines that address an AI go on the
+    record (the text itself stays untouched), a page with almost no text is skipped (reason
+    no_text: built by scripts), and a page with no title of its own is titled by its address."""
+    extra: dict[str, object] = {}
+    if outcome.ai_lines:
+        extra["ai_addressed"] = True
+        extra["ai_lines"] = list(outcome.ai_lines)
+        extra["ai_hidden"] = outcome.ai_hidden
+    url = record.url or ""
+    title = one_line(outcome.title or "")
+    # The reader falls back to the last part of the name when a page states no title.
+    if not title or title == (one_line(Path(url).stem) or one_line(url)):
+        title = url
+    nothing = (outcome.state == "parsed" and len(outcome.text.strip()) < min_chars) or (
+        outcome.state == "skipped" and (outcome.reason or "").startswith("empty")
+    )
+    if outcome.mime == "text/html" and nothing:
+        outcome = dataclasses.replace(
+            outcome,
+            state="skipped",
+            reason="no_text",
+            text="",
+            passages=(),
+            slow_pages=(),
+            cut=(),
+            pages_count=0,
+        )
+    return outcome, extra, title[:500]
 
 
 @contextlib.asynccontextmanager

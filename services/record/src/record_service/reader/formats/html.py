@@ -40,11 +40,16 @@ _CHARSETS = re.compile(r"^(windows-125\d|cp125\d|iso-8859-\d+|latin-?[1-9]|us-as
 _FEED = 4 * 1024 * 1024
 _NUMBER_LIKE = re.compile(r"^[\d\s.,%+\-/:₺$€]+$")
 _NOTE = re.compile(r"^(foot|end)note-")
+_MAIN = frozenset({"main", "article"})
+_MAIN_MIN_CHARS = 200
+"""A page's <main> or <article> is taken as its main text when it holds at least this much."""
 
 
 class _Blocks(HTMLParser):
-    def __init__(self, drop_clutter: bool) -> None:
+    def __init__(self, drop_clutter: bool, only_main: bool = False) -> None:
         super().__init__(convert_charrefs=True)
+        self._only_main = only_main
+        self._main = 0  # how many <main> or <article> are open
         self._dropped = _NEVER | _CLUTTER if drop_clutter else _NEVER
         self._drop_clutter = drop_clutter
         self.blocks: list[Block] = []
@@ -87,6 +92,8 @@ class _Blocks(HTMLParser):
             return
         if self._in_title:
             self.title += data
+        elif self._only_main and not self._main:
+            return
         else:
             self._text.append(data if self._pre else data.replace("\n", " "))
 
@@ -113,6 +120,9 @@ class _Blocks(HTMLParser):
             self._skip_tag, self._skip_depth = tag, 1
             self.dropped_any = self.dropped_any or tag not in _NEVER
             return
+        if tag in _MAIN:
+            self._flush()
+            self._main += 1
         if tag == "title" and not self._tables:
             self._in_title = True
         elif tag == "br":
@@ -157,6 +167,9 @@ class _Blocks(HTMLParser):
                 if self._skip_depth == 0:
                     self._skip_tag = ""
             return
+        if tag in _MAIN:
+            self._flush()
+            self._main = max(self._main - 1, 0)
         if tag == "title":
             self._in_title = False
         elif tag in _HEADINGS and self._cell is None:
@@ -229,9 +242,11 @@ class _Blocks(HTMLParser):
         self._flush()
 
 
-def html_blocks(markup: str, limits: Limits, clock: Clock, drop_clutter: bool = True) -> _Blocks:
+def html_blocks(
+    markup: str, limits: Limits, clock: Clock, drop_clutter: bool = True, only_main: bool = False
+) -> _Blocks:
     """Read markup into blocks. With nothing left after dropping clutter, read it again whole."""
-    reader = _Blocks(drop_clutter)
+    reader = _Blocks(drop_clutter, only_main)
     for start in range(0, len(markup), _FEED):
         clock.check()
         reader.feed(markup[start : start + _FEED])
@@ -239,7 +254,7 @@ def html_blocks(markup: str, limits: Limits, clock: Clock, drop_clutter: bool = 
     reader.finish()
     if drop_clutter and reader.dropped_any and not reader.blocks:
         # An unclosed <nav> ate the page.
-        return html_blocks(markup, limits, clock, drop_clutter=False)
+        return html_blocks(markup, limits, clock, drop_clutter=False, only_main=only_main)
     return reader
 
 
@@ -256,9 +271,23 @@ def decode_html(data: bytes) -> tuple[str, str]:
     return decode(data)
 
 
-def read_html(data: bytes, limits: Limits, clock: Clock) -> Draft:
+def _chars(blocks: list[Block]) -> int:
+    return sum(len(b.text) for b in blocks)
+
+
+def read_html(data: bytes, limits: Limits, clock: Clock, web: bool = False) -> Draft:
+    """`web`: a fetched web page. When the page marks its main part (<main> or <article>) and
+    that part holds real text, only it is read: menus, banners, sidebars and footers around it
+    go, whatever they are called. A page that marks nothing is read as any HTML is, with its
+    navigation, footers, forms and hidden parts dropped."""
     raw, encoding = decode_html(data)
-    found = html_blocks(tidy(raw), limits, clock)
+    markup = tidy(raw)
+    found = html_blocks(markup, limits, clock)
+    if web:
+        main = html_blocks(markup, limits, clock, only_main=True)
+        if _chars(main.blocks) >= _MAIN_MIN_CHARS:
+            main.title, main.author, main.day = found.title, found.author, found.day
+            found = main
     kept, notices = split_notices(found.blocks)
     return Draft(
         pages=(PageDraft(1, tuple(kept)),),
