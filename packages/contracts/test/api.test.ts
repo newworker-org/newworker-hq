@@ -1,21 +1,35 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANALYSIS_WEEKS_MAX,
+  analysisReply,
   apiError,
   brainCard,
   brainsReply,
   cardReply,
   companyCard,
+  decideBody,
   LIVE_CURSOR,
+  linkReply,
   liveReply,
   mapReply,
   markBody,
+  meetingBody,
   meReply,
   monthReply,
   newBrain,
   pickBody,
   pickReply,
+  replaceBody,
+  reportsReply,
+  researchBody,
+  researchInput,
+  sharedCard,
   signOutReply,
   slug,
+  teamMessageReply,
+  unlockBody,
+  uploadFields,
+  uploadReply,
 } from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -207,5 +221,130 @@ describe("the shapes under /api", () => {
     expect(LIVE_CURSOR.test(`12.3.${id(5)}.4`)).toBe(true);
     expect(LIVE_CURSOR.test("12.3")).toBe(false);
     expect(LIVE_CURSOR.test(`12.3.${id(5)}`)).toBe(false);
+  });
+});
+
+describe("the v1 calls (migrations 0016 to 0018)", () => {
+  it("an upload is one file with its batch and its own time", () => {
+    const fields = { batch_id: id(1), path: "Teklifler/2026", last_modified: 1764000000000 };
+    expect(uploadFields.parse(fields)).toEqual(fields);
+    expect(uploadFields.safeParse({ ...fields, batch_id: "x" }).success).toBe(false);
+    expect(uploadFields.safeParse({ ...fields, doc_kind: "invoice" }).success).toBe(false);
+    expect(uploadFields.safeParse({ ...fields, doc_kind: "transcript" }).success).toBe(true);
+    expect(uploadReply.safeParse({ id: id(2), state: "received" }).success).toBe(true);
+    expect(uploadReply.safeParse({ skipped: "seen" }).success).toBe(true);
+    expect(uploadReply.safeParse({ skipped: "no" }).success).toBe(false);
+  });
+
+  it("a replacement keeps the period in order", () => {
+    expect(
+      replaceBody.safeParse({ body: "Örnek", true_from: "2026-01-01", true_to: "2026-02-01" })
+        .success,
+    ).toBe(true);
+    expect(
+      replaceBody.safeParse({ body: "Örnek", true_from: "2026-03-01", true_to: "2026-02-01" })
+        .success,
+    ).toBe(false);
+    expect(replaceBody.safeParse({ body: "Örnek", short: "x".repeat(49) }).success).toBe(false);
+  });
+
+  it("a report has one body form, and a room edition shows no people at the page", () => {
+    const line = { text: "Örnek", claims: [id(3)] };
+    const body = { lead: line, notable: [line], people: [], changed: [], gaps: [], next: [] };
+    const view = {
+      id: id(4),
+      scope: "brain",
+      scope_key: "",
+      edition: 1,
+      room: true,
+      frozen: true,
+      written_at: "2026-12-05T10:00:00.000Z",
+      written_by: "reporter",
+      body,
+    };
+    expect(reportsReply.parse({ latest: view, editions: [] }).latest?.body.lead.text).toBe("Örnek");
+    expect(
+      reportsReply.safeParse({ latest: { ...view, scope: "team" }, editions: [] }).success,
+    ).toBe(false);
+    expect(
+      reportsReply.safeParse({
+        latest: { ...view, body: { ...body, lead: undefined } },
+        editions: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("a round names its depth, and a deck needs more than the light one", () => {
+    expect(researchBody.safeParse({ depth: "light" }).success).toBe(true);
+    expect(researchBody.safeParse({ depth: "light", make_deck: true }).success).toBe(false);
+    expect(
+      researchBody.safeParse({ depth: "deep", make_deck: true, note: "Örnek not" }).success,
+    ).toBe(true);
+    expect(researchBody.safeParse({ depth: "heavy" }).success).toBe(false);
+    expect(
+      researchInput.safeParse({ depth: "standard", note_record_id: null, make_deck: false })
+        .success,
+    ).toBe(true);
+    // ids only in a task's input (rule 8): the note's words never travel in it
+    expect(Object.keys(researchInput.shape).sort()).toEqual([
+      "depth",
+      "make_deck",
+      "note_record_id",
+    ]);
+  });
+
+  it("a message that would start a task asks first", () => {
+    expect(
+      teamMessageReply.safeParse({ confirm: { depth: "standard", cap_usd: 12 } }).success,
+    ).toBe(true);
+    expect(
+      teamMessageReply.safeParse({ confirm: { depth: "standard", cap_usd: null } }).success,
+    ).toBe(true);
+    expect(teamMessageReply.safeParse({ confirm: { depth: "huge", cap_usd: 1 } }).success).toBe(
+      false,
+    );
+  });
+
+  it("a decision is approve or dismiss; a meeting has a day and a text", () => {
+    expect(decideBody.safeParse({ decision: "approve" }).success).toBe(true);
+    expect(decideBody.safeParse({ decision: "later" }).success).toBe(false);
+    expect(
+      meetingBody.safeParse({ title: "Örnek toplantı", day: "2026-12-04", text: "Örnek" }).success,
+    ).toBe(true);
+    expect(meetingBody.safeParse({ title: "x", day: "4 Dec", text: "Örnek" }).success).toBe(false);
+  });
+
+  it("a share link shows the code once, and the card has no Kim and no for_us", () => {
+    const link = {
+      id: id(5),
+      report_id: id(4),
+      sections: ["B"],
+      expires_at: "2026-12-10T10:00:00.000Z",
+      revoked_at: null,
+      locked: false,
+      tries: 0,
+    };
+    expect(linkReply.safeParse({ link, path: "/p/abc", code: "K7M2QX" }).success).toBe(true);
+    expect(linkReply.safeParse({ link, path: "/x/abc", code: "K7M2QX" }).success).toBe(false);
+    expect(unlockBody.safeParse({ code: "" }).success).toBe(false);
+    const card = { title: "Örnek A.Ş.", tags: ["t"], groups: [{ key: "shape", fields: [] }] };
+    expect(sharedCard.safeParse(card).success).toBe(true);
+    expect(sharedCard.safeParse({ ...card, groups: [{ key: "who", fields: [] }] }).success).toBe(
+      false,
+    );
+    expect(Object.keys(sharedCard.shape).sort()).toEqual(["groups", "tags", "title"]);
+  });
+
+  it("money is null for a role that may not see it", () => {
+    const week = {
+      week: "2026-11-30",
+      runs: 3,
+      well: 2,
+      stops: [{ station: "reader", reason: "cap", n: 1 }],
+    };
+    expect(analysisReply.safeParse({ weeks: [{ ...week, cost_usd: null }] }).success).toBe(true);
+    expect(analysisReply.safeParse({ weeks: [{ ...week, cost_usd: 1.5 }] }).success).toBe(true);
+    expect(analysisReply.safeParse({ weeks: [{ ...week, cost_usd: -1 }] }).success).toBe(false);
+    expect(ANALYSIS_WEEKS_MAX).toBe(52);
   });
 });

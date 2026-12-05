@@ -87,9 +87,12 @@ describe("row schemas", () => {
       created_at: "2026-11-26T10:00:00.000Z",
       phase: "P0",
       card: null,
+      pack: null,
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
+    expect(brainProblems({ kind: "own", phase: null, pack: "ulasim" })).toHaveLength(1);
+    expect(brainProblems({ kind: "company", phase: "P3", pack: "ulasim" })).toEqual([]);
     expect(brainProblems({ kind: "own", phase: null })).toEqual([]);
     expect(brainProblems({ kind: "company", phase: "P3" })).toEqual([]);
     expect(row.next_meeting).toBe("2026-12-01");

@@ -2,14 +2,24 @@
 // The page that explains them is docs/contracts/api.md. Change both together.
 
 import { z } from "zod";
-import { brain, person, runStep, section } from "./tables.js";
+import { brain, person, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
+  CLAIM_KINDS,
+  CLAIM_STATES,
+  CLAIM_TRUST,
   FLAG_REASONS,
   MARK_KINDS,
+  OUTPUT_STATES,
   PHASES,
+  QUEUE_ITEM_KINDS,
   RECORD_KINDS,
+  RECORD_STATES,
+  REPORT_SCOPES,
+  TASK_KINDS,
   TASK_STATES,
+  THING_KINDS,
+  WORKER_CARD_STATUSES,
 } from "./values.js";
 
 /** Every refusal has this shape. The screen decides from the code, never from the message. */
@@ -28,6 +38,12 @@ export const API_ERROR_CODES = [
   "wrong_choice",
   "already_tapped",
   "not_a_question_back",
+  // Phase 4 (v1, migrations 0016 to 0018)
+  "too_large",
+  "wrong_code",
+  "locked",
+  "already_decided",
+  "brain_archived",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -404,3 +420,361 @@ export type AskBackView = z.infer<typeof askBackView>;
 export type ConversationLine = z.infer<typeof conversationLine>;
 export type TurnLine = z.infer<typeof turnLine>;
 export type AnswerState = (typeof ANSWER_STATES)[number];
+
+// ---------- Phase 4: v1 (migrations 0016 to 0018) ----------
+// The calls of the v1 contracts C2 to C12. docs/contracts/api.md, "Phase 4: v1", says what each answers and refuses.
+// Money fields are null for any role but founder and engineer (C10), and for every share link.
+
+/** An amount of money in dollars, or null when the asker's role may not see money. */
+const money = z.number().nonnegative().nullable();
+
+// C2. One file per call: these are the fields of the multipart body, besides the file itself.
+export const uploadFields = z.object({
+  batch_id: id,
+  path: z.string().max(1000),
+  /** The file's own modification time, in milliseconds since 1970: it feeds record.file_date. */
+  last_modified: z.number().int().nonnegative(),
+  doc_kind: z.literal("transcript").optional(),
+});
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+export const uploadReply = z.union([
+  z.object({ id, state: z.enum(RECORD_STATES) }),
+  z.object({ skipped: z.literal("seen") }),
+]);
+/** One line of a drop. Screen words: Geldi, Okundu, Ayrıldı, Anlaşıldı. */
+export const fileLine = z.object({
+  id,
+  name: z.string(),
+  state: z.enum(RECORD_STATES),
+  doc_kind: z.string().nullable(),
+  claims: count,
+  needs_you: z.boolean(),
+});
+export const filesReply = z.object({ files: z.array(fileLine) });
+
+// C3. The sheets behind a dot.
+const claimRef = z.object({
+  id,
+  kind: z.enum(CLAIM_KINDS),
+  short: z.string(),
+  trust: z.enum(CLAIM_TRUST),
+});
+const sourceRef = z.object({ id, title: z.string(), kind: z.enum(RECORD_KINDS) });
+
+/** The latest report of a scope, as the sheets and the Reports call give it. */
+export const reportView = z.object({
+  id,
+  scope: z.enum(REPORT_SCOPES),
+  scope_key: z.string(),
+  edition: z.number().int().min(1),
+  room: z.boolean(),
+  frozen: z.boolean(),
+  written_at: moment,
+  written_by: z.string(),
+  body: reportBody,
+});
+export type ReportView = z.infer<typeof reportView>;
+export const reportEdition = z.object({
+  id,
+  edition: z.number().int().min(1),
+  room: z.boolean(),
+  frozen: z.boolean(),
+  written_at: moment,
+  written_by: z.string(),
+});
+export const reportsReply = z.object({
+  latest: reportView.nullable(),
+  editions: z.array(reportEdition),
+});
+export const reportReply = z.object({ report: reportView });
+export const reportAsk = z.object({
+  scope: z.enum(REPORT_SCOPES),
+  key: z.string().max(200).optional(),
+});
+
+export const thingSheet = z.object({
+  thing: z.object({
+    id,
+    name: z.string(),
+    type_key: z.string().nullable(),
+    type_label: z.string().nullable(),
+    section_code: z.string(),
+    kind: z.enum(THING_KINDS),
+  }),
+  claims: z.array(claimRef),
+  ties: z.array(
+    z.object({ claim_id: id, relation: z.string(), other: z.object({ id, name: z.string() }) }),
+  ),
+  open_questions: z.array(z.object({ question_code: z.string(), label: z.string() })),
+  report: reportView.nullable(),
+});
+export const claimSheet = z.object({
+  claim: z.object({
+    id,
+    kind: z.enum(CLAIM_KINDS),
+    short: z.string(),
+    body: z.string(),
+    state: z.enum(CLAIM_STATES),
+    trust: z.enum(CLAIM_TRUST),
+    section_code: z.string(),
+    true_from: day.nullable(),
+    true_to: day.nullable(),
+    quote: z.string().nullable(),
+    passage: z
+      .object({
+        id,
+        page: z.number().int().nullable(),
+        body: z.string(),
+        context: z.string().nullable(),
+      })
+      .nullable(),
+    source: sourceRef.nullable(),
+    check_verdict: z.enum(["holds", "broken", "not_sure"]).nullable(),
+    marks: count,
+  }),
+});
+export const recordSheet = z.object({
+  record: z.object({
+    id,
+    title: z.string(),
+    kind: z.enum(RECORD_KINDS),
+    state: z.enum(RECORD_STATES),
+    url: z.string().nullable(),
+    path: z.string().nullable(),
+    doc_date: day.nullable(),
+    claims: z.array(claimRef),
+    pages: z.array(z.object({ page: z.number().int().nullable(), text: z.string() })),
+  }),
+});
+/** POST claims/:id/replace. */
+export const replaceBody = z
+  .object({
+    body: z.string().trim().min(1).max(4000),
+    short: z.string().trim().min(1).max(48).optional(),
+    true_from: day.optional(),
+    true_to: day.optional(),
+  })
+  .refine((b) => !b.true_from || !b.true_to || b.true_to >= b.true_from, {
+    message: "true_to is before true_from",
+  });
+export const replaceReply = z.object({ claim: claimRef.extend({ replaces: id }) });
+
+// C5. A research round.
+export const RESEARCH_DEPTHS = ["light", "standard", "deep"] as const;
+export const researchDepth = z.enum(RESEARCH_DEPTHS);
+/** Questions in a round, by depth. The cap in dollars is the budget row run:<depth>. */
+export const RESEARCH_QUESTIONS = { light: 6, standard: 14, deep: 24 } as const;
+export const researchBody = z
+  .object({
+    depth: researchDepth,
+    note: z.string().trim().min(1).max(20000).optional(),
+    card: z.record(z.string(), z.string().nullable()).optional(),
+    make_deck: z.boolean().optional(),
+  })
+  .refine((b) => !b.make_deck || b.depth !== "light", {
+    message: "a deck needs the standard or the deep round",
+  });
+/** What a round's parent task holds. Ids only (rule 8): the note is a record. */
+export const researchInput = z.object({
+  depth: researchDepth,
+  note_record_id: id.nullable(),
+  make_deck: z.boolean(),
+});
+export const taskStarted = z.object({ task_id: id });
+export const researchRound = z.object({
+  task_id: id,
+  depth: researchDepth,
+  state: z.enum(TASK_STATES),
+  started_at: moment,
+  questions_asked: count,
+  questions_answered: count,
+  pages_read: count,
+  new_claims: count,
+  gaps_left: count,
+  make_deck: z.boolean(),
+  cost_usd: money,
+});
+export const researchReply = z.object({ rounds: z.array(researchRound) });
+
+// C6. Teams and their window.
+export const teamLine = z.object({
+  key: z.string(),
+  mark: z.string().length(2),
+  name: z.string(),
+  working: count,
+  waiting_for_person: count,
+  stopped: count,
+});
+export const teamsReply = z.object({ teams: z.array(teamLine) });
+export const taskLine = z.object({
+  id,
+  worker: z.string(),
+  kind: z.enum(TASK_KINDS),
+  state: z.enum(TASK_STATES),
+  brain: z.object({ slug, name: z.string() }).nullable(),
+  started_at: moment,
+  ended_at: moment.nullable(),
+  cost_usd: money,
+});
+export const teamTasksReply = z.object({ tasks: z.array(taskLine), next: moment.nullable() });
+export const traceStep = z.object({
+  n: z.number().int().min(1),
+  station: z.string(),
+  verb: z.string(),
+  state: z.enum(["ok", "failed", "skipped", "blocked"]),
+  target: z.string().nullable(),
+  ms: z.number().int().nonnegative().nullable(),
+  claims: count,
+  cost_usd: money,
+  at: moment,
+});
+export const taskTrace = z.object({
+  task: z.object({
+    id,
+    worker: z.string(),
+    kind: z.enum(TASK_KINDS),
+    state: z.enum(TASK_STATES),
+    handover: z.string().nullable(),
+    brain: z.object({ slug, name: z.string() }).nullable(),
+    steps: z.array(traceStep),
+  }),
+});
+export const teamMessageView = z.object({
+  id,
+  team: z.string(),
+  /** Null when the team speaks. */
+  by: who.nullable(),
+  body: z.string(),
+  task_id: id.nullable(),
+  at: moment,
+});
+export const teamMessagesReply = z.object({
+  messages: z.array(teamMessageView),
+  next: moment.nullable(),
+});
+export const teamMessageBody = z.object({
+  body: z.string().trim().min(1).max(2000),
+  confirm: z.boolean().optional(),
+});
+/** A message that would start a task asks first, and shows the depth and the cap. */
+export const teamMessageReply = z.union([
+  z.object({ message: teamMessageView, task_id: id.optional() }),
+  z.object({ confirm: z.object({ depth: researchDepth, cap_usd: money }) }),
+]);
+export const cardVersion = z.object({
+  n: z.number().int().min(1),
+  status: z.enum(WORKER_CARD_STATUSES),
+  created_at: moment,
+  created_by: who.nullable(),
+  card: z.record(z.string(), z.unknown()),
+});
+export const cardsReply = z.object({ cards: z.array(cardVersion) });
+export const newCardBody = z.object({ card: z.record(z.string(), z.unknown()) });
+export const testBody = z.object({ card_n: z.number().int().min(1) });
+export const pausedReply = z.object({ paused: z.boolean() });
+export const analysisWeek = z.object({
+  week: day, // the Monday that starts it
+  runs: count,
+  well: count,
+  stops: z.array(z.object({ station: z.string(), reason: z.string(), n: count })),
+  cost_usd: money,
+});
+export const analysisReply = z.object({ weeks: z.array(analysisWeek) });
+export const ANALYSIS_WEEKS_MAX = 52;
+
+// C7. Bekleyen.
+export const queueLine = z.object({
+  id,
+  kind: z.enum(QUEUE_ITEM_KINDS),
+  title: z.string(),
+  state: z.enum(["open", "done", "dismissed"]),
+  created_at: moment,
+  brain: z.object({ slug, name: z.string() }).nullable(),
+  points_at: z
+    .object({
+      type: z.enum([
+        "claim",
+        "record",
+        "task",
+        "report",
+        "output",
+        "brain_type",
+        "worker_card",
+        "thing_match",
+      ]),
+      id: z.string(),
+    })
+    .nullable(),
+});
+export const queueReply = z.object({ items: z.array(queueLine), next: moment.nullable() });
+export const decideBody = z.object({
+  decision: z.enum(["approve", "dismiss"]),
+  note: z.string().trim().max(2000).optional(),
+});
+export const decideReply = z.object({ item: queueLine });
+
+// C8. Toplantı.
+export const meetingBody = z.object({
+  title: z.string().trim().min(1).max(200),
+  day,
+  text: z.string().min(1).max(200000),
+});
+export const meetingReply = z.object({ task_id: id, record_id: id });
+
+// C9. The deck, as Bekleyen and the Brain's page list it.
+export const outputView = z.object({
+  id,
+  kind: z.literal("deck"),
+  title: z.string(),
+  version: z.number().int().min(1),
+  state: z.enum(OUTPUT_STATES),
+  created_at: moment,
+});
+
+// C11. The share link with a code, and the prospect's page.
+/** A share code as the visitor types it: six letters or digits. The database keeps only its hash. */
+export const shareCode = z.string().trim().min(4).max(64);
+export const linkBody = z.object({
+  report_id: id,
+  sections: z
+    .array(z.string().regex(/^[A-Z]$/))
+    .min(1)
+    .optional(),
+  days: z.number().int().min(1).max(30).optional(),
+});
+export const linkView = z.object({
+  id,
+  report_id: id.nullable(),
+  sections: z.array(z.string()),
+  expires_at: moment,
+  revoked_at: moment.nullable(),
+  locked: z.boolean(),
+  tries: count,
+});
+/** The code is shown once, here. */
+export const linkReply = z.object({
+  link: linkView,
+  path: z.string().startsWith("/p/"),
+  code: shareCode,
+});
+export const extendReply = z.object({ expires_at: moment });
+export const unlockBody = z.object({ code: shareCode });
+export const unlockReply = z.object({ ok: z.literal(true) });
+/** The card a share link shows: never "who", never "for_us" (share_card()). */
+export const sharedCard = z.object({
+  title: z.string().nullable(),
+  tags: z.array(z.string()),
+  groups: z.array(z.object({ key: z.enum(["shape", "what", "run"]), fields: z.array(cardField) })),
+});
+export const SHARE_CODE_HEADER = "x-share-code";
+/** GET /api/p/:token/page: the link's own frozen room edition, a Map read made for the link, and the trimmed card. */
+export const prospectPage = z.object({
+  report: z
+    .object({ id, edition: z.number().int().min(1), written_at: moment, body: reportBody })
+    .nullable(),
+  map: mapReply,
+  card: sharedCard.nullable(),
+});
+
+// C12. Archive a Brain.
+export const archiveReply = z.object({ brain: brainCard });

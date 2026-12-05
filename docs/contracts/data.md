@@ -25,6 +25,12 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Mark | `mark` | A person's keep or flag on an answer or a fact. Only added |
 | Undo | `mark_undo` | A person took a mark back. Only added |
 | Choice | `ask_back_choice` | One answer the person can tap when the Brain asks back. Only added |
+| Thing type, group | `thing_type` | A kind of thing that every company, or every company of a sector, shares: Proje, Makine, Hat. Not sealed. Seeded from `config/types/` (migration 0016) |
+| Company type | `brain_type` | A kind of thing a company has of its own. A worker proposes it, a person approves it (migration 0016) |
+| Report | `report` | A written report of a Brain, a group or a thing, in editions. Its level is worked out by the database (migration 0017) |
+| Report line | `report_claim` | One fact a report's writer saw, cited or not. The report's level is the highest of them |
+| Output | `output`, `output_claim` | A made thing that is not a report: the deck. Its facts are kept as a report's are (migration 0017) |
+| Team message | `team_message` | One message in a team's window, from a person or from the team (migration 0018) |
 
 ## The engine's words (migration 0006)
 
@@ -53,7 +59,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`, since 0016 `brain_type`, since 0017 `report`, `report_claim`, `output` and `output_claim`, and since 0018 `team_message`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
@@ -172,6 +178,64 @@ New values with 0006: `thing.kind` adds `product` and `brand`. `task.kind` adds 
 - **`brain.card`**: the company card of research standard section 7, one JSON object or null. Its shape is `CompanyCard` in `packages/contracts/src/api.ts`. The database checks only that it is an object; the access service checks the shape when it reads it.
 - Neither is knowledge, and `brain` is not sealed. The access service reads and changes both. The record service and a share link read neither.
 
+## Areas, groups and things (migration 0016, v1 contract C1)
+
+Three layers, each with one owner:
+
+| Layer | What it is | Same for every company? | Decided by |
+|---|---|---|---|
+| Area | The Map's colour and who may see it | Yes, a fixed set per kind of Brain | `config/sections.yaml`, this page |
+| Group | A kind of thing: Projeler, Makineler, Hatlar | No | Types: core, a sector pack, the company's own |
+| Thing | One project, one machine, one line | No | The Brain, as it finds them |
+
+**The areas of a company Brain** (names approved 5 Dec 2026). No row moves: every area keeps its letter, because the letter is stored in questions, share links, answers and frozen exam questions. Two areas are added, three are renamed, and the two sales areas become ours only. Six colours (the six data tones of `design/README.md`) and two grey areas only we see. Our own Brain keeps its seven areas.
+
+| Code | Area on screen | Holds | Floor | Us only | Change |
+|---|---|---|---|---|---|
+| I | Kimlik | legal entity, owners, history, offices, size | 1 | no | renamed |
+| B | Pazar | products, services, customers, markets, competitors | 1 | no | renamed |
+| D | Operasyon | projects, sites, machines, lines, systems, data | 1 | no | renamed |
+| N | Ağ | partners, suppliers, funders, authorities | 1 | no | new |
+| P | İnsanlar | people and roles | 3, never shared | no | none |
+| Y | Para ve kurallar | money, contracts, approvals, licences, policies | 1 | no | new |
+| H | Sorunlar | their pain as we read it | 1 | yes | now ours only |
+| F | Uygunluk | fit, our notes | 1 | yes | now ours only |
+
+The screen order is I, B, D, N, P, Y, H, F (`section.pos`). Making H and F ours-only only tightens what a share link reads. The seed makes N and Y and changes names, order, colours and `us_only` of rows that are already there, and it deletes nothing: a section or type the files no longer have stops the seed. A claim or thing in an area that its kind of Brain does not have is refused (`HQ001`), so nothing can use N or Y before the seed has made them. New research questions for N and Y have codes N1 to N4 and Y1 to Y3, because a question's area is its first letter.
+
+**Groups are types, kept in two tables.**
+- **`thing_type`** (not sealed, seeded from `config/types/core.yaml` and `config/types/packs/<pack>.yaml`; the services read it, a share link reads nothing of it): `pack` (`core`, or a sector's name, which is its file's name), `key`, `label`, `plural`, `area` (a letter of a company Brain) and `base` (one of the thing kinds). Example: the pack `ulasim` adds `hat` (Hat, area D, base `project`), `arac` (Araç, D, `system`) and `onay` (Onay, Y, `topic`). A pack's key is never a core key.
+- **`brain_type`** (sealed like the other knowledge tables): a company's own types. Its key is `(brain_id, key)`. Columns: `label`, `plural`, `area`, `base`, `state` (`proposed`, `approved`, `retired`), `proposed_by` (the worker that proposed it), `approved_by` (a person: an approved type names one), `examples` (things of the same Brain that show what the type means: a trigger checks every one is a thing of this Brain, because an array cannot carry a key), `created_at`. A proposal is a `queue_item` of kind `proposal`; a person approves it. Nothing is deleted: an unwanted type is `retired`, and the things that carry it keep it. When a second company needs the same type, a person moves it into the pack file by a pull request.
+- **`brain.pack`**: the sector pack of a company, set by research from the card. Null for our own Brain (a check says so). It must name a pack that has at least one type in `thing_type`; `core` is not a sector pack. Anything else is refused with `HQ003`. The access service may change it.
+- **`thing.type_key`**: the thing's type. A trigger finds the type (the Brain's own `approved` type first, then the Brain's pack, then core), refuses a key it cannot find (`HQ003`), and **sets** `thing.section_code` to the type's area and `thing.kind` to the type's base, whatever the writer said. It runs on insert and when `type_key`, `kind` or `section_code` is written, before the level rules of 0002 and 0007, so a type with base `role` makes the thing level 3 and an area can never disagree with its type. When `kind` or `section_code` is written on a thing that already has its type, the type sets them again, and a retired type still counts then. A thing without a type is as before. A type is for company Brains only (`HQ003` for another kind of Brain).
+- **A type never changes under its things.** A type's `key`, `area` and `base` cannot change once a thing uses it (`HQ003`). A type's label and plural may.
+
+Screen limits (not contract): at most 8 groups per Brain, most bilgi first, the rest under "Diğer"; a group shows once it has 3 things.
+
+## Reports and outputs (migration 0017, v1 contract C4 and C9)
+
+**`report`** is a written report of the whole Brain, of a group or of one thing. Its columns: `scope` (`brain`, `group`, `thing`), `scope_key` (empty for `brain`; a type's key for `group`; a thing's id for `thing`), `edition` (from 1, one number per scope, key and room), `room`, `body`, `sensitivity` (worked out), `frozen`, `written_by`, `written_at`. Every rewrite is a new edition and old ones stay. `section_summary` stays unused.
+
+`body` is one form, `{ lead, notable[], people[], changed[], gaps[], next[] }`, each line `{ text, claims: uuid[] }` (`reportBody` in `packages/contracts/src/tables.ts`). Code drops a line with no claim before writing.
+
+**`report_claim`** has `report_id`, `brain_id`, `claim_id` and `used`. **Every fact the writer saw is a row, not only those it cited.** Both keys are same-Brain keys. The ids inside `body` have no key of their own, so a check that runs at the end of the transaction holds that every claim id named anywhere in a body is one of the report's rows (`23514`). A link is never moved to another report or claim.
+
+**`output`** and **`output_claim`** are built the same way for what a worker makes that is not a report: the deck (`kind = 'deck'`), with `title`, `version`, the `task` that made it (same Brain, by key), `storage_key` (`brains/<brain id>/out/<output id>.pdf`) and a `state` of `draft`, `approved` or `sent`. An approved or sent output names its approver, a person. The deck is drawn in the access service from HTML the `deck` worker wrote; the record service never reads facts.
+
+**Their level is the database's work**, like an answer's (0006, 0010): the highest of every linked fact and the floor of its area, and it is worked out again when links are added and when a linked fact changes its level or its state. A write of `sensitivity` from code is ignored. A report with no link yet is level 1 until its links arrive (the same statement, or the same piece of work, adds them).
+
+**Frozen.** A report is written first and frozen after: inserting one already frozen is refused. Once `frozen`, the database refuses any change to its body, its words, its freeze and its links. Only its level may still rise. A report's Brain, scope, key, edition and `room` never change. The erase right may still delete a frozen report's rows when a whole Brain is erased.
+
+**The room edition** (`room = true`) is the prospect's edition: scope `brain`, written by `research-close` only from facts a share link may already read, and approved by a person in the Queue before it is frozen. The database holds:
+- every fact it links is level 2 or lower, `live`, `checked` or `confirmed`, `seen_by = 'room'`, and in an area that is not `us_only` and whose floor is 2 or lower: refused at insert of the link (`23514`), and again when the report is frozen, because facts change;
+- its `body -> 'people'` is an empty array (`23514`, at insert, and so before it is frozen).
+
+## Team messages (migration 0018, v1 contract C6)
+
+**`team_message`** is one message in a team's window (the Sohbet tab): `brain_id` (required: our house teams use our own Brain's id, so the seal holds as for every other table), `team` (a key of `config/teams.yaml`), `person_id` (empty when the team speaks), `body`, `task_id` (same Brain, by key) and `created_at`. It is only added. There is no table for teams: a team is a file, `config/teams.yaml`, that changes by pull request.
+
+**Per-team caps.** A `budget` row may now have the scope `team:<key>`: dollars a month for one team. The money wrapper checks it as a fourth cap, beside the worker's, the run's and the month's (`events.md`, Money rule 3). The table has no check on its scope, so no migration widened it. No team cap exists until esad sets one.
+
 ## Money in a task
 
 Three columns of `task` hold money, all in dollars:
@@ -196,11 +260,13 @@ Only two levels are written by code. Every other level is worked out by the data
 |---|---|
 | Record | Stated by the writer. There is no default. A file that came from outside (`origin` is `upload`, `share_link` or `import`) is 3 or more until it is sorted, which means until `sorted_by` says who sorted it: `rule`, `model` or `hand` |
 | Passage | Its record's level, always |
-| Thing | A person (kind `role`) is 3. Anything else is 1. Never below its section's floor. A person may raise it by hand: that goes into `sensitivity_stated` |
+| Thing | A person (kind `role`) is 3. Anything else is 1. Never below its section's floor. A person may raise it by hand: that goes into `sensitivity_stated`. A thing with a type has the type's kind, so a person-type thing is `role` and level 3 (migration 0016) |
 | Claim | The highest of: its record's level (2 when it has no record, because then it is our own thinking), its section's floor, the levels of the things it is about and points to, and `sensitivity_stated` |
 | Summary | The highest level among the live claims of its section in that Brain, and never below the section's floor. It is worked out when the summary is written and when the floor changes, not each time a claim changes. A summary is never shown on a share link |
+| Report | The highest of the levels of every claim in its `report_claim` rows, cited or only seen, and the floors of their areas. A claim that cannot be seen counts as 4. Worked out on every write, when a link is added, and when a linked claim changes its level or its state. Code never writes it. Never below 1 (migration 0017) |
+| Output | The same rule over `output_claim` (migration 0017) |
 
-- **Floors.** A section has a floor, the lowest level anything in it can have. People (company Brains) and Relationships (our own Brain) are 3. The rest are 1.
+- **Floors.** A section has a floor, the lowest level anything in it can have. People (company Brains) and Relationships (our own Brain) are 3. The rest are 1. The areas H and F of a company Brain have floor 1 and are ours only (`us_only`), so a share link never reads them.
 - **Stating a level.** Code states a level by writing `sensitivity_stated` on a claim or a thing. Writing `sensitivity` on a passage, thing, claim or summary does nothing. A stated level only adds: the level is the highest of the stated one and what its sources give. So a stated level may be lowered or cleared again, and the level then goes back down, but never below what its record, kind, floor, things and merges give. No writer can state less than the source has, and a claim about a person is level 3 in any section.
 - **When a level changes.** Sorting a record, raising a thing or changing a floor moves the passages, things and claims that rest on it, up or down, at once. A level stated higher stays. When two writers meet at the same moment, one waits for the other, and one of them may be told to try again. So a new claim never keeps an old, lower level. This holds at the default isolation level ("read committed"). A writer at "repeatable read" can keep an old, lower level, so the data modules never use that level for writes.
 - **Merged things (migration 0007).** A thing's level is also never below the level of any thing merged into it (`merged_into`), and in a chain the last thing takes the highest of all. The database works it out, so undo (clearing `merged_into`) puts both levels back exactly, and the claims follow. A loop of merges is refused with error `HQ002`.
@@ -210,14 +276,21 @@ Only two levels are written by code. Every other level is worked out by the data
 
 Only this, in the one Brain the link belongs to:
 
+- **The code, always (migration 0017).** A link reads nothing unless the token and its code both match: the request names the hash of the token in `hq.share_token_sha256` and the hash of the typed code in `hq.share_code_sha256`, both with `set_config(…, true)`. A link with no code, a wrong code or a lock reads nothing. A link made before 0017 has no code. A wrong code is counted by `share_unlock()` (below), and ten lock the link for good.
 - **Claims** that are level 2 or lower, `live`, `checked` or `confirmed` (never a draft), marked `seen_by = 'room'`, and in a section the link lists. A section that is `us_only`, or has a floor above 2, is left out whatever the link lists. So People can never be shown.
 - **A record, a passage or a thing** only when one of those claims rests on it or names it, and it is itself level 2 or lower. A thing must also sit in a section the link may show. A person is never shown.
 - **Sections and questions** only of the sections it may show, and only of its own Brain's kind. Without a good link it reads none.
 - **Its own Brain's name.** Not the names of other Brains, and not its state. It can tell its Brain's kind (a company, a sector or our own), because it reads that kind's sections.
 - **Not everything in a row.** It cannot read who or which worker wrote a claim, where a file is stored, or a Brain's summary. Nor a claim's quote, key, trust, checker, verdict, confirmer or reason for retiring: no column added since 0002 is granted to it.
-- **No summaries**, no answers, no matches, no exam, no people, no tasks, no steps, nothing else.
+- **Its own frozen room report and the trimmed card, through functions only (migration 0017).** `share_room_report()` returns the link's `report_id` report as `{ id, edition, written_at, body }`, only when that report is a frozen room edition of the link's Brain, its level is 2 or lower, and every fact it links is still one this link may read today (level 2 or lower, live, checked or confirmed, for the room, in a section the link lists that is not ours only). Otherwise it returns null. `share_card()` returns the company card as `{ title, tags, groups }` with the groups `shape`, `what` and `run` only (Biçim, Ne yapar, Nasıl çalışır). Never `who` (Kim: it can name people), never `for_us`, never the voice. The guest account has no right on `report`, `report_claim` or `brain.card`.
+- **No summaries**, no answers, no matches, no exam, no people, no tasks, no steps, nothing else. A summary is never shown on a share link, and neither is any report that is not the link's own frozen room report.
 
 A link stops reading when it runs out, from the next statement on, also inside a piece of work that is still open. The same when it is revoked or its Brain is archived, at the default isolation level. A piece of work at `repeatable read` or `serializable` would keep reading until it ends, so the data modules never ask for those levels, and a test in each service checks it.
+
+**The code, the tries and the extension (migration 0017).** `share_link` gains `code_sha256` (the hash of the code, never the code), `report_id` (a frozen room report of the same Brain, by key and by a trigger), `tries` and `locked_at`. Three functions do what a read-only row rule cannot:
+- `share_unlock()` (the guest account): answers `ok`, `wrong`, `locked` or `none`. A wrong code adds one to `tries`; at 10 the link is locked, and it reads nothing from then on. Run it in a transaction of its own that commits also on `wrong`, or the try is lost. A right code does not clear the count.
+- `share_extend(link, person)` (the access service): moves `expires_at` five days further than it stands (or than now, when it has run out), keeps the token, the code and the address, and writes an `audit` line `share_link.extend`. A revoked link is refused.
+- `share_room_report()` and `share_card()` (the guest account), as above.
 
 **What it writes.** One thing: a line in `share_open` that says its own link was opened. The database writes the time itself. The line may name a section the link shows, and a length of time up to one day. The database does not limit how many such lines a link writes: the access service does.
 
@@ -250,18 +323,21 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `record`, `passage` | reads and writes them in the Brain it named. May change a record's level (sorting). Reads `record.file_date` and may not write it: the file's own date comes from the sender, at the Keep step, not from the file it reads. What the file says of its own date goes into `doc_date`, which it writes | reads, creates and updates both, in the Brain it named (typed notes, uploads, sorting). Never deletes |
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits). Since 0006 also the Reader's drafts, the Checker's verdicts, a person's confirmation, hard keys and merges |
 | `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes |
+| `brain_type`, `report`, `report_claim`, `output`, `output_claim`, `team_message` | nothing. It cannot read them | reads, adds and changes them in the Brain it named (`team_message` is only added). Never deletes. The level of a report and of an output is the database's: code writes none. `reporter` writes reports, `research-close` writes the room edition, `deck` writes outputs |
+| `thing_type` | reads | reads. The seed writes it, as the owner. It never changes under the things that use it |
 | `passage_word` | nothing. It cannot read it | reads it in the Brain it named. Writes nothing: the database keeps it with `passage` |
 | `record_seen` | nothing. It cannot read it | reads it in the Brain it named. Only the database's triggers write it |
 | `conversation`, `mark`, `mark_undo`, `ask_back_choice` | nothing. It cannot read them | reads and adds them in the Brain it named. Never changes or deletes one. The Answerer writes `answer.ask_back` and the choices when its turn ends; only the tap route writes `ask_back_pick` and `ask_back_picked_at` |
 | `claim.retired_at`, `answer.question_plain` | nothing | nothing. Only the database writes them |
-| `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes, `phase` and `card` too (0015). A Brain's kind never changes |
+| `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes, `phase` and `card` too (0015) and `pack` (0016). A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
 | `run_step` | adds steps for its own two workers, on their own tasks. Reads only `task_id` and `n` of those steps, in the Brain it named, to find the next number. Reads nothing else of a step. Cannot write `call_id` or `seq` | adds and reads, and writes `call_id`. Nobody changes a step |
 | `worker_beat` | writes the beats of its own two workers | everything |
 | `worker_switch`, `worker_card` | reads the switch and the `current` card of its own two workers, so it can honour a pause. Not who wrote a card. Changes neither | everything |
 | `queue_item` | adds `sort` items that are open and undecided, for the Brain it named or for none. An item may name a record of that Brain, and no claim | everything |
-| people, sessions, share links, budgets, prices, audit, all other tables | nothing | reads and writes |
+| share links | nothing | reads and writes; makes the code's hash and the link's report; extends a link only through `share_extend()` (a guest reads and counts only through the share functions) |
+| people, sessions, budgets, prices, audit, all other tables | nothing | reads and writes |
 
 ### Keys in `record.meta`
 
@@ -306,7 +382,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the eighteen knowledge tables. It adds and changes nothing |
+| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the twenty-four knowledge tables. It adds and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -328,6 +404,7 @@ begin;
 set local role hq_app;                                -- or hq_ingest, or hq_share
 select set_config('hq.brain', $1, true);              -- the Brain's id. hq_app and hq_ingest
 select set_config('hq.share_token_sha256', $1, true); -- the SHA-256 of the link's token, never the token. hq_share
+select set_config('hq.share_code_sha256', $1, true);  -- the SHA-256 of the code the visitor typed. hq_share, since 0017
 -- the work
 commit;
 ```
@@ -351,7 +428,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing.** The rights `hq_maint` can read and delete rows of the eighteen knowledge tables, and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the twenty-four knowledge tables, and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
 
 ## Changing this contract
 

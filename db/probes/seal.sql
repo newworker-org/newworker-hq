@@ -13,6 +13,7 @@
 -- Probes 170 to 185 came with migration 0011 and stand together in part 6d.
 -- Probes 186 to 194 came with migration 0012 and stand together in part 6e.
 -- Probes 195 to 212 came with migration 0013 and stand together in part 6f.
+-- Probes 213 to 273 came with migrations 0016 to 0018 (the v1 contract) and stand together in part 6g.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -20,6 +21,7 @@
 --   23514 a check said no                     23502 a value is missing
 --   HQ001 a section this kind of Brain does not have
 --   HQ002 a loop of merges
+--   HQ003 a type rule: an unknown type, a type that changed while used, a pack that does not exist
 --   23505 a second row where only one may be
 begin;
 
@@ -1595,6 +1597,291 @@ end $$;
 select pg_temp.same('p212 the erase rights delete a tapped answer, and its choices go with it in that statement',
   pg_temp.erase_tapped(), '1 0');
 rollback to savepoint probe_ask;
+select set_config('hq.all_brains', 'off', true) as _;
+
+-- ---------- 6g. the v1 contract, since 0016 to 0018 ----------
+-- Types, reports, outputs, the share code and the team talk. As the owner with hq.all_brains on, a pack,
+-- some types and a few rows are written in one savepoint and undone after.
+create function pg_temp.peek(as_role text, brain text, stmt text, token text default '', code text default 'good-code') returns text language plpgsql as $$
+declare
+  r text;
+begin
+  begin
+    execute format('set local role %I', as_role);
+    perform set_config('hq.brain', brain, true);
+    perform set_config('hq.share_token_sha256', token, true);
+    perform set_config('hq.share_code_sha256', code, true);
+    execute stmt into r;
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    reset role;
+    if sqlstate <> 'HQOK1' then return 'refused: ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return coalesce(r, '<null>');
+end $$;
+
+-- a link is unlocked n times with a code; the answers come back in one string, and the tries stay counted
+create function pg_temp.unlock_n(token text, code text, n int) returns text language plpgsql as $$
+declare
+  answers text[] := '{}';
+begin
+  perform set_config('hq.share_token_sha256', token, true);
+  perform set_config('hq.share_code_sha256', code, true);
+  for i in 1..n loop answers := answers || public.share_unlock(); end loop;
+  return array_to_string(answers, ',');
+end $$;
+
+create function pg_temp.extend_probe() returns text language plpgsql as $$
+declare
+  was timestamptz;
+  later timestamptz;
+  lines int;
+begin
+  begin
+    select expires_at into was from public.share_link where id = '00000000-0000-0000-0000-000000000051';
+    later := public.share_extend('00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000091');
+    select count(*) into lines from public.audit where action = 'share_link.extend'
+       and object = 'share_link:00000000-0000-0000-0000-000000000051';
+    raise exception 'undo' using errcode = 'HQOK1';
+  exception when others then
+    if sqlstate <> 'HQOK1' then return 'refused: ' || sqlstate || ' ' || sqlerrm; end if;
+  end;
+  return round(extract(epoch from later - was))::text || ' ' || lines;
+end $$;
+
+savepoint probe_v1;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.own', (select id::text from brain where kind = 'own'), true) as _;
+insert into thing_type (pack, key, label, plural, area, base) values
+  ('core',  'oteklif', 'Teklif', 'Teklifler', 'B', 'offer'),
+  ('core',  'okisi',   'Kişi',   'Kişiler',   'P', 'role'),
+  ('ornek', 'omakine', 'Makine', 'Makineler', 'D', 'system'),
+  ('ornek', 'ohat',    'Hat',    'Hatlar',    'D', 'system')
+  on conflict (pack, key) do nothing;
+update brain set pack = 'ornek' where id = '00000000-0000-0000-0000-00000000000a';
+
+-- types
+select pg_temp.same('p213 a type sets the kind and the area: a pack type in a Brain that has the pack',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek makine', 'B', 'omakine') returning kind, section_code) select kind || ' ' || section_code from i$q$),
+  'system D');
+select pg_temp.same('p214 a core type is for every company Brain, and a person type is a role at level 3',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b',
+    $q$with i as (insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek kişi', 'B', 'okisi') returning kind, section_code, sensitivity) select kind || ' ' || section_code || ' ' || sensitivity from i$q$),
+  'role P 3');
+select pg_temp.must_fail('p215 a type nobody has is refused', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek x', 'B', 'nosuch')$q$);
+select pg_temp.must_fail('p216 a pack type in a Brain without that pack is refused', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek x', 'B', 'omakine')$q$);
+select pg_temp.must_fail('p217 our own Brain has no types: a thing there takes none', 'HQ003', 'hq_app', current_setting('probe.own'),
+  $q$insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek x', 'B', 'oteklif')$q$);
+
+insert into brain_type (brain_id, key, label, plural, area, base, state, approved_by) values
+  ('00000000-0000-0000-0000-00000000000a', 'omakine', 'Makine', 'Makineler', 'P', 'role', 'approved', '00000000-0000-0000-0000-000000000091');
+insert into brain_type (brain_id, key, label, plural, area, base, state, proposed_by) values
+  ('00000000-0000-0000-0000-00000000000a', 'oyeni', 'Yeni', 'Yeniler', 'D', 'system', 'proposed', 'reader');
+select pg_temp.same('p218 the Brain''s own approved type wins over its pack and over core',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek makine', 'B', 'omakine') returning kind, section_code) select kind || ' ' || section_code from i$q$),
+  'role P');
+select pg_temp.must_fail('p219 a proposed type is not used yet', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek x', 'B', 'oyeni')$q$);
+
+insert into thing (id, brain_id, kind, name, section_code, type_key) values
+  ('00000000-0000-0000-0000-000000000231', '00000000-0000-0000-0000-00000000000a', 'org', 'Örnek teklif', 'B', 'oteklif'),
+  ('00000000-0000-0000-0000-000000000232', '00000000-0000-0000-0000-00000000000a', 'org', 'Örnek makine', 'B', 'omakine');
+select pg_temp.all_fail('p220 a type''s area and kind are fixed once a thing uses it (the shared file)', 'HQ003', current_user, '',
+  array[$q$update thing_type set area = 'D' where pack = 'core' and key = 'oteklif'$q$,
+        $q$update thing_type set base = 'org' where pack = 'core' and key = 'oteklif'$q$,
+        $q$update thing_type set key = 'oteklif2' where pack = 'core' and key = 'oteklif'$q$]);
+select pg_temp.all_fail('p221 the same for a Brain''s own type, written by the access service', 'HQ003', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a',
+  array[$q$update brain_type set area = 'D' where key = 'omakine'$q$, $q$update brain_type set base = 'org' where key = 'omakine'$q$]);
+select pg_temp.all_fail('p222 a Brain''s pack must be a pack that exists, and "core" is not one', 'HQ003', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a',
+  array[$q$update brain set pack = 'nosuch' where id = current_brain()$q$, $q$update brain set pack = 'core' where id = current_brain()$q$]);
+select pg_temp.must_fail('p223 our own Brain has no pack', '23514', current_user, '',
+  $q$update brain set pack = 'ornek' where kind = 'own'$q$);
+select pg_temp.same('p224 a kind written over the type is put back',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update thing set kind = 'org' where id = '00000000-0000-0000-0000-000000000231' returning kind) select kind from u$q$),
+  'offer');
+select pg_temp.same('p225 a Brain reads its own types and no other Brain''s',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from brain_type') || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from brain_type'), '0 2');
+select pg_temp.must_fail('p226 a type cannot be written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into brain_type (brain_id, key, label, plural, area, base) values ('00000000-0000-0000-0000-00000000000a', 'oz', 'Z', 'Z', 'D', 'system')$q$);
+select pg_temp.must_fail('p227 an example of a type must be a thing of the same Brain', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into brain_type (brain_id, key, label, plural, area, base, examples) values (current_brain(), 'oz', 'Z', 'Z', 'D', 'system', array['00000000-0000-0000-0000-0000000000f1'::uuid])$q$);
+select pg_temp.all_fail('p228 the guest has no right to the types, reports, outputs or team talk, link or no link', '42501', 'hq_share', '',
+  array['select count(*) from brain_type', 'select count(*) from thing_type', 'select count(*) from report', 'select count(*) from report_claim',
+        'select count(*) from output', 'select count(*) from output_claim', 'select count(*) from team_message'], 'good-token');
+select pg_temp.all_fail('p229 the reader of files has none of them either', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array['select count(*) from brain_type', 'select count(*) from report', 'select count(*) from output', 'select count(*) from team_message']);
+select pg_temp.all_fail('p230 the access service cannot write the shared list of types', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into thing_type (pack, key, label, plural, area, base) values ('ornek', 'ox', 'X', 'X', 'D', 'system')$q$,
+        $q$update thing_type set label = 'X'$q$, 'delete from thing_type']);
+
+-- reports: the level is worked out
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-00000000000a', 'brain', '', 1, false, '{"lines":[]}', 4, 'reporter'),
+  ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-00000000000a', 'brain', '', 2, false, '{"lines":[]}', 1, 'reporter');
+select pg_temp.same('p231 a report with no claims is level 1, whatever level it was written with',
+  (select sensitivity::text from report where id = '00000000-0000-0000-0000-000000000201'), '1');
+insert into report_claim (report_id, brain_id, claim_id, used) values
+  ('00000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', true),
+  ('00000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c3', false),
+  ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', true);
+select pg_temp.same('p232 a report is as high as the highest claim it links, a claim in People counted at its floor',
+  (select string_agg(sensitivity::text, ',' order by edition) from report where brain_id = '00000000-0000-0000-0000-00000000000a' and not room), '3,1');
+savepoint probe_v1b;
+update record set sensitivity = 3 where id = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.same('p233 a claim that moves up takes the reports that link it up with it',
+  (select string_agg(sensitivity::text, ',' order by edition) from report where brain_id = '00000000-0000-0000-0000-00000000000a' and not room), '3,3');
+rollback to savepoint probe_v1b;
+select pg_temp.must_fail('p234 a report cannot link a claim of another Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000202', current_brain(), '00000000-0000-0000-0000-0000000000d1', true)$q$);
+select pg_temp.must_fail('p235 a report cannot be written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by) values ('00000000-0000-0000-0000-00000000000a', 'brain', 9, '{}', 1, 'reporter')$q$);
+select pg_temp.same('p236 another Brain reads none of them',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select (select count(*) from report) || '' '' || (select count(*) from report_claim)'), '0 0');
+
+-- frozen reports
+update report set frozen = true where id = '00000000-0000-0000-0000-000000000202';
+select pg_temp.all_fail('p237 a frozen report''s body and its words cannot change', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update report set body = '{"lines":[1]}' where id = '00000000-0000-0000-0000-000000000202'$q$,
+        $q$update report set frozen = false where id = '00000000-0000-0000-0000-000000000202'$q$,
+        $q$update report set room = true where id = '00000000-0000-0000-0000-000000000202'$q$]);
+select pg_temp.all_fail('p238 a frozen report''s links cannot be added to, moved or removed', '23514', current_user, '',
+  array[$q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c8', true)$q$,
+        $q$update report_claim set claim_id = '00000000-0000-0000-0000-0000000000c8' where report_id = '00000000-0000-0000-0000-000000000202'$q$,
+        $q$delete from report_claim where report_id = '00000000-0000-0000-0000-000000000202'$q$]);
+select pg_temp.must_fail('p239 a report is not written frozen', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into report (brain_id, scope, edition, body, sensitivity, written_by, frozen) values (current_brain(), 'brain', 9, '{}', 1, 'reporter', true)$q$);
+savepoint probe_v1b;
+update record set sensitivity = 3 where id = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.same('p240 a frozen report still rises with its claims: its level is never a word on it',
+  (select sensitivity::text from report where id = '00000000-0000-0000-0000-000000000202'), '3');
+rollback to savepoint probe_v1b;
+select pg_temp.must_work('p241 the erase right deletes the links of a frozen report', 'hq_maint', '',
+  $q$delete from report_claim where report_id = '00000000-0000-0000-0000-000000000202'$q$, 1);
+select pg_temp.must_fail('p242 the access service cannot delete a report or its links', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$delete from report_claim where report_id = '00000000-0000-0000-0000-000000000201'$q$);
+
+-- the room edition
+insert into report (id, brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-000000000203', '00000000-0000-0000-0000-00000000000a', 'brain', '', 1, true, '{"people":[],"lines":[{"claims":["00000000-0000-0000-0000-0000000000c1"]}]}', 1, 'reporter');
+insert into report_claim (report_id, brain_id, claim_id, used) values
+  ('00000000-0000-0000-0000-000000000203', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', true);
+select pg_temp.all_fail('p243 a room edition links only claims a share link may read: not ours, not People, not proposed, not us only', '23514', current_user, '',
+  array[$q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000203', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c2', true)$q$,
+        $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000203', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c3', true)$q$,
+        $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000203', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c7', true)$q$,
+        $q$insert into report_claim (report_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000203', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c9', true)$q$]);
+select pg_temp.all_fail('p244 a room edition names no people, and sits at the Brain, never in a group or a thing', '23514', current_user, '',
+  array[$q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by) values ('00000000-0000-0000-0000-00000000000a', 'brain', 7, true, '{"people":[{"name":"x"}]}', 1, 'r')$q$,
+        $q$insert into report (brain_id, scope, edition, room, body, sensitivity, written_by) values ('00000000-0000-0000-0000-00000000000a', 'brain', 7, true, '{}', 1, 'r')$q$,
+        $q$insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values ('00000000-0000-0000-0000-00000000000a', 'group', 'B', 7, true, '{"people":[]}', 1, 'r')$q$]);
+savepoint probe_v1b;
+update claim set seen_by = 'us' where id = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.must_fail('p245 a room edition is not frozen once a claim it links has become ours', '23514', current_user, '',
+  $q$update report set frozen = true where id = '00000000-0000-0000-0000-000000000203'$q$);
+rollback to savepoint probe_v1b;
+select pg_temp.must_fail('p246 a claim named in a report''s body but not linked is refused at the end of the transaction', '23514', current_user, '',
+  $q$do $d$ begin set constraints report_cites_linked immediate;
+     insert into report (brain_id, scope, edition, body, sensitivity, written_by) values ('00000000-0000-0000-0000-00000000000a', 'brain', 8, '{"lines":[{"claims":["00000000-0000-0000-0000-0000000000c8"]}]}', 1, 'r'); end $d$$q$);
+
+-- outputs
+insert into output (id, brain_id, kind, title, sensitivity) values
+  ('00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-00000000000a', 'deck', 'Örnek deck', 4);
+insert into output_claim (output_id, brain_id, claim_id, used) values
+  ('00000000-0000-0000-0000-000000000211', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000c1', true);
+select pg_temp.same('p247 an output''s level is the highest of its claims, and the level written on it is ignored',
+  (select sensitivity::text from output where id = '00000000-0000-0000-0000-000000000211'), '1');
+select pg_temp.same('p248 another Brain reads no output',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select (select count(*) from output) || '' '' || (select count(*) from output_claim)'), '0 0');
+select pg_temp.must_fail('p249 an output cannot link a claim of another Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into output_claim (output_id, brain_id, claim_id, used) values ('00000000-0000-0000-0000-000000000211', current_brain(), '00000000-0000-0000-0000-0000000000d1', true)$q$);
+select pg_temp.must_fail('p250 an output cannot stand on a task of another Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into output (brain_id, task_id, kind, title, sensitivity) values (current_brain(), '00000000-0000-0000-0000-000000000075', 'deck', 'Örnek', 1)$q$);
+select pg_temp.must_fail('p251 an output is approved by a person, not by itself', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update output set state = 'approved' where id = '00000000-0000-0000-0000-000000000211'$q$);
+
+-- the share link: code, lock, extension, the room edition and the card
+update report set frozen = true where id = '00000000-0000-0000-0000-000000000203';
+update share_link set report_id = '00000000-0000-0000-0000-000000000203' where id = '00000000-0000-0000-0000-000000000051';
+update brain set card = '{"title":"Örnek A","tags":["Örnek"],"groups":[{"key":"who","items":[]},{"key":"what","items":[]},{"key":"for_us","items":[]}]}'
+  where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.same('p252 the guest reads the link''s room edition through its function, with the token and the code',
+  pg_temp.peek('hq_share', '', $q$select share_room_report() ->> 'edition'$q$, 'good-token', 'good-code'), '1');
+select pg_temp.same('p253 a wrong code and no code read nothing: no edition, no card',
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text || (share_card() is null)::text$q$, 'good-token', 'bad-code') || ' ' ||
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text || (share_card() is null)::text$q$, 'good-token', ''), 'truetrue truetrue');
+select pg_temp.same('p254 the card gives the groups shape, what and run only: never who, never for us',
+  pg_temp.peek('hq_share', '', $q$select (select string_agg(g ->> 'key', ',') from jsonb_array_elements(share_card() -> 'groups') g)$q$, 'good-token'), 'what');
+select pg_temp.same('p255 an expired link, a revoked link, an archived Brain and a link of no edition read no edition',
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text$q$, 'expired-token') || ' ' ||
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text$q$, 'revoked-token') || ' ' ||
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text$q$, 'archived-token') || ' ' ||
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text$q$, 'other-token', 'good-code'), 'true true true true');
+savepoint probe_v1b;
+update claim set seen_by = 'us' where id = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.same('p256 a link shows no edition once a claim it rests on may no longer be read',
+  pg_temp.peek('hq_share', '', $q$select (share_room_report() is null)::text$q$, 'good-token'), 'true');
+rollback to savepoint probe_v1b;
+select pg_temp.all_fail('p257 the guest reads no report, output or team talk directly, with a good token and code', '42501', 'hq_share', '',
+  array['select count(*) from report', 'select count(*) from output', 'select count(*) from team_message', 'select count(*) from brain_type'], 'good-token');
+
+insert into share_link (id, brain_id, token_sha256, code_sha256, sections, expires_at) values
+  ('00000000-0000-0000-0000-000000000056', '00000000-0000-0000-0000-00000000000a', 'tries-token', 'tries-code', array['B'], now() + interval '1 day');
+select pg_temp.same('p258 nine wrong codes count, the tenth locks the link, and then even the right code reads nothing',
+  pg_temp.unlock_n('tries-token', 'wrong-code', 11) || ' ' || pg_temp.unlock_n('tries-token', 'tries-code', 1),
+  'wrong,wrong,wrong,wrong,wrong,wrong,wrong,wrong,wrong,locked,locked locked');
+select pg_temp.same('p259 a locked link reads nothing: no Brain, no sections, no edition',
+  pg_temp.peek('hq_share', '', $q$select (share_brain() is null)::text || (coalesce(cardinality(share_sections()), 0) = 0)::text || (share_room_report() is null)::text$q$, 'tries-token', 'tries-code'),
+  'truetruetrue');
+select pg_temp.same('p260 the right code opens, an unknown token and an expired link answer none',
+  pg_temp.unlock_n('good-token', 'good-code', 1) || ' ' || pg_temp.unlock_n('nosuch-token', 'good-code', 1) || ' ' || pg_temp.unlock_n('expired-token', 'good-code', 1),
+  'ok none none');
+select pg_temp.same('p261 five days further than the end, an audit line for it',
+  pg_temp.extend_probe(), '432000 1');
+select pg_temp.must_fail('p262 a revoked link cannot be extended', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$select share_extend('00000000-0000-0000-0000-000000000053', '00000000-0000-0000-0000-000000000091')$q$);
+select pg_temp.must_fail('p263 the guest cannot extend a link', '42501', 'hq_share', '',
+  $q$select share_extend('00000000-0000-0000-0000-000000000051', '00000000-0000-0000-0000-000000000091')$q$, 'good-token');
+insert into report (id, brain_id, scope, edition, room, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-000000000204', '00000000-0000-0000-0000-00000000000a', 'brain', 3, true, '{"people":[]}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-000000000205', '00000000-0000-0000-0000-00000000000a', 'brain', 4, false, '{}', 1, 'reporter'),
+  ('00000000-0000-0000-0000-000000000206', '00000000-0000-0000-0000-00000000000b', 'brain', 1, true, '{"people":[]}', 1, 'reporter');
+update report set frozen = true where id = '00000000-0000-0000-0000-000000000206';
+select pg_temp.must_fail('p264 a link shows only a frozen room edition: not a draft', '23514', current_user, '',
+  $q$update share_link set report_id = '00000000-0000-0000-0000-000000000204' where id = '00000000-0000-0000-0000-000000000052'$q$);
+select pg_temp.must_fail('p265 a link shows no report that is not a room edition', '23514', current_user, '',
+  $q$update share_link set report_id = '00000000-0000-0000-0000-000000000205' where id = '00000000-0000-0000-0000-000000000052'$q$);
+select pg_temp.must_fail('p266 a link of one Brain cannot show the edition of another', '23514', current_user, '',
+  $q$update share_link set report_id = '00000000-0000-0000-0000-000000000206' where id = '00000000-0000-0000-0000-000000000052'$q$);
+select pg_temp.same('p267 the guest may run exactly the seven share functions: not the extension, which belongs to the access service',
+  (select string_agg(p.proname, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname like 'share\_%' and has_function_privilege('hq_share', p.oid, 'execute')),
+  'share_brain,share_brain_kind,share_card,share_link_id,share_room_report,share_sections,share_unlock');
+
+-- team talk
+insert into team_message (id, brain_id, team, person_id, body) values
+  ('00000000-0000-0000-0000-000000000221', '00000000-0000-0000-0000-00000000000a', 'sales', '00000000-0000-0000-0000-000000000091', 'Örnek: a word to the team');
+select pg_temp.same('p268 a Brain reads its own team talk and no other Brain''s',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from team_message') || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from team_message'), '0 1');
+select pg_temp.must_fail('p269 a message with no Brain is refused', '23502', current_user, '',
+  $q$insert into team_message (brain_id, team, body) values (null, 'sales', 'Örnek')$q$);
+select pg_temp.must_fail('p270 a message cannot be written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into team_message (brain_id, team, body) values ('00000000-0000-0000-0000-00000000000a', 'sales', 'Örnek')$q$);
+select pg_temp.must_fail('p271 a message cannot name a task of another Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into team_message (brain_id, team, body, task_id) values (current_brain(), 'sales', 'Örnek', '00000000-0000-0000-0000-000000000075')$q$);
+select pg_temp.must_fail('p272 the access service cannot delete team talk', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  'delete from team_message');
+select pg_temp.must_work('p273 the erase right deletes team talk', 'hq_maint', '', 'delete from team_message', 1);
+
+rollback to savepoint probe_v1;
 select set_config('hq.all_brains', 'off', true) as _;
 
 -- ---------- 7. the shape of the database ----------
