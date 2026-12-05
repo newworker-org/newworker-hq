@@ -15,6 +15,38 @@ export const PLACEHOLDER_ID = "00000000000000000000000000000000";
 /** The HQ's own address, also in services/access/wrangler.jsonc. */
 export const HQ_HOST = "hq.newworker.site";
 
+/**
+ * Which copy of the HQ a run puts online. Production is the default and what deploy.yml gets.
+ * Staging (.github/workflows/deploy-staging.yml sets DEPLOY_TARGET=staging) has its own address,
+ * its own Hyperdrive config and its own section "env.staging" in the two wrangler files.
+ */
+export type Target = {
+  name: "production" | "staging";
+  host: string;
+  hyperdrive: string;
+  /** The wrangler environment: none for production. */
+  wranglerEnv: string | null;
+};
+export const PRODUCTION: Target = {
+  name: "production",
+  host: HQ_HOST,
+  hyperdrive: HYPERDRIVE_NAME,
+  wranglerEnv: null,
+};
+export const STAGING: Target = {
+  name: "staging",
+  host: "hq-staging.newworker.site",
+  hyperdrive: "hq-staging",
+  wranglerEnv: "staging",
+};
+/** DEPLOY_TARGET: "staging", or empty/"production". Anything else stops. */
+export function targetOf(env: NodeJS.ProcessEnv): Target {
+  const name = env.DEPLOY_TARGET?.trim() ?? "";
+  if (name === "" || name === "production") return PRODUCTION;
+  if (name === "staging") return STAGING;
+  throw new DeployError(`DEPLOY_TARGET is "${name}". It can only be staging or production.`);
+}
+
 export class DeployError extends Error {
   override name = "DeployError";
 }
@@ -127,8 +159,10 @@ export async function ensureHyperdrive(options: {
   origin: Origin;
   accessPassword: string;
   say: (line: string) => void;
+  target?: Target;
 }): Promise<string> {
   const { fetcher, token, accountId, origin, say } = options;
+  const hyperdriveName = (options.target ?? PRODUCTION).hyperdrive;
   if (!/^[0-9a-f]{32}$/.test(accountId)) {
     throw new DeployError(
       "CLOUDFLARE_ACCOUNT_ID must be 32 small hex letters, as the dashboard shows it.",
@@ -136,7 +170,7 @@ export async function ensureHyperdrive(options: {
   }
   const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/hyperdrive/configs`;
   const body = {
-    name: HYPERDRIVE_NAME,
+    name: hyperdriveName,
     origin: {
       scheme: "postgres",
       host: origin.host,
@@ -148,20 +182,20 @@ export async function ensureHyperdrive(options: {
     caching: { disabled: true },
   };
   const all = await cloudflare<HyperdriveConfig[]>(fetcher, token, "GET", base);
-  const found = all.filter((c) => c.name === HYPERDRIVE_NAME);
+  const found = all.filter((c) => c.name === hyperdriveName);
   if (found.length > 1) {
     throw new DeployError(
-      `There are ${found.length} Hyperdrive configs named ${HYPERDRIVE_NAME}. Delete all but one.`,
+      `There are ${found.length} Hyperdrive configs named ${hyperdriveName}. Delete all but one.`,
     );
   }
   let id: string;
   if (found[0]) {
     id = found[0].id;
     await cloudflare(fetcher, token, "PUT", `${base}/${id}`, body);
-    say(`hyperdrive: ${HYPERDRIVE_NAME} (${id}) put right`);
+    say(`hyperdrive: ${hyperdriveName} (${id}) put right`);
   } else {
     id = (await cloudflare<HyperdriveConfig>(fetcher, token, "POST", base, body)).id;
-    say(`hyperdrive: ${HYPERDRIVE_NAME} (${id}) made`);
+    say(`hyperdrive: ${hyperdriveName} (${id}) made`);
   }
   if (!/^[0-9a-f]{32}$/.test(id))
     throw new DeployError(`Cloudflare gave a Hyperdrive id that is not plain: ${id}`);
@@ -216,25 +250,44 @@ function once(text: string, from: string, to: string): string {
   return parts.join(to);
 }
 
+/** Where the section "env" starts in services/access/wrangler.jsonc: it is the last key. */
+const ENV_SECTION = '\n  "env": {';
+
 /**
  * services/access/wrangler.jsonc with the Hyperdrive id and the two Access values filled in.
  * The text is changed in three exact places, so the comments stay and nothing else moves.
+ * The file has the production settings first and the section "env" (staging) last: a staging
+ * deploy fills in the places inside "env", a production deploy the places before it, and the
+ * other part keeps its placeholders.
  */
 export function deployConfig(
   template: string,
   values: { hyperdriveId: string; teamDomain: string; audience: string },
+  target: Target = PRODUCTION,
 ): string {
-  let text = once(
-    template,
-    `"id": "${PLACEHOLDER_ID}"`,
-    `"id": ${JSON.stringify(values.hyperdriveId)}`,
-  );
-  text = once(
-    text,
-    `"CF_ACCESS_TEAM_DOMAIN": ""`,
-    `"CF_ACCESS_TEAM_DOMAIN": ${JSON.stringify(values.teamDomain)}`,
-  );
-  text = once(text, `"CF_ACCESS_AUD": ""`, `"CF_ACCESS_AUD": ${JSON.stringify(values.audience)}`);
+  const at = template.indexOf(ENV_SECTION);
+  if (target.wranglerEnv !== null && at < 0) {
+    throw new DeployError(
+      `services/access/wrangler.jsonc has no section "env" for ${target.wranglerEnv}.`,
+    );
+  }
+  const split = at < 0 ? template.length : at;
+  const head = template.slice(0, split);
+  const tail = template.slice(split);
+  const fill = (part: string) => {
+    let text = once(
+      part,
+      `"id": "${PLACEHOLDER_ID}"`,
+      `"id": ${JSON.stringify(values.hyperdriveId)}`,
+    );
+    text = once(
+      text,
+      `"CF_ACCESS_TEAM_DOMAIN": ""`,
+      `"CF_ACCESS_TEAM_DOMAIN": ${JSON.stringify(values.teamDomain)}`,
+    );
+    return once(text, `"CF_ACCESS_AUD": ""`, `"CF_ACCESS_AUD": ${JSON.stringify(values.audience)}`);
+  };
+  const text = target.wranglerEnv === null ? fill(head) + tail : head + fill(tail);
   if (text.includes('DEV_SIGN_IN_EMAIL":')) {
     throw new DeployError("services/access/wrangler.jsonc sets DEV_SIGN_IN_EMAIL. It must not.");
   }
@@ -252,34 +305,36 @@ export async function checkAccessInFront(options: {
   say: (line: string) => void;
   tries?: number;
   waitMs?: number;
+  target?: Target;
 }): Promise<void> {
   const { fetcher, teamDomain, say } = options;
+  const host = (options.target ?? PRODUCTION).host;
   const tries = options.tries ?? 10;
   let last = "no answer";
   for (let n = 1; n <= tries; n++) {
     try {
-      const answer = await fetcher(`https://${HQ_HOST}/`, {
+      const answer = await fetcher(`https://${host}/`, {
         redirect: "manual",
         headers: { accept: "text/html" },
       });
       const to = answer.headers.get("location") ?? "";
       if (answer.status === 200) {
         throw new DeployError(
-          `https://${HQ_HOST} answered without a sign-in. Cloudflare Access is not in front of ` +
-            "it. Set up the Access application now (docs/deploy.md, step 7).",
+          `https://${host} answered without a sign-in. Cloudflare Access is not in front of ` +
+            `it. Set up the Access application now (docs/deploy.md, ${(options.target ?? PRODUCTION).name === "staging" ? "Staging, step S4" : "step 7"}).`,
         );
       }
       if (answer.status >= 300 && answer.status < 400) {
         let where: URL | null = null;
         try {
-          where = new URL(to, `https://${HQ_HOST}`);
+          where = new URL(to, `https://${host}`);
         } catch {}
         const toAccess =
           where !== null &&
           (where.hostname === teamDomain ||
-            (where.hostname === HQ_HOST && where.pathname.startsWith("/cdn-cgi/access/")));
+            (where.hostname === host && where.pathname.startsWith("/cdn-cgi/access/")));
         if (toAccess) {
-          say(`access: https://${HQ_HOST} sends people without a sign-in to Cloudflare Access`);
+          say(`access: https://${host} sends people without a sign-in to Cloudflare Access`);
           return;
         }
       }
@@ -291,7 +346,7 @@ export async function checkAccessInFront(options: {
     if (n < tries) await new Promise((r) => setTimeout(r, options.waitMs ?? 15_000));
   }
   throw new DeployError(
-    `https://${HQ_HOST} did not send a request without a sign-in to Cloudflare Access (last: ${last}).`,
+    `https://${host} did not send a request without a sign-in to Cloudflare Access (last: ${last}).`,
   );
 }
 

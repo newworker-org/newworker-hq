@@ -57,7 +57,11 @@
     "reading:cover": "uv run --project services/record python -m record_service.reader.cover",
     "engine:run": "tsx services/access/src/cli/engine-run.ts",
     "engine:answer-check": "tsx services/access/src/cli/engine-answer-check.ts",
-    "engine:load-test": "tsx scripts/engine-load-test.ts"
+    "engine:load-test": "tsx scripts/engine-load-test.ts",
+    "deck:fonts": "tsx services/access/src/cli/deck-fonts.ts",
+    "deck:check": "tsx services/access/src/cli/deck-check.ts",
+    "deck:preview": "tsx services/access/src/cli/deck-preview.ts",
+    "deck:fixed:check": "tsx services/access/src/cli/deck-fixed-check.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

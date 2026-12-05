@@ -110,7 +110,7 @@ export function GitList() {
         <Tip name="Git" keys="/" />
       </button>
       {gitOpen && (
-        <div className="fixed top-bar left-1/2 z-20 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 border border-grey-2 bg-night">
+        <div className="fixed top-(--bar-h) left-1/2 z-20 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 border border-grey-2 bg-night">
           <div className="flex h-row items-center gap-2 border-b border-grey-2 px-pad focus-within:border-paper">
             <input
               ref={bar}

@@ -70,7 +70,7 @@ export function SidePanel() {
       inert={!open}
       data-open={open}
       tabIndex={-1}
-      className={`fixed top-bar right-0 bottom-row z-10 w-panel max-w-full flex-none overflow-hidden outline-none border-l border-grey-2 bg-grey-1 transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) side:static side:z-auto side:max-w-none ${place}`}
+      className={`fixed top-(--bar-h) right-0 bottom-row z-10 w-panel max-w-full flex-none overflow-hidden outline-none border-l border-grey-2 bg-grey-1 transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) side:static side:z-auto side:max-w-none ${place}`}
     >
       <div className="flex h-full w-panel max-w-[100vw] flex-col">
         {talk ? (
