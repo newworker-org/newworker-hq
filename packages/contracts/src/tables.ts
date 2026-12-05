@@ -18,6 +18,7 @@ import {
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
   BRAIN_STATES,
+  BRAIN_TYPE_STATES,
   CHECK_VERDICTS,
   CLAIM_DATE_BASES,
   CLAIM_KEY_KINDS,
@@ -121,11 +122,18 @@ export const brain = z.object({
   // 0015
   phase: z.enum(PHASES).nullable(),
   card: jsonObject.nullable(),
+  // 0016: the sector pack (a name in thing_type, never "core"). Our own Brain has none.
+  pack: text.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
-export function brainProblems(b: Pick<z.infer<typeof brain>, "kind" | "phase">): string[] {
-  return b.kind === "own" && b.phase !== null ? ["Our own Brain has no phase."] : [];
+export function brainProblems(
+  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & { pack?: string | null },
+): string[] {
+  const problems: string[] = [];
+  if (b.kind === "own" && b.phase !== null) problems.push("Our own Brain has no phase.");
+  if (b.kind === "own" && b.pack != null) problems.push("Our own Brain has no pack.");
+  return problems;
 }
 
 export const section = z.object({
@@ -240,6 +248,40 @@ export const thing = z.object({
   // a person (kind "role") is 3, never below the section's floor, never below what was stated.
   sensitivity_stated: level.nullable(),
   sensitivity: level,
+  // 0016: the thing's type (a key of its Brain's own types, its pack or core). When set, the database sets
+  // section_code to the type's area and kind to the type's base; a value written for them is ignored.
+  type_key: text.nullable(),
+});
+
+/**
+ * 0016. A kind of thing every company, or every company of a sector, shares. Not sealed. Seeded from
+ * config/types/core.yaml and config/types/packs/<pack>.yaml. Its area and base never change once a thing uses it.
+ */
+export const thingType = z.object({
+  pack: text.min(1), // "core", or a sector's name
+  key: text.min(1),
+  label: text.min(1),
+  plural: text.min(1),
+  area: text.min(1), // a section letter of a company Brain
+  base: z.enum(THING_KINDS),
+});
+
+/**
+ * 0016. A company's own kind of thing. Sealed. A proposal waits in the Queue until a person approves it;
+ * a type that is no longer wanted is retired, never deleted. "examples" are things of the same Brain.
+ */
+export const brainType = z.object({
+  brain_id: uuid,
+  key: text.min(1),
+  label: text.min(1),
+  plural: text.min(1),
+  area: text.min(1),
+  base: z.enum(THING_KINDS),
+  state: z.enum(BRAIN_TYPE_STATES),
+  proposed_by: text.nullable(), // the worker that proposed it
+  approved_by: uuid.nullable(), // a person; set once the state is approved
+  examples: z.array(uuid),
+  created_at: timestamp,
 });
 
 export const claim = z.object({
@@ -813,6 +855,8 @@ export const tables = {
   passage,
   passage_word: passageWord,
   thing,
+  thing_type: thingType,
+  brain_type: brainType,
   claim,
   claim_tie: claimTie,
   task,
@@ -853,6 +897,8 @@ export type SourceRecord = z.infer<typeof record>;
 export type Passage = z.infer<typeof passage>;
 export type PassageWord = z.infer<typeof passageWord>;
 export type Thing = z.infer<typeof thing>;
+export type ThingType = z.infer<typeof thingType>;
+export type BrainType = z.infer<typeof brainType>;
 export type Claim = z.infer<typeof claim>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;

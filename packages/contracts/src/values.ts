@@ -101,6 +101,9 @@ export const RECORD_STATES = [
   "failed",
 ] as const;
 
+/** 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted. */
+export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired"] as const;
+
 export const THING_KINDS = [
   "org",
   "role",
@@ -263,6 +266,7 @@ export const ASK_BACK_MAX_CHOICES = 5;
 
 export type PersonRole = (typeof PERSON_ROLES)[number];
 export type BrainKind = (typeof BRAIN_KINDS)[number];
+export type BrainTypeState = (typeof BRAIN_TYPE_STATES)[number];
 export type BrainState = (typeof BRAIN_STATES)[number];
 export type Phase = (typeof PHASES)[number];
 export type RecordKind = (typeof RECORD_KINDS)[number];
@@ -318,6 +322,9 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "record.sorted_by": RECORD_SORTED_BY,
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
+  "thing_type.base": THING_KINDS,
+  "brain_type.base": THING_KINDS,
+  "brain_type.state": BRAIN_TYPE_STATES,
   "claim.kind": CLAIM_KINDS,
   "claim.likelihood": CLAIM_LIKELIHOODS,
   "claim.seen_by": CLAIM_SEEN_BY,

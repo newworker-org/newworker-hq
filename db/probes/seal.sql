@@ -1592,12 +1592,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the eighteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the nineteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, passage, passage_word, record, record_seen, section_summary, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, passage, passage_word, record, record_seen, section_summary, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

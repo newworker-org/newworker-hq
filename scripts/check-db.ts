@@ -165,6 +165,7 @@ try {
     question: config.questions.length,
     model_route: config.routes.length,
     model_price: config.prices.length,
+    thing_type: config.types.length,
     budget: config.budgets.length,
     own_brain: 1,
   };

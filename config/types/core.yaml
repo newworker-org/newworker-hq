@@ -1,0 +1,53 @@
+# The core types of a company Brain: the groups every company has. A type sets the area and the kind of
+# every thing that carries it (migration 0016). "pnpm db:seed" loads this into the thing_type table, pack "core".
+# key: lower-case letters, digits and "_". It never changes once a thing uses it.
+# label, plural: the words on screen. area: a company section letter (config/sections.yaml).
+# base: the thing kind (a person is "role", so a thing of that type is level 3).
+# Generic words only. Never a company's name.
+
+types:
+  - key: kisi
+    label: Kişi
+    plural: Kişiler
+    area: P
+    base: role
+  - key: proje
+    label: Proje
+    plural: Projeler
+    area: D
+    base: project
+  - key: karar
+    label: Karar
+    plural: Kararlar
+    area: D
+    base: topic
+  - key: ders
+    label: Ders
+    plural: Dersler
+    area: D
+    base: topic
+  - key: teklif
+    label: Teklif
+    plural: Teklifler
+    area: B
+    base: offer
+  - key: urun
+    label: Ürün
+    plural: Ürünler
+    area: B
+    base: offer
+  - key: kurum
+    label: Kurum
+    plural: Kurumlar
+    area: N
+    base: org
+  - key: sistem
+    label: Sistem
+    plural: Sistemler
+    area: D
+    base: system
+  - key: belge
+    label: Belge
+    plural: Belgeler
+    area: D
+    base: topic

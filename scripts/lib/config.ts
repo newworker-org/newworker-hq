@@ -1,9 +1,9 @@
 // Reads and checks the files in config/. A mistake in a file stops here, with the file's name.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGET_SCOPES, ROUTING_JOBS } from "@hq/contracts";
+import { BUDGET_SCOPES, ROUTING_JOBS, THING_KINDS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
@@ -30,6 +30,19 @@ const questionSchema = z.strictObject({
   label: z.string().min(1),
   body: z.string().min(1),
 });
+
+// A type (migration 0016): a kind of thing, which sets the area and the kind of every thing that carries it.
+const typeSchema = z.strictObject({
+  key: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]*$/, "lower-case letters, digits and _, starting with a letter"),
+  label: z.string().min(1),
+  plural: z.string().min(1),
+  area: z.string().regex(/^[A-Z]$/, "one capital letter: a section of a company Brain"),
+  base: z.enum(THING_KINDS),
+});
+const typesFileSchema = z.strictObject({ types: z.array(typeSchema).min(1) });
+const PACK_NAME = /^[a-z][a-z0-9_]*$/;
 
 const byKind = <T extends z.ZodType>(item: T) =>
   z.strictObject({ company: z.array(item).min(1), own: z.array(item).min(1) });
@@ -75,12 +88,14 @@ export type QuestionRow = z.infer<typeof questionSchema> & {
   pos: number;
 };
 export type Price = z.infer<typeof priceSchema>;
+export type TypeRow = z.infer<typeof typeSchema> & { pack: string; pos: number };
 
 export type Config = {
   sections: SectionRow[];
   questions: QuestionRow[];
   routes: { job: string; model: string }[];
   prices: Price[];
+  types: TypeRow[];
   budgets: { scope: string; usd: number }[];
 };
 
@@ -100,6 +115,45 @@ function unique(values: string[], what: string): void {
     if (seen.has(v)) throw new Error(`${what}: "${v}" appears twice`);
     seen.add(v);
   }
+}
+
+/** The core types, then every pack's, in the order of the files. A pack is the name of its file. */
+function loadTypes(dir: string, areas: string[]): TypeRow[] {
+  const files: { pack: string; file: string }[] = [{ pack: "core", file: "types/core.yaml" }];
+  const packsDir = join(dir, "types", "packs");
+  const names = readdirSync(packsDir)
+    .filter((f) => f.endsWith(".yaml"))
+    .map((f) => f.slice(0, -".yaml".length))
+    .sort();
+  for (const name of names) {
+    if (!PACK_NAME.test(name) || name === "core") {
+      throw new Error(
+        `config/types/packs/${name}.yaml: a pack's name is lower-case letters, digits and _, and is never "core"`,
+      );
+    }
+    files.push({ pack: name, file: `types/packs/${name}.yaml` });
+  }
+
+  const rows: TypeRow[] = [];
+  const coreKeys = new Set<string>();
+  for (const { pack, file } of files) {
+    const { types } = readYaml(dir, file, typesFileSchema);
+    unique(
+      types.map((t) => t.key),
+      `config/${file}`,
+    );
+    types.forEach((t, i) => {
+      if (!areas.includes(t.area)) {
+        throw new Error(`config/${file}: type ${t.key} has no area ${t.area} in a company Brain`);
+      }
+      if (pack === "core") coreKeys.add(t.key);
+      else if (coreKeys.has(t.key)) {
+        throw new Error(`config/${file}: type ${t.key} is a core type already`);
+      }
+      rows.push({ ...t, pack, pos: i + 1 });
+    });
+  }
+  return rows;
 }
 
 export function loadConfig(dir: string = CONFIG_DIR): Config {
@@ -132,6 +186,11 @@ export function loadConfig(dir: string = CONFIG_DIR): Config {
     });
   }
 
+  const types = loadTypes(
+    dir,
+    sections.filter((x) => x.brain_kind === "company").map((x) => x.code),
+  );
+
   unique(
     models.prices.map((p) => `${p.model} from ${p.valid_from}`),
     "config/models.yaml, prices",
@@ -142,6 +201,7 @@ export function loadConfig(dir: string = CONFIG_DIR): Config {
     questions,
     routes: Object.entries(models.routes).map(([job, model]) => ({ job, model })),
     prices: models.prices,
+    types,
     budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
   };
 }

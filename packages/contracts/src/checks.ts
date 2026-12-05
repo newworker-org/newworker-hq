@@ -114,10 +114,21 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   passage_word: [
     "CHECK (((weight = (1)::double precision) OR (weight = (0.5)::double precision)))",
   ],
-  // 0015. mirrored by brain.card (an object) and brainProblems() (our own Brain has no phase)
+  // 0015. mirrored by brain.card (an object) and brainProblems() (our own Brain has no phase).
+  // 0016. brainProblems() too: our own Brain has no pack
   brain: [
     "CHECK (((card IS NULL) OR (jsonb_typeof(card) = 'object'::text)))",
     "CHECK (((kind <> 'own'::text) OR (phase IS NULL)))",
+    "CHECK (((kind <> 'own'::text) OR (pack IS NULL)))",
+  ],
+  // 0016. mirrored by thingType in tables.ts: every word is filled in
+  thing_type: [
+    "CHECK (((pack <> ''::text) AND (key <> ''::text) AND (label <> ''::text) AND (plural <> ''::text) AND (area <> ''::text)))",
+  ],
+  // 0016. mirrored by brainType in tables.ts: every word is filled in, and an approved type names its person
+  brain_type: [
+    "CHECK (((key <> ''::text) AND (label <> ''::text) AND (plural <> ''::text) AND (area <> ''::text)))",
+    "CHECK (((state <> 'approved'::text) OR (approved_by IS NOT NULL)))",
   ],
   thing: [
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
