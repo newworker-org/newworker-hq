@@ -23,6 +23,18 @@ Step 2, when a file has no text to read: a scan or a picture waits as `needs_ocr
 
 A file seen before (same `sha256` in the same Brain) is skipped and said so. A folder is one batch: its files share a `batch_id` and keep their paths.
 
+## Upload from the screen, one file per call (v1, C2)
+
+The screen sends **one file per call**: `POST /api/brains/:slug/files` (`api.md`, "Upload from the screen"), multipart, with the file, a `batch_id` the screen made, the folder path and the file's own `lastModified`. One file per call keeps each request small for the Worker in front of the access service. A drop of 500 files is 500 calls with one `batch_id`; the files of one drop share that `batch_id` (`record.batch_id`) and keep their paths. The Keep step is the same as above, once per call:
+
+- `lastModified` (milliseconds since 1970, as the browser gives it) becomes `record.file_date`, under the rules of "The file's own date" above. A value the Keep step does not believe leaves `file_date` empty.
+- A file with the same `sha256` as one already in the Brain answers `200 { skipped: "seen" }`: no new record, no new task.
+- A file over 50 MB answers `413 too_large` and is not read.
+- `GET /api/brains/:slug/files?batch=<id>` lists the batch with one line per file (Geldi, Okundu, Ayrıldı, Anlaşıldı) and says which files wait for a person (`needs_you`).
+- The Sorter (`workers/sorter.yaml`, job `sort`) only labels a file dropped on a Brain. One it is unsure of waits as `needs_you` with a `sort` item in Bekleyen.
+
+**Transcripts.** A meeting transcript file goes through this call with `doc_kind = transcript`. The Sorter does not guess it: the screen says it, so it is `sorted` at once with `sorted_by = 'hand'`, and the Debriefer reads it (see "Which worker understands which kind"). A transcript typed or pasted into the Toplantı form is not a file: `POST /api/brains/:slug/meetings` keeps it as a `record` of kind `meeting`, origin `typed`, level 2, and starts the `debriefer` (`api.md`, "Toplantı").
+
 ## Where the files are kept
 
 The database keeps a key, never a full path: `record.storage_key` for the raw copy, `record.text_key` for the text. Both services build the keys the same way (`services/access/src/storage-keys.ts` and `services/record/src/record_service/storage.py`), and a test on each side pins the two lines:
@@ -58,7 +70,7 @@ Dropped on Home: Home is our own Brain (the Brain whose state is `ours`), so the
 |---|---|---|
 | `report`, `web_page`, `long_document` | Reader | Section by section |
 | `mail` | Reader | Who wrote to whom, when, and what was said |
-| `meeting_note`, `transcript` | Debriefer | Needs, asks, promises, objections, decisions |
+| `meeting_note`, `transcript` | Debriefer (v1 `debriefer`, job `meet`) | Needs, asks, promises, objections, decisions, each with its passage, written as `proposed`; one `approve` item in Bekleyen takes them in one go |
 | `offer`, `invoice`, `contract` | Reader with a fixed template | Amounts, dates, parties |
 | `cv` | Reader, roles only | Personal data: `sensitivity` 3, never on a share link |
 | `sheet` | Reader on a summary of the sheet | Tables stay in the record |

@@ -11,11 +11,42 @@ const of = <T extends { brain_kind: string }>(rows: T[], kind: string) =>
 describe("the files in config/", () => {
   const config = loadConfig();
 
-  it("has the six sections of a company Brain, in order, with Fit for us only", () => {
+  it("has the eight sections of a company Brain, in order, with Pain and Fit for us only", () => {
     const company = of(config.sections, "company");
-    expect(company.map((s) => s.code).join("")).toBe("IBPDHF");
-    expect(company.map((s) => s.pos)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(company.filter((s) => s.us_only).map((s) => s.code)).toEqual(["F"]);
+    expect(company.map((s) => s.code).join("")).toBe("IBDNPYHF");
+    expect(company.map((s) => s.pos)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(company.map((s) => s.name)).toEqual([
+      "Kimlik",
+      "Pazar",
+      "Operasyon",
+      "Ağ",
+      "İnsanlar",
+      "Para ve kurallar",
+      "Sorunlar",
+      "Uygunluk",
+    ]);
+    expect(company.filter((s) => s.us_only).map((s) => s.code)).toEqual(["H", "F"]);
+    // Six areas have a data colour of their own; the two grey ones are ours only.
+    expect(new Set(company.filter((s) => !s.us_only).map((s) => s.color)).size).toBe(6);
+  });
+
+  it("has the core types and three packs, each type in an area of a company Brain", () => {
+    const byPack = (pack: string) => config.types.filter((t) => t.pack === pack).map((t) => t.key);
+    expect(byPack("core")).toEqual([
+      "kisi",
+      "proje",
+      "karar",
+      "ders",
+      "teklif",
+      "urun",
+      "kurum",
+      "sistem",
+      "belge",
+    ]);
+    expect(byPack("ulasim")).toEqual(["hat", "arac", "onay"]);
+    expect(byPack("uretim")).toEqual(["makine", "hat", "tesis"]);
+    expect(byPack("ajans")).toEqual(["kampanya", "marka"]);
+    expect(config.types.find((t) => t.pack === "core" && t.key === "kisi")?.base).toBe("role");
   });
 
   it("has the seven sections of our own Brain, in order", () => {
@@ -26,8 +57,8 @@ describe("the files in config/", () => {
     ).toBe("MRODCYL");
   });
 
-  it("has 25 company questions and 14 of our own, each in a section that exists", () => {
-    expect(of(config.questions, "company")).toHaveLength(25);
+  it("has 32 company questions and 14 of our own, each in a section that exists", () => {
+    expect(of(config.questions, "company")).toHaveLength(32);
     expect(of(config.questions, "own")).toHaveLength(14);
     for (const q of config.questions) {
       const section = config.sections.find(
@@ -35,6 +66,10 @@ describe("the files in config/", () => {
       );
       expect(section, `${q.brain_kind} ${q.code}`).toBeDefined();
     }
+  });
+
+  it("routes the reporter's job, report, to a model", () => {
+    expect(config.routes.find((r) => r.job === "report")?.model).toBe("claude-sonnet-5-5");
   });
 
   it("routes every job from the events contract to a model", () => {
@@ -68,6 +103,32 @@ describe("the loader refuses a broken file", () => {
     const dir = copy();
     edit(dir, "models.yaml", (t) => t.replace(/^ {2}argue: .*\n/m, ""));
     expect(() => loadConfig(dir)).toThrow(/models\.yaml/);
+  });
+
+  it("takes a team cap, and refuses any other scope the five do not name", () => {
+    const dir = copy();
+    edit(dir, "budgets.yaml", (t) => `${t}  "team:ornek-ekip": 20\n`);
+    expect(loadConfig(dir).budgets.map((b) => b.scope)).toContain("team:ornek-ekip");
+    edit(dir, "budgets.yaml", (t) => `${t}  weekly: 5\n`);
+    expect(() => loadConfig(dir)).toThrow(/unknown budget scope "weekly"/);
+  });
+
+  it("a type in an area that does not exist", () => {
+    const dir = copy();
+    edit(dir, "types/core.yaml", (t) => t.replace("area: P", "area: Z"));
+    expect(() => loadConfig(dir)).toThrow(/no area Z/);
+  });
+
+  it("a pack that takes a core key", () => {
+    const dir = copy();
+    edit(dir, "types/packs/ajans.yaml", (t) => t.replace("key: marka", "key: kisi"));
+    expect(() => loadConfig(dir)).toThrow(/core type already/);
+  });
+
+  it("a type with a kind that is not a thing kind", () => {
+    const dir = copy();
+    edit(dir, "types/core.yaml", (t) => t.replace("base: role", "base: person"));
+    expect(() => loadConfig(dir)).toThrow(/core\.yaml/);
   });
 
   it("a question in a section that does not exist", () => {

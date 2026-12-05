@@ -54,7 +54,7 @@ A `dry_run` task does all of this, but writes no claims and no verdicts and star
 
 | Team | Workers | Phase |
 |---|---|---|
-| Plan | Planner, Depth | 3 |
+| Plan | Planner, Depth (v1: `research-plan`, `research-close`) | 3 |
 | Find | Search, Lookup | 3 |
 | Read | Reader | 3 |
 | Check | Checker, Matcher | 3 (wave 1 of the engine) |
@@ -75,6 +75,27 @@ The engine that reads sources into facts has three workers. All three run in the
 | Matcher | check, no job | Finds things that are one. Code only: it calls no model, so its card names no routing job and it writes no model steps. It merges alone only on an exact hard key (a work e-mail, a tax or registry number, a contract number). Anything else is a suggestion for a person, with its evidence. A refused match is remembered |
 
 How the Matcher shows in tasks and steps: each run is a `task` of kind `match`, worker `matcher`. Each pair it looks at is a `run_step` of kind `action` (verb `merged` for a merge, `flagged` for a suggestion) or `note` (verb `skipped`), with `cost_usd` 0 and no model or tokens. A suggestion is a `thing_match` row and a `queue_item` of kind `match`. The Checker's runs are tasks of kind `check`; an exam run's are of kind `exam`.
+
+## The v1 workers (migrations 0016 to 0018)
+
+All run in the access service's loop. Each has a card in `workers/` (version 1 is the file), and each is the member of a team (`config/teams.yaml`, below). The record service still runs only `parser` and `fetcher`, cannot hold money and never reads a fact.
+
+| Worker | Team, job | What it does |
+|---|---|---|
+| `sorter` | intake, job `sort` | Labels a dropped file (`doc_kind`, level) and, on Home, says which Brain it belongs to. Below `sort_conf` 0.7 it asks a person (`sort` item). Writes no fact |
+| `research-plan` | plan, job `plan` | The parent task of a research round (`api.md`, "Research rounds"). Names the round's question codes (the Brain's holes and its `gap` facts) up to the depth's number, and the searches to make and the addresses to read. It starts the round's tasks inside the named run `research:<task id>` |
+| `fetcher` | find | The record service's worker (built). Fetches into the placeholder record, obeys `robots.txt`, paces each site, never signs in, never reads LinkedIn or Instagram, flags text that addresses an AI |
+| `reader`, `checker`, `matcher` | read, check | Built (wave 1). The Reader writes `claim.question_code` when a fact answers a question of the round, so a hole closes. A test holds that a hole closes |
+| `research-close` | plan, job `plan` | Ends a round: fills the card, picks the sector pack (`brain.pack`), proposes groups (`brain_type` in `proposed`, a `proposal` item), and asks `reporter` for the first edition and the prospect's edition |
+| `reporter` | report, job `report` | Writes a report of a Brain, a group or a thing (`data.md`, "Reports and outputs"). Writes every fact it saw into `report_claim`, with `used` for those it cited, and drops a line with no fact. Rewrites when 20 new live bilgi land in its scope, or on a person's ask. For the prospect's edition (`room = true`) it is given only facts a share link may already read, and writes no `people` line. It proposes: the room edition is frozen only after a person approves it in Bekleyen |
+| `debriefer` | meet, job `meet` | Reads a meeting (a typed record of kind `meeting`, or a `transcript` file) and writes `need`, `ask`, `promise`, `objection`, `decision` with their passages, as `proposed`, with one `approve` item |
+| `deck` | report, job `report` | When a round was started with `make_deck`: writes the HTML of a deck from the Brain's facts and the report. The access service draws it to a PDF (Cloudflare Browser Run, once called Browser Rendering: its `/pdf` action takes HTML through a Worker binding) and keeps it under `brains/<brain id>/out/<output id>.pdf`, with an `output` row and its `output_claim` rows. A person approves it in Bekleyen before it is shared |
+
+**Search is a priced tool in the access service.** A search goes through the money wrapper like a model call: a `found` step with the provider's price in `cost_usd`, inside the four caps (`events.md`). The worker asks, the wrapper searches, and the result list is kept as a `record` of kind `web`, origin `lookup`: the query is its title and the results are its text, so every search made is on file. No worker takes a free address to send anything to.
+
+**The placeholder record for an address.** For each address a worker wants read, the access service writes a placeholder `record` (kind `web`, origin `crawl`, `url` set, state `received`) and a `fetcher` task whose input is that record's id (`{ "record_id": "<uuid>" }`). The record service fetches into that record, then parsing and the Reader follow as for any file (`intake.md`). A round skips an address it already has as a `web` record (its `fetched_at` and state say what was tried).
+
+**The team file.** A team is `config/teams.yaml`, not a table: `key`, `mark` (two letters), `name`, its cards in flow order, edges (`next`, `loop` with its limit, `branch`, `gate`) and `starts_on`. It changes by pull request; its cards change by version, as today (`worker_card`). A team's messages are `team_message` rows; a person's message asks about the team's work, or starts a task after a confirm that shows the depth. A team can have a monthly cap, the `budget` row `team:<key>`. Our house teams use our own Brain's id for their messages.
 
 ## The coordinator (phase 6)
 

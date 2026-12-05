@@ -18,6 +18,7 @@ import {
   ASK_BACK_MAX_CHOICES,
   BRAIN_KINDS,
   BRAIN_STATES,
+  BRAIN_TYPE_STATES,
   CHECK_VERDICTS,
   CLAIM_DATE_BASES,
   CLAIM_KEY_KINDS,
@@ -38,6 +39,7 @@ import {
   EXAMS,
   FLAG_REASONS,
   MARK_KINDS,
+  OUTPUT_STATES,
   PERSON_ROLES,
   PHASES,
   QUEUE_ITEM_KINDS,
@@ -47,6 +49,7 @@ import {
   RECORD_ORIGINS_FROM_OUTSIDE,
   RECORD_SORTED_BY,
   RECORD_STATES,
+  REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
   TASK_KINDS,
@@ -121,11 +124,18 @@ export const brain = z.object({
   // 0015
   phase: z.enum(PHASES).nullable(),
   card: jsonObject.nullable(),
+  // 0016: the sector pack (a name in thing_type, never "core"). Our own Brain has none.
+  pack: text.nullable(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */
-export function brainProblems(b: Pick<z.infer<typeof brain>, "kind" | "phase">): string[] {
-  return b.kind === "own" && b.phase !== null ? ["Our own Brain has no phase."] : [];
+export function brainProblems(
+  b: Pick<z.infer<typeof brain>, "kind" | "phase"> & { pack?: string | null },
+): string[] {
+  const problems: string[] = [];
+  if (b.kind === "own" && b.phase !== null) problems.push("Our own Brain has no phase.");
+  if (b.kind === "own" && b.pack != null) problems.push("Our own Brain has no pack.");
+  return problems;
 }
 
 export const section = z.object({
@@ -240,6 +250,40 @@ export const thing = z.object({
   // a person (kind "role") is 3, never below the section's floor, never below what was stated.
   sensitivity_stated: level.nullable(),
   sensitivity: level,
+  // 0016: the thing's type (a key of its Brain's own types, its pack or core). When set, the database sets
+  // section_code to the type's area and kind to the type's base; a value written for them is ignored.
+  type_key: text.nullable(),
+});
+
+/**
+ * 0016. A kind of thing every company, or every company of a sector, shares. Not sealed. Seeded from
+ * config/types/core.yaml and config/types/packs/<pack>.yaml. Its area and base never change once a thing uses it.
+ */
+export const thingType = z.object({
+  pack: text.min(1), // "core", or a sector's name
+  key: text.min(1),
+  label: text.min(1),
+  plural: text.min(1),
+  area: text.min(1), // a section letter of a company Brain
+  base: z.enum(THING_KINDS),
+});
+
+/**
+ * 0016. A company's own kind of thing. Sealed. A proposal waits in the Queue until a person approves it;
+ * a type that is no longer wanted is retired, never deleted. "examples" are things of the same Brain.
+ */
+export const brainType = z.object({
+  brain_id: uuid,
+  key: text.min(1),
+  label: text.min(1),
+  plural: text.min(1),
+  area: text.min(1),
+  base: z.enum(THING_KINDS),
+  state: z.enum(BRAIN_TYPE_STATES),
+  proposed_by: text.nullable(), // the worker that proposed it
+  approved_by: uuid.nullable(), // a person; set once the state is approved
+  examples: z.array(uuid),
+  created_at: timestamp,
 });
 
 export const claim = z.object({
@@ -747,9 +791,92 @@ export const modelPrice = z.object({
 });
 
 export const budget = z.object({
-  // One of BUDGET_SCOPES. The database takes any text.
+  // One of BUDGET_SCOPES, or "team:<key>" (0018). The database takes any text.
   scope: text,
   usd: numeric,
+});
+
+// ---------- reports and outputs (migration 0017) ----------
+/**
+ * One line of a report: its words and the claims it rests on. A line with no claim is dropped by code before the
+ * report is written. Every id here must also be a row of report_claim: the database checks it at the end of the
+ * transaction.
+ */
+export const reportLine = z.object({ text: z.string().min(1), claims: z.array(uuid) });
+/** The one form of a report's body. A room edition has an empty `people`. */
+export const reportBody = z.object({
+  lead: reportLine,
+  notable: z.array(reportLine),
+  people: z.array(reportLine),
+  changed: z.array(reportLine),
+  gaps: z.array(reportLine),
+  next: z.array(reportLine),
+});
+export type ReportBody = z.infer<typeof reportBody>;
+
+/**
+ * A written report: of the whole Brain, of a group (scope_key is a type key) or of one thing (scope_key is its id).
+ * Its level is worked out by the database from every claim it saw. Once frozen, its body and its links never change.
+ * "room" is the prospect's edition: scope "brain", no people, only claims a share link may read today.
+ */
+export const report = z.object({
+  id: uuid,
+  brain_id: uuid,
+  scope: z.enum(REPORT_SCOPES),
+  scope_key: text,
+  edition: int.min(1),
+  room: bool,
+  body: jsonObject,
+  sensitivity: level,
+  frozen: bool,
+  written_by: text.min(1),
+  written_at: timestamp,
+});
+
+/** Every claim the writer saw, cited (used) or not. The report's level is the highest of them. */
+export const reportClaim = z.object({
+  report_id: uuid,
+  brain_id: uuid,
+  claim_id: uuid,
+  used: bool,
+});
+
+/** A made thing: the deck. Kept under brains/<brain id>/out/<output id>.pdf. Its level is worked out like a report's. */
+export const output = z.object({
+  id: uuid,
+  brain_id: uuid,
+  task_id: uuid.nullable(),
+  // OUTPUT_KINDS. One word in v1, which PostgreSQL prints as an equality, so checks.ts holds it, not the lists.
+  kind: text,
+  title: text.min(1),
+  version: int.min(1),
+  storage_key: text.nullable(),
+  sensitivity: level,
+  state: z.enum(OUTPUT_STATES),
+  approved_by: uuid.nullable(),
+  created_at: timestamp,
+});
+
+export const outputClaim = z.object({
+  output_id: uuid,
+  brain_id: uuid,
+  claim_id: uuid,
+  used: bool,
+});
+
+// ---------- teams (migration 0018) ----------
+/**
+ * One message in a team's window (the Sohbet tab). "team" is a key of config/teams.yaml. A person's message has
+ * a person_id; when the team speaks it is empty. Only ever added.
+ */
+export const teamMessage = z.object({
+  id: uuid,
+  brain_id: uuid,
+  team: text.min(1),
+  person_id: uuid.nullable(),
+  body: text.min(1),
+  task_id: uuid.nullable(),
+  created_at: timestamp,
 });
 
 // ---------- the Queue ----------
@@ -783,6 +910,13 @@ export const shareLink = z.object({
   revoked_at: timestamp.nullable(),
   created_by: uuid.nullable(),
   created_at: timestamp,
+  // 0017. The SHA-256 of the code. A link with no code reads nothing. Never the code itself.
+  code_sha256: text.min(1).nullable(),
+  // 0017. The frozen room edition the link shows (same Brain, by key).
+  report_id: uuid.nullable(),
+  // 0017. Wrong codes counted by share_unlock(); at SHARE_LINK_MAX_TRIES the link is locked.
+  tries: int.min(0),
+  locked_at: timestamp.nullable(),
 });
 
 export const shareOpen = z.object({
@@ -813,8 +947,15 @@ export const tables = {
   passage,
   passage_word: passageWord,
   thing,
+  thing_type: thingType,
+  brain_type: brainType,
   claim,
   claim_tie: claimTie,
+  report,
+  report_claim: reportClaim,
+  output,
+  output_claim: outputClaim,
+  team_message: teamMessage,
   task,
   run_step: runStep,
   worker_beat: workerBeat,
@@ -853,7 +994,14 @@ export type SourceRecord = z.infer<typeof record>;
 export type Passage = z.infer<typeof passage>;
 export type PassageWord = z.infer<typeof passageWord>;
 export type Thing = z.infer<typeof thing>;
+export type ThingType = z.infer<typeof thingType>;
+export type BrainType = z.infer<typeof brainType>;
 export type Claim = z.infer<typeof claim>;
+export type Report = z.infer<typeof report>;
+export type ReportClaim = z.infer<typeof reportClaim>;
+export type Output = z.infer<typeof output>;
+export type OutputClaim = z.infer<typeof outputClaim>;
+export type TeamMessage = z.infer<typeof teamMessage>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;
 export type RunStep = z.infer<typeof runStep>;

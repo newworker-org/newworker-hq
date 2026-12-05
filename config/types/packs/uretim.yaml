@@ -1,0 +1,18 @@
+# Sector pack "uretim" (manufacturing). The pack's name is the file's name. Same fields as core.yaml.
+
+types:
+  - key: makine
+    label: Makine
+    plural: Makineler
+    area: D
+    base: system
+  - key: hat
+    label: Hat
+    plural: Hatlar
+    area: D
+    base: project
+  - key: tesis
+    label: Tesis
+    plural: Tesisler
+    area: D
+    base: place
