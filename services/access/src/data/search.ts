@@ -46,8 +46,8 @@ export type KnownFetch = { url: string; recordId: string; foundBy: string | null
 /**
  * The "web" records of this Brain that have one of these addresses, whatever their state: pages
  * read, tried, waiting, and the lookups' own placeholders. A keyed read of only the batch's
- * addresses (url = any(...)); the stored url is already the compared form (keptKey), so no
- * address of the Brain is loaded to be compared in memory. A lookup record has no address.
+ * addresses (url = any(...)); a stored address is matched without its fragment and its closing slashes and then
+ * compared in its compared form (keptKey), so no address of the Brain is loaded. A lookup record has no address.
  */
 export async function knownAddresses(
   tx: Tx,
@@ -57,10 +57,16 @@ export async function knownAddresses(
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string; url: string; found_by: string | null }>(
       `select id::text, url, meta->>'found_by_task' as found_by from record
-        where brain_id = $1 and kind = 'web' and url = any($2::text[])`,
+        where brain_id = $1 and kind = 'web'
+          and rtrim(split_part(url, '#', 1), '/') = any($2::text[])`,
       [brainId, urls],
     );
-    return new Map(rows.map((r) => [r.url, { recordId: r.id, foundBy: r.found_by }]));
+    const found = new Map<string, { recordId: string; foundBy: string | null }>();
+    for (const r of rows) {
+      const key = keptKey(r.url);
+      if (key !== null) found.set(key, { recordId: r.id, foundBy: r.found_by });
+    }
+    return found;
   });
 }
 
