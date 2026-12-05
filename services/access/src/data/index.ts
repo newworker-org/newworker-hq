@@ -74,6 +74,7 @@ import { replaceWordPassages, scanRecords } from "./links-scan.js";
 import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import {
+  endLater,
   endRun,
   type FollowUpRound,
   holdTask,
@@ -152,6 +153,21 @@ import {
   undoReplace,
   writeReplaceMarks,
 } from "./replace.js";
+import { listRounds, startRound } from "./research.js";
+import {
+  roundCandidates,
+  roundClosed,
+  roundCounts,
+  roundLookups,
+  roundOf,
+  roundOpenTasks,
+  roundOwnGaps,
+  roundQuestionsOfTask,
+  roundQuestionTexts,
+  roundRecords,
+  roundSpend,
+  stopRoundQueued,
+} from "./rounds.js";
 import {
   lastRunName,
   openRun,
@@ -368,8 +384,51 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
     keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
-    queueFetches: (input: { brainId: string; foundBy: string; addresses: FetchAddress[] }) =>
-      work(pool, (tx) => queueFetches(tx, input)),
+    queueFetches: (input: {
+      brainId: string;
+      foundBy: string;
+      rootId?: string | null;
+      addresses: FetchAddress[];
+    }) => work(pool, (tx) => queueFetches(tx, input)),
+
+    // ---------- research rounds (src/data/research.ts, src/data/rounds.ts) ----------
+    /** POST research: the note, the card fields and the round's root task. Null: no Brain with this slug. */
+    startRound: (slug: string, input: Parameters<typeof startRound>[2]) =>
+      work(pool, (tx) => startRound(tx, slug, input)),
+    /** GET research: the Brain's newest rounds. Null: no Brain with this slug. */
+    listRounds: (slug: string) => work(pool, (tx) => listRounds(tx, slug)),
+    /** The round a task belongs to (its root, its Brain, its cap), or null. */
+    roundOf: (taskId: string) => work(pool, (tx) => roundOf(tx, taskId)),
+    /** The round's money, spent plus held, over the root and every task below it. */
+    roundSpend: (rootId: string) => work(pool, (tx) => roundSpend(tx, rootId)),
+    roundCandidates: (brainId: string, input: Parameters<typeof roundCandidates>[2]) =>
+      work(pool, (tx) => roundCandidates(tx, brainId, input)),
+    roundOwnGaps: (brainId: string, rootId: string, input: Parameters<typeof roundOwnGaps>[3]) =>
+      work(pool, (tx) => roundOwnGaps(tx, brainId, rootId, input)),
+    roundClosed: (brainId: string, questions: Parameters<typeof roundClosed>[2]) =>
+      work(pool, (tx) => roundClosed(tx, brainId, questions)),
+    roundLookups: (brainId: string, titles: string[]) =>
+      work(pool, (tx) => roundLookups(tx, brainId, titles)),
+    roundRecords: (brainId: string, ids: string[]) =>
+      work(pool, (tx) => roundRecords(tx, brainId, ids)),
+    roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),
+    stopRoundQueued: (rootId: string, why: string) =>
+      work(pool, (tx) => stopRoundQueued(tx, rootId, why)),
+    roundCounts: (brainId: string, rootId: string, recordIds: string[]) =>
+      work(pool, (tx) => roundCounts(tx, brainId, rootId, recordIds)),
+    roundQuestionTexts: (brainId: string, questions: Parameters<typeof roundQuestionTexts>[2]) =>
+      work(pool, (tx) => roundQuestionTexts(tx, brainId, questions)),
+    /** The Reader's: the questions of the newest pass of the round its task is in, or null. */
+    roundQuestionsOfTask: (taskId: string) => work(pool, (tx) => roundQuestionsOfTask(tx, taskId)),
+    /** The Brain's id, name and card, for the round's plan. Null: no such Brain. */
+    brainForRound: (brainId: string) =>
+      work(pool, async (tx) => {
+        const rows = await tx.query<{ name: string; card: unknown }>(
+          "select name, card from brain where id = $1",
+          [brainId],
+        );
+        return rows[0] ?? null;
+      }),
 
     /** One audit line for a whole drop: counts and the batch, never a file name. */
     noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
@@ -551,6 +610,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       handover: string,
     ) => work(pool, (tx) => endRun(tx, task, state, handover)),
     stepsOfTask: (taskId: string) => work(pool, (tx) => stepsOfTask(tx, taskId)),
+    /** Ends a run that comes back later: queued again with wake_at, its first take given back. False: not running any more. */
+    endLater: (task: { id: string; attempts: number }, seconds: number, handover: string) =>
+      work(pool, (tx) => endLater(tx, task, seconds, handover)),
     /** Follow-up tasks for an event, given their budget under the month's lock. "busy": none. */
     startFollowUps: async (
       input: Parameters<typeof startFollowUps>[1],

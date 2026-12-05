@@ -52,11 +52,15 @@ import {
 } from "../model/index.js";
 import { createMeaning, type MeaningProvider, vectorText } from "../model/meaning.js";
 import { attoToUsd, usdToAtto } from "../model/price.js";
-import type { Cards, Clock, ModelProvider } from "../platform/types.js";
+import type { Cards, Clock, FileStore, ModelProvider } from "../platform/types.js";
+import { toolPricesOf, type WebSearchConfig } from "../search/config.js";
+import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/index.js";
+import type { SearchOptions } from "../search/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
 import { ownerRound, queueFollowUps } from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
+import { type RoundTools, roundTools } from "./round-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
 import { tapRoundInTick } from "./tap-round.js";
 
@@ -142,6 +146,22 @@ export type AnswerTools = {
   ): Promise<{ id: string; already: boolean }>;
 };
 
+/**
+ * The search tool of a card that lists "search_web" (src/search/). Search and queueing go through
+ * the same money wrapper as the model calls, so the card's cap and the round's cap hold. Bound to
+ * the task's Brain; a handler names none.
+ */
+export type WebTools = {
+  /**
+   * One query, one priced "found" step, its result list kept as a lookup record. A refusal by a cap
+   * stops the run (StopRun "budget"); any other failure comes back as an answer with ok false and
+   * counts toward three errors in a row.
+   */
+  search(input: { query: string; options?: SearchOptions }): Promise<SearchAnswer>;
+  /** Queues these addresses to read: under the round's root when the task is one (src/data/search.ts). */
+  queueAddresses(addresses: string[]): Promise<QueueAnswer>;
+};
+
 /** The three tools a handler gets. None of them takes a Brain: each is bound to the task's. */
 export type Tools = {
   /** The search setting of this run (config/search.yaml). */
@@ -154,9 +174,15 @@ export type Tools = {
   ask(input: Omit<Ask, "job" | "task"> & { job?: RoutingJob }): Promise<Answer>;
   /** One step done by code. */
   step(input: StepInput): Promise<WrittenStep>;
+  /** Only for a card that lists "search_web" (and a loop built with `web`). */
+  web?: WebTools;
+  /** The moment, as the loop's clock tells it. */
+  now(): Date;
   /** The task's Brain, and no other. */
   brain: {
     passages(recordId: string): Promise<PassageRow[]>;
+    /** A research round's reads and writes (src/work/round-tools.ts). */
+    round: RoundTools;
     /** Checked against the card and the data contract first. A dry run writes none. */
     writeClaims(claims: WorkerClaim[]): Promise<ClaimsWritten>;
     /** The Checker's reads and writes (src/data/checks.ts). Draft claims of one record. */
@@ -178,6 +204,12 @@ export type Tools = {
 
 export type HandlerResult = {
   handover: string;
+  /**
+   * The run comes back later: the task is queued again and wakes in "seconds" (60 to 3,600), with
+   * this handover, no lease and no event. The take is given back when it was the only one, so a
+   * task that waits for a long time is never failed for it (src/data/loop.ts, endLater).
+   */
+  later?: { seconds: number };
   /** Events this run raised: each starts a task for every card whose starts_on names it. */
   raise?: { event: string; input: Record<string, string> }[];
 };
@@ -197,6 +229,11 @@ export type LoopDeps = {
   search?: SearchConfig;
   /** config/ask.yaml, tap_next_turn: a tapped question back gets its next turn (work/tap-round.ts). Left out: off. */
   tapNextTurn?: boolean;
+  /**
+   * The searcher's settings: a card that lists "search_web" gets tools.web, built on the same
+   * money wrapper. Left out: such a card fails its run with a plain reason.
+   */
+  web?: { config: WebSearchConfig; serperKey: string | null; files: FileStore };
   /** Tests make these short. */
   settleMs?: number;
   lockWaitMs?: number;
@@ -224,6 +261,9 @@ const EVENT_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Events that are not the loop's to raise: the record service's, and the two that are no event. */
 const NOT_RAISED_HERE = new Set(["record.parsed", "schedule", "hand"]);
+
+/** How long a run may ask to come back later (HandlerResult.later), in seconds. */
+export const LATER_SECONDS = { min: 60, max: 3600 } as const;
 
 /** A copy that cannot be changed, at any depth: what a handler is handed. */
 function frozen<T>(value: T): T {
@@ -414,6 +454,12 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     await data.endRun(own, "failed", why);
     return { state: "failed", why, task: task.id, followUps: [] };
   }
+  if (card.tools.includes("search_web") && !deps.web) {
+    const why = `card ${row.n} of ${task.worker} lists the tool search_web, and this loop has no search set up (no web settings)`;
+    await note("failed", "failed", why, row.n);
+    await data.endRun(own, "failed", why);
+    return { state: "failed", why, task: task.id, followUps: [] };
+  }
   const handler = deps.handlers[task.worker] as Handler;
   const seconds = card.seconds as number;
   const version = card.version;
@@ -484,6 +530,8 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     clock,
     log,
     ...(deps.stepRetryMs ? { stepRetryMs: deps.stepRetryMs } : {}),
+    // The price of the search tool that runs at the provider, when searches can be made here.
+    ...(deps.web ? { toolPrices: toolPricesOf(deps.web.config) } : {}),
   });
   // With no meaning server the rewrites would be paid for and never searched: they are off.
   const asked = deps.search ?? PLAIN_SEARCH;
@@ -520,9 +568,72 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   };
 
   const reading = readingTools({ data, brainId, own, dryRun: task.dryRun, ready, track });
+  const round = roundTools({ data, taskId, brainId, ready });
+  // The searcher is built on this task's own wrapper: its searches count in the card's cap and
+  // the round's cap, in one step each (src/search/index.ts).
+  const searcher =
+    deps.web && card.tools.includes("search_web")
+      ? createSearcher({
+          data,
+          model,
+          config: deps.web.config,
+          serperKey: deps.web.serperKey,
+          clock,
+          log,
+          files: deps.web.files,
+        })
+      : null;
+  const web: WebTools | undefined = searcher
+    ? {
+        async search(input) {
+          await ready();
+          const answer = await track(
+            searcher.search({
+              task: { id: taskId, brainId: brainOfTask, worker },
+              query: input.query,
+              ...(input.options ? { options: input.options } : {}),
+            }),
+          );
+          if (!answer.ok) {
+            if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason));
+            if (answer.why === "no_route" || answer.why === "no_price") {
+              throw stopWith(new StopRun("refused", answer.reason));
+            }
+            if (answer.why === "task_not_running") {
+              throw stopWith(new StopRun("ended", answer.reason));
+            }
+          }
+          counted(!answer.ok);
+          return answer;
+        },
+        async queueAddresses(addresses) {
+          await ready();
+          if (task.dryRun) {
+            return {
+              queued: [],
+              skipped: addresses.map((url) => ({ url, reason: "dry_run" as const })),
+              knownRecords: [],
+            };
+          }
+          const root = await track(data.roundOf(taskId));
+          const done = await track(
+            searcher.queueAddresses({
+              brainId: brainId(),
+              taskId,
+              ...(root ? { rootId: root.id } : {}),
+              addresses,
+            }),
+          );
+          counted(false);
+          return done;
+        },
+      }
+    : undefined;
   const tools: Tools = {
     signal: abort.signal,
     search: searchConfig,
+    now: () => clock.now(),
+    ...(web ? { web } : {}),
     async ask(input) {
       await ready();
       if (job === null) throw new Error(`the card of ${worker} names no job: it calls no model`);
@@ -553,6 +664,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     },
     brain: {
       reading,
+      round,
       async passages(recordId) {
         await ready();
         return data.passagesOf(brainId(), recordId);
@@ -828,6 +940,14 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       const why = `Stopped: ${s.message}.`;
       await note("stopped", "skipped", s.message, card.version);
       const ended = await data.endRun(own, "stopped", why);
+      // A round that hit its cap: the tasks it queued that have not begun are stopped too.
+      if (ended && s.why === "budget") {
+        try {
+          await data.stopRoundQueued(taskId, "the round's cap was reached");
+        } catch (cause) {
+          log(`task ${task.id}: the round's queued tasks could not be stopped: ${String(cause)}`);
+        }
+      }
       if (!ended)
         return {
           state: "lost",
@@ -844,8 +964,35 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       await data.endRun(own, "failed", why);
       return { state: "failed", why, task: task.id, followUps: [] };
     }
-    const followUps = task.dryRun ? [] : await raise(deps, task, frozen(result.raise ?? []));
     const handover = result.handover;
+    // A run that comes back later is queued again; it raises no event (no follow-up is made).
+    if (result.later !== undefined) {
+      const seconds = result.later.seconds;
+      if (
+        !Number.isInteger(seconds) ||
+        seconds < LATER_SECONDS.min ||
+        seconds > LATER_SECONDS.max
+      ) {
+        const why = `The worker's code failed: it asked to come back in ${seconds} seconds, and a run may ask for ${LATER_SECONDS.min} to ${LATER_SECONDS.max}`;
+        await note("failed", "failed", why, card.version);
+        await data.endRun(own, "failed", why);
+        return { state: "failed", why, task: task.id, followUps: [] };
+      }
+      if (await data.endLater(own, seconds, handover)) {
+        return { state: "done", why: handover, task: task.id, followUps: [] };
+      }
+      // Not running any more: the wrapper stopped it in this run (it stays stopped), or it is lost.
+      if (!(await data.endRun(own, "done", handover))) {
+        return {
+          state: "lost",
+          why: "the task is no longer this runner's",
+          task: task.id,
+          followUps: [],
+        };
+      }
+      return { state: "done", why: handover, task: task.id, followUps: [] };
+    }
+    const followUps = task.dryRun ? [] : await raise(deps, task, frozen(result.raise ?? []));
     if (!(await data.endRun(own, "done", handover))) {
       return {
         state: "lost",

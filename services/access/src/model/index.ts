@@ -323,7 +323,15 @@ export function refusedByProvider(cause: unknown): boolean {
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-type Cap = { cap: string; name: string; limit: bigint; spent: bigint; run?: OpenRun };
+type Cap = {
+  cap: string;
+  name: string;
+  limit: bigint;
+  spent: bigint;
+  run?: OpenRun;
+  /** A research round's name ("research:<task id>"): its refusals are one Queue item for the round. */
+  round?: string;
+};
 
 /** A cap that would be passed. "runFull": the open run's cap, which is full from now on. */
 type Over = {
@@ -565,6 +573,18 @@ export function createModel(deps: ModelDeps) {
           run: spend.run,
         });
       }
+      // A research round: every task below its root counts against the root's cap, whichever
+      // worker or Brain-step it is (src/data/rounds.ts). Checked here, under the month's lock.
+      if (spend.round !== null) {
+        const name = `research:${spend.round.taskId}`;
+        caps.push({
+          cap: "round",
+          name: `the round "${name}"`,
+          limit: usdToAtto(spend.round.capUsd, "down"),
+          spent: usdToAtto(spend.round.spentUsd, "up"),
+          round: name,
+        });
+      }
       caps.push({
         cap: "month",
         name: "the month's cap",
@@ -589,6 +609,7 @@ export function createModel(deps: ModelDeps) {
               cap_usd: attoToUsd(c.limit),
               spent_usd: attoToUsd(c.spent),
               worst_usd: attoToUsd(more),
+              ...(c.round === undefined ? {} : { round: c.round }),
             },
           };
         }

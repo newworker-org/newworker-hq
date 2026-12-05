@@ -12,6 +12,7 @@
 
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
+import { roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
 import type { Tx } from "./tx.js";
 
@@ -36,6 +37,11 @@ export type Spend = {
   monthCapUsd: string | null;
   /** The run that is open now, with its money (./runs.ts). Null when none is. */
   run: OpenRun | null;
+  /**
+   * The research round the task belongs to (./rounds.ts): its root task, its cap and the money
+   * every task of the round has spent or holds. Null for a task in no round.
+   */
+  round: { taskId: string; capUsd: string; spentUsd: string } | null;
 };
 
 /** Everything the wrapper needs to decide before a call, read in one piece of work. */
@@ -140,11 +146,16 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
     [taskId, month.from, month.to, UNRECORDED],
   );
   const row = rows[0];
+  const root = await roundOf(tx, taskId);
   return {
     task: row?.task ?? "0",
     month: row?.month ?? "0",
     monthCapUsd: row?.cap ?? null,
     run: await openRun(tx),
+    round:
+      root === null
+        ? null
+        : { taskId: root.id, capUsd: root.capUsd, spentUsd: await roundSpend(tx, root.id) },
   };
 }
 
@@ -547,6 +558,15 @@ export async function refuse(
   tx: Tx,
   refusal: Refusal,
 ): Promise<WrittenStep & { queueItem: string }> {
+  // A round's cap is one cap for many tasks: one "spend" item for the round, not one for each task
+  // it stops. The lock makes the look and the write one thing, also for a refusal made outside the
+  // month's lock (the first, cheap check).
+  const round = refusal.payload.round;
+  if (typeof round === "string") {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `spend-item:${round}`,
+    ]);
+  }
   const written = await writeStep(tx, refusal.step);
   // A task that already ended keeps its state. One that is still at work stops here.
   await tx.query(
@@ -554,17 +574,28 @@ export async function refuse(
       where id = $1 and state in ('queued', 'running', 'waiting')`,
     [refusal.step.taskId],
   );
-  const items = await tx.query<{ id: string }>(
-    `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
-     values ($1, 'spend', $2, $3::jsonb, $4, $5) returning id`,
-    [
-      written.brain_id,
-      refusal.title,
-      JSON.stringify(refusal.payload),
-      refusal.step.taskId,
-      refusal.step.worker,
-    ],
-  );
+  const open =
+    typeof round === "string"
+      ? await tx.query<{ id: string }>(
+          `select id::text from queue_item
+            where kind = 'spend' and state = 'open' and payload->>'round' = $1 limit 1`,
+          [round],
+        )
+      : [];
+  const items =
+    open.length > 0
+      ? open
+      : await tx.query<{ id: string }>(
+          `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
+           values ($1, 'spend', $2, $3::jsonb, $4, $5) returning id`,
+          [
+            written.brain_id,
+            refusal.title,
+            JSON.stringify(refusal.payload),
+            refusal.step.taskId,
+            refusal.step.worker,
+          ],
+        );
   const id = items[0]?.id;
   if (!id) throw new Error("the Queue item was not written");
   if (refusal.runFull) {

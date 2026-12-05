@@ -9,12 +9,23 @@ import { datesIn, sentencesOf } from "./reader-text.js";
 /** The card's end-dates part starts at this line. The loop reads the card without it while the switch is off. */
 export const END_DATES_MARK = "=== END DATES ===";
 
-/** The card as the model gets it: the end-dates part only while the switch is on. */
-export function cardText(instructions: string, on: boolean): string {
-  const at = instructions.indexOf(`\n${END_DATES_MARK}`);
-  if (at < 0) return instructions;
-  if (!on) return instructions.slice(0, at);
-  return instructions.replace(`\n${END_DATES_MARK}\n`, "\n");
+/** The part of the card for a source read for a research round (task W4). It comes last. */
+export const ROUND_QUESTIONS_MARK = "=== ROUND QUESTIONS ===";
+
+/**
+ * The card as the model gets it: the end-dates part only while the switch is on, and the round
+ * part only while the source belongs to a research round ("round").
+ */
+export function cardText(instructions: string, on: boolean, round = false): string {
+  const cutAt = instructions.indexOf(`\n${ROUND_QUESTIONS_MARK}`);
+  const roundPart = cutAt < 0 ? "" : instructions.slice(cutAt);
+  const rest = cutAt < 0 ? instructions : instructions.slice(0, cutAt);
+  const at = rest.indexOf(`\n${END_DATES_MARK}`);
+  const dates =
+    at < 0 ? rest : on ? rest.replace(`\n${END_DATES_MARK}\n`, "\n") : rest.slice(0, at);
+  return round && roundPart
+    ? dates + roundPart.replace(`\n${ROUND_QUESTIONS_MARK}\n`, "\n")
+    : dates;
 }
 
 const W = "(?<![\\p{L}\\p{N}])";

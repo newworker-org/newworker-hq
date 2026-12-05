@@ -43,6 +43,10 @@ export type WorkerClaim = {
   keyValue?: string | null;
   /** What the writer may say about its level. An e-mail key needs 3 or more. */
   sensitivityStated?: number | null;
+  /** The hole of a research round this fact answers: the question's code, like "B3" (task W4). */
+  questionCode?: string | null;
+  /** The gap of a research round this fact closes: a "closes" tie from this fact to it, in the same piece of work. */
+  closesId?: string | null;
 };
 
 /** Writes the claims, all or none, in this Brain. Answers their ids. */
@@ -58,9 +62,10 @@ export async function writeClaims(
       const rows = await tx.query<{ id: string }>(
         `insert into claim (brain_id, kind, section_code, short, body, origin, record_id,
                             passage_id, about_id, task_id, worker, worker_version, true_from,
-                            date_basis, quote, trust, key_kind, key_value, sensitivity_stated)
+                            date_basis, quote, trust, key_kind, key_value, sensitivity_stated,
+                            question_code)
          values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13, $14,
-                 'draft', $15, $16, $17)
+                 'draft', $15, $16, $17, $18)
          returning id::text`,
         [
           brainId,
@@ -80,11 +85,19 @@ export async function writeClaims(
           c.keyKind ?? null,
           c.keyValue ?? null,
           c.sensitivityStated ?? null,
+          c.questionCode ?? null,
         ],
       );
       const id = rows[0]?.id;
       if (!id) throw new Error("the claim was not written");
       ids.push(id);
+      // A gap is closed by a tie, never by changing it (data.md, rule 2). Both ends are in this Brain: a key says so.
+      if (c.closesId) {
+        await tx.query(
+          "insert into claim_tie (brain_id, from_id, to_id, tie) values ($1, $2, $3, 'closes') on conflict do nothing",
+          [brainId, id, c.closesId],
+        );
+      }
     }
     return ids;
   });
