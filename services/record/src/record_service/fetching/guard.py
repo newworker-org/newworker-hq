@@ -5,11 +5,13 @@ redirect (http.py). The connection then goes to the address that was checked, ne
 again, so a name that answers differently the second time (DNS rebinding) cannot lead inside.
 """
 
+import asyncio
 import ipaddress
+import re
 import socket
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from urllib.parse import SplitResult, urlsplit
+from urllib.parse import SplitResult, quote, urlsplit
 
 IP = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -23,6 +25,7 @@ _METADATA = frozenset(
         "fd00:ec2::254",  # AWS over IPv6
     )
 )
+_SITE_LOCAL = ipaddress.ip_network("fec0::/10")  # deprecated site-local, still routed inside
 _EMBEDDING = (
     ipaddress.ip_network("64:ff9b::/96"),  # NAT64: the IPv4 address sits in the last 32 bits
     ipaddress.ip_network("64:ff9b:1::/48"),
@@ -33,8 +36,17 @@ class Refused(Exception):
     """An address we will not fetch. `reason` is the word kept on the record; `state` is how the
     record ends: "skipped" (a rule of ours) or "failed" (the address itself is unusable)."""
 
-    def __init__(self, reason: str, state: str, words: str, status: int | None = None) -> None:
+    def __init__(
+        self,
+        reason: str,
+        state: str,
+        words: str,
+        status: int | None = None,
+        detail: str | None = None,
+    ) -> None:
         super().__init__(words)
+        self.detail = detail
+        """Short technical note kept in `meta.detail` (for example the kind of TLS failure)."""
         self.reason = reason
         self.state = state
         self.words = words
@@ -57,6 +69,8 @@ def blocked(ip: IP) -> bool:
                 return True
     if ip in _METADATA:
         return True
+    if ip.version == 6 and ip in _SITE_LOCAL:
+        return True
     return (
         not ip.is_global
         or ip.is_private
@@ -78,10 +92,12 @@ def resolve(host: str, port: int) -> list[str]:
 
 
 def host_of(parts: SplitResult) -> str:
-    """The host in small letters, with no final dot, and the name in its ASCII (IDNA) form."""
-    host = (parts.hostname or "").strip().lower().rstrip(".")
+    """The host in small letters, in its ASCII (IDNA) form, with no final dot. The dots are cut
+    after the encoding: IDNA reads U+3002, U+FF0E and U+FF61 as dots too, so cutting before would
+    leave `linkedin.com.` past the never-list."""
+    host = (parts.hostname or "").strip().lower()
     try:
-        return host.encode("idna").decode("ascii") if host else ""
+        return host.encode("idna").decode("ascii").rstrip(".") if host else ""
     except UnicodeError:
         return ""
 
@@ -125,21 +141,70 @@ def check_url(url: str, never: Sequence[str]) -> tuple[SplitResult, str]:
     return parts, host
 
 
+def _escape(text: str, extra: str) -> str:
+    """Percent-encodes what HTTP cannot carry raw (non-ASCII, spaces, controls). A `%XX` that is
+    already there stays as it is; a lone `%` becomes `%25`."""
+    text = re.sub(r"%(?![0-9A-Fa-f]{2})", "%25", text)
+    return quote(text, safe="%" + extra)
+
+
+PORTS = (80, 443)
+"""The ports we fetch from (config/fetch.yaml `ports`). Any other port is refused."""
+
+
 def check_target(
     url: str,
     never: Sequence[str],
     lookup: Resolver = resolve,
     allow: Callable[[IP], bool] | None = None,
+    ports: Collection[int] | None = PORTS,
 ) -> Target:
     """check_url, then the lookup: every address the name has must be a public one. Raises
     Refused. `allow` exists for tests only: it names addresses that pass although `blocked`
-    says no (a local test server). The runner never sets it."""
-    parts, host = check_url(url, never)
-    port = parts.port or (443 if parts.scheme == "https" else 80)
+    says no (a local test server). The runner never sets it. `ports` None: any port (tests)."""
+    parts, host, port = _ready(url, never, ports)
     try:
         found = list(lookup(host, port))
     except OSError:
         raise Refused("network_error", "failed", f"{host} could not be found") from None
+    return _judge(parts, host, port, found, allow)
+
+
+async def check_target_async(
+    url: str,
+    never: Sequence[str],
+    lookup: Resolver = resolve,
+    allow: Callable[[IP], bool] | None = None,
+    ports: Collection[int] | None = PORTS,
+) -> Target:
+    """The same as check_target, with the lookup in a thread: a slow name server must not stop
+    the event loop (the beat of the lease runs on it)."""
+    parts, host, port = _ready(url, never, ports)
+    try:
+        found = list(await asyncio.to_thread(lookup, host, port))
+    except OSError:
+        raise Refused("network_error", "failed", f"{host} could not be found") from None
+    return _judge(parts, host, port, found, allow)
+
+
+def _ready(
+    url: str, never: Sequence[str], ports: Collection[int] | None
+) -> tuple[SplitResult, str, int]:
+    try:
+        parts, host = check_url(url, never)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except Refused:
+        raise
+    except ValueError:  # includes UnicodeError
+        raise Refused("refused_address", "failed", "the address cannot be read") from None
+    if ports is not None and port not in ports:
+        raise Refused("refused_address", "failed", f"port {port} is not one we fetch from")
+    return parts, host, port
+
+
+def _judge(
+    parts: SplitResult, host: str, port: int, found: list[str], allow: Callable[[IP], bool] | None
+) -> Target:
     if not found:
         raise Refused("network_error", "failed", f"{host} could not be found")
     addresses: list[IP] = []
@@ -153,9 +218,13 @@ def check_target(
                 "refused_address", "failed", f"{host} points to an address inside a network"
             )
         addresses.append(ip)
-    path = parts.path or "/"
-    if parts.query:
-        path += "?" + parts.query
+    try:
+        path = _escape(parts.path or "/", "/:@!$&'()*+,;=-._~")
+        if parts.query:
+            path += "?" + _escape(parts.query, "/?:@!$&'()*+,;=-._~[]")
+        path.encode("ascii")
+    except (UnicodeError, ValueError):
+        raise Refused("refused_address", "failed", "the address cannot be sent") from None
     return Target(
         url=parts._replace(fragment="").geturl(),
         scheme=parts.scheme,

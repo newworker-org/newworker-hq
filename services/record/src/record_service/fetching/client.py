@@ -17,6 +17,7 @@ import os
 import socket
 import ssl
 import tempfile
+import threading
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -77,13 +78,89 @@ class _Robots:
     allow_all: bool = False
 
 
-def _sniff_ok(head: bytes) -> bool:
-    """For a server that states no type: is it a PDF or plain text or HTML, by its bytes?"""
-    if b"%PDF-" in head[:1024]:
-        return True
-    if b"\x00" in head or head.startswith(b"PK\x03\x04") or head.startswith(b"\x89PNG"):
-        return False
-    return not (head.startswith(b"\xff\xd8\xff") or head.startswith(b"GIF8"))
+_BINARY = (
+    b"PK\x03\x04",  # zip, docx, xlsx, pptx, jar
+    b"PK\x05\x06",
+    b"\x89PNG",
+    b"\xff\xd8\xff",
+    b"GIF8",
+    b"\x1f\x8b",
+    b"7z\xbc\xaf",
+    b"Rar!",
+    b"\xd0\xcf\x11\xe0",  # old Office files
+    b"RIFF",
+    b"\x00\x00\x01\x00",
+    b"\x7fELF",
+    b"MZ",
+)
+_BOMS = (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
+_SNIFF = 1024
+
+
+def _sniff(head: bytes, stated: str) -> str | None:
+    """What the first bytes are, whatever the server said: "pdf", "text" (HTML or plain text) or
+    None (anything else: an Office file, a zip, a picture, a program)."""
+    if stated == _PDF:
+        return "pdf" if b"%PDF-" in head[:_SNIFF] else None
+    if head.lstrip()[:5] == b"%PDF-":
+        return "pdf"
+    if head.startswith(_BOMS):
+        return "text"
+    if head.startswith(_BINARY) or b"\x00" in head:
+        return None
+    return "text"
+
+
+class _Stop:
+    """Cuts one request short from another thread. The socket is shut down, so a read that is
+    waiting returns at once. `why` is "timeout" (the total time ran out) or "cancelled".
+
+    A buffered read waits for all the bytes it asked for, and the socket timeout counts one wait,
+    not the whole: a server that sends one byte every few seconds never trips it. This does."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._sock: socket.socket | None = None
+        self._timer: threading.Timer | None = None
+        self.why: str | None = None
+
+    def attach(self, sock: socket.socket) -> None:
+        """Holds a copy of the socket's handle (dup): TLS wraps the original and lets it go, but a
+        shutdown on the copy still ends the one connection."""
+        with self._lock:
+            self._sock = sock.dup()
+            if self.why:
+                self._cut()
+
+    def timed_out(self) -> bool:
+        return self.why == "timeout"
+
+    def arm(self, seconds: float) -> None:
+        with self._lock:
+            if self._timer is None:
+                self._timer = threading.Timer(max(seconds, 0.0), self.stop, args=("timeout",))
+                self._timer.daemon = True
+                self._timer.start()
+
+    def stop(self, why: str) -> None:
+        with self._lock:
+            if self.why is None:
+                self.why = why
+                self._cut()
+
+    def _cut(self) -> None:
+        if self._sock is not None:
+            with contextlib.suppress(OSError):
+                self._sock.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            if self._sock is not None:
+                with contextlib.suppress(OSError):
+                    self._sock.close()
+                self._sock = None
 
 
 class Fetcher:
@@ -122,7 +199,7 @@ class Fetcher:
         kind we do not read) and for what went wrong (a timeout, a size, an HTTP error)."""
         current = url
         for hops in range(self.config.max_redirects + 1):
-            target = self._target(current)
+            target = await self._target(current)
             await self._check_robots(target)
             hop = await self._request(target, page=True)
             if hop.status in _REDIRECTS:
@@ -148,8 +225,12 @@ class Fetcher:
             f"more than {self.config.max_redirects} redirects",
         )
 
-    def _target(self, url: str) -> Target:
-        return guard.check_target(url, self.config.never_hosts, self._lookup, self._allow)
+    async def _target(self, url: str) -> Target:
+        # `_allow` is the tests' door for a local server; it also lets its port through.
+        ports = None if self._allow is not None else guard.PORTS
+        return await guard.check_target_async(
+            url, self.config.never_hosts, self._lookup, self._allow, ports
+        )
 
     # ---------- politeness ----------
 
@@ -193,7 +274,7 @@ class Fetcher:
         try:
             current = robots_url
             for _ in range(self.config.max_redirects + 1):
-                where = self._target(current)
+                where = await self._target(current)
                 hop = await self._request(where, page=False)
                 if hop.status in _REDIRECTS and hop.location:
                     current = urljoin(where.url, hop.location)
@@ -202,9 +283,16 @@ class Fetcher:
             else:
                 return _Robots(now, None)
         except Refused as refused:
-            if refused.reason in ("never_listed", "credentials_in_address"):
+            if refused.reason in (
+                "never_listed",
+                "credentials_in_address",
+                "timeout",
+                "network_error",
+            ):
+                # The host is down, slow or its certificate is bad: say so, do not call it a
+                # robots.txt we could not read. Nothing is kept: the next try asks again.
                 raise
-            # A refused redirect, a timeout, no answer: the file is unreachable.
+            # A refused redirect or a kind we do not read: the file is unreachable.
             return _Robots(now, None)
         if hop.status in _REDIRECTS:
             return _Robots(now, None)
@@ -224,12 +312,31 @@ class Fetcher:
     # ---------- one request ----------
 
     async def _request(self, target: Target, *, page: bool) -> _Hop:
+        # The turn is held until the thread really ends, also when this is cancelled: the pace
+        # of the host must not run on while a request of ours is still open.
         async with self._turn(target.host):
             self.requests.append(target.url)
             deadline = self._clock() + self.config.total_timeout
-            return await asyncio.to_thread(self._get, target, page, deadline)
+            stop = _Stop()
+            job = asyncio.ensure_future(asyncio.to_thread(self._get, target, page, deadline, stop))
+            try:
+                return await asyncio.shield(job)
+            except asyncio.CancelledError:
+                stop.stop("cancelled")
+                while not job.done():
+                    try:
+                        await asyncio.wait({job})
+                    except asyncio.CancelledError:
+                        continue
+                if not job.cancelled() and job.exception() is None:
+                    left = job.result().path
+                    if left is not None:
+                        left.unlink(missing_ok=True)
+                raise
 
-    def _connection(self, target: Target) -> http.client.HTTPConnection:
+    def _connection(
+        self, target: Target, stop: _Stop, deadline: float
+    ) -> http.client.HTTPConnection:
         cfg = self.config
         conn: http.client.HTTPConnection
         if target.scheme == "https":
@@ -239,22 +346,30 @@ class Fetcher:
         else:
             conn = http.client.HTTPConnection(target.host, target.port, timeout=cfg.connect_timeout)
         ip, port = target.ip, target.port
+        clock = self._clock
 
         def create(
             address: tuple[str, int], timeout: float | None, source: object
         ) -> socket.socket:
             # The name was looked up and checked already. Connect to that address, not the name:
             # a second lookup could answer differently (DNS rebinding).
-            return socket.create_connection((ip, port), timeout)
+            sock = socket.create_connection((ip, port), timeout)
+            # From here the socket is cut at the total deadline, whatever the server does.
+            stop.attach(sock)
+            stop.arm(deadline - clock())
+            return sock
 
         conn._create_connection = create  # type: ignore[attr-defined]
         return conn
 
-    def _get(self, target: Target, page: bool, deadline: float) -> _Hop:
+    def _get(self, target: Target, page: bool, deadline: float, stop: _Stop) -> _Hop:
         cfg = self.config
-        conn = self._connection(target)
+        conn = self._connection(target, stop, deadline)
         try:
             try:
+                conn.connect()
+                if conn.sock is not None:
+                    conn.sock.settimeout(cfg.read_timeout)
                 conn.request(
                     "GET",
                     target.path,
@@ -265,21 +380,14 @@ class Fetcher:
                         "Connection": "close",
                     },
                 )
-                if conn.sock is not None:
-                    conn.sock.settimeout(cfg.read_timeout)
                 response = conn.getresponse()
-            except TimeoutError:
-                raise Refused(
-                    "timeout", "failed", f"{target.host} did not answer in time"
-                ) from None
             except http.client.InvalidURL:
                 raise Refused("refused_address", "failed", "the address cannot be sent") from None
-            except (OSError, http.client.HTTPException, ssl.SSLError) as error:
-                raise Refused(
-                    "network_error",
-                    "failed",
-                    f"{target.host} could not be reached ({type(error).__name__})",
-                ) from None
+            except (OSError, http.client.HTTPException) as error:
+                # Before ValueError: a certificate error is both an OSError and a ValueError.
+                raise self._broke(target, stop, error) from None
+            except (UnicodeError, ValueError):
+                raise Refused("refused_address", "failed", "the address cannot be sent") from None
             status = response.status
             if status in _REDIRECTS:
                 return _Hop(status, response.getheader("Location"))
@@ -291,6 +399,15 @@ class Fetcher:
                     raise Refused(
                         "http_error", "failed", f"{target.host} answered {status}", status
                     )
+            if status >= 400 and not page:
+                return _Hop(status, mime=mime)
+            coding = (response.getheader("Content-Encoding") or "").strip().lower()
+            if coding not in ("", "identity"):
+                # We asked for no compression. A body in a coding we do not undo is not read.
+                raise Refused(
+                    "encoded", "skipped", f"the page comes encoded ({coding[:30]})", status
+                )
+            if page:
                 if mime and mime not in _TEXT_TYPES and mime != _PDF and mime not in _NO_TYPE:
                     raise Refused(
                         "not_text_or_pdf",
@@ -299,47 +416,71 @@ class Fetcher:
                         status,
                     )
                 limit = cfg.pdf_max_bytes if mime == _PDF else cfg.html_max_bytes
-            if status >= 400 and not page:
-                return _Hop(status, mime=mime)
-            length = response.getheader("Content-Length")
-            if length and length.isdigit() and int(length) > limit:
+            length_text = response.getheader("Content-Length")
+            length = int(length_text) if length_text and length_text.isdigit() else None
+            if length is not None and length > limit:
                 raise Refused(
-                    "too_large", "failed", f"the page is {int(length)} bytes, over {limit}", status
+                    "too_large", "failed", f"the page is {length} bytes, over {limit}", status
                 )
-            return self._body(response, conn, page, mime, limit, deadline, status)
+            return self._body(response, conn, stop, page, mime, limit, deadline, status, length)
         finally:
+            stop.close()
             conn.close()
+
+    @staticmethod
+    def _broke(target: Target, stop: _Stop, error: BaseException) -> Refused:
+        """What a failed connection, header or read was: the total time, or the network."""
+        if stop.timed_out() or isinstance(error, TimeoutError):
+            return Refused("timeout", "failed", f"{target.host} did not answer in time")
+        detail = type(error).__name__
+        if isinstance(error, ssl.SSLError):
+            why = getattr(error, "verify_message", None) or getattr(error, "reason", None)
+            detail = f"tls: {why or detail}"[:120]
+        return Refused(
+            "network_error",
+            "failed",
+            f"{target.host} could not be reached ({type(error).__name__})",
+            detail=detail,
+        )
 
     def _body(
         self,
         response: http.client.HTTPResponse,
         conn: http.client.HTTPConnection,
+        stop: _Stop,
         page: bool,
         mime: str,
         limit: int,
         deadline: float,
         status: int,
+        length: int | None,
     ) -> _Hop:
         handle, name = tempfile.mkstemp(prefix="hq-fetch-", dir=self._tmp)
         path = Path(name)
         digest = hashlib.sha256()
         size = 0
-        first = True
+        head = bytearray()
+        kind: str | None = None
         try:
             with os.fdopen(handle, "wb") as out:
                 while True:
                     remaining = deadline - self._clock()
-                    if remaining <= 0:
+                    if remaining <= 0 or stop.why:
                         raise Refused("timeout", "failed", "the page took too long", status)
                     if conn.sock is not None:
                         conn.sock.settimeout(min(self.config.read_timeout, remaining))
                     try:
-                        chunk = response.read(65536)
+                        # read1: what has arrived, not a wait for all 64 KiB.
+                        chunk = response.read1(65536)
                     except TimeoutError:
                         raise Refused(
                             "timeout", "failed", "the page stopped coming", status
                         ) from None
                     except (OSError, http.client.HTTPException):
+                        if stop.timed_out():
+                            raise Refused(
+                                "timeout", "failed", "the page took too long", status
+                            ) from None
                         raise Refused(
                             "network_error", "failed", "the connection broke", status
                         ) from None
@@ -350,17 +491,32 @@ class Fetcher:
                         raise Refused(
                             "too_large", "failed", f"the page is larger than {limit} bytes", status
                         )
-                    if first and page and mime in _NO_TYPE and not _sniff_ok(chunk):
-                        raise Refused(
-                            "not_text_or_pdf", "skipped", "the page is not text or a PDF", status
-                        )
-                    first = False
+                    if page and kind is None:
+                        head += chunk[: _SNIFF - len(head)]
+                        if len(head) >= _SNIFF:
+                            kind = self._decide(bytes(head), mime, status)
                     digest.update(chunk)
                     out.write(chunk)
+            if stop.timed_out():  # cut at the deadline: the end we saw is not the page's
+                raise Refused("timeout", "failed", "the page took too long", status)
+            if length is not None and size < length:
+                raise Refused("network_error", "failed", "the connection broke", status)
+            if page and kind is None:
+                kind = self._decide(bytes(head), mime, status)
         except BaseException:
             path.unlink(missing_ok=True)
             raise
+        if kind == "pdf":
+            mime = _PDF
         return _Hop(status, mime=mime, path=path, size=size, sha256=digest.hexdigest())
+
+    @staticmethod
+    def _decide(head: bytes, mime: str, status: int) -> str:
+        """The first bytes say what the page is, whatever the label. Only HTML, text and PDF."""
+        kind = _sniff(head, mime)
+        if kind is None:
+            raise Refused("not_text_or_pdf", "skipped", "the page is not text or a PDF", status)
+        return kind
 
 
 __all__ = ["Fetched", "Fetcher"]

@@ -87,6 +87,7 @@ UNTITLED = (
 )
 SHORT = page("Örnek Kısa", "<main><p>Merhaba.</p></main>")
 PDF = build_pdf([[Line("Örnek Rapor 2026"), Line(PARAGRAPHS[0]), Line(PARAGRAPHS[1])]])
+ZIP = b"PK\x03\x04" + b"\x14\x00\x06\x00" * 40 + b"word/document.xml"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 ROBOTS = (
     b"User-agent: *\nDisallow: /gizli\n\nUser-agent: newworker\nDisallow: /gizli\nDisallow: /ozel\n"
@@ -107,9 +108,11 @@ class Site:
     seen: list[Seen] = field(default_factory=list)
     robots: tuple[int, bytes] = (200, ROBOTS)
     huge: int = 0
+    robots_delay: float = 0.0
+    scheme: str = "http"
 
     def url(self, path: str, host: str = "ornek-site.test") -> str:
-        return f"http://{host}:{self.port}{path}"
+        return f"{self.scheme}://{host}:{self.port}{path}"
 
     def paths(self) -> list[str]:
         return [s.path for s in self.seen]
@@ -140,6 +143,12 @@ def _routes(site: Site) -> dict[str, Any]:
         "/ic": (302, {"Location": f"http://ornek-ic.test:{site.port}/gizli-ag"}, b""),
         "/metadata": (302, {"Location": "http://169.254.169.254/latest/meta-data/"}, b""),
         "/dosya": (302, {"Location": "file:///etc/passwd"}, b""),
+        "/%C3%BCr%C3%BCnler": html(HOME),  # /ürünler, as a browser sends it
+        "/a%20b": html(HOME),
+        "/zip-ama-html": (200, {"Content-Type": "text/html"}, ZIP),
+        "/pdf-ama-html": (200, {"Content-Type": "text/html"}, PDF),
+        "/pdf-degil": (200, {"Content-Type": "application/pdf"}, b"<html>pdf degil</html>"),
+        "/kodlu": (200, {"Content-Type": "text/html", "Content-Encoding": "gzip"}, b"\x1f\x8b\x08"),
         "/cerez": (200, {"Content-Type": "text/html", "Set-Cookie": "oturum=abc; Path=/"}, HOME),
     }
 
@@ -157,6 +166,8 @@ def _handler(site: Site) -> type[BaseHTTPRequestHandler]:
             path = self.path
             site.seen.append(Seen(path, {k.lower(): v for k, v in self.headers.items()}))
             if path == "/robots.txt":
+                if site.robots_delay:
+                    time.sleep(site.robots_delay)
                 status, body = site.robots
                 return self._send(status, {"Content-Type": "text/plain"}, body)
             if path == "/yavas":
@@ -166,6 +177,33 @@ def _handler(site: Site) -> type[BaseHTTPRequestHandler]:
                 self.end_headers()
                 self.wfile.flush()
                 time.sleep(3)
+                return
+            if path == "/damla-baslik":
+                # The answer's header lines come one at a time, forever, none of them slow.
+                try:
+                    self.wfile.write(b"HTTP/1.1 200 OK\r\n")
+                    for n in range(100):
+                        self.wfile.write(f"X-Damla-{n}: a\r\n".encode())
+                        self.wfile.flush()
+                        time.sleep(0.3)
+                except OSError:
+                    pass
+                self.close_connection = True
+                return
+            if path == "/damla-govde":
+                # A big page that comes one byte at a time, each byte soon after the last.
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", "100000")
+                self.end_headers()
+                try:
+                    for _ in range(100):
+                        self.wfile.write(b"a")
+                        self.wfile.flush()
+                        time.sleep(0.3)
+                except OSError:
+                    pass
+                self.close_connection = True
                 return
             if path == "/devasa":
                 # No Content-Length: the size cap must stop it while it streams.
@@ -202,11 +240,54 @@ def _handler(site: Site) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+def self_signed(folder: Path) -> tuple[Path, Path]:
+    """A certificate no one signed, for 127.0.0.1 and ornek-site.test: the fetcher must say no."""
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "ornek-site.test")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName("ornek-site.test")]), False)
+        .sign(key, hashes.SHA256())
+    )
+    cert_file, key_file = folder / "cert.pem", folder / "key.pem"
+    cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_file.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return cert_file, key_file
+
+
 @contextmanager
-def serving() -> Iterator[Site]:
+def serving(tls_folder: Path | None = None) -> Iterator[Site]:
+    """A site on this machine. With `tls_folder` it speaks https with a self-signed certificate."""
     site = Site(port=0)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(site))
     server.daemon_threads = True
+    if tls_folder is not None:
+        import ssl
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(*self_signed(tls_folder))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        site.scheme = "https"
     site.port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

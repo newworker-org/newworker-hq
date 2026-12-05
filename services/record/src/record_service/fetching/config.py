@@ -37,6 +37,12 @@ class FetchConfig:
     robots_max_bytes: int = 512 * 1024
     min_text_chars: int = 120
 
+    @property
+    def overall_timeout(self) -> float:
+        """The last limit on one whole fetch (every redirect, every pause, robots.txt too)."""
+        hops = self.max_redirects + 1
+        return hops * 2 * (self.total_timeout + self.host_pause) + 10.0
+
 
 _NUMBERS: dict[str, tuple[float, float]] = {
     "connect_timeout": (0.1, 120),

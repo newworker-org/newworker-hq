@@ -13,10 +13,15 @@ never_hosts:
   - linkedin.com
   - instagram.com
 
+# Ports: only 80 (http) and 443 (https) are fetched; an address with any other port is refused
+# (reason refused_address). This is fixed in the code (guard.PORTS), not a setting.
+# Compressed answers are not asked for (Accept-Encoding: identity); one that comes back encoded
+# anyway ends as skipped, reason encoded.
+
 # Seconds.
 connect_timeout: 5
 read_timeout: 15        # one wait for the next bytes
-total_timeout: 45       # the whole request, redirects not counted (each hop has its own)
+total_timeout: 45       # the whole request, headers and body together, redirects not counted (each hop has its own); the socket is cut at this time
 host_pause: 2           # at most one request to one host every this many seconds
 robots_keep: 900        # how long a host's robots.txt is kept
 max_redirects: 5

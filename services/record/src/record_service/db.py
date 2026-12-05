@@ -29,6 +29,9 @@ WORKERS = ("parser", "fetcher")
 """The record service's two workers. The database lets it take only their tasks."""
 
 READABLE = ("received", "failed")
+FETCH_KEYS = ("reason", "detail", "http_status", "final_url", "content_type", "duplicate_of")
+"""What a fetch writes in `record.meta`. A new attempt clears them first, so a stale status or
+reason of an earlier failed attempt never stands beside the new outcome."""
 """A record in one of these states waits to be read. Any later state means it was read, or
 sorted, or moved: reading it again would set it back."""
 
@@ -499,7 +502,7 @@ class Data:
                         """update public.record
                               set storage_key = $3, sha256 = $4, bytes = $5, mime = $6,
                                   title = $7, fetched_at = now(),
-                                  meta = meta || $8::jsonb
+                                  meta = (meta - $10::text[]) || $8::jsonb
                             where id = $1 and brain_id = $2 and state = any($9::text[])""",
                         record_id,
                         brain,
@@ -510,6 +513,7 @@ class Data:
                         title,
                         json.dumps(meta, ensure_ascii=False),
                         list(READABLE),
+                        list(FETCH_KEYS),
                     )
             except asyncpg.UniqueViolationError:
                 found = await conn.fetchval(
@@ -546,7 +550,7 @@ class Data:
             await _end_ours(conn, task, "done" if state == "skipped" else "failed", handover)
             await conn.execute(
                 """update public.record
-                      set state = $3, meta = meta || $4::jsonb,
+                      set state = $3, meta = (meta - $8::text[]) || $4::jsonb,
                           mime = coalesce($5, mime), bytes = coalesce($6, bytes),
                           fetched_at = now()
                     where id = $1 and brain_id = $2 and state = any($7::text[])""",
@@ -557,6 +561,7 @@ class Data:
                 mime,
                 size,
                 list(READABLE),
+                list(FETCH_KEYS),
             )
 
     async def write_failure(

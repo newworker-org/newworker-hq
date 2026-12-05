@@ -20,7 +20,7 @@ NEVER = DEFAULT_NEVER
         "224.0.0.1", "239.255.255.250", "240.0.0.1", "255.255.255.255",
         "::1", "::", "fe80::1", "fc00::1", "fd00:ec2::254", "ff02::1", "ff05::2",
         "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::ffff:169.254.169.254",
-        "64:ff9b::a00:1", "2002:7f00:1::1", "2001::1", "2001:db8::1",
+        "64:ff9b::a00:1", "2002:7f00:1::1", "2001::1", "2001:db8::1", "fec0::1", "feff::1",
     ],
 )  # fmt: skip
 def test_an_address_inside_is_blocked(address: str) -> None:
@@ -53,11 +53,11 @@ def test_one_bad_address_among_good_ones_refuses_the_name() -> None:
 
 def test_a_public_name_passes_and_the_connection_goes_to_the_checked_address() -> None:
     target = guard.check_target(
-        "https://Ornek-Firma.test:8443/a/b?x=1#bolum", NEVER, lookup_to("93.184.216.34")
+        "https://Ornek-Firma.test:443/a/b?x=1#bolum", NEVER, lookup_to("93.184.216.34")
     )
-    assert (target.host, target.port, target.ip) == ("ornek-firma.test", 8443, "93.184.216.34")
+    assert (target.host, target.port, target.ip) == ("ornek-firma.test", 443, "93.184.216.34")
     assert target.path == "/a/b?x=1"
-    assert target.url == "https://Ornek-Firma.test:8443/a/b?x=1"
+    assert target.url == "https://Ornek-Firma.test:443/a/b?x=1"
 
 
 @pytest.mark.parametrize(
@@ -123,3 +123,71 @@ def test_a_name_that_does_not_resolve_is_a_failure_not_a_crash() -> None:
     with pytest.raises(Refused) as caught:
         guard.check_target("https://ornek-yok.test/", NEVER, nothing)
     assert (caught.value.reason, caught.value.state) == ("network_error", "failed")
+
+
+@pytest.mark.parametrize("dot", ["。", "．", "｡", "."])
+@pytest.mark.parametrize("name", ["linkedin.com", "www.instagram.com"])
+def test_a_trailing_dot_of_any_kind_does_not_get_past_the_never_list(dot: str, name: str) -> None:
+    with pytest.raises(Refused) as caught:
+        guard.check_url(f"https://{name}{dot}/in/x", NEVER)
+    assert (caught.value.reason, caught.value.state) == ("never_listed", "skipped")
+
+
+def test_a_dot_inside_the_name_written_as_a_full_stop_is_a_dot() -> None:
+    with pytest.raises(Refused) as caught:
+        guard.check_url("https://linkedin。com/", NEVER)
+    assert caught.value.reason == "never_listed"
+
+
+@pytest.mark.parametrize(
+    ("url", "path"),
+    [
+        ("https://ornek.test/ürünler", "/%C3%BCr%C3%BCnler"),
+        ("https://ornek.test/şişe?ara=çay", "/%C5%9Fi%C5%9Fe?ara=%C3%A7ay"),
+        ("https://ornek.test/a b/c", "/a%20b/c"),
+        ("https://ornek.test/a%20b/%C3%BC?q=%C3%BC", "/a%20b/%C3%BC?q=%C3%BC"),
+        ("https://ornek.test/yüzde%/50", "/y%C3%BCzde%25/50"),
+        ("https://ornek.test/?q=a b", "/?q=a%20b"),
+        ("https://ornek.test", "/"),
+    ],
+)  # fmt: skip
+def test_the_path_and_query_are_made_ascii_and_kept_encoded_as_they_are(
+    url: str, path: str
+) -> None:
+    target = guard.check_target(url, NEVER, lookup_to("93.184.216.34"))
+    assert target.path == path
+    target.path.encode("ascii")
+
+
+def test_a_path_that_cannot_be_sent_is_refused_not_a_crash() -> None:
+    with pytest.raises(Refused) as caught:
+        guard.check_target("https://ornek.test/\ud800", NEVER, lookup_to("93.184.216.34"))
+    assert (caught.value.reason, caught.value.state) == ("refused_address", "failed")
+
+
+@pytest.mark.parametrize(
+    "url", ["http://ornek.test:8080/", "https://ornek.test:8443/", "http://ornek.test:22/"]
+)
+def test_only_ports_80_and_443_are_fetched(url: str) -> None:
+    with pytest.raises(Refused) as caught:
+        guard.check_target(url, NEVER, lookup_to("93.184.216.34"))
+    assert (caught.value.reason, caught.value.state) == ("refused_address", "failed")
+    for fine in ("http://ornek.test/", "http://ornek.test:80/", "https://ornek.test:443/"):
+        guard.check_target(fine, NEVER, lookup_to("93.184.216.34"))
+
+
+def test_the_lookup_runs_off_the_event_loop() -> None:
+    import asyncio
+    import threading
+
+    seen: list[threading.Thread] = []
+
+    def lookup(host: str, port: int) -> list[str]:
+        seen.append(threading.current_thread())
+        return ["93.184.216.34"]
+
+    async def go() -> None:
+        await guard.check_target_async("https://ornek.test/", NEVER, lookup)
+
+    asyncio.run(go())
+    assert seen and seen[0] is not threading.main_thread()

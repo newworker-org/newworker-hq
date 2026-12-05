@@ -2,6 +2,7 @@
 and what each outcome leaves on the record. Signed in as hq_record. No test reaches the internet:
 every name goes to a local server, and only its address is let through the guard."""
 
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -346,3 +347,134 @@ async def test_the_article_text_is_what_is_read_not_the_page(h: Harness) -> None
         passages = await passages_of(record)
         body = " ".join(p["body"] for p in passages)
         assert "Dağıtım" in body and "İletişim" not in body
+
+
+@in_db
+async def test_the_same_content_written_by_a_second_record_at_the_same_time_is_a_duplicate(
+    h: Harness,
+) -> None:
+    """The unique (brain_id, sha256) is what holds when two fetches race: the one that comes
+    second is told which record has the content, and writes nothing."""
+    brain = await h.brain()
+    first = await h.drop(brain, "örnek.html", HOME)
+    sha = hashlib.sha256(HOME).hexdigest()
+    second = await h.placeholder(brain, "https://ornek-site.test/kopya")
+    task_id = await h.task(brain, second, worker="fetcher")
+    task = await h.data.take_task(30)
+    assert task is not None and task.id == task_id
+    found = await h.data.write_fetched(
+        task,
+        second,
+        storage_key=f"raw/{brain}/{sha}",
+        sha256=sha,
+        size=len(HOME),
+        mime="text/html",
+        title="https://ornek-site.test/kopya",
+        meta={"http_status": 200},
+    )
+    assert found == first
+    row = await record_row(second)
+    assert (row["state"], row["sha256"], row["storage_key"]) == ("received", None, None)
+    assert "http_status" not in meta(row)
+
+
+@in_db
+async def test_a_lease_lost_in_the_middle_of_a_fetch_stops_it_and_writes_nothing(
+    h: Harness,
+) -> None:
+    with serving() as site:
+        brain = await h.brain()
+        record = await h.placeholder(brain, site.url("/damla-govde"))
+        task_id = await h.task(brain, record, worker="fetcher")
+        tmp = h.store.root.parent / "fetching-lost"
+        tmp.mkdir()
+        fetcher = local_fetcher(tmp, read_timeout=5.0, total_timeout=30.0)
+        runner = h.runner(fetcher=fetcher, beat_seconds=0.2)
+        work = asyncio.create_task(runner.run_once())
+        for _ in range(100):
+            if await beat_of(task_id) and any(p == "/damla-govde" for p in site.paths()):
+                break
+            await asyncio.sleep(0.05)
+        # Another runner took the task: its take counts one more attempt.
+        await owner("update task set attempts = attempts + 1 where id = $1", task_id)
+        assert await asyncio.wait_for(work, 15)
+        row = await record_row(record)
+        assert (row["state"], row["storage_key"], row["sha256"]) == ("received", None, None)
+        assert [(s["verb"], s["state"]) for s in await steps_of(task_id)] == [("stopped", "failed")]
+        assert (await task_row(task_id))["state"] == "running"  # the other runner's now
+        assert list(tmp.iterdir()) == []  # no temp file left
+        assert not fetcher._host_lock["ornek-site.test"].locked()
+
+
+@in_db
+async def test_a_fetch_that_hangs_is_stopped_by_the_backstop_and_fails_as_a_timeout(
+    h: Harness,
+) -> None:
+    class Hangs:
+        async def fetch(self, url: str) -> Any:
+            await asyncio.sleep(60)
+
+    brain = await h.brain()
+    record = await h.placeholder(brain, "https://ornek-site.test/")
+    task_id = await h.task(brain, record, worker="fetcher")
+    runner = h.runner(fetcher=Hangs())  # type: ignore[arg-type]
+    runner.fetch_limit = 0.5
+    assert await asyncio.wait_for(runner.run_once(), 10)
+    row = await record_row(record)
+    assert (row["state"], meta(row)["reason"]) == ("failed", "timeout")
+    assert (await task_row(task_id))["state"] == "failed"
+
+
+@in_db
+async def test_a_new_attempt_clears_what_an_earlier_failed_attempt_wrote(h: Harness) -> None:
+    with serving() as site:
+        brain = await h.brain()
+        # An earlier attempt failed with a status, a reason and a detail.
+        record = await h.placeholder(brain, site.url("/"))
+        await owner(
+            "update record set state = 'failed', "
+            'meta = \'{"reason": "http_error", "http_status": 503, "detail": "x"}\' '
+            "where id = $1",
+            record,
+        )
+        await h.task(brain, record, worker="fetcher")
+        assert await h.runner(fetcher=local_fetcher()).run_once()
+        got = meta(await record_row(record))
+        assert got["http_status"] == 200
+        assert "reason" not in got and "detail" not in got
+        # The same for an attempt that ends without a status at all.
+        other = await h.placeholder(brain, site.url("/ozel"))
+        await owner(
+            "update record set state = 'failed', "
+            'meta = \'{"reason": "http_error", "http_status": 503}\' where id = $1',
+            other,
+        )
+        await h.task(brain, other, worker="fetcher")
+        assert await h.runner(fetcher=local_fetcher()).run_once()
+        got = meta(await record_row(other))
+        assert got["reason"] == "robots" and "http_status" not in got
+
+
+@in_db
+async def test_a_page_labelled_html_that_is_a_zip_is_skipped_as_not_text_or_pdf(
+    h: Harness,
+) -> None:
+    with serving() as site:
+        _, record, _ = await fetch(h, site, "/zip-ama-html")
+        row = await record_row(record)
+        assert (row["state"], meta(row)["reason"]) == ("skipped", "not_text_or_pdf")
+        assert row["storage_key"] is None
+
+
+@in_db
+async def test_a_down_host_fails_as_a_network_error_and_not_as_robots(h: Harness) -> None:
+    import socket
+
+    with serving() as site:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            shut = probe.getsockname()[1]
+        brain = await h.brain()
+        _, record, _ = await fetch_in(h, site, brain, f"http://ornek-site.test:{shut}/")
+        row = await record_row(record)
+        assert (row["state"], meta(row)["reason"]) == ("failed", "network_error")

@@ -3,6 +3,8 @@ time, and what is kept. The guard is real; only the local server's address is le
 
 import asyncio
 import hashlib
+import socket
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -338,5 +340,169 @@ def test_a_name_that_is_not_found_is_a_failure(tmp_path: Path) -> None:
         fetcher = Fetcher(FetchConfig(host_pause=0), lookup=nothing, tmp_dir=tmp_path)
         gone = await refused(fetcher, "http://ornek-yok.test/")
         assert (gone.reason, gone.state) == ("network_error", "failed")
+
+    run(go)
+
+
+# ---------- the total time, also against a server that drips ----------
+
+
+def test_a_page_that_drips_its_header_lines_stops_at_the_total_time(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        fetcher = local_fetcher(tmp_path, read_timeout=1.0, total_timeout=2.0)
+        began = time.monotonic()
+        gone = await refused(fetcher, site.url("/damla-baslik"))
+        assert (gone.reason, gone.state) == ("timeout", "failed")
+        assert time.monotonic() - began < 5
+        assert list(tmp_path.iterdir()) == []
+
+    run(go)
+
+
+def test_a_page_that_drips_its_body_a_byte_at_a_time_stops_at_the_total_time(
+    tmp_path: Path,
+) -> None:
+    async def go(site: Site) -> None:
+        fetcher = local_fetcher(tmp_path, read_timeout=1.0, total_timeout=2.0)
+        began = time.monotonic()
+        gone = await refused(fetcher, site.url("/damla-govde"))
+        assert (gone.reason, gone.state) == ("timeout", "failed")
+        assert time.monotonic() - began < 5
+        assert list(tmp_path.iterdir()) == []
+
+    run(go)
+
+
+# ---------- addresses that are not ASCII ----------
+
+
+def test_a_path_with_turkish_letters_or_a_space_is_sent_percent_encoded(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        fetcher = local_fetcher(tmp_path)
+        for url, sent in (
+            (site.url("/ürünler"), "/%C3%BCr%C3%BCnler"),
+            (site.url("/a b"), "/a%20b"),
+            (site.url("/%C3%BCr%C3%BCnler"), "/%C3%BCr%C3%BCnler"),
+        ):
+            (await fetcher.fetch(url)).path.unlink()
+            assert sent in site.paths()
+            site.seen.clear()
+
+    run(go)
+
+
+# ---------- a host that is down is not a robots.txt we could not read ----------
+
+
+def test_a_closed_port_ends_as_a_network_error_not_robots(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            shut = probe.getsockname()[1]
+        gone = await refused(local_fetcher(tmp_path), f"http://ornek-site.test:{shut}/")
+        assert (gone.reason, gone.state) == ("network_error", "failed")
+
+    run(go)
+
+
+def test_a_robots_txt_that_never_answers_ends_as_a_timeout_not_robots(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        site.robots_delay = 3.0
+        fetcher = local_fetcher(tmp_path, read_timeout=0.5, total_timeout=1.0)
+        gone = await refused(fetcher, site.url("/"))
+        assert (gone.reason, gone.state) == ("timeout", "failed")
+        assert site.paths() == ["/robots.txt"]
+
+    run(go)
+
+
+def test_a_robots_txt_server_error_still_means_robots(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        site.robots = (500, b"hata")
+        gone = await refused(local_fetcher(tmp_path), site.url("/"))
+        assert (gone.reason, gone.state) == ("robots", "skipped")
+
+    run(go)
+
+
+def test_a_bad_certificate_ends_as_a_network_error_with_the_detail(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        gone = await refused(local_fetcher(tmp_path), site.url("/"))
+        assert (gone.reason, gone.state) == ("network_error", "failed")
+        assert gone.detail is not None and gone.detail.startswith("tls:")
+        assert site.seen == []
+
+    (tmp_path / "tls").mkdir()
+    with serving(tmp_path / "tls") as site:
+        asyncio.run(go(site))
+
+
+# ---------- what is on the other end ----------
+
+
+def test_a_page_labelled_html_that_is_a_zip_or_an_office_file_is_skipped(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        gone = await refused(local_fetcher(tmp_path), site.url("/zip-ama-html"))
+        assert (gone.reason, gone.state) == ("not_text_or_pdf", "skipped")
+        assert list(tmp_path.iterdir()) == []
+
+    run(go)
+
+
+def test_a_pdf_labelled_html_is_taken_as_a_pdf_and_a_false_pdf_is_skipped(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        fetcher = local_fetcher(tmp_path)
+        got = await fetcher.fetch(site.url("/pdf-ama-html"))
+        got.path.unlink()
+        assert got.mime == "application/pdf"
+        gone = await refused(fetcher, site.url("/pdf-degil"))
+        assert (gone.reason, gone.state) == ("not_text_or_pdf", "skipped")
+
+    run(go)
+
+
+def test_an_encoded_answer_is_skipped_and_identity_is_what_we_ask_for(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        gone = await refused(local_fetcher(tmp_path), site.url("/kodlu"))
+        assert (gone.reason, gone.state) == ("encoded", "skipped")
+        assert site.seen[-1].headers["accept-encoding"] == "identity"
+
+    run(go)
+
+
+# ---------- the port ----------
+
+
+def test_another_port_is_refused_without_the_test_door(tmp_path: Path) -> None:
+    async def go(site: Site) -> None:
+        fetcher = Fetcher(FetchConfig(host_pause=0), lookup=lambda h, p: ["93.184.216.34"])
+        gone = await refused(fetcher, "http://ornek-site.test:8080/")
+        assert (gone.reason, gone.state) == ("refused_address", "failed")
+
+    run(go)
+
+
+# ---------- a fetch that is cancelled ----------
+
+
+def test_a_cancelled_fetch_leaves_no_file_and_keeps_the_host_turn_until_it_ends(
+    tmp_path: Path,
+) -> None:
+    async def go(site: Site) -> None:
+        fetcher = local_fetcher(tmp_path, read_timeout=5.0, total_timeout=20.0)
+        job = asyncio.ensure_future(fetcher.fetch(site.url("/damla-govde")))
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if any(p.startswith("/damla-govde") for p in site.paths()) and list(tmp_path.iterdir()):
+                break
+        assert list(tmp_path.iterdir()), "the body should be coming by now"
+        job.cancel()
+        began = time.monotonic()
+        with pytest.raises(asyncio.CancelledError):
+            await job
+        assert time.monotonic() - began < 3  # the thread was cut, not waited out
+        assert list(tmp_path.iterdir()) == []
+        lock = fetcher._host_lock["ornek-site.test"]
+        assert not lock.locked()  # the turn is let go only once the thread ended
 
     run(go)

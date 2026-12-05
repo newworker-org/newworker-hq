@@ -134,6 +134,8 @@ class Runner:
         # One fetcher for the life of the runner: it keeps robots.txt files and the pace of each
         # host. The pace holds per process; v1 runs one record container.
         self.fetcher = fetcher or Fetcher(settings.fetch)
+        self.fetch_limit = settings.fetch.overall_timeout
+        """The last limit on one whole fetch, in seconds (tests set it short)."""
         self.storage = storage
         self.settings = settings
         self.child_command = tuple(child_command)
@@ -255,7 +257,14 @@ class Runner:
         try:
             await asyncio.wait({job, waiting}, return_when=asyncio.FIRST_COMPLETED)
             if lost:
+                got = (
+                    job.result()
+                    if job.done() and not job.cancelled() and not job.exception()
+                    else None
+                )
                 await _cancel(job)
+                if isinstance(got, Fetched):  # it finished as the lease went: the file is ours
+                    got.path.unlink(missing_ok=True)
                 await self.data.add_step(
                     task,
                     kind="note",
@@ -310,7 +319,7 @@ class Runner:
         target = url[:_TARGET_MAX]
         started = time.monotonic()
         try:
-            fetched = await self._under_beat(task, target, self.fetcher.fetch(url))
+            fetched = await self._under_beat(task, target, self._fetch_within(url))
         except Refused as refused:
             ms = int((time.monotonic() - started) * 1000)
             await self._stop(task, record.id, target, refused, ms)
@@ -325,10 +334,20 @@ class Runner:
             # Fetched and kept: now the same step a dropped file goes through.
             await self._parse(task)
 
+    async def _fetch_within(self, url: str) -> Fetched:
+        """The fetch, with a last limit on all of it. The socket is cut at each request's total
+        time already; this is the backstop if anything else (a lookup, a pause) holds it."""
+        try:
+            return await asyncio.wait_for(self.fetcher.fetch(url), self.fetch_limit)
+        except TimeoutError:
+            raise Refused("timeout", "failed", "the fetch took too long") from None
+
     async def _stop(
         self, task: Task, record_id: str, target: str, refused: Refused, ms: int
     ) -> None:
         meta: dict[str, object] = {"reason": refused.reason}
+        if refused.detail:
+            meta["detail"] = refused.detail
         if refused.status is not None:
             meta["http_status"] = refused.status
         state: Literal["skipped", "failed"] = "skipped" if refused.state == "skipped" else "failed"
@@ -360,7 +379,10 @@ class Runner:
         other = await self.data.find_duplicate(task, record.id, fetched.sha256)
         if other is None:
             key = raw_key(task.brain_id, fetched.sha256)
-            await asyncio.to_thread(self.storage.put_file, key, fetched.path)
+            # A big file takes a while to send: the beat goes on meanwhile.
+            await self._under_beat(
+                task, target, asyncio.to_thread(self.storage.put_file, key, fetched.path)
+            )
             other = await self.data.write_fetched(
                 task,
                 record.id,
