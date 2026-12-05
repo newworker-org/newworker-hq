@@ -1,5 +1,5 @@
 // pnpm deck:fonts   writes src/deck/fonts-data.ts from the @fontsource packages.
-// Only Archivo and Chivo Mono, weights 400 and 500, Latin and Latin Extended (Turkish needs both).
+// Only Archivo 400 and 500 and Chivo Mono 400 (the only weights the deck uses), Latin and Latin Extended (Turkish needs both).
 // Run it again only when the packages change. A test checks that the file is current.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -51,20 +51,6 @@ export const FONT_FILES = [
     weight: 400,
     pkg: "chivo-mono",
     file: "chivo-mono-latin-ext-400-normal.woff2",
-    range: "ext",
-  },
-  {
-    family: "Chivo Mono",
-    weight: 500,
-    pkg: "chivo-mono",
-    file: "chivo-mono-latin-500-normal.woff2",
-    range: "latin",
-  },
-  {
-    family: "Chivo Mono",
-    weight: 500,
-    pkg: "chivo-mono",
-    file: "chivo-mono-latin-ext-500-normal.woff2",
     range: "ext",
   },
 ] as const;

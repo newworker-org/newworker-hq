@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildFontsModule } from "../../src/cli/deck-fonts.js";
+import { photoOk } from "../../src/deck/fixed.js";
 import { loadFixed } from "../../src/deck/fixed-file.js";
 import { renderDeck } from "../../src/deck/render.js";
 import { at, DECK_DIR, sample } from "./helpers.js";
@@ -61,7 +62,7 @@ describe("renderDeck", () => {
       s.firstTeam.person.verb,
       s.firstTeam.person.text,
       ...s.firstTeam.shifts.flatMap((x) => [x.label, x.today, x.with]),
-      ...s.partners,
+      ...s.partners.map((p) => p.name),
     ];
     for (const w of words) expect(body, w).toContain(w);
     for (const n of [s.cover.pages, s.cover.records, s.cover.links])
@@ -108,17 +109,70 @@ describe("renderDeck", () => {
     for (const m of h.matchAll(/border-radius:([^;"}]+)/g)) expect(m[1]).toBe("50%");
   });
 
-  it("embeds the fonts it uses, Archivo and Chivo Mono, 400 and 500 only", () => {
+  it("embeds only the fonts it uses: Archivo 400 and 500, Chivo Mono 400", () => {
     const h = html();
     expect(h).toContain('font-family:"Archivo"');
     expect(h).toContain('font-family:"Chivo Mono"');
     expect(h).not.toMatch(/font-weight:\s*(600|700|800|900|bold)/);
+    expect(h).not.toMatch(/font-family:"Chivo Mono";font-style:normal;font-weight:500/);
   });
 
   it("refuses a photograph that is not inside the file", () => {
     const f = fixed();
-    at(f.team.people, 0).photo = "team/alp.jpg";
+    at(f.team.people, 0).photo = "team/ornek.jpg";
     expect(() => renderDeck(sample(), f, { brainId: BRAIN })).toThrow(/data URL/);
+  });
+
+  it("refuses a photograph value that could leave the style attribute or the folder", () => {
+    for (const bad of [
+      'data:image/png;base64,AAAA");background:url(https://evil.test/x)',
+      "data:image/png;base64,AAAA)}</style><script>x</script>",
+      "data:image/svg+xml;base64,AAAA",
+      "../secret.jpg",
+      "team/../../secret.jpg",
+      "/etc/passwd",
+      "https://evil.test/a.jpg",
+    ]) {
+      expect(photoOk(bad), bad).toBe(false);
+    }
+    expect(photoOk("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==")).toBe(true);
+    expect(photoOk("team/ornek.jpg")).toBe(true);
+    const f = fixed();
+    at(f.team.people, 0).photo = 'data:image/png;base64,AAAA");background:url(https://evil.test/x)';
+    expect(() => renderDeck(sample(), f, { brainId: BRAIN })).toThrow();
+  });
+
+  it("makes no element and no outside request out of hostile text in any string slot", () => {
+    const payloads = [
+      "<script>x</script>",
+      "</style><b>x</b>",
+      "url(https://evil.test/a)",
+      '"><img src=//e.test/a>',
+      "<svg onload=x>",
+      "&lt;i&gt;&amp;",
+    ];
+    let k = 0;
+    const hostile = (v: unknown, key: string): unknown => {
+      if (typeof v === "string") {
+        return key === "claims" || key === "code" || /^[0-9a-f-]{36}$/.test(v)
+          ? v
+          : (payloads[k++ % payloads.length] as string).slice(0, 12).padEnd(12, "x");
+      }
+      if (Array.isArray(v)) return v.map((x) => hostile(x, key));
+      if (v && typeof v === "object")
+        return Object.fromEntries(Object.entries(v).map(([a, b]) => [a, hostile(b, a)]));
+      return v;
+    };
+    const bad = hostile(sample(), "") as ReturnType<typeof sample>;
+    const tags = (h: string) => (h.match(/<[a-zA-Z][a-zA-Z0-9]*/g) ?? []).length;
+    const out = renderDeck(bad, fixed(), { brainId: BRAIN });
+    expect(tags(out)).toBe(tags(html()));
+    expect(out).not.toMatch(/<(script|img|link|iframe|object|embed)\b/i);
+    expect(out).not.toMatch(/\s(src|href|srcset|action|style)="[^"]*(https?:|\/\/)/i);
+    // text that says "url(https://...)" is inert; a url( inside a style or an attribute is not
+    const code = [...out.matchAll(/<style>[\s\S]*?<\/style>|\sstyle="[^"]*"/g)].map((m) => m[0]);
+    for (const c of code)
+      for (const m of c.matchAll(/url\(([^)]{0,30})/g)) expect(m[1]).toMatch(/^data:/);
   });
 
   it("keeps the embedded fonts current with the @fontsource files", () => {

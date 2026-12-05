@@ -64,7 +64,7 @@
   "engine": {
     "section": "ÖRNEK ",
     "word": "Örnek 37",
-    "version": "1.0",
+    "version": "2.1",
     "title": "Örnek metin 38, örnek cümle için örnek sözc",
     "text": "Örnek metin 39, örnek cümle için örnek sözcükler.",
     "steps": [
@@ -105,7 +105,7 @@
           {
             "label": "Örnek 58",
             "value": "Örnek 59",
-            "bar": 0.02,
+            "bar": 0.04,
             "hero": true
           },
           {
@@ -116,7 +116,7 @@
           {
             "label": "ÖRNEK 62",
             "value": "Örnek 63",
-            "bar": 0.2
+            "bar": 0.3
           }
         ]
       },
@@ -126,7 +126,7 @@
           {
             "label": "Örnek 65",
             "value": "Örnek 66",
-            "bar": 0.976,
+            "bar": 0.9,
             "hero": true
           },
           {
@@ -137,7 +137,7 @@
           {
             "label": "ÖRNEK 69",
             "value": "Örnek 70",
-            "bar": 0.926
+            "bar": 0.7
           }
         ]
       },
@@ -153,12 +153,12 @@
           {
             "label": "ÖRNEK 74",
             "value": "ÖRNEK ",
-            "bar": 0.012
+            "bar": 0.02
           },
           {
             "label": "ÖRNEK 76",
             "value": "ÖRNEK ",
-            "bar": 0.008
+            "bar": 0.015
           }
         ]
       },
@@ -168,7 +168,7 @@
           {
             "label": "Örnek 79",
             "value": "Örnek 80",
-            "bar": 0.012,
+            "bar": 0.03,
             "hero": true
           },
           {
@@ -179,7 +179,7 @@
           {
             "label": "ÖRNEK 83",
             "value": "Örnek 84",
-            "bar": 0.5
+            "bar": 0.6
           }
         ]
       }
@@ -270,6 +270,7 @@
     "title": "Örnek 136",
     "lead": "Örnek metin 137, örnek cümle için örnek sözcükler.",
     "brainLabel": "ÖRNEK ",
+    "brainSuffix": "Örnek",
     "brainTeam": {
       "name": "Örnek 139",
       "text": "Örnek 140"

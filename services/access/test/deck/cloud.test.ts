@@ -8,7 +8,7 @@ const AREAS = [
   { area: "D", count: 120 },
   { area: "B", count: 110 },
   { area: "F", count: 30 },
-  { area: "I", count: 60 },
+  { area: "I", count: 64 },
   { area: "P", count: 25 },
   { area: "H", count: 18 },
 ];
@@ -17,7 +17,7 @@ const ID = "4a1b2c3d-0000-4000-8000-000000000001";
 describe("the cover cloud", () => {
   it("is the same for the same Brain, byte for byte", () => {
     expect(cloudInner(AREAS, { brainId: ID })).toBe(cloudInner(AREAS, { brainId: ID }));
-    expect(networkInner(386, { brainId: ID })).toBe(networkInner(386, { brainId: ID }));
+    expect(networkInner(412, { brainId: ID })).toBe(networkInner(412, { brainId: ID }));
   });
 
   it("does not use Math.random", () => {
@@ -51,6 +51,24 @@ describe("the cover cloud", () => {
     const out = cloudInner([{ area: "H", count: 40 }], { brainId: ID });
     expect(out).toContain(AREA_COLORS.company.H);
     expect(out).not.toContain(AREA_COLORS.company.D);
+  });
+
+  it("is full: many dots, with the lines fainter than the dots", () => {
+    const out = cloudInner(AREAS, { brainId: ID });
+    const dots = (out.match(/h0/g) ?? []).length;
+    expect(dots).toBeGreaterThan(8000);
+    // a small Brain still looks full
+    const small = cloudInner(
+      AREAS.map((a) => ({ ...a, count: 3 })),
+      { brainId: ID },
+    );
+    expect((small.match(/h0/g) ?? []).length).toBeGreaterThan(6000);
+    // every area shows in its own colour
+    for (const c of Object.values(AREA_COLORS.company)) expect(out).toContain(c);
+    // the yellow cloud is dots first
+    const y = networkInner(412, { brainId: ID });
+    expect((y.match(/<circle/g) ?? []).length).toBeGreaterThan(140);
+    expect(out.length).toBeLessThan(300_000);
   });
 
   it("draws nothing for an area with no things", () => {

@@ -12,7 +12,7 @@ import { z } from "zod";
 export const MAX = {
   companyName: 16,
   host: 40,
-  areaLabel: 20,
+  areaLabel: 22,
   areaShort: 14,
   worldTag: 32,
   worldText: 180,
@@ -116,11 +116,13 @@ export const SlotsSchema = z
         .array(z.object({ name: text(MAX.memoryName), note: text(MAX.memoryNote) }))
         .min(3)
         .max(5),
+      /** A fact: its words rest on the claims that closed and that now hold. */
       stale: z.object({
         question: text(MAX.staleQuestion),
         closedLabel: text(MAX.staleLabel),
         closedText: text(MAX.staleText),
         currentText: text(MAX.staleText),
+        claims,
       }),
     }),
     // 10
@@ -152,7 +154,7 @@ export const SlotsSchema = z
         .length(3),
     }),
     // 13
-    partners: z.array(text(MAX.partner)).length(3),
+    partners: z.array(z.object({ name: text(MAX.partner), claims })).length(3),
   })
   .superRefine((s, ctx) => {
     const seen = new Set<string>();
@@ -197,6 +199,8 @@ export function claimIds(s: Slots): string[] {
     ...s.world.line.claims,
     ...s.answer.items.flatMap((i) => i.claims),
     ...s.answer.unknown.claims,
+    ...s.memory.stale.claims,
+    ...s.partners.flatMap((p) => p.claims),
   ];
   return [...new Set(all)];
 }

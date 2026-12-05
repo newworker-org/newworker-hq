@@ -49,6 +49,7 @@ export function fullSlots(): Slots {
   s.memory.goes = s.memory.goes.map(() => ({ name: w(MAX.memoryName), note: w(MAX.memoryNote) }));
   s.memory.stays = s.memory.stays.map(() => ({ name: w(MAX.memoryName), note: w(MAX.memoryNote) }));
   s.memory.stale = {
+    claims: s.memory.stale.claims,
     question: w(MAX.staleQuestion),
     closedLabel: w(MAX.staleLabel, true),
     closedText: w(MAX.staleText),
@@ -67,7 +68,7 @@ export function fullSlots(): Slots {
     today: w(MAX.shiftToday),
     with: w(MAX.shiftWith),
   }));
-  s.partners = [w(MAX.partner, true), w(MAX.partner, true), w(MAX.partner, true)];
+  s.partners = s.partners.map((p) => ({ ...p, name: w(MAX.partner, true) }));
   return s;
 }
 

@@ -48,6 +48,8 @@ export type CloudOptions = {
   mono?: string;
   /** 1 is the cover. Smaller draws fewer dots, for the small windows. */
   density?: number;
+  /** Multiplies the size of every dot and line, for the small windows. Default 1. */
+  grow?: number;
 };
 
 // How a code is drawn. Own-Brain codes borrow the form of the company area with the same colour.
@@ -56,13 +58,18 @@ const ROLE: Record<"company" | "own", Record<string, Role>> = {
   company: { P: "hub", D: "fan", B: "field", I: "nodes", H: "net", F: "scatter" },
   own: { R: "hub", D: "fan", O: "field", M: "nodes", Y: "net", C: "scatter", L: "scatter" },
 };
-const CAP: Record<Role, number> = {
-  hub: 110,
-  fan: 1400,
-  field: 2600,
-  nodes: 300,
-  net: 80,
-  scatter: 700,
+/**
+ * How many dots a part gets: `per` for each thing in the area, but never fewer than `floor` (so a
+ * small Brain still looks full) and never more than `cap`. The dots come first; lines are a faint
+ * second layer.
+ */
+const DOTS: Record<Role, { per: number; floor: number; cap: number }> = {
+  hub: { per: 8, floor: 260, cap: 400 },
+  fan: { per: 34, floor: 3600, cap: 4800 },
+  field: { per: 34, floor: 3200, cap: 4400 },
+  nodes: { per: 18, floor: 1100, cap: 1700 },
+  net: { per: 3, floor: 60, cap: 130 },
+  scatter: { per: 40, floor: 1500, cap: 2200 },
 };
 
 /** FNV-1a: a number from a string. */
@@ -97,12 +104,13 @@ const f = (n: number) => String(Math.round(n * 10) / 10);
 
 /** Dots of one colour, in size steps, drawn as one path each: "M x y h0" with a round cap. */
 class Dots {
+  constructor(private readonly grow = 1) {}
   private readonly bySize = new Map<number, string[]>();
   private lines: string[] = [];
   add(x: number, y: number, size: number): void {
-    const key = Math.round(size * 2) / 2;
+    const key = Math.round(size * this.grow * 2) / 2;
     const list = this.bySize.get(key) ?? [];
-    list.push(`M${f(x)} ${f(y)}h0`);
+    list.push(`M${Math.round(x)} ${Math.round(y)}h0`);
     this.bySize.set(key, list);
   }
   line(points: [number, number][]): void {
@@ -113,7 +121,7 @@ class Dots {
     const out: string[] = [];
     if (this.lines.length > 0) {
       out.push(
-        `<path d="${this.lines.join("")}" fill="none" stroke="${color}" stroke-opacity="${lineOpacity}" stroke-width="${lineWidth}"/>`,
+        `<path d="${this.lines.join("")}" fill="none" stroke="${color}" stroke-opacity="${lineOpacity}" stroke-width="${f(lineWidth * this.grow)}"/>`,
       );
     }
     for (const [size, list] of [...this.bySize.entries()].sort((a, b) => a[0] - b[0])) {
@@ -127,21 +135,25 @@ class Dots {
 
 type Draw = (n: number, r: () => number, d: Dots, ring: [number, number, number][]) => void;
 
+const MAX_X = 1700; // the right edge of the page, in cloud units
+
 function hubDraw(n: number, r: () => number, d: Dots): void {
+  // A bright white core: a tight, crowded knot, with a few bigger dots at its middle.
   for (let i = 0; i < n; i += 1) {
     const a = r() * Math.PI * 2;
-    const rad = Math.abs(gauss(r)) * 20;
+    const rad = Math.abs(gauss(r)) * 24;
     d.add(
       CLOUD_HUB.x + Math.cos(a) * rad * 1.5,
-      CLOUD_HUB.y + Math.sin(a) * rad * 0.8,
-      3 + r() * 5,
+      CLOUD_HUB.y + Math.sin(a) * rad * 0.9,
+      i < n / 5 ? 5 + r() * 5 : 2.6 + r() * 3.4,
     );
   }
 }
 
 function fanDraw(n: number, r: () => number, d: Dots): void {
-  // Trails that leave the hub to the left, bending a little at each step, thinner at the tail.
-  const trails = Math.max(4, Math.round(n / 8));
+  // Fine trails leave the hub to the left, bending a little at each step. Each trail is a faint
+  // line with a dot at almost every step, so the fan reads as dots, thick near the hub.
+  const trails = Math.max(70, Math.round(n / 22));
   for (let t = 0; t < trails; t += 1) {
     const spread = gauss(r) * 0.3 + 0.08;
     let x = CLOUD_HUB.x - 10 - r() * 30;
@@ -149,45 +161,47 @@ function fanDraw(n: number, r: () => number, d: Dots): void {
     const length = 260 + r() * 640;
     const points: [number, number][] = [[x, y]];
     let heading = Math.PI + spread + 0.12;
-    const steps = Math.round(length / 28);
+    const steps = Math.round(length / 14);
     for (let s = 0; s < steps; s += 1) {
-      heading += (r() - 0.5) * 0.5 + (Math.PI + spread * 1.1 + 0.12 - heading) * 0.12;
-      x += Math.cos(heading) * 28;
-      y += Math.sin(heading) * 28;
+      heading += (r() - 0.5) * 0.25 + (Math.PI + spread * 1.1 + 0.12 - heading) * 0.12;
+      x += Math.cos(heading) * 14;
+      y += Math.sin(heading) * 14;
       points.push([x, y]);
     }
     d.line(points);
     points.forEach(([px, py], i) => {
-      if (i % 2 === 0 && r() < 0.8) {
+      if (r() < 0.35) {
         const near = 1 - i / points.length;
-        d.add(px, py, 1.6 + near * 3.2 * r());
+        d.add(px, py, 1.8 + near * 2.6 * r());
       }
     });
   }
-  const dense = Math.round(n * 0.45);
+  // The crowd round the trails: a cone, narrow at the hub and wider with the distance.
+  const dense = Math.round(n * 0.62);
   for (let i = 0; i < dense; i += 1) {
-    const x = CLOUD_HUB.x - 20 - Math.abs(gauss(r)) * 110;
-    const y = CLOUD_HUB.y + 15 + gauss(r) * 38 + (CLOUD_HUB.x - x) * 0.08;
-    d.add(x, y, 2 + r() * 4.5);
+    const dist = 10 + Math.abs(gauss(r)) * 190 + r() * r() * 380;
+    const x = CLOUD_HUB.x - dist;
+    const y = CLOUD_HUB.y + 14 + gauss(r) * (6 + dist * 0.17) + dist * 0.07;
+    d.add(x, y, 2.2 + r() * r() * 4.4);
   }
 }
 
 function fieldDraw(n: number, r: () => number, d: Dots, ring: [number, number, number][]): void {
-  // A purple field on the right: dots gather round the hubs of identity, thin spokes join them,
-  // and fine lines run from the middle to many dots.
+  // A purple field on the right: dots gather round the hubs of identity and spread wide, with a
+  // very faint spoke to some of them from the hub and from the middle.
   const centres = ring.length > 0 ? ring : [[1400, 760, 8] as [number, number, number]];
   for (let i = 0; i < n; i += 1) {
     const c = centres[Math.floor(r() * centres.length)] as [number, number, number];
-    const wide = r() < 0.3;
-    const x = c[0] + gauss(r) * (wide ? 130 : 46);
-    const y = c[1] + gauss(r) * (wide ? 130 : 46);
-    d.add(x, y, 2.6 + r() * r() * 6);
-    if (r() < 0.18)
+    const wide = r() < 0.45;
+    const x = Math.min(MAX_X, c[0] + gauss(r) * (wide ? 120 : 42));
+    const y = c[1] + gauss(r) * (wide ? 120 : 42);
+    d.add(x, y, 2.4 + r() * r() * 5);
+    if (r() < 0.05)
       d.line([
         [c[0], c[1]],
         [x, y],
       ]);
-    if (r() < 0.12)
+    if (r() < 0.1)
       d.line([
         [CLOUD_HUB.x + 30 + r() * 30, CLOUD_HUB.y + gauss(r) * 20],
         [x, y],
@@ -196,15 +210,19 @@ function fieldDraw(n: number, r: () => number, d: Dots, ring: [number, number, n
 }
 
 function nodesDraw(n: number, r: () => number, d: Dots, ring: [number, number, number][]): void {
-  // Hubs of identity: big dots with a ring, and small orange dots round them.
-  const hubs = Math.max(3, Math.min(18, Math.round(n / 14)));
+  // Hubs of identity: bright orange nodes with a ring, and many small orange dots round them.
+  const hubs = Math.max(10, Math.min(18, Math.round(n / 40)));
   for (let h = 0; h < hubs; h += 1) {
-    ring.push([1020 + r() * 720, 210 + r() * 1030, 5 + r() * 6]);
+    ring.push([1030 + r() * 600, 140 + r() * 1000, 6 + r() * 6]);
   }
-  const small = Math.max(0, n - hubs);
-  for (let i = 0; i < small; i += 1) {
+  for (let i = 0; i < n; i += 1) {
     const c = ring[Math.floor(r() * ring.length)] as [number, number, number];
-    d.add(c[0] + gauss(r) * 100, c[1] + gauss(r) * 100, 3.4 + r() * 3);
+    const wide = r() < 0.5;
+    d.add(
+      Math.min(MAX_X, c[0] + gauss(r) * (wide ? 130 : 55)),
+      c[1] + gauss(r) * (wide ? 130 : 55),
+      2.6 + r() * 3.4,
+    );
   }
 }
 
@@ -212,10 +230,10 @@ function netDraw(n: number, r: () => number, d: Dots): void {
   // A thin net at the upper left: nodes joined to the nearest earlier node.
   const nodes: [number, number][] = [];
   for (let i = 0; i < n; i += 1) {
-    const x = 220 + r() * 560;
-    const y = 130 + r() * 300;
+    const x = 200 + r() * 400;
+    const y = 120 + r() * 320;
     nodes.push([x, y]);
-    d.add(x, y, 1.8 + r() * 4);
+    d.add(x, y, 2.4 + r() * 4.4);
     if (i > 0) {
       let best = 0;
       let bestD = Number.POSITIVE_INFINITY;
@@ -233,19 +251,13 @@ function netDraw(n: number, r: () => number, d: Dots): void {
 }
 
 function scatterDraw(n: number, r: () => number, d: Dots): void {
-  // Fit: a green scatter below the hub, a few bigger dots with thin spokes.
+  // Fit: a green cloud of small dots below the hub, denser near its middle.
   for (let i = 0; i < n; i += 1) {
-    const x = 800 + gauss(r) * 190;
-    const y = 930 + gauss(r) * 170;
-    const big = r() < 0.03;
-    d.add(x, y, big ? 6 + r() * 4 : 2.2 + r() * 3);
-    if (big) {
-      for (let k = 0; k < 5; k += 1)
-        d.line([
-          [x, y],
-          [x + gauss(r) * 70, y + gauss(r) * 70],
-        ]);
-    }
+    const wide = r() < 0.35;
+    const x = 790 + gauss(r) * (wide ? 200 : 95);
+    const y = 920 + gauss(r) * (wide ? 170 : 85);
+    const big = r() < 0.02;
+    d.add(x, y, big ? 5 + r() * 3 : 2.4 + r() * 3);
   }
 }
 
@@ -258,12 +270,24 @@ const DRAW: Record<Role, Draw> = {
   scatter: scatterDraw,
 };
 
+// Opacity of the dots, opacity and width of the lines, by part. Dots are the picture; lines are
+// a faint second layer.
+const LOOK: Record<Role, { dot: number; line: number; width: number }> = {
+  hub: { dot: 1, line: 0, width: 0 },
+  fan: { dot: 0.85, line: 0.24, width: 0.6 },
+  field: { dot: 0.85, line: 0.12, width: 0.6 },
+  nodes: { dot: 0.9, line: 0.3, width: 0.8 },
+  net: { dot: 0.75, line: 0.4, width: 0.9 },
+  scatter: { dot: 0.8, line: 0.2, width: 0.6 },
+};
+
 // The order parts are painted in: wide and faint first, bright and small last.
 const ORDER: Role[] = ["net", "scatter", "fan", "field", "nodes", "hub"];
 
 function dotsFor(count: number, role: Role, density: number): number {
-  const wanted = Math.round(Math.max(0, count) * 9 * density);
-  return Math.max(Math.round(10 * density), Math.min(Math.round(CAP[role] * density), wanted));
+  const k = DOTS[role];
+  const wanted = Math.max(k.floor, Math.max(0, count) * k.per);
+  return Math.max(Math.round(10 * density), Math.round(Math.min(k.cap, wanted) * density));
 }
 
 /**
@@ -291,7 +315,7 @@ export function cloudInner(areas: readonly AreaCount[], options: CloudOptions): 
   const make = (role: Role): void => {
     const a = byRole.get(role);
     if (a === undefined) return;
-    const dots = new Dots();
+    const dots = new Dots(options.grow ?? 1);
     const r = rng(hash(`${options.brainId}/${a.area}/${kind}`));
     DRAW[role](dotsFor(a.count, role, density), r, dots, ring);
     parts.set(role, {
@@ -310,9 +334,9 @@ export function cloudInner(areas: readonly AreaCount[], options: CloudOptions): 
     out.push(
       `<g data-area="${byRole.get(role)?.area}">${part.dots.svg(
         part.color,
-        role === "fan" ? 0.9 : 0.95,
-        role === "field" ? 0.2 : role === "fan" ? 0.45 : 0.55,
-        role === "field" ? 0.8 : 1.1,
+        LOOK[role].dot,
+        LOOK[role].line,
+        LOOK[role].width,
       )}${role === "nodes" ? hubRings(ring, options.mono ?? (colors[byRole.get(role)?.area ?? ""] as string)) : ""}</g>`,
     );
   }
@@ -334,36 +358,41 @@ export function cloudSvg(areas: readonly AreaCount[], options: CloudOptions): st
 }
 
 /**
- * The yellow network of the closing page: the Brain as a small knot of dots and thin links,
- * 150 x 160. The number of dots follows the Brain's size (at most 110). Seeded like the cloud.
+ * The yellow cloud of the closing page: the Brain as a small knot of many dots and a few faint
+ * links, 150 x 160. The number of dots follows the Brain's size (from 200 to 280). Seeded like
+ * the cloud.
  */
 export function networkInner(total: number, options: { brainId: string; color?: string }): string {
   const color = options.color ?? "#FFD400";
   const r = rng(hash(`${options.brainId}/network`));
-  const n = Math.max(24, Math.min(110, Math.round(Math.sqrt(Math.max(0, total)) * 4)));
+  const n = Math.max(200, Math.min(280, Math.round(Math.sqrt(Math.max(0, total)) * 12)));
   const pts: [number, number, number][] = [];
   for (let i = 0; i < n; i += 1) {
-    const x = 78 + gauss(r) * 38;
-    const y = 82 + gauss(r) * 42;
-    pts.push([Math.max(4, Math.min(146, x)), Math.max(4, Math.min(156, y)), 1.4 + r() * r() * 6.5]);
+    const wide = r() < 0.4;
+    const x = 78 + gauss(r) * (wide ? 34 : 20);
+    const y = 82 + gauss(r) * (wide ? 38 : 24);
+    pts.push([Math.max(4, Math.min(146, x)), Math.max(4, Math.min(156, y)), 1.6 + r() * r() * 7]);
   }
   const lines: string[] = [];
   pts.forEach(([x, y], i) => {
-    const near = pts
-      .map((p, j) => ({ j, d: (p[0] - x) ** 2 + (p[1] - y) ** 2 }))
-      .filter((o) => o.j !== i)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 2);
-    for (const o of near) {
-      const q = pts[o.j] as [number, number, number];
-      if (o.j > i) lines.push(`M${f(x)} ${f(y)}L${f(q[0])} ${f(q[1])}`);
-    }
+    if (r() > 0.28) return;
+    let best = -1;
+    let bestD = Number.POSITIVE_INFINITY;
+    pts.forEach((p, j) => {
+      const dd = (p[0] - x) ** 2 + (p[1] - y) ** 2;
+      if (j !== i && dd < bestD) {
+        bestD = dd;
+        best = j;
+      }
+    });
+    const q = pts[best] as [number, number, number];
+    lines.push(`M${f(x)} ${f(y)}L${f(q[0])} ${f(q[1])}`);
   });
   const dots = pts
     .map(
       ([x, y, d]) =>
-        `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d / 2)}" fill="${color}" fill-opacity="${d > 4 ? 1 : 0.75}"/>`,
+        `<circle cx="${f(x)}" cy="${f(y)}" r="${f(d / 2)}" fill="${color}" fill-opacity="${d > 4 ? 1 : 0.8}"/>`,
     )
     .join("");
-  return `<path d="${lines.join("")}" fill="none" stroke="${color}" stroke-opacity=".45" stroke-width=".7"/>${dots}`;
+  return `<path d="${lines.join("")}" fill="none" stroke="${color}" stroke-opacity=".3" stroke-width=".6"/>${dots}`;
 }

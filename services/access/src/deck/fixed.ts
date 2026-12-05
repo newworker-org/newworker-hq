@@ -14,7 +14,13 @@ const bar = z.object({
   bar: z.number().min(0).max(1),
   hero: z.boolean().optional(),
 });
-const photo = z.string().regex(/^(data:image\/(jpeg|png|webp);base64,|(?!https?:|\/\/)[\w./-]+$)/);
+// A photograph is a data URL the file already holds, or a path next to the file. Nothing else:
+// the value goes into a style attribute, so the base64 part may hold only base64 characters, and
+// a path may not climb out of its folder or start at the root.
+const DATA_PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const PATH_PHOTO = /^(?!\/)(?!.*\.\.)\w[\w./-]*$/;
+export const photoOk = (v: string): boolean => DATA_PHOTO.test(v) || PATH_PHOTO.test(v);
+const photo = z.string().refine(photoOk, "a photograph is a data URL or a plain path without ..");
 
 export const FixedSchema = z.object({
   version: z.literal(1),
@@ -75,6 +81,8 @@ export const FixedSchema = z.object({
     title: s,
     lead: s,
     brainLabel: s,
+    /** The word after the company name: "<name> Beyni". */
+    brainSuffix: s,
     brainTeam: z.object({ name: s, text: s }),
     firstBadge: s,
     agentUnit: s,

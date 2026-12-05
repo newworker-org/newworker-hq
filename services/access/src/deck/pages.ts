@@ -4,7 +4,7 @@
 // data-fixed. Nothing here draws a shadow, a gradient or a rounded corner except the round things
 // of the approved deck: the dots, the people's photographs and the cloud's windows.
 
-import { cloudInner, networkInner } from "./cloud.js";
+import { AREA_COLORS, cloudInner, networkInner } from "./cloud.js";
 import type { Fixed } from "./fixed.js";
 import type { Slots } from "./slots.js";
 
@@ -13,14 +13,7 @@ export type Deck = { slots: Slots; fixed: Fixed; brainId: string };
 export const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const AREA_COLOR: Record<string, string> = {
-  I: "#E8A562",
-  B: "#C097E6",
-  P: "#FFFFFF",
-  D: "#6BA6F2",
-  H: "#E57C84",
-  F: "#58C795",
-};
+const AREA_COLOR: Record<string, string> = AREA_COLORS.company;
 
 type T = {
   x?: number;
@@ -89,7 +82,7 @@ function head(
   title: string,
   lead: string | null,
   big: boolean,
-  o: { ycTitle?: number; ycLead?: number; leadW?: number; slot?: boolean } = {},
+  o: { ycTitle?: number; ycLead?: number; leadW?: number; slot?: string } = {},
 ): string {
   const parts: string[] = [];
   if (big) {
@@ -109,7 +102,17 @@ function head(
   } else {
     parts.push(
       t(
-        { x: 64, yc: o.ycTitle ?? 131.5, w: 1152, fs: 39.6, lh: 46, wt: 500, ls: -0.02, cls: "nw" },
+        {
+          x: 64,
+          yc: o.ycTitle ?? 131.5,
+          w: 1152,
+          fs: 39.6,
+          lh: 46,
+          wt: 500,
+          ls: -0.02,
+          cls: "nw",
+          slot: o.slot,
+        },
         esc(title),
       ),
     );
@@ -131,7 +134,10 @@ export function cloudDefs(d: Deck): string {
   const areas = d.slots.cover.areas.map((a) => ({ area: a.code, count: a.count }));
   const inner = cloudInner(areas, { brainId: d.brainId });
   const yellow = networkInner(d.slots.cover.records, { brainId: d.brainId });
-  return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="nwc">${inner}</g><g id="nwy">${yellow}</g></defs></svg>`;
+  // The small windows (pages 2, 5, 9, 12) get their own cloud: fewer dots, each drawn larger, so
+  // they still read at a fifth of the size.
+  const small = cloudInner(areas, { brainId: d.brainId, density: 0.6, grow: 1.9 });
+  return `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="nwc">${inner}</g><g id="nws">${small}</g><g id="nwy">${yellow}</g></defs></svg>`;
 }
 
 function cloud(
@@ -147,7 +153,7 @@ function cloud(
 }
 function cloudCircle(cx: number, cy: number, dia: number, border = ""): string {
   const r = dia / 2;
-  return `<div class="cloudwin" style="left:${cx - r}px;top:${cy - r}px;width:${dia}px;height:${dia}px;border-radius:50%;${border}">${cloud(0, 0, dia, dia, "118 -67 1600 1600")}</div>`;
+  return `<div class="cloudwin" style="left:${cx - r}px;top:${cy - r}px;width:${dia}px;height:${dia}px;border-radius:50%;${border}">${cloud(0, 0, dia, dia, "118 -67 1600 1600", "nws")}</div>`;
 }
 
 const rule = (x: number, y: number, w: number, cls = "rl", color = ""): string =>
@@ -161,7 +167,7 @@ function p1({ slots: s, fixed: f, brainId }: Deck): string {
   const blocks = counts
     .map(
       (c, i) =>
-        `<div style="border-top:1px solid #F2F2EE;min-width:96px"><div class="t nw" data-slot="cover.count${i}" style="position:static;font-size:34px;line-height:56px;font-weight:500;letter-spacing:-.02em;height:56px">${fmt(c)}</div><div class="t mono nw" data-fixed style="position:static;font-size:10.5px;line-height:14px;letter-spacing:.12em;margin-top:2px;color:#9C9C96">${esc(f.cover.countLabels[i] as string)}</div></div>`,
+        `<div style="border-top:1px solid #F2F2EE;min-width:96px"><div class="t nw" data-slot="cover.${["pages", "records", "links"][i]}" style="position:static;font-size:34px;line-height:56px;font-weight:500;letter-spacing:-.02em;height:56px">${fmt(c)}</div><div class="t mono nw" data-fixed style="position:static;font-size:10.5px;line-height:14px;letter-spacing:.12em;margin-top:2px;color:#9C9C96">${esc(f.cover.countLabels[i] as string)}</div></div>`,
     )
     .join("");
   const legend = s.cover.areas
@@ -191,7 +197,7 @@ function p2({ slots: s, fixed: f }: Deck): string {
     .join("");
   const body = `${head(f.two.title, f.two.lead, false)}
 ${box(64, 262, 564, 362, "background:#131312")}
-<div class="cloudwin" style="left:354px;top:379px;width:274px;height:245px;background:transparent">${cloud(0, 0, 317, 238, "0 0 1920 1440")}</div>
+<div class="cloudwin" style="left:354px;top:379px;width:274px;height:245px;background:transparent">${cloud(0, 0, 317, 238, "0 0 1920 1440", "nws")}</div>
 ${mono({ x: 98, yc: 299, w: 100, cls: "", style: "color:#9C9C96" }, esc(c1.no))}
 ${t({ x: 98, yc: 329, w: 270, fs: 29.6, lh: 34, wt: 500, ls: -0.01, cls: "nw", style: "color:#F2F2EE" }, esc(c1.name))}
 ${t({ x: 98, yc: 366, w: 275, lines: 2, fs: 15, lh: 22, style: "color:#C4C4BD" }, esc(c1.text))}
@@ -222,7 +228,7 @@ ${t({ x, yc: 438.5, w: 357, fs: 11, lh: 15, ls: 0, cls: "nw dim", style: "font-f
 ${cols}
 ${box(64, 540, 1152, 92, "background:#131312")}
 ${mono({ x: 90, yc: 585, w: 270, fs: 10.5, ls: 0.12, slot: "world.tag", style: "color:#9C9C96" }, esc(s.world.tag))}
-${t({ x: 360, yc: 572, w: 800, lines: 2, fs: 19.9, lh: 26, slot: "world.line", style: "color:#F2F2EE" }, esc(s.world.line.text))}`;
+${t({ x: 360, yc: 572, w: 800, lines: 2, fs: 19.9, lh: 26, slot: "world.line.text", style: "color:#F2F2EE" }, esc(s.world.line.text))}`;
   return frame(3, "paper", f.why.section, body, null);
 }
 
@@ -395,8 +401,8 @@ function p6({ fixed: f }: Deck): string {
 ${box(1045, 132, 8, 8, "border-radius:50%;background:#F2F2EE;left:1045px;width:7px;height:7px;top:132px")}
 ${box(1052, 135, 12, 2, "background:#F2F2EE")}
 ${box(1063, 131, 10, 10, "background:#FFD400;border:1px solid #131312")}
-${t({ x: 1076, yc: 130, w: 125, fs: 25, lh: 30, wt: 500, ls: -0.02, cls: "nw", style: "color:#F2F2EE" }, "newengine")}
-${mono({ x: 1201, yc: 137, w: 20, fs: 8, ls: 0.1, style: "text-transform:none" }, "1.0")}
+${t({ x: 1076, yc: 130, w: 125, fs: 25, lh: 30, wt: 500, ls: -0.02, cls: "nw", style: "color:#F2F2EE" }, esc(f.engine.word))}
+${mono({ x: 1201, yc: 137, w: 20, fs: 8, ls: 0.1, style: "text-transform:none" }, esc(f.engine.version))}
 ${blocks}
 ${t({ x: 64, yc: 633, w: 1090, lines: 2, fs: 10.5, lh: 17, ls: 0.04, cls: "dim", style: "font-family:'Chivo Mono',monospace" }, esc(n.note))}`;
   return frame(6, "night", n.section, body, null);
@@ -434,7 +440,7 @@ ${t({ x: 64, yc: 316, w: 270, lines: 2, fs: 22.7, lh: 28, slot: "answer.question
 ${items}${sources}
 ${rule(64, 606, 1152, "rs", "#3A3A36")}
 ${mono({ x: 64, yc: 632, w: 200, cls: "y", style: "color:#FFD400" }, esc(a.unknownLabel))}
-${t({ x: 384, yc: 630, w: 832, lines: 1, fs: 15, lh: 26, slot: "answer.unknown", style: "color:#C4C4BD" }, esc(s.answer.unknown.text))}`;
+${t({ x: 384, yc: 630, w: 832, lines: 1, fs: 15, lh: 26, slot: "answer.unknown.text", style: "color:#C4C4BD" }, esc(s.answer.unknown.text))}`;
   return frame(7, "night", a.section, body, null);
 }
 
@@ -563,7 +569,7 @@ ${mono({ xr: 1190, yc: first ? 309 : r.y + 40, w: 80, style: first ? "color:#9C9
   const body = `${head(a.title, a.lead, false)}
 ${box(64, 252, 316, 366, "background:#131312")}
 ${mono({ x: 88, yc: 280, w: 100, style: "color:#9C9C96" }, esc(a.brainLabel))}
-${t({ x: 88, yc: 307.5, w: 270, fs: 24, lh: 41, wt: 500, ls: -0.015, cls: "nw", slot: "company.brainName", style: "color:#F2F2EE" }, `${esc(s.company.name)} Beyni`)}
+${t({ x: 88, yc: 307.5, w: 270, fs: 24, lh: 41, wt: 500, ls: -0.015, cls: "nw", slot: "company.name", style: "color:#F2F2EE" }, `${esc(s.company.name)} ${esc(a.brainSuffix)}`)}
 ${chips}
 ${box(88, 534, 268, 1, "background:#3A3A36")}
 ${t({ x: 88, yc: 559.5, w: 200, fs: 17.6, lh: 29, wt: 500, ls: -0.01, cls: "nw", style: "color:#F2F2EE" }, esc(a.brainTeam.name))}
@@ -620,7 +626,7 @@ ${t({ x: x + 74, yc: 554.5, w: w - 20, lines: 2, fs: 29.4, lh: 35, wt: 500, ls: 
 ${box(x + 74, 615, Math.round(w * sh.withBar), 10, "background:#FFD400")}`;
     })
     .join("");
-  const body = `${head(`${ft.titlePrefix}${team.name}.`, ft.lead, false)}
+  const body = `${head(`${ft.titlePrefix}${team.name}.`, ft.lead, false, { slot: "firstTeam.name" })}
 ${cols}
 ${rule(64, 440, 1152, "rl")}
 ${shifts}`;
@@ -694,7 +700,7 @@ function p13({ slots: s, fixed: f }: Deck): string {
   const walls = s.partners
     .map((p, i) => {
       const x = NX[i] as number;
-      return `${mono({ x, yc: 303, w: 150, slot: `partners.${i}`, style: i === 0 ? "color:#F2F2EE" : "color:#9C9C96" }, esc(p))}
+      return `${mono({ x, yc: 303, w: 150, slot: `partners.${i}.name`, style: i === 0 ? "color:#F2F2EE" : "color:#9C9C96" }, esc(p.name))}
 ${box(x, 318, 140, 190, `border:2px solid ${i === 0 ? "#F2F2EE" : "#4A4A46"}`)}
 <div class="a" style="left:${x}px;top:318px;width:140px;height:190px">${dots(i === 0 ? 40 : 30, 7 + i * 31, i === 0 ? "#F2F2EE" : "#4A4A46")}</div>`;
     })

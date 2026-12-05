@@ -61,3 +61,21 @@ describe("deck slots", () => {
     expect(FixedSchema.safeParse(raw).success).toBe(false);
   });
 });
+
+describe("claims on every fact", () => {
+  it("lists the claims of the stale-knowledge line and of each partner", () => {
+    const s = sample();
+    const ids = claimIds(s);
+    for (const c of s.memory.stale.claims) expect(ids).toContain(c);
+    for (const p of s.partners) for (const c of p.claims) expect(ids).toContain(c);
+  });
+
+  it("refuses a partner or a stale line with no claim", () => {
+    const a = sample();
+    at(a.partners, 1).claims = [];
+    expect(SlotsSchema.safeParse(a).success).toBe(false);
+    const b = sample();
+    b.memory.stale.claims = [];
+    expect(SlotsSchema.safeParse(b).success).toBe(false);
+  });
+});
