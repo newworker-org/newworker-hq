@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .fetching.config import FetchConfig, FetchConfigError, config_path, load
 from .r2 import R2Settings
 
 BEAT_SECONDS = 5.0
@@ -55,6 +56,8 @@ class RunnerSettings:
     """The R2 bucket, in production. None: the folder `storage_dir`."""
     production: bool = False
     """HQ_ENV=production."""
+    fetch: FetchConfig = FetchConfig()
+    """How the fetcher reads the web: config/fetch.yaml (HQ_FETCH_CONFIG)."""
 
 
 def repository_root() -> Path | None:
@@ -214,6 +217,10 @@ def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
     memory_mb = _number(env, "HQ_READ_MEMORY_MB", 1536, 256, 65536)
     # At least three beats, so one slow beat does not lose the task.
     lease = _number(env, "HQ_RECORD_LEASE_SECONDS", 60.0, BEAT_SECONDS * 3, 3600)
+    try:
+        fetch = load(config_path(env, repository_root()))
+    except FetchConfigError as error:
+        raise SettingsError(str(error)) from None
     return RunnerSettings(
         database_url=url,
         storage_dir=storage_dir(env),
@@ -224,4 +231,5 @@ def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
         workers_dir=workers_dir(env),
         r2=r2_settings(env),
         production=env.get("HQ_ENV", "").strip() == "production",
+        fetch=fetch,
     )

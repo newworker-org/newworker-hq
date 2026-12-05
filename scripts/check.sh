@@ -32,11 +32,19 @@ step "6/8 tests: Python (pytest)"
 step "7/8 build: the HQ page, the Worker around it, and the file reader's Worker (wrangler, nothing is sent)"
 pnpm --filter @hq/app build
 worker_out="$(mktemp -d)"
-(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --outdir "$worker_out")
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env= --outdir "$worker_out")
 # The file reader's container image is not built here (it needs docker): only its Worker and
 # its settings are checked. The deploy builds the image.
-(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
+# "--env=" names the top level (production) on purpose: with a section "env" in the file, wrangler
+# warns "Multiple environments are defined" when no environment is named.
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env= \
   --containers-rollout none --config ../../infra/record/wrangler.jsonc --outdir "$worker_out/record")
+# The same two for the staging copy (the section env.staging of each settings file).
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
+  --env staging --outdir "$worker_out/staging")
+(cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run \
+  --containers-rollout none --env staging --config ../../infra/record/wrangler.jsonc \
+  --outdir "$worker_out/record-staging")
 rm -rf "$worker_out"
 
 step "8/8 database: migrations, seed, drift test, access and record service tests, leak probes, old rows, the three logins"

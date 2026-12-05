@@ -241,6 +241,7 @@ async def read_in_child(
     limits: ReadLimits,
     command: Sequence[str] = CHILD,
     user: tuple[int, int] | None | Literal["auto"] = "auto",
+    web: bool = False,
 ) -> Reading | Failure:
     """Reads `path` in a child. Never raises for what the child does. When this coroutine is
     cancelled, the child is killed before the cancellation goes on.
@@ -255,7 +256,7 @@ async def read_in_child(
     room, number = claim_folder()
     try:
         as_user = ((number, number) if own_users() else None) if user == "auto" else user
-        return await _read_in(room, path, mime, name, file_date, limits, command, as_user)
+        return await _read_in(room, path, mime, name, file_date, limits, command, as_user, web)
     finally:
         shutil.rmtree(room, ignore_errors=True)
 
@@ -269,6 +270,7 @@ async def _read_in(
     limits: ReadLimits,
     command: Sequence[str],
     as_user: tuple[int, int] | None,
+    web: bool = False,
 ) -> Reading | Failure:
     global _spawning
     folder = str(room)
@@ -284,6 +286,7 @@ async def _read_in(
                 "mime": mime,
                 "name": name,
                 "file_date": file_date.isoformat() if file_date else None,
+                "web": web,
                 "memory_bytes": limits.memory_bytes,
                 "file_bytes": ANSWER_MAX,
                 "parent_pid": os.getpid(),

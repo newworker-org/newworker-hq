@@ -44,7 +44,7 @@ export function KeyMap() {
       aria-modal="true"
       aria-label="Tuşlar"
       tabIndex={-1}
-      className="fixed top-bar right-0 bottom-row left-0 z-30 overflow-auto bg-night outline-none transition-opacity duration-(--nw-panel) ease-(--nw-ease) starting:opacity-0"
+      className="fixed top-(--bar-h) right-0 bottom-row left-0 z-30 overflow-auto bg-night outline-none transition-opacity duration-(--nw-panel) ease-(--nw-ease) starting:opacity-0"
       onKeyDown={(event) => {
         // Tab stays inside the map: it has one button.
         if (event.key === "Tab") {

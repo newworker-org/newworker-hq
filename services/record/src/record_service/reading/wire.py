@@ -52,6 +52,8 @@ class Reading:
     sha256: str | None
     mime: str
     cut: tuple[str, ...]
+    ai_lines: tuple[str, ...] = ()
+    ai_hidden: bool = False
 
     def body(self, passage: WirePassage) -> str:
         return self.text[passage.start_char : passage.end_char]
@@ -75,6 +77,8 @@ def to_wire(result: Any) -> dict[str, Any]:
         "sha256": result.sha256,
         "mime": result.mime,
         "cut": list(result.cut),
+        "ai_lines": list(result.ai_lines),
+        "ai_hidden": result.ai_hidden,
     }
 
 
@@ -164,6 +168,12 @@ def from_wire(raw: object) -> Reading:
     if state == "parsed" and not passages:
         raise BadAnswer("a read file has no passages")
 
+    raw_ai = data.get("ai_lines", [])
+    if not isinstance(raw_ai, list) or len(raw_ai) > 5:
+        raise BadAnswer("the lines that address an AI are not a short list")
+    if data.get("ai_hidden", False) not in (True, False):
+        raise BadAnswer("the note on hidden text is not yes or no")
+
     return Reading(
         state=cast(State, state),
         reason=reason,
@@ -180,4 +190,6 @@ def from_wire(raw: object) -> Reading:
         sha256=sha,
         mime=_text(data.get("mime"), "the kind"),
         cut=tuple(_text(note, "a note on what was left out") for note in raw_cut),
+        ai_lines=tuple(_text(line, "a line that addresses an AI") for line in raw_ai),
+        ai_hidden=data.get("ai_hidden", False) is True,
     )
