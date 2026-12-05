@@ -11,7 +11,7 @@ import { AskPage } from "./ask/AskPage.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
-import { Rules, Teams } from "./places/Soon.js";
+import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { Gate } from "./shell/Gate.js";
 
 const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
@@ -20,10 +20,29 @@ const at = <const P extends string>(path: P, component: () => ReactNode) =>
 
 const brain = createRoute({ getParentRoute: () => root, path: "brains/$slug", component: Brain });
 
+// A tab of a Brain with no page yet ("/brains/<slug>/teams") opens the place that says so.
+const brainTab = createRoute({
+  getParentRoute: () => root,
+  path: "brains/$slug/$tab",
+  component: BrainSoon,
+});
+
+// "/brains?yeni=1" opens the New Brain dialog (the picker's "Yeni Beyin").
+const brains = createRoute({
+  getParentRoute: () => root,
+  path: "brains",
+  component: Brains,
+  validateSearch: (search: Record<string, unknown>): { yeni?: 1 } =>
+    search.yeni === 1 || search.yeni === "1" ? { yeni: 1 } : {},
+});
+
 const routeTree = root.addChildren([
   at("/", Home),
-  at("brains", Brains),
+  // Harita of newworker is our own Brain's Map; Bugün is the same page until Bugün is built.
+  at("map", Home),
+  brains,
   brain,
+  brainTab,
   at("live", Live),
   at("ask", AskPage),
   at("teams", Teams),

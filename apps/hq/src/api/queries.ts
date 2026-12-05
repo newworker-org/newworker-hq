@@ -18,6 +18,8 @@ export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
 export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.brains });
 /** The month's money for the top bar. Live asks it again when it sees a new step. */
 export const monthQuery = queryOptions({ queryKey: ["month"], queryFn: api.month });
+/** The teams and what each holds now (C6). Absent until the route is built: readers leave the numbers out. */
+export const teamsQuery = queryOptions({ queryKey: ["teams"], queryFn: api.teams });
 export const brainQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug], queryFn: () => api.brain(slug) });
 

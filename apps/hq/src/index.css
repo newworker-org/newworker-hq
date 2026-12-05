@@ -110,17 +110,18 @@
   --spacing-left: 232px;
   /* The side panel and the page middle. These are the only places the numbers live (calls, wave 2
      batch 2): the panel is 432 px; the page middle is at most 1168 wide and its left edge does not move (see page-left).
-     From --breakpoint-wide (1600 px) the panel takes the empty right margin: the middle is at most
+     From --breakpoint-wide (1648 px, 1600 beside the 48 px rail) the panel takes the empty right margin: the middle is at most
      --spacing-page wide, and 1600 - 432 = 1168, so it keeps its width. From --breakpoint-side
      (1024 px) the middle narrows by 432. Under that the panel lies over the page.
      shell/layout.test.ts checks the sums. */
+  --spacing-rail: 48px;
   --spacing-panel: 432px;
   --spacing-page: 1168px;
 
   --breakpoint-*: initial;
   --breakpoint-desk: 861px;
   --breakpoint-side: 1024px;
-  --breakpoint-wide: 1600px;
+  --breakpoint-wide: 1648px;
 
   --radius-*: initial;
   --shadow-*: initial;
@@ -169,14 +170,18 @@
   }
 }
 
-/* The page middle's left edge from --breakpoint-wide (1600 px): max(0, min((W - 1168) / 2, W - 1600)),
-   open panel or not, so opening the panel never moves the page (1600: 0, 1920: 320, 2560: 696,
-   centred). 1600 is where 1168 + 432 stops fitting beside the centre. shell/layout.ts is the same
-   rule in code, and layout.test.ts checks both. */
+/* The page middle's left edge, counted from the start of the main area, from --breakpoint-wide
+   (1648 px: the slim rail's 48 px and 1600). With the main area M = 100vw - rail, it is
+   max(0, min((M - 1168) / 2, M - 1600)), open panel or not, so opening the panel never moves the page
+   (1648: 0, 1920: 272, 2560: 672, centred in the main area). 1600 is where 1168 + 432 stops fitting
+   beside the centre. shell/layout.ts is the same rule in code, and layout.test.ts checks both. */
 @utility page-left {
   margin-left: max(
     0px,
-    min(calc((100vw - var(--spacing-page)) / 2), calc(100vw - var(--breakpoint-wide)))
+    min(
+      calc((100vw - var(--spacing-rail) - var(--spacing-page)) / 2),
+      calc(100vw - var(--breakpoint-wide))
+    )
   );
 }
 

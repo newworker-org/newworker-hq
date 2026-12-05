@@ -18,8 +18,8 @@ const KINDS = [
 const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
 const input = "w-full placeholder:text-grey-5";
 
-export function NewBrain() {
-  const [open, setOpen] = useState(false);
+export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const [unfit, setUnfit] = useState<string | null>(null);
   const id = useId();
   const nameBox = useRef<HTMLInputElement>(null);

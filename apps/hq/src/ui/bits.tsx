@@ -63,6 +63,19 @@ export function Lockup({ className = "h-[19px]" }: { className?: string }) {
   );
 }
 
+/** The word "newworker" alone, as the lockup draws it: the name of our own scope in the bar. */
+export function Wordmark({ className = "h-[15px]" }: { className?: string }) {
+  return (
+    <svg viewBox="0 -723 4838.7 735" aria-hidden="true" className={`w-auto flex-none ${className}`}>
+      <g fill="currentColor">
+        {WORDMARK.map(([transform, d]) => (
+          <path key={transform} transform={transform} d={d} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
 /** The look of a button, for a button or a link. "main" is the one action a page asks for. */
 export function button(main = false): string {
   const tone = main

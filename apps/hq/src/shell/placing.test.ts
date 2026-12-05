@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Measures the real page in Chrome: from 1600 px the page middle does not move when the panel
+// Measures the real page in Chrome: from 1648 px the page middle does not move when the panel
 // opens, on every page (Home, a Brain, Brains, Live). jsdom has no layout, so this builds the app,
 // serves it from memory with the app's test fixtures, and drives headless Chrome over its debug
 // port. It is skipped, and says so, where there is no Chrome (CHROME, or google-chrome).
@@ -159,9 +159,9 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
   // page middle, so only the pages with one are measured here.
   const pages = ["/brains", "/live"];
   const widths: [number, number][] = [
-    [1600, 0],
+    [1648, 48],
     [1920, 320],
-    [2560, 696],
+    [2560, 720],
   ];
 
   for (const path of pages) {
