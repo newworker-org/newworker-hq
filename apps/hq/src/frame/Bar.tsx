@@ -125,14 +125,17 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           </Link>
           <Picker scope={scope} name={name} view={view} />
         </div>
-        {brain && scope.type === "brain" && (
-          <div className="flex h-bar min-w-0 flex-none items-center gap-3 max-bar:hidden">
-            <BrainBits brain={brain} their={view === "their"} />
-            <PinButton brain={brain} />
+        {/* From 760 px these two stand in the row beside the name. On a phone they are the second row:
+            the card first, then the tabs, which scroll sideways. */}
+        <div className="contents max-rail:order-last max-rail:flex max-rail:h-9 max-rail:w-full max-rail:items-center max-rail:gap-3">
+          {brain && scope.type === "brain" && (
+            <div className="flex h-bar flex-none items-center max-rail:h-9">
+              <BrainBits brain={brain} their={view === "their"} pin={<PinButton brain={brain} />} />
+            </div>
+          )}
+          <div className="h-bar min-w-0 flex-1 max-rail:h-9">
+            <Tabs tabs={tabs} active={active} />
           </div>
-        )}
-        <div className="h-bar min-w-0 flex-1 max-rail:order-last max-rail:h-9 max-rail:w-full max-rail:flex-none">
-          <Tabs tabs={tabs} active={active} />
         </div>
         <div className="flex flex-none items-center gap-2 max-rail:ml-auto">
           <Counts parts={parts} className="max-bar:hidden" />
@@ -158,7 +161,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           <Counts parts={parts} className="px-4 py-3" />
           {brain && scope.type === "brain" && (
             <div className="flex items-center gap-3 px-4 pb-3">
-              <BrainBits brain={brain} their={view === "their"} />
+              <BrainBits brain={brain} their={view === "their"} menu />
               <PinButton brain={brain} />
             </div>
           )}

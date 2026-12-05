@@ -4,29 +4,24 @@
 //   middle  the newest line: hour, who, what, on what.
 //   right   "bugün N satır" is left out: the steps /api/live sends are the newest ones only, so
 //           a day's count cannot be made from them. It needs a count from the service (F1 report).
-// New lines pop in (--nw-fast). Pointing grows the strip upward over the page, 7 lines
-// (--nw-panel), and never moves the page. Click pins. Esc lets go. The feed asks only while the
+// New lines pop in (--nw-fast). Pointing grows the strip upward over the page into the deck
+// (Deck.tsx: Şimdi, Sırada, Sorunlar; --nw-panel), and never moves the page. Click pins it
+// (Sabit: it takes its room, 240 px, and the page shrinks); the choice is kept in this browser. Esc
+// lets go. Under 760 px the deck is a sheet from the bar to the strip. The feed asks only while the
 // tab is in view (liveFeed.tsx).
 
 import { useEffect, useRef, useState } from "react";
 import { stepWords, workerWord } from "../ui/words.js";
+import { Deck, hour, RUNNING_MS } from "./Deck.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
+import { useZone } from "./zone.js";
 
-/** How long after its last step the Brain still counts as running. (call) */
-export const RUNNING_MS = 15_000;
+export { hour, RUNNING_MS };
 /** How long the pointer rests before the strip grows (frame.md C13). */
 export const POINT_MS = 400;
 /** The lines shown when the strip has grown. */
 export const GROWN_LINES = 7;
-
-const two = (n: number) => String(n).padStart(2, "0");
-
-/** "14.30": the hour of a step, in the browser's own time. */
-export function hour(moment: string): string {
-  const at = new Date(moment);
-  return `${two(at.getHours())}.${two(at.getMinutes())}`;
-}
 
 /** What the line says: who did what, on what. */
 function Line({ step }: { step: LiveStep }) {
@@ -60,7 +55,9 @@ function useRunning(newest: LiveStep | undefined): boolean {
 export function Strip() {
   const { steps } = useLiveState();
   const { pin } = useKeyboard();
-  const [pinned, setPinned] = useState(false);
+  const [mode, setMode] = useZone("deck");
+  const pinned = mode === "pin";
+  const setPinned = (on: boolean) => setMode(on ? "pin" : "tuck");
   const [pointed, setPointed] = useState(false);
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const newest = steps?.[0];
@@ -68,12 +65,12 @@ export function Strip() {
   const grown = pinned || pointed;
 
   // While pinned, Esc lets go of it (keyboard.tsx puts pins before the panel in the Esc order).
-  useEffect(() => (pinned ? pin(() => setPinned(false)) : undefined), [pinned, pin]);
+  useEffect(() => (pinned ? pin(() => setMode("tuck")) : undefined), [pinned, pin, setMode]);
   useEffect(() => () => clearTimeout(rest.current), []);
 
   return (
     <footer
-      className="relative h-row flex-none border-t border-grey-2 bg-night"
+      className="relative flex flex-none flex-col border-t border-grey-2 bg-night"
       onPointerEnter={() => {
         clearTimeout(rest.current);
         rest.current = setTimeout(() => setPointed(true), POINT_MS);
@@ -83,31 +80,30 @@ export function Strip() {
         setPointed(false);
       }}
     >
-      {/* Grown: upward over the page, 7 lines. It stops at the panel's left edge, at every width: where the panel lies over the page there is
-      // no room left, and the strip does not grow. */}
+      {/* Grown, the deck. Pointed at, it lies over the page, upward, and stops at the panel's left
+          edge at every width: where the panel lies over the page there is no room left. Sabit, it
+          stands in the column above the strip and takes its room (the same height, 8 rows and a
+          line). Under 760 px it is a sheet from the bar to the strip. */}
       <div
         data-grown={grown}
-        className={`absolute right-0 bottom-full left-0 z-20 overflow-hidden border-grey-2 bg-night transition-[height] duration-(--nw-panel) ease-(--nw-ease) group-data-[panel=open]/frame:right-panel ${
-          grown ? "h-[calc(7*var(--spacing-row)+1px)] border-t" : "h-0"
-        }`}
+        className={`overflow-hidden border-grey-2 bg-night transition-[height] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none max-rail:fixed max-rail:inset-x-0 max-rail:top-(--bar-h) max-rail:bottom-row max-rail:z-20 ${
+          pinned
+            ? "relative"
+            : "absolute right-0 bottom-full left-0 z-20 group-data-[panel=open]/frame:right-panel"
+        } ${grown ? "h-[calc(8*var(--spacing-row)+1px)] border-t max-rail:h-auto" : "h-0"}`}
       >
-        <ol aria-label="Son satırlar" inert={!grown} className="grid">
-          {(steps ?? []).slice(0, GROWN_LINES).map((step) => (
-            <li
-              key={step.seq}
-              className="flex h-row items-center gap-3 border-b border-grey-2 px-gutter last:border-b-0"
-            >
-              <Line step={step} />
-            </li>
-          ))}
-        </ol>
+        <div inert={!grown} className="h-full">
+          <Deck steps={steps ?? []} />
+        </div>
       </div>
-      <div className="flex h-row items-center gap-3 px-gutter">
+      <div
+        className={`flex h-row flex-none items-center gap-3 px-gutter ${pinned ? "border-t border-grey-2" : ""}`}
+      >
         <button
           type="button"
           aria-pressed={pinned}
           aria-label={running ? "Canlı şerit: çalışıyor" : "Canlı şerit: sakin"}
-          onClick={() => setPinned((on) => !on)}
+          onClick={() => setPinned(!pinned)}
           className="-mx-2 flex h-7 flex-none cursor-pointer items-center gap-2 px-2 hover:bg-grey-2"
         >
           <i

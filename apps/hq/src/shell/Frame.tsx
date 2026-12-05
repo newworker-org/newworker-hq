@@ -93,7 +93,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
   return (
     <Moved value={moved}>
       <div
-        className="group/frame flex h-full flex-col"
+        className="group/frame flex h-full flex-col overflow-clip"
         data-panel={panelOpen ? "open" : "closed"}
         data-rail-pinned={pinned ? "" : undefined}
         onFocusCapture={(event) => {
@@ -113,7 +113,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
             Çıkış yapılamadı.
           </p>
         )}
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 overflow-clip">
           <FrameRail />
           <main
             tabIndex={-1}
