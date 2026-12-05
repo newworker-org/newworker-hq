@@ -1,0 +1,43 @@
+# Web search, task W3 (docs/contracts/worker.md, "Search is a priced tool"; events.md, "A step").
+# Read by services/access/src/search/config.ts. A key that is not listed here is refused.
+#
+# One switch picks the engine. Both are priced and written as a "found" step inside the caps.
+#   claude   Claude's web search tool, called through the money wrapper on the key the HQ already has.
+#   serper   Google results from serper.dev. Needs HQ_SERPER_KEY. With no key every search says so and
+#            fails: it never falls back to the other engine, and the step says why.
+# "pnpm search:compare" runs both on our gold companies, so "solid" is measured before one is the default.
+engine: claude
+
+# Results asked for each query, and where the reader is. Turkey first; "en" is set per call for foreign sources.
+results: 10
+country: tr
+lang: tr
+
+# Hosts never queued for reading, and every subdomain of them. Small letters, no scheme. The same list as
+# config/fetch.yaml of the fetcher (W2). An address that carries a user name or a password is never queued either.
+never_hosts:
+  - linkedin.com
+  - instagram.com
+
+# Prices are written with their date and the page they were read on. A new price is a new date, never an edit from memory.
+claude:
+  # The job whose route (config/models.yaml) names the model. The route "search" is the plan, but
+  # ROUTING_JOBS in packages/contracts has no such job yet, so the small model's route "read" is used
+  # until the coordinator adds it. Then this one line changes.
+  job: read
+  # The tool the model runs at the provider. The plain one: no code execution needed.
+  tool: web_search_20250305
+  # The model only has to run the search once and say "ok". Its words are never kept.
+  max_tokens: 256
+  # Dollars for one search, on top of the tokens of the step. 10 dollars per 1,000 searches.
+  usd_per_search: 0.01
+  valid_from: "2026-11-26"
+  source: https://platform.claude.com/docs/en/about-claude/pricing
+
+serper:
+  url: https://google.serper.dev/search
+  # About 1 dollar per 1,000 searches on the 50 dollar pack (the first 2,500 are free, one time; the price is still held in the caps).
+  usd_per_search: 0.001
+  valid_from: "2026-12-05"
+  source: https://serper.dev/
+  timeout_ms: 20000

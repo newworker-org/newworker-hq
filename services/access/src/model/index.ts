@@ -83,6 +83,7 @@ import type {
   ModelProvider,
   ModelReply,
   ModelRequest,
+  ModelServerTool,
   ModelTool,
   ModelUsage,
 } from "./provider.js";
@@ -116,11 +117,42 @@ export type Ask = {
   target?: string | null;
   system?: ModelRequest["system"];
   messages: ModelMessage[];
-  /** Tools the worker's code runs. Tools that run at the provider (web search) are not taken. */
+  /** Tools the worker's code runs. */
   tools?: ModelTool[];
+  /**
+   * Tools that run at the provider: the web search tool (src/search/claude.ts). Each search the
+   * reply reports is paid on top of the tokens, at "perSearchUsd"; the worst case holds
+   * "maxSearches" of them. A call with server tools needs both.
+   */
+  serverTools?: ModelServerTool[];
+  perSearchUsd?: string;
+  maxSearches?: number;
+  /** The verb of the call's step. "asked" when left out ("found" for a search). */
+  verb?: string;
   maxTokens: number;
   effort?: Effort;
 };
+
+/**
+ * A call that is not a model call and has a price: one HTTPS request to a search engine
+ * (src/search/serper.ts). It goes through the same caps, hold and step as a model call
+ * (callPriced). "send" is made once and never again; an error it throws is a refusal by the
+ * provider, billing nothing, only when it has a 4xx or 5xx "status" and an "errorType"
+ * (refusedByProvider); any other failure may have been billed and costs the whole price.
+ */
+export type PricedAsk<T> = {
+  task: { id: string; brainId: string | null; worker: string };
+  target: string;
+  /** What the call costs, in dollars: held before it is sent and written in its step. */
+  usd: string;
+  verb: string;
+  send: () => Promise<T>;
+};
+
+/** The answer to a priced call: the result, or a refusal as for a model call. */
+export type PricedAnswer<T> =
+  | { ok: true; result: T; costUsd: string; step: WrittenStep }
+  | Exclude<Answer, { ok: true }>;
 
 export type Refused = "cap" | "no_route" | "no_price";
 
@@ -341,17 +373,37 @@ export function createModel(deps: ModelDeps) {
    * step. Work after the call was sent waits for its connection as long as it takes.
    */
   async function ask(input: Ask): Promise<Answer> {
+    return (await guarded(input.task.id, () => askOnce(input))) as Answer;
+  }
+
+  /** A priced call that is not a model call: the same caps, hold and step. */
+  async function callPriced<T>(input: PricedAsk<T>): Promise<PricedAnswer<T>> {
+    const asked: Ask = {
+      job: "read",
+      task: input.task,
+      target: input.target,
+      messages: [],
+      maxTokens: 1,
+      verb: input.verb,
+    };
+    return (await guarded(input.task.id, () => askOnce(asked, input))) as PricedAnswer<T>;
+  }
+
+  async function guarded(taskId: string, run: () => Promise<unknown>): Promise<unknown> {
     try {
-      return await askOnce(input);
+      return await run();
     } catch (cause) {
       if (!(cause instanceof PoolWaitEnded)) throw cause;
       const reason = `${cause.message}; no call was made`;
-      log(`model call for task ${input.task.id} not made: ${reason}`);
+      log(`model call for task ${taskId} not made: ${reason}`);
       return { ok: false, why: "busy", reason, step: null };
     }
   }
 
-  async function askOnce(input: Ask): Promise<Answer> {
+  async function askOnce(
+    input: Ask,
+    priced?: PricedAsk<unknown>,
+  ): Promise<Answer | PricedAnswer<unknown>> {
     if (!(ROUTING_JOBS as readonly string[]).includes(input.job)) {
       throw new Error(`"${input.job}" is not a job (events.md, "Routing")`);
     }
@@ -430,13 +482,21 @@ export function createModel(deps: ModelDeps) {
       return refused(why, reason, await data.refuseCall(refusal(why, reason, payload)));
     }
 
-    if (plan.model === null) {
+    // A priced call that is not a model call has no route and no model price: its own price is held.
+    if (priced === undefined && plan.model === null) {
       return refuse("no_route", `no model is routed for the job "${input.job}"`, {});
     }
     const price: PriceRow | null = plan.price;
-    if (price === null) {
+    if (priced === undefined && price === null) {
       return refuse("no_price", `model_price has no price for ${plan.model} on ${day}`, {});
     }
+    const perSearch = input.perSearchUsd === undefined ? 0n : usdToAtto(input.perSearchUsd, "up");
+    const searches = input.serverTools === undefined ? 0 : (input.maxSearches ?? 0);
+    if (input.serverTools !== undefined && (input.perSearchUsd === undefined || searches < 1)) {
+      throw new Error("a call with server tools needs perSearchUsd and maxSearches above 0");
+    }
+    /** What the searches cost at most: every search the call may make, paid on top of the tokens. */
+    const searchWorst = BigInt(searches) * perSearch;
 
     /** The caps, with what is spent and held against each. Null: there is no month cap. */
     const capsOf = (spend: Spend) => {
@@ -556,25 +616,30 @@ export function createModel(deps: ModelDeps) {
       return refuse("cap", "the budget table has no cap for the month", { cap: "month" });
     }
     // Before anything is sent, even the count: with no input at all, would it pass a cap?
-    const least = leastWorstCase(price, input.maxTokens);
+    const least =
+      priced !== undefined || price === null
+        ? usdToAtto(priced?.usd ?? "0", "down")
+        : leastWorstCase(price, input.maxTokens) + searchWorst;
     const early = overCap(firstCaps, least, "at least");
     if (early) return refused("cap", early.reason, await data.refuseCall(refusalOf(early)));
 
     const request: ModelRequest = {
-      model: plan.model,
+      model: plan.model ?? "",
       max_tokens: input.maxTokens,
       messages: input.messages,
       ...(input.system === undefined ? {} : { system: input.system }),
-      ...(input.tools === undefined ? {} : { tools: input.tools }),
+      ...(input.tools === undefined && input.serverTools === undefined
+        ? {}
+        : { tools: [...(input.tools ?? []), ...(input.serverTools ?? [])] }),
       ...(input.effort === undefined ? {} : { output_config: { effort: input.effort } }),
     };
 
     // From here the request has been sent once, to be counted. Counting costs nothing, but the
     // provider has seen the request. A call refused below, at the worst case, was counted first:
     // that is the price of knowing its size.
-    let counted: number;
+    let counted = 0;
     try {
-      counted = await provider.countTokens(request);
+      if (priced === undefined) counted = await provider.countTokens(request);
     } catch (cause) {
       if (!byteEstimateHolds(request)) {
         const reason = `counting tokens failed and the request has tools or a source the provider fetches, so its size is not known: ${errorText(cause)}`;
@@ -597,14 +662,17 @@ export function createModel(deps: ModelDeps) {
     }
     let worst: bigint;
     try {
-      worst = worstCase(price, {
-        inputTokens: withMargin(counted),
-        maxTokens: input.maxTokens,
-        cache: cacheUse(request),
-      }).atto;
+      worst =
+        priced !== undefined || price === null
+          ? usdToAtto(priced?.usd ?? "0", "up")
+          : worstCase(price, {
+              inputTokens: withMargin(counted),
+              maxTokens: input.maxTokens,
+              cache: cacheUse(request),
+            }).atto + searchWorst;
     } catch (cause) {
       if (!(cause instanceof MissingPrice)) throw cause;
-      return refuse("no_price", `${cause.message} (valid from ${price.valid_from})`, {});
+      return refuse("no_price", `${cause.message} (valid from ${price?.valid_from})`, {});
     }
     const held = attoToUsd(worst);
 
@@ -665,8 +733,9 @@ export function createModel(deps: ModelDeps) {
     const callId = crypto.randomUUID();
     // For the two functions below, which TypeScript reads before the checks above.
     const taskId: string = task.id;
-    const routedPrice: PriceRow = price;
+    const routedPrice = price as PriceRow;
     const started = clock.now();
+    if (priced !== undefined) return pricedCall(priced);
     let reply: ModelReply;
     try {
       reply = await provider.create(request);
@@ -690,7 +759,7 @@ export function createModel(deps: ModelDeps) {
           ...base,
           callId,
           kind: "model",
-          verb: "asked",
+          verb: input.verb ?? "asked",
           state: "ok",
           costUsd: held,
           ms: ended.getTime() - started.getTime(),
@@ -702,6 +771,65 @@ export function createModel(deps: ModelDeps) {
         `a reply that could not be read, priced at its worst case of $${held}`,
       );
       throw cause;
+    }
+
+    /** A priced call that is not a model call: sent once, one step of its price. */
+    async function pricedCall(call: PricedAsk<unknown>): Promise<PricedAnswer<unknown>> {
+      let result: unknown;
+      try {
+        result = await call.send();
+      } catch (cause) {
+        const ended = clock.now();
+        // Refused: the provider billed nothing. Otherwise it may have, and the step costs the hold.
+        const refused = refusedByProvider(cause);
+        const reason = refused
+          ? errorText(cause)
+          : `it may have been billed, so it costs its price: ${errorText(cause)}`;
+        if (!refused) {
+          log(`priced call for task ${taskId} failed and may have been billed: $${held}`);
+        }
+        const step = await record(
+          {
+            ...base,
+            callId,
+            kind: "tool",
+            verb: call.verb,
+            state: "failed",
+            costUsd: refused ? "0" : held,
+            model: null,
+            ms: ended.getTime() - started.getTime(),
+            error: cut(reason),
+            message: null,
+            at: ended,
+          },
+          hold,
+          `${refused ? "it was refused" : "it failed and may have been billed"}: ${reason}`.slice(
+            0,
+            300,
+          ),
+        );
+        return { ok: false, why: "failed", reason, step };
+      }
+      const ended = clock.now();
+      log(`priced call for task ${taskId} cost $${held}`);
+      const step = await record(
+        {
+          ...base,
+          callId,
+          kind: "tool",
+          verb: call.verb,
+          state: "ok",
+          model: null,
+          costUsd: held,
+          ms: ended.getTime() - started.getTime(),
+          error: null,
+          message: null,
+          at: ended,
+        },
+        hold,
+        `$${held}`,
+      );
+      return { ok: true, result, costUsd: held, step };
     }
 
     async function failedCall(cause: unknown): Promise<Answer> {
@@ -717,7 +845,7 @@ export function createModel(deps: ModelDeps) {
           ...base,
           callId,
           kind: "model",
-          verb: "asked",
+          verb: input.verb ?? "asked",
           state: "failed",
           costUsd: refused ? "0" : held,
           ms: ended.getTime() - started.getTime(),
@@ -758,6 +886,16 @@ export function createModel(deps: ModelDeps) {
           flags.push(`${reply.model} answered and has no price on ${day}; priced as ${plan.model}`);
       }
       const cost = costOf(priceUsed, tokens, { guess: true });
+      // Each search the provider ran is paid on top of the tokens. A reply that names no count
+      // is counted by its search blocks, so a search is never taken as free.
+      const ran = Math.max(
+        usage.server_tool_use?.web_search_requests ?? 0,
+        reply.content.filter((b) => b.type === "server_tool_use" && b.name === "web_search").length,
+      );
+      if (ran > 0 && input.perSearchUsd === undefined) {
+        flags.push(`${ran} searches ran and no price per search was given`);
+      }
+      cost.atto += BigInt(ran) * perSearch;
       if (cost.guessed.length > 0) {
         flags.push(
           `priced without ${cost.guessed.join(", ")} of ${priceUsed.model} from ${priceUsed.valid_from}`,
@@ -773,7 +911,7 @@ export function createModel(deps: ModelDeps) {
           ...base,
           callId,
           kind: "model",
-          verb: "asked",
+          verb: input.verb ?? "asked",
           state: "ok",
           model: reply.model,
           tokensIn: usage.input_tokens,
@@ -797,7 +935,7 @@ export function createModel(deps: ModelDeps) {
     }
   }
 
-  return { ask };
+  return { ask, callPriced };
 }
 
 export type Model = ReturnType<typeof createModel>;

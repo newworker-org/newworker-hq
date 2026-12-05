@@ -161,6 +161,7 @@ import {
   stopQueuedTask,
   stopRun,
 } from "./runs.js";
+import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
@@ -363,6 +364,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => seenBefore(tx, brainId, sha256)),
 
     keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
+    keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
+    queueFetches: (input: { brainId: string; foundBy: string; addresses: FetchAddress[] }) =>
+      work(pool, (tx) => queueFetches(tx, input)),
 
     /** One audit line for a whole drop: counts and the batch, never a file name. */
     noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
