@@ -7,7 +7,7 @@ export type TeamMark = { key: string; mark: string; name: string };
 
 export const TEAMS: readonly TeamMark[] = [
   { key: "arastirma", mark: "AR", name: "Araştırma" },
-  { key: "toplanti", mark: "TP", name: "Toplantı" },
+  { key: "toplanti", mark: "TO", name: "Toplantı" },
   { key: "sunum", mark: "SU", name: "Sunum" },
   { key: "beyin", mark: "BE", name: "Beyin ekibi" },
 ];

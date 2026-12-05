@@ -19,7 +19,7 @@ describe("the rail", () => {
     expect(rail().dataset.rail).toBe("slim");
     expect(rail().className).toContain("w-12");
     const marks = Array.from(rail().querySelectorAll("[data-team]")).map((m) => m.textContent);
-    expect(marks).toEqual(["AR", "TP", "SU", "BE"]);
+    expect(marks).toEqual(["AR", "TO", "SU", "BE"]);
     // Every mark is a link with its team's name, even while the names are not drawn.
     expect(list().getByRole("link", { name: "Toplantı" }).getAttribute("href")).toBe("/teams");
     expect(list().getByRole("link", { name: "Beyin ekibi" })).toBeTruthy();
@@ -106,7 +106,7 @@ describe("the rail", () => {
             },
             {
               key: "toplanti",
-              mark: "TP",
+              mark: "TO",
               name: "Toplantı",
               working: 0,
               waiting_for_person: 0,
@@ -241,7 +241,7 @@ describe("the rail", () => {
     await headingIs("Örnek Danışmanlık");
     expect(Array.from(rail().querySelectorAll("[data-team]")).map((m) => m.textContent)).toEqual([
       "AR",
-      "TP",
+      "TO",
       "SU",
       "BE",
     ]);
