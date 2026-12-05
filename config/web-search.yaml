@@ -1,0 +1,49 @@
+# Web search, task W3 (docs/contracts/worker.md, "Search is a priced tool"; events.md, "A step").
+# Read by services/access/src/search/config.ts. A key that is not listed here is refused.
+#
+# Two engines, tried in the order listed. Both are priced and written as a "found" step inside the caps.
+#   serper   Google results from serper.dev. Needs HQ_SERPER_KEY.
+#   claude   Claude's web search tool, called through the money wrapper on the key the HQ already has.
+# A search tries the first. It goes on to the next only when the first has no key, refuses for credits or
+# quota (HTTP 402, 403 with a credit message, 429), or failed without being billed. Every fallback is written
+# in the step ("serper: <reason>, answered by claude"). A call that may have been billed is never tried again
+# on the next engine in the same call: it fails. "pnpm search:compare" runs both on our gold companies.
+engines: [serper, claude]
+
+# Results asked for each query, and where the reader is. Turkey first; "en" is set per call for foreign sources.
+results: 10
+country: tr
+lang: tr
+
+# Hosts never queued for reading, and every subdomain of them. Small letters, no scheme. The same list as
+# config/fetch.yaml of the fetcher (W2). An address that carries a user name or a password is never queued either.
+never_hosts:
+  - linkedin.com
+  - instagram.com
+
+# Prices are written with their date and the page they were read on. A new price is a new date, never an edit from memory.
+claude:
+  # The job whose route (config/models.yaml) names the model. A job "search" is planned, but
+  # ROUTING_JOBS in packages/contracts has no such job yet, so the small model's route "read" is used
+  # until the coordinator adds it. Then this one line changes. A job that is not in the routing table
+  # fails when this file is read.
+  job: read
+  # The tool the model runs at the provider. The plain one: no code execution needed.
+  tool: web_search_20250305
+  # The model only has to run the search once and say "ok". Its words are never kept.
+  max_tokens: 256
+  # What one search's results may add to the call as input tokens. The provider's own example of one
+  # search bills about 6,000; the worst case holds this much a search (and twice the prompt).
+  result_tokens_max: 12000
+  # Dollars for one search, on top of the tokens of the step. 10 dollars per 1,000 searches.
+  usd_per_search: 0.01
+  valid_from: "2026-11-26"
+  source: https://platform.claude.com/docs/en/about-claude/pricing
+
+serper:
+  url: https://google.serper.dev/search
+  # About 1 dollar per 1,000 searches on the 50 dollar pack (the first 2,500 are free, one time; the price is still held in the caps).
+  usd_per_search: 0.001
+  valid_from: "2026-12-05"
+  source: https://serper.dev/
+  timeout_ms: 20000

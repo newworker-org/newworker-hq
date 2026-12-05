@@ -960,7 +960,8 @@ export async function starterPicks(
     "newest_source",
     "record",
     `select id::text, title as name from record
-      where brain_id = $1 and state = 'parsed' order by fetched_at desc, id limit 1`,
+      where brain_id = $1 and state = 'parsed' and origin <> 'lookup'
+      order by fetched_at desc, id limit 1`,
   );
   await one(
     "clash",

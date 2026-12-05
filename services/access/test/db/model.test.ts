@@ -46,6 +46,7 @@ import { loopTests } from "./loop.js";
 import { measureTests } from "./measure.js";
 import { namedRunTests } from "./named-run.js";
 import { readerTests } from "./reader.js";
+import { searchTests } from "./search.js";
 import { ACCESS_URL, addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 import { tapTurnTests } from "./tap-turn.js";
 
@@ -2001,3 +2002,4 @@ sampleTests();
 measureTests();
 chainTests();
 namedRunTests();
+searchTests();

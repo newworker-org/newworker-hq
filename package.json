@@ -29,6 +29,7 @@
     "file:keep": "tsx services/access/src/cli/files.ts keep",
     "file:title-facts": "tsx services/access/src/cli/title-facts.ts",
     "record:run": "uv run --project services/record python -m record_service.runner",
+    "search:compare": "tsx services/access/src/cli/search-compare.ts",
     "model:try": "tsx services/access/src/cli/model-try.ts",
     "meaning:fill": "tsx services/access/src/cli/meaning-fill.ts",
     "owner:fill": "tsx services/access/src/cli/owner-fill.ts",

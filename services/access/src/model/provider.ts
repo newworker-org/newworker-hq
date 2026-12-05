@@ -11,6 +11,8 @@ export type ModelReply = Anthropic.Message;
 export type ModelUsage = Anthropic.Usage;
 export type ModelMessage = Anthropic.MessageParam;
 export type ModelTool = Anthropic.Tool;
+/** A tool that runs at the provider: the web search tool (src/search/claude.ts). */
+export type ModelServerTool = Anthropic.WebSearchTool20260318 | Anthropic.WebSearchTool20250305;
 
 export interface ModelProvider {
   /** The input tokens of a request, counted by the provider. Costs nothing and writes no step. */
