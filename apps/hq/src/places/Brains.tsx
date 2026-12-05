@@ -1,7 +1,7 @@
 // Brains: every Brain but our own, grouped by where the company stands with us.
 
 import type { BrainCard } from "@hq/contracts";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { brainsQuery, useAsked } from "../api/queries.js";
 import { Page } from "../ui/bits.js";
 import { shortDay } from "../ui/dates.js";
@@ -108,6 +108,8 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
   );
 }
 
+const route = getRouteApi("/brains");
+
 export function Brains() {
   const asked = useAsked(brainsQuery);
   // Our own Brain is Home. It is never a row here. A state without a group (archived) is not listed.
@@ -115,7 +117,7 @@ export function Brains() {
     (b) => b.kind !== "own" && GROUPS.some((g) => g.state === b.state),
   );
   return (
-    <Page title="Brains" action={<NewBrain />}>
+    <Page title="Brains" action={<NewBrain startOpen={route.useSearch().yeni === 1} />}>
       {others === undefined ? (
         <Unready asked={asked} />
       ) : others.length === 0 ? (
