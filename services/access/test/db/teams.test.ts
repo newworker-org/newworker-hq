@@ -1,0 +1,200 @@
+// GET /api/teams and GET /api/teams/:team/tasks, signed in to the database as hq_access.
+// The tests use a team of their own, whose workers no other test uses, so counts are exact.
+
+import { teamsReply, teamTasksReply } from "@hq/contracts";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Team } from "../../src/teams.js";
+import { devSettings } from "../support/platform.js";
+import { addPerson, asOwner, harness, unique } from "./support.js";
+
+const WORKER_A = unique("ornek-wa");
+const WORKER_B = unique("ornek-wb");
+const WORKER_C = unique("ornek-wc");
+const KEY = unique("ornek-ekip");
+const step = (worker: string) => ({ id: worker, worker });
+const TEAMS: Team[] = [
+  {
+    key: KEY,
+    mark: "OE",
+    name: "Örnek ekip",
+    starts_on: ["hand"],
+    steps: [step(WORKER_A), step(WORKER_B)],
+  },
+  // A worker in two teams counts in both.
+  {
+    key: `${KEY}-b`,
+    mark: "OB",
+    name: "Örnek ikinci",
+    starts_on: ["hand"],
+    steps: [step(WORKER_B)],
+  },
+  {
+    key: `${KEY}-c`,
+    mark: "OC",
+    name: "Örnek üçüncü",
+    starts_on: ["hand"],
+    steps: [step(WORKER_C)],
+  },
+];
+
+let brainSlug: string;
+const ids: string[] = [];
+
+async function task(worker: string, state: string, created: string, brainId: string | null) {
+  const rows = await asOwner<{ id: string }>(
+    `insert into task (worker, trigger, state, brain_id, created_at, wake_at)
+     values ($1, 'hand', $2, $3, $4::timestamptz, $4::timestamptz) returning id`,
+    [worker, state, brainId, created],
+  );
+  const id = rows[0]?.id ?? "";
+  ids.push(id);
+  return id;
+}
+
+async function as(email: string, path: string) {
+  const h = harness(devSettings(email), { teams: TEAMS });
+  try {
+    return await h.call(path);
+  } finally {
+    await h.end();
+  }
+}
+
+let founder: string;
+let engineer: string;
+
+beforeAll(async () => {
+  founder = `${unique()}@example.com`;
+  engineer = `${unique()}@example.com`;
+  const h = harness(devSettings(founder));
+  try {
+    await addPerson(h.data, { email: founder, role: "founder" });
+    await addPerson(h.data, { email: engineer, role: "engineer" });
+  } finally {
+    await h.end();
+  }
+  brainSlug = unique("ornek-sirket");
+  const brain = await asOwner<{ id: string }>(
+    "insert into brain (slug, name, kind, state) values ($1, 'Örnek Şirket', 'company', 'target') returning id",
+    [brainSlug],
+  );
+  const brainId = brain[0]?.id ?? "";
+  // Worker A: 2 working, 1 waiting, 1 stopped, 1 done. Worker B: 1 running, 1 failed.
+  await task(WORKER_A, "running", "2002-03-01T10:00:00.001Z", brainId);
+  await task(WORKER_A, "queued", "2002-03-02T10:00:00.002Z", null);
+  await task(WORKER_A, "waiting", "2002-03-03T10:00:00.003Z", brainId);
+  await task(WORKER_A, "stopped", "2002-03-04T10:00:00.004Z", brainId);
+  const done = await task(WORKER_A, "done", "2002-03-05T10:00:00.005Z", brainId);
+  await task(WORKER_B, "running", "2002-03-06T10:00:00.006Z", brainId);
+  await task(WORKER_B, "failed", "2002-03-07T10:00:00.007Z", brainId);
+  await asOwner(
+    `insert into run_step (task_id, n, worker, kind, verb, cost_usd, at)
+     values ($1, 1, $2, 'model', 'read', 0.5, '2002-03-05T10:01:00Z'),
+            ($1, 2, $2, 'model', 'read', 0.25, '2002-03-05T10:02:00Z')`,
+    [done, WORKER_A],
+  );
+});
+
+describe("GET /api/teams", () => {
+  it("signed out: 401", async () => {
+    const none = harness({ env: "development", access: null, devSignInEmail: null });
+    try {
+      expect((await none.call("/api/teams")).status).toBe(401);
+    } finally {
+      await none.end();
+    }
+  });
+
+  it("counts working, waiting for a person and stopped; a worker in two teams counts in both", async () => {
+    const reply = await as(founder, "/api/teams");
+    expect(reply.status).toBe(200);
+    const { teams } = teamsReply.parse(reply.json);
+    expect(teams.map((t) => t.key)).toEqual(TEAMS.map((t) => t.key));
+    expect(teams[0]).toEqual({
+      key: KEY,
+      mark: "OE",
+      name: "Örnek ekip",
+      working: 3,
+      waiting_for_person: 1,
+      stopped: 1,
+    });
+    expect(teams[1]).toMatchObject({ working: 1, waiting_for_person: 0, stopped: 0 });
+  });
+
+  it("a task with an open item in Bekleyen waits for a person", async () => {
+    const id = await task(WORKER_C, "done", "2002-03-08T10:00:00.008Z", null);
+    await asOwner("insert into queue_item (kind, title, task_id) values ('approve', 'Örnek', $1)", [
+      id,
+    ]);
+    const { teams } = teamsReply.parse((await as(founder, "/api/teams")).json);
+    expect(teams[2]?.waiting_for_person).toBe(1);
+  });
+});
+
+describe("GET /api/teams/:team/tasks", () => {
+  const list = async (query = "", email = founder, team = KEY) => {
+    const reply = await as(email, `/api/teams/${team}/tasks${query}`);
+    return { status: reply.status, json: reply.json };
+  };
+
+  it("an unknown team is 404", async () => {
+    expect((await list("", founder, "nowhere")).status).toBe(404);
+  });
+
+  it("lists newest first in the shape of the contract, with the Brain and the cost", async () => {
+    const { status, json } = await list();
+    expect(status).toBe(200);
+    const body = teamTasksReply.parse(json);
+    expect(body.next).toBeNull();
+    expect(body.tasks.map((t) => t.state)).toEqual([
+      "failed", // worker B, 7 March
+      "running",
+      "done",
+      "stopped",
+      "waiting",
+      "queued",
+      "running",
+    ]);
+    const done = body.tasks.find((t) => t.state === "done");
+    expect(done?.cost_usd).toBe(0.75);
+    expect(done?.ended_at).toBe("2002-03-05T10:02:00.000Z");
+    expect(done?.brain).toEqual({ slug: brainSlug, name: "Örnek Şirket" });
+    expect(
+      body.tasks.find((t) => t.state === "running" && t.started_at.startsWith("2002-03-06"))
+        ?.ended_at,
+    ).toBeNull();
+    expect(body.tasks.find((t) => t.state === "queued")?.brain).toBeNull();
+  });
+
+  it("an engineer sees money too", async () => {
+    const body = teamTasksReply.parse((await list("", engineer)).json);
+    expect(body.tasks.find((t) => t.state === "done")?.cost_usd).toBe(0.75);
+  });
+
+  it("pages with limit and before, no task twice and none missed", async () => {
+    const first = teamTasksReply.parse((await list("?limit=3")).json);
+    expect(first.tasks).toHaveLength(3);
+    expect(first.next).toBe(first.tasks[2]?.started_at);
+    const second = teamTasksReply.parse((await list(`?limit=3&before=${first.next}`)).json);
+    const third = teamTasksReply.parse((await list(`?limit=3&before=${second.next}`)).json);
+    expect(third.next).toBeNull();
+    const all = [...first.tasks, ...second.tasks, ...third.tasks].map((t) => t.id);
+    expect(new Set(all).size).toBe(7);
+  });
+
+  it("filters by a state, or by one of the three counts", async () => {
+    const running = teamTasksReply.parse((await list("?state=running")).json);
+    expect(running.tasks.map((t) => t.state)).toEqual(["running", "running"]);
+    const working = teamTasksReply.parse((await list("?state=working")).json);
+    expect(working.tasks).toHaveLength(3);
+    const stopped = teamTasksReply.parse((await list("?state=stopped")).json);
+    expect(stopped.tasks).toHaveLength(1);
+  });
+
+  it("refuses a state that does not exist, a bad moment and a bad limit", async () => {
+    expect((await list("?state=sleeping")).status).toBe(400);
+    expect((await list("?before=yesterday")).status).toBe(400);
+    expect((await list("?limit=0")).status).toBe(400);
+    expect((await list("?limit=51")).status).toBe(400);
+  });
+});

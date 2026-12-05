@@ -10,6 +10,7 @@ import { createData } from "./data/index.js";
 import { realProvider } from "./model/real.js";
 import { nodePlatform, storageDir } from "./platform/node.js";
 import { readModelSettings, readSettings, SettingsError } from "./settings.js";
+import { readTeams } from "./teams-file.js";
 import { askRunnerFromEnv } from "./work/ask-runner.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -40,6 +41,7 @@ const platform = nodePlatform({
   databaseUrl,
   pageFolder: join(REPO_ROOT, "apps", "hq", "dist"),
   storageFolder: storageDir(process.env),
+  teams: readTeams(),
 });
 
 // Who runs an Ask's Answerer: here, in this process, only when the model key is set. Without it POST ask answers
