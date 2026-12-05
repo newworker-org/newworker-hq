@@ -1,12 +1,17 @@
-# Puts a branch of the HQ online at hq-staging.newworker.site, the second copy for judging work
-# before it reaches main. Run by hand from any branch: Actions, "deploy staging", "Run workflow".
-# docs/deploy.md, "Staging", says what must be set up first, click by click.
+# Puts the branch "staging" of the HQ online at hq-staging.newworker.site, the second copy for
+# judging work before it reaches main. It runs on a push to the branch staging (a merged pull
+# request) and by hand: Actions, "deploy staging", "Run workflow", with the branch staging. From
+# any other branch it stops at once with a plain message and is given no secret (the job
+# not-staging; the environment staging also accepts that one branch only). To judge a task's
+# work, the lead opens a pull request from the task branch into staging and merges it after
+# review. docs/deploy.md, "Staging", says what must be set up first, click by click.
 #
 # It is the twin of deploy.yml with three differences:
 #   - it uses only the GitHub environment "staging" and secrets named STAGING_*. It never uses
 #     the other environment and never a secret of the real HQ. The step "The workflow names no
 #     secret but STAGING_" fails when this file does (a branch that edits this file can remove
-#     that step: see the warning in docs/deploy.md, "Staging", step S9)
+#     that step: see the warning in docs/deploy.md, "Staging", step S9. That is why a pull request
+#     into staging that changes this file or the deploy scripts must be read for that)
 #   - it refuses to run when its database is the real one (the host of STAGING_DATABASE_URL
 #     against the repository variable PRODUCTION_DB_HOST, which holds a host and no secret)
 #   - it can first reset the Neon branch "staging" from its parent, so staging starts from
@@ -29,6 +34,8 @@
 name: deploy staging
 
 on:
+  push:
+    branches: [staging]
   workflow_dispatch:
     inputs:
       reset_from_production:
@@ -56,7 +63,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Any other branch: no secret, nothing changed. The job below is not even started.
+  not-staging:
+    if: github.ref != 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The staging deploy runs only from the branch staging
+        run: |
+          echo "The staging deploy runs only from the branch staging. Nothing was changed."
+          echo "Open a pull request from your branch into staging, and merge it after review."
+          echo "Or choose Run workflow again, with the branch staging."
+          exit 1
+
   deploy-staging:
+    if: github.ref == 'refs/heads/staging'
     # The only environment this file may use. Its secrets are the STAGING_ ones.
     environment: staging
     runs-on: ubuntu-latest

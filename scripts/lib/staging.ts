@@ -9,10 +9,33 @@
 import { DeployError, type Fetch } from "./deploy.js";
 import { databaseHost, isLocalDatabase } from "./logins.js";
 
-/** The host of a Neon address as the branch's compute is reached: "-pooler" taken out, lower case. */
-function plainHost(host: string): string {
-  const [first = "", ...rest] = host.trim().toLowerCase().split(".");
-  return [first.replace(/-pooler$/, ""), ...rest].join(".");
+/** A host without case and without a trailing dot. */
+function cleanHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.+$/, "");
+}
+
+/**
+ * Neon's endpoint id: the first label of the host, without "-pooler". The same compute answers on
+ * "ep-x-123.eu-central-1.aws.neon.tech", "ep-x-123-pooler.eu-central-1.aws.neon.tech" and the
+ * cell form "ep-x-123.c-2.eu-central-1.aws.neon.tech", so the id is what is compared.
+ */
+function endpointId(host: string): string {
+  return (cleanHost(host).split(".")[0] ?? "").replace(/-pooler$/, "");
+}
+
+/** True when the address carries an "options" parameter (Neon reads options=endpoint%3D<id> there). */
+function hasOptions(url: string): boolean {
+  const query = url.split("#")[0]?.split("?").slice(1).join("?") ?? "";
+  return query.split("&").some((pair) => {
+    const key = pair.split("=")[0] ?? "";
+    let decoded = key;
+    try {
+      decoded = decodeURIComponent(key);
+    } catch {
+      /* a key that is not valid text is compared as it is */
+    }
+    return decoded.trim().toLowerCase() === "options";
+  });
 }
 
 /** The host out of what was typed: a host, host:port, or a whole address (the part after "@"). */
@@ -30,19 +53,22 @@ function hostOf(typed: string): string {
 
 /**
  * Stops when the staging database address is the production one. productionHost is the host
- * only (the repository variable PRODUCTION_DB_HOST), compared without case and without Neon's
- * "-pooler", so the pooled and the direct address of one database are the same database.
+ * only (the repository variable PRODUCTION_DB_HOST), compared without case, without a trailing
+ * dot and by Neon's endpoint id (the first label, without "-pooler"), so the pooled, the direct
+ * and the cell form of one database are the same database. An address with an options= parameter
+ * is refused, because Neon takes the endpoint from there.
  */
 export function refuseProductionHost(stagingUrl: string, productionHost: string): string {
-  const production = plainHost(hostOf(productionHost));
-  if (!production) {
+  const production = cleanHost(hostOf(productionHost));
+  const productionId = endpointId(production);
+  if (!production || !productionId) {
     throw new DeployError(
       "PRODUCTION_DB_HOST is empty. Set it to the host of the production database (host only, no password).",
     );
   }
   let host: string;
   try {
-    host = plainHost(databaseHost(stagingUrl));
+    host = cleanHost(databaseHost(stagingUrl));
   } catch {
     throw new DeployError(
       "STAGING_DATABASE_URL is not an address like postgres://user:password@host/db.",
@@ -51,7 +77,12 @@ export function refuseProductionHost(stagingUrl: string, productionHost: string)
   if (!host || isLocalDatabase(stagingUrl)) {
     throw new DeployError("STAGING_DATABASE_URL names no host, or one on this machine.");
   }
-  if (host === production) {
+  if (hasOptions(stagingUrl)) {
+    throw new DeployError(
+      "STAGING_DATABASE_URL has an options= parameter. Neon reads the compute named there, so it could point at another database than its host says. Use the plain address of the branch staging.",
+    );
+  }
+  if (host === production || endpointId(host) === productionId) {
     throw new DeployError(
       `STAGING_DATABASE_URL points at the production database (${host}). The staging deploy stopped before it changed anything. ` +
         "Use the address of the Neon branch staging (docs/deploy.md, Staging, step S1).",
@@ -151,10 +182,11 @@ async function neon<T>(
  * is what "Reset from parent" does. The branch keeps its id and its connection address. The
  * reset replaces every database of the branch, roles included, so the workflow runs the
  * logins again afterwards. It is asynchronous: the branch shows current_state "resetting"
- * until it is "ready".
+ * until it is "ready". The call answers the operations it started; each is polled at
+ * GET /projects/{project_id}/operations/{operation_id} until its status is "finished".
  *
  * Refused before anything is sent: a branch that is the project's default, primary or protected
- * (that is production), a branch not named staging, and a branch with no parent.
+ * (that is production), a branch not named staging, a branch with no parent, and a parent that is not the default branch.
  */
 export async function resetStaging(options: {
   fetcher: Fetch;
@@ -187,9 +219,60 @@ export async function resetStaging(options: {
   }
   if (!now.parent_id)
     throw new DeployError("The branch staging has no parent, so it cannot be reset.");
-  await neon(fetcher, key, "POST", `${base}/restore`, { source_branch_id: now.parent_id });
-  say("neon: staging reset from its parent, waiting until it is ready");
+  // The parent must be the project's default branch: that is the real data staging starts from.
+  const parent = (
+    await neon<{ branch?: Branch }>(
+      fetcher,
+      key,
+      "GET",
+      `/projects/${options.projectId}/branches/${encodeURIComponent(now.parent_id)}`,
+    )
+  ).branch;
+  if (!parent?.default) {
+    throw new DeployError(
+      "The parent of the branch staging is not the project's default branch. It is not reset.",
+    );
+  }
+  const started = await neon<{ operations?: { id?: string; status?: string }[] }>(
+    fetcher,
+    key,
+    "POST",
+    `${base}/restore`,
+    { source_branch_id: now.parent_id },
+  );
+  say("neon: staging reset from its parent, waiting until Neon has finished");
   const tries = options.tries ?? 60;
+  // Each operation the call started, until it is finished (or has failed).
+  const pending = (started.operations ?? []).map((o) => o.id ?? "").filter((id) => id !== "");
+  for (const id of pending) {
+    if (!/^[a-z0-9-]+$/i.test(id))
+      throw new DeployError("Neon sent an operation id that is not plain.");
+    let status = "?";
+    for (let n = 1; n <= tries; n++) {
+      status =
+        (
+          await neon<{ operation?: { status?: string } }>(
+            fetcher,
+            key,
+            "GET",
+            `/projects/${options.projectId}/operations/${id}`,
+          )
+        ).operation?.status ?? "?";
+      if (status === "finished") break;
+      if (status === "failed" || status === "cancelled" || status === "cancelling") {
+        throw new DeployError(
+          `A Neon operation of the reset ended as "${status}". Look at it in Neon.`,
+        );
+      }
+      if (n < tries) await new Promise((r) => setTimeout(r, options.waitMs ?? 5_000));
+    }
+    if (status !== "finished") {
+      throw new DeployError(
+        `A Neon operation of the reset is still "${status}" after the wait. Look at it in Neon.`,
+      );
+    }
+  }
+  // Then the branch itself.
   let state = "resetting";
   for (let n = 1; n <= tries; n++) {
     state =

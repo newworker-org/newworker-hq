@@ -321,7 +321,7 @@ export async function checkAccessInFront(options: {
       if (answer.status === 200) {
         throw new DeployError(
           `https://${host} answered without a sign-in. Cloudflare Access is not in front of ` +
-            "it. Set up the Access application now (docs/deploy.md, step 7).",
+            `it. Set up the Access application now (docs/deploy.md, ${(options.target ?? PRODUCTION).name === "staging" ? "Staging, step S4" : "step 7"}).`,
         );
       }
       if (answer.status >= 300 && answer.status < 400) {

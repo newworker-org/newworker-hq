@@ -45,7 +45,7 @@ for name in "${missing_secrets[@]}"; do
   echo "Missing secret: $name"
 done
 for name in "${missing_variables[@]}"; do
-  echo "Missing variable: $name (a variable or a secret, either works)"
+  echo "Missing variable: $name (a variable, not a secret)"
 done
 echo "Add each one in GitHub: Settings, Environments, staging (Environment secrets and Environment"
 echo "variables). PRODUCTION_DB_HOST is a repository variable: Settings, Secrets and variables,"

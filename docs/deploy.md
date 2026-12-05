@@ -17,7 +17,9 @@ dollars a month more on Cloudflare, and it keeps the database awake: see "What t
 reader costs" below.
 
 A second copy for judging a branch before it reaches main is described in "Staging" at the end
-of this page. It is separate from everything below and never touches this one.
+of this page. It has its own Workers, bucket, secrets and database branch, kept apart from this
+one. But the database branch is a copy of this one, so read S1 and S9 before you set it up: they
+say what keeps staging from reaching production, and what does not.
 
 Never paste a key, a password or a database address into a chat, an issue or a file in the
 repository. They go only into GitHub's secrets, in step 10.
@@ -421,14 +423,21 @@ The prices above are for a runner that never sleeps. With the working-hours time
 
 # Staging
 
-A second HQ at https://hq-staging.newworker.site, for judging work before it reaches main. Any
-branch can be put on it by hand. It has its own database branch, its own Workers, its own file
-bucket and its own secrets. It can break without harm, and it never touches production. Real data
-is on it, so it is signed in by Cloudflare Access for the same people as production.
+A second HQ at https://hq-staging.newworker.site, for judging work before it reaches main. It
+has its own database branch, its own Workers, its own file bucket and its own secrets. It can
+break without harm to the real HQ's pages. But it is not walled off from production: the
+database branch starts as a copy of the real data and, until you do S1.1, with the real
+passwords, and one Cloudflare token can reach every Worker of the account (S9). Real data is on
+it, so Cloudflare Access signs in the same people as production.
 
-You set it up once, with the steps S1 to S9. Then you press **Run workflow** (S10) whenever you
-want a branch on staging. Checked against Neon's and Cloudflare's own pages on 2026-12-05.
-Their screens change. If a button has another name, look for the nearest match.
+How a branch gets there: the workflow runs only on the branch `staging` of the repository. To
+put a task's work on staging, you open a pull request from the task branch into `staging` and
+merge it after you have read it (S9). Nothing else can run it.
+
+You set it up once, with the steps S1 to S9. Then a merge into `staging` (or **Run workflow**,
+S10) puts the code of that branch online. Checked against Neon's, GitHub's and Cloudflare's own
+pages on 2026-12-05. Their screens change. If a button has another name, look for the nearest
+match.
 
 What runs where: the workflow `deploy staging` (`.github/workflows/deploy-staging.yml`) does what
 `deploy` does, with other names. The Worker is `hq-access-staging`, the file reader's Worker
@@ -437,18 +446,36 @@ What runs where: the workflow `deploy staging` (`.github/workflows/deploy-stagin
 and `infra/record/wrangler.jsonc`. The workflow reads only the GitHub environment `staging` and
 secrets whose names start with `STAGING_`. A step at its start fails the run when the file names
 the other environment or any other secret. Another step refuses to run when the database is the
-production one.
+production one. These checks catch mistakes. They do not stop a hostile change to the workflow:
+the pull request you read does (S9).
 
 ## S1. The database: a Neon branch called `staging`
 
-1. In Neon (https://console.neon.tech), open the project `newworker-hq`, then **Branches**.
+1. **First, protect `main`.** Neon gives a new branch the same Postgres roles and passwords as its
+   parent (neon.com/docs/manage/branches, read on 2026-12-05). Without this step the address of
+   `staging` would carry the real owner password, and so would every copy of it in GitHub. A
+   protected branch changes that: a branch made from it gets new passwords, a reset or restore
+   of the child keeps them, and the protected branch cannot be deleted or reset
+   (neon.com/docs/guides/protected-branches, read on 2026-12-05, last updated by Neon on
+   2026-11-12). In Neon, open the project `newworker-hq`, then **Branches**, then `main` (the
+   default branch; it is named `production` if the Console made the project), then **Protect**
+   (or the three-dot menu, **Set as protected**). Protected branches need a paid Neon plan:
+   Launch allows 2 and Scale 5 per project; the Free plan has none (neon.com/pricing, read on
+   2026-12-05). Neon's page does not say whether a key for the whole project can lift the
+   protection: S2.3 says what the key can do. If your plan is
+   Free, do not make staging with real data: upgrade first, or stop here.
+   **If `staging` already exists** (made before this step), its passwords are production's: make
+   it again after protecting `main` (delete it, then S1.2), or reset its passwords in Neon
+   (**Roles & Databases**, the three roles, **Reset password**) before you go on.
 2. Choose **New branch**. Name: `staging`. Parent branch: `main`. Data: **Current data**. The
    branch is made in Frankfurt with the project.
 3. Do not make any branch under `staging`. A branch with children cannot be reset from its parent.
 4. Choose **Connect** at the top, with branch `staging`, database `neondb`, role `neondb_owner`.
    Switch **Connection pooling** off, as in step 4, and copy the whole address. Keep it for S8 as
    `STAGING_DATABASE_URL`. Its host (the part between `@` and the next `/`) is not the host of
-   production: the workflow checks that.
+   production: the workflow checks that, by Neon's endpoint id (the first part of the host), and
+   refuses an address with an `options=` parameter. Check that the password is not the one of
+   production's `neondb_owner` (it must differ if S1.1 was done).
 5. Also copy the host of the **production** address (step 4): only the host, for
    example `ep-something-123456.eu-central-1.aws.neon.tech`, no user, no password. Keep it for S8
    as the repository variable `PRODUCTION_DB_HOST`.
@@ -468,8 +495,9 @@ the branch is called `staging`, is not the default, primary or protected one, an
    (profile menu, **Account settings**, **API keys**).
 2. Name: `hq-staging-reset`. Copy the key now: it is shown once. Keep it for S8 as
    `STAGING_NEON_API_KEY`.
-3. Say plainly what that key can do: it reaches the whole project, so it could also change or
-   delete the `main` branch. Neon has no key limited to one branch. Keep it only in the
+3. Say plainly what that key can do: it reaches the whole project. With `main` protected (S1.1)
+   it cannot delete or reset `main`, but it can read its connection details and change other
+   things in the project. Neon has no key limited to one branch. Keep it only in the
    environment `staging` (S8), and revoke it when you stop using staging.
 4. The project id: **Settings** of the project, **General**: the **Project ID**, like
    `aged-wildflower-123456`. Keep it as `STAGING_NEON_PROJECT_ID`.
@@ -526,12 +554,27 @@ the staging copy of `hq-access`: the direct address of the branch `staging`, sig
 
 ## S8. GitHub: the environment `staging` and its secrets
 
-This needs a plan with Environments (step 10). On GitHub Free for a private repository there is
-no environment: see the warning in S9 before you decide anything.
+**Which GitHub plan you need.** Environments, environment secrets and deployment branches for a
+**private** repository need GitHub Pro, Team or Enterprise. GitHub Free allows environments only
+for public repositories (docs.github.com, "Managing environments for deployment", and
+"Deployments and environments", read on 2026-12-05). Rulesets (S9) in a private repository need
+Pro, Team or Enterprise Cloud (docs.github.com, "About rulesets", read on 2026-12-05). Required
+reviewers in a private repository need GitHub Enterprise: this guide does not use them.
+
+**On GitHub Free, with the repository private, staging must hold sample data only.** There is no
+environment, so the `STAGING_` secrets would be repository secrets that every branch's workflow
+can read, and no ruleset, so nothing stops a task branch from adding a workflow that uses them.
+Then: do not tick `reset_from_production`, do not set the Neon reset secrets (S2), make the
+Neon branch `staging` from an empty or sample-data branch and not from `main`, and treat the
+Cloudflare token as exposed to every branch (S9). Better: move to GitHub Team (or make the
+repository public: not recommended), and then do this step.
 
 1. **Settings**, **Environments**, **New environment**. Name: `staging`. **Configure environment**.
-2. Under **Deployment branches and tags**: see S9 for what to choose.
-3. If **Required reviewers** is shown, tick it and add yourself. See S9.
+2. Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add
+   deployment branch or tag rule**, Ref type **Branch**, name pattern `staging`, **Add rule**.
+   Only that one rule. Not `t/*`, not `main`. (S9 says why.)
+3. Leave **Required reviewers** empty: a private repository in an organization cannot use it
+   without GitHub Enterprise. The reviewing happens on the pull request into `staging` (S9).
 4. Under **Environment secrets**, **Add environment secret** once for each of these. The name
    exactly as written.
 
@@ -556,66 +599,85 @@ no environment: see the warning in S9 before you decide anything.
    work too, and a variable wins over a secret of the same name.
 5. One more value, and it is a **repository** variable, not an environment one (**Settings**,
    **Secrets and variables**, **Actions**, **Variables**, **New repository variable**):
-   `PRODUCTION_DB_HOST`, the host from S1.5. It is a host only. It is how the workflow knows which
-   database it must refuse.
+   `PRODUCTION_DB_HOST`, the host from S1.5. It is a host only, and it must be a variable: the
+   first step reads it from variables only. It is how the workflow knows which database it must
+   refuse.
 6. Do not copy any production secret into the environment `staging` under a `STAGING_` name,
    least of all `DATABASE_URL`. If the run says "points at the production database", it stopped
    before it changed anything: put the address of the branch `staging` in `STAGING_DATABASE_URL`.
 
-## S9. Read this: what a branch can do with these secrets
+## S9. Read this: what a branch can do with these secrets, and the setup that stops it
 
 **The warning.** The Cloudflare token can deploy to any Worker in the account, and Cloudflare
-cannot limit a token to one Worker. The workflow may be run from any branch, and a branch decides
-what the workflow does: a branch that edits `deploy-staging.yml` (or the scripts it calls) gets
-the secrets of the environment `staging`, and could use the token to replace `hq-access`, the
-production Worker, or its settings. The check at the start of the workflow ("names no secret but
-STAGING_") does not stop that: the same branch can delete the check. The Neon key of S2 is the
-same: it reaches the whole project. What protects production is who may run a branch on
-`staging`, and when.
+cannot limit a token to one Worker. The Neon key of S2 reaches the whole project. A workflow run
+holds both. So whoever can change what the staging workflow does can use the token to replace
+`hq-access`, the production Worker, or its settings. The check at the start of the workflow
+("names no secret but STAGING_") does not stop that: the same change can delete the check. What
+protects production is who can get a change onto the branch `staging`, and nothing else. No
+measure here removes the danger. Together they make a change on `staging` something a person has
+read.
 
-**What GitHub offers, safest first:**
+**The setup (needs GitHub Team or better for a private repository: see S8):**
 
-1. **Required reviewers** on the environment `staging` (S8.3), with you as the only reviewer. Every
-   run waits until you press **Approve** on the run, and the run page shows you the branch and the
-   commit. Read the diff of `.github/workflows/` and `scripts/` of that commit first. The secrets
-   are given only after you approve. (GitHub's own pages, read on 2026-11-27, say required
-   reviewers in a private repository need GitHub Enterprise: see step 10.)
-2. **Deployment branches** on the environment `staging`: **Selected branches and tags**, with
-   the rule `t/*` (the builders' branches only; step 10a does this for `main`). It does not stop a
-   builder's branch from editing the workflow, so it is useful only together with: nobody but
-   you and the builders can push a branch, and builders' pull requests are read before a run. Also
-   protect `main` and keep `main` changing only through reviewed pull requests.
-3. **A second Cloudflare account for staging**, with its own zone, so that no token of staging
-   reaches production at all. This is the only one that removes the danger. It means another
-   plan of 5 dollars a month and another domain, so it is not set up here.
+1. **The environment `staging` accepts one deployment branch: `staging`** (S8.2). A workflow on
+   any other branch that says `environment: staging` is refused by GitHub and gets no secret. This
+   is why `t/*` must not be allowed: any task branch could add an `on: push` workflow with
+   `environment: staging` and receive the secrets with nobody pressing Run.
+2. **The workflow runs only on `staging`.** `deploy-staging.yml` runs on `workflow_dispatch` and on
+   a `push` to `staging`. On any other branch its first job says so in plain words, fails, and
+   gets no secret, as `deploy.yml` does for `main`. This is a second lock, not the first: a
+   branch can edit the file, and GitHub then enforces item 1.
+3. **A ruleset on `staging`**: **Settings**, **Rules**, **Rulesets**, **New ruleset**, **New branch
+   ruleset**. Name `staging`. Enforcement status **Active**. **Target branches**, **Add target**,
+   **Include by pattern**, `staging`. Tick **Restrict deletions**, **Block force pushes** and
+   **Require a pull request before merging** (required approvals: 0 or 1 as you like, you are the
+   reviewer; tick **Dismiss stale pull request approvals** if shown). Leave the **Bypass list**
+   empty, or only you. Do the same for `main` if it has no rule yet.
+4. **How a task's work gets onto staging.** You open a pull request from the task branch into
+   `staging` and merge it after review. The merge is a push to `staging`, and the workflow runs
+   on it. **A pull request into `staging` that changes `.github/workflows/`, `scripts/` (the deploy
+   scripts, `scripts/lib/deploy.ts`, `scripts/staging.ts`, `scripts/lib/staging.ts`,
+   `scripts/staging-check.sh`, `scripts/deploy-check.sh`) or the `wrangler.jsonc` files must be
+   read for what it does with the Cloudflare token and the Neon key before you merge it.** Code
+   in the HQ itself (`services/`, `apps/`) also runs on staging, with the database of staging and
+   its Access: it cannot see the deploy secrets, but read it as you would for `main`.
+5. **Neon:** protect `main` (S1.1), so the staging address and passwords are not production's.
+   The Cloudflare token stays the open door: for no door at all, use a second Cloudflare account
+   for staging (its own zone and plan, 5 dollars a month more, not set up here).
 
-**Recommended: 1 when your plan has it, because you read the code before it gets the secrets and a
-mistaken or hostile branch never holds them; if it does not, 2 together with giving nobody else
-write access, and run only branches you have read.**
+**On GitHub Free with a private repository, none of 1 to 3 exists** (S8): keep staging on
+sample data only, no `reset_from_production`, no real data, and run only branches you have read.
+
+**Recommended: 1, 2, 3 and 4 together, because GitHub's required reviewers are not available
+here, and a pull request that you read before it reaches `staging` is the review.**
 
 ## S10. The first run
 
-1. **Actions**, then **deploy staging** on the left, then **Run workflow**.
-2. **Use workflow from**: the branch you want to look at. Any branch.
-3. **First reset the Neon branch staging**: tick it the first time, and whenever you want staging
-   to start again from today's real data. It replaces everything on staging. Leave it empty to
-   keep what is there and only run this branch's migrations on top.
-4. Person's e-mail and name: the first time, yours, so that the HQ knows you. Leave the model
-   call box empty the first time. **Run workflow**.
-5. If you set up the reviewer (S9), press **Approve** when the run asks.
-6. It takes about five minutes, and the file reader's image is built each time. A red step says
+1. Make the branch `staging` once from `main` (`git push origin main:staging`, or **Branches**,
+   **New branch** on GitHub), and do S9.3 before anyone else pushes to it.
+2. Open a pull request from the branch you want to look at into `staging`. Read it as S9.4 says.
+   Merge it. The workflow `deploy staging` starts by itself. (First time, and to use the
+   options below, you can instead choose **Actions**, **deploy staging**, **Run workflow**,
+   **Use workflow from: `staging`**. From any other branch the run stops at once and says so.)
+3. **First reset the Neon branch staging** (a **Run workflow** box only): tick it the first time,
+   and whenever you want staging to start again from today's real data. It replaces everything on
+   staging, and the logins are made again after it. Leave it empty to keep what is there and only
+   run the migrations on top. It does nothing on a merge.
+4. Person's e-mail and name (**Run workflow** only): the first time, yours, so that the HQ knows
+   you. Leave the model call box empty the first time.
+5. It takes about five minutes, and the file reader's image is built each time. A red step says
    why it stopped. A missing secret is named by the first step and nothing is changed. The
    order is: the file checks itself, the secrets are counted, the database is refused if it is
    the real one, the branch is reset (only when asked), then the migrations, the seed, the three
    logins, the page, the Hyperdrive config, the Worker, the file reader and the Access check.
-7. Open https://hq-staging.newworker.site and sign in with a code, as in step 12.
+6. Open https://hq-staging.newworker.site and sign in with a code, as in step 12.
 
 Running it again is safe, as for production. The branch's migrations run on the data that is
-there; if one fails, tick the reset box and run again.
+there; if one fails, run it by hand with the reset box ticked.
 
 ## What staging costs
 
-Read on 2026-12-05 (neon.com/pricing, last updated 2026-12-01; the Cloudflare figures are those
+Read on 2026-12-05 (neon.com/pricing, last updated by Neon on 2026-12-01; the Cloudflare figures are those
 of "What the file reader costs" above, read 2026-11-27, and have not been read again). In
 dollars a month, on top of production:
 
@@ -625,11 +687,11 @@ dollars a month, on top of production:
 | Hyperdrive, Access, the second Worker | 0 | Hyperdrive and Access (up to 50 people) cost nothing extra |
 | R2 `hq-files-staging` | about 0 | R2's free monthly allowance covers a small bucket |
 | The staging file reader's container | about 2.5 to 3 | about a third of the 7 to 8 dollars of production, because the Worker keeps it up on weekdays from 05:00 to 16:59 UTC only |
-| Neon, the branch | up to 1.50 | an extra branch is 1.50 dollars a month, prorated hourly (Launch) |
+| Neon, the branch | 0 | Launch includes 10 branches per project, and an extra one costs 1.50 dollars a month, prorated hourly (neon.com/pricing, read on 2026-12-05). Staging is the second, so nothing is added while the project has 10 branches or fewer |
 | Neon, compute | about 7 | the staging file reader asks for work every 2 seconds, in the same hours, at 0.25 compute and 0.106 dollars a compute hour: about 65 compute hours. Less when nobody runs it |
 | Neon, storage | cents | 0.35 dollars a GB a month, for the copy of the data |
 | Claude | what the test calls use | the key of S8 has its own limit |
-| **In all** | **about 10 to 12 dollars** | |
+| **In all** | **about 9 to 11 dollars** | |
 
 On Neon's Free plan the 100 compute hours a month are for the whole project, so staging uses the
 hours production needs (step 4). Plan for the Launch plan, as for production.
