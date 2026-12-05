@@ -9,7 +9,7 @@ import { type MatchAction, planMatches } from "./match.js";
 import type { Handler } from "./run.js";
 
 export function matcherHandler(data: Data, sharedLocalParts: ReadonlySet<string>): Handler {
-  return async (task, card) => {
+  return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a Matcher task needs a Brain");
     let decided: MatchAction[] = [];
     const step = (
@@ -78,8 +78,17 @@ export function matcherHandler(data: Data, sharedLocalParts: ReadonlySet<string>
       },
     );
     const count = (kind: MatchAction["kind"]) => decided.filter((a) => a.kind === kind).length;
+    // Task B5: new groups for a person, from the Reader's hints. A dry run proposes nothing.
+    const groups =
+      task.dryRun || !tools.search.groupProposals
+        ? []
+        : await data.proposeGroups(task.brainId, {
+            taskId: task.id,
+            worker: task.worker,
+            attempts: task.attempts,
+          });
     return {
-      handover: `${task.dryRun ? "Dry run. " : ""}Merged ${count("merge")}, suggested ${count("suggest")}, kept apart ${count("apart")}.`,
+      handover: `${task.dryRun ? "Dry run. " : ""}Merged ${count("merge")}, suggested ${count("suggest")}, kept apart ${count("apart")}.${groups.length > 0 ? ` Proposed ${groups.length} groups.` : ""}`,
     };
   };
 }
