@@ -341,8 +341,9 @@ export const drawOf = (id: string): number =>
  * room = min(per_batch - the batch has, ceil(live / one_in), per_record - the record has). One at a
  * time: the area with the fewest spot checks in the batch so far (ties: more live facts on this page,
  * then the screen order), and in it the fact with the lowest draw.
- * Spot checks this page's own facts already have are not counted as "had": a second run then makes the
- * same picks, and the database's guard writes none of them again.
+ * A page that already has a spot check among its facts picks none: a second run of the same page (a run
+ * taken again, a hand task after an event task) writes no spot check. The record's own cap counts every
+ * spot check the record has, wherever its page was.
  */
 export function pickSpots(args: {
   live: readonly { id: string; area: string }[];
@@ -352,7 +353,8 @@ export function pickSpots(args: {
   areaPos: Readonly<Record<string, number>>;
 }): string[] {
   const mine = new Set(args.live.map((l) => l.id));
-  const had = args.existing.filter((e) => !mine.has(e.claimId));
+  if (args.existing.some((e) => mine.has(e.claimId))) return [];
+  const had = args.existing;
   const room = Math.min(
     args.spot.perBatch - had.length,
     Math.ceil(args.live.length / args.spot.oneIn),

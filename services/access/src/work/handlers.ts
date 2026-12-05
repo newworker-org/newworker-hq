@@ -1,6 +1,6 @@
 // The handlers the worker loop runs, by worker name (src/work/run.ts). A worker's task waits
 // until its handler is here and its card is current in worker_card (pnpm workers:sync).
-// The Reader and the Matcher are here. The Checker is here too.
+// The Reader and the Matcher are here. The Checker and the Sorter are here too.
 
 import type { Data } from "../data/index.js";
 import { answerer } from "./answerer.js";
@@ -9,6 +9,8 @@ import { readSharedLocalParts } from "./match-config.js";
 import { matcherHandler } from "./matcher.js";
 import { reader } from "./reader.js";
 import type { Handler } from "./run.js";
+import { sorterHandler } from "./sorter.js";
+import { readSorterConfig, type SorterConfig } from "./sorter-config.js";
 
 export const HANDLERS: Record<string, Handler> = { reader, checker, answerer };
 
@@ -16,6 +18,11 @@ export const HANDLERS: Record<string, Handler> = { reader, checker, answerer };
 export function createHandlers(
   data: Data,
   shared: ReadonlySet<string> = readSharedLocalParts(),
+  sorter: SorterConfig = readSorterConfig(),
 ): Record<string, Handler> {
-  return { ...HANDLERS, matcher: matcherHandler(data, shared) };
+  return {
+    ...HANDLERS,
+    matcher: matcherHandler(data, shared),
+    sorter: sorterHandler(data, sorter),
+  };
 }

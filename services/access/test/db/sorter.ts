@@ -1,0 +1,1037 @@
+// Job B3: the Sorter (src/work/sorter.ts, src/data/sorting.ts), with the fake model and made-up "Örnek" facts.
+// Like checker.ts, it is called at the end of model.test.ts: the month's cap is shared.
+//
+// The fake model answers each pair by a mark in the older fact's statement: "[same]", "[clash]",
+// "[newer]"; anything else is "different". So a test decides what the model said by how it plants the older fact.
+
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createData, type Data } from "../../src/data/index.js";
+import { nodePool } from "../../src/platform/node.js";
+import type { DbClient, DbPool, ModelRequest } from "../../src/platform/types.js";
+import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
+import { sorterHandler } from "../../src/work/sorter.js";
+import { readSorterConfig, type SorterConfig } from "../../src/work/sorter-config.js";
+import { FakeModel } from "../support/model.js";
+import { TestClock } from "../support/platform.js";
+import { ACCESS_URL, addPerson, asOwner, unique } from "./support.js";
+
+const MODEL = "ornek-model-sort";
+const CARD = load(
+  readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "workers", "sorter.yaml"), "utf8"),
+  { schema: CORE_SCHEMA },
+) as Record<string, unknown>;
+const WORD = "Örnekkelime";
+
+/** The fake model: the relation of each pair is the mark in the older fact's statement. */
+function answerOf(request: ModelRequest): string {
+  const lines = String(request.messages[0]?.content ?? "").split("\n");
+  const at = lines.indexOf("DATA START");
+  const data = JSON.parse(lines[at + 1] as string) as {
+    old: { ref: string; statement: string }[];
+    pairs: { new: string; old: string }[];
+  };
+  const statement = new Map(data.old.map((o) => [o.ref, o.statement]));
+  return JSON.stringify({
+    pairs: data.pairs.map((p) => ({
+      new: p.new,
+      old: p.old,
+      relation:
+        /\[(same|clash|newer|different)\]/.exec(statement.get(p.old) ?? "")?.[1] ?? "different",
+    })),
+  });
+}
+
+/** Letters only, so a made-up word is a word to wordOverlap (digits are left out there). */
+const letters = (n: number) =>
+  [...n.toString(26)].map((c) => String.fromCharCode(97 + Number.parseInt(c, 26))).join("");
+
+type Plant = {
+  thing?: string | null;
+  section?: string;
+  body: string;
+  trust?: "draft" | "checked" | "confirmed";
+  verdict?: "holds" | "not_sure" | null;
+  dateBasis?: string | null;
+  state?: string;
+  origin?: string;
+  checkedTask?: string | null;
+  person?: string | null;
+  trueFrom?: string | null;
+  trueTo?: string | null;
+  question?: string | null;
+  short?: string;
+  quote?: string;
+};
+
+type Src = { rec: string; passage: string };
+
+export function sorterTests() {
+  describe("the Sorter (B3)", () => {
+    let pool: ReturnType<typeof nodePool>;
+    let data: Data;
+    let fake: FakeModel;
+    let config: SorterConfig;
+    let person: string;
+    const clock = new TestClock();
+
+    const newBrain = async (kind = "company") =>
+      (
+        await asOwner<{ id: string }>(
+          "insert into brain (kind, slug, name) values ($1, $2, 'Örnek Şirket') returning id",
+          [kind, unique("ornek-srt")],
+        )
+      )[0]?.id as string;
+
+    async function newSorter(handler?: (c: SorterConfig) => Handler) {
+      const name = unique("ornek-sorter");
+      await asOwner(
+        "insert into worker_card (worker, n, card, status) values ($1, 1, $2::jsonb, 'current')",
+        [name, JSON.stringify({ ...CARD, worker: name, starts_on: ["hand"] })],
+      );
+      return { name, handler: handler ? handler(config) : sorterHandler(data, config) };
+    }
+
+    const deps = (name: string, handler: Handler, on: Data = data): LoopDeps => ({
+      data: on,
+      provider: fake,
+      clock,
+      log: () => {},
+      handlers: { [name]: handler },
+      settleMs: 2_000,
+      stepRetryMs: [0, 0],
+    });
+
+    async function newRecord(
+      brain: string,
+      o: { title?: string; batch?: string | null } = {},
+    ): Promise<Src> {
+      const rec = (
+        await asOwner<{ id: string }>(
+          `insert into record (brain_id, kind, origin, title, sensitivity, batch_id)
+           values ($1, 'note', 'typed', $2, 2, $3) returning id`,
+          [brain, o.title ?? "Örnek belge", o.batch ?? null],
+          true,
+        )
+      )[0]?.id as string;
+      const passage = (
+        await asOwner<{ id: string }>(
+          "insert into passage (brain_id, record_id, page, start_char, body, sensitivity) values ($1, $2, 1, 0, 'Örnek gövde', 2) returning id",
+          [brain, rec],
+          true,
+        )
+      )[0]?.id as string;
+      return { rec, passage };
+    }
+
+    const newThing = async (brain: string, name: string, kind = "company", section = "B") =>
+      (
+        await asOwner<{ id: string }>(
+          "insert into thing (brain_id, kind, name, section_code, sensitivity) values ($1, $2, $3, $4, 2) returning id",
+          [brain, kind, name, section],
+          true,
+        )
+      )[0]?.id as string;
+
+    const newParent = async (brain: string) =>
+      (
+        await asOwner<{ id: string }>(
+          "insert into task (brain_id, worker, kind, trigger, state) values ($1, 'ornek-checker', 'check', 'hand', 'done') returning id",
+          [brain],
+        )
+      )[0]?.id as string;
+
+    async function plant(brain: string, src: Src, p: Plant): Promise<string> {
+      const trust = p.trust ?? "checked";
+      const verdict = p.verdict === undefined ? "holds" : p.verdict;
+      const checked = verdict !== null;
+      return (
+        await asOwner<{ id: string }>(
+          `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, passage_id,
+                              quote, trust, check_verdict, checked_by_worker, checked_by_version, checked_task_id,
+                              checked_at, confirmed_by, confirmed_at, state, true_from, true_to, date_basis,
+                              question_code, worker, sensitivity)
+           values ($1, 'fact', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                   case when $12 then 'ornek-checker' end, case when $12 then 1 end, $13,
+                   case when $12 then now() end, $14, case when $14::uuid is not null then now() end,
+                   $15, $16, $17, $18, $19, 'ornek-reader', 2)
+           returning id`,
+          [
+            brain,
+            p.thing ?? null,
+            p.section ?? "B",
+            p.short ?? "Örnek",
+            p.body,
+            p.origin ?? "worker",
+            src.rec,
+            src.passage,
+            p.quote ?? p.body,
+            trust,
+            verdict,
+            checked,
+            p.checkedTask ?? null,
+            trust === "confirmed" ? (p.person ?? person) : null,
+            p.state ?? "live",
+            p.trueFrom ?? null,
+            p.trueTo ?? null,
+            p.dateBasis === undefined ? "stated" : p.dateBasis,
+            p.question ?? null,
+          ],
+          true,
+        )
+      )[0]?.id as string;
+    }
+
+    async function newSort(
+      name: string,
+      brain: string,
+      rec: string,
+      o: { parent?: string | null; dryRun?: boolean } = {},
+    ) {
+      return (
+        await asOwner<{ id: string }>(
+          `insert into task (brain_id, worker, kind, trigger, input, parent_id, budget_usd, dry_run, state)
+           values ($1, $2, 'intake', $3, $4::jsonb, $5, 1, $6, 'queued') returning id`,
+          [
+            brain,
+            name,
+            o.parent ? "event" : "hand",
+            JSON.stringify({ record_id: rec }),
+            o.parent ?? null,
+            o.dryRun ?? false,
+          ],
+        )
+      )[0]?.id as string;
+    }
+
+    const claim = async (id: string) =>
+      (
+        await asOwner<{ state: string; trust: string; retired: boolean }>(
+          "select state, trust, retired_at is not null as retired from claim where id = $1",
+          [id],
+          true,
+        )
+      )[0];
+
+    const itemsOf = (claimId: string) =>
+      asOwner<{
+        kind: string;
+        title: string;
+        state: string;
+        worker: string | null;
+        record_id: string | null;
+        task_id: string | null;
+        payload: Record<string, unknown>;
+      }>(
+        "select kind, title, state, worker, record_id::text, task_id::text, payload from queue_item where claim_id = $1 and kind <> 'score'",
+        [claimId],
+        true,
+      );
+
+    /** Everything the Sorter could write, for "nothing is written twice". */
+    async function snapshot(brain: string) {
+      const rows = await asOwner<{ claims: string; ties: string; items: string; spots: string }>(
+        `select (select md5(coalesce(string_agg(id::text || state || trust || (retired_at is not null)::text, ',' order by id), ''))
+                   from claim where brain_id = $1) as claims,
+                (select count(*)::text from claim_tie where brain_id = $1) as ties,
+                (select count(*)::text from queue_item where brain_id = $1 and kind <> 'score') as items,
+                (select count(*)::text from queue_item where brain_id = $1 and kind = 'score') as spots`,
+        [brain],
+        true,
+      );
+      return rows[0];
+    }
+
+    const stepsOf = (task: string) =>
+      asOwner<{ verb: string; state: string; error: string | null; target: string | null }>(
+        "select verb, state, error, target from run_step where task_id = $1 order by n",
+        [task],
+      );
+
+    beforeAll(async () => {
+      pool = nodePool(ACCESS_URL, () => {});
+      data = createData(pool);
+      config = readSorterConfig();
+      person = (await addPerson(data)).id;
+      await asOwner(
+        "insert into model_route (job, model) values ('sort', $1) on conflict (job) do update set model = excluded.model",
+        [MODEL],
+      );
+      await asOwner(
+        `insert into model_price (model, valid_from, source, usd_in, usd_out)
+         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1)`,
+        [MODEL],
+      );
+      await asOwner(
+        "insert into budget (scope, usd) values ('month', '1000') on conflict (scope) do update set usd = excluded.usd",
+      );
+    });
+    afterAll(() => pool.end());
+    beforeEach(() => {
+      fake = new FakeModel(clock);
+      fake.script = answerOf;
+    });
+
+    /**
+     * One Brain, one old record, one new record, and a fact for each way to wait or to go live.
+     * `word` is planted in every text a fact or a thing can hold, for the test of Brain words.
+     */
+    async function scenario(word = "") {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain, { title: `Örnek eski belge ${word}` });
+      const src = await newRecord(brain, { title: `Örnek yeni belge ${word}` });
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, `Örnek Yapı ${word}`);
+      const kisi = await newThing(brain, `Örnek Kişi ${word}`, "role", "P");
+      const sirket = await newThing(brain, `Örnek Şirket Kişisi ${word}`, "company", "B");
+      await asOwner("update thing set merged_into = $2 where id = $1", [sirket, kisi], true);
+      const yeni = await newThing(brain, `Örnek Yeni ${word}`);
+      const olds = {
+        clash: await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "B",
+          body: `Örnek Yapı kira bedeli aylık elli bin liradır [clash] ${word}`,
+        }),
+        confirmed: await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "D",
+          trust: "confirmed",
+          body: `Örnek Yapı sözleşme süresi beş yıldır [newer] ${word}`,
+        }),
+        same: await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "N",
+          body: `Örnek Yapı müşteri sayısı yüz kişidir [same] ${word}`,
+        }),
+        newer: await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "I",
+          body: `Örnek Yapı adresi Ankara'dadır [newer] ${word}`,
+        }),
+      };
+      const n = (p: Plant) =>
+        plant(brain, src, { checkedTask: parent, ...p, body: `${p.body} ${word}` });
+      const facts = {
+        plain: await n({ thing: yeni, section: "B", body: "Örnek Yeni depo sayısı üçtür." }),
+        clash: await n({
+          thing: yapi,
+          section: "B",
+          body: "Örnek Yapı kira bedeli aylık altmış bin liradır",
+        }),
+        confirmed: await n({
+          thing: yapi,
+          section: "D",
+          body: "Örnek Yapı sözleşme süresi yedi yıldır",
+        }),
+        same: await n({ thing: yapi, section: "N", body: "Örnek Yapı müşteri sayısı yüz kişidir" }),
+        newer: await n({ thing: yapi, section: "I", body: "Örnek Yapı adresi İzmir'dedir" }),
+        money: await n({
+          thing: yeni,
+          section: "Y",
+          body: "Örnek Yeni yıllık ciro sınırı vardır.",
+        }),
+        peopleArea: await n({
+          thing: yeni,
+          section: "P",
+          body: "Örnek Yeni ekip büyüklüğü beştir.",
+        }),
+        role: await n({ thing: kisi, section: "B", body: "Örnek Kişi ofis bölümünde çalışır." }),
+        mergedRole: await n({
+          thing: sirket,
+          section: "B",
+          body: "Örnek Şirket Kişisi toplantı odasını kullanır.",
+        }),
+        notSure: await n({
+          thing: yeni,
+          section: "B",
+          trust: "draft",
+          verdict: "not_sure",
+          body: "Örnek Yeni garaj alanı geniştir.",
+        }),
+        file: await n({
+          thing: yeni,
+          section: "B",
+          dateBasis: "file",
+          body: "Örnek Yeni bahçe alanı küçüktür.",
+        }),
+        noVerdict: await n({
+          thing: yeni,
+          section: "B",
+          trust: "draft",
+          verdict: null,
+          body: "Örnek Yeni giriş kapısı camdır.",
+        }),
+      };
+      // The Checker wrote an approve item for the not sure fact, as data/checks.ts does.
+      await asOwner(
+        `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker)
+         values ($1, 'approve', 'The Checker is not sure about this fact.', '{}'::jsonb, $2, $3, $4, 'ornek-checker')`,
+        [brain, facts.notSure, src.rec, parent],
+        true,
+      );
+      return { brain, src, oldSrc, parent, olds, facts };
+    }
+
+    it("one record through the handler: five reasons wait as proposed with one item each, the rest stay live", async () => {
+      const s = await scenario();
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
+      const done = await tick(deps(name, handler), task);
+      expect(done).toMatchObject({ kind: "ran", state: "done" });
+      expect(done.kind === "ran" && done.why).toMatch(
+        /^Sorted 12 facts in 1 pages: live 4, waiting 8/,
+      );
+      // One call, for the four facts that have older facts to be judged against.
+      expect(fake.sent).toHaveLength(1);
+
+      const waiting: [string, string, string, string[]][] = [
+        ["clash", "clash", "Çelişki", ["clash"]],
+        ["confirmed", "approve", "Onaylı bilgiye dokunuyor", ["touches_confirmed"]],
+        ["money", "approve", "Riskli alan: Para ve kurallar", ["area_money"]],
+        ["peopleArea", "approve", "Riskli alan: İnsanlar", ["area_people"]],
+        ["role", "approve", "Riskli alan: İnsanlar", ["area_people"]],
+        ["mergedRole", "approve", "Riskli alan: İnsanlar", ["area_people"]],
+        ["file", "approve", "Düşük güven", ["low_confidence"]],
+      ];
+      for (const [key, kind, title, reasons] of waiting) {
+        const id = s.facts[key as keyof typeof s.facts];
+        expect(await claim(id), key).toMatchObject({
+          state: "proposed",
+          trust: "checked",
+          retired: true,
+        });
+        const items = await itemsOf(id);
+        expect(items, key).toHaveLength(1);
+        expect(items[0], key).toMatchObject({
+          kind,
+          title,
+          state: "open",
+          worker: "ornek-sorter".length > 0 ? name : name,
+          record_id: s.src.rec,
+          task_id: task,
+        });
+        expect(Object.keys(items[0]?.payload ?? {}).sort(), key).toEqual([
+          "area",
+          "claim_id",
+          "other_claim_ids",
+          "reasons",
+          "record_id",
+          "task_id",
+        ]);
+        expect(items[0]?.payload.reasons, key).toEqual(reasons);
+        expect(items[0]?.payload.claim_id).toBe(id);
+      }
+      // The clash names the older fact, and its tie is written.
+      const clash = (await itemsOf(s.facts.clash))[0];
+      expect(clash?.payload.other_claim_ids).toEqual([s.olds.clash]);
+      const ties = await asOwner<{ from_id: string; to_id: string; tie: string }>(
+        "select from_id::text, to_id::text, tie from claim_tie where from_id = $1",
+        [s.facts.clash],
+        true,
+      );
+      expect(ties).toEqual([{ from_id: s.facts.clash, to_id: s.olds.clash, tie: "clashes" }]);
+      expect((await itemsOf(s.facts.confirmed))[0]?.payload.other_claim_ids).toEqual([
+        s.olds.confirmed,
+      ]);
+
+      // The not sure fact keeps the Checker's own item: it moves to proposed and gets no second.
+      expect(await claim(s.facts.notSure)).toMatchObject({
+        state: "proposed",
+        trust: "draft",
+        retired: true,
+      });
+      const notSure = await itemsOf(s.facts.notSure);
+      expect(notSure).toHaveLength(1);
+      expect(notSure[0]).toMatchObject({
+        title: "The Checker is not sure about this fact.",
+        worker: "ornek-checker",
+      });
+
+      // The live ones are untouched: no state change, no item, no tie, trust as it was.
+      for (const key of ["plain", "same", "newer", "noVerdict"] as const) {
+        const id = s.facts[key];
+        expect(await claim(id), key).toMatchObject({ state: "live", retired: false });
+        expect(await itemsOf(id), key).toEqual([]);
+      }
+      expect((await claim(s.facts.noVerdict))?.trust).toBe("draft");
+      expect(
+        await asOwner(
+          "select 1 from claim_tie where brain_id = $1 and from_id <> $2",
+          [s.brain, s.facts.clash],
+          true,
+        ),
+      ).toEqual([]);
+
+      const steps = await stepsOf(task);
+      const sorted = steps.filter((x) => x.verb === "sorted");
+      expect(sorted).toHaveLength(1);
+      expect(sorted[0]?.state).toBe("ok");
+      expect(sorted[0]?.target).toMatch(/^record:[0-9a-f-]{36} to:[0-9a-f-]{36}$/);
+      expect(sorted[0]?.error).toMatch(
+        /^page 1: live 4, waiting 8 \(clash 1, touches_confirmed 1, area_money 1, area_people 3, low_confidence 2\)/,
+      );
+      expect(sorted[0]?.error).toMatch(/kinds: .*updated 1, confirms 1/);
+    });
+
+    it("run twice writes nothing twice: the same task again, and a hand task after an event task", async () => {
+      const s = await scenario();
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      const once = await snapshot(s.brain);
+      expect(Number(once?.items)).toBe(8); // eight waiting facts: the not sure one already had its item, the rest one each
+      // The same task, taken again.
+      await asOwner("update task set state = 'queued', lease_until = null where id = $1", [task]);
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      expect(await snapshot(s.brain)).toEqual(once);
+      // A hand task, which has no parent and so sorts every live fact of the record again.
+      const hand = await newSort(name, s.brain, s.src.rec);
+      expect(await tick(deps(name, handler), hand)).toMatchObject({ state: "done" });
+      expect(await snapshot(s.brain)).toEqual(once);
+      // And once more with the writes alone: the page's guards.
+      const page = await data.sorting.read(s.brain, {
+        recordId: s.src.rec,
+        parentTaskId: null,
+        after: null,
+        page: 500,
+        readPerFact: 20,
+      });
+      expect(page.facts).toHaveLength(4);
+    });
+
+    it("a run taken again after its lease ran out starts after its last stepped page and asks nothing twice", async () => {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const k = `${letters(i + 1000)} ${letters(i + 2000)} ${letters(i + 3000)}`;
+        await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "Y",
+          body: `Örnek Yapı ${k} hükmü [different]`,
+        });
+        ids.push(
+          await plant(brain, src, {
+            thing: yapi,
+            section: "Y",
+            checkedTask: parent,
+            body: `Örnek Yapı ${k} hükmü`,
+          }),
+        );
+      }
+      const small = { ...config, page: 2 };
+      const crash = { on: true };
+      const { name, handler } = await newSorter((c) => {
+        const real = sorterHandler(data, { ...c, page: small.page });
+        return (task, card, tools) =>
+          real(task, card, {
+            ...tools,
+            step: async (input) => {
+              const written = await tools.step(input);
+              if (input.verb === "sorted" && crash.on) throw new Error("the lease ran out");
+              return written;
+            },
+          });
+      });
+      const task = await newSort(name, brain, src.rec, { parent });
+      const first = await tick(deps(name, handler), task);
+      expect(first).toMatchObject({ kind: "ran", state: "failed" });
+      expect(fake.sent).toHaveLength(1); // page 1's two facts, one call
+      crash.on = false;
+      await asOwner("update task set state = 'queued', lease_until = null where id = $1", [task]);
+      expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "done" });
+      // Pages 2 and 3: one call each. Nothing of page 1 is asked again.
+      expect(fake.sent).toHaveLength(3);
+      const firstTwo = ids.slice().sort().slice(0, 2);
+      const bodies = (
+        await asOwner<{ id: string; body: string }>(
+          "select id::text, body from claim where id = any($1::uuid[])",
+          [firstTwo],
+          true,
+        )
+      ).map((r) => r.body);
+      const newSide = (sent: ModelRequest) => {
+        const lines = String(sent.messages[0]?.content ?? "").split("\n");
+        const block = JSON.parse(lines[lines.indexOf("DATA START") + 1] as string) as {
+          new: { statement: string }[];
+        };
+        return block.new.map((n) => n.statement);
+      };
+      expect(newSide(fake.sent[0] as ModelRequest).sort()).toEqual([...bodies].sort());
+      for (const sent of fake.sent.slice(1)) {
+        for (const b of bodies) expect(newSide(sent)).not.toContain(b);
+      }
+      const sorted = (await stepsOf(task)).filter((x) => x.verb === "sorted" && x.state === "ok");
+      expect(sorted).toHaveLength(3);
+      // All five are money facts: all five wait, and each has its one item.
+      for (const id of ids) {
+        expect(await claim(id)).toMatchObject({ state: "proposed" });
+        expect(await itemsOf(id)).toHaveLength(1);
+      }
+    });
+
+    it("a dry run writes nothing but steps", async () => {
+      const s = await scenario();
+      const before = await snapshot(s.brain);
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent, dryRun: true });
+      const done = await tick(deps(name, handler), task);
+      expect(done).toMatchObject({ kind: "ran", state: "done" });
+      expect(await snapshot(s.brain)).toEqual(before);
+      const sorted = (await stepsOf(task)).filter((x) => x.verb === "sorted");
+      expect(sorted).toHaveLength(1);
+      expect(sorted[0]).toMatchObject({ state: "skipped" });
+      expect(sorted[0]?.error).toContain("dry run: nothing written");
+    });
+
+    it("the seal: a fact planted in another Brain is never a candidate, and nothing is written with that Brain's id", async () => {
+      const a = await newBrain();
+      const b = await newBrain();
+      const srcA = await newRecord(a);
+      const srcB = await newRecord(b);
+      const parent = await newParent(a);
+      const thingA = await newThing(a, "Örnek Yapı");
+      const thingB = await newThing(b, "Örnek Yapı");
+      const other = await plant(b, srcB, {
+        thing: thingB,
+        section: "B",
+        body: "Örnek Yapı kira bedeli aylık elli bin liradır [clash]",
+      });
+      const fact = await plant(a, srcA, {
+        thing: thingA,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yapı kira bedeli aylık altmış bin liradır",
+      });
+      const page = await data.sorting.read(a, {
+        recordId: srcA.rec,
+        parentTaskId: parent,
+        after: null,
+        page: 500,
+        readPerFact: 20,
+      });
+      expect(page.facts.map((f) => f.id)).toEqual([fact]);
+      expect(page.older).toEqual([]);
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, a, srcA.rec, { parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(0);
+      expect(await claim(fact)).toMatchObject({ state: "live" });
+      expect(await claim(other)).toMatchObject({ state: "live" });
+      expect(await asOwner("select 1 from claim_tie where brain_id = $1", [b], true)).toEqual([]);
+      expect(await asOwner("select 1 from queue_item where brain_id = $1", [b], true)).toEqual([]);
+      // Asked about Brain B's record with Brain A's name: nothing of B is read.
+      const wrong = await data.sorting.read(a, {
+        recordId: srcB.rec,
+        parentTaskId: null,
+        after: null,
+        page: 500,
+        readPerFact: 20,
+      });
+      expect(wrong.facts).toEqual([]);
+    });
+
+    it("no Brain words in queue_item or run_step", async () => {
+      const s = await scenario(WORD);
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      // The word is in the model's request (it is data there) and in no row the live screen shows.
+      expect(JSON.stringify(fake.sent[0]?.messages)).toContain(WORD);
+      const items = await asOwner<{ n: string }>(
+        `select count(*)::text n from queue_item
+          where brain_id = $1 and (title ilike $2 or payload::text ilike $2 or coalesce(decision, '') ilike $2)`,
+        [s.brain, `%${WORD}%`],
+        true,
+      );
+      expect(items[0]?.n).toBe("0");
+      const total = await asOwner<{ n: string }>(
+        "select count(*)::text n from queue_item where brain_id = $1",
+        [s.brain],
+        true,
+      );
+      expect(Number(total[0]?.n)).toBeGreaterThan(5);
+      const steps = await asOwner<{ n: string; all: string }>(
+        `select count(*) filter (where concat_ws(' ', verb, target, error, message::text) ilike $2)::text as n,
+                count(*)::text as all
+           from run_step where task_id = $1`,
+        [task, `%${WORD}%`],
+      );
+      expect(steps[0]?.n).toBe("0");
+      expect(Number(steps[0]?.all)).toBeGreaterThan(1);
+      // Not in the handover either.
+      const handover = await asOwner<{ handover: string }>(
+        "select handover from task where id = $1",
+        [task],
+      );
+      expect(handover[0]?.handover).not.toContain(WORD);
+    });
+
+    it("the spot check over a batch of 30 records in 5 areas: at most 10 in all, 2 a record, 4 areas or more; none without a batch", {
+      timeout: 120_000,
+    }, async () => {
+      const brain = await newBrain();
+      const batch = randomUUID();
+      const { name, handler } = await newSorter();
+      const areas = ["B", "D", "N", "I", "H"];
+      const records: string[] = [];
+      for (let r = 0; r < 30; r++) {
+        const src = await newRecord(brain, { batch });
+        const thing = await newThing(brain, `Örnek Varlık ${letters(r + 50)}`);
+        const parent = await newParent(brain);
+        for (let i = 0; i < 12; i++) {
+          await plant(brain, src, {
+            thing,
+            section: areas[i % 5],
+            checkedTask: parent,
+            body: `Örnek ${letters(r * 100 + i + 5000)} ${letters(r * 100 + i + 9000)} ${letters(i + 77)}`,
+          });
+        }
+        records.push(src.rec);
+        expect(
+          await tick(deps(name, handler), await newSort(name, brain, src.rec, { parent })),
+        ).toMatchObject({ state: "done" });
+      }
+      const spots = await asOwner<{
+        record_id: string;
+        area: string;
+        claim_id: string;
+        batch: string;
+        task_id: string;
+      }>(
+        "select record_id::text, payload->>'area' as area, claim_id::text, payload->>'batch_id' as batch, task_id::text from queue_item where brain_id = $1 and kind = 'score'",
+        [brain],
+        true,
+      );
+      expect(spots.length).toBeLessThanOrEqual(10);
+      expect(spots.length).toBe(10);
+      const perRecord = new Map<string, number>();
+      for (const sp of spots) perRecord.set(sp.record_id, (perRecord.get(sp.record_id) ?? 0) + 1);
+      expect(Math.max(...perRecord.values())).toBeLessThanOrEqual(2);
+      expect(new Set(spots.map((x) => x.area)).size).toBeGreaterThanOrEqual(4);
+      expect(spots.every((x) => x.batch === batch)).toBe(true);
+      // Each spot check is a live fact, never moved, with the fixed title.
+      for (const sp of spots) expect(await claim(sp.claim_id)).toMatchObject({ state: "live" });
+      const titles = await asOwner<{ title: string; worker: string }>(
+        "select distinct title, worker from queue_item where brain_id = $1 and kind = 'score'",
+        [brain],
+        true,
+      );
+      expect(titles).toEqual([{ title: "Kontrol örneği", worker: name }]);
+      // A record with no batch gets none, and the full batch takes no more.
+      const loose = await newRecord(brain);
+      const parent = await newParent(brain);
+      const thing = await newThing(brain, "Örnek Tek");
+      for (let i = 0; i < 12; i++)
+        await plant(brain, loose, {
+          thing,
+          section: areas[i % 5],
+          checkedTask: parent,
+          body: `Örnek tek ${letters(i + 8000)} ${letters(i + 8500)}`,
+        });
+      expect(
+        await tick(deps(name, handler), await newSort(name, brain, loose.rec, { parent })),
+      ).toMatchObject({ state: "done" });
+      expect(
+        await asOwner("select 1 from queue_item where record_id = $1", [loose.rec], true),
+      ).toEqual([]);
+    });
+
+    it("the scale: 3,000 live facts about 60 things, a record of 2,000 new ones, in 4 pages", async () => {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain, { title: "Örnek eski toplu belge" });
+      const batch = randomUUID();
+      const src = await newRecord(brain, { title: "Örnek yeni toplu belge", batch });
+      const parent = await newParent(brain);
+      const AREAS = ["I", "B", "D", "N", "P", "Y"];
+      const things: { id: string; word: string; area: string }[] = [];
+      for (let k = 0; k < 60; k++) {
+        const word = `varlik${letters(k + 200)}`;
+        const area = AREAS[k % 6] as string;
+        things.push({ id: await newThing(brain, `Örnek ${word}`, "company", area), word, area });
+      }
+      const fresh: string[] = [];
+      for (let k = 0; k < 30; k++)
+        fresh.push(await newThing(brain, `Örnek yeni ${letters(k + 400)}`));
+      const known = things.filter((t) => ["I", "B", "D", "N"].includes(t.area));
+
+      type Row = Plant & {
+        thing: string;
+        section: string;
+        trust: string;
+        short: string;
+        age?: number;
+      };
+      const olds: Row[] = [];
+      const news: Row[] = [];
+      // 200 planted pairs on the known things: an older fact with a mark, and the new fact that meets it.
+      const marks = [
+        ...Array.from({ length: 80 }, () => ["same", "checked", "live-same"] as const),
+        ...Array.from({ length: 40 }, () => ["clash", "checked", "clash"] as const),
+        ...Array.from({ length: 20 }, () => ["newer", "confirmed", "confirmed"] as const),
+        ...Array.from({ length: 20 }, () => ["newer", "checked", "live-updated"] as const),
+        ...Array.from({ length: 40 }, () => ["different", "checked", "live-different"] as const),
+      ];
+      marks.forEach(([mark, trust, expectAs], i) => {
+        const t = known[i % known.length] as (typeof known)[number];
+        const words = `${letters(i + 10000)} ${letters(i + 20000)} ${letters(i + 30000)} ${letters(i + 40000)}`;
+        olds.push({
+          thing: t.id,
+          section: t.area,
+          trust,
+          short: "old",
+          age: 60,
+          body: `${t.word} ${words} [${mark}]`,
+        });
+        news.push({
+          thing: t.id,
+          section: t.area,
+          trust: "checked",
+          short: `known:${expectAs}`,
+          body: `${t.word} ${words}`,
+        });
+      });
+      // The rest of the 3,000 older facts: filler that shares at most the thing's own word.
+      for (let i = 0; olds.length < 3000; i++) {
+        const t = things[i % 60] as (typeof things)[number];
+        olds.push({
+          thing: t.id,
+          section: t.area,
+          trust: "checked",
+          short: "old",
+          age: 86400 + i,
+          body: `${t.word} ${letters(i + 50000)} ${letters(i + 60000)} ${letters(i + 70000)} ${letters(i + 80000)}`,
+        });
+      }
+      const text = (i: number) =>
+        `${letters(i + 90000)} ${letters(i + 91000)} ${letters(i + 92000)} ${letters(i + 93000)}`;
+      for (let i = 0; i < 100; i++)
+        news.push({
+          thing: fresh[i % 30] as string,
+          section: "P",
+          trust: "checked",
+          short: "people",
+          body: `Örnek kişi ${text(i)}`,
+        });
+      for (let i = 0; i < 100; i++)
+        news.push({
+          thing: fresh[i % 30] as string,
+          section: "Y",
+          trust: "checked",
+          short: "money",
+          body: `Örnek para ${text(i + 200)}`,
+        });
+      for (let i = 0; i < 100; i++)
+        news.push({
+          thing: fresh[i % 30] as string,
+          section: "B",
+          trust: "draft",
+          verdict: "not_sure",
+          short: "low",
+          body: `Örnek şüphe ${text(i + 400)}`,
+        } as Row);
+      for (let i = 0; news.length < 2000; i++)
+        news.push({
+          thing: fresh[i % 30] as string,
+          section: AREAS[i % 4] as string,
+          trust: "checked",
+          short: "plain",
+          body: `Örnek düz ${text(i + 600)}`,
+        });
+
+      const bulk = (b: string, s: Src, rows: Row[], parentTask: string | null) =>
+        asOwner(
+          `insert into claim (brain_id, kind, about_id, section_code, short, body, origin, record_id, passage_id, quote,
+                              trust, check_verdict, checked_by_worker, checked_by_version, checked_task_id, checked_at,
+                              confirmed_by, confirmed_at, state, date_basis, worker, sensitivity, created_at)
+           select $1, 'fact', x.thing::uuid, x.section, x.short, x.body, 'worker', $2::uuid, $3::uuid, x.body,
+                  x.trust, x.verdict, 'ornek-checker', 1, $4::uuid, now(),
+                  case when x.trust = 'confirmed' then $5::uuid end, case when x.trust = 'confirmed' then now() end,
+                  'live', 'stated', 'ornek-reader', 2, now() - x.age * interval '1 second'
+             from jsonb_to_recordset($6::jsonb) as x(thing text, section text, short text, body text, trust text, verdict text, age int)`,
+          [
+            b,
+            s.rec,
+            s.passage,
+            parentTask,
+            person,
+            JSON.stringify(
+              rows.map((r) => ({
+                thing: r.thing,
+                section: r.section,
+                short: r.short,
+                body: r.body,
+                trust: r.trust,
+                verdict: (r as { verdict?: string }).verdict ?? "holds",
+                age: r.age ?? 0,
+              })),
+            ),
+          ],
+          true,
+        );
+      await bulk(brain, oldSrc, olds, null);
+      await bulk(brain, src, news, parent);
+      expect(
+        Number(
+          (
+            await asOwner<{ n: string }>(
+              "select count(*)::text n from claim where brain_id = $1 and state = 'live'",
+              [brain],
+              true,
+            )
+          )[0]?.n,
+        ),
+      ).toBe(5000);
+
+      const seen: string[] = [];
+      const counted = createData(countingPool(pool, seen));
+      const { name, handler } = await newSorter((c) => sorterHandler(counted, c));
+      const task = await newSort(name, brain, src.rec, { parent });
+      // The loop's own rounds (the owner round reads every Brain) run once on the first tick: let them, then count.
+      await tick(deps(name, handler, counted), randomUUID());
+      seen.length = 0;
+      const started = performance.now();
+      const done = await tick(deps(name, handler, counted), task);
+      const seconds = (performance.now() - started) / 1000;
+      expect(done).toMatchObject({ kind: "ran", state: "done" });
+
+      // Four pages of 500, and the model asked ceil(facts with older facts / 20) times for each page.
+      const ordered = await asOwner<{ id: string; short: string }>(
+        "select id::text, short from claim where record_id = $1 order by id",
+        [src.rec],
+        true,
+      );
+      expect(ordered).toHaveLength(2000);
+      let expectedCalls = 0;
+      for (let p = 0; p < 4; p++) {
+        expectedCalls += Math.ceil(
+          ordered.slice(p * 500, p * 500 + 500).filter((f) => f.short.startsWith("known:")).length /
+            20,
+        );
+      }
+      expect(fake.sent).toHaveLength(expectedCalls);
+      const steps = await stepsOf(task);
+      expect(steps.filter((x) => x.verb === "sorted")).toHaveLength(4);
+
+      // Every planted case is sorted as planted.
+      const rows = await asOwner<{
+        short: string;
+        state: string;
+        kind: string | null;
+        title: string | null;
+        ties: string;
+      }>(
+        `select c.short, c.state, q.kind, q.title,
+                (select count(*)::text from claim_tie t where t.from_id = c.id and t.tie = 'clashes') as ties
+           from claim c left join queue_item q on q.claim_id = c.id and q.kind <> 'score'
+          where c.record_id = $1`,
+        [src.rec],
+        true,
+      );
+      const by = (short: string) => rows.filter((r) => r.short === short);
+      for (const live of [
+        "known:live-same",
+        "known:live-updated",
+        "known:live-different",
+        "plain",
+      ]) {
+        expect(
+          by(live).every((r) => r.state === "live" && r.kind === null),
+          live,
+        ).toBe(true);
+      }
+      expect(by("known:clash")).toHaveLength(40);
+      expect(
+        by("known:clash").every(
+          (r) =>
+            r.state === "proposed" && r.kind === "clash" && r.title === "Çelişki" && r.ties === "1",
+        ),
+      ).toBe(true);
+      expect(
+        by("known:confirmed").every(
+          (r) =>
+            r.state === "proposed" &&
+            r.kind === "approve" &&
+            r.title === "Onaylı bilgiye dokunuyor" &&
+            r.ties === "0",
+        ),
+      ).toBe(true);
+      expect(
+        by("people").every((r) => r.state === "proposed" && r.title === "Riskli alan: İnsanlar"),
+      ).toBe(true);
+      expect(
+        by("money").every(
+          (r) => r.state === "proposed" && r.title === "Riskli alan: Para ve kurallar",
+        ),
+      ).toBe(true);
+      expect(by("low").every((r) => r.state === "proposed" && r.title === "Düşük güven")).toBe(
+        true,
+      );
+      expect(rows.filter((r) => r.state === "proposed")).toHaveLength(360);
+      expect(new Set(rows.filter((r) => r.kind !== null).map((r) => r.short)).size).toBe(5);
+      const spots = await asOwner<{ n: string }>(
+        "select count(*)::text n from queue_item where brain_id = $1 and kind = 'score'",
+        [brain],
+        true,
+      );
+      expect(Number(spots[0]?.n)).toBe(2);
+
+      // The statements of the Sorter's own data module, per page: few, and the same for every size.
+      const mine = seen.filter(isSorterStatement);
+      const perPage = mine.length / 4;
+      // A small record, one page, for comparison.
+      const smallSrc = await newRecord(brain, { batch });
+      const smallParent = await newParent(brain);
+      await bulk(brain, smallSrc, news.slice(1900, 1930), smallParent);
+      seen.length = 0;
+      const small = await newSort(name, brain, smallSrc.rec, { parent: smallParent });
+      expect(await tick(deps(name, handler, counted), small)).toMatchObject({ state: "done" });
+      const smallPer = seen.filter(isSorterStatement).length;
+      console.log(
+        `sorter scale: 2000 facts in ${seconds.toFixed(2)} s, 4 pages, ${expectedCalls} model calls, ` +
+          `${mine.length} sorter statements (${perPage} a page), small record ${smallPer} in 1 page`,
+      );
+      expect(perPage).toBeLessThanOrEqual(20);
+      expect(smallPer).toBeLessThanOrEqual(20);
+      expect(Math.abs(perPage - smallPer)).toBeLessThanOrEqual(4);
+
+      // A second run writes 0 rows.
+      const after = await snapshot(brain);
+      const again = await newSort(name, brain, src.rec);
+      expect(await tick(deps(name, handler, counted), again)).toMatchObject({ state: "done" });
+      expect(await snapshot(brain)).toEqual(after);
+    }, 300_000);
+  });
+}
+
+/** A statement of the Sorter's data module: one that reads or writes knowledge, or takes its locks. */
+function isSorterStatement(sql: string): boolean {
+  if (/run_step|\btask\b|worker_card|budget|model_|\bhold\b/.test(sql)) return false;
+  return (
+    /\b(claim|claim_tie|queue_item|record|thing|section|brain)\b/.test(sql) ||
+    sql.includes("hashtextextended") ||
+    sql.includes("set_config('hq.brain'")
+  );
+}
+
+/** A pool whose connections record every statement they are given. */
+function countingPool(inner: DbPool, seen: string[]): DbPool {
+  return {
+    connect: async () => {
+      const c = await inner.connect();
+      return {
+        query: (sql: string, values?: unknown[]) => {
+          seen.push(sql);
+          return c.query(sql, values);
+        },
+        release: (destroy?: boolean) => c.release(destroy),
+      } as DbClient;
+    },
+  };
+}

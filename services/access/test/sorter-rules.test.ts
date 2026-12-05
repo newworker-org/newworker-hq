@@ -485,10 +485,11 @@ describe("the spot-check pick", () => {
     expect(drawOf("abc")).toBe(drawOf("abc"));
     expect(drawOf("abc")).toBeLessThan(2 ** 32);
   });
-  it("a second run: this page's own earlier picks do not use up the room", () => {
+  it("a page that already has a spot check among its facts picks none: a second run writes none", () => {
     const l = live("B", 15);
     const first = pickSpots(args({ live: l }));
+    expect(first).toHaveLength(2);
     const existing = first.map((claimId) => ({ claimId, recordId: "rec-1", area: "B" }));
-    expect(pickSpots(args({ live: l, existing }))).toEqual(first);
+    expect(pickSpots(args({ live: l, existing }))).toEqual([]);
   });
 });
