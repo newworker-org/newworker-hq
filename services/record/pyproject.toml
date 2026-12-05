@@ -56,6 +56,8 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.ruff.lint.per-file-ignores]
 # This file writes Office XML by hand. A tag is easier to check on one long line.
 "tests/office_builder.py" = ["E501"]
+# Patterns for text that addresses an AI: one regular expression a line reads best.
+"src/record_service/reader/ai_addressed.py" = ["E501"]
 
 [tool.mypy]
 strict = true

@@ -80,6 +80,9 @@ class RecordToRead:
     file_day: date | None = None
     """The day of `record.file_date`, the file's own modification time as the Keep step gave
     it, taken in UTC. None when the Keep step gave none."""
+    url: str | None = None
+    """The web address of a placeholder record (origin crawl). None for a file."""
+    origin: str = "upload"
 
 
 StepState = Literal["ok", "failed", "skipped", "blocked"]
@@ -336,7 +339,7 @@ class Data:
             row = await conn.fetchrow(
                 """select id::text as id, brain_id::text as brain_id, title, state, storage_key,
                           mime, sha256, meta::text as meta,
-                          (file_date at time zone 'UTC')::date as file_day
+                          (file_date at time zone 'UTC')::date as file_day, url, origin
                      from public.record where id = $1 and brain_id = $2""",
                 record_id,
                 brain,
@@ -354,6 +357,8 @@ class Data:
             sha256=row["sha256"],
             meta=meta if isinstance(meta, dict) else {},
             file_day=row["file_day"],
+            url=row["url"],
+            origin=row["origin"],
         )
 
     async def write_reading(
@@ -365,6 +370,8 @@ class Data:
         text_key: str | None,
         handover: str,
         follow_ups: Sequence[str] = (),
+        extra_meta: dict[str, Any] | None = None,
+        title: str | None = None,
     ) -> tuple[WriteOutcome, list[str]]:
         """Writes what the reader found and ends the task as done, in one transaction.
 
@@ -427,6 +434,7 @@ class Data:
                 meta["cut"] = list(reading.cut)
             if reading.author:
                 meta["author"] = reading.author
+            meta.update(extra_meta or {})
             await conn.execute(
                 """update public.record
                       set state = $3, title = coalesce($4, title), lang = $5, pages = $6,
@@ -437,7 +445,7 @@ class Data:
                 record_id,
                 brain,
                 reading.state,
-                reading.title,
+                title or reading.title,
                 None if reading.lang == "unknown" else reading.lang,
                 reading.pages_count,
                 reading.doc_date,
@@ -452,6 +460,104 @@ class Data:
                     if await _start_follow_up(conn, task, brain, record_id, worker):
                         started.append(worker)
         return outcome, started
+
+    async def find_duplicate(self, task: Task, record_id: str, sha256: str) -> str | None:
+        """The id of another record of this Brain with the same content, or None."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            found = await conn.fetchval(
+                """select id::text from public.record
+                    where brain_id = $1 and sha256 = $2 and id <> $3 limit 1""",
+                brain,
+                sha256,
+                record_id,
+            )
+        return None if found is None else str(found)
+
+    async def write_fetched(
+        self,
+        task: Task,
+        record_id: str,
+        *,
+        storage_key: str,
+        sha256: str,
+        size: int,
+        mime: str,
+        title: str,
+        meta: dict[str, Any],
+    ) -> str | None:
+        """The page's raw copy is kept: the placeholder record names it (its state stays
+        `received`; the parser step comes next). Returns None when written, or the id of the
+        record that already has this content (`unique (brain_id, sha256)`): nothing is then
+        written. Raises LeaseLost, and writes nothing, when the task is no longer ours."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            await _hold_ours(conn, task)
+            try:
+                async with conn.transaction():
+                    done = await conn.execute(
+                        """update public.record
+                              set storage_key = $3, sha256 = $4, bytes = $5, mime = $6,
+                                  title = $7, fetched_at = now(),
+                                  meta = meta || $8::jsonb
+                            where id = $1 and brain_id = $2 and state = any($9::text[])""",
+                        record_id,
+                        brain,
+                        storage_key,
+                        sha256,
+                        size,
+                        mime,
+                        title,
+                        json.dumps(meta, ensure_ascii=False),
+                        list(READABLE),
+                    )
+            except asyncpg.UniqueViolationError:
+                found = await conn.fetchval(
+                    """select id::text from public.record
+                        where brain_id = $1 and sha256 = $2 and id <> $3 limit 1""",
+                    brain,
+                    sha256,
+                    record_id,
+                )
+                if found is None:
+                    raise
+                return str(found)
+            if done != "UPDATE 1":
+                raise LeaseLost("the record is not waiting to be fetched any more")
+        return None
+
+    async def write_fetch_end(
+        self,
+        task: Task,
+        record_id: str,
+        *,
+        state: Literal["skipped", "failed"],
+        meta: dict[str, Any],
+        handover: str,
+        mime: str | None = None,
+        size: int | None = None,
+    ) -> None:
+        """The address was not read: the record ends as `skipped` or `failed` with its reason
+        (and the HTTP status, where there is one) in `meta`, and the task ends with it: done for
+        a skip, failed for a failure. Raises LeaseLost, and writes nothing, when the task is not
+        ours."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            await _end_ours(conn, task, "done" if state == "skipped" else "failed", handover)
+            await conn.execute(
+                """update public.record
+                      set state = $3, meta = meta || $4::jsonb,
+                          mime = coalesce($5, mime), bytes = coalesce($6, bytes),
+                          fetched_at = now()
+                    where id = $1 and brain_id = $2 and state = any($7::text[])""",
+                record_id,
+                brain,
+                state,
+                json.dumps(meta, ensure_ascii=False),
+                mime,
+                size,
+                list(READABLE),
+            )
 
     async def write_failure(
         self, task: Task, record_id: str | None, reason: str, handover: str
@@ -522,6 +628,18 @@ async def _end_ours(conn: Any, task: Task, state: str, handover: str) -> None:
         handover,
     )
     if done != "UPDATE 1":
+        raise LeaseLost(await _why_not_ours(conn, task))
+
+
+async def _hold_ours(conn: Any, task: Task) -> None:
+    """Locks the task's row for this transaction. Raises LeaseLost when it is not ours."""
+    held = await conn.fetchval(
+        """select 1 from public.task where id = $1 and attempts = $2 and state = 'running'
+            for update""",
+        task.id,
+        task.attempts,
+    )
+    if held is None:
         raise LeaseLost(await _why_not_ours(conn, task))
 
 
