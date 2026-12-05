@@ -39,6 +39,7 @@ import {
   EXAMS,
   FLAG_REASONS,
   MARK_KINDS,
+  OUTPUT_STATES,
   PERSON_ROLES,
   PHASES,
   QUEUE_ITEM_KINDS,
@@ -48,6 +49,7 @@ import {
   RECORD_ORIGINS_FROM_OUTSIDE,
   RECORD_SORTED_BY,
   RECORD_STATES,
+  REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
   TASK_KINDS,
@@ -794,6 +796,74 @@ export const budget = z.object({
   usd: numeric,
 });
 
+// ---------- reports and outputs (migration 0017) ----------
+/**
+ * One line of a report: its words and the claims it rests on. A line with no claim is dropped by code before the
+ * report is written. Every id here must also be a row of report_claim: the database checks it at the end of the
+ * transaction.
+ */
+export const reportLine = z.object({ text: z.string().min(1), claims: z.array(uuid) });
+/** The one form of a report's body. A room edition has an empty `people`. */
+export const reportBody = z.object({
+  lead: reportLine,
+  notable: z.array(reportLine),
+  people: z.array(reportLine),
+  changed: z.array(reportLine),
+  gaps: z.array(reportLine),
+  next: z.array(reportLine),
+});
+export type ReportBody = z.infer<typeof reportBody>;
+
+/**
+ * A written report: of the whole Brain, of a group (scope_key is a type key) or of one thing (scope_key is its id).
+ * Its level is worked out by the database from every claim it saw. Once frozen, its body and its links never change.
+ * "room" is the prospect's edition: scope "brain", no people, only claims a share link may read today.
+ */
+export const report = z.object({
+  id: uuid,
+  brain_id: uuid,
+  scope: z.enum(REPORT_SCOPES),
+  scope_key: text,
+  edition: int.min(1),
+  room: bool,
+  body: jsonObject,
+  sensitivity: level,
+  frozen: bool,
+  written_by: text.min(1),
+  written_at: timestamp,
+});
+
+/** Every claim the writer saw, cited (used) or not. The report's level is the highest of them. */
+export const reportClaim = z.object({
+  report_id: uuid,
+  brain_id: uuid,
+  claim_id: uuid,
+  used: bool,
+});
+
+/** A made thing: the deck. Kept under brains/<brain id>/out/<output id>.pdf. Its level is worked out like a report's. */
+export const output = z.object({
+  id: uuid,
+  brain_id: uuid,
+  task_id: uuid.nullable(),
+  // OUTPUT_KINDS. One word in v1, which PostgreSQL prints as an equality, so checks.ts holds it, not the lists.
+  kind: text,
+  title: text.min(1),
+  version: int.min(1),
+  storage_key: text.nullable(),
+  sensitivity: level,
+  state: z.enum(OUTPUT_STATES),
+  approved_by: uuid.nullable(),
+  created_at: timestamp,
+});
+
+export const outputClaim = z.object({
+  output_id: uuid,
+  brain_id: uuid,
+  claim_id: uuid,
+  used: bool,
+});
+
 // ---------- the Queue ----------
 export const queueItem = z.object({
   id: uuid,
@@ -825,6 +895,13 @@ export const shareLink = z.object({
   revoked_at: timestamp.nullable(),
   created_by: uuid.nullable(),
   created_at: timestamp,
+  // 0017. The SHA-256 of the code. A link with no code reads nothing. Never the code itself.
+  code_sha256: text.min(1).nullable(),
+  // 0017. The frozen room edition the link shows (same Brain, by key).
+  report_id: uuid.nullable(),
+  // 0017. Wrong codes counted by share_unlock(); at SHARE_LINK_MAX_TRIES the link is locked.
+  tries: int.min(0),
+  locked_at: timestamp.nullable(),
 });
 
 export const shareOpen = z.object({
@@ -859,6 +936,10 @@ export const tables = {
   brain_type: brainType,
   claim,
   claim_tie: claimTie,
+  report,
+  report_claim: reportClaim,
+  output,
+  output_claim: outputClaim,
   task,
   run_step: runStep,
   worker_beat: workerBeat,
@@ -900,6 +981,10 @@ export type Thing = z.infer<typeof thing>;
 export type ThingType = z.infer<typeof thingType>;
 export type BrainType = z.infer<typeof brainType>;
 export type Claim = z.infer<typeof claim>;
+export type Report = z.infer<typeof report>;
+export type ReportClaim = z.infer<typeof reportClaim>;
+export type Output = z.infer<typeof output>;
+export type OutputClaim = z.infer<typeof outputClaim>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;
 export type RunStep = z.infer<typeof runStep>;

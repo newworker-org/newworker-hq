@@ -52,6 +52,31 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     // 0013. mirrored by claim.retired_at: a fact that is live has no retired_at (the database writes it)
     "CHECK (((retired_at IS NULL) OR (state <> 'live'::text)))",
   ],
+  // 0017. mirrored by report in tables.ts and the room rules of the migration: one edition is a number from 1;
+  // a room edition is of the whole Brain and has an empty "people" line; a whole-Brain report has no key and any other has one
+  report: [
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    "CHECK ((edition >= 1))",
+    "CHECK ((jsonb_typeof(body) = 'object'::text))",
+    "CHECK (((scope = 'brain'::text) = (scope_key = ''::text)))",
+    "CHECK (((NOT room) OR (scope = 'brain'::text)))",
+    "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
+    "CHECK ((written_by <> ''::text))",
+  ],
+  // 0017. mirrored by output in tables.ts (OUTPUT_KINDS is one word, so PostgreSQL prints it as an equality): level 1 to 4,
+  // the first version is 1, an approved or sent output names its person
+  output: [
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    "CHECK (((state = 'draft'::text) OR (approved_by IS NOT NULL)))",
+    "CHECK ((kind = 'deck'::text))",
+    "CHECK ((title <> ''::text))",
+    "CHECK ((version >= 1))",
+  ],
+  // 0017. mirrored by shareLink.tries (never below zero) and code_sha256 (never empty)
+  share_link: [
+    "CHECK (((code_sha256 IS NULL) OR (code_sha256 <> ''::text)))",
+    "CHECK ((tries >= 0))",
+  ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",

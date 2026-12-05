@@ -370,6 +370,9 @@ try {
     });
     await migrate(old.url);
     await seed(old.url);
+    // Since 0017 a link reads only with its code. A link made before it has none and reads nothing, so a person
+    // gives this one a code. Everything else the link may read stays as the old rows had it.
+    await withClient(old.url, (c) => c.query("update share_link set code_sha256 = 'ornek-code'"));
     const after = await withClient(old.url, async (c) => {
       await c.query("begin");
       await c.query("set local hq.all_brains = 'on'");
@@ -385,6 +388,7 @@ try {
         await c.query("begin");
         await c.query("set local role hq_share");
         await c.query("select set_config('hq.share_token_sha256', 'ornek-token', true)");
+        await c.query("select set_config('hq.share_code_sha256', 'ornek-code', true)");
         const rows = await c.query<{ what: string }>(`
           select 'claim ' || short as what from claim union all select 'record ' || title from record
           union all select 'passage ' || body from passage union all select 'thing ' || name from thing order by 1`);

@@ -31,12 +31,13 @@ grant execute on function pg_temp.same(text, text, text) to hq_app, hq_ingest, h
 
 -- Runs one statement as a role and expects one named error. Any other outcome is a failure.
 -- A statement that was allowed is undone, so the probes after it still run.
-create function pg_temp.must_fail(label text, state text, as_role text, brain text, stmt text, token text default '') returns text language plpgsql as $$
+create function pg_temp.must_fail(label text, state text, as_role text, brain text, stmt text, token text default '', code text default 'good-code') returns text language plpgsql as $$
 begin
   begin
     execute format('set local role %I', as_role);
     perform set_config('hq.brain', brain, true);
     perform set_config('hq.share_token_sha256', token, true);
+    perform set_config('hq.share_code_sha256', code, true);
     execute stmt;
     raise exception 'allowed' using errcode = 'HQOK2';
   exception when others then
@@ -111,6 +112,8 @@ insert into share_link (id, brain_id, token_sha256, sections, expires_at) values
   ('00000000-0000-0000-0000-000000000055', '00000000-0000-0000-0000-00000000000c', 'archived-token', array['B'],          now() + interval '1 day');
 insert into share_link (id, brain_id, token_sha256, sections, expires_at, revoked_at) values
   ('00000000-0000-0000-0000-000000000053', '00000000-0000-0000-0000-00000000000a', 'revoked-token', array['B', 'P', 'F'], now() + interval '1 day', now());
+-- 0017: a share link reads only with its code too. The sample links all have the code 'good-code'.
+update share_link set code_sha256 = 'good-code';
 insert into task (id, brain_id, worker, kind, trigger, handover) values
   ('00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-00000000000a', 'parser', 'intake',   'event', null),
   ('00000000-0000-0000-0000-000000000072', '00000000-0000-0000-0000-00000000000a', 'reader', 'research', 'hand',  'Örnek A: what the reader found');
@@ -265,6 +268,7 @@ set local role hq_share;
 select set_config('hq.brain', '00000000-0000-0000-0000-00000000000b', true) as _;   -- a forged Brain must not help
 select set_config('hq.all_brains', 'on', true) as _;                                -- nor this
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p17 a share link reads exactly the two claims that are level 2 or lower, live, for the room, in a listed section',
   (select string_agg(short, ', ' order by short) from claim), 'public fact, public, on a fit note');
 select pg_temp.same('p18 a share link''s sections leave out People and "us only", whatever the link lists',
@@ -285,24 +289,29 @@ select pg_temp.same('p83 a share link reads the questions of those sections and 
 select pg_temp.same('p84 a thing in a section the link may not show stays hidden, also when a claim the link reads is about it',
   (select count(*)::text from thing where name = 'Örnek fit note'), '0');
 select set_config('hq.share_token_sha256', 'expired-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p23 an expired link reads nothing, no section and no question either',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
    + (select count(*) from section) + (select count(*) from question))::text
   || coalesce(share_brain()::text, '') || array_to_string(share_sections(), ','), '0');
 select set_config('hq.share_token_sha256', 'revoked-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p24 a revoked link reads nothing, no section and no question either',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
    + (select count(*) from section) + (select count(*) from question))::text
   || coalesce(share_brain()::text, '') || array_to_string(share_sections(), ','), '0');
 select set_config('hq.share_token_sha256', 'made-up', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p25 a made-up token reads nothing, no section and no question either',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
    + (select count(*) from section) + (select count(*) from question))::text, '0');
 select set_config('hq.share_token_sha256', '', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p26 no token reads nothing, no section and no question either',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
    + (select count(*) from section) + (select count(*) from question))::text, '0');
 select set_config('hq.share_token_sha256', 'archived-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p85 a link to an archived Brain reads nothing',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing) + (select count(*) from brain)
    + (select count(*) from section) + (select count(*) from question))::text
@@ -312,10 +321,11 @@ reset role;
 
 -- A link that runs out while a transaction is open. This whole file is one transaction, so its "now" stands still.
 -- The link below is good for one second by the clock. It reads, then a little more than a second passes.
-insert into share_link (brain_id, token_sha256, sections, expires_at) values
-  ('00000000-0000-0000-0000-00000000000a', 'short-token', array['B'], clock_timestamp() + interval '1 second');
+insert into share_link (brain_id, token_sha256, code_sha256, sections, expires_at) values
+  ('00000000-0000-0000-0000-00000000000a', 'short-token', 'good-code', array['B'], clock_timestamp() + interval '1 second');
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'short-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select set_config('probe.before', (select count(*)::text from claim), true) as _;
 select pg_sleep(1.1) as _;
 select pg_temp.same('p86 a link that runs out inside an open transaction stops reading',
@@ -337,7 +347,7 @@ select pg_temp.all_fail('p29 a share link cannot write a claim, a record, a thin
   $q$insert into record (brain_id, kind, origin, title, sensitivity) values ('00000000-0000-0000-0000-00000000000a', 'web', 'crawl', 'x', 1)$q$,
   $q$update thing set name = 'x'$q$, $q$update share_link set sections = array['P']$q$, $q$update brain set name = 'x'$q$], 'good-token');
 select pg_temp.must_work('p30 a share link may note that it was opened', 'hq_share', '',
-  $q$select set_config('hq.share_token_sha256', 'good-token', true); insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000051', 'B')$q$);
+  $q$select set_config('hq.share_token_sha256', 'good-token', true); select set_config('hq.share_code_sha256', 'good-code', true); insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000051', 'B')$q$);
 select pg_temp.must_fail('p31 a share link cannot note an opening for another link', '42501', 'hq_share', '',
   $q$insert into share_open (link_id, section_code) values ('00000000-0000-0000-0000-000000000054', 'B')$q$, 'good-token');
 select pg_temp.all_fail('p87 a share link cannot back-date an opening, or note one for a section it may not show', '42501', 'hq_share', '', array[
@@ -371,6 +381,7 @@ set local hq.all_brains = '';
 grant select on pg_temp.share_link, pg_temp.section, pg_temp.record, pg_temp.thing, pg_temp.brain to public;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'forged', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p34 a temporary table named share_link does not forge a link',
   ((select count(*) from public.claim) + (select count(*) from public.record))::text || coalesce(share_brain()::text, ''), '0');
 reset role;
@@ -844,6 +855,7 @@ insert into claim (brain_id, kind, section_code, short, body, origin, record_id,
 reset role;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select set_config('probe.draft', (select count(*)::text from claim where short = 'Örnek draft'), true) as _;
 reset role;
 set local role hq_app;
@@ -984,6 +996,7 @@ select pg_temp.same('p66 a sorted file''s passages and claims follow its level, 
 reset role;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p67 after sorting to level 2 the file''s claim, record and passage are shareable, the stated secret is not',
   (select string_agg(short, ', ' order by short) from claim) || ' | ' || (select string_agg(title, ', ' order by title) from record)
   || ' | ' || (select string_agg(body, ' | ' order by body) from passage),
@@ -1010,6 +1023,7 @@ select pg_temp.same('p70 a raised floor raises the claims, things and summaries 
 reset role;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p71 and a share link then reads nothing of that section',
   ((select count(*) from claim) + (select count(*) from record) + (select count(*) from passage) + (select count(*) from thing))::text, '0');
 reset role;
@@ -1036,6 +1050,7 @@ select pg_temp.same('p154 a thing takes the higher level of a thing merged into 
 reset role;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p155 a share link then reads neither the survivor nor the facts about it',
   (select count(*) from thing where name = 'Örnek unit') || ' ' || (select count(*) from claim where short = 'public fact'), '0 0');
 reset role;
@@ -1096,6 +1111,7 @@ select set_config('probe.merged_on_insert', (select sensitivity || ' ' || (selec
 reset role;
 set local role hq_share;
 select set_config('hq.share_token_sha256', 'good-token', true) as _;
+select set_config('hq.share_code_sha256', 'good-code', true) as _;
 select pg_temp.same('p162 a thing written already merged raises its survivor and the claims about it, and a share link then reads neither',
   current_setting('probe.merged_on_insert') || ' | '
   || (select count(*) from thing where name = 'Örnek unit') || ' ' || (select count(*) from claim where short = 'public fact'),
@@ -1592,12 +1608,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the nineteen knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the twenty-three knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, passage, passage_word, record, record_seen, section_summary, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, output, output_claim, passage, passage_word, record, record_seen, report, report_claim, section_summary, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -1631,7 +1647,10 @@ select pg_temp.same('p80 every key that holds two rows in one Brain is in place'
   || 'claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
   || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, '
   || 'mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, '
-  || 'passage_record_same_brain, passage_word_passage_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
+  || 'output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, '
+  || 'passage_record_same_brain, passage_word_passage_same_brain, '
+  || 'report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, '
+  || 'thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

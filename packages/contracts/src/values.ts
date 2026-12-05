@@ -104,6 +104,17 @@ export const RECORD_STATES = [
 /** 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted. */
 export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired"] as const;
 
+/** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
+export const REPORT_SCOPES = ["brain", "group", "thing"] as const;
+/** 0017. What a worker makes that is not a report. Only the deck in v1. */
+export const OUTPUT_KINDS = ["deck"] as const;
+/** 0017. A deck is a draft, approved in the Queue by a person, then sent. */
+export const OUTPUT_STATES = ["draft", "approved", "sent"] as const;
+/** 0017. Ten wrong codes lock a share link. The database holds the number (share_unlock). */
+export const SHARE_LINK_MAX_TRIES = 10;
+/** 0017. "5 gün uzat": a link's end moves by this many days (share_extend). */
+export const SHARE_LINK_EXTEND_DAYS = 5;
+
 export const THING_KINDS = [
   "org",
   "role",
@@ -322,6 +333,8 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "record.sorted_by": RECORD_SORTED_BY,
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
+  "report.scope": REPORT_SCOPES,
+  "output.state": OUTPUT_STATES,
   "thing_type.base": THING_KINDS,
   "brain_type.base": THING_KINDS,
   "brain_type.state": BRAIN_TYPE_STATES,
