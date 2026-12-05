@@ -27,6 +27,7 @@ export function claudeAsk(
     task,
     target: query,
     verb: "found",
+    what: "A search on claude",
     system: SYSTEM,
     messages: [{ role: "user", content: query }],
     serverTools: [
@@ -37,20 +38,37 @@ export function claudeAsk(
         user_location: { type: "approximate", country: where.country.toUpperCase() },
       },
     ],
-    perSearchUsd: config.claude.usdPerSearch,
-    maxSearches: 1,
     maxTokens: config.claude.maxTokens,
   };
 }
 
-export type ClaudeResults = { ok: true; results: SearchResult[] } | { ok: false; reason: string };
+export type ClaudeResults =
+  | {
+      ok: true;
+      results: SearchResult[];
+      /** The query the model actually ran (the tool's own input), which may differ from ours. */
+      ranQuery: string | null;
+    }
+  | { ok: false; reason: string };
 
-/** The results in a reply: the titles, addresses and ages of the search result blocks, in order. */
+/**
+ * The results in a reply: the titles, addresses and ages of the search result blocks, in order.
+ * A reply with no result block at all is a failed search, not an empty list: the model ran no
+ * search, or stopped (pause_turn) before it came back.
+ */
 export function readClaudeReply(reply: ModelReply, limit: number): ClaudeResults {
   const results: SearchResult[] = [];
   let failure: string | null = null;
+  let blocks = 0;
+  let ranQuery: string | null = null;
   for (const block of reply.content) {
+    if (block.type === "server_tool_use" && block.name === "web_search" && ranQuery === null) {
+      const q = (block.input as { query?: unknown } | null)?.query;
+      if (typeof q === "string" && q.trim() !== "") ranQuery = q.trim().slice(0, 400);
+      continue;
+    }
     if (block.type !== "web_search_tool_result") continue;
+    blocks++;
     if (!Array.isArray(block.content)) {
       failure = `the search tool answered ${block.content.error_code}`;
       continue;
@@ -66,6 +84,15 @@ export function readClaudeReply(reply: ModelReply, limit: number): ClaudeResults
       });
     }
   }
+  if (blocks === 0) {
+    return {
+      ok: false,
+      reason:
+        reply.stop_reason === "pause_turn"
+          ? "the search did not finish: the model paused (pause_turn) before the tool answered"
+          : "the model ran no search: the reply holds no search result",
+    };
+  }
   if (results.length === 0 && failure !== null) return { ok: false, reason: failure };
-  return { ok: true, results };
+  return { ok: true, results, ranQuery };
 }

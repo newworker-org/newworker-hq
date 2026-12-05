@@ -2,8 +2,8 @@
 // The gold sets hold real companies and never enter the repository (CLAUDE.md rule 6), so a
 // questions file or an output file inside it is refused.
 
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { lstatSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 import { keptKey } from "./address.js";
@@ -13,26 +13,52 @@ import type { SearchResult } from "./types.js";
 /** The real path of a file that may not exist yet: its folder's real path and its own name. */
 function realPathOf(path: string): string {
   const full = resolve(path);
-  if (existsSync(full)) return realpathSync(full);
-  let folder = dirname(full);
-  const tail = [basename(full)];
-  while (!existsSync(folder)) {
-    tail.unshift(basename(folder));
-    const up = dirname(folder);
-    if (up === folder) break;
-    folder = up;
+  // lstat, not exists: a dangling symlink exists as a link, and its target is where a write lands.
+  let at = full;
+  const tail: string[] = [];
+  for (let hops = 0; hops < 40; hops++) {
+    try {
+      lstatSync(at);
+    } catch {
+      tail.unshift(basename(at));
+      const up = dirname(at);
+      if (up === at) break;
+      at = up;
+      continue;
+    }
+    try {
+      return join(realpathSync.native(at), ...tail);
+    } catch {
+      // A dangling link: follow where it points, and look again from there.
+      const target = resolve(dirname(at), readlinkSync(at));
+      at = target;
+    }
   }
-  return join(realpathSync(folder), ...tail);
+  throw new Error(`the path ${path} could not be resolved`);
 }
 
 /** Throws when the path is inside the repository (or is the repository). */
 export function assertOutsideRepo(path: string, repoRoot: string, what: string): void {
-  const inside = relative(realpathSync(repoRoot), realPathOf(path));
-  if (inside === "" || (!inside.startsWith("..") && !inside.startsWith("/"))) {
+  const inside = relative(realpathSync.native(repoRoot), realPathOf(path));
+  // Outside is a path that climbs out of the repository: ".." alone, "../x", or another drive.
+  const outside = inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+  if (!outside) {
     throw new Error(
       `${what} must be outside the repository: the gold sets hold real companies and never enter it (${path}).`,
     );
   }
+}
+
+/** Writes the result file: never through a symlink, never over a file that is there. */
+export function writeNewFile(path: string, text: string): void {
+  try {
+    if (lstatSync(path).isSymbolicLink()) {
+      throw new Error(`The output file ${path} is a symbolic link: give a plain path.`);
+    }
+  } catch (cause) {
+    if ((cause as { code?: string }).code !== "ENOENT") throw cause;
+  }
+  writeFileSync(path, text, { flag: "wx" });
 }
 
 const questionSet = z.array(

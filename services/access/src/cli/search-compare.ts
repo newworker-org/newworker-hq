@@ -7,7 +7,7 @@
 // with its own cap (config/runs.yaml, "compare"). Without HQ_SERPER_KEY it runs "claude" alone
 // and says so. It needs the Claude key (ANTHROPIC_API_KEY or HQ_MODEL_KEY) and the database.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { createModel, MONTH_LOCK_WAIT_MS } from "../model/index.js";
@@ -19,11 +19,13 @@ import {
   type EngineRun,
   parseQuestions,
   queryTable,
+  writeNewFile,
 } from "../search/compare.js";
 import {
   type Engine,
   readSerperKey,
   readWebSearchConfig,
+  toolPricesOf,
   type WebSearchConfig,
 } from "../search/config.js";
 import { createSearcher } from "../search/index.js";
@@ -33,7 +35,12 @@ import { readRunCaps } from "./engine-run.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const COMPARE_WORKER = "searcher";
-const USAGE = "Usage: pnpm search:compare --questions <file> --out <file>";
+const USAGE = [
+  "Usage: pnpm search:compare --questions <file> --out <file>",
+  "Both files must be outside the repository. The output file must not exist yet.",
+  'A named run counts every model call while it is open, whichever worker makes it: the run "compare-<date>"',
+  "is open while this command works, so run it when nothing else runs.",
+].join("\n");
 
 /** For tests: a provider and a fetch that never reach the network, and another repository root. */
 export type CompareHooks = {
@@ -69,6 +76,15 @@ export async function searchCompare(
   } catch (cause) {
     say(cause instanceof Error ? cause.message : String(cause));
     return 2;
+  }
+  try {
+    lstatSync(outFile);
+    say(
+      `The output file ${outFile} is there already: give a path that is free. No search was made.`,
+    );
+    return 2;
+  } catch (cause) {
+    if ((cause as { code?: string }).code !== "ENOENT") throw cause;
   }
   if (!existsSync(questionsFile)) {
     say(`There is no questions file at ${questionsFile}.`);
@@ -126,6 +142,7 @@ export async function searchCompare(
         cards: folderCards(join(repo, "workers")),
         clock: nodeClock,
         log: say,
+        toolPrices: toolPricesOf(config),
       });
       const searcher = createSearcher({
         data,
@@ -194,7 +211,7 @@ export async function searchCompare(
     } finally {
       await data.stopRun({ personId: null, lockWaitMs: MONTH_LOCK_WAIT_MS });
     }
-    writeFileSync(outFile, `${lines.join("\n")}\n`);
+    writeNewFile(outFile, `${lines.join("\n")}\n`);
     say(`Wrote ${outFile}.${exit === 0 ? "" : " Some searches failed: the tables say which."}`);
     return exit;
   } finally {

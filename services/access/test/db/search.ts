@@ -12,25 +12,40 @@ import { searchCompare } from "../../src/cli/search-compare.js";
 import { createData, type Data } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import { readWebSearchConfig, type WebSearchConfig } from "../../src/search/config.js";
+import {
+  readWebSearchConfig,
+  toolPricesOf,
+  type WebSearchConfig,
+} from "../../src/search/config.js";
 import { createSearcher } from "../../src/search/index.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
 const MODEL = "ornek-model-search";
-const JOB = "coordinate";
+const JOB = "coordinate" as const;
 const KEY = "ornek-serper-gizli-anahtar";
 
 /** A reply of the search tool: the results, and the count of searches the provider billed. */
-function searched(urls: string[], searches = 1) {
-  const made = reply(MODEL, {
-    input_tokens: 100,
+function searched(
+  urls: string[],
+  searches = 1,
+  more: { model?: string; input?: number; ran?: string } = {},
+) {
+  const made = reply(more.model ?? MODEL, {
+    input_tokens: more.input ?? 100,
     output_tokens: 10,
     server_tool_use: { web_search_requests: searches, web_fetch_requests: 0 },
   });
   made.content = [
     { type: "text", text: "ok", citations: null },
+    {
+      type: "server_tool_use",
+      id: "srvtoolu_ornek",
+      name: "web_search",
+      input: { query: more.ran ?? "Örnek Lojistik adres" },
+      caller: { type: "direct" },
+    },
     {
       type: "web_search_tool_result",
       tool_use_id: "srvtoolu_ornek",
@@ -86,9 +101,17 @@ export function searchTests() {
         budgetUsd: budget,
         dryRun: false,
       });
+    /** Where the text of a lookup is kept: in memory, key and text. */
+    let stored: { key: string; text: string }[];
+    const memoryFiles = {
+      put: async (key: string, body: ReadableStream<Uint8Array>) => {
+        stored.push({ key, text: await new Response(body).text() });
+      },
+    };
     const searcherFor = (
       serperKey: string | null = null,
-      files?: Parameters<typeof createSearcher>[0]["files"],
+      files: Parameters<typeof createSearcher>[0]["files"] = memoryFiles,
+      using: WebSearchConfig = config,
     ) =>
       createSearcher({
         data,
@@ -98,13 +121,14 @@ export function searchTests() {
           cards: fakeCards({}),
           clock,
           log: (l) => logs.push(l),
+          toolPrices: toolPricesOf(using),
         }),
-        config,
+        config: using,
         serperKey,
         clock,
         log: (l) => logs.push(l),
         fetch: serperFetch.fn,
-        ...(files ? { files } : {}),
+        files,
       });
     const stepsOf = (taskId: string) =>
       owner<{
@@ -131,7 +155,12 @@ export function searchTests() {
       data = createData(pool);
       brainA = await newBrain();
       brainB = await newBrain();
-      config = { ...readWebSearchConfig(), claude: { ...readWebSearchConfig().claude, job: JOB } };
+      // Prices in these tests are a tenth of a cent a token, so one search's results are held at 100 tokens.
+      config = {
+        ...readWebSearchConfig(),
+        engines: ["claude"],
+        claude: { ...readWebSearchConfig().claude, job: JOB, resultTokensMax: 100 },
+      };
       await owner(
         "insert into model_route (job, model) values ($1, $2) on conflict (job) do update set model = excluded.model",
         [JOB, MODEL],
@@ -149,6 +178,7 @@ export function searchTests() {
       fake = new FakeModel(clock);
       fake.count = 20;
       logs = [];
+      stored = [];
       const calls: { url: string; init: RequestInit }[] = [];
       serperFetch = {
         calls,
@@ -227,12 +257,14 @@ export function searchTests() {
           title: "Örnek Lojistik adres",
           url: null,
         });
+        // The tool is sent the country only, so no language is listed; the query it ran is kept.
         expect(records[0]?.meta).toMatchObject({
           engine: "claude",
           country: "tr",
-          lang: "tr",
+          ran_query: "Örnek Lojistik adres",
           task: taskId,
         });
+        expect(records[0]?.meta).not.toHaveProperty("lang");
         expect(JSON.stringify(records[0]?.meta)).not.toContain("SEALED-ORNEK");
         const spent = await owner<{ spent: string }>(
           "select spent_usd::text as spent from task where id = $1",
@@ -242,7 +274,8 @@ export function searchTests() {
       });
 
       it("holds the worst case with the search in it, so a task budget under it is refused before any request", async () => {
-        // Worst case: 22 counted tokens in, 256 out at 0.001 each is 0.278, and one search at 0.01.
+        // Worst case: twice 22 counted tokens and 100 for the results in, 256 out at 0.001 each is
+        // 0.4, and one search at 0.01.
         const tight = await newTask("0.2");
         const out = await searcherFor().search({
           task: { id: tight, brainId: brainA, worker: "ornek-searcher" },
@@ -250,7 +283,7 @@ export function searchTests() {
         });
         expect(out).toMatchObject({ ok: false, why: "cap" });
         expect(fake.sent).toHaveLength(0);
-        const fits = await newTask("0.29");
+        const fits = await newTask("0.41");
         fake.answer = searched(["https://ornek.example.com/"]);
         expect(
           (
@@ -260,7 +293,7 @@ export function searchTests() {
             })
           ).ok,
         ).toBe(true);
-        const over = await newTask("0.287");
+        const over = await newTask("0.409");
         const refused = await searcherFor().search({
           task: { id: over, brainId: brainA, worker: "ornek-searcher" },
           query: "Örnek sorgu",
@@ -310,9 +343,11 @@ export function searchTests() {
         );
       });
 
-      it("pays for a search the provider ran even when it listed nothing, and says the tool's error", async () => {
+      it("does not bill a search that failed, and says the tool's error", async () => {
         const taskId = await newTask();
         const made = searched([]);
+        // A search that failed is not billed: the provider counts none.
+        made.usage.server_tool_use = { web_search_requests: 0, web_fetch_requests: 0 };
         made.content = [
           {
             type: "web_search_tool_result",
@@ -331,7 +366,310 @@ export function searchTests() {
           why: "failed",
           reason: "the search tool answered unavailable",
         });
-        expect((await stepsOf(taskId))[0]?.cost_usd).toBe("0.12");
+        // 100 in and 10 out at 0.001 a token, and no search billed.
+        expect((await stepsOf(taskId))[0]?.cost_usd).toBe("0.11");
+      });
+
+      it("holds the results' tokens in the worst case, at real prices: a reply that bills more input than was counted still fits", async () => {
+        const REAL = unique("ornek-model-real");
+        const before = await owner<{ model: string }>(
+          "select model from model_route where job = 'guess'",
+        );
+        await owner(
+          `insert into model_price (model, valid_from, source, usd_in, usd_out, long_from_tokens, usd_in_long, usd_out_long)
+           values ($1, '2026-11-01', 'https://ornek.example.com/prices', 0.10, 0.50, 100000, 0.50, 2.50)`,
+          [REAL],
+        );
+        await owner(
+          "insert into model_route (job, model) values ('guess', $1) on conflict (job) do update set model = excluded.model",
+          [REAL],
+        );
+        try {
+          const real: WebSearchConfig = {
+            ...config,
+            claude: { ...config.claude, job: "guess", resultTokensMax: 12000 },
+          };
+          // Counted 20 (22 with margin): twice that and 12,000 for the results in, 256 out, and one
+          // search: 0.0113324. Counting only the prompt would hold 0.0101302, and let 0.011 through.
+          const tight = await newTask("0.0113");
+          const refused = await searcherFor(null, memoryFiles, real).search({
+            task: { id: tight, brainId: brainA, worker: "ornek-searcher" },
+            query: "Örnek gerçek fiyat",
+          });
+          expect(refused).toMatchObject({ ok: false, why: "cap" });
+          expect(fake.sent).toHaveLength(0);
+          const fits = await newTask("0.0114");
+          // The provider bills 6,000 input tokens: the results of the search.
+          fake.answer = searched(["https://ornek.example.com/"], 1, { model: REAL, input: 6000 });
+          const out = await searcherFor(null, memoryFiles, real).search({
+            task: { id: fits, brainId: brainA, worker: "ornek-searcher" },
+            query: "Örnek gerçek fiyat",
+          });
+          expect(out).toMatchObject({ ok: true, costUsd: "0.010605" });
+        } finally {
+          if (before[0]) {
+            await owner("update model_route set model = $2 where job = $1", [
+              "guess",
+              before[0].model,
+            ]);
+          } else {
+            await owner("delete from model_route where job = 'guess'");
+          }
+        }
+      });
+
+      it("bills the searches the provider counted: none when it counted none, two when it counted two", async () => {
+        const none = await newTask();
+        fake.answer = searched(["https://ornek.example.com/"], 0);
+        const a = await searcherFor().search({
+          task: { id: none, brainId: brainA, worker: "ornek-searcher" },
+          query: "Örnek sayaç sıfır",
+        });
+        expect(a).toMatchObject({ ok: true, costUsd: "0.11" });
+        const two = await newTask();
+        fake.answer = searched(["https://ornek.example.com/"], 2);
+        const b = await searcherFor().search({
+          task: { id: two, brainId: brainA, worker: "ornek-searcher" },
+          query: "Örnek sayaç iki",
+        });
+        expect(b).toMatchObject({ ok: true, costUsd: "0.13" });
+      });
+
+      it("a caller cannot name a price or leave out max_uses: the wrapper throws before anything is sent", async () => {
+        const taskId = await newTask();
+        const model = createModel({
+          data,
+          provider: fake,
+          cards: fakeCards({}),
+          clock,
+          log: () => {},
+          toolPrices: toolPricesOf(config),
+        });
+        const base = {
+          job: JOB,
+          task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
+          messages: [{ role: "user" as const, content: "Örnek" }],
+          maxTokens: 16,
+        };
+        await expect(
+          model.ask({
+            ...base,
+            serverTools: [{ type: "web_search_20250305", name: "web_search" }],
+          }),
+        ).rejects.toThrow(/max_uses/);
+        const unpriced = createModel({
+          data,
+          provider: fake,
+          cards: fakeCards({}),
+          clock,
+          log: () => {},
+        });
+        await expect(
+          unpriced.ask({
+            ...base,
+            serverTools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1 }],
+          }),
+        ).rejects.toThrow(/no price per search/);
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("a reply with no search result is a failed search that is still paid for, and keeps no record", async () => {
+        const taskId = await newTask();
+        const made = reply(MODEL, { input_tokens: 100, output_tokens: 10 });
+        made.content = [{ type: "text", text: "ok", citations: null }] as never;
+        fake.answer = made;
+        const out = await searcherFor().search({
+          task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
+          query: "Örnek aramasız",
+        });
+        expect(out).toMatchObject({ ok: false, why: "failed", reason: /ran no search/ });
+        expect((await stepsOf(taskId))[0]).toMatchObject({ verb: "found", cost_usd: "0.11" });
+        expect(await owner("select 1 from record where title = 'Örnek aramasız'")).toHaveLength(0);
+      });
+
+      it("keeps the query the model actually ran", async () => {
+        const taskId = await newTask();
+        fake.answer = searched(["https://ornek.example.com/"], 1, { ran: "ornek lojistik adresi" });
+        const out = await searcherFor().search({
+          task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
+          query: "Örnek Lojistik adres",
+        });
+        expect(out.ok).toBe(true);
+        if (!out.ok) return;
+        const rec = await owner<{ meta: { ran_query: string } }>(
+          "select meta from record where id = $1",
+          [out.recordId],
+        );
+        expect(rec[0]?.meta.ran_query).toBe("ornek lojistik adresi");
+      });
+
+      it("always keeps the text of the list: with no file store it throws before any money is spent", async () => {
+        const taskId = await newTask();
+        const s = createSearcher({
+          data,
+          model: createModel({
+            data,
+            provider: fake,
+            cards: fakeCards({}),
+            clock,
+            log: () => {},
+            toolPrices: toolPricesOf(config),
+          }),
+          config,
+          serperKey: null,
+          clock,
+          log: () => {},
+        });
+        await expect(
+          s.search({
+            task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
+            query: "Örnek dosyasız",
+          }),
+        ).rejects.toThrow(/file store/);
+        expect(fake.sent).toHaveLength(0);
+        expect(await stepsOf(taskId)).toHaveLength(0);
+      });
+
+      it("a lookup is never the Brain's newest source", async () => {
+        const slug = unique("ornek-lookup-starter");
+        const rows = await owner<{ id: string }>(
+          "insert into brain (kind, slug, name) values ('company', $1, 'Örnek Şirket') returning id",
+          [slug],
+        );
+        const brain = rows[0]?.id ?? "";
+        await owner(
+          `insert into record (brain_id, kind, origin, title, url, sensitivity, state, fetched_at) values
+             ($1, 'web', 'crawl', 'Örnek sözleşme', 'https://ornek.example.com/s', 1, 'parsed', now() - interval '2 days'),
+             ($1, 'web', 'lookup', 'Örnek sorgu', null, 1, 'parsed', now())`,
+          [brain],
+        );
+        const picks = (await data.starterPicks(slug))?.picks ?? [];
+        expect(picks.find((p) => p.from === "newest_source")?.name).toBe("Örnek sözleşme");
+      });
+    });
+
+    describe("the order of engines: serper first, claude as the fallback", () => {
+      const both = (): WebSearchConfig => ({ ...config, engines: ["serper", "claude"] });
+      const search = (taskId: string, key: string | null, query: string) =>
+        searcherFor(key, memoryFiles, both()).search({
+          task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
+          query,
+        });
+      const refuse = (status: number, message: string) => {
+        serperFetch.answer = () => new Response(JSON.stringify({ message }), { status });
+      };
+
+      it("serper answers first and claude is not called", async () => {
+        const taskId = await newTask();
+        const out = await search(taskId, KEY, "Örnek sıra serper");
+        expect(out).toMatchObject({ ok: true, engine: "serper", note: null });
+        expect(fake.sent).toHaveLength(0);
+        expect(await stepsOf(taskId)).toHaveLength(1);
+      });
+
+      it("without a key goes to claude, and says so in a step and in the record", async () => {
+        const taskId = await newTask();
+        fake.answer = searched(["https://ornek.example.com/"], 1, { ran: "Örnek sıra anahtarsız" });
+        const out = await search(taskId, null, "Örnek sıra anahtarsız");
+        expect(out).toMatchObject({ ok: true, engine: "claude" });
+        if (!out.ok) return;
+        expect(serperFetch.calls).toHaveLength(0);
+        expect(out.note).toMatch(/^serper: HQ_SERPER_KEY is not set.*, answered by claude$/);
+        const steps = await stepsOf(taskId);
+        expect(steps.map((x) => [x.verb, x.state])).toEqual([
+          ["found", "ok"],
+          ["skipped", "skipped"],
+        ]);
+        expect(steps[1]?.error).toBe(out.note);
+        const rec = await owner<{ meta: { engine: string; fallback: string } }>(
+          "select meta from record where id = $1",
+          [out.recordId],
+        );
+        expect(rec[0]?.meta).toMatchObject({ engine: "claude", fallback: out.note });
+      });
+
+      for (const [status, message] of [
+        [402, "Not enough credits"],
+        [429, "Too many requests"],
+        [403, "You have run out of credits"],
+      ] as const) {
+        it(`serper's ${status} (${message}) goes to claude, costs nothing on serper, and says so`, async () => {
+          const taskId = await newTask();
+          refuse(status, message);
+          fake.answer = searched(["https://ornek.example.com/"]);
+          const out = await search(taskId, KEY, `Örnek sıra ${status}`);
+          expect(out).toMatchObject({ ok: true, engine: "claude" });
+          if (!out.ok) return;
+          expect(out.note).toContain(`serper answered ${status}`);
+          expect(out.note).toMatch(/, answered by claude$/);
+          const steps = await stepsOf(taskId);
+          expect(steps.map((x) => [x.verb, x.state, x.cost_usd])).toEqual([
+            ["found", "failed", "0"],
+            ["found", "ok", "0.12"],
+            ["skipped", "skipped", "0"],
+          ]);
+        });
+      }
+
+      it("a call serper may have billed fails: it is not tried again on claude", async () => {
+        const taskId = await newTask();
+        serperFetch.answer = () => {
+          throw new Error("connection lost");
+        };
+        const out = await search(taskId, KEY, "Örnek sıra koptu");
+        expect(out).toMatchObject({ ok: false, why: "failed", engine: "serper" });
+        expect(fake.sent).toHaveLength(0);
+        expect(fake.counted).toHaveLength(0);
+        expect(await stepsOf(taskId)).toMatchObject([{ state: "failed", cost_usd: "0.001" }]);
+      });
+
+      it("a gateway's 502 page may have been billed: no fallback", async () => {
+        const taskId = await newTask();
+        serperFetch.answer = () => new Response("<html>bad gateway</html>", { status: 502 });
+        const out = await search(taskId, KEY, "Örnek sıra geçit");
+        expect(out).toMatchObject({ ok: false, why: "failed", engine: "serper" });
+        expect(fake.sent).toHaveLength(0);
+        expect(await stepsOf(taskId)).toMatchObject([{ state: "failed", cost_usd: "0.001" }]);
+      });
+
+      it("over a cap on serper is not a fallback: it is the cap", async () => {
+        const taskId = await newTask("0.0005");
+        const out = await search(taskId, KEY, "Örnek sıra sınır");
+        expect(out).toMatchObject({ ok: false, why: "cap", engine: "serper" });
+        expect(fake.sent).toHaveLength(0);
+        const items = await owner<{ title: string }>(
+          "select title from queue_item where task_id = $1",
+          [taskId],
+        );
+        // The Queue item names the search engine, not a model.
+        expect(items[0]?.title).toMatch(/^A search on serper by ornek-searcher was not made/);
+        expect(items[0]?.title).not.toContain(MODEL);
+      });
+
+      it("when both fail, the reason names both and the steps say what happened", async () => {
+        const taskId = await newTask();
+        refuse(402, "Not enough credits");
+        fake.fail = providerError(400, "bad request", "invalid_request_error");
+        const out = await search(taskId, KEY, "Örnek sıra ikisi de");
+        expect(out).toMatchObject({ ok: false, why: "failed", engine: "claude" });
+        expect(out.ok ? "" : out.reason).toMatch(/^serper: .*402.*; claude: /);
+        expect((await stepsOf(taskId)).map((x) => [x.verb, x.state])).toEqual([
+          ["found", "failed"],
+          ["found", "failed"],
+          ["skipped", "skipped"],
+        ]);
+        expect(
+          await owner("select 1 from record where title = 'Örnek sıra ikisi de'"),
+        ).toHaveLength(0);
+      });
+
+      it("the key is in no note, log or step of a fallback", async () => {
+        const taskId = await newTask();
+        refuse(402, `Not enough credits ${KEY}`);
+        fake.answer = searched(["https://ornek.example.com/"]);
+        const out = await search(taskId, KEY, "Örnek sıra anahtar");
+        expect(out.ok).toBe(true);
+        expect(JSON.stringify([out, logs, await stepsOf(taskId)])).not.toContain(KEY);
       });
     });
 
@@ -391,13 +729,8 @@ export function searchTests() {
 
       it("keeps the text of the list in the file store, one result a line", async () => {
         const taskId = await newTask();
-        const kept: { key: string; text: string }[] = [];
-        const files = {
-          put: async (key: string, body: ReadableStream<Uint8Array>) => {
-            kept.push({ key, text: await new Response(body).text() });
-          },
-        };
-        const out = await searcherFor(KEY, files).search({
+        const kept = stored;
+        const out = await searcherFor(KEY).search({
           task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
           query: "Örnek metin",
           engine: "serper",
@@ -427,9 +760,7 @@ export function searchTests() {
           engine: "serper",
         });
         expect(out).toMatchObject({ ok: false, why: "no_key", engine: "serper" });
-        expect(out.ok ? "" : out.reason).toMatch(
-          /HQ_SERPER_KEY is not set.*no other engine was tried/,
-        );
+        expect(out.ok ? "" : out.reason).toMatch(/HQ_SERPER_KEY is not set/);
         expect(serperFetch.calls).toHaveLength(0);
         expect(fake.sent).toHaveLength(0);
         const steps = await stepsOf(taskId);
@@ -454,10 +785,11 @@ export function searchTests() {
               log: () => {},
             }),
           },
-          config: { ...config, engine: "serper" },
+          config: { ...config, engines: ["serper"] },
           serperKey: null,
           clock,
           log: () => {},
+          files: memoryFiles,
         });
         const out = await s.search({
           task: { id: taskId, brainId: brainA, worker: "ornek-searcher" },
@@ -709,14 +1041,42 @@ export function searchTests() {
           "select brain_id from record where title = 'Örnek B sorgusu'",
         );
         expect(seen).toEqual([{ brain_id: b }]);
-        // The data module with A named reads only A's rows, even for B's address.
+        // The data module with A named reads only A's rows: an address only B has is new to A.
+        const onlyB = "https://sadece-b.example.com/sayfa";
+        const forB = await s.queueAddresses({ brainId: b, taskId: taskB, addresses: [onlyB] });
+        expect(forB.queued).toHaveLength(1);
         const known = await data.queueFetches({
           brainId: a,
           foundBy: taskA,
-          addresses: [{ url: "https://ortak.example.com/sayfa" }],
+          addresses: [{ url: onlyB }],
         });
-        expect(known.queued).toEqual([]);
-        expect(known.known).toEqual(["https://ortak.example.com/sayfa"]);
+        expect(known.known).toEqual([]);
+        expect(known.queued.map((q) => q.url)).toEqual([onlyB]);
+        // And B still has its own, once.
+        const again = await s.queueAddresses({ brainId: b, taskId: taskB, addresses: [onlyB] });
+        expect(again.skipped).toEqual([{ url: onlyB, reason: "known" }]);
+        expect(await placeholders(b)).toHaveLength(2);
+      });
+
+      it("one host with and without the dot at its end is one address, and an empty query is none", async () => {
+        const brain = await newBrain();
+        const taskId = await newTask("5", brain);
+        const out = await searcherFor().queueAddresses({
+          brainId: brain,
+          taskId,
+          addresses: [
+            "https://ornek-nokta.example.com./a?",
+            "https://ornek-nokta.example.com/a",
+            "https://ornek-nokta.example.com/a?x=1",
+          ],
+        });
+        expect(out.queued.map((q) => q.url)).toEqual([
+          "https://ornek-nokta.example.com/a",
+          "https://ornek-nokta.example.com/a?x=1",
+        ]);
+        expect(out.skipped).toEqual([
+          { url: "https://ornek-nokta.example.com/a", reason: "duplicate" },
+        ]);
       });
     });
 

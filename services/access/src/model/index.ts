@@ -120,15 +120,16 @@ export type Ask = {
   /** Tools the worker's code runs. */
   tools?: ModelTool[];
   /**
-   * Tools that run at the provider: the web search tool (src/search/claude.ts). Each search the
-   * reply reports is paid on top of the tokens, at "perSearchUsd"; the worst case holds
-   * "maxSearches" of them. A call with server tools needs both.
+   * Tools that run at the provider: the web search tool (src/search/claude.ts). Every one needs
+   * its "max_uses": the worst case holds that many searches, each at the price per search the
+   * wrapper was built with (ModelDeps.toolPrices), plus the tokens their results may add. A
+   * caller names no price.
    */
   serverTools?: ModelServerTool[];
-  perSearchUsd?: string;
-  maxSearches?: number;
   /** The verb of the call's step. "asked" when left out ("found" for a search). */
   verb?: string;
+  /** What the call is named in a refused call's Queue item: "A search on claude". "A model call" when left out. */
+  what?: string;
   maxTokens: number;
   effort?: Effort;
 };
@@ -146,6 +147,8 @@ export type PricedAsk<T> = {
   /** What the call costs, in dollars: held before it is sent and written in its step. */
   usd: string;
   verb: string;
+  /** What the call is named in a refused call's Queue item: "A search on serper". */
+  what: string;
   send: () => Promise<T>;
 };
 
@@ -159,7 +162,14 @@ export type Refused = "cap" | "no_route" | "no_price";
 export type Answer =
   | { ok: true; message: ModelReply; costUsd: string; step: WrittenStep }
   | { ok: false; why: Refused; reason: string; step: WrittenStep }
-  | { ok: false; why: "failed" | "not_counted"; reason: string; step: WrittenStep }
+  // "unbilled": a failed call the provider refused itself, so nothing was billed (the step costs 0).
+  | {
+      ok: false;
+      why: "failed" | "not_counted";
+      reason: string;
+      step: WrittenStep;
+      unbilled?: boolean;
+    }
   // Busy writes its skipped step when it can, and none when the task's row or the pool was busy.
   | { ok: false; why: "busy"; reason: string; step: WrittenStep | null }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
@@ -174,6 +184,12 @@ export type ModelDeps = {
   stepRetryMs?: number[];
   /** How long a call waits for the month's lock. MONTH_LOCK_WAIT_MS unless a test says less. */
   monthLockWaitMs?: number;
+  /**
+   * The price of the tools that run at the provider, read from config/web-search.yaml by the
+   * code that builds the wrapper, never named by a caller of ask: dollars a search, and the
+   * input tokens one search's results may add to the call (they are billed as input).
+   */
+  toolPrices?: { web_search: { usdPerSearch: string; resultTokensMax: number } };
 };
 
 /** The calendar month of a moment, in UTC: [first moment, first moment of the next]. */
@@ -385,6 +401,7 @@ export function createModel(deps: ModelDeps) {
       messages: [],
       maxTokens: 1,
       verb: input.verb,
+      what: input.what,
     };
     return (await guarded(input.task.id, () => askOnce(asked, input))) as PricedAnswer<T>;
   }
@@ -462,8 +479,16 @@ export function createModel(deps: ModelDeps) {
           error: cut(reason),
           at: now,
         },
-        title: `A model call by ${task?.worker} was not made: ${reason}`.slice(0, 200),
-        payload: { why, job: input.job, model: plan.model, ...payload },
+        title: `${input.what ?? "A model call"} by ${task?.worker} was not made: ${reason}`.slice(
+          0,
+          200,
+        ),
+        payload: {
+          why,
+          job: priced === undefined ? input.job : "search",
+          model: priced === undefined ? plan.model : null,
+          ...payload,
+        },
       };
     }
     const refusalOf = (over: Over): Refusal => ({
@@ -490,11 +515,24 @@ export function createModel(deps: ModelDeps) {
     if (priced === undefined && price === null) {
       return refuse("no_price", `model_price has no price for ${plan.model} on ${day}`, {});
     }
-    const perSearch = input.perSearchUsd === undefined ? 0n : usdToAtto(input.perSearchUsd, "up");
-    const searches = input.serverTools === undefined ? 0 : (input.maxSearches ?? 0);
-    if (input.serverTools !== undefined && (input.perSearchUsd === undefined || searches < 1)) {
-      throw new Error("a call with server tools needs perSearchUsd and maxSearches above 0");
+    const serverTools = input.serverTools ?? [];
+    let searches = 0;
+    for (const tool of serverTools) {
+      const uses = (tool as { max_uses?: unknown }).max_uses;
+      if (tool.name !== "web_search")
+        throw new Error(`the server tool "${tool.name}" is not priced`);
+      if (typeof uses !== "number" || !Number.isInteger(uses) || uses < 1) {
+        throw new Error("a server tool needs max_uses, a whole number above 0");
+      }
+      searches += uses;
     }
+    const toolPrice = deps.toolPrices?.web_search;
+    if (searches > 0 && toolPrice === undefined) {
+      throw new Error("the wrapper has no price per search (ModelDeps.toolPrices)");
+    }
+    const perSearch = toolPrice === undefined ? 0n : usdToAtto(toolPrice.usdPerSearch, "up");
+    /** The input tokens the results of every search may add. */
+    const resultTokens = searches * (toolPrice?.resultTokensMax ?? 0);
     /** What the searches cost at most: every search the call may make, paid on top of the tokens. */
     const searchWorst = BigInt(searches) * perSearch;
 
@@ -666,7 +704,10 @@ export function createModel(deps: ModelDeps) {
         priced !== undefined || price === null
           ? usdToAtto(priced?.usd ?? "0", "up")
           : worstCase(price, {
-              inputTokens: withMargin(counted),
+              // Search results are input tokens, and a search may read the prompt again: twice
+              // the count, and every search's results on top, at the dearest input price.
+              inputTokens:
+                searches > 0 ? 2 * withMargin(counted) + resultTokens : withMargin(counted),
               maxTokens: input.maxTokens,
               cache: cacheUse(request),
             }).atto + searchWorst;
@@ -808,7 +849,7 @@ export function createModel(deps: ModelDeps) {
             300,
           ),
         );
-        return { ok: false, why: "failed", reason, step };
+        return { ok: false, why: "failed", reason, step, unbilled: refused };
       }
       const ended = clock.now();
       log(`priced call for task ${taskId} cost $${held}`);
@@ -859,7 +900,7 @@ export function createModel(deps: ModelDeps) {
           : `it failed and may have been billed, up to its worst case of $${held}: ${reason}`
         ).slice(0, 300),
       );
-      return { ok: false, why: "failed", reason, step };
+      return { ok: false, why: "failed", reason, step, unbilled: refused };
     }
 
     /** A call that answered: its tokens, its cost and its step. "trying" is said just before. */
@@ -886,15 +927,16 @@ export function createModel(deps: ModelDeps) {
           flags.push(`${reply.model} answered and has no price on ${day}; priced as ${plan.model}`);
       }
       const cost = costOf(priceUsed, tokens, { guess: true });
-      // Each search the provider ran is paid on top of the tokens. A reply that names no count
-      // is counted by its search blocks, so a search is never taken as free.
-      const ran = Math.max(
-        usage.server_tool_use?.web_search_requests ?? 0,
-        reply.content.filter((b) => b.type === "server_tool_use" && b.name === "web_search").length,
-      );
-      if (ran > 0 && input.perSearchUsd === undefined) {
-        flags.push(`${ran} searches ran and no price per search was given`);
-      }
+      // Each search the provider ran is paid on top of the tokens. The provider's own count is
+      // the bill (a search that failed is not in it); a reply that names none is counted by its
+      // search blocks, so a search is never taken as free.
+      const reported = usage.server_tool_use?.web_search_requests;
+      const ran =
+        typeof reported === "number"
+          ? reported
+          : reply.content.filter((b) => b.type === "server_tool_use" && b.name === "web_search")
+              .length;
+      if (ran > searches) flags.push(`${ran} searches were billed, ${searches} were allowed`);
       cost.atto += BigInt(ran) * perSearch;
       if (cost.guessed.length > 0) {
         flags.push(

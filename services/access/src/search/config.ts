@@ -3,6 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ROUTING_JOBS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
@@ -34,15 +35,28 @@ const host = z
 
 const shape = z
   .object({
-    engine: z.enum(ENGINES),
+    // The engines in the order they are tried: the first answers, the next only when the one
+    // before has no key, refuses for credits or quota, or failed without being billed.
+    engines: z
+      .array(z.enum(ENGINES))
+      .min(1)
+      .refine((l) => new Set(l).size === l.length, "an engine is listed once"),
     results: z.number().int().min(1).max(20),
     country: z.string().regex(/^[a-z]{2}$/, "two small letters"),
     lang: z.string().regex(/^[a-z]{2}$/, "two small letters"),
     never_hosts: z.array(host).min(1),
     claude: z
       .object({
-        job: z.string().min(1),
-        tool: z.enum(["web_search_20250305", "web_search_20260318"]),
+        job: z
+          .string()
+          .refine(
+            (j) => (ROUTING_JOBS as readonly string[]).includes(j),
+            "a job of the routing table",
+          ),
+        // The plain tool: the newer one needs code execution and fails on some models.
+        tool: z.literal("web_search_20250305"),
+        // What one search's results may add to the call as input tokens (the worst case holds it).
+        result_tokens_max: z.number().int().min(1000).max(100000),
         max_tokens: z.number().int().min(16).max(2000),
         usd_per_search: price,
         valid_from: day,
@@ -62,15 +76,16 @@ const shape = z
   .strict();
 
 export type WebSearchConfig = {
-  engine: Engine;
+  engines: Engine[];
   results: number;
   country: string;
   lang: string;
   neverHosts: string[];
   claude: {
     job: string;
-    tool: "web_search_20250305" | "web_search_20260318";
+    tool: "web_search_20250305";
     maxTokens: number;
+    resultTokensMax: number;
     usdPerSearch: string;
     validFrom: string;
     source: string;
@@ -92,7 +107,7 @@ export function parseWebSearchConfig(
   if (!parsed.success) throw new Error(`${name} is not valid:\n${z.prettifyError(parsed.error)}`);
   const c = parsed.data;
   return {
-    engine: c.engine,
+    engines: c.engines,
     results: c.results,
     country: c.country,
     lang: c.lang,
@@ -101,6 +116,7 @@ export function parseWebSearchConfig(
       job: c.claude.job,
       tool: c.claude.tool,
       maxTokens: c.claude.max_tokens,
+      resultTokensMax: c.claude.result_tokens_max,
       usdPerSearch: c.claude.usd_per_search,
       validFrom: c.claude.valid_from,
       source: c.claude.source,
@@ -134,4 +150,14 @@ export function readSerperKey(env: NodeJS.ProcessEnv): string | null {
     throw new Error(`${SERPER_KEY_NAME} holds a space or a sign that is not printable ASCII.`);
   }
   return key;
+}
+
+/** What the money wrapper is built with to price the tool that runs at the provider (ModelDeps.toolPrices). */
+export function toolPricesOf(config: WebSearchConfig) {
+  return {
+    web_search: {
+      usdPerSearch: config.claude.usdPerSearch,
+      resultTokensMax: config.claude.resultTokensMax,
+    },
+  };
 }

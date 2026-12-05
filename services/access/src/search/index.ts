@@ -1,5 +1,6 @@
 // The searcher: one function to search a query for a Brain inside a task, and one to queue the
-// addresses to read. Two engines behind one switch (config/web-search.yaml): "claude" and "serper".
+// addresses to read. Two engines in an order (config/web-search.yaml, "engines"): serper first, claude
+// when serper has no key, refuses for credits or quota, or failed without being billed.
 //
 // Search is a priced tool in the access service (events.md, "A step"; worker.md): each search is
 // one "found" step with its price in cost_usd and the query as its target, inside the four caps,
@@ -30,7 +31,7 @@ export type SearcherDeps = {
   serperKey: string | null;
   clock: Clock;
   log: (line: string) => void;
-  /** Where the text of a lookup is kept. Without one the record keeps its results in meta only. */
+  /** Where the text of a lookup is kept. Needed by every search that keeps a result list. */
   files?: FileStore;
   /** For tests only: a fetch that never reaches the network. */
   fetch?: typeof fetch;
@@ -42,7 +43,7 @@ export type SearchInput = {
   task: SearchTask;
   query: string;
   options?: SearchOptions;
-  /** Searches with this engine, not the switch's. For the compare command. */
+  /** Searches with this engine alone, not the ordered list of the config. For the compare command. */
   engine?: Engine;
   /** Keep the result list as a lookup record. Needs the task's Brain. True when left out. */
   keep?: boolean;
@@ -57,6 +58,8 @@ export type SearchAnswer =
       recordId: string | null;
       costUsd: string;
       stepN: number;
+      /** Says which engines did not answer and why, when the one that answered was not the first. */
+      note: string | null;
     }
   | {
       ok: false;
@@ -100,14 +103,122 @@ export type QueueAnswer = {
 export function createSearcher(deps: SearcherDeps) {
   const { data, model, config, log } = deps;
 
+  /** One engine's try: an answer, or a failure that says whether the next engine may be tried. */
+  type Tried =
+    | {
+        ok: true;
+        results: SearchResult[];
+        costUsd: string;
+        stepN: number;
+        ranQuery: string | null;
+      }
+    | { ok: false; failure: Extract<SearchAnswer, { ok: false }>; next: boolean };
+
+  async function tryEngine(
+    engine: Engine,
+    input: SearchInput,
+    query: string,
+    where: { country: string; lang: string },
+  ): Promise<Tried> {
+    if (engine === "claude") {
+      const answer = await model.ask(claudeAsk(config, input.task, query, where));
+      if (!answer.ok) {
+        return {
+          ok: false,
+          // Nothing billed and nothing wrong with the question: the next engine may answer.
+          next: answer.why === "failed" && answer.unbilled === true,
+          failure: {
+            ok: false,
+            engine,
+            why: answer.why,
+            reason: answer.reason,
+            stepN: answer.step?.n ?? null,
+          },
+        };
+      }
+      const read = readClaudeReply(answer.message, config.results);
+      if (!read.ok) {
+        // The step is written and priced as the provider billed it; the search gave nothing.
+        return {
+          ok: false,
+          next: false,
+          failure: { ok: false, engine, why: "failed", reason: read.reason, stepN: answer.step.n },
+        };
+      }
+      return {
+        ok: true,
+        results: read.results,
+        costUsd: answer.costUsd,
+        stepN: answer.step.n,
+        ranQuery: read.ranQuery,
+      };
+    }
+    const key = deps.serperKey;
+    if (key === null) {
+      return {
+        ok: false,
+        next: true,
+        failure: {
+          ok: false,
+          engine,
+          why: "no_key",
+          reason: "HQ_SERPER_KEY is not set: no search was made on serper",
+          stepN: null,
+        },
+      };
+    }
+    const answer = await model.callPriced({
+      task: input.task,
+      target: query,
+      usd: config.serper.usdPerSearch,
+      verb: "found",
+      what: "A search on serper",
+      send: () =>
+        serperSearch({
+          config,
+          key,
+          query,
+          country: where.country,
+          lang: where.lang,
+          ...(deps.fetch ? { fetch: deps.fetch } : {}),
+        }),
+    });
+    if (!answer.ok) {
+      return {
+        ok: false,
+        // Only a call serper refused itself (credits, quota, a bad request) is passed on. One that
+        // may have been billed (a timeout, a cut connection) fails here, as the wrapper says.
+        next: answer.why === "failed" && answer.unbilled === true,
+        failure: {
+          ok: false,
+          engine,
+          why: answer.why,
+          reason: withoutKey(answer.reason, key),
+          stepN: answer.step?.n ?? null,
+        },
+      };
+    }
+    return {
+      ok: true,
+      results: answer.result,
+      costUsd: answer.costUsd,
+      stepN: answer.step.n,
+      ranQuery: null,
+    };
+  }
+
   async function search(input: SearchInput): Promise<SearchAnswer> {
-    const engine = input.engine ?? config.engine;
+    const engines = input.engine ? [input.engine] : config.engines;
     const query = input.query.trim().replace(/\s+/g, " ");
     if (query === "") throw new Error("a search needs a query");
     if (query.length > QUERY_MAX) throw new Error(`a query is at most ${QUERY_MAX} characters`);
     const keep = input.keep ?? true;
     if (keep && input.task.brainId === null) {
       throw new Error("a result list is kept in a Brain: the task has none (keep: false)");
+    }
+    // The text of a lookup is always kept: with nowhere to put it, nothing is searched or paid.
+    if (keep && !deps.files) {
+      throw new Error("a result list is kept as a text file: the searcher needs a file store");
     }
     const where = {
       country: input.options?.country ?? config.country,
@@ -117,79 +228,57 @@ export function createSearcher(deps: SearcherDeps) {
       throw new Error("country and lang are two small letters each");
     }
 
-    let results: SearchResult[];
-    let costUsd: string;
-    let stepN: number;
-    if (engine === "claude") {
-      const answer = await model.ask(claudeAsk(config, input.task, query, where));
-      if (!answer.ok) {
-        return {
-          ok: false,
+    // The engines in order. Each fallback is said: in the note step and in the record's meta.
+    const passed: string[] = [];
+    for (const [i, engine] of engines.entries()) {
+      const tried = await tryEngine(engine, input, query, where);
+      if (!tried.ok) {
+        const last = i === engines.length - 1;
+        if (tried.next && !last) {
+          passed.push(`${engine}: ${tried.failure.reason}`);
+          log(`search for task ${input.task.id}: ${engine} did not answer (${tried.failure.why})`);
+          continue;
+        }
+        const failure = tried.failure;
+        const reason = [...passed, `${engine}: ${failure.reason}`].join("; ");
+        // With no step of its own (no key) the failure is written as a note, as before.
+        let stepN = failure.stepN;
+        if (stepN === null && failure.why === "no_key") {
+          stepN = await writeSkipped(input.task, query, reason);
+          log(`search for task ${input.task.id} not made: ${reason}`);
+        } else if (passed.length > 0) {
+          await writeSkipped(input.task, query, reason);
+        }
+        return { ...failure, reason: passed.length > 0 ? reason : failure.reason, stepN };
+      }
+      const note = passed.length > 0 ? `${passed.join("; ")}, answered by ${engine}` : null;
+      if (note !== null) await writeSkipped(input.task, query, note);
+      let recordId: string | null = null;
+      if (keep && input.task.brainId !== null && deps.files) {
+        recordId = await keepResults(
+          deps.files,
+          input.task.brainId,
+          query,
           engine,
-          why: answer.why,
-          reason: answer.reason,
-          stepN: answer.step?.n ?? null,
-        };
+          where,
+          tried.results,
+          input.task.id,
+          tried.stepN,
+          tried.ranQuery,
+          note,
+        );
       }
-      const read = readClaudeReply(answer.message, config.results);
-      if (!read.ok) {
-        // The step is written and priced as the provider billed it; the search gave nothing.
-        return { ok: false, engine, why: "failed", reason: read.reason, stepN: answer.step.n };
-      }
-      results = read.results;
-      costUsd = answer.costUsd;
-      stepN = answer.step.n;
-    } else {
-      const key = deps.serperKey;
-      if (key === null) {
-        const reason =
-          "the engine is serper and HQ_SERPER_KEY is not set: no search was made, and no other engine was tried";
-        const written = await writeSkipped(input.task, query, reason);
-        log(`search for task ${input.task.id} not made: ${reason}`);
-        return { ok: false, engine, why: "no_key", reason, stepN: written };
-      }
-      const answer = await model.callPriced({
-        task: input.task,
-        target: query,
-        usd: config.serper.usdPerSearch,
-        verb: "found",
-        send: () =>
-          serperSearch({
-            config,
-            key,
-            query,
-            country: where.country,
-            lang: where.lang,
-            ...(deps.fetch ? { fetch: deps.fetch } : {}),
-          }),
-      });
-      if (!answer.ok) {
-        return {
-          ok: false,
-          engine,
-          why: answer.why,
-          reason: withoutKey(answer.reason, key),
-          stepN: answer.step?.n ?? null,
-        };
-      }
-      results = answer.result;
-      costUsd = answer.costUsd;
-      stepN = answer.step.n;
-    }
-
-    let recordId: string | null = null;
-    if (keep && input.task.brainId !== null) {
-      recordId = await keepResults(
-        input.task.brainId,
-        query,
+      return {
+        ok: true,
         engine,
-        where,
-        results,
-        input.task.id,
-        stepN,
-      );
+        results: tried.results,
+        recordId,
+        costUsd: tried.costUsd,
+        stepN: tried.stepN,
+        note,
+      };
     }
-    return { ok: true, engine, results, recordId, costUsd, stepN };
+    throw new Error("the searcher has no engine to try");
   }
 
   /** A note step: the search was not made, and why. Costs nothing. */
@@ -229,6 +318,7 @@ export function createSearcher(deps: SearcherDeps) {
   }
 
   async function keepResults(
+    files: FileStore,
     brainId: string,
     query: string,
     engine: Engine,
@@ -236,33 +326,37 @@ export function createSearcher(deps: SearcherDeps) {
     results: SearchResult[],
     taskId: string,
     stepN: number,
+    ranQuery: string | null,
+    fallback: string | null,
   ): Promise<string> {
     const id = crypto.randomUUID();
     const text = lookupText(results);
-    let key: string | null = null;
-    if (deps.files) {
-      key = textKey(brainId, id, await sha256Hex(text));
-      const bytes = encoder.encode(text);
-      await deps.files.put(
-        key,
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(bytes);
-            controller.close();
-          },
-        }),
-        bytes.length,
-      );
-    }
+    const key = textKey(brainId, id, await sha256Hex(text));
+    const bytes = encoder.encode(text);
+    await files.put(
+      key,
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+      bytes.length,
+    );
     return data.keepLookup({
       id,
       brainId,
       title: query,
       textKey: key,
       meta: {
+        // The engine that answered.
         engine,
         country: where.country,
-        lang: where.lang,
+        // The Claude tool is sent the country only: it takes no language.
+        ...(engine === "serper" ? { lang: where.lang } : {}),
+        // What the model actually searched for, which may differ from our query.
+        ...(ranQuery !== null ? { ran_query: ranQuery } : {}),
+        ...(fallback !== null ? { fallback } : {}),
         task: taskId,
         step: stepN,
         // The list as data too, for the round that reads it.

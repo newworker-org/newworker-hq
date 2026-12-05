@@ -76,8 +76,12 @@ export async function serperSearch(input: {
     } catch {
       // not serper's own body: a gateway's page
     }
-    // A 4xx with serper's own JSON body is a refusal: nothing was billed.
-    const refused = own !== null && response.status >= 400 && response.status < 500;
+    // A 4xx with serper's own JSON body is a refusal: nothing was billed. So is a 402 (out of
+    // credits) or a 429 (too many requests), whatever the body: serper bills neither.
+    const refused =
+      response.status === 402 ||
+      response.status === 429 ||
+      (own !== null && response.status >= 400 && response.status < 500);
     throw new SerperError(
       withoutKey(`serper answered ${response.status}${own ? `: ${own.slice(0, 200)}` : ""}`, key),
       response.status,

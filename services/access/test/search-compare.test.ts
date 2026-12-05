@@ -1,5 +1,5 @@
 // The pieces of "pnpm search:compare" that need no database (src/search/compare.ts, src/cli/search-compare.ts).
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,6 +10,7 @@ import {
   overlap,
   parseQuestions,
   queryTable,
+  writeNewFile,
 } from "../src/search/compare.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
@@ -34,6 +35,36 @@ describe("where the gold sets may be", () => {
     expect(() => assertOutsideRepo(join(dir, "kisayol", "gold.yaml"), REPO, "x")).toThrow(
       /outside/,
     );
+  });
+  it("refuses a name that only starts with two dots, inside the repository", () => {
+    expect(() => assertOutsideRepo(join(REPO, "..gold.yaml"), REPO, "x")).toThrow(/outside/);
+    expect(() => assertOutsideRepo(join(REPO, "..x", "gold.yaml"), REPO, "x")).toThrow(/outside/);
+  });
+  it("refuses a dangling link that points into the repository, where a write would land", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ornek-compare-"));
+    symlinkSync(join(REPO, "ornek-yok.md"), join(dir, "out.md"));
+    expect(() => assertOutsideRepo(join(dir, "out.md"), REPO, "The output file")).toThrow(
+      /outside/,
+    );
+    // A link in the middle of a path that does not exist yet, too.
+    symlinkSync(join(REPO, "ornek-yok-klasor"), join(dir, "klasor"));
+    expect(() => assertOutsideRepo(join(dir, "klasor", "a.md"), REPO, "x")).toThrow(/outside/);
+  });
+  it("takes a folder next to the repository whose name starts like it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ornek-compare-"));
+    expect(() => assertOutsideRepo(join(dir, "..gold.yaml"), REPO, "x")).not.toThrow();
+  });
+  it("writes a result file once: never over a file, never through a link", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ornek-compare-"));
+    const out = join(dir, "out.md");
+    writeNewFile(out, "bir");
+    expect(readFileSync(out, "utf8")).toBe("bir");
+    expect(() => writeNewFile(out, "iki")).toThrow(/EEXIST/);
+    expect(readFileSync(out, "utf8")).toBe("bir");
+    const target = join(dir, "hedef.md");
+    symlinkSync(target, join(dir, "kisayol.md"));
+    expect(() => writeNewFile(join(dir, "kisayol.md"), "x")).toThrow(/symbolic link/);
+    expect(existsSync(target)).toBe(false);
   });
   it("takes a path outside it", () => {
     const dir = mkdtempSync(join(tmpdir(), "ornek-compare-"));

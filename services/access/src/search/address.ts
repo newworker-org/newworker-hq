@@ -7,7 +7,7 @@ export type Address =
 
 /**
  * The compared form of an address: scheme and host in small letters, no fragment, no default
- * port, and no trailing slash on the path (so "https://Ornek.com/a/" and "https://ornek.com/a#x"
+ * port, no dot at the end of the host, no empty query, and no trailing slash on the path (so "https://Ornek.com/a/" and "https://ornek.com/a#x"
  * are one). The query stays: it can change the page. Null for text that is not an http or https
  * address.
  */
@@ -21,6 +21,10 @@ export function normalise(raw: string): URL | null {
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.hostname === "") return null;
   url.hash = "";
+  // "ornek.com." is the host "ornek.com", and "/a?" with an empty query is "/a".
+  if (url.hostname.endsWith(".")) url.hostname = url.hostname.replace(/\.+$/, "");
+  if (url.hostname === "") return null;
+  if (url.search === "") url.search = "";
   const path = url.pathname.replace(/\/+$/, "");
   url.pathname = path === "" ? "/" : path;
   return url;
