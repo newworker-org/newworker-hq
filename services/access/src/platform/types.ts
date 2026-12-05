@@ -107,6 +107,11 @@ export interface Platform {
   assets: Assets;
   /** Kept files: the folder on Node, R2 on the Worker. */
   files: FileStore;
+  /**
+   * The folders the load never takes (config/exam-folders.yaml), as their names. The upload call
+   * refuses a dropped path that holds one. Missing: uploads fail closed (500), never pass.
+   */
+  neverLoad?: readonly (readonly string[])[];
   /** One line for the service's log. Never a token, a cookie or a password. */
   log: (line: string) => void;
   /**

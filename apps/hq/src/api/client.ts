@@ -12,6 +12,7 @@ import {
   cardReply,
   conversationsReply,
   countsReply,
+  filesReply,
   LIVE_CURSOR,
   liveReply,
   type markBody,
@@ -26,6 +27,7 @@ import {
   startersReply,
   stepsReply,
   turnsReply,
+  uploadReply,
 } from "@hq/contracts";
 import type { z } from "zod";
 import { mapReply } from "../map/types.js";
@@ -56,15 +58,18 @@ export function failureCode(error: unknown): FailureCode {
 /** How long a call may take before it counts as no answer. */
 export const TIME_LIMIT_MS = 15_000;
 
+/** A file of 50 MB on a slow line needs longer than a question does. */
+export const UPLOAD_TIME_LIMIT_MS = 120_000;
+
 async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
-  send?: { method: "POST"; body?: unknown },
+  send?: { method: "POST"; body?: unknown; form?: FormData; limitMs?: number },
 ): Promise<T> {
   let reply: Response;
   let data: unknown;
   const limit = new AbortController();
-  const timer = setTimeout(() => limit.abort(), TIME_LIMIT_MS);
+  const timer = setTimeout(() => limit.abort(), send?.limitMs ?? TIME_LIMIT_MS);
   try {
     reply = await fetch(`/api${path}`, {
       method: send?.method ?? "GET",
@@ -74,9 +79,10 @@ async function ask<T>(
       signal: limit.signal,
       headers: {
         accept: "application/json",
+        // A form sets its own content type, with the boundary.
         ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
       },
-      body: send?.body === undefined ? undefined : JSON.stringify(send.body),
+      body: send?.form ?? (send?.body === undefined ? undefined : JSON.stringify(send.body)),
     });
     data = await reply.json().catch(() => undefined);
   } catch {
@@ -169,6 +175,19 @@ export const api = {
       method: "POST",
       body: { n },
     });
+  },
+  // Upload from the screen (C2): one file per call, then the batch's lines.
+  upload: async (slug: string, form: FormData) => {
+    brainSlug(slug);
+    return ask(uploadReply, `/brains/${slug}/files`, {
+      method: "POST",
+      form,
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  files: async (slug: string, batch: string) => {
+    brainSlug(slug);
+    return ask(filesReply, `/brains/${slug}/files?batch=${anId(batch)}`);
   },
   mark: async (slug: string, body: z.input<typeof markBody>) => {
     brainSlug(slug);

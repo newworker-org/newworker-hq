@@ -302,6 +302,8 @@ describe("the source", () => {
       "frame/BrainBar.tsx:72",
       "frame/BrainBar.tsx:123",
       "ui/bits.tsx:31",
+      // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
+      "upload/Alive.tsx:3",
     ]);
   });
 
