@@ -67,32 +67,62 @@ export async function findThing(
   tx: Tx,
   brainId: string,
   name: string,
-  kind: string,
+  kind: string | string[],
 ): Promise<string | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
       `select id::text from thing
-        where brain_id = $1 and name = $2 and kind = $3 and merged_into is null
+        where brain_id = $1 and name = $2 and kind = any($3::text[]) and merged_into is null
         order by created_at, id limit 1`,
-      [brainId, name, kind],
+      [brainId, name, Array.isArray(kind) ? kind : [kind]],
     );
     return rows[0]?.id ?? null;
   });
 }
 
-/** The thing by its exact name, or a new one. The Reader never merges. */
+/**
+ * The thing by its exact name, or a new one. The Reader never merges. With a type (task B5, a key the
+ * Brain may use) the thing is looked for under its own kind and under the type's kind, a thing found with
+ * no type gets it, and a new one is written with it: the database then sets its area and kind from the type
+ * (migration 0016). A thing that already has a type keeps it.
+ */
 export async function findOrMakeThing(
   tx: Tx,
   brainId: string,
-  input: { name: string; kind: string; section: string },
+  input: {
+    name: string;
+    kind: string;
+    section: string;
+    typeKey?: string | null;
+    typeKind?: string;
+    /** Other kinds the thing may stand under already (a type sets the kind). */
+    alsoKinds?: string[];
+  },
 ): Promise<string> {
-  const found = await findThing(tx, brainId, input.name, input.kind);
-  if (found) return found;
+  const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
+  const found = await findThing(tx, brainId, input.name, kinds);
+  if (found) {
+    if (input.typeKey) {
+      await inBrain(tx, brainId, () =>
+        tx.query(
+          `update thing set type_key = $3 where brain_id = $1 and id = $2 and type_key is null`,
+          [brainId, found, input.typeKey],
+        ),
+      );
+    }
+    return found;
+  }
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
-      `insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, $4)
+      `insert into thing (brain_id, kind, name, section_code, type_key) values ($1, $2, $3, $4, $5)
        returning id::text`,
-      [brainId, input.kind, input.name, input.section],
+      [
+        brainId,
+        input.typeKey && input.typeKind ? input.typeKind : input.kind,
+        input.name,
+        input.section,
+        input.typeKey ?? null,
+      ],
     );
     const id = rows[0]?.id;
     if (!id) throw new Error("the thing was not written");

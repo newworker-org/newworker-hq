@@ -178,6 +178,24 @@ async function refuseHalfDone(client: pg.Client, config: Config): Promise<void> 
       if (!inFiles.has(key(row))) extra.push(`${table} ${key(row)}`);
     }
   }
+  // A company's own type may not take a key that core or its pack holds (the database holds it for a
+  // new own type; this holds it for a key that the files add later). The seed reads every Brain's types.
+  await client.query("set local hq.all_brains = 'on'");
+  const clashes = await client.query<{ slug: string; key: string; pack: string }>(
+    `select b.slug, o.key, t.pack
+       from brain_type o join brain b on b.id = o.brain_id
+       join thing_type t on t.key = o.key and (t.pack = 'core' or t.pack = b.pack)
+      order by b.slug, o.key`,
+  );
+  if (clashes.rowCount) {
+    throw new Error(
+      `A company's own type has the key of a type in the files: ${clashes.rows
+        .map((r) => `${r.slug} "${r.key}" (${r.pack})`)
+        .join(
+          ", ",
+        )}. The seed was undone. Give the key in config/types/ another name, or retire the Brain's type by a migration.`,
+    );
+  }
   const typesInFiles = new Set(config.types.map((t) => `${t.pack}/${t.key}`));
   const typesInDatabase = await client.query<{ pack: string; key: string }>(
     "select pack, key from thing_type order by pack, key",

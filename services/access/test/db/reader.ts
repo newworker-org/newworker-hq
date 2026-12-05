@@ -911,5 +911,117 @@ export function readerTests() {
         expect(await notes(id)).toEqual([]);
       });
     });
+
+    describe("types (B5)", () => {
+      const typed = (type: unknown, group?: unknown, kind = "company") =>
+        fact({ thing: { name: "Örnek A.Ş.", kind, type, ...(group ? { group } : {}) } });
+      const thingOf = async (name: string) =>
+        (
+          await asOwner<{
+            type_key: string | null;
+            kind: string;
+            section_code: string;
+            sensitivity: number;
+          }>(
+            "select type_key, kind, section_code, sensitivity from thing where brain_id = $1 and name = $2",
+            [brain, name],
+            true,
+          )
+        )[0];
+
+      it("gives the model the allowed types as a short list", async () => {
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [fact({})], gaps: [] });
+        const user = JSON.stringify(fake.sent.at(-1)?.messages);
+        expect(user).toContain("Types you may give a thing");
+        expect(user).toContain("Never write a key that is not in this list");
+        expect(user).toContain("kurum: Kurum (Kurumlar), area N");
+      });
+
+      it("sets the type, and the database sets the area and the kind from it", async () => {
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [typed("kurum")], gaps: [] });
+        expect(await thingOf("Örnek A.Ş.")).toMatchObject({
+          type_key: "kurum",
+          kind: "org",
+          section_code: "N",
+        });
+      });
+
+      it("a person-type thing is a role, and level 3", async () => {
+        const rec = await newRecord([
+          { body: "Örnek Ayşe Yılmaz genel müdür olarak çalışıyor ve ekibi yönetiyor." },
+        ]);
+        await run(rec, {
+          facts: [
+            {
+              thing: { name: "Örnek Ayşe Yılmaz", kind: "person", type: "kisi" },
+              statement: "Örnek Ayşe Yılmaz genel müdür olarak çalışıyor.",
+              quote: "genel müdür olarak çalışıyor ve ekibi yönetiyor",
+              section: "P",
+            },
+          ],
+          gaps: [],
+        });
+        expect(await thingOf("Örnek Ayşe Yılmaz")).toMatchObject({
+          type_key: "kisi",
+          kind: "role",
+          section_code: "P",
+          sensitivity: 3,
+        });
+      });
+
+      it("a key that is not in the list gives no type and keeps the kind", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [typed("hat")], gaps: [] }); // "hat" is a pack key; this Brain has no pack
+        brain = saved;
+        const row = (
+          await asOwner<{ type_key: string | null; kind: string }>(
+            "select type_key, kind from thing where brain_id = $1 and name = 'Örnek A.Ş.'",
+            [b],
+            true,
+          )
+        )[0];
+        expect(row).toEqual({ type_key: null, kind: "company" });
+      });
+
+      it("a second run finds the typed thing and does not make it twice", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [typed("kurum")], gaps: [] });
+        const rec2 = await newRecord([{ body: text }]);
+        await run(rec2, { facts: [typed(null)], gaps: [] });
+        brain = saved;
+        const n = await asOwner<{ n: number }>(
+          "select count(*)::int as n from thing where brain_id = $1 and name = 'Örnek A.Ş.'",
+          [b],
+          true,
+        );
+        expect(n[0]?.n).toBe(1);
+      });
+
+      it("writes a group hint for a thing with no type, and none in a dry run", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const rec = await newRecord([{ body: text }]);
+        const group = { label: "Fon", plural: "Fonlar" };
+        const dry = await run(rec, { facts: [typed(null, group)], gaps: [] }, { dryRun: true });
+        const real = await run(rec, { facts: [typed(null, group)], gaps: [] });
+        brain = saved;
+        const hints = (id: string) =>
+          asOwner<{ message: { label: string } }>(
+            "select message from run_step where task_id = $1 and verb = 'group_hint'",
+            [id],
+          );
+        expect(await hints(dry.id)).toEqual([]);
+        expect((await hints(real.id)).map((h) => h.message.label)).toEqual(["Fon"]);
+      });
+    });
   });
 }

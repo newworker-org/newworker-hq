@@ -15,3 +15,9 @@ keep_messages: false
 instructions: |
   Code only. This worker calls no model and writes no fact. It reads the names and keys of the
   checked facts of one Brain and writes matches between things of that Brain.
+
+  Groups (task B5). After the matches, this worker looks at the things of the Brain that still have no
+  type. The Reader names a new group for such a thing when none of the types fits. When at least three
+  things carry the same group name, this worker writes one proposed group with up to three of them as
+  examples, and one proposal for a person in the Queue. A group name that the Brain, its pack or core
+  already holds, or that already has an open proposal, is not proposed again. A person approves.
