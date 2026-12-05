@@ -791,7 +791,7 @@ export const modelPrice = z.object({
 });
 
 export const budget = z.object({
-  // One of BUDGET_SCOPES. The database takes any text.
+  // One of BUDGET_SCOPES, or "team:<key>" (0018). The database takes any text.
   scope: text,
   usd: numeric,
 });
@@ -862,6 +862,21 @@ export const outputClaim = z.object({
   brain_id: uuid,
   claim_id: uuid,
   used: bool,
+});
+
+// ---------- teams (migration 0018) ----------
+/**
+ * One message in a team's window (the Sohbet tab). "team" is a key of config/teams.yaml. A person's message has
+ * a person_id; when the team speaks it is empty. Only ever added.
+ */
+export const teamMessage = z.object({
+  id: uuid,
+  brain_id: uuid,
+  team: text.min(1),
+  person_id: uuid.nullable(),
+  body: text.min(1),
+  task_id: uuid.nullable(),
+  created_at: timestamp,
 });
 
 // ---------- the Queue ----------
@@ -940,6 +955,7 @@ export const tables = {
   report_claim: reportClaim,
   output,
   output_claim: outputClaim,
+  team_message: teamMessage,
   task,
   run_step: runStep,
   worker_beat: workerBeat,
@@ -985,6 +1001,7 @@ export type Report = z.infer<typeof report>;
 export type ReportClaim = z.infer<typeof reportClaim>;
 export type Output = z.infer<typeof output>;
 export type OutputClaim = z.infer<typeof outputClaim>;
+export type TeamMessage = z.infer<typeof teamMessage>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;
 export type RunStep = z.infer<typeof runStep>;

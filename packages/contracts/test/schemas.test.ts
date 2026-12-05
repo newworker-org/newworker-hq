@@ -216,9 +216,9 @@ describe("claim dates and levels", () => {
 });
 
 describe("lists from the events contract", () => {
-  it("has the 19 verbs and the 11 routing jobs, each once", () => {
+  it("has the 19 verbs and the 12 routing jobs, each once", () => {
     expect(new Set(RUN_STEP_VERBS).size).toBe(19);
-    expect(new Set(ROUTING_JOBS).size).toBe(11);
+    expect(new Set(ROUTING_JOBS).size).toBe(12);
   });
 
   it("has the four jobs the engine uses, and no job for the Matcher, which calls no model", () => {

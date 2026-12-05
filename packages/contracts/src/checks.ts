@@ -77,6 +77,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((code_sha256 IS NULL) OR (code_sha256 <> ''::text)))",
     "CHECK ((tries >= 0))",
   ],
+  // 0018. mirrored by teamMessage in tables.ts: a team key and a body are never empty
+  team_message: ["CHECK (((team <> ''::text) AND (body <> ''::text)))"],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",

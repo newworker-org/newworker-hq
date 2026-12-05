@@ -237,10 +237,19 @@ export const ROUTING_JOBS = [
   "answer",
   "coordinate",
   "meaning",
+  // 0018 (v1): the reporter, who writes a report at three levels.
+  "report",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */
 export const BUDGET_SCOPES = ["run:light", "run:standard", "run:deep", "month", "ask"] as const;
+/**
+ * 0018 (v1): a budget scope may also be "team:<key>", dollars a month for one team of config/teams.yaml. The money
+ * wrapper checks it as a fourth cap, beside the worker's, the run's and the month's. No team budget is set yet.
+ */
+export const TEAM_BUDGET_PREFIX = "team:";
+export const isTeamBudgetScope = (scope: string): scope is `team:${string}` =>
+  /^team:[a-z][a-z0-9_-]*$/.test(scope);
 
 export const QUEUE_ITEM_KINDS = [
   "clash",
@@ -299,7 +308,7 @@ export type RunStepVerb = (typeof RUN_STEP_VERBS)[number];
 export type WorkerBeatState = (typeof WORKER_BEAT_STATES)[number];
 export type WorkerCardStatus = (typeof WORKER_CARD_STATUSES)[number];
 export type RoutingJob = (typeof ROUTING_JOBS)[number];
-export type BudgetScope = (typeof BUDGET_SCOPES)[number];
+export type BudgetScope = (typeof BUDGET_SCOPES)[number] | `team:${string}`;
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 export type QueueItemState = (typeof QUEUE_ITEM_STATES)[number];
 export type ClaimTrust = (typeof CLAIM_TRUST)[number];

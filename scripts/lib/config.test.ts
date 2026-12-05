@@ -68,6 +68,10 @@ describe("the files in config/", () => {
     }
   });
 
+  it("routes the reporter's job, report, to a model", () => {
+    expect(config.routes.find((r) => r.job === "report")?.model).toBe("claude-sonnet-5-5");
+  });
+
   it("routes every job from the events contract to a model", () => {
     // Model names live only in config/, so this test names none.
     expect(config.routes.map((r) => r.job).sort()).toEqual([...ROUTING_JOBS].sort());
@@ -99,6 +103,14 @@ describe("the loader refuses a broken file", () => {
     const dir = copy();
     edit(dir, "models.yaml", (t) => t.replace(/^ {2}argue: .*\n/m, ""));
     expect(() => loadConfig(dir)).toThrow(/models\.yaml/);
+  });
+
+  it("takes a team cap, and refuses any other scope the five do not name", () => {
+    const dir = copy();
+    edit(dir, "budgets.yaml", (t) => `${t}  "team:ornek-ekip": 20\n`);
+    expect(loadConfig(dir).budgets.map((b) => b.scope)).toContain("team:ornek-ekip");
+    edit(dir, "budgets.yaml", (t) => `${t}  weekly: 5\n`);
+    expect(() => loadConfig(dir)).toThrow(/unknown budget scope "weekly"/);
   });
 
   it("a type in an area that does not exist", () => {

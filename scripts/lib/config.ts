@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGET_SCOPES, ROUTING_JOBS, THING_KINDS } from "@hq/contracts";
+import { BUDGET_SCOPES, isTeamBudgetScope, ROUTING_JOBS, THING_KINDS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
@@ -74,9 +74,24 @@ const modelsSchema = z.strictObject({
   prices: z.array(priceSchema),
 });
 
-const budgetsSchema = z.strictObject({
-  budgets: exactKeys(BUDGET_SCOPES, z.number().positive()),
-});
+// The five fixed caps are required. A team cap, "team:<key>" (0018), is optional: esad sets them when a team has one.
+const budgetsSchema = z
+  .strictObject({
+    budgets: exactKeys(BUDGET_SCOPES, z.number().positive()).and(
+      z.record(z.string(), z.number().positive()),
+    ),
+  })
+  .superRefine((file, ctx) => {
+    for (const scope of Object.keys(file.budgets)) {
+      if (!(BUDGET_SCOPES as readonly string[]).includes(scope) && !isTeamBudgetScope(scope)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `unknown budget scope "${scope}"`,
+          path: ["budgets", scope],
+        });
+      }
+    }
+  });
 
 export type SectionRow = z.infer<typeof sectionSchema> & {
   brain_kind: ConfigBrainKind;
