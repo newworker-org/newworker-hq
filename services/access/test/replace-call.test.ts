@@ -372,6 +372,9 @@ describe("off equals main", () => {
       "cli/replace-call.ts",
       "data/index.ts",
       "data/replace.ts",
+      // The Sorter (B3) borrows two pure helpers, wordOverlap and periodsOf, to choose its older facts. It never
+      // runs the step: nothing it imports reads the switch, calls the model or writes a mark.
+      "work/sorter-rules.ts",
     ]);
     expect(importers().filter((f) => !allowed.has(f))).toEqual([]);
   });
