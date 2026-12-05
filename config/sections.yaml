@@ -8,29 +8,37 @@
 
 company:
   - code: I
-    name: Identity
-    color: "#E8A562"
+    name: Kimlik
+    color: "#F2A54A" # data-2
     us_only: false
   - code: B
-    name: Business
-    color: "#C097E6"
+    name: Pazar
+    color: "#B98CF2" # data-3
+    us_only: false
+  - code: D
+    name: Operasyon
+    color: "#5BA4F5" # data-1
+    us_only: false
+  - code: N
+    name: Ağ
+    color: "#4CC38A" # data-5
     us_only: false
   - code: P
-    name: People
-    color: "#FFFFFF"
+    name: İnsanlar
+    color: "#FFFFFF" # data-4
     us_only: false
     sensitivity_floor: 3
-  - code: D
-    name: Data
-    color: "#6BA6F2"
+  - code: "Y" # in quotes: some YAML readers take a bare Y for "yes"
+    name: Para ve kurallar
+    color: "#F07178" # data-6
     us_only: false
   - code: H
-    name: Pain
-    color: "#E57C84"
-    us_only: false
+    name: Sorunlar
+    color: "#73736E" # grey-4: ours only, so no data colour
+    us_only: true
   - code: F
-    name: Fit
-    color: "#58C795"
+    name: Uygunluk
+    color: "#9C9C96" # grey-5: ours only, so no data colour
     us_only: true
 
 own:

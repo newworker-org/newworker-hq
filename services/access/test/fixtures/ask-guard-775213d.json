@@ -205,7 +205,7 @@
       {
         "asked_as": {
           "level": 4,
-          "sections": ["I", "B", "P", "D", "H", "F"]
+          "sections": ["I", "B", "D", "N", "P", "Y", "H", "F"]
         },
         "asked_by": "<asker>",
         "answer_id": "<answer-1>"

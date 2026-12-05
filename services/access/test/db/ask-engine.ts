@@ -245,7 +245,10 @@ export function askEngineTests() {
             [reply.answer_id],
             true,
           );
-          expect(stored[0]).toEqual({ level: 4, sections: ["I", "B", "P", "D", "H", "F"] });
+          expect(stored[0]).toEqual({
+            level: 4,
+            sections: ["I", "B", "D", "N", "P", "Y", "H", "F"],
+          });
 
           // A follow-up (turn 2) is stored as a turn, and the Answerer gets the same input as a first question:
           // earlier turns are not sent yet (they wait on the engine line).

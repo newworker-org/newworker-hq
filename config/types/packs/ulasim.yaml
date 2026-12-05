@@ -1,0 +1,19 @@
+# Sector pack "ulasim" (transport). The pack's name is the file's name. Same fields as core.yaml.
+# A key may not be a core key. A sector Brain names its pack in brain.pack (research sets it from the card).
+
+types:
+  - key: hat
+    label: Hat
+    plural: Hatlar
+    area: D
+    base: project
+  - key: arac
+    label: Araç
+    plural: Araçlar
+    area: D
+    base: system
+  - key: onay
+    label: Onay
+    plural: Onaylar
+    area: "Y"
+    base: topic

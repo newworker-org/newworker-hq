@@ -8,7 +8,7 @@ const overwrite = process.argv.includes("--overwrite");
 const url = databaseUrl();
 const n = await seed(url, { overwrite });
 console.log(
-  `seed: ${n.section} sections, ${n.question} questions, ${n.model_route} model routes, ` +
+  `seed: ${n.section} sections, ${n.question} questions, ${n.thing_type} thing types, ${n.model_route} model routes, ` +
     `${n.model_price} prices, ${n.budget} budgets, ${n.own_brain} own Brain (${printable(url)})`,
 );
 if (!overwrite) {

@@ -27,7 +27,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 | `POST /api/brains` with `{ name, kind, state?, sector? }` | `201 { brain: BrainCard }`. `kind` is `company` or `sector`. With no `state`, a company Brain starts as `target` and a sector Brain as `sector`. A company Brain takes `target`, `prospect`, `customer` or `archived`; a sector Brain takes `sector` or `archived`. Anything else, `ours` included, is `400 bad_request`: there is one own Brain, made by the seed. The slug is made from the name, with Turkish letters folded | `400 bad_request`, `401`, `409 slug_taken` |
 | `GET /api/live?after=<cursor>` | `200 { steps: LiveStep[], cursor, reset }`. The screen asks again every second with the cursor it got. With no cursor, the latest 50 steps. With a cursor, the steps after it; the steps up to 500 numbers behind it come again only when a step was saved late among them. At most 1,000 steps in one answer, oldest first. `reset: true` means the answer is the latest 50 steps, as with no cursor, and the screen replaces its whole list: the step the cursor names is gone or is another step (the database was made again or restored), or the cursor is above every step. See `events.md` | `400 bad_request`: a cursor that is not one the service makes, or `after` given twice. `401` |
 | `GET /api/live/today` | `200 { day, lines }`. `day` is today in Europe/Istanbul; `lines` counts the steps written since it began. The strip asks on load and again when the day changes, and adds the new steps it sees in between | `401` |
-| `GET /api/month` | `200 { month, spent_usd, cap_usd }`. `month` is `YYYY-MM`, the month the caps count (the money wrapper's month window). `spent_usd` is the sum of `run_step.cost_usd` of the steps written in that month, never `task.spent_usd` or `task.held_usd` (`events.md`, Money rule 7). `cap_usd` is the `budget` row `month`, or `null` when there is none. Money is a number, as in `LiveStep.cost_usd`. The top bar asks it on load and after each new step it sees in Live | `401` |
+| `GET /api/month` | `200 { month, spent_usd, cap_usd }`. `month` is `YYYY-MM`, the month the caps count (the money wrapper's month window). `spent_usd` is the sum of `run_step.cost_usd` of the steps written in that month, never `task.spent_usd` or `task.held_usd` (`events.md`, Money rule 7). `cap_usd` is the `budget` row `month`, or `null` when there is none. Money is a number, as in `LiveStep.cost_usd`. Since v1 Analiz reads it: the top bar and the strip no longer show money (`events.md`, Money rule 7) | `401` |
 
 `person` is `{ id, name, email, role }`.
 
@@ -126,6 +126,116 @@ CompanyCard = {
 }
 ```
 
+## Phase 4: v1 (migrations 0016 to 0018)
+
+The v1 contracts, C2 to C12, approved by esad on 5 Dec 2026. The shapes are in `packages/contracts/src/api.ts`. The data rules they rest on are in `data.md` ("Areas, groups and things", "Reports and outputs", "Team messages", "What a share link reads").
+
+**Rules.**
+- Each path starts with `/api/brains/:slug/` unless it says otherwise. A Brain you may not see answers `404 not_found`. Every call can answer `401`, and every write `403 cross_site`.
+- **New error codes.** `413 too_large` (a file over 50 MB). `403 wrong_code` and `423 locked` (a share link's code). `409 already_decided` (a Queue item that is not open). `409 brain_archived` (a call that would work in an archived Brain).
+- **An archived Brain** (C12) is read only: every write below that names it answers `409 brain_archived`, except the archive call itself, which answers `200` again.
+- **Ids come back, not content.** A call that starts work answers `202` with the id of its task. The screen follows it through `GET /api/tasks/:id`, as it follows an Ask turn today.
+- **Money (C10).** Money fields (`cost_usd`, `spent_usd`, `cap_usd`, a task's `budget_usd`, a team's money per week) go only to the roles `founder` and `engineer`. Any other role gets `null` in them, and every share link gets `null` or nothing. In v1 only these two roles can sign in (a `guest` cannot, `not_on_the_list`), so the rule is written now for the day customers come. A test holds it. Money shows in a task's trace (folded) and in Analiz; there is no running money in the top bar or the strip (`events.md`, Money rule 7). `GET /api/month` stays and is read by Analiz.
+
+### Upload from the screen (C2)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST files` (multipart, **one file per call**) with the file, `batch_id` (a uuid made by the screen), `path` (the folder path, may be empty) and `last_modified` (the file's own time, milliseconds since 1970), and optionally `doc_kind` (`transcript`) | `201 { id, state }`: the file is kept and its `parser` task is queued (`intake.md`). `200 { skipped: "seen" }` when a file with the same hash is already in the Brain (no new row, no new task). A drop of 500 files is 500 calls with one `batch_id` | `400 bad_request` (no file, a bad `batch_id`, a bad `last_modified`, an unknown `doc_kind`). `413 too_large` (over 50 MB). `404`. `409 brain_archived` |
+| `GET files?batch=<id>` | `200 { files: FileLine[] }` of that batch, oldest first. `FileLine` is `{ id, name, state, doc_kind, claims, needs_you }`. `state` is the record's state; screen words: Geldi (`received`), Okundu (`parsed`), Ayrıldı (`sorted`), Anlaşıldı (`read`). `claims` counts the facts written from it. `needs_you` is true while its `sort` item waits in Bekleyen | `400 bad_request` (`batch` not a uuid). `404` |
+
+`last_modified` feeds `record.file_date`. The Sorter (`workers/sorter.yaml`, job `sort`) labels the file; one it is unsure of waits as `needs_you` with a `sort` item.
+
+### The sheets behind a dot, and the fix by hand (C3)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET things/:id` | `200 { thing: ThingSheet }`: the thing (name, `type_key`, the type's label, area, kind), its live bilgi by kind, its ties (the other end, the relation), the open questions of its area, and its latest report (`ReportView` or `null`) | `404` (not in this Brain). A person thing is read only at the asker's level: below level 3 the call answers `404` |
+| `GET claims/:id` | `200 { claim: ClaimSheet }`: the bilgi, its trust, when it was true, its passage and the text around it, its source (id, title, kind), the Checker's verdict, and the marks on it | `404` |
+| `GET records/:id` | `200 { record: RecordSheet }`: title, address or path, date, kind, state, the bilgi that rest on it, and its text in pages. The text is read at the asker's level (`record_seen`, `data.md`) | `404` |
+| `POST claims/:id/replace` with `{ body, short?, true_from?, true_to? }` | `201 { claim }`: a new claim with `origin = hand` that `replaces` the old one, which becomes `superseded` (rule 2: nothing is deleted). The new claim keeps the old one's kind, area, thing and source | `400 bad_request` (empty `body`, `short` over 48 characters, `true_to` before `true_from`). `404`. A claim that is not `live` cannot be replaced: `400 bad_request`. `409 brain_archived` |
+
+### Reports (C4)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET reports?scope=<brain\|group\|thing>&key=<key>` | `200 { latest: ReportView \| null, editions: ReportEdition[] }`. `latest` is the newest edition of that scope and key that is not a room edition. `editions` lists every edition, newest first: `{ id, edition, room, frozen, written_at, written_by }`. `key` is empty for `brain`, a type's key for `group`, a thing's id for `thing` | `400 bad_request` (a scope with a key it cannot have). `404` |
+| `GET reports/:id` | `200 { report: ReportView }` | `404` |
+
+`ReportView` is `{ id, scope, scope_key, edition, room, frozen, written_at, written_by, body, lines: ReportClaim[] }`, where `body` is `{ lead, notable[], people[], changed[], gaps[], next[] }` (each line `{ text, claims }`) and a claim named in a line is opened with `GET claims/:id`. A report is read only when its level is at most the asker's level (`data.md`, "Reports and outputs"); one above answers `404`. The report is written by the `reporter` worker (job `report`), again when 20 new live bilgi land in its scope, or on a person's ask (the call below). Every rewrite is a new edition; old ones stay.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST reports` with `{ scope, key? }` | `202 { task_id }`: the `reporter` writes the next edition | `400 bad_request`. `404`. `429 budget_reached`. `409 brain_archived` |
+
+### Research rounds (C5)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST research` with `{ depth, note?, card?, make_deck? }` | `202 { task_id }`. `depth` is `light`, `standard` or `deep` (screen: Hafif, Standart, Derin). `note` is optional instructions: the service keeps them as a `record` of kind `note`, origin `typed`, and the round's task input holds only its id (`{ depth, note_record_id, make_deck }`). `card` holds the optional card fields; they go into `brain.card` as `ours` (Bizden) before the round starts. `make_deck` is allowed with `standard` or `deep` only. The round is a parent `task` of kind `research` for the worker `research-plan`, inside a **named run** `research:<task id>` whose cap is the depth's budget, so every task of the round counts against one cap | `400 bad_request` (a bad depth, `make_deck` with `light`, a card that does not have the shape). `404`. `409 brain_archived`. `429 budget_reached` (the month has no room for the round's cap) |
+| `GET research` | `200 { rounds: ResearchRound[] }`, newest first. `ResearchRound` is `{ task_id, depth, state, started_at, questions_asked, questions_answered, pages_read, new_claims, gaps_left, make_deck, cost_usd }`. `cost_usd` is `null` for a role that may not see money | `404` |
+
+| Depth | Screen | Questions in a round | Cap |
+|---|---|---|---|
+| `light` | Hafif | 6 | 3 dollars |
+| `standard` | Standart | 14 | 12 dollars |
+| `deep` | Derin | 24 | 40 dollars |
+
+The caps are the `run:light`, `run:standard` and `run:deep` rows of `budget`. Search runs in the access service as a priced tool (`worker.md`, `events.md`). What a later round knows is read from the tables (open questions are the Brain's holes and its `gap` facts; pages read or tried are its `web` records; searches made are its `lookup` records). No new table.
+
+### Teams and their window (C6)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/teams` | `200 { teams: TeamLine[] }`. `TeamLine` is `{ key, mark, name, working, waiting_for_person, stopped }`: the number of its tasks working now, waiting for a person, and stopped | none beyond the rules |
+| `GET /api/teams/:team/tasks?state=&before=<moment>` | `200 { tasks: TaskLine[], next }`, newest first, 50 a page (the İşler tab). `TaskLine` is `{ id, worker, kind, state, brain: { slug, name } \| null, started_at, ended_at, cost_usd }` | `400 bad_request`. `404` (no such team) |
+| `GET /api/tasks/:id` | `200 { task: TaskTrace }`: one task and its trace. `TaskTrace` is `{ id, worker, kind, state, handover, brain, steps: TraceStep[] }`; a `TraceStep` is `{ n, station, verb, state, target, ms, claims, cost_usd, at }`, in order, with the stops (`skipped`, `blocked`, `failed`) and their reason. `station` is the worker's place in its team's flow. Money fields follow the money rule above | `404` |
+| `GET /api/brains/:slug/teams/:team/messages?before=<moment>&limit=<1..50>` | `200 { messages: TeamMessageView[], next }`, newest first (the Sohbet tab). `{ id, team, by: { id, name } \| null, body, task_id, at }`; `by` is `null` when the team speaks | `400`. `404` |
+| `POST /api/brains/:slug/teams/:team/messages` with `{ body, confirm? }` | `201 { message }`. A message that only asks about the team's work is answered by the team (a second message, `by: null`). A message that would start a task answers `200 { confirm: { depth, cap_usd } }` and starts nothing until it comes again with `confirm: true`; then `201 { message, task_id }` | `400 bad_request` (empty, or over 2,000 characters). `404`. `409 brain_archived`. `429 budget_reached` |
+| `GET /api/workers/:worker/cards` | `200 { cards: CardVersion[] }`, newest first: `{ n, status, created_at, created_by, card }` | `404` |
+| `POST /api/workers/:worker/cards` with `{ card }` | `201 { card: CardVersion }`: a new version with status `waiting`. It runs only after a person approves it in Bekleyen | `400 bad_request` (the card does not pass the card check). `404` |
+| `POST /api/workers/:worker/test` with `{ card_n }` | `202 { task_id }`: a dry run of that version on the team's gold set, kept as an `exam_run` | `400`. `404`. `429 budget_reached` |
+| `POST /api/workers/:worker/pause`, `POST /api/workers/:worker/resume` | `200 { paused }`: the `worker_switch` | `404` |
+| `GET /api/teams/:team/analysis?weeks=12` | `200 { weeks: AnalysisWeek[] }`: per week the quality (the share of runs that ended well), where it goes wrong (stops by station and reason) and the money (`null` for a role that may not see money). `weeks` is 1 to 52 | `400`. `404` |
+
+A team is a file, `config/teams.yaml`: `key`, `mark` (two letters), `name`, its cards in flow order, edges (`next`, `loop` with its limit, `branch`, `gate`) and `starts_on`. **Per-team caps:** a `budget` row `team:<key>` (dollars a month) is checked as a fourth cap (`events.md`, Money rule 3). A call that would pass it answers `429 budget_reached`.
+
+### Bekleyen, the Queue (C7)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/queue?state=open&before=<moment>` | `200 { items: QueueLine[], next }`: every open item across the Brains, newest first. `QueueLine` is `{ id, kind, title, state, created_at, brain: { slug, name } \| null, points_at: { type, id } \| null }`. `points_at.type` is `claim`, `record`, `task`, `report`, `output`, `brain_type`, `worker_card` or `thing_match` | `400 bad_request` |
+| `POST /api/queue/:id/decide` with `{ decision, note? }` | `200 { item }`: closes it (`done` or `dismissed`), writes who and when, and does what the kind means: approve a group (`brain_type` turns `approved`, with `approved_by`), a card version (`worker_card` turns `current`), meeting bilgi (`proposed` turns `live`), a deck (`output` turns `approved`), a room report (the report is frozen, and may then be given to a link), a file's Brain (`sort`). `decision` is `approve` or `dismiss` | `400 bad_request` (a decision the kind does not take). `404`. `409 already_decided`. `403 not_allowed` (the writer of a thing is never its approver, `data.md`) |
+
+### Toplantı (C8)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST meetings` with `{ title, day, text }` | `202 { task_id, record_id }`: the text is kept as a `record` of kind `meeting`, origin `typed`, level 2, and the `debriefer` (job `meet`) starts. It writes `need`, `ask`, `promise`, `objection` and `decision` with their passages as `proposed`, and one `approve` item in Bekleyen takes them in one go | `400 bad_request` (empty `text`, over 200,000 characters, a bad `day`). `404`. `409 brain_archived` |
+
+A transcript **file** goes through "Upload from the screen" with `doc_kind = transcript`.
+
+### The share link with a code, and the prospect's page (C11)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST links` with `{ report_id, sections?, days? }` | `201 { link: LinkView, path, code }`. The report must be a frozen room edition of this Brain. The service makes the token and a code, keeps only their hashes (`token_sha256`, `code_sha256`), and returns the code **once**. `path` is `/p/<token>`. `sections` defaults to every section that is not ours only; `days` defaults to 5 | `400 bad_request`. `404`. `409 brain_archived` |
+| `POST /api/links/:id/extend` ("5 gün uzat") | `200 { expires_at }`: five days further, same address, same code (the database function `share_extend`, which writes an `audit` line) | `404`. `409 already_decided` (revoked) |
+| `POST /api/p/:token/unlock` with `{ code }` (no sign-in) | `200 { ok: true }` | `403 wrong_code` (one try is counted; ten lock the link). `423 locked`. `404` (the token is wrong, expired, revoked, or its Brain is archived) |
+| `GET /api/p/:token/page` with the code in the header `X-Share-Code` (no sign-in) | `200 { report, map, card }`. `report` is the link's own frozen room edition (`share_room_report()`), or `null`. `map` is a Map read made for the link: the things that are not people, level 2 or lower, under the share account. `card` is `{ title, tags, groups }` with the groups `shape`, `what` and `run` only (`share_card()`): never `who`, never `for_us`. Every open writes a `share_open` line. Money fields are `null`; there are none | `404`. `423 locked`. `403 wrong_code` |
+
+**The lock holds only if every guest request counts.** Every guest request, the unlock call and the page call alike, runs `share_unlock()` first, in a transaction of its own that commits also when the answer is `wrong`. A wrong code on the page call counts a try, like the unlock call. The answer of `share_unlock()` is how the handler tells the three refusals apart: `none` is `404`, `locked` is `423`, `wrong` is `403`. Only on `ok` does the request go on to read, in its own transaction. A handler that reads without asking first lets a guess go uncounted.
+
+The prospect's page `/p/<token>` asks for the code, then shows the report, the Map and the card. It is read only. The code is checked **inside** the database (`data.md`, "What a share link reads"), so a request that is wrong in any part reads nothing.
+
+### Archive a Brain (C12)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST archive` | `200 { brain: BrainCard }`: sets `state = archived`, keeps its `phase`, stops its queued and waiting tasks (`stopped`, with the reason `brain archived` in `handover`), and its links stop reading at once. Calling it again answers `200` with the same card | `404`. `403 not_allowed` (our own Brain cannot be archived) |
+
+Destroy and Copy out stay out of v1.
+
 ## Later phases
 
-Claims, things, sources, the Queue, workers, share links and file drop get their calls when their task starts. They are added to this page first.
+Anything not listed above gets its calls when its task starts. They are added to this page first.

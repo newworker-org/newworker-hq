@@ -33,6 +33,32 @@ company:
     label: Partners
     body: Who do they bid with?
 
+  - code: D1
+    label: Where work lives
+    body: Where does their work live?
+  - code: D2
+    label: How much
+    body: How much of it is there?
+  - code: D3
+    label: How messy
+    body: How messy is it?
+  - code: D4
+    label: Sensitive data
+    body: Is there sensitive data?
+
+  - code: N1
+    label: Partners
+    body: Who are their main partners?
+  - code: N2
+    label: Suppliers
+    body: Who supplies what matters to them?
+  - code: N3
+    label: Funders
+    body: "Who funds them: investors, grants, banks?"
+  - code: N4
+    label: Authorities
+    body: Which authorities approve or oversee their work?
+
   - code: P1
     label: Who decides
     body: Who decides on a purchase like ours?
@@ -46,18 +72,15 @@ company:
     label: Champion
     body: Who could be our champion?
 
-  - code: D1
-    label: Where work lives
-    body: Where does their work live?
-  - code: D2
-    label: How much
-    body: How much of it is there?
-  - code: D3
-    label: How messy
-    body: How messy is it?
-  - code: D4
-    label: Sensitive data
-    body: Is there sensitive data?
+  - code: Y1
+    label: Revenue
+    body: What is their revenue, and how has it changed?
+  - code: Y2
+    label: Approvals
+    body: Which approvals, licences or certificates do they hold?
+  - code: Y3
+    label: Rules
+    body: Which rules or standards bind their work?
 
   - code: H1
     label: Lost time

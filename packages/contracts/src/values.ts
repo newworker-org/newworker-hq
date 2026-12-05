@@ -101,6 +101,20 @@ export const RECORD_STATES = [
   "failed",
 ] as const;
 
+/** 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted. */
+export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired"] as const;
+
+/** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
+export const REPORT_SCOPES = ["brain", "group", "thing"] as const;
+/** 0017. What a worker makes that is not a report. Only the deck in v1. */
+export const OUTPUT_KINDS = ["deck"] as const;
+/** 0017. A deck is a draft, approved in the Queue by a person, then sent. */
+export const OUTPUT_STATES = ["draft", "approved", "sent"] as const;
+/** 0017. Ten wrong codes lock a share link. The database holds the number (share_unlock). */
+export const SHARE_LINK_MAX_TRIES = 10;
+/** 0017. "5 gün uzat": a link's end moves by this many days (share_extend). */
+export const SHARE_LINK_EXTEND_DAYS = 5;
+
 export const THING_KINDS = [
   "org",
   "role",
@@ -223,10 +237,19 @@ export const ROUTING_JOBS = [
   "answer",
   "coordinate",
   "meaning",
+  // 0018 (v1): the reporter, who writes a report at three levels.
+  "report",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */
 export const BUDGET_SCOPES = ["run:light", "run:standard", "run:deep", "month", "ask"] as const;
+/**
+ * 0018 (v1): a budget scope may also be "team:<key>", dollars a month for one team of config/teams.yaml. The money
+ * wrapper checks it as a fourth cap, beside the worker's, the run's and the month's. No team budget is set yet.
+ */
+export const TEAM_BUDGET_PREFIX = "team:";
+export const isTeamBudgetScope = (scope: string): scope is `team:${string}` =>
+  /^team:[a-z][a-z0-9_-]*$/.test(scope);
 
 export const QUEUE_ITEM_KINDS = [
   "clash",
@@ -263,6 +286,7 @@ export const ASK_BACK_MAX_CHOICES = 5;
 
 export type PersonRole = (typeof PERSON_ROLES)[number];
 export type BrainKind = (typeof BRAIN_KINDS)[number];
+export type BrainTypeState = (typeof BRAIN_TYPE_STATES)[number];
 export type BrainState = (typeof BRAIN_STATES)[number];
 export type Phase = (typeof PHASES)[number];
 export type RecordKind = (typeof RECORD_KINDS)[number];
@@ -284,7 +308,7 @@ export type RunStepVerb = (typeof RUN_STEP_VERBS)[number];
 export type WorkerBeatState = (typeof WORKER_BEAT_STATES)[number];
 export type WorkerCardStatus = (typeof WORKER_CARD_STATUSES)[number];
 export type RoutingJob = (typeof ROUTING_JOBS)[number];
-export type BudgetScope = (typeof BUDGET_SCOPES)[number];
+export type BudgetScope = (typeof BUDGET_SCOPES)[number] | `team:${string}`;
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 export type QueueItemState = (typeof QUEUE_ITEM_STATES)[number];
 export type ClaimTrust = (typeof CLAIM_TRUST)[number];
@@ -318,6 +342,11 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "record.sorted_by": RECORD_SORTED_BY,
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
+  "report.scope": REPORT_SCOPES,
+  "output.state": OUTPUT_STATES,
+  "thing_type.base": THING_KINDS,
+  "brain_type.base": THING_KINDS,
+  "brain_type.state": BRAIN_TYPE_STATES,
   "claim.kind": CLAIM_KINDS,
   "claim.likelihood": CLAIM_LIKELIHOODS,
   "claim.seen_by": CLAIM_SEEN_BY,

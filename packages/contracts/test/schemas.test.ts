@@ -87,9 +87,12 @@ describe("row schemas", () => {
       created_at: "2026-11-26T10:00:00.000Z",
       phase: "P0",
       card: null,
+      pack: null,
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
+    expect(brainProblems({ kind: "own", phase: null, pack: "ulasim" })).toHaveLength(1);
+    expect(brainProblems({ kind: "company", phase: "P3", pack: "ulasim" })).toEqual([]);
     expect(brainProblems({ kind: "own", phase: null })).toEqual([]);
     expect(brainProblems({ kind: "company", phase: "P3" })).toEqual([]);
     expect(row.next_meeting).toBe("2026-12-01");
@@ -216,9 +219,9 @@ describe("claim dates and levels", () => {
 });
 
 describe("lists from the events contract", () => {
-  it("has the 19 verbs and the 11 routing jobs, each once", () => {
+  it("has the 19 verbs and the 12 routing jobs, each once", () => {
     expect(new Set(RUN_STEP_VERBS).size).toBe(19);
-    expect(new Set(ROUTING_JOBS).size).toBe(11);
+    expect(new Set(ROUTING_JOBS).size).toBe(12);
   });
 
   it("has the four jobs the engine uses, and no job for the Matcher, which calls no model", () => {

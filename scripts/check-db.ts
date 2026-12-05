@@ -47,7 +47,7 @@ ok("the database account is not a superuser and cannot skip row policies");
 
 // The leak probes that must answer, p01 to the last one. The list lives here and not in the probe
 // file, so that a probe taken out of the file fails the check. A new probe raises this number.
-const PROBES = 212;
+const PROBES = 285;
 const PROBE_IDS = Array.from(
   { length: PROBES },
   (_, i) => `p${String(i + 1).padStart(2, "0")}`,
@@ -165,6 +165,7 @@ try {
     question: config.questions.length,
     model_route: config.routes.length,
     model_price: config.prices.length,
+    thing_type: config.types.length,
     budget: config.budgets.length,
     own_brain: 1,
   };
@@ -369,6 +370,27 @@ try {
     });
     await migrate(old.url);
     await seed(old.url);
+    // Since 0017 a link reads only with its code. A link made before it has none and reads nothing, so a person
+    // gives this one a code. Everything else the link may read stays as the old rows had it.
+    // Before it has a code, the old link reads nothing: no sections, no claims.
+    const before = await withClient(old.url, async (c) => {
+      await c.query("begin");
+      await c.query("set local role hq_share");
+      await c.query("select set_config('hq.share_token_sha256', 'ornek-token', true)");
+      await c.query("select set_config('hq.share_code_sha256', '', true)");
+      const claims = await c.query<{ n: string }>("select count(*)::text as n from claim");
+      const sections = await c.query<{ n: string }>(
+        "select coalesce(cardinality(share_sections()), 0)::text as n",
+      );
+      await c.query("rollback");
+      return { claims: claims.rows[0]?.n, sections: sections.rows[0]?.n };
+    });
+    assert.deepEqual(
+      before,
+      { claims: "0", sections: "0" },
+      "an old link with no code must read nothing",
+    );
+    await withClient(old.url, (c) => c.query("update share_link set code_sha256 = 'ornek-code'"));
     const after = await withClient(old.url, async (c) => {
       await c.query("begin");
       await c.query("set local hq.all_brains = 'on'");
@@ -384,6 +406,7 @@ try {
         await c.query("begin");
         await c.query("set local role hq_share");
         await c.query("select set_config('hq.share_token_sha256', 'ornek-token', true)");
+        await c.query("select set_config('hq.share_code_sha256', 'ornek-code', true)");
         const rows = await c.query<{ what: string }>(`
           select 'claim ' || short as what from claim union all select 'record ' || title from record
           union all select 'passage ' || body from passage union all select 'thing ' || name from thing order by 1`);

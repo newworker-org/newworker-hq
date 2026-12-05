@@ -1,0 +1,13 @@
+# Sector pack "ajans" (agencies). The pack's name is the file's name. Same fields as core.yaml.
+
+types:
+  - key: kampanya
+    label: Kampanya
+    plural: Kampanyalar
+    area: B
+    base: project
+  - key: marka
+    label: Marka
+    plural: Markalar
+    area: B
+    base: brand

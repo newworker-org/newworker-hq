@@ -14,6 +14,7 @@ export type SeedCounts = {
   question: number;
   model_route: number;
   model_price: number;
+  thing_type: number;
   budget: number;
   own_brain: number;
 };
@@ -59,6 +60,18 @@ export async function seed(
              set section_code = excluded.section_code, label = excluded.label,
                  body = excluded.body, pos = excluded.pos`,
           [q.brain_kind, q.code, q.section_code, q.label, q.body, q.pos],
+        );
+      }
+      // Types come after the sections: a type's area must be a section. A type already used by a thing may
+      // not change its area or its kind: the database refuses it (migration 0016).
+      for (const t of config.types) {
+        await client.query(
+          `insert into thing_type (pack, key, label, plural, area, base)
+           values ($1, $2, $3, $4, $5, $6)
+           on conflict (pack, key) do update
+             set label = excluded.label, plural = excluded.plural,
+                 area = excluded.area, base = excluded.base`,
+          [t.pack, t.key, t.label, t.plural, t.area, t.base],
         );
       }
       for (const r of config.routes) {
@@ -122,6 +135,7 @@ export async function seed(
                (select count(*)::int from question)     as question,
                (select count(*)::int from model_route)  as model_route,
                (select count(*)::int from model_price)  as model_price,
+               (select count(*)::int from thing_type)   as thing_type,
                (select count(*)::int from budget)       as budget,
                (select count(*)::int from brain where kind = 'own') as own_brain`);
       await client.query("commit");
@@ -163,6 +177,14 @@ async function refuseHalfDone(client: pg.Client, config: Config): Promise<void> 
     for (const row of inDatabase.rows) {
       if (!inFiles.has(key(row))) extra.push(`${table} ${key(row)}`);
     }
+  }
+  const typesInFiles = new Set(config.types.map((t) => `${t.pack}/${t.key}`));
+  const typesInDatabase = await client.query<{ pack: string; key: string }>(
+    "select pack, key from thing_type order by pack, key",
+  );
+  for (const row of typesInDatabase.rows) {
+    if (!typesInFiles.has(`${row.pack}/${row.key}`))
+      extra.push(`thing_type ${row.pack}/${row.key}`);
   }
   if (extra.length > 0) {
     throw new Error(
