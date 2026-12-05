@@ -224,6 +224,8 @@ A transcript **file** goes through "Upload from the screen" with `doc_kind = tra
 | `POST /api/p/:token/unlock` with `{ code }` (no sign-in) | `200 { ok: true }` | `403 wrong_code` (one try is counted; ten lock the link). `423 locked`. `404` (the token is wrong, expired, revoked, or its Brain is archived) |
 | `GET /api/p/:token/page` with the code in the header `X-Share-Code` (no sign-in) | `200 { report, map, card }`. `report` is the link's own frozen room edition (`share_room_report()`), or `null`. `map` is a Map read made for the link: the things that are not people, level 2 or lower, under the share account. `card` is `{ title, tags, groups }` with the groups `shape`, `what` and `run` only (`share_card()`): never `who`, never `for_us`. Every open writes a `share_open` line. Money fields are `null`; there are none | `404`. `423 locked`. `403 wrong_code` |
 
+**The lock holds only if every guest request counts.** Every guest request, the unlock call and the page call alike, runs `share_unlock()` first, in a transaction of its own that commits also when the answer is `wrong`. A wrong code on the page call counts a try, like the unlock call. The answer of `share_unlock()` is how the handler tells the three refusals apart: `none` is `404`, `locked` is `423`, `wrong` is `403`. Only on `ok` does the request go on to read, in its own transaction. A handler that reads without asking first lets a guess go uncounted.
+
 The prospect's page `/p/<token>` asks for the code, then shows the report, the Map and the card. It is read only. The code is checked **inside** the database (`data.md`, "What a share link reads"), so a request that is wrong in any part reads nothing.
 
 ### Archive a Brain (C12)

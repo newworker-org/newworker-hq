@@ -406,8 +406,10 @@ end $$;
 
 -- "5 gün uzat": the link keeps its address, its token and its code; only its end moves, five days further than it
 -- stands (or than now, if it has already run out). An audit line says who and from when to when. A revoked link
--- cannot be extended. Runs as the access service, for the person who pressed the button.
-create function share_extend(of_link uuid, by_person uuid) returns timestamptz language plpgsql volatile
+-- cannot be extended. Called by the access service, for the person who pressed the button. It runs as its owner,
+-- because the access service has no right to write expires_at (see the column rights below): this is the only way
+-- the end of a link moves, and it always leaves its audit line.
+create function share_extend(of_link uuid, by_person uuid) returns timestamptz language plpgsql volatile security definer
   set search_path = pg_catalog, public, pg_temp as $$
 declare
   was timestamptz;
@@ -481,3 +483,12 @@ end $$;
 grant execute on function share_unlock(), share_room_report(), share_card() to hq_share;
 -- The access service makes the code, the link and the extension.
 grant execute on function share_extend(uuid, uuid) to hq_app;
+
+-- The access service may no longer write a share link at will. 0002 gave it update on every column; the counting
+-- of wrong codes (share_unlock) and the extension (share_extend, with its audit line) run as their owner, so the
+-- columns they write are not the access service's to write. What it keeps: revoked_at (a person revokes a link),
+-- sections, allow_flags, allow_answers and report_id (what the link shows; report_id is held by its own trigger).
+-- Not in the grant: id, brain_id, token_sha256, code_sha256, expires_at, tries, locked_at, created_by, created_at.
+-- Insert stays: the access service makes the link, its token and its code.
+revoke update on share_link from hq_app;
+grant update (revoked_at, sections, allow_flags, allow_answers, report_id) on share_link to hq_app;

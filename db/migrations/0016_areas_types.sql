@@ -88,12 +88,46 @@ alter table brain add constraint brain_own_has_no_pack check (kind <> 'own' or p
 grant update (pack) on brain to hq_app;
 
 -- A pack must exist: it has at least one type in thing_type. "core" is not a sector pack.
-create function brain_pack_known() returns trigger language plpgsql
+-- A pack may change, but never so that a thing is left with a type the Brain can no longer reach, and never so that
+-- one of the Brain's own types (in any state) takes the key of a type of the new pack (an own type may not shadow
+-- core or its pack: brain_type_fixed). It reads the Brain's things and own types, which a writer in another Brain's
+-- name cannot, so it runs as its owner, switches hq.all_brains on for its own reads (as thing_type_fixed does), puts
+-- it back, and looks at new.id only. The access service changes pack through its column right; the trigger runs the
+-- same for it.
+create function brain_pack_known() returns trigger language plpgsql security definer
   set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  lost   text;
+  taken  text;
 begin
   if new.pack is not null and (new.pack = 'core'
       or not exists (select from public.thing_type t where t.pack = new.pack)) then
     raise exception 'the pack "%" does not exist: a pack is a file in config/types/packs/', new.pack using errcode = 'HQ003';
+  end if;
+  if tg_op = 'UPDATE' and new.pack is distinct from old.pack then
+    perform set_config('hq.all_brains', 'on', true);
+    if old.pack is not null then
+      select string_agg(distinct x.type_key, ', ') into lost from public.thing x
+       where x.brain_id = new.id
+         and exists (select from public.thing_type t where t.pack = old.pack and t.key = x.type_key)
+         and not exists (select from public.thing_type c where c.pack = 'core' and c.key = x.type_key)
+         and not exists (select from public.brain_type o where o.brain_id = new.id and o.key = x.type_key
+                            and o.state in ('approved', 'retired'));
+    end if;
+    if new.pack is not null then
+      select string_agg(o.key, ', ') into taken from public.brain_type o
+       where o.brain_id = new.id and exists (select from public.thing_type t where t.pack = new.pack and t.key = o.key);
+    end if;
+    perform set_config('hq.all_brains', before, true);
+    if lost is not null then
+      raise exception 'the pack cannot change: things have types of the old pack that nothing else gives them (%)', lost
+        using errcode = 'HQ003';
+    end if;
+    if taken is not null then
+      raise exception 'the pack cannot change: the Brain''s own types take keys of the new pack (%)', taken
+        using errcode = 'HQ003';
+    end if;
   end if;
   return new;
 end $$;
@@ -108,7 +142,8 @@ create index thing_type_key on thing (brain_id, type_key) where type_key is not 
 -- An unknown key is refused. Then section_code is the type's area and kind is the type's base, whatever the writer said.
 -- Types are for company Brains: the areas of our own Brain are other sections that share some letters.
 -- When kind or section_code is changed on a thing that already has a type, the type sets them again, so they
--- cannot drift apart. That time a type that has been retired still counts (the thing was typed before).
+-- cannot drift apart. That time a type that has been retired still counts (the thing was typed before). A type that
+-- is only proposed never counts, at any time.
 -- Named "thing_a_type" so that it runs before thing_level and thing_merged_level, which read kind and section_code
 -- (triggers of one kind run in the order of their names).
 create function thing_type_apply() returns trigger language plpgsql
@@ -130,7 +165,7 @@ begin
   end if;
 
   select t.area, t.base into to_area, to_base from public.brain_type t
-   where t.brain_id = new.brain_id and t.key = new.type_key and (t.state = 'approved' or settled);
+   where t.brain_id = new.brain_id and t.key = new.type_key and (t.state = 'approved' or (settled and t.state = 'retired'));
   if not found and of_pack is not null then
     select t.area, t.base into to_area, to_base from public.thing_type t where t.pack = of_pack and t.key = new.type_key;
   end if;
@@ -191,6 +226,11 @@ declare
 begin
   if not exists (select from public.section s where s.brain_kind = 'company' and s.code = new.area) then
     raise exception 'the type "%": "%" is not an area of a company Brain', new.key, new.area using errcode = 'HQ003';
+  end if;
+  -- A Brain's own type may not shadow a key of core or of its own pack (the rule scripts/lib/config.ts holds for packs).
+  if exists (select from public.thing_type t where t.key = new.key
+              and (t.pack = 'core' or t.pack = (select b.pack from public.brain b where b.id = new.brain_id))) then
+    raise exception 'the type "%": a Brain''s own type may not take a key of core or of its pack', new.key using errcode = 'HQ003';
   end if;
   if tg_op = 'UPDATE' then
     if (old.key, old.area, old.base) is distinct from (new.key, new.area, new.base)
