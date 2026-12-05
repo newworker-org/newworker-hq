@@ -116,8 +116,8 @@ export interface Platform {
    */
   asks?: AskRunner | null;
   /**
-   * The teams of config/teams.yaml. Read on Node; a Worker reads no files, so there it is missing until the
-   * file is bundled, and the two team calls answer 503 teams_not_loaded.
+   * The teams of config/teams.yaml. Read from disk on Node; bundled into the Worker as text (src/worker.ts).
+   * Missing only in a test that gives none, and then the two team calls answer 503 teams_not_loaded.
    */
   teams?: Team[];
 }

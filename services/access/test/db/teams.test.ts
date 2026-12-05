@@ -10,6 +10,7 @@ import { addPerson, asOwner, harness, unique } from "./support.js";
 const WORKER_A = unique("ornek-wa");
 const WORKER_B = unique("ornek-wb");
 const WORKER_C = unique("ornek-wc");
+const WORKER_D = unique("ornek-wd");
 const KEY = unique("ornek-ekip");
 const step = (worker: string) => ({ id: worker, worker });
 const TEAMS: Team[] = [
@@ -34,6 +35,13 @@ const TEAMS: Team[] = [
     name: "Örnek üçüncü",
     starts_on: ["hand"],
     steps: [step(WORKER_C)],
+  },
+  {
+    key: `${KEY}-d`,
+    mark: "OD",
+    name: "Örnek dördüncü",
+    starts_on: ["hand"],
+    steps: [step(WORKER_D)],
   },
 ];
 
@@ -79,7 +87,8 @@ beforeAll(async () => {
     [brainSlug],
   );
   const brainId = brain[0]?.id ?? "";
-  // Worker A: 2 working, 1 waiting, 1 stopped, 1 done. Worker B: 1 running, 1 failed.
+  // Worker A: running, queued and waiting (a record-service follow-up) are all working; 1 stopped, 1 done.
+  // Worker B: 1 running, 1 failed.
   await task(WORKER_A, "running", "2002-03-01T10:00:00.001Z", brainId);
   await task(WORKER_A, "queued", "2002-03-02T10:00:00.002Z", null);
   await task(WORKER_A, "waiting", "2002-03-03T10:00:00.003Z", brainId);
@@ -105,7 +114,7 @@ describe("GET /api/teams", () => {
     }
   });
 
-  it("counts working, waiting for a person and stopped; a worker in two teams counts in both", async () => {
+  it("counts working (queued, running and waiting for the loop), waiting for a person and stopped; a worker in two teams counts in both", async () => {
     const reply = await as(founder, "/api/teams");
     expect(reply.status).toBe(200);
     const { teams } = teamsReply.parse(reply.json);
@@ -114,8 +123,8 @@ describe("GET /api/teams", () => {
       key: KEY,
       mark: "OE",
       name: "Örnek ekip",
-      working: 3,
-      waiting_for_person: 1,
+      working: 4,
+      waiting_for_person: 0,
       stopped: 1,
     });
     expect(teams[1]).toMatchObject({ working: 1, waiting_for_person: 0, stopped: 0 });
@@ -182,11 +191,46 @@ describe("GET /api/teams/:team/tasks", () => {
     expect(new Set(all).size).toBe(7);
   });
 
+  it("never cuts a page inside tasks made in one millisecond", async () => {
+    const at = (ms: string) => `2002-04-01T10:00:00.${ms}Z`;
+    await task(WORKER_D, "done", at("020"), null);
+    const group = [1, 2, 3, 4].map(() => task(WORKER_D, "done", at("010"), null));
+    await Promise.all(group);
+    await task(WORKER_D, "done", at("005"), null);
+    const walk = async (limit: number) => {
+      const seen: string[] = [];
+      let before = "";
+      for (let i = 0; i < 10; i++) {
+        const body = teamTasksReply.parse(
+          (await list(`?limit=${limit}${before}`, founder, `${KEY}-d`)).json,
+        );
+        seen.push(...body.tasks.map((t) => t.id));
+        if (body.next === null) break;
+        before = `&before=${body.next}`;
+      }
+      return seen;
+    };
+    for (const limit of [2, 3, 4, 6]) {
+      const seen = await walk(limit);
+      expect(seen, `limit ${limit}`).toHaveLength(6);
+      expect(new Set(seen).size, `limit ${limit}`).toBe(6);
+    }
+    // All of a page in one millisecond: the whole group comes, longer than the limit.
+    const first = teamTasksReply.parse(
+      (await list(`?limit=2&before=${at("020")}`, founder, `${KEY}-d`)).json,
+    );
+    expect(first.tasks).toHaveLength(4);
+    expect(first.next).toBe(at("010"));
+  });
+
   it("filters by a state, or by one of the three counts", async () => {
     const running = teamTasksReply.parse((await list("?state=running")).json);
     expect(running.tasks.map((t) => t.state)).toEqual(["running", "running"]);
     const working = teamTasksReply.parse((await list("?state=working")).json);
-    expect(working.tasks).toHaveLength(3);
+    expect(working.tasks).toHaveLength(4);
+    expect(working.tasks.map((t) => t.state)).toContain("waiting");
+    const person = teamTasksReply.parse((await list("?state=waiting_for_person")).json);
+    expect(person.tasks).toHaveLength(0);
     const stopped = teamTasksReply.parse((await list("?state=stopped")).json);
     expect(stopped.tasks).toHaveLength(1);
   });

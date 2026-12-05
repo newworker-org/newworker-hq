@@ -2,12 +2,14 @@
 // not knowledge tables: no Brain is named here, and the Brain of a task comes from its own row.
 //
 // A task belongs to a team when its worker is one of the team's steps. A worker that is a step of
-// two teams (reader, checker and matcher are) counts in both: its task shows in each team's window.
+// more than one team (checker is in three, reader and matcher in two) counts in each: its task shows in
+// every one of those teams' windows.
 //
 // Where a task stands, for the counts and the filter ("bucket"):
 //   stopped              state 'stopped' (a cap the money wrapper refused, or an archived Brain)
-//   waiting_for_person   state 'waiting', or a task not stopped and not failed with an open Bekleyen item
-//   working              state 'queued' or 'running', with no open item
+//   waiting_for_person   a task not stopped and not failed with an open queue_item (a Bekleyen item)
+//   working              state 'queued', 'running' or 'waiting', with no open item. State 'waiting' is NOT a
+//                        person: it is a record-service follow-up waiting for the loop to give it budget
 //   (done and failed tasks are in none of the three, unless an item is still open on a done one)
 // money: `cost_usd` is the sum of the task's steps, or null when the asker may not see money.
 
@@ -21,10 +23,9 @@ export const TASK_FILTERS: readonly string[] = [...TASK_STATES, ...TEAM_BUCKETS]
 
 const BUCKET = `case
     when t.state = 'stopped' then 'stopped'
-    when t.state = 'waiting' then 'waiting_for_person'
     when t.state <> 'failed' and exists (
       select 1 from queue_item q where q.task_id = t.id and q.state = 'open') then 'waiting_for_person'
-    when t.state in ('queued', 'running') then 'working'
+    when t.state in ('queued', 'running', 'waiting') then 'working'
   end`;
 
 export type TeamCounts = { working: number; waiting_for_person: number; stopped: number };
@@ -59,19 +60,7 @@ export type TeamTaskRow = {
   cost_usd: string;
 };
 
-/**
- * A team's tasks, newest first (by when the task was made: started_at), older than "before".
- * ended_at is the last step's moment for a task that is done, failed or stopped, else null.
- * "before" is compared in whole milliseconds, which is all the moment of a page says.
- */
-export async function teamTasks(
-  tx: Tx,
-  workers: string[],
-  page: { before: Date | null; limit: number; state: string | null },
-): Promise<TeamTaskRow[]> {
-  const isBucket = (TEAM_BUCKETS as readonly string[]).includes(page.state ?? "");
-  return tx.query<TeamTaskRow>(
-    `select t.id, t.worker, t.kind, t.state, b.slug as brain_slug, b.name as brain_name,
+const TASK_SQL = `select t.id, t.worker, t.kind, t.state, b.slug as brain_slug, b.name as brain_name,
             t.created_at as started_at,
             case when t.state in ('done', 'failed', 'stopped')
                  then coalesce(s.last_at, t.created_at) end as ended_at,
@@ -83,15 +72,59 @@ export async function teamTasks(
       where t.worker = any($1::text[])
         and ($2::timestamptz is null or date_trunc('milliseconds', t.created_at) < $2)
         and ($3::text is null or ($4::boolean = false and t.state = $3) or ($4::boolean and ${BUCKET} = $3))
+        and ($6::timestamptz is null or date_trunc('milliseconds', t.created_at) = $6)
       order by t.created_at desc, t.id desc
-      limit $5`,
-    [workers, page.before, page.state, isBucket, page.limit],
-  );
+      limit $5`;
+
+const ms = (d: Date) => d.getTime();
+
+/**
+ * Cuts a page at a millisecond. `rows` is read with one row more than the limit, to know whether there is
+ * more. Tasks made in one transaction share created_at, and "before" says only whole milliseconds, so a page
+ * must never end inside such a group: the next page (older than the last kept row's moment) would miss the
+ * rest of it. When the extra row shares the last row's millisecond, the trailing rows of that millisecond are
+ * dropped (the next page has them) and `next` is the last kept row's moment. `whole` is set when all the
+ * rows of the page share one millisecond: the caller must then read that whole group instead.
+ */
+export function cutPage(
+  rows: TeamTaskRow[],
+  limit: number,
+): { rows: TeamTaskRow[]; next: Date | null; whole: Date | null } {
+  const extra = rows[limit];
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  if (!extra || !last) return { rows: page, next: null, whole: null };
+  if (ms(extra.started_at) !== ms(last.started_at)) {
+    return { rows: page, next: last.started_at, whole: null };
+  }
+  const kept = page.filter((r) => ms(r.started_at) > ms(last.started_at));
+  const keptLast = kept.at(-1);
+  if (!keptLast) return { rows: page, next: null, whole: last.started_at };
+  return { rows: kept, next: keptLast.started_at, whole: null };
 }
 
-/** The page the call answers: rows as TaskLine, and "next" when the page is full. Money only when `money`. */
-export function taskLines(rows: TeamTaskRow[], limit: number, money: boolean) {
-  const last = rows.at(-1);
+/**
+ * A team's tasks, newest first (by when the task was made: started_at), older than "before".
+ * ended_at is the last step's moment for a task that is done, failed or stopped, else null.
+ * "before" is compared in whole milliseconds, which is all the moment of a page says. A page is never cut
+ * inside a group of tasks made in the same millisecond (see cutPage); a group bigger than the page is
+ * returned whole, and so may be longer than the limit.
+ */
+export async function teamTasks(
+  tx: Tx,
+  workers: string[],
+  page: { before: Date | null; limit: number; state: string | null },
+): Promise<{ rows: TeamTaskRow[]; next: Date | null }> {
+  const isBucket = (TEAM_BUCKETS as readonly string[]).includes(page.state ?? "");
+  const read = (limit: number | null, exact: Date | null) =>
+    tx.query<TeamTaskRow>(TASK_SQL, [workers, page.before, page.state, isBucket, limit, exact]);
+  const cut = cutPage(await read(page.limit + 1, null), page.limit);
+  if (cut.whole === null) return { rows: cut.rows, next: cut.next };
+  return { rows: await read(null, cut.whole), next: cut.whole };
+}
+
+/** The page the call answers: rows as TaskLine, and "next" when there is more. Money only when `money`. */
+export function taskLines(rows: TeamTaskRow[], next: Date | null, money: boolean) {
   return {
     tasks: rows.map((r) => ({
       id: r.id,
@@ -103,6 +136,6 @@ export function taskLines(rows: TeamTaskRow[], limit: number, money: boolean) {
       ended_at: r.ended_at?.toISOString() ?? null,
       cost_usd: money ? Number(r.cost_usd) : null,
     })),
-    next: rows.length === limit && last ? last.started_at.toISOString() : null,
+    next: next?.toISOString() ?? null,
   };
 }

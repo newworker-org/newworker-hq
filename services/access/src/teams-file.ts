@@ -3,8 +3,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CORE_SCHEMA, load } from "js-yaml";
-import { parseTeams, type Team } from "./teams.js";
+import { type Team, teamsFromText } from "./teams.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -21,6 +20,5 @@ export function readTeams(
   file: string = join(REPO_ROOT, "config", "teams.yaml"),
   workersFolder?: string,
 ): Team[] {
-  const raw = load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA });
-  return parseTeams(raw, cardNames(workersFolder));
+  return teamsFromText(readFileSync(file, "utf8"), cardNames(workersFolder));
 }

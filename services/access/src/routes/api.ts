@@ -227,13 +227,11 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (page === null || state === null || (state !== undefined && !TASK_FILTERS.includes(state))) {
       return c.json({ error: "bad_request" }, 400);
     }
-    const rows = await data.teamTasks(
+    const { rows, next } = await data.teamTasks(
       team.steps.map((s) => s.worker),
       { ...page, state: state ?? null },
     );
-    return c.json(
-      teamTasksReply.parse(taskLines(rows, page.limit, seesMoney(c.get("person").role))),
-    );
+    return c.json(teamTasksReply.parse(taskLines(rows, next, seesMoney(c.get("person").role))));
   });
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------

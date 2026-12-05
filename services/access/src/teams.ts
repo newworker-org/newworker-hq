@@ -1,7 +1,9 @@
 // A team is a file, config/teams.yaml (docs/contracts/api.md, "Teams and their window (C6)"): its
 // steps in flow order and the edges between them. This file checks it. It reads no file, so it
-// runs on the Worker as well as on Node; the file is read in ./teams-file.ts.
+// runs on the Worker as well as on Node; the file is read in ./teams-file.ts (Node) or bundled (the Worker).
 
+import { QUEUE_ITEM_KINDS } from "@hq/contracts";
+import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
 
 const KEY = /^[a-z][a-z0-9-]{0,23}$/;
@@ -15,8 +17,16 @@ const stepSchema = z.strictObject({
   planned: z.literal(true).optional(),
   /** A step the record service does, not a worker of the loop. It has no card here. */
   service: z.literal("record").optional(),
-  /** The step the work goes to next. Left out: the next step in the list; the last has none. */
-  next: z.string().regex(STEP_ID).optional(),
+  /**
+   * The step the work goes to next: always (a step id), or only when the condition holds. It points on, never
+   * back or at itself: only `loop` goes back. Left out: the next step in the list; the last has none.
+   */
+  next: z
+    .union([
+      z.string().regex(STEP_ID),
+      z.strictObject({ to: z.string().regex(STEP_ID), when: z.string().min(1) }),
+    ])
+    .optional(),
   /** Back to an earlier step, at most `limit` times. A number, or one number for each depth. */
   loop: z
     .strictObject({
@@ -51,8 +61,11 @@ export const teamsFileSchema = z.strictObject({ teams: z.array(teamSchema).min(1
 export type TeamStep = z.infer<typeof stepSchema> & { id: string };
 export type Team = Omit<z.infer<typeof teamSchema>, "steps"> & { steps: TeamStep[] };
 
-/** The workers a team may name: those with a card (and a name here for those that have none yet). */
+/** The workers a team may name: those with a card in workers/. */
 export type KnownWorkers = ReadonlySet<string>;
+
+/** The two steps the record service does (services/record): reading files into text, and fetching pages. */
+export const RECORD_SERVICE_WORKERS: readonly string[] = ["parser", "fetcher"];
 
 function dup(values: string[], what: string): void {
   const seen = new Set<string>();
@@ -62,8 +75,12 @@ function dup(values: string[], what: string): void {
   }
 }
 
-/** The file as text parsed by YAML, checked. A mistake throws with the file's name. */
-export function parseTeams(raw: unknown, known: KnownWorkers): Team[] {
+/**
+ * The file as text parsed by YAML, checked. A mistake throws with the file's name. `known` is the cards of
+ * workers/; where there is no folder to read (the Worker), leave it out: the check against the cards has
+ * then been made already, when the file was loaded by the build and by pnpm check.
+ */
+export function parseTeams(raw: unknown, known?: KnownWorkers): Team[] {
   const parsed = teamsFileSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error(`config/teams.yaml is not valid:\n${z.prettifyError(parsed.error)}`);
@@ -86,15 +103,24 @@ export function parseTeams(raw: unknown, known: KnownWorkers): Team[] {
       steps.map((s) => s.id),
       `${where}: step`,
     );
-    const ids = new Set(steps.map((s) => s.id));
     const position = new Map(steps.map((s, i) => [s.id, i]));
     for (const [i, s] of steps.entries()) {
-      if (s.service === undefined && s.planned !== true && !known.has(s.worker)) {
+      if (s.service !== undefined && !RECORD_SERVICE_WORKERS.includes(s.worker)) {
+        throw new Error(
+          `${where}: step ${s.id} is a record service step, but "${s.worker}" is not one of ${RECORD_SERVICE_WORKERS.join(", ")}`,
+        );
+      }
+      if (s.gate !== undefined && !(QUEUE_ITEM_KINDS as readonly string[]).includes(s.gate.item)) {
+        throw new Error(
+          `${where}: step ${s.id} has a gate item "${s.gate.item}", which is not a Queue item kind (${QUEUE_ITEM_KINDS.join(", ")})`,
+        );
+      }
+      if (known && s.service === undefined && s.planned !== true && !known.has(s.worker)) {
         throw new Error(
           `${where}: step ${s.id} names the worker "${s.worker}", which has no card in workers/ and is not marked planned: true`,
         );
       }
-      if (s.planned === true && known.has(s.worker)) {
+      if (known && s.planned === true && known.has(s.worker)) {
         throw new Error(
           `${where}: step ${s.id} is marked planned but "${s.worker}" has a card in workers/`,
         );
@@ -102,10 +128,19 @@ export function parseTeams(raw: unknown, known: KnownWorkers): Team[] {
       if (s.planned === true && s.service !== undefined) {
         throw new Error(`${where}: step ${s.id} is both planned and a record service step`);
       }
-      if (s.next !== undefined && !ids.has(s.next)) {
-        throw new Error(
-          `${where}: step ${s.id} has next "${s.next}", which is not a step of the team`,
-        );
+      if (s.next !== undefined) {
+        const next = typeof s.next === "string" ? s.next : s.next.to;
+        const at = position.get(next);
+        if (at === undefined) {
+          throw new Error(
+            `${where}: step ${s.id} has next "${next}", which is not a step of the team`,
+          );
+        }
+        if (at <= i) {
+          throw new Error(
+            `${where}: step ${s.id} has next "${next}", which is itself or an earlier step; only a loop goes back`,
+          );
+        }
       }
       if (s.loop !== undefined) {
         const to = position.get(s.loop.to);
@@ -127,4 +162,9 @@ export function parseTeams(raw: unknown, known: KnownWorkers): Team[] {
     }
     return { ...team, steps };
   });
+}
+
+/** The file's text, parsed and checked. With `known`, against the cards of workers/ as well. */
+export function teamsFromText(text: string, known?: KnownWorkers): Team[] {
+  return parseTeams(load(text, { schema: CORE_SCHEMA }), known);
 }

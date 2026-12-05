@@ -17,6 +17,9 @@
   // The "pg" driver needs it. It is on by default from 2026-08-04, and said out loud here.
   "compatibility_flags": ["nodejs_compat"],
 
+  // config/teams.yaml is imported as text by src/worker.ts: one source of the teams, for Node and the Worker.
+  "rules": [{ "type": "Text", "globs": ["**/*.yaml"], "fallthrough": true }],
+
   // Only our own address. No workers.dev address and no preview addresses: every way in goes
   // through Cloudflare Access on hq.newworker.site.
   "routes": [{ "pattern": "hq.newworker.site", "custom_domain": true }],
