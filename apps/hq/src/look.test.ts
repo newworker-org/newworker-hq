@@ -303,13 +303,14 @@ describe("the source", () => {
     // The approved Ask look (preview 2): yellow only for alive or needs-you (the working sign's moving point), never on a finished
     // answer, so the proof line and the on-state of Sakla and İşaretle are no longer yellow. Listed
     // by line, so one more yellow anywhere, in any file or folder, fails here.
-    // Frame round 3 adds three: our own Brain's live square in the Brain bar and in the Brain menu
-    // (alive), and the yellow corner of the company card drawing (the approved drawing, call 3).
+    // Frame round 3 adds three: our own Brain's live square (now only in the picker, B1a), and the
+    // yellow corner of the company card drawing (the approved drawing, call 3). B1a adds the small
+    // square on a team's mark in the rail while one of its agents works (alive).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
-      "frame/BrainBar.tsx:61",
-      "frame/BrainBar.tsx:72",
-      "frame/BrainBar.tsx:123",
+      "frame/BrainBar.tsx:40",
+      "frame/Picker.tsx:208",
+      "shell/FrameRail.tsx:109",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
@@ -319,7 +320,7 @@ describe("the source", () => {
   it("shades no token by opacity, except the one scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      "places/NewBrain.tsx:97",
+      "places/NewBrain.tsx:106",
     ]);
   });
 

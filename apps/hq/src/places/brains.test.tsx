@@ -98,16 +98,16 @@ describe("one Brain", () => {
     // A company Brain without a phase is drawn as a public Brain: the chip and the public tabs.
     expect(screen.getByText("Dış Beyin")).toBeTruthy();
     expect(
-      within(screen.getByRole("navigation", { name: "Beynin sekmeleri" }))
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Harita", "Rapor", "Kaynaklar", "Paylaş"]);
+      within(screen.getByRole("navigation", { name: "Yerler" }))
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(["Harita", "Geçmiş"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
-    // Inside a Brain the row of places marks Beyinler.
+    // Inside a Brain the row of places is the Brain's, and it marks Harita.
     expect(
       within(screen.getByRole("banner"))
-        .getByRole("link", { name: "Beyinler" })
+        .getByRole("link", { name: "Harita" })
         .getAttribute("aria-current"),
     ).toBe("page");
   });
@@ -128,7 +128,11 @@ describe("one Brain", () => {
     await headingIs("Not found");
     // Only what the frame asks on every page: who is there, and the strip's feed. Nothing about a
     // Brain.
-    expect(calls.map((c) => c.call).sort()).toEqual(["GET /api/live", "GET /api/me"]);
+    expect(calls.map((c) => c.call).sort()).toEqual([
+      "GET /api/live",
+      "GET /api/me",
+      "GET /api/teams",
+    ]);
   });
 
   it("a reply that does not fit the contract is not drawn, and Try again asks again", async () => {
@@ -140,6 +144,7 @@ describe("one Brain", () => {
     expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
     expect(h1()).toBe("Beyin");
     expect(screen.queryByText("Identity")).toBeNull();
+    // The bar waits for the Brain too: its name is not drawn from a reply that does not fit.
     expect(screen.queryByText("Örnek Danışmanlık")).toBeNull();
     replies["GET /api/brains/ornek-danismanlik"] = [200, sample.brain];
     await user.click(screen.getByRole("button", { name: "YENİDEN DENE" }));

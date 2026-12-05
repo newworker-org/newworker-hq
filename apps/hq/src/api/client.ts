@@ -26,6 +26,7 @@ import {
   slug as slugShape,
   startersReply,
   stepsReply,
+  teamsReply,
   turnsReply,
   uploadReply,
 } from "@hq/contracts";
@@ -119,6 +120,9 @@ export const api = {
   live: (after: string | null) =>
     ask(liveReply, after !== null && LIVE_CURSOR.test(after) ? `/live?after=${after}` : "/live"),
   month: () => ask(monthReply, "/month"),
+  // The teams and what each holds now (contract C6). The route comes with the teams task: until it
+  // does, the call fails and the bar and the rail leave the numbers out.
+  teams: () => ask(teamsReply, "/teams"),
   // Ask: the list of conversations and one conversation's turn lines (docs/contracts/api.md).
   conversations: async (slug: string) => {
     if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);

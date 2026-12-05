@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Measures the real page in Chrome: from 1600 px the page middle does not move when the panel
+// Measures the real page in Chrome: from 1648 px the page middle does not move when the panel
 // opens, on every page (Home, a Brain, Brains, Live). jsdom has no layout, so this builds the app,
 // serves it from memory with the app's test fixtures, and drives headless Chrome over its debug
 // port. It is skipped, and says so, where there is no Chrome (CHROME, or google-chrome).
@@ -159,9 +159,9 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
   // page middle, so only the pages with one are measured here.
   const pages = ["/brains", "/live"];
   const widths: [number, number][] = [
-    [1600, 0],
+    [1648, 48],
     [1920, 320],
-    [2560, 696],
+    [2560, 720],
   ];
 
   for (const path of pages) {
@@ -191,5 +191,49 @@ describe.skipIf(!has)("the page middle in Chrome", () => {
         expect(panel).toBeGreaterThanOrEqual(left + 1168);
       }, 20_000);
     }
+  }
+
+  // Sabit: the rail is 220 px and the frame carries --rail-w. From 1648 to 1820 px the middle must not
+  // narrow by more than the panel needs, and its left edge stays where it was.
+  const pinned: [number, number, number][] = [
+    [1648, 220, 996],
+    [1700, 220, 1048],
+    [1820, 220, 1168],
+    [1920, 320, 1168],
+    [2560, 806, 1168],
+  ];
+  for (const [width, left, opened] of pinned) {
+    it(`pinned rail, /brains at ${width} px: left edge ${left}, 1168 closed, ${opened} with the panel open`, async () => {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height: 900,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await send("Page.navigate", { url: `${base}/brains` });
+      await sleep(800);
+      await run(`localStorage.setItem("hq.rail", "pin")`);
+      await send("Page.navigate", { url: `${base}/brains` });
+      await sleep(1500);
+      try {
+        expect(
+          await run(
+            `getComputedStyle(document.querySelector('[data-panel]')).getPropertyValue('--rail-w')`,
+          ),
+        ).toBe("220px");
+        expect(JSON.parse(String(await measure()))).toEqual([[left, 1168]]);
+        await open();
+        expect(await run(`document.querySelector('aside').getAttribute('data-open')`)).toBe("true");
+        const after = JSON.parse(String(await measure())) as number[][];
+        expect(after).toEqual([[left, opened]]);
+        // The panel does not lie on the page.
+        const panel = Number(
+          await run(`Math.round(document.querySelector('aside').getBoundingClientRect().left)`),
+        );
+        expect(panel).toBeGreaterThanOrEqual(left + opened);
+      } finally {
+        await run(`localStorage.removeItem("hq.rail")`);
+      }
+    }, 20_000);
   }
 });

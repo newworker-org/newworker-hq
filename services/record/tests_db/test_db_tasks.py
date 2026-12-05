@@ -1,4 +1,4 @@
-"""Taking tasks: the login, the lease, two runners, a lease that runs out, the stub fetcher,
+"""Taking tasks: the login, the lease, two runners, a lease that runs out,
 the limit on takes, a person who stops a task, an error of our own, and a runner that stops.
 Signed in as hq_record."""
 
@@ -119,20 +119,6 @@ async def test_a_task_that_wakes_later_and_other_workers_tasks_are_left(h: Harne
     reader = await h.task(brain, None, worker="reader", input={})
     assert await h.data.take_task(30) is None
     assert (await task_row(reader))["state"] == "queued"
-
-
-@in_db
-async def test_a_fetcher_task_fails_and_says_fetching_is_not_built(h: Harness) -> None:
-    brain = await h.brain()
-    task_id = await h.task(brain, None, worker="fetcher", input={})
-    assert await h.runner().run_once()
-    row = await task_row(task_id)
-    assert (row["state"], row["handover"]) == ("failed", "Fetching is not built yet.")
-    steps = await steps_of(task_id)
-    assert [(s["worker"], s["verb"], s["state"], s["error"]) for s in steps] == [
-        ("fetcher", "failed", "failed", "fetching is not built yet")
-    ]
-    assert await beat_of(task_id) is None
 
 
 @in_db

@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { sampleMap } from "../map/sample.js";
 import * as sample from "../test/fixtures.js";
 import {
   everShown,
@@ -145,8 +146,10 @@ describe("signing out from the menu", () => {
 
 describe("the frame", () => {
   const places = [
-    ["/", "Örnek Şirket", "Bugün · HQ", "Bugün"],
-    ["/?x=1", "Örnek Şirket", "Bugün · HQ", "Bugün"],
+    ["/", "Örnek Şirket", "Harita · HQ", "Harita"],
+    ["/?x=1", "Örnek Şirket", "Harita · HQ", "Harita"],
+    ["/map", "Örnek Şirket", "Harita · HQ", "Harita"],
+    ["/today", "Bugün", "Bugün · HQ", "Bugün"],
     ["/brains", "Brains", "Brains · HQ", "Beyinler"],
     ["/brains/", "Brains", "Brains · HQ", "Beyinler"],
     ["/live", "Live", "Live · HQ", "Geçmiş"],
@@ -177,14 +180,15 @@ describe("the frame", () => {
     },
   );
 
-  it("the bar's row of places is frame round 3's five, at 56 px; search and the person on the right", async () => {
+  it("the bar's row of places is newworker's six, at 44 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
-    expect(banner.className).toContain("h-14");
+    expect(banner.firstElementChild?.className).toContain("h-bar");
     const nav = within(within(banner).getByRole("navigation", { name: "Yerler" }));
     expect(nav.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Bugün", "/"],
+      ["Bugün", "/today"],
       ["Beyinler", "/brains"],
+      ["Harita", "/map"],
       ["Ekipler", "/teams"],
       ["Geçmiş", "/live"],
       ["Kurallar", "/rules"],
@@ -244,16 +248,18 @@ describe("the frame", () => {
   });
 });
 
+const f = (n: number) => n.toLocaleString("tr-TR");
+
 describe("Home", () => {
-  it("is our own Brain, with the live square and the Map's health line", async () => {
+  it("is our own Brain, with the Map's counts in the bar", async () => {
     open("/");
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
-    expect(screen.getByRole("img", { name: "Çalışıyor" })).toBeTruthy();
+    // The counts are in the bar (frame/Counts.tsx), from the Map's totals.
     await waitFor(() =>
-      expect(document.querySelector("[data-health]")?.textContent).toMatch(
-        /^[\d.]+ bilgi · [\d.]+ bağ · [\d.]+ boşluk$/,
+      expect(document.querySelector("[data-counts]")?.textContent).toBe(
+        `${f(sampleMap.total.claims)} bilgi · ${f(sampleMap.total.ties)} bağ · ${f(sampleMap.total.holes)} boşluk`,
       ),
     );
     // Task C3a: the Brain header is Turkish. Page 5a: Home shows our Brain's Map.
@@ -265,13 +271,13 @@ describe("Home", () => {
     const others = sample.brains.filter((b) => b.kind !== "own");
     open("/", { ...signedIn, "GET /api/brains": [200, { brains: others }] });
     expect(await screen.findByText("Kendi Beynimiz henüz burada değil.")).toBeTruthy();
-    await headingIs("Bugün");
+    await headingIs("Harita");
   });
 
   it("has its heading while it waits, and Try again asks again", async () => {
     const { user, replies, count } = open("/", { ...signedIn, "GET /api/brains": [500, "no"] });
     expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
-    await headingIs("Bugün");
+    await headingIs("Harita");
     replies["GET /api/brains"] = [200, { brains: sample.brains }];
     await user.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
     await waitFor(() =>
