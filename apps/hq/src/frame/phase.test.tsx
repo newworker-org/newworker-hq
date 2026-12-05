@@ -2,7 +2,7 @@
 // for ticks or a move yet (api.md, Phase 3), so these tests give the panel a source of their own.
 
 import type { BrainCard, Phase } from "@hq/contracts";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -183,19 +183,18 @@ describe("the phase panel", () => {
     expect(within(win).getByRole("button", { name: "Faz seç" })).toBeTruthy();
   });
 
-  it("with no call to write, the list is read only and says why: no box, no move", async () => {
-    const { user, win } = await panel(<Harness phase="P1" writable={false} />);
-    expect(within(win).getByText(/servis çağrısı daha yok/)).toBeTruthy();
-    expect(
-      within(win)
-        .getByRole("checkbox", { name: "Sipariş formu imzalandı" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
-    await user.click(within(win).getByRole("button", { name: "Eksikle geç…" }));
-    const sure = await screen.findByRole("dialog", { name: /P1 Görüşüldü → P2 Açıldı/ });
-    expect(within(sure).getByRole("button", { name: "Yine de geç" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+  it("with no call to read ticks and to move, only the squares and the name are drawn: no control that does nothing", () => {
+    render(<Harness phase="P1" writable={false} />);
+    expect(document.querySelector("[data-phase=P1]")?.textContent).toBe("P1 Görüşüldü");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Sıradaki|hazır|Eksikle|Faz seç|sistem henüz/);
+  });
+
+  it("a source that can tick but not move still draws only the squares", () => {
+    render(<PhaseBits brain={brain("P2")} source={{ ticks: {}, tick: vi.fn() }} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(document.querySelector("[data-phase=P2]")).toBeTruthy();
   });
 });
 
@@ -217,7 +216,8 @@ describe("in the app: phases and the card by scope", () => {
     const counts = await bar().findByRole("list", { name: "Kart alanları" });
     expect(counts.textContent).toMatch(/Bulundu \d+Bizden \d+Onaylı \d+/);
     expect(document.querySelector("[data-phase]")?.textContent).toBe("P3 Yükleniyor");
-    expect(bar().getByRole("button", { name: /^Sıradaki:/ })).toBeTruthy();
+    // The service has no call for ticks or a move, so no line and no button: only the squares.
+    expect(bar().queryByRole("button", { name: /^Sıradaki:/ })).toBeNull();
   });
 
   it("the card is on screen at every width: it is not in the part that goes into the menu", async () => {
@@ -244,7 +244,7 @@ describe("in the app: phases and the card by scope", () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
     expect(document.querySelector("[data-phase]")?.textContent).toBe("P1 Görüşüldü");
-    expect(await bar().findByRole("button", { name: /^Sıradaki: Sipariş formu/ })).toBeTruthy();
+    expect(bar().queryByRole("button", { name: /^Sıradaki/ })).toBeNull();
   });
 
   it("our own Brain has no phase and no card", async () => {
@@ -252,14 +252,5 @@ describe("in the app: phases and the card by scope", () => {
     await headingIs("Örnek Şirket");
     expect(document.querySelector("[data-phase]")).toBeNull();
     expect(bar().queryByRole("button", { name: "Şirket kartı" })).toBeNull();
-  });
-
-  it("the panel opens from the bar on a press, and a Brain whose service has no write says so", async () => {
-    const { user } = open("/brains/ornek-tekstil", replies);
-    await headingIs("Örnek Tekstil");
-    await user.click(await bar().findByRole("button", { name: /^Sıradaki:/ }));
-    const win = await screen.findByRole("dialog", { name: /P3 Yükleniyor → P4 Sınanıyor/ });
-    expect(within(win).getByText(/servis çağrısı daha yok/)).toBeTruthy();
-    await waitFor(() => expect(within(win).getAllByRole("checkbox")).toHaveLength(1));
   });
 });

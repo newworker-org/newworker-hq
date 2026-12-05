@@ -10,11 +10,17 @@
 // lets go. Under 760 px the deck is a sheet from the bar to the strip. The feed asks only while the
 // tab is in view (liveFeed.tsx).
 
-import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { meQuery } from "../api/queries.js";
+import { scopeSlug } from "../frame/scope.js";
+import { useView } from "../frame/View.js";
 import { stepWords, workerWord } from "../ui/words.js";
 import { Deck, hour, RUNNING_MS } from "./Deck.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
+import { glide } from "./room.js";
 import { useZone } from "./zone.js";
 
 export { hour, RUNNING_MS };
@@ -52,8 +58,24 @@ function useRunning(newest: LiveStep | undefined): boolean {
   return at !== null && now - at < RUNNING_MS;
 }
 
-export function Strip() {
+/**
+ * What the strip and the deck show. In a customer's Onlar view they are that customer's own: only the
+ * steps of the Brain on screen, never another Brain's names or work.
+ */
+function useShown(): readonly LiveStep[] | undefined {
   const { steps } = useLiveState();
+  const path = useLocation({ select: (l) => l.pathname });
+  const ownSlug = useQuery(meQuery).data?.own_brain?.slug;
+  const slug = scopeSlug(path, ownSlug);
+  const [view] = useView(slug);
+  return useMemo(
+    () => (slug !== null && view === "their" ? steps?.filter((s) => s.brain_slug === slug) : steps),
+    [steps, slug, view],
+  );
+}
+
+export function Strip() {
+  const steps = useShown();
   const { pin } = useKeyboard();
   const [mode, setMode] = useZone("deck");
   const pinned = mode === "pin";
@@ -64,8 +86,22 @@ export function Strip() {
   const running = useRunning(newest);
   const grown = pinned || pointed;
 
-  // While pinned, Esc lets go of it (keyboard.tsx puts pins before the panel in the Esc order).
-  useEffect(() => (pinned ? pin(() => setMode("tuck")) : undefined), [pinned, pin, setMode]);
+  // Esc lets go of a deck the pointer has grown. A deck kept Sabit is a choice that stays: Esc never
+  // takes it back (keyboard.tsx puts pins before the panel in the Esc order).
+  const hover = pointed && !pinned;
+  useEffect(() => (hover ? pin(() => setPointed(false)) : undefined), [hover, pin]);
+
+  // Sabit and Gizli change while the deck is grown: the page above takes or gives the room over
+  // --nw-panel, not in one frame (room.ts).
+  const deck = useRef<HTMLDivElement>(null);
+  const spacer = useRef<HTMLDivElement>(null);
+  const was = useRef(pinned);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = pinned;
+    if (before === pinned || matchMedia?.("(max-width: 759px)").matches) return;
+    glide(spacer.current, pinned ? "take" : "give", deck.current?.offsetHeight ?? 0, "y");
+  }, [pinned]);
   useEffect(() => () => clearTimeout(rest.current), []);
 
   return (
@@ -84,7 +120,9 @@ export function Strip() {
           edge at every width: where the panel lies over the page there is no room left. Sabit, it
           stands in the column above the strip and takes its room (the same height, 8 rows and a
           line). Under 760 px it is a sheet from the bar to the strip. */}
+      <div ref={spacer} aria-hidden="true" data-spacer="" className="flex-none" />
       <div
+        ref={deck}
         data-grown={grown}
         className={`overflow-hidden border-grey-2 bg-night transition-[height] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none max-rail:fixed max-rail:inset-x-0 max-rail:top-(--bar-h) max-rail:bottom-row max-rail:z-20 ${
           pinned

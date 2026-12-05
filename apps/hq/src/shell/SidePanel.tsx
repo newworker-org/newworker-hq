@@ -13,6 +13,7 @@ import { DetailsView, ProofView } from "../ask/Proof.js";
 import { Tip } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
 import { type PanelEntry, usePanel } from "./panel.js";
+import { glide } from "./room.js";
 import { ZoneButton } from "./ZoneButton.js";
 import { useZone } from "./zone.js";
 
@@ -54,6 +55,31 @@ export function SidePanel() {
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => (peek ? pin(() => setPeek(false)) : undefined), [peek, pin]);
+
+  // What the panel opens with when it is let in from the edge: where it was, or Sor, the question.
+  const letIn = () => {
+    if (current === null) openPanel("conversation", { text: "" });
+    else reopen();
+  };
+  // Sabitle while the panel lies over the page from a rest on the edge: it stays, now as a column.
+  // The mode is the zone button's to change (it is in the header of every kind); this follows it.
+  useEffect(() => {
+    if (mode === "pin" && peek) {
+      setPeek(false);
+      if (!open) letIn();
+    }
+  });
+  // Sabit and Gizli change while the panel is open: the page beside it takes or gives the room
+  // over --nw-panel, not in one frame (room.ts).
+  const aside = useRef<HTMLElement>(null);
+  const spacer = useRef<HTMLDivElement>(null);
+  const was = useRef(mode);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = mode;
+    if (before === mode || !open || !matchMedia?.("(min-width: 1024px)").matches) return;
+    glide(spacer.current, mode === "pin" ? "take" : "give", aside.current?.offsetWidth ?? 0, "x");
+  }, [mode, open]);
   const scroller = useRef<HTMLDivElement>(null);
   // Where each thing the panel showed was scrolled to, by the entry's own id.
   const places = useRef(new Map<number, number>());
@@ -74,12 +100,14 @@ export function SidePanel() {
   // The conversation has its own header and field. On the Ask page the page is the conversation,
   // so the panel does not hold a second one there.
   const onAsk = useLocation({ select: (l) => l.pathname }) === "/ask";
-  const talk = current?.kind === "conversation";
+  const tucked = mode === "tuck";
+  // Tucked and let in from the edge with nothing before it, the panel is Sor: the question, not an empty box.
+  const waiting = tucked && peek && !open && current === null;
+  const talk = current?.kind === "conversation" || waiting;
   const before = state.back.at(-1);
   // Sabit and open: a column that takes its room (from 1024 px). Gizli: it never takes room; open or
   // peeking, it lies over the page and slides from its own edge. Closed, it still holds what it
   // showed, out of sight and out of the tab order.
-  const tucked = mode === "tuck";
   const showing = open || (tucked && peek);
   const place = showing
     ? tucked
@@ -92,29 +120,32 @@ export function SidePanel() {
 
   return (
     <>
-      {/* The handle: a thin line on the right edge while the panel is not showing. A rest of the pointer
-          slides the panel over the page (Gizli only); a press opens it, kept (Sabit). */}
+      {/* The handle: a thin 4 px column at the right edge of the row while the panel is not showing, so it
+          never lies over the page's scrollbar or the pinned deck. A rest of the pointer slides the panel
+          over the page (Gizli only); a click opens it, kept (Sabit); a tap on a touch screen only opens it. */}
       {!showing && (
         <button
           type="button"
           data-handle=""
-          aria-label="Yan panelin kenarı"
+          aria-label="Yan paneli aç"
           onPointerEnter={(e) => tucked && e.pointerType !== "touch" && later(true, SIDE_REST_MS)}
           onPointerLeave={() => clearTimeout(timer.current)}
-          onClick={() => {
+          onClick={(e) => {
             clearTimeout(timer.current);
-            setMode("pin");
+            const touch = (e.nativeEvent as PointerEvent).pointerType === "touch";
+            if (!touch) setMode("pin");
             setPeek(false);
             // Sor is what the side is for: with nothing shown before, it opens the conversation.
-            if (current === null) openPanel("conversation", { text: "" });
-            else reopen();
+            letIn();
           }}
-          className="group fixed top-(--bar-h) right-0 bottom-row z-10 w-3 cursor-pointer outline-none -outline-offset-2 focus-visible:outline-1"
+          className="group relative z-10 w-1 flex-none cursor-pointer self-stretch outline-none -outline-offset-2 focus-visible:outline-1"
         >
           <i className="absolute inset-y-0 right-0 block w-1 bg-grey-2 transition-colors duration-(--nw-fast) ease-(--nw-ease) group-hover:bg-grey-4" />
         </button>
       )}
+      <div ref={spacer} aria-hidden="true" data-spacer="" className="hidden flex-none side:block" />
       <aside
+        ref={aside}
         aria-label="Yan panel"
         aria-hidden={!showing}
         inert={!showing}
@@ -125,6 +156,11 @@ export function SidePanel() {
           if (tucked && !open && e.pointerType !== "touch") later(false, SIDE_LEAVE_MS);
         }}
         onPointerEnter={() => tucked && clearTimeout(timer.current)}
+        // Kapat (here or in the conversation's own header) lets go of a panel that only lies over the page.
+        onClickCapture={(e) => {
+          const kapat = "button[aria-label='Kapat'],button[aria-label='Paneli kapat']";
+          if (peek && (e.target as Element).closest(kapat)) setPeek(false);
+        }}
         className={`top-(--bar-h) right-0 bottom-row w-panel max-w-full flex-none overflow-hidden outline-none border-l border-grey-2 bg-grey-1 transition-[width,translate] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none max-rail:w-screen ${frame} ${place}`}
       >
         <div className="flex h-full w-panel max-w-[100vw] flex-col max-rail:w-screen">
@@ -149,7 +185,10 @@ export function SidePanel() {
                 <ZoneButton zone="side" />
                 <button
                   type="button"
-                  onClick={close}
+                  onClick={() => {
+                    setPeek(false);
+                    close();
+                  }}
                   aria-label="Paneli kapat"
                   className="group relative flex h-[29px] cursor-pointer items-center gap-2 border-l border-grey-2 px-pad text-grey-6 -outline-offset-2 hover:bg-grey-2"
                 >

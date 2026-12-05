@@ -4,8 +4,10 @@
 // deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
 //
 // What the screen can read and write is a PhaseSource. The service has no call for ticks or for a
-// move yet (docs/contracts/api.md, "Phase 3"), so the app's source is empty: the list shows, and
-// the controls that would write say why they are closed. A source with `tick` and `move` opens them.
+// move yet (docs/contracts/api.md, "Phase 3"), so the app's source is empty. A control that does
+// nothing is never drawn (design/README.md 9a): with no source the bar shows the six squares and the
+// phase's name as plain text, and nothing else. The panel, the line, the boxes, the picker and the
+// move appear only when the source has both `tick` and `move`.
 
 import { Dialog } from "@base-ui/react/dialog";
 import type { BrainCard, Phase } from "@hq/contracts";
@@ -27,9 +29,9 @@ import {
 
 export type PhaseSource = {
   ticks: Ticks;
-  /** Hand tick on or off. Absent while the service has no call for it. */
+  /** Hand tick on or off. Absent while the service has no call for it (then nothing of the panel is drawn). */
   tick?: (item: GateItem, on: boolean) => void | Promise<void>;
-  /** The move, with the items it leaves open. Absent while the service has no call for it. */
+  /** The move, with the items it leaves open. Absent while the service has no call for it (then nothing of the panel is drawn). */
   move?: (to: Phase, skipped: GateItem[]) => void | Promise<void>;
 };
 
@@ -93,9 +95,8 @@ function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
           type="checkbox"
           id={`gate-${item.id}`}
           checked={done}
-          disabled={source.tick === undefined}
           onChange={(event) => void source.tick?.(item, event.target.checked)}
-          className="size-3 flex-none cursor-pointer self-center accent-paper disabled:cursor-default"
+          className="size-3 flex-none cursor-pointer self-center accent-paper"
         />
       )}
       <span className="min-w-0 flex-1">
@@ -157,9 +158,6 @@ function Confirm({
           )}
           {note && <p className="mt-3 text-grey-6">{note}</p>}
           {back && <p className="mt-3 text-grey-6">Hiçbir şey silinmez.</p>}
-          {source.move === undefined && (
-            <p className="mt-3 text-grey-5">Geçiş için servis çağrısı daha yok.</p>
-          )}
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" className={button} onClick={() => onClose(false)}>
               Vazgeç
@@ -167,7 +165,6 @@ function Confirm({
             <button
               type="button"
               className={main}
-              disabled={source.move === undefined}
               onClick={async () => {
                 await source.move?.(to, missing);
                 onClose(true);
@@ -198,7 +195,6 @@ function Panel({
   const missing = missingOf(phase, source.ticks);
   const [picking, setPicking] = useState(false);
   const [to, setTo] = useState<Phase | null>(null);
-  const write = source.tick === undefined && source.move === undefined;
   return (
     <>
       <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -228,11 +224,6 @@ function Panel({
                     <Item key={item.id} item={item} source={source} />
                   ))}
                 </ul>
-              )}
-              {write && (
-                <p className="mt-2 text-grey-5">
-                  İşaretler ve geçiş için servis çağrısı daha yok: liste yalnız okunur.
-                </p>
               )}
             </div>
             {picking && (
@@ -291,13 +282,15 @@ function Panel({
 
 /**
  * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "P2'ye hazır"), which opens
- * the panel. Only newworker's own view draws it: the caller does not call it in Onlar.
+ * the panel. Only newworker's own view draws it: the caller does not call it in Onlar. Without a
+ * source that can tick and move, only the squares and the name are drawn.
  */
 export function PhaseBits({ brain, source }: { brain: BrainCard; source?: PhaseSource }) {
   const fromContext = useContext(SourceContext);
   const use = source ?? fromContext;
   const [open, setOpen] = useState(false);
   if (brain.phase === null) return null;
+  if (use.tick === undefined || use.move === undefined) return <PhaseSquares phase={brain.phase} />;
   const phased = { ...brain, phase: brain.phase };
   return (
     <div className="flex min-w-0 flex-none items-center gap-3">

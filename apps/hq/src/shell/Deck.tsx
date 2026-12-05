@@ -1,13 +1,15 @@
-// The deck: the strip pulled up. Three tabs, each a list read from what the service already gives.
-//   Şimdi     the newest steps of /api/live; the count is the tasks that took a step in the last
-//             RUNNING_MS (a task that is working now)
-//   Sırada    waiting for its turn. The queue has no read the screen can ask yet (GET /api/queue is
-//             in the contract, not in the service): the tab says so and shows no number.
-//   Sorunlar  the steps of /api/live that failed or were blocked, newest first. A step carries
+// The deck: the strip pulled up. Tabs, each a list read from what the service already gives.
+//   Şimdi     one row for each task that took a step in the last RUNNING_MS (a task that is working
+//             now), showing that task's newest step; the count is the number of rows
+//   Sorunlar  the steps of /api/live that failed or were blocked, newest first, without the ones the
+//             same task has since done again (a step that failed and was tried again is not a problem).
+//             It reads only the latest lines the feed keeps, so it carries no count. A step carries
 //             its verb and its state, not a reason in words: the line says what it knows.
-// Nothing here is invented: a list with no source says so in one line.
+//   Sırada    (waiting for its turn) is left out until the screen has a read for the queue (GET
+//             /api/queue is in the contract, not in the service). No tab, no number, nothing invented.
+// Left and right arrows, Home and End move between the tabs.
 
-import { useId, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { stepWords, workerWord } from "../ui/words.js";
 import type { LiveStep } from "./liveFeed.js";
 import { ZoneButton } from "./ZoneButton.js";
@@ -47,19 +49,61 @@ function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
 
 const TABS = [
   ["now", "Şimdi"],
-  ["queue", "Sırada"],
   ["stops", "Sorunlar"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
+/** The newest step of each task that took a step within RUNNING_MS. `steps` is newest first. */
+export function workingNow(steps: readonly LiveStep[], now: number): LiveStep[] {
+  const seen = new Set<string>();
+  const rows: LiveStep[] = [];
+  for (const step of steps) {
+    if (now - new Date(step.at).getTime() >= RUNNING_MS || seen.has(step.task_id)) continue;
+    seen.add(step.task_id);
+    rows.push(step);
+  }
+  return rows;
+}
+
+/** The steps that failed or were blocked and that the same task has not done again since. Newest first. */
+export function stopped(steps: readonly LiveStep[]): LiveStep[] {
+  const doneAgain = new Map<string, number>();
+  for (const step of steps) {
+    if (step.state === "ok")
+      doneAgain.set(step.task_id, Math.max(doneAgain.get(step.task_id) ?? 0, step.seq));
+  }
+  return steps.filter(
+    (s) =>
+      (s.state === "failed" || s.state === "blocked") && (doneAgain.get(s.task_id) ?? 0) < s.seq,
+  );
+}
+
 export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; now?: number }) {
   const [tab, setTab] = useState<Tab>("now");
   const id = useId();
-  const working = new Set(
-    steps.filter((s) => now - new Date(s.at).getTime() < RUNNING_MS).map((s) => s.task_id),
-  ).size;
-  const stops = steps.filter((s) => s.state === "failed" || s.state === "blocked");
-  const count: Record<Tab, number | null> = { now: working, queue: null, stops: stops.length };
+  const list = useRef<HTMLDivElement>(null);
+  const working = workingNow(steps, now);
+  const stops = stopped(steps);
+  const count: Record<Tab, number | null> = { now: working.length, stops: null };
+  const move = (event: KeyboardEvent) => {
+    const at = TABS.findIndex(([key]) => key === tab);
+    const to =
+      event.key === "ArrowRight"
+        ? (at + 1) % TABS.length
+        : event.key === "ArrowLeft"
+          ? (at + TABS.length - 1) % TABS.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? TABS.length - 1
+              : null;
+    if (to === null) return;
+    event.preventDefault();
+    const next = TABS[to];
+    if (!next) return;
+    setTab(next[0]);
+    list.current?.querySelectorAll<HTMLElement>("[role=tab]")[to]?.focus();
+  };
   const rows = (list: readonly LiveStep[], reason = false) =>
     list.length === 0 ? null : (
       <ol aria-label={reason ? "Sorunlar" : "Son satırlar"} className="grid">
@@ -78,7 +122,13 @@ export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-row flex-none items-center border-b border-grey-2 pr-2 pl-gutter">
-        <div role="tablist" aria-label="Alt şerit" className="flex h-full flex-1 gap-1">
+        <div
+          ref={list}
+          role="tablist"
+          aria-label="Alt şerit"
+          onKeyDown={move}
+          className="flex h-full flex-1 gap-1"
+        >
           {TABS.map(([key, name]) => (
             <button
               key={key}
@@ -87,6 +137,7 @@ export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; 
               id={`${id}-${key}`}
               aria-selected={tab === key}
               aria-controls={`${id}-panel`}
+              tabIndex={tab === key ? 0 : -1}
               onClick={() => setTab(key)}
               className={`flex h-full cursor-pointer items-center gap-2 px-2.5 -outline-offset-2 hover:text-paper ${
                 tab === key ? "border-b border-paper text-paper" : "text-grey-5"
@@ -105,8 +156,7 @@ export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; 
         aria-labelledby={`${id}-${tab}`}
         className="min-h-0 flex-1 overflow-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
       >
-        {tab === "now" && (rows(steps) ?? empty("Şu an çalışan bir iş yok."))}
-        {tab === "queue" && empty("Sıradaki işler henüz görünmüyor.")}
+        {tab === "now" && (rows(working) ?? empty("Şu an çalışan bir iş yok."))}
         {tab === "stops" && (rows(stops, true) ?? empty("Durmuş ya da olmamış bir iş yok."))}
       </div>
     </div>
