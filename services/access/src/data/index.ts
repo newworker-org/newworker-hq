@@ -162,6 +162,7 @@ import {
   stopRun,
 } from "./runs.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
+import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
@@ -424,6 +425,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The frame's count line. */
     brainCounts: (slug: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => brainCounts(tx, id))),
+
+    // ---------- teams (C6) ----------
+    /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */
+    teamCounts: (teams: Parameters<typeof teamCounts>[1]) =>
+      work(pool, (tx) => teamCounts(tx, teams)),
+    /** GET /api/teams/:team/tasks: one page of a team's tasks, newest first. */
+    teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
+      work(pool, (tx) => teamTasks(tx, workers, page)),
 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */

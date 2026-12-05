@@ -29,14 +29,18 @@ import {
   slug as slugShape,
   startersReply,
   stepsReply,
+  teamsReply,
+  teamTasksReply,
   todayReply,
   turnsReply,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { seesMoney } from "../auth/money-role.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import type { Data, LiveRow } from "../data/index.js";
+import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
 import { monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
@@ -192,6 +196,42 @@ export function apiRoutes(platform: Platform, data: Data) {
         cap_usd: capUsd === null ? null : Number(capUsd),
       }),
     );
+  });
+
+  // ---------- C6: teams. A team is a file (config/teams.yaml); the calls count and list its tasks. ----------
+  // Only founder and engineer see money (auth/money-role.ts): anyone else gets null in cost_usd.
+
+  api.get("/teams", async (c) => {
+    if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+    const counts = await data.teamCounts(
+      platform.teams.map((t) => ({ key: t.key, workers: t.steps.map((s) => s.worker) })),
+    );
+    return c.json(
+      teamsReply.parse({
+        teams: platform.teams.map((t) => ({
+          key: t.key,
+          mark: t.mark,
+          name: t.name,
+          ...(counts.get(t.key) ?? { working: 0, waiting_for_person: 0, stopped: 0 }),
+        })),
+      }),
+    );
+  });
+
+  api.get("/teams/:team/tasks", async (c) => {
+    if (!platform.teams) return c.json({ error: "teams_not_loaded" }, 503);
+    const team = platform.teams.find((t) => t.key === c.req.param("team"));
+    if (!team) return c.json({ error: "not_found" }, 404);
+    const page = pageOf(c);
+    const state = one(c, "state");
+    if (page === null || state === null || (state !== undefined && !TASK_FILTERS.includes(state))) {
+      return c.json({ error: "bad_request" }, 400);
+    }
+    const { rows, next } = await data.teamTasks(
+      team.steps.map((s) => s.worker),
+      { ...page, state: state ?? null },
+    );
+    return c.json(teamTasksReply.parse(taskLines(rows, next, seesMoney(c.get("person").role))));
   });
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------

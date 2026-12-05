@@ -33,6 +33,8 @@ step "7/8 build: the HQ page, the Worker around it, and the file reader's Worker
 pnpm --filter @hq/app build
 worker_out="$(mktemp -d)"
 (cd services/access && WRANGLER_SEND_METRICS=false pnpm exec wrangler deploy --dry-run --env= --outdir "$worker_out")
+# config/teams.yaml must travel inside the Worker (a text module, see services/access/wrangler.jsonc "rules").
+compgen -G "$worker_out/*teams.yaml" >/dev/null || { echo "the Worker bundle holds no teams.yaml" >&2; exit 1; }
 # The file reader's container image is not built here (it needs docker): only its Worker and
 # its settings are checked. The deploy builds the image.
 # "--env=" names the top level (production) on purpose: with a section "env" in the file, wrangler

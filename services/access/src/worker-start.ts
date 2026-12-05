@@ -23,6 +23,7 @@ import {
   workerPlatform,
 } from "./platform/worker.js";
 import { readSettings, SettingsError } from "./settings.js";
+import type { Team } from "./teams.js";
 
 export type WorkerEnv = {
   HYPERDRIVE?: HyperdriveBinding;
@@ -59,6 +60,7 @@ async function start(
   env: WorkerEnv,
   log: (line: string) => void,
   pool?: (hyperdrive: HyperdriveBinding) => DbPool,
+  teams?: Team[],
 ): Promise<Handler> {
   let settings: ReturnType<typeof readSettings>;
   try {
@@ -86,6 +88,7 @@ async function start(
     files,
     log,
     ...(pool ? { pool: pool(hyperdrive) } : {}),
+    ...(teams ? { teams } : {}),
   });
   try {
     const login = await createData(platform.db).checkLogin();
@@ -106,7 +109,12 @@ async function start(
  * log. Cloudflare uses the one in src/worker.ts.
  */
 export function accessWorker(
-  options: { log?: (line: string) => void; pool?: (hyperdrive: HyperdriveBinding) => DbPool } = {},
+  options: {
+    log?: (line: string) => void;
+    pool?: (hyperdrive: HyperdriveBinding) => DbPool;
+    /** config/teams.yaml, read by src/worker.ts (the Worker reads no files). */
+    teams?: Team[];
+  } = {},
 ) {
   const log = options.log ?? ((line: string) => console.log(line));
   let starting: Promise<Handler> | null = null;
@@ -115,7 +123,7 @@ export function accessWorker(
   return {
     async fetch(request: Request, env: WorkerEnv): Promise<Response> {
       if (refused !== null) return notRunning();
-      starting ??= start(env, log, options.pool);
+      starting ??= start(env, log, options.pool, options.teams);
       let handler: Handler;
       try {
         handler = await starting;
