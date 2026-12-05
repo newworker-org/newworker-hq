@@ -42,6 +42,16 @@ export function folderCards(folder: string): Cards {
 export const nodeCrypto: Crypto = {
   randomToken: () => randomBytes(32).toString("base64url"),
   sha256Hex: async (text) => createHash("sha256").update(text, "utf8").digest("hex"),
+  sha256Stream: async (body) => {
+    const hash = createHash("sha256");
+    const reader = body.getReader();
+    for (;;) {
+      const piece = await reader.read();
+      if (piece.done) break;
+      hash.update(piece.value);
+    }
+    return hash.digest("hex");
+  },
 };
 
 /**

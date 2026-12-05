@@ -6,7 +6,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EklePanel } from "./EklePanel.js";
-import { type Upload, useUpload } from "./useUpload.js";
+import { whereIs } from "./steps.js";
+import type { Item } from "./useUpload.js";
+import { type Upload, UploadProvider, useUpload } from "./useUpload.js";
 
 type Line = {
   id: string;
@@ -76,16 +78,22 @@ beforeEach(() => {
 });
 
 function Harness({ onUpload }: { onUpload?: (u: Upload) => void }) {
-  const upload = useUpload("ornek-danismanlik", { pollMs: 15 });
+  const upload = useUpload("ornek-danismanlik");
   onUpload?.(upload);
   return <EklePanel upload={upload} name="Örnek Danışmanlık" onClose={() => {}} />;
+}
+
+function Page({ show }: { show: boolean }) {
+  return show ? <Harness /> : <p>başka yer</p>;
 }
 
 function mount() {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <Harness />
+      <UploadProvider pollMs={15}>
+        <Harness />
+      </UploadProvider>
     </QueryClientProvider>,
   );
 }
@@ -156,7 +164,8 @@ describe("the Ekle panel", () => {
       },
     ]);
     expect(await screen.findByText("seni bekliyor")).toBeTruthy();
-    expect(stepsOf("Örnek belirsiz.docx")).toEqual(["done", "done", "done", "next"]);
+    // Ayrıldı is the step that waits for the person: two done, none moving.
+    expect(stepsOf("Örnek belirsiz.docx")).toEqual(["done", "done", "next", "next"]);
     await new Promise((r) => setTimeout(r, 80));
     const after = server.polls;
     await new Promise((r) => setTimeout(r, 100));
@@ -242,6 +251,59 @@ describe("the Ekle panel", () => {
   });
 });
 
+describe("a long list and a drop that outlives its page", () => {
+  it("lists failed files first, so line 60 is reachable, and retries them all", async () => {
+    const user = userEvent.setup();
+    mount();
+    server.answer = (name) =>
+      / 5[5-9]\.txt$/.test(name) ? [500, { error: "failed" }] : [201, null];
+    const files = Array.from({ length: 60 }, (_, i) => file(`Örnek ${i + 1}.txt`));
+    await user.upload(screen.getByLabelText("Dosya seç"), files);
+    await waitFor(() => expect(server.uploads).toHaveLength(60));
+    const first = within(screen.getByRole("list", { name: "Dosyalar" })).getAllByRole(
+      "listitem",
+    )[0];
+    expect(first?.getAttribute("data-file")).toMatch(/ 5[5-9]\.txt$/);
+    const all = await screen.findByRole("button", { name: /Tümünü tekrar dene \(5\)/ });
+    server.answer = () => [201, null];
+    await user.click(all);
+    await waitFor(() => expect(server.uploads.length).toBe(65));
+    expect(screen.queryByRole("button", { name: /Tümünü tekrar dene/ })).toBeNull();
+  });
+
+  it("keeps the drop when the page that started it goes away", async () => {
+    const user = userEvent.setup();
+    server.hold = true;
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <UploadProvider pollMs={15}>
+          <Page show />
+        </UploadProvider>
+      </QueryClientProvider>,
+    );
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek süren.txt"));
+    await waitFor(() => expect(server.active).toBe(1));
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <UploadProvider pollMs={15}>
+          <Page show={false} />
+        </UploadProvider>
+      </QueryClientProvider>,
+    );
+    server.hold = false;
+    for (const go of server.release.splice(0)) go();
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <UploadProvider pollMs={15}>
+          <Page show />
+        </UploadProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Örnek süren.txt")).toBeTruthy();
+  });
+});
+
 describe("a drop on the Map", () => {
   it("opens the panel and sends the dropped file", async () => {
     const { open } = await import("../test/open.js");
@@ -269,5 +331,41 @@ describe("a drop on the Map", () => {
     const first = open("/brains/ornek-danismanlik");
     await first.user.click(await screen.findByRole("button", { name: /EKLE/ }));
     expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
+  });
+});
+
+describe("steps", () => {
+  const item = (state: string): Item =>
+    ({
+      key: "k",
+      slug: "s",
+      name: "Örnek.txt",
+      path: "",
+      file: file("Örnek.txt"),
+      batch: "b",
+      phase: "kept",
+      line: { id: "i", name: "Örnek.txt", state, doc_kind: null, claims: 0, needs_you: false },
+    }) as Item;
+
+  it("after the idle stop a file that was moving stands still, grey, with a line saying so", () => {
+    for (const state of ["received", "parsed", "sorted"]) {
+      expect(whereIs(item(state)).working).not.toBeNull();
+      const still = whereIs(item(state), true);
+      expect(still.working).toBeNull();
+      expect(still.note).toMatch(/Bekliyor/);
+    }
+  });
+
+  it("a file the Sorter is unsure of waits at Ayrıldı: two steps done", () => {
+    expect(whereIs(item("needs_you"))).toMatchObject({ done: 2, working: null, needsYou: true });
+  });
+
+  it("a skipped file does not claim to be an unreadable type", () => {
+    expect(whereIs(item("skipped")).note).not.toMatch(/^Okunamayan/);
+  });
+
+  it("says why a file date was not believed", () => {
+    const old = { ...item("read"), dateDoubted: true };
+    expect(whereIs(old).note).toMatch(/tarihine güvenilmedi/);
   });
 });

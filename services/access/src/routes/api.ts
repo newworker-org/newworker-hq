@@ -266,22 +266,29 @@ export function apiRoutes(platform: Platform, data: Data) {
     const file = form.get("file");
     if (!(file instanceof File)) return badRequest(c);
     if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: "too_large" }, 413);
-    const lastModified = Number(form.get("last_modified"));
+    if (form.getAll("file").length !== 1) return badRequest(c);
+    // The raw text must be whole digits: a missing or odd value is refused, not read as 0 or NaN.
+    const rawModified = form.get("last_modified");
+    if (typeof rawModified !== "string" || !/^\d+$/.test(rawModified)) return badRequest(c);
     const fields = uploadFields.safeParse({
       batch_id: form.get("batch_id"),
       path: form.get("path") ?? "",
-      last_modified: lastModified,
+      last_modified: Number(rawModified),
       doc_kind: form.get("doc_kind") ?? undefined,
     });
     if (!fields.success) return badRequest(c);
     const name = file.name.split(/[\\/]/).pop() ?? "";
     if (name === "" || name.length > 255) return badRequest(c);
+    // A NUL or another control letter cannot be kept (the database refuses NUL): 400, never a 500.
+    const control = (text: string) =>
+      Array.from(text).some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
+    if (control(name) || control(fields.data.path)) return badRequest(c);
     const path = fields.data.path.replace(/^[\\/]+|[\\/]+$/g, "").replace(/\\/g, "/");
-    // Hidden names are left out, as the command line leaves them out. The exam's folders are never
-    // loaded, also under a dropped folder (E6).
+    // Hidden names (a dot at the start) are not filtered here: the person chose the files on the
+    // screen, and the command line's filter is for a walk of a whole folder. The exam's folders are
+    // never loaded, also under a dropped folder (E6).
     const parts = path === "" ? [] : path.split("/");
     if (parts.some((part) => part === "" || part === "." || part === "..")) return badRequest(c);
-    if (!platform.neverLoad) throw new Error("the never-load list is missing from the platform");
     const listed = underNeverLoadNames([...parts, name], platform.neverLoad);
     if (listed !== null) {
       return c.json(
@@ -289,24 +296,21 @@ export function apiRoutes(platform: Platform, data: Data) {
         400,
       );
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
-      "",
-    );
+    // The file is read twice as a stream, never copied whole again: once to hash, once into storage.
+    const sha256 = await platform.crypto.sha256Stream(file.stream());
     if ((await data.seenBefore(brain.id, sha256)) !== null) {
       return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     }
     const storageKey = rawKey(brain.id, sha256);
-    await platform.files.put(storageKey, new Blob([bytes]).stream(), bytes.length);
+    await platform.files.put(storageKey, file.stream(), file.size);
     const fileDate = trustedDate(new Date(fields.data.last_modified), platform.clock.now());
     if (!fileDate)
-      platform.log(`upload: no usable date for a file in Brain ${brain.slug}, left empty`);
+      platform.log(`upload: no usable date for "${name}" in Brain ${brain.slug}, left empty`);
     const kept = await data.keepFile({
       brainId: brain.id,
       name,
       path: path === "" ? null : path,
-      bytes: bytes.length,
+      bytes: file.size,
       sha256,
       storageKey,
       batchId: fields.data.batch_id,

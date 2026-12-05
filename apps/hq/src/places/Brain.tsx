@@ -56,7 +56,8 @@ function BrainPlace({ brain }: { brain: BrainCard }) {
   const asked = useBrainMap(brain.slug);
   const map = asked.data;
   const upload = useUpload(brain.slug);
-  const [panel, setPanel] = useState(false);
+  // Back in a Brain with a drop in hand: the panel shows again.
+  const [panel, setPanel] = useState(upload.items.length > 0);
   const [over, setOver] = useState(false);
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();

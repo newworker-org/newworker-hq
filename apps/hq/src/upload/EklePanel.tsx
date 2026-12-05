@@ -13,8 +13,8 @@ import type { Item, Upload } from "./useUpload.js";
 /** How many lines the list draws before it says "…ve N dosya daha" (design/README.md, section 7). */
 export const SHOWN = 50;
 
-function Steps({ item }: { item: Item }) {
-  const at = whereIs(item);
+function Steps({ item, stalled }: { item: Item; stalled: boolean }) {
+  const at = whereIs(item, stalled);
   return (
     <ol aria-label="Adımlar" className="mt-1.5 flex gap-3">
       {STEPS.map((name, n) => {
@@ -44,8 +44,8 @@ function Steps({ item }: { item: Item }) {
   );
 }
 
-function Line({ item, retry }: { item: Item; retry: () => void }) {
-  const at = whereIs(item);
+function Line({ item, retry, stalled }: { item: Item; retry: () => void; stalled: boolean }) {
+  const at = whereIs(item, stalled);
   return (
     <li data-file={item.name} className="border-t border-grey-2 px-3 py-2.5 first:border-t-0">
       <div className="flex items-baseline justify-between gap-3">
@@ -61,7 +61,7 @@ function Line({ item, retry }: { item: Item; retry: () => void }) {
           </span>
         )}
       </div>
-      {!at.stopped || at.done > 0 ? <Steps item={item} /> : null}
+      {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} /> : null}
       {at.note !== null && (
         <p
           className={`mt-1.5 flex items-center gap-2 text-[12px] ${at.needsYou ? "text-paper" : "text-grey-6"}`}
@@ -91,6 +91,11 @@ export function EklePanel({
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const { items } = upload;
+  const failed = items.filter((i) => i.phase === "failed").length;
+  // What needs a person comes first, so it is never lost below the 50th line.
+  const urgent = (i: Item) =>
+    i.phase === "failed" || i.phase === "refused" || i.line?.state === "needs_you" ? 0 : 1;
+  const shown = [...items].sort((x, y) => urgent(x) - urgent(y)).slice(0, SHOWN);
   const finished = items.filter((i) => i.line?.state === "read").length;
   const picked = (list: FileList | null, input: HTMLInputElement | null) => {
     const found = fromList(list);
@@ -158,6 +163,24 @@ export function EklePanel({
               )}
               {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
             </span>
+            {failed > 1 && (
+              <button
+                type="button"
+                className="cursor-pointer text-paper hover:text-grey-6"
+                onClick={upload.retryAll}
+              >
+                Tümünü tekrar dene ({failed})
+              </button>
+            )}
+            {upload.stalled && (
+              <button
+                type="button"
+                className="cursor-pointer text-paper hover:text-grey-6"
+                onClick={upload.refresh}
+              >
+                Yenile
+              </button>
+            )}
             {!upload.moving && (
               <button
                 type="button"
@@ -169,8 +192,13 @@ export function EklePanel({
             )}
           </div>
           <ul aria-label="Dosyalar" className="min-h-0 overflow-y-auto">
-            {items.slice(0, SHOWN).map((item) => (
-              <Line key={item.key} item={item} retry={() => upload.retry(item.key)} />
+            {shown.map((item) => (
+              <Line
+                key={item.key}
+                item={item}
+                stalled={upload.stalled}
+                retry={() => upload.retry(item.key)}
+              />
             ))}
             {items.length > SHOWN && (
               <li className="border-t border-grey-2 px-3 py-2.5 text-[12px] text-grey-5">

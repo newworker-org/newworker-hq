@@ -1,7 +1,7 @@
 // Where a file is on its four steps: Geldi (stored), Okundu (text read), Ayrıldı (the Sorter
 // labelled it), Anlaşıldı (bilgi written). One pure function, so the panel only draws.
 
-import type { Item, Why } from "./useUpload.js";
+import { atRest, type Item, type Why } from "./useUpload.js";
 
 export const STEPS = ["Geldi", "Okundu", "Ayrıldı", "Anlaşıldı"] as const;
 
@@ -28,7 +28,8 @@ const REFUSED: Record<Why, string> = {
   limit: "Bir bırakışta en çok 500 dosya alınır.",
 };
 
-export function whereIs(item: Item): Where {
+/** `stalled`: we stopped asking, so a step that was moving is shown still. */
+export function whereIs(item: Item, stalled = false): Where {
   const rest = { working: null, needsYou: false, stopped: false, retry: false };
   switch (item.phase) {
     case "waiting":
@@ -49,6 +50,13 @@ export function whereIs(item: Item): Where {
       };
     case "kept": {
       const line = item.line;
+      if (stalled && line?.state !== "needs_you" && !atRest(line)) {
+        return {
+          ...rest,
+          done: line?.state === "sorted" ? 3 : line?.state === "parsed" ? 2 : 1,
+          note: "Bekliyor. Sayfa artık sormuyor.",
+        };
+      }
       if (!line) return { ...rest, done: 1, working: 1, note: null };
       switch (line.state) {
         case "received":
@@ -58,12 +66,14 @@ export function whereIs(item: Item): Where {
         case "sorted":
           return { ...rest, done: 3, working: 3, note: null };
         case "needs_you":
-          return { ...rest, done: 3, note: "seni bekliyor", needsYou: true };
+          return { ...rest, done: 2, note: "seni bekliyor", needsYou: true };
         case "read":
           return {
             ...rest,
             done: 4,
-            note: line.claims > 0 ? `${line.claims} bilgi yazıldı.` : "Okundu, yeni bilgi çıkmadı.",
+            note:
+              (line.claims > 0 ? `${line.claims} bilgi yazıldı.` : "Okundu, yeni bilgi çıkmadı.") +
+              (item.dateDoubted ? " Dosyanın tarihine güvenilmedi, tarihsiz kaldı." : ""),
           };
         case "needs_ocr":
           return {
@@ -73,7 +83,12 @@ export function whereIs(item: Item): Where {
             stopped: true,
           };
         case "skipped":
-          return { ...rest, done: 1, note: "Okunamayan bir tür, atlandı.", stopped: true };
+          return {
+            ...rest,
+            done: 1,
+            note: "Atlandı: başka bir Beyne gitti ya da türü okunmuyor.",
+            stopped: true,
+          };
         case "failed":
           return { ...rest, done: 1, note: "Okunamadı.", stopped: true };
       }

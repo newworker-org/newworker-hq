@@ -137,7 +137,7 @@ export async function batchFiles(tx: Tx, brainId: string, batchId: string): Prom
       `select r.id, r.title as name, r.state, r.doc_kind,
               (select count(*) from claim c
                 where c.brain_id = r.brain_id and c.record_id = r.id
-                  and c.state in ('live', 'proposed')) as claims,
+                  and c.state = 'live') as claims,
               exists (select 1 from queue_item q
                        where q.brain_id = r.brain_id and q.record_id = r.id
                          and q.kind = 'sort' and q.state = 'open') as needs_you

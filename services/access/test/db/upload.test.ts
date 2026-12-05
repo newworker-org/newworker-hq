@@ -4,11 +4,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { apiError, filesReply, uploadReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../../src/app.js";
 import { readNeverLoad } from "../../src/exam/folders.js";
+import { nodePool } from "../../src/platform/node.js";
 import type { FileStore } from "../../src/platform/types.js";
+import { r2Store, workerPlatform } from "../../src/platform/worker.js";
 import { readSettings } from "../../src/settings.js";
 import { devSettings, ORIGIN } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
 const kept = new Map<string, number>();
 const store: FileStore = {
@@ -183,6 +186,102 @@ describe("POST /api/brains/:slug/files", () => {
     }
   });
 
+  it("uploads through the Worker's own platform: never-load list present, hashed as a stream, kept in R2", async () => {
+    const puts: { key: string; bytes: number; sha256?: string }[] = [];
+    const pool = nodePool(ACCESS_URL, () => {});
+    const email = `${unique("iscisi")}@example.com`;
+    const base = workerPlatform({
+      settings: devSettings(email),
+      hyperdrive: { connectionString: "postgres://unused" },
+      assets: { fetch: async () => new Response("", { status: 404 }) },
+      files: {
+        put: async (key, value, options) => {
+          puts.push({
+            key,
+            bytes: (await new Response(value).arrayBuffer()).byteLength,
+            sha256: options?.sha256,
+          });
+        },
+      },
+      log: () => {},
+      pool,
+    });
+    // FixedLengthStream exists only on a Worker: here a stream that counts and lets all through.
+    const platform = {
+      ...base,
+      files: r2Store(
+        {
+          put: async (key, value, options) =>
+            void puts.push({
+              key,
+              bytes: (await new Response(value).arrayBuffer()).byteLength,
+              sha256: options?.sha256,
+            }),
+        },
+        () => new TransformStream(),
+      ),
+    };
+    const app = buildApp(platform);
+    await addPerson(me.data, { email, name: "Örnek İşçi", role: "founder" });
+    const upload = async (path: string, text: string) => {
+      const form = new FormData();
+      form.set("file", new File([text], "isci.txt"));
+      form.set("batch_id", randomUUID());
+      form.set("path", path);
+      form.set("last_modified", "1700000000000");
+      const r = await app.request(`${ORIGIN}/api/brains/${a.slug}/files`, {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin" },
+        body: form,
+      });
+      return r.status;
+    };
+    expect(await upload("", "Örnek Worker dosyası")).toBe(201);
+    const sha = createHash("sha256").update("Örnek Worker dosyası").digest("hex");
+    expect(puts).toEqual([
+      {
+        key: `brains/${a.id}/raw/${sha}`,
+        bytes: Buffer.byteLength("Örnek Worker dosyası"),
+        sha256: sha,
+      },
+    ]);
+    expect(await upload("Örnek/exam", "Örnek yasak Worker")).toBe(400);
+    expect(puts).toHaveLength(1);
+    await pool.end();
+  });
+
+  it("refuses a missing or odd last_modified, a control letter in a name or path, two file parts", async () => {
+    const before = (await recordsOf(a.id)).length;
+    const form = (fill: (f: FormData) => void) => {
+      const f = new FormData();
+      f.set("file", new File(["Örnek"], "ornek.txt"));
+      f.set("batch_id", randomUUID());
+      f.set("path", "");
+      f.set("last_modified", "1700000000000");
+      fill(f);
+      return f;
+    };
+    const post = async (body: FormData) => {
+      const r = await me.app.request(`${ORIGIN}/api/brains/${a.slug}/files`, {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin" },
+        body,
+      });
+      return r.status;
+    };
+    expect(await post(form((f) => f.delete("last_modified")))).toBe(400);
+    expect(await post(form((f) => f.set("last_modified", "")))).toBe(400);
+    expect(await post(form((f) => f.set("last_modified", "1e3")))).toBe(400);
+    expect(await post(form((f) => f.set("last_modified", " 5")))).toBe(400);
+    expect(await post(form((f) => f.set("file", new File(["Örnek"], "bo\u0000zuk.txt"))))).toBe(
+      400,
+    );
+    expect(await post(form((f) => f.set("path", "klasor/bo\u0000zuk")))).toBe(400);
+    expect(await post(form((f) => f.set("path", "klasor\nikinci")))).toBe(400);
+    expect(await post(form((f) => f.append("file", new File(["Örnek iki"], "iki.txt"))))).toBe(400);
+    expect((await recordsOf(a.id)).length).toBe(before);
+  });
+
   it("refuses a file over 50 MB with 413 too_large and keeps nothing", async () => {
     const before = (await recordsOf(a.id)).length;
     const r = await send(me, a.slug, { text: "x".repeat(50 * 1024 * 1024 + 1), name: "buyuk.bin" });
@@ -198,7 +297,7 @@ describe("POST /api/brains/:slug/files", () => {
       expect(r.status, path).toBe(400);
       expect(r.json.message).toMatch(/never loaded/);
     }
-    // the file name alone does not count as a folder... but a folder named like one does
+    // a folder that only starts with a listed name ("examples") is not the listed folder
     expect((await recordsOf(a.id)).length).toBe(before);
     expect(
       (await send(me, a.slug, { text: "Örnek ok", name: "ok.txt", path: "Örnek/examples" })).status,
@@ -273,6 +372,13 @@ describe("GET /api/brains/:slug/files?batch=", () => {
       `insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, record_id)
        values ($1, 'fact', 'B', 'Örnek', 'Örnek cümle.', 'hand', 'room', $2),
               ($1, 'fact', 'B', 'Örnek', 'Örnek cümle iki.', 'hand', 'room', $2)`,
+      [a.id, ids[0]],
+      true,
+    );
+    // A proposed claim waits for a person: it is not bilgi yet and is not counted (the Map counts live only).
+    await asOwner(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, seen_by, record_id, state)
+       values ($1, 'fact', 'B', 'Örnek', 'Örnek önerilen cümle.', 'hand', 'room', $2, 'proposed')`,
       [a.id, ids[0]],
       true,
     );
