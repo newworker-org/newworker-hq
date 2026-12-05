@@ -8,6 +8,8 @@
       "!docs",
       "!db",
       "!services/record",
+      "!services/access/src/deck/fonts-data.ts",
+      "!services/access/src/deck/*.ornek.json",
       "!**/*.md",
       "!**/*.yaml",
       "!**/*.yml"

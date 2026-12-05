@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "company": {
+    "name": "Örnek Otomotiv",
+    "host": "ornek-otomotiv.newworker.site"
+  },
+  "cover": {
+    "pages": 60,
+    "records": 386,
+    "links": 496,
+    "areas": [
+      {
+        "code": "D",
+        "label": "Örnek hatlar",
+        "short": "Örnek hatlar",
+        "count": 120
+      },
+      {
+        "code": "B",
+        "label": "Örnek onaylar",
+        "short": "Örnek onaylar",
+        "count": 110
+      },
+      {
+        "code": "F",
+        "label": "Örnek ürün hattı",
+        "short": "Örnek ürün",
+        "count": 30
+      },
+      {
+        "code": "I",
+        "label": "Örnek üreticiler",
+        "short": "Örnek ortaklar",
+        "count": 60
+      },
+      {
+        "code": "P",
+        "label": "Örnek ekip",
+        "short": "Örnek ekip",
+        "count": 25
+      },
+      {
+        "code": "H",
+        "label": "Örnek fonlar",
+        "short": "Örnek fonlar",
+        "count": 18
+      }
+    ]
+  },
+  "world": {
+    "tag": "2030 · ÖRNEK RAPOR · DÜNYANIZ",
+    "line": {
+      "text": "Örnek ülkede 50.000'den fazla sürücü eksik olacak. Örnek hat çoğalacak; her hat yeni bilgi demek. Onu Beyniniz taşır.",
+      "claims": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    }
+  },
+  "moments": [
+    {
+      "name": "Örnek an 1: bir iş geldi",
+      "without": "Örnek eski yol 1.",
+      "with": "Örnek yeni yol 1, kaynağıyla."
+    },
+    {
+      "name": "Örnek an 2: bir iş geldi",
+      "without": "Örnek eski yol 2.",
+      "with": "Örnek yeni yol 2, kaynağıyla."
+    },
+    {
+      "name": "Örnek an 3: bir iş geldi",
+      "without": "Örnek eski yol 3.",
+      "with": "Örnek yeni yol 3, kaynağıyla."
+    },
+    {
+      "name": "Örnek an 4: bir iş geldi",
+      "without": "Örnek eski yol 4.",
+      "with": "Örnek yeni yol 4, kaynağıyla."
+    },
+    {
+      "name": "Örnek an 5: bir iş geldi",
+      "without": "Örnek eski yol 5.",
+      "with": "Örnek yeni yol 5, kaynağıyla."
+    },
+    {
+      "name": "Örnek an 6: bir iş geldi",
+      "without": "Örnek eski yol 6.",
+      "with": "Örnek yeni yol 6, kaynağıyla."
+    }
+  ],
+  "answer": {
+    "question": "Örnek hangi ülkelerde izin aldık, kim verdi?",
+    "items": [
+      {
+        "head": "Örnek A",
+        "text": "Örnek kurum onayı.",
+        "refs": [
+          1
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000002"
+        ]
+      },
+      {
+        "head": "Örnek B",
+        "text": "Örnek kurum onayı. Nisan 2026: Örnek hatta güvenlik sürücüsü olmadan sefer izni.",
+        "refs": [
+          1,
+          2
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000003"
+        ]
+      },
+      {
+        "head": "Örnek C",
+        "text": "Örnek test onayı. Örnek izin 13 Mayıs 2025.",
+        "refs": [
+          3,
+          4
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000004"
+        ]
+      },
+      {
+        "head": "Kural",
+        "text": "Örnek ülkede her hat ve araç için ayrı güvenlik dosyası gerekir.",
+        "refs": [
+          5
+        ],
+        "claims": [
+          "00000000-0000-4000-8000-000000000005"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "name": "Örnek kaynak 1, haber",
+        "date": "19 MAR 2024"
+      },
+      {
+        "name": "Örnek kaynak 2, haber",
+        "date": "14 NİS 2026"
+      },
+      {
+        "name": "Örnek kaynak 3, haber",
+        "date": "1 EYL 2025"
+      },
+      {
+        "name": "Örnek kaynak 4, haber",
+        "date": "15 MAY 2025"
+      },
+      {
+        "name": "Örnek kaynak 5, haber",
+        "date": "8 HAZ 2026"
+      }
+    ],
+    "unknown": {
+      "text": "Örnek belgelerin numaraları ve kapsam metinleri açık kaynaklarda yok. Beyin bunu uydurmaz, boşluk olarak işaretler.",
+      "claims": [
+        "00000000-0000-4000-8000-000000000006"
+      ]
+    }
+  },
+  "memory": {
+    "goes": [
+      {
+        "name": "Örnek giren 1",
+        "note": "Örnek not 1, kısa."
+      },
+      {
+        "name": "Örnek giren 2",
+        "note": "Örnek not 2, kısa."
+      },
+      {
+        "name": "Örnek giren 3",
+        "note": "Örnek not 3, kısa."
+      },
+      {
+        "name": "Örnek giren 4",
+        "note": "Örnek not 4, kısa."
+      },
+      {
+        "name": "Örnek giren 5",
+        "note": "Örnek not 5, kısa."
+      }
+    ],
+    "stays": [
+      {
+        "name": "Örnek girmeyen 1",
+        "note": "Örnek not 1, kısa."
+      },
+      {
+        "name": "Örnek girmeyen 2",
+        "note": "Örnek not 2, kısa."
+      },
+      {
+        "name": "Örnek girmeyen 3",
+        "note": "Örnek not 3, kısa."
+      },
+      {
+        "name": "Örnek girmeyen 4",
+        "note": "Örnek not 4, kısa."
+      }
+    ],
+    "stale": {
+      "question": "“Mart 2026'da Örnek hatta geçerli olan neydi?”",
+      "closedLabel": "KAPANDI · NİSAN 2026",
+      "closedText": "Örnek eski kural",
+      "currentText": "Örnek yeni kural"
+    }
+  },
+  "teams": [
+    {
+      "name": "Örnek onay ve güvenlik ekibi",
+      "text": "Örnek iş 1 için belgelerinizi hazırlar.",
+      "agents": 4
+    },
+    {
+      "name": "Örnek proje ve fon ekibi",
+      "text": "Örnek iş 2 için belgelerinizi hazırlar.",
+      "agents": 3
+    },
+    {
+      "name": "Örnek saha destek ekibi",
+      "text": "Örnek iş 3 için belgelerinizi hazırlar.",
+      "agents": 3
+    },
+    {
+      "name": "Örnek entegrasyon ekibi",
+      "text": "Örnek iş 4 için belgelerinizi hazırlar.",
+      "agents": 2
+    }
+  ],
+  "firstTeam": {
+    "name": "Örnek onay ve güvenlik dosyası",
+    "agents": [
+      {
+        "verb": "Toplar",
+        "text": "Örnek adım 1 için kuralları toplar."
+      },
+      {
+        "verb": "Eşleştirir",
+        "text": "Örnek adım 2 için kuralları toplar."
+      },
+      {
+        "verb": "Yazar",
+        "text": "Örnek adım 3 için kuralları toplar."
+      },
+      {
+        "verb": "Denetler",
+        "text": "Örnek adım 4 için kuralları toplar."
+      }
+    ],
+    "person": {
+      "verb": "Onaylar",
+      "text": "Örnek sorumlu okur, onaylar."
+    },
+    "shifts": [
+      {
+        "label": "ÖRNEK ÜLKE DOSYASI",
+        "today": "Örnek bugün 1",
+        "with": "Örnek ekiple 1, tüm hatlar",
+        "todayBar": 1,
+        "withBar": 0.4
+      },
+      {
+        "label": "ÖRNEK KURAL TAKİBİ",
+        "today": "Örnek bugün 2",
+        "with": "Örnek ekiple 2, tüm hatlar",
+        "todayBar": 1,
+        "withBar": 1
+      },
+      {
+        "label": "ÖRNEK GEÇMİŞ İŞ",
+        "today": "Örnek bugün 3",
+        "with": "Örnek ekiple 3, tüm hatlar",
+        "todayBar": 0.4,
+        "withBar": 1
+      }
+    ]
+  },
+  "partners": [
+    "ÖRNEK A",
+    "ÖRNEK B",
+    "ÖRNEK C"
+  ]
+}

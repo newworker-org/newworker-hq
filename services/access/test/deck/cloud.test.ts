@@ -1,0 +1,59 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { describe, expect, it } from "vitest";
+import { AREA_COLORS, cloudInner, networkInner } from "../../src/deck/cloud.js";
+
+const AREAS = [
+  { area: "D", count: 120 },
+  { area: "B", count: 110 },
+  { area: "F", count: 30 },
+  { area: "I", count: 60 },
+  { area: "P", count: 25 },
+  { area: "H", count: 18 },
+];
+const ID = "4a1b2c3d-0000-4000-8000-000000000001";
+
+describe("the cover cloud", () => {
+  it("is the same for the same Brain, byte for byte", () => {
+    expect(cloudInner(AREAS, { brainId: ID })).toBe(cloudInner(AREAS, { brainId: ID }));
+    expect(networkInner(386, { brainId: ID })).toBe(networkInner(386, { brainId: ID }));
+  });
+
+  it("does not use Math.random", () => {
+    const real = Math.random;
+    Math.random = () => {
+      throw new Error("Math.random was called");
+    };
+    try {
+      expect(cloudInner(AREAS, { brainId: ID }).length).toBeGreaterThan(1000);
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("differs for another Brain and for other counts", () => {
+    const a = cloudInner(AREAS, { brainId: ID });
+    expect(cloudInner(AREAS, { brainId: "4a1b2c3d-0000-4000-8000-000000000002" })).not.toBe(a);
+    expect(cloudInner([{ area: "D", count: 20 }, ...AREAS.slice(1)], { brainId: ID })).not.toBe(a);
+  });
+
+  it("draws an area in its colour from config/sections.yaml", () => {
+    const file = load(readFileSync(join(__dirname, "../../../../config/sections.yaml"), "utf8"), {
+      schema: CORE_SCHEMA,
+    }) as Record<string, { code: string; color: string }[]>;
+    for (const kind of ["company", "own"] as const) {
+      const fromFile = Object.fromEntries(
+        (file[kind] ?? []).map((s) => [s.code, s.color.toUpperCase()]),
+      );
+      expect(AREA_COLORS[kind]).toEqual(fromFile);
+    }
+    const out = cloudInner([{ area: "H", count: 40 }], { brainId: ID });
+    expect(out).toContain(AREA_COLORS.company.H);
+    expect(out).not.toContain(AREA_COLORS.company.D);
+  });
+
+  it("draws nothing for an area with no things", () => {
+    expect(cloudInner([{ area: "D", count: 0 }], { brainId: ID })).toBe("");
+  });
+});

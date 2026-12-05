@@ -1,0 +1,447 @@
+{
+  "version": 1,
+  "previewLabel": "ÖRNEK 1",
+  "cover": {
+    "lead": "Örnek metin 2, örnek cümle için örnek sözcükler.",
+    "countLabels": [
+      "ÖRNEK 3",
+      "ÖRNEK 4",
+      "ÖRNEK 5"
+    ]
+  },
+  "two": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 7",
+    "lead": "Örnek metin 8, örnek cümle için örnek sözcükler.",
+    "cards": [
+      {
+        "no": "Örnek 9",
+        "name": "Örnek 10",
+        "text": "Örnek metin 11, örnek cümle için örnek sözcükler."
+      },
+      {
+        "no": "Örnek 12",
+        "name": "Örnek 13",
+        "text": "Örnek metin 14, örnek cümle için örnek sözcükler."
+      }
+    ]
+  },
+  "why": {
+    "section": "ÖRNEK 15",
+    "title": "Örnek 16",
+    "lead": "Örnek 17",
+    "cols": [
+      {
+        "tag": "Örnek 18",
+        "numeral": "Örnek 19",
+        "text": "Örnek metin 20, örnek cümle için örnek sözcükler.",
+        "source": "Örnek 21"
+      },
+      {
+        "tag": "Örnek 22",
+        "numeral": "Örnek 23",
+        "text": "Örnek metin 24, örnek cümle için örnek sözcükler.",
+        "source": "Örnek 25"
+      },
+      {
+        "tag": "ÖRNEK ",
+        "numeral": "Örnek 27",
+        "text": "Örnek metin 28, örnek cümle için örnek sözcükler.",
+        "source": "Örnek metin 29, örnek cümle için örnek sözcük"
+      }
+    ]
+  },
+  "moments": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 31",
+    "lead": "Örnek metin 32, örnek cümle için örnek sözc",
+    "heads": [
+      "ÖRNEK ",
+      "ÖRNEK 34",
+      "ÖRNEK 3"
+    ]
+  },
+  "engine": {
+    "section": "ÖRNEK ",
+    "word": "Örnek 37",
+    "version": "1.0",
+    "title": "Örnek metin 38, örnek cümle için örnek sözc",
+    "text": "Örnek metin 39, örnek cümle için örnek sözcükler.",
+    "steps": [
+      {
+        "no": "Örnek 40",
+        "name": "Örnek 41",
+        "text": "Örnek 42"
+      },
+      {
+        "no": "Örnek 43",
+        "name": "Örnek 44",
+        "text": "Örnek 45"
+      },
+      {
+        "no": "Örnek 46",
+        "name": "Örnek 47",
+        "text": "Örnek 48"
+      },
+      {
+        "no": "Örnek 49",
+        "name": "Örnek 50",
+        "text": "Örnek 51"
+      },
+      {
+        "no": "Örnek 52",
+        "name": "Örnek 53",
+        "text": "Örnek 54"
+      }
+    ]
+  },
+  "numbers": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 56",
+    "blocks": [
+      {
+        "title": "Örnek 57",
+        "rows": [
+          {
+            "label": "Örnek 58",
+            "value": "Örnek 59",
+            "bar": 0.02,
+            "hero": true
+          },
+          {
+            "label": "ÖRNEK 60",
+            "value": "Örnek 61",
+            "bar": 1
+          },
+          {
+            "label": "ÖRNEK 62",
+            "value": "Örnek 63",
+            "bar": 0.2
+          }
+        ]
+      },
+      {
+        "title": "Örnek 64",
+        "rows": [
+          {
+            "label": "Örnek 65",
+            "value": "Örnek 66",
+            "bar": 0.976,
+            "hero": true
+          },
+          {
+            "label": "ÖRNEK 67",
+            "value": "Örnek 68",
+            "bar": 1
+          },
+          {
+            "label": "ÖRNEK 69",
+            "value": "Örnek 70",
+            "bar": 0.926
+          }
+        ]
+      },
+      {
+        "title": "Örnek 71",
+        "rows": [
+          {
+            "label": "Örnek 72",
+            "value": "ÖRNEK ",
+            "bar": 1,
+            "hero": true
+          },
+          {
+            "label": "ÖRNEK 74",
+            "value": "ÖRNEK ",
+            "bar": 0.012
+          },
+          {
+            "label": "ÖRNEK 76",
+            "value": "ÖRNEK ",
+            "bar": 0.008
+          }
+        ]
+      },
+      {
+        "title": "Örnek 78",
+        "rows": [
+          {
+            "label": "Örnek 79",
+            "value": "Örnek 80",
+            "bar": 0.012,
+            "hero": true
+          },
+          {
+            "label": "ÖRNEK 81",
+            "value": "Örnek 82",
+            "bar": 1
+          },
+          {
+            "label": "ÖRNEK 83",
+            "value": "Örnek 84",
+            "bar": 0.5
+          }
+        ]
+      }
+    ],
+    "note": "Örnek metin 85, örnek cümle için örnek sözcükler."
+  },
+  "answer": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 87",
+    "lead": "Örnek metin 88, örnek cümle için örnek sözcükler.",
+    "heads": [
+      "ÖRNEK ",
+      "ÖRNEK 90",
+      "ÖRNEK 91"
+    ],
+    "unknownLabel": "ÖRNEK 92"
+  },
+  "memory": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 94",
+    "lead": "Örnek metin 95, örnek cümle için örnek sözcükler.",
+    "goesLabel": "ÖRNEK ",
+    "staysLabel": "ÖRNEK ",
+    "staleLabel": "ÖRNEK 98",
+    "currentLabel": "ÖRNEK "
+  },
+  "loop": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 101",
+    "lead": "Örnek metin 102, örnek cümle için örnek sözcükler",
+    "readLabel": "ÖRNEK 103",
+    "returnLabel": "ÖRNEK 104",
+    "writeLabel": "ÖRNEK METIN 105, ÖRNEK C",
+    "brainLabel": "ÖRNEK ",
+    "logLabel": "ÖRNEK ",
+    "steps": [
+      {
+        "label": "ÖRNEK ",
+        "name": "Örnek 109",
+        "text": "Örnek 110"
+      },
+      {
+        "label": "ÖRNEK 1",
+        "name": "Örnek 112",
+        "text": "Örnek 113"
+      },
+      {
+        "label": "ÖRNEK 114",
+        "name": "Örnek 115",
+        "text": "Örnek 116"
+      },
+      {
+        "label": "ÖRNEK ",
+        "name": "Örnek 118",
+        "text": "Örnek 119"
+      }
+    ],
+    "log": [
+      {
+        "time": "Örnek 120",
+        "who": "ÖRNEK ",
+        "text": "Örnek 122"
+      },
+      {
+        "time": "Örnek 123",
+        "who": "ÖRNEK ",
+        "text": "Örnek 125"
+      },
+      {
+        "time": "Örnek 126",
+        "who": "ÖRNEK 127",
+        "text": "Örnek 128"
+      },
+      {
+        "time": "Örnek 129",
+        "who": "ÖRNEK 130",
+        "text": "Örnek 131"
+      },
+      {
+        "time": "Örnek 132",
+        "who": "ÖRNEK ",
+        "text": "Örnek 134"
+      }
+    ]
+  },
+  "around": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 136",
+    "lead": "Örnek metin 137, örnek cümle için örnek sözcükler.",
+    "brainLabel": "ÖRNEK ",
+    "brainTeam": {
+      "name": "Örnek 139",
+      "text": "Örnek 140"
+    },
+    "firstBadge": "ÖRNEK 14",
+    "agentUnit": "ÖRNEK "
+  },
+  "first": {
+    "section": "ÖRNEK 14",
+    "titlePrefix": "Örnek 144",
+    "lead": "Örnek metin 145, örnek cümle için örnek sözcükler.",
+    "personLabel": "ÖRNEK ",
+    "todayLabel": "ÖRNEK ",
+    "withLabel": "ÖRNEK ",
+    "agentLabel": "ÖRNEK "
+  },
+  "doors": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 151",
+    "lead": "Örnek metin 152, örnek cümle için örnek sözcükler.",
+    "liveLabel": "ÖRNEK 1",
+    "nextLabel": "ÖRNEK 154",
+    "closing": "Örnek metin 155, örnek cümle için örnek sözcükler.",
+    "doors": [
+      {
+        "name": "ÖRNEK ",
+        "text": "Örnek 157",
+        "live": true
+      },
+      {
+        "name": "Örnek 158",
+        "text": "Örnek 159",
+        "live": true
+      },
+      {
+        "name": "Örnek 160",
+        "text": "Örnek 161",
+        "live": true
+      },
+      {
+        "name": "Örnek 162",
+        "text": "Örnek 163",
+        "live": false
+      },
+      {
+        "name": "Örnek 164",
+        "text": "Örnek metin 165, örnek cümle için örnek sözcükler.",
+        "live": false
+      }
+    ]
+  },
+  "assurance": {
+    "section": "ÖRNEK 1",
+    "title": "Örnek 167",
+    "lead": "Örnek metin 168, örnek cümle için örnek sözcükler.",
+    "wallLabel": "ÖRNEK 169",
+    "wallText": "Örnek metin 170, örnek cümle için örnek sözcükler.",
+    "items": [
+      {
+        "no": "Örnek 171",
+        "name": "Örnek 172",
+        "text": "Örnek metin 173, örnek cümle için örnek sözcükler."
+      },
+      {
+        "no": "Örnek 174",
+        "name": "Örnek 175",
+        "text": "Örnek 176"
+      },
+      {
+        "no": "Örnek 177",
+        "name": "Örnek 178",
+        "text": "Örnek metin 179, örnek cümle için örnek sözcükler."
+      },
+      {
+        "no": "Örnek 180",
+        "name": "Örnek 181",
+        "text": "Örnek metin 182, örnek cümle için örnek sözcükler."
+      },
+      {
+        "no": "Örnek 183",
+        "name": "Örnek 184",
+        "text": "Örnek metin 185, örnek cümle için örnek sözcükler."
+      },
+      {
+        "no": "Örnek 186",
+        "name": "Örnek 187",
+        "text": "Örnek metin 188, örnek cümle için örnek sözcükler."
+      }
+    ]
+  },
+  "together": {
+    "section": "ÖRNEK 18",
+    "title": "Örnek 190",
+    "lead": "Örnek metin 191, örnek cümle için örnek sözcükler",
+    "path": [
+      {
+        "when": "ÖRNEK ",
+        "name": "Örnek 193",
+        "text": "Örnek 194"
+      },
+      {
+        "when": "ÖRNEK ",
+        "name": "Örnek 196",
+        "text": "Örnek 197"
+      },
+      {
+        "when": "ÖRNEK 1",
+        "name": "Örnek 199",
+        "text": "Örnek metin 200, örnek cümle için örnek sö"
+      },
+      {
+        "when": "ÖRNEK 201",
+        "name": "Örnek 202",
+        "text": "Örnek 203"
+      }
+    ],
+    "youLabel": "ÖRNEK 204",
+    "you": [
+      {
+        "no": "Örnek 205",
+        "name": "Örnek 206",
+        "text": "Örnek 207"
+      },
+      {
+        "no": "Örnek 208",
+        "name": "Örnek 209",
+        "text": "Örnek metin 210, örnek cümle için örnek sö"
+      },
+      {
+        "no": "Örnek 211",
+        "name": "Örnek 212",
+        "text": "Örnek metin 213, örnek cümle için örnek söz"
+      },
+      {
+        "no": "Örnek 214",
+        "name": "Örnek 215",
+        "text": "Örnek 216"
+      },
+      {
+        "no": "Örnek 217",
+        "name": "Örnek 218",
+        "text": "Örnek 219"
+      }
+    ]
+  },
+  "team": {
+    "section": "ÖRNEK ",
+    "title": "Örnek 221",
+    "people": [
+      {
+        "name": "Örnek 222",
+        "role": "ÖRNEK 223",
+        "text": "Örnek metin 224, örnek cümle için örnek sözcükler.",
+        "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+      },
+      {
+        "name": "Örnek 225",
+        "role": "ÖRNEK 226",
+        "text": "Örnek metin 227, örnek cümle için örnek sözcükler.",
+        "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+      }
+    ],
+    "brain": {
+      "name": "Örnek 228",
+      "role": "ÖRNEK 229",
+      "text": "Örnek metin 230, örnek cümle için örnek sözcükler."
+    },
+    "agents": {
+      "name": "Örnek 231",
+      "role": "ÖRNEK 232",
+      "text": "Örnek metin 233, örnek cümle için örnek söz"
+    },
+    "closing": "Örnek 234"
+  }
+}
