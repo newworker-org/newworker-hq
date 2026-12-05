@@ -1,18 +1,22 @@
 // The frame on every page. Every edge has one owner:
-//   top     the bar, 56 px: on a phone the Ask rail's button, the lockup (the mark on a phone),
-//           the row of places (frame round 3), then search (Git) and the person
+//   top     the bar, 44 px (frame/Bar.tsx): the mark, the scope name that is the Brain picker, the
+//           tabs of the scope, the counts, Biz and Onlar, search (Git) and the person; on a phone two
+//           rows, with the Ask rail's button first on the Ask page
+//   left    the rail, 48 px slim and 220 px open (FrameRail.tsx), the person's own teams and pins
 //   bottom  the live strip (Strip.tsx)
 //   left and middle  the page's own content
 //   right   one side panel slot, shared by the conversation, a fact and Ayrıntılar (SidePanel.tsx)
 
 import { Menu } from "@base-ui/react/menu";
 import type { apiPerson } from "@hq/contracts";
-import { Link, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { z } from "zod";
 import { AskProvider } from "../ask/store.js";
-import { Lockup, Mark, Moved } from "../ui/bits.js";
-import { GitList } from "./GitList.js";
+import { Bar } from "../frame/Bar.js";
+import { ViewProvider } from "../frame/View.js";
+import { Moved } from "../ui/bits.js";
+import { FrameRail, usePinnedRail } from "./FrameRail.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider } from "./keyboard.js";
@@ -53,41 +57,6 @@ function PersonMenu({ person, out }: { person: Person; out: ReturnType<typeof us
   );
 }
 
-/**
- * The row of places (frame round 3): Bugün, Beyinler, Ekipler, Geçmiş, Kurallar. The current one is
- * underlined in paper. Until page 5b, Bugün is our own Brain and Geçmiş is the live list, as today;
- * Ekipler and Kurallar say "sonraki sette".
- */
-const PLACES = [
-  { to: "/", name: "Bugün", exact: true },
-  { to: "/brains", name: "Beyinler", exact: false },
-  { to: "/teams", name: "Ekipler", exact: true },
-  { to: "/live", name: "Geçmiş", exact: true },
-  { to: "/rules", name: "Kurallar", exact: true },
-] as const;
-
-function Places({ path }: { path: string }) {
-  return (
-    <nav
-      aria-label="Yerler"
-      className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] max-desk:gap-0"
-    >
-      {PLACES.map((place) => (
-        <Link
-          key={place.to}
-          to={place.to}
-          activeOptions={{ exact: place.exact, includeSearch: false }}
-          // Asking happens in a Brain: on the Ask page Beyinler is underlined, as in the preview.
-          data-here={place.to === "/brains" && path === "/ask" ? "" : undefined}
-          className="flex h-[34px] flex-none items-center border-y-2 border-transparent px-2.5 text-[14px] whitespace-nowrap max-desk:px-2 text-grey-5 hover:text-paper aria-[current=page]:border-b-paper aria-[current=page]:text-paper data-[here]:border-b-paper data-[here]:text-paper"
-        >
-          {place.name}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
 /** On a phone, on the Ask page: opens the rail of questions as a drawer, and closes it again. */
 function RailButton() {
   const rail = useRail();
@@ -112,6 +81,8 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
   const last = useRef(path);
   const moved = useRef(false);
   const panelOpen = usePanel().state.open;
+  // A pinned rail takes 220 px: the page middle counts from the main area that is left (index.css, page-left).
+  const pinned = usePinnedRail();
   useEffect(() => {
     if (last.current === path) return;
     last.current = path;
@@ -124,31 +95,16 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
       <div
         className="group/frame flex h-full flex-col"
         data-panel={panelOpen ? "open" : "closed"}
+        data-rail-pinned={pinned ? "" : undefined}
         onFocusCapture={(event) => {
           if (event.target.tagName !== "H1") moved.current = false;
         }}
       >
-        <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-grey-2 pr-3 pl-3 desk:gap-7 desk:pr-5 desk:pl-6">
-          <div className="flex min-w-0 flex-1 items-center gap-3 desk:gap-7">
-            {path === "/ask" && <RailButton />}
-            <Link
-              to="/"
-              activeOptions={{ exact: true, includeSearch: false }}
-              aria-label="HQ, ana sayfa"
-              className="-mx-2 flex h-7 flex-none items-center gap-3 px-2 hover:bg-grey-2"
-            >
-              <Lockup className="h-[19px] max-desk:hidden" />
-              <Mark className="size-[20px] desk:hidden" />
-            </Link>
-            <Places path={path} />
-          </div>
-          <div className="flex flex-none items-center gap-1 desk:gap-2">
-            {/* Search and the account mark only (frame round 3). Sor lives in the Brain, as one bar
-                at the bottom right; `,` still opens it anywhere, and `?` still opens the keys. */}
-            <GitList />
-            <PersonMenu person={person} out={out} />
-          </div>
-        </header>
+        <Bar lead={path === "/ask" ? <RailButton /> : undefined}>
+          {/* Search (Git) is in the bar; Sor lives in the Brain, as one bar at the bottom right.
+              `,` still opens it anywhere, and `?` still opens the keys. */}
+          <PersonMenu person={person} out={out} />
+        </Bar>
         {out.isError && (
           <p
             role="alert"
@@ -158,6 +114,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
           </p>
         )}
         <div className="flex min-h-0 flex-1">
+          <FrameRail />
           <main
             tabIndex={-1}
             className="min-h-0 min-w-0 flex-1 overflow-auto outline-none [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
@@ -180,7 +137,9 @@ export function Frame({ person, children }: { person: Person; children: ReactNod
         <KeyboardProvider>
           <LiveProvider>
             <RailProvider>
-              <Bars person={person}>{children}</Bars>
+              <ViewProvider>
+                <Bars person={person}>{children}</Bars>
+              </ViewProvider>
             </RailProvider>
           </LiveProvider>
         </KeyboardProvider>

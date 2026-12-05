@@ -52,13 +52,6 @@ export function frameKind(brain: Pick<BrainCard, "kind" | "phase">): FrameKind {
   return "customer";
 }
 
-/** The Brain's own tabs, by kind, as the preview draws them. Only Harita is built. */
-export const TABS: Record<FrameKind, readonly string[]> = {
-  own: ["Harita", "Kaynaklar", "Geçmiş"],
-  public: ["Harita", "Rapor", "Kaynaklar", "Paylaş"],
-  customer: ["Harita", "Kaynaklar", "Sözleşmeler", "Paylaş"],
-};
-
 /** The Brain menu's order: ours first, then customers by phase, then public Brains by phase. */
 export function menuOrder(brains: readonly BrainCard[]): BrainCard[] {
   const rank = (b: BrainCard) => (b.phase === null ? -1 : PHASE_LIST.indexOf(b.phase));

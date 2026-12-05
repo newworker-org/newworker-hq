@@ -53,5 +53,41 @@
     "CF_ACCESS_AUD": ""
   },
 
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+
+  // Staging: a second copy of the HQ for judging a branch before main (docs/deploy.md,
+  // "Staging"; .github/workflows/deploy-staging.yml deploys it with --env staging). Bindings and
+  // vars are not inherited by an environment, so every one is written again here, with its own
+  // names: the Worker hq-access-staging, the address hq-staging.newworker.site, the bucket
+  // hq-files-staging, the Hyperdrive config hq-staging. Nothing here points at production.
+  // This section must stay the last key of the file: scripts/lib/deploy.ts fills in the ids by
+  // the place where it starts.
+  "env": {
+    "staging": {
+      "name": "hq-access-staging",
+      "routes": [{ "pattern": "hq-staging.newworker.site", "custom_domain": true }],
+      "workers_dev": false,
+      "preview_urls": false,
+      "assets": {
+        "directory": "../../apps/hq/dist",
+        "binding": "ASSETS",
+        "run_worker_first": true,
+        "html_handling": "none",
+        "not_found_handling": "none"
+      },
+      // The id is filled in at deploy, as above.
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+      "r2_buckets": [
+        { "binding": "FILES", "bucket_name": "hq-files-staging", "jurisdiction": "eu" }
+      ],
+      // "production" here means the production way of running (Cloudflare Access in front, the
+      // Worker refuses a dev sign-in), not the production copy. Real data is on staging.
+      "vars": {
+        "HQ_ENV": "production",
+        "CF_ACCESS_TEAM_DOMAIN": "",
+        "CF_ACCESS_AUD": ""
+      },
+      "observability": { "enabled": true }
+    }
+  }
 }

@@ -1,0 +1,37 @@
+# How the record service's fetcher reads the open web (task W2).
+# Read by services/record/src/record_service/fetching/config.py. A missing key takes the number
+# in that file; a wrong value stops the runner with a plain message.
+
+# Who we say we are. Always names newworker and the site.
+user_agent: "newworker-fetcher/1.0 (+https://newworker.site)"
+# The name robots.txt files know us by.
+robots_token: newworker
+
+# Hosts never fetched, and every subdomain of them. Small letters, no scheme.
+# An address that carries a user name or a password is never fetched either.
+never_hosts:
+  - linkedin.com
+  - instagram.com
+
+# Ports: only 80 (http) and 443 (https) are fetched; an address with any other port is refused
+# (reason refused_address). This is fixed in the code (guard.PORTS), not a setting.
+# Compressed answers are not asked for (Accept-Encoding: identity); one that comes back encoded
+# anyway ends as skipped, reason encoded.
+
+# Seconds.
+connect_timeout: 5
+read_timeout: 15        # one wait for the next bytes
+total_timeout: 45       # the whole request, headers and body together, redirects not counted (each hop has its own); the socket is cut at this time
+host_pause: 2           # at most one request to one host every this many seconds
+robots_keep: 900        # how long a host's robots.txt is kept
+max_redirects: 5
+max_hosts_at_once: 4    # hosts a worker may talk to at the same moment
+
+# Bytes.
+html_max_bytes: 5242880      # 5 MiB: text, HTML and anything that is not a PDF
+pdf_max_bytes: 31457280      # 30 MiB
+robots_max_bytes: 524288     # 512 KiB
+
+# A page with fewer characters of main text than this ends as skipped, reason no_text
+# (pages built by scripts). A later task counts them.
+min_text_chars: 120

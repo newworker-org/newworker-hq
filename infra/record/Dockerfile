@@ -42,6 +42,9 @@ COPY --from=build --chmod=a+rX,go-w /app/.venv /app/.venv
 COPY --chmod=a+rX,go-w workers /app/workers
 # For a plain "docker run" only: on Cloudflare the host Worker passes HQ_WORKERS_DIR too.
 ENV HQ_WORKERS_DIR=/app/workers
+# How the fetcher reads the web: who we say we are, the hosts never fetched, the pace, the caps.
+COPY --chmod=a+rX,go-w config/fetch.yaml /app/config/fetch.yaml
+ENV HQ_FETCH_CONFIG=/app/config/fetch.yaml
 WORKDIR /
 # No HTTP port: the runner takes its work from the database, never from a request.
 ENTRYPOINT ["/app/.venv/bin/python", "-I", "-m", "record_service.runner"]
