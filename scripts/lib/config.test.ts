@@ -168,3 +168,168 @@ describe("the loader refuses a broken file", () => {
     ]);
   });
 });
+
+describe("config/teams.yaml", () => {
+  const dirWith = (change: (text: string) => string) => {
+    const dir = mkdtempSync(join(tmpdir(), "hq-teams-"));
+    cpSync(CONFIG_DIR, dir, { recursive: true });
+    writeFileSync(join(dir, "teams.yaml"), change(readFileSync(join(dir, "teams.yaml"), "utf8")));
+    return dir;
+  };
+  const refused = (change: (text: string) => string, message: RegExp) =>
+    expect(() => loadConfig(dirWith(change))).toThrow(message);
+
+  it("has the four teams, with their marks, in order", () => {
+    const { teams } = loadConfig();
+    expect(teams.map((t) => `${t.mark} ${t.name}`)).toEqual([
+      "AR Araştırma",
+      "TO Toplantı",
+      "SU Sunum",
+      "BE Beyin ekibi",
+    ]);
+    const research = teams[0];
+    expect(research?.steps.map((s) => s.worker)).toEqual([
+      "research-plan",
+      "fetcher",
+      "reader",
+      "checker",
+      "matcher",
+      "research-close",
+      "reporter",
+    ]);
+    expect(research?.steps.find((s) => s.id === "close")?.loop).toEqual({
+      to: "plan",
+      when: "gaps_left",
+      limit: { light: 1, standard: 2, deep: 4 },
+    });
+    expect(research?.steps.find((s) => s.id === "close")?.branch?.team).toBe("sunum");
+    // Close may ask the reporter: a conditional edge, not the next step in the list.
+    expect(research?.steps.find((s) => s.id === "close")?.next).toEqual({
+      to: "report",
+      when: "report_asked",
+    });
+    expect(teams[1]?.steps.at(-1)?.gate).toBeDefined();
+    expect(teams[2]?.steps.at(-1)?.gate).toBeDefined();
+  });
+
+  it("refuses a team key that appears twice", () =>
+    refused(
+      (t) => t.replace("key: toplanti", "key: arastirma"),
+      /team key "arastirma" appears twice/,
+    ));
+
+  it("refuses a mark that appears twice", () =>
+    refused((t) => t.replace("mark: TO", "mark: AR"), /team mark "AR" appears twice/));
+
+  it("refuses a mark that is not two capital letters", () => {
+    refused((t) => t.replace("mark: TO", "mark: T"), /two capital letters/);
+    refused((t) => t.replace("mark: TO", "mark: tpx"), /two capital letters/);
+  });
+
+  it("refuses an unknown worker that is not planned", () =>
+    refused(
+      (t) => t.replace("worker: debriefer, planned: true", "worker: debriefer"),
+      /"debriefer", which has no card/,
+    ));
+
+  it("refuses a planned mark on a worker that has a card", () =>
+    refused(
+      (t) => t.replace("worker: reader}", "worker: reader, planned: true}"),
+      /marked planned but "reader" has a card/,
+    ));
+
+  it("refuses a next that is not a step of the team", () =>
+    refused(
+      (t) =>
+        t.replace(
+          "{id: fetch, worker: fetcher, service: record}",
+          "{id: fetch, worker: fetcher, service: record, next: nowhere}",
+        ),
+      /next "nowhere"/,
+    ));
+
+  it("refuses a next that points back or at itself (only a loop goes back)", () => {
+    refused(
+      (t) =>
+        t.replace(
+          "{id: fetch, worker: fetcher, service: record}",
+          "{id: fetch, worker: fetcher, service: record, next: plan}",
+        ),
+      /itself or an earlier step/,
+    );
+    refused(
+      (t) =>
+        t.replace(
+          "{id: fetch, worker: fetcher, service: record}",
+          "{id: fetch, worker: fetcher, service: record, next: fetch}",
+        ),
+      /itself or an earlier step/,
+    );
+    refused(
+      (t) => t.replace("next: {to: report,", "next: {to: plan,"),
+      /itself or an earlier step/,
+    );
+  });
+
+  it("refuses service: record on any worker but parser and fetcher", () =>
+    refused(
+      (t) => t.replace("{id: read, worker: reader}", "{id: read, worker: reader, service: record}"),
+      /record service step, but "reader" is not one of parser, fetcher/,
+    ));
+
+  it("refuses a step that is both planned and a service step", () =>
+    refused(
+      (t) =>
+        t.replace(
+          "{id: fetch, worker: fetcher, service: record}",
+          "{id: fetch, worker: fetcher, service: record, planned: true}",
+        ),
+      /both planned and a record service step/,
+    ));
+
+  it("refuses a gate item that is not a Queue item kind", () =>
+    refused(
+      (t) => t.replace("gate: {item: approve, label: One", "gate: {item: ratify, label: One"),
+      /gate item "ratify"/,
+    ));
+
+  it("refuses a loop to a step that is not there, or forward, or without a limit", () => {
+    refused((t) => t.replace("loop: {to: plan,", "loop: {to: nowhere,"), /loops to "nowhere"/);
+    refused((t) => t.replace("loop: {to: plan,", "loop: {to: report,"), /loops forward/);
+    refused(
+      (t) =>
+        t.replace(
+          "loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}",
+          "loop: {to: plan, when: gaps_left}",
+        ),
+      /limit/,
+    );
+  });
+
+  it("refuses a branch to a team that is not in the file, or to itself", () => {
+    refused(
+      (t) => t.replace("branch: {team: sunum", "branch: {team: nowhere"),
+      /branches to "nowhere"/,
+    );
+    refused(
+      (t) => t.replace("branch: {team: sunum", "branch: {team: arastirma"),
+      /branches to "arastirma"/,
+    );
+  });
+
+  it("refuses a step id that appears twice in a team", () =>
+    refused(
+      (t) =>
+        t.replace(
+          "{id: sort, worker: sorter, planned: true}",
+          "{id: parse, worker: sorter, planned: true}",
+        ),
+      /step "parse" appears twice/,
+    ));
+
+  it("refuses a key that is not known to the file", () =>
+    refused(
+      (t) => t.replace("starts_on: [upload]", "starts_on: [upload]\n    colour: red"),
+      /colour/,
+    ));
+});

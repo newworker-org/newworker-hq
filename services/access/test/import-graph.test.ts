@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 const SRC = join(import.meta.dirname, "..", "src");
 
 /** Packages that run on a Worker. A new one is added here on purpose, never by accident. */
-const ALLOWED_PACKAGES = ["hono", "jose", "zod", "@hq/contracts"];
+const ALLOWED_PACKAGES = ["hono", "jose", "zod", "@hq/contracts", "js-yaml"]; // js-yaml: config/teams.yaml as text
 
 const NODE = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 

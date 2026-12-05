@@ -131,7 +131,7 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
   }
 
   return (
-    <div className="relative min-w-0 flex-none">
+    <div className="relative min-w-0 shrink">
       <button
         ref={trigger}
         type="button"

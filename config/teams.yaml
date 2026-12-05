@@ -1,0 +1,67 @@
+# The teams (docs/contracts/api.md, "Teams and their window (C6)"). A team is this file, not a table.
+#
+# steps     the team's cards in flow order. A step is a worker of the loop (its card is workers/<worker>.yaml),
+#           or `planned: true` when that worker has no card yet, or `service: record` when the record service
+#           does it (only parser and fetcher). Any other unknown worker is refused when the file is read.
+# next      the step the work goes to: a step id, or {to, when} when it goes there only on a condition. It points
+#           on, never back or at itself (only `loop` goes back). Left out, the next one in the list.
+# loop      back to an earlier step, at most `limit` times (a number, or one for each research depth).
+# branch    on to another team when `when` holds.
+# gate      a person decides here: one item in Bekleyen; `item` is one of the Queue item kinds of the contract.
+# starts_on what starts a task of the team.
+#
+# A task belongs to a team when its worker is one of the team's steps. A worker in more than one team
+# (checker is in three; reader and matcher in two) counts in each.
+
+teams:
+  - key: arastirma
+    mark: AR
+    name: Araştırma
+    starts_on: [research_round]
+    steps:
+      - {id: plan, worker: research-plan, planned: true}
+      - {id: fetch, worker: fetcher, service: record}
+      - {id: read, worker: reader}
+      - {id: check, worker: checker}
+      - {id: match, worker: matcher}
+      # Asks the reporter when the round asked for a report. A loop back to the plan runs for the gaps
+      # left; how often depends on the depth of the round.
+      - id: close
+        worker: research-close
+        planned: true
+        next: {to: report, when: report_asked}
+        loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}
+        branch: {team: sunum, when: deck_ticked}
+      - {id: report, worker: reporter, planned: true}
+
+  - key: toplanti
+    mark: TO
+    name: Toplantı
+    starts_on: [transcript_pasted, transcript_uploaded]
+    steps:
+      - {id: debrief, worker: debriefer, planned: true}
+      - id: check
+        worker: checker
+        gate: {item: approve, label: One approval in Bekleyen takes the proposed facts in}
+
+  - key: sunum
+    mark: SU
+    name: Sunum
+    starts_on: [arastirma_branch, hand]
+    steps:
+      - {id: deck, worker: deck, planned: true}
+      - id: critic
+        worker: critic
+        planned: true
+        gate: {item: approve, label: The deck is approved in Bekleyen}
+
+  - key: beyin
+    mark: BE
+    name: Beyin ekibi
+    starts_on: [upload]
+    steps:
+      - {id: parse, worker: parser, service: record}
+      - {id: sort, worker: sorter, planned: true}
+      - {id: read, worker: reader}
+      - {id: check, worker: checker}
+      - {id: match, worker: matcher}

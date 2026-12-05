@@ -1,0 +1,310 @@
+// The phase in the bar, for newworker only: six squares, the phase's name, the line "Sıradaki: …"
+// (or "P2'ye hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
+// ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
+// deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
+//
+// What the screen can read and write is a PhaseSource. The service has no call for ticks or for a
+// move yet (docs/contracts/api.md, "Phase 3"), so the app's source is empty. A control that does
+// nothing is never drawn (design/README.md 9a): with no source the bar shows the six squares and the
+// phase's name as plain text, and nothing else. The panel, the line, the boxes, the picker and the
+// move appear only when the source has both `tick` and `move`.
+
+import { Dialog } from "@base-ui/react/dialog";
+import type { BrainCard, Phase } from "@hq/contracts";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { Icon } from "../shell/icons.js";
+import { PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "./kind.js";
+import {
+  GATES,
+  type GateItem,
+  MOVE_NOTE,
+  missingFor,
+  missingOf,
+  nextLine,
+  nextPhase,
+  phaseName,
+  type Ticks,
+  toPhase,
+} from "./phases.js";
+
+export type PhaseSource = {
+  ticks: Ticks;
+  /** Hand tick on or off. Absent while the service has no call for it (then nothing of the panel is drawn). */
+  tick?: (item: GateItem, on: boolean) => void | Promise<void>;
+  /** The move, with the items it leaves open. Absent while the service has no call for it (then nothing of the panel is drawn). */
+  move?: (to: Phase, skipped: GateItem[]) => void | Promise<void>;
+};
+
+const NONE: PhaseSource = { ticks: {} };
+const SourceContext = createContext<PhaseSource>(NONE);
+/** Gives the screen below it a source of ticks and moves: tests, and the service's own calls when they exist. */
+export function PhaseSourceProvider({
+  source,
+  children,
+}: {
+  source: PhaseSource;
+  children: ReactNode;
+}) {
+  return <SourceContext.Provider value={source}>{children}</SourceContext.Provider>;
+}
+
+/** Six squares, filled up to the phase, in the phase's colour. */
+export function PhaseSquares({ phase }: { phase: Phase }) {
+  const at = PHASE_LIST.indexOf(phase);
+  return (
+    <span
+      data-phase={phase}
+      title={PHASE_WORD[phase]}
+      className="flex flex-none items-center gap-2 text-[13px] whitespace-nowrap"
+    >
+      <span aria-hidden="true" className="flex gap-[3px]">
+        {PHASE_LIST.map((p, i) => (
+          <i
+            key={p}
+            className={`block size-2 border transition-colors duration-(--nw-fast) ease-(--nw-ease) ${i <= at ? PHASE_FILL[phase] : "border-grey-3"}`}
+          />
+        ))}
+      </span>
+      <b className={`font-medium ${PHASE_TEXT[phase]}`}>{phaseName(phase)}</b>
+    </span>
+  );
+}
+
+const button =
+  "h-8 cursor-pointer border border-grey-3 px-3 text-paper -outline-offset-2 hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5 disabled:hover:bg-transparent";
+const main =
+  "h-8 cursor-pointer bg-paper px-3 font-medium text-night -outline-offset-2 hover:bg-grey-7 disabled:cursor-default disabled:bg-grey-3 disabled:text-grey-5 disabled:hover:bg-grey-3";
+
+function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
+  const tick = source.ticks[item.id];
+  const done = tick !== undefined;
+  return (
+    <li
+      data-item={item.id}
+      data-done={done}
+      className="flex items-baseline gap-3 border-b border-grey-2 py-2 last:border-b-0"
+    >
+      {item.auto ? (
+        <i
+          role="img"
+          aria-label={done ? "Tamam" : "Açık"}
+          className={`block size-2.5 flex-none self-center border ${done ? "border-data-5 bg-data-5" : "border-grey-5"}`}
+        />
+      ) : (
+        <input
+          type="checkbox"
+          id={`gate-${item.id}`}
+          checked={done}
+          onChange={(event) => void source.tick?.(item, event.target.checked)}
+          className="size-3 flex-none cursor-pointer self-center accent-paper"
+        />
+      )}
+      <span className="min-w-0 flex-1">
+        {item.auto ? (
+          <span>{item.text}</span>
+        ) : (
+          <label htmlFor={`gate-${item.id}`}>{item.text}</label>
+        )}
+        <span className="block text-[12px] text-grey-5">
+          {tick ? tick.note : item.auto ? "otomatik · sistem henüz görmedi" : "elle işaretlenir"}
+        </span>
+      </span>
+    </li>
+  );
+}
+
+/** What the move does, written for the confirm window. */
+function Confirm({
+  brain,
+  to,
+  source,
+  onClose,
+}: {
+  brain: BrainCard & { phase: Phase };
+  to: Phase;
+  source: PhaseSource;
+  onClose: (moved: boolean) => void;
+}) {
+  const from = brain.phase;
+  const missing = missingFor(from, to, source.ticks);
+  const back = PHASE_LIST.indexOf(to) < PHASE_LIST.indexOf(from);
+  const crossesP1 = !back && PHASE_LIST.indexOf(from) <= 1 && PHASE_LIST.indexOf(to) >= 2;
+  const note = crossesP1 ? MOVE_NOTE.P1 : null;
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose(false)}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-[60] bg-night opacity-80" />
+        <Dialog.Popup
+          data-confirm=""
+          className="fixed top-1/2 left-1/2 z-[70] max-h-[calc(100%-48px)] w-[min(520px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 p-5 outline-none"
+        >
+          <Dialog.Title className="text-[17px] font-medium">
+            {phaseName(from)} → {phaseName(to)}
+          </Dialog.Title>
+          {missing.length > 0 && (
+            <section aria-label="Eksik olanlar" className="mt-4">
+              <h3 className="lbl mb-2 text-grey-5">EKSİK OLANLAR</h3>
+              <ul>
+                {missing.map((item) => (
+                  <li key={item.id} className="border-b border-grey-2 py-1.5 last:border-b-0">
+                    {item.text}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-grey-6">
+                Geçiş Geçmiş’e yazılır. Eksikler Brain’in açık işleri olarak kalır.
+              </p>
+            </section>
+          )}
+          {note && <p className="mt-3 text-grey-6">{note}</p>}
+          {back && <p className="mt-3 text-grey-6">Hiçbir şey silinmez.</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" className={button} onClick={() => onClose(false)}>
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              className={main}
+              onClick={async () => {
+                await source.move?.(to, missing);
+                onClose(true);
+              }}
+            >
+              {missing.length > 0 ? "Yine de geç" : "Geç"}
+            </button>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function Panel({
+  brain,
+  source,
+  open,
+  onOpenChange,
+}: {
+  brain: BrainCard & { phase: Phase };
+  source: PhaseSource;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const phase = brain.phase;
+  const next = nextPhase(phase);
+  const missing = missingOf(phase, source.ticks);
+  const [picking, setPicking] = useState(false);
+  const [to, setTo] = useState<Phase | null>(null);
+  return (
+    <>
+      <Dialog.Root open={open} onOpenChange={onOpenChange}>
+        <Dialog.Portal>
+          <Dialog.Backdrop className="fixed inset-0 z-40 bg-night opacity-80" />
+          <Dialog.Popup
+            data-phase-panel=""
+            className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(520px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-grey-2 py-3 pr-2 pl-5">
+              <Dialog.Title className="text-[17px] font-medium">
+                {next ? `${phaseName(phase)} → ${phaseName(next)}` : phaseName(phase)}
+              </Dialog.Title>
+              <Dialog.Close
+                aria-label="Kapat"
+                className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2"
+              >
+                <Icon name="close" />
+              </Dialog.Close>
+            </div>
+            <div className="px-5 py-3">
+              {phase === "P5" ? (
+                <p className="py-2 text-grey-6">Son faz. Geçilecek bir şey kalmadı.</p>
+              ) : (
+                <ul aria-label="Geçiş listesi">
+                  {GATES[phase].map((item) => (
+                    <Item key={item.id} item={item} source={source} />
+                  ))}
+                </ul>
+              )}
+            </div>
+            {picking && (
+              <ul aria-label="Fazlar" className="mx-5 mb-3 border border-grey-2">
+                {PHASE_LIST.map((p) => (
+                  <li key={p} className="border-b border-grey-2 last:border-b-0">
+                    <button
+                      type="button"
+                      aria-current={p === phase ? "true" : undefined}
+                      disabled={p === phase}
+                      onClick={() => setTo(p)}
+                      className="flex h-8 w-full cursor-pointer items-center px-3 text-left hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5 disabled:hover:bg-transparent"
+                    >
+                      {phaseName(p)}
+                    </button>
+                  </li>
+                ))}
+                <li className="px-3 py-2 text-grey-5">Hiçbir şey silinmez.</li>
+              </ul>
+            )}
+            <div className="flex items-center justify-between gap-2 border-t border-grey-2 px-5 py-3">
+              <button
+                type="button"
+                aria-expanded={picking}
+                className={button}
+                onClick={() => setPicking(!picking)}
+              >
+                Faz seç
+              </button>
+              {next && (
+                <button type="button" className={main} onClick={() => setTo(next)}>
+                  {missing.length === 0 ? `${toPhase(next)} geç` : "Eksikle geç…"}
+                </button>
+              )}
+            </div>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+      {to !== null && (
+        <Confirm
+          brain={brain}
+          to={to}
+          source={source}
+          onClose={(moved) => {
+            setTo(null);
+            if (moved) {
+              setPicking(false);
+              onOpenChange(false);
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "P2'ye hazır"), which opens
+ * the panel. Only newworker's own view draws it: the caller does not call it in Onlar. Without a
+ * source that can tick and move, only the squares and the name are drawn.
+ */
+export function PhaseBits({ brain, source }: { brain: BrainCard; source?: PhaseSource }) {
+  const fromContext = useContext(SourceContext);
+  const use = source ?? fromContext;
+  const [open, setOpen] = useState(false);
+  if (brain.phase === null) return null;
+  if (use.tick === undefined || use.move === undefined) return <PhaseSquares phase={brain.phase} />;
+  const phased = { ...brain, phase: brain.phase };
+  return (
+    <div className="flex min-w-0 flex-none items-center gap-3">
+      <PhaseSquares phase={brain.phase} />
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="h-6 max-w-[170px] cursor-pointer truncate border border-grey-3 px-2 text-[12px] whitespace-nowrap text-grey-6 -outline-offset-2 hover:bg-grey-2 hover:text-paper"
+      >
+        {nextLine(brain.phase, use.ticks)}
+      </button>
+      <Panel brain={phased} source={use} open={open} onOpenChange={setOpen} />
+    </div>
+  );
+}

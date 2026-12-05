@@ -11,6 +11,7 @@ import { Icon } from "../shell/icons.js";
 import { useKeyboard, useVerb } from "../shell/keyboard.js";
 import { typingIn } from "../shell/keys.js";
 import { usePanel } from "../shell/panel.js";
+import { ZoneButton } from "../shell/ZoneButton.js";
 import { H1, Mark, Tip } from "../ui/bits.js";
 import { COLUMN, Field } from "./Field.js";
 import { dayOf, dayWord } from "./format.js";
@@ -85,6 +86,7 @@ function Header({ size }: { size: "panel" | "page" }) {
             void navigate({ to: "/ask" });
           }}
         />
+        <ZoneButton zone="side" />
         <HeaderButton name="Kapat" keys="Esc" icon="close" onClick={panel.close} />
       </div>
     </div>

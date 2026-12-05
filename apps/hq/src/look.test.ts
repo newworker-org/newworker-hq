@@ -308,7 +308,7 @@ describe("the source", () => {
     // square on a team's mark in the rail while one of its agents works (alive).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
-      "frame/BrainBar.tsx:40",
+      "frame/BrainBar.tsx:21",
       "frame/Picker.tsx:208",
       "shell/FrameRail.tsx:109",
       "ui/bits.tsx:31",

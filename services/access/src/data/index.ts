@@ -161,9 +161,12 @@ import {
   stopQueuedTask,
   stopRun,
 } from "./runs.js";
+import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
+import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
+import { allowedTypes, proposeGroups } from "./types.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type {
@@ -213,6 +216,7 @@ export type { KeptClaim, RecordInfo } from "./reading.js";
 export type { DropBrain, KeepResult, KeptFile } from "./records.js";
 export type { OpenRun, RunChange, RunReport } from "./runs.js";
 export { POOL_WAIT_MS, PoolWaitEnded } from "./tx.js";
+export type { AllowedType, Proposed } from "./types.js";
 export type { NewTask } from "./work.js";
 
 export type NewSession = {
@@ -365,6 +369,9 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
     batchFiles: (brainId: string, batchId: string) =>
       work(pool, (tx) => batchFiles(tx, brainId, batchId)),
+    keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
+    queueFetches: (input: { brainId: string; foundBy: string; addresses: FetchAddress[] }) =>
+      work(pool, (tx) => queueFetches(tx, input)),
 
     /** One audit line for a whole drop: counts and the batch, never a file name. */
     noteDrop: (brainId: string, detail: Record<string, string | number | null>) =>
@@ -426,6 +433,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The frame's count line. */
     brainCounts: (slug: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => brainCounts(tx, id))),
+
+    // ---------- teams (C6) ----------
+    /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */
+    teamCounts: (teams: Parameters<typeof teamCounts>[1]) =>
+      work(pool, (tx) => teamCounts(tx, teams)),
+    /** GET /api/teams/:team/tasks: one page of a team's tasks, newest first. */
+    teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
+      work(pool, (tx) => teamTasks(tx, workers, page)),
 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */
@@ -781,16 +796,26 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- the Reader's reads (src/data/reading.ts) ----------
     recordInfo: (brainId: string, recordId: string) =>
       work(pool, (tx) => recordInfo(tx, brainId, recordId)),
+    /** The types a thing of this Brain may carry: its own approved ones, its pack, core (src/data/types.ts). */
+    allowedTypes: (brainId: string) => work(pool, (tx) => allowedTypes(tx, brainId)),
+    /** The new groups this Brain's untyped things call for: a proposal each, held to the task's lease. */
+    proposeGroups: (brainId: string, by: { taskId: string; worker: string; attempts: number }) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no group was proposed");
+        }
+        return proposeGroups(tx, brainId, by);
+      }),
     sectionsOfBrain: (brainId: string) => work(pool, (tx) => sectionsOfBrain(tx, brainId)),
     keptOfRecord: (brainId: string, recordId: string) =>
       work(pool, (tx) => keptOfRecord(tx, brainId, recordId)),
-    findThing: (brainId: string, name: string, kind: string) =>
+    findThing: (brainId: string, name: string, kind: string | string[]) =>
       work(pool, (tx) => findThing(tx, brainId, name, kind)),
     /** A thing by its exact name, or a new one, held to the task's lease like writeClaims. */
     findOrMakeThing: (
       brainId: string,
       by: { taskId: string; attempts: number },
-      input: { name: string; kind: string; section: string },
+      input: Parameters<typeof findOrMakeThing>[2],
     ) =>
       work(pool, async (tx) => {
         if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {

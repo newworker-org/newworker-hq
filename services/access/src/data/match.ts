@@ -29,7 +29,7 @@ export async function loadForMatch(
       `select id::text, kind, name, aliases, merged_into::text,
               (extract(epoch from created_at) * 1000)::bigint::text as created_ms
          from thing
-        where brain_id = $1 and kind in ('role', 'org', 'company', 'project')`,
+        where brain_id = $1 and kind in ('role', 'org', 'company', 'project', 'build')`,
       [brainId],
     );
     // A key counts only on a live fact that is Checked or Confirmed. Its passage must name one

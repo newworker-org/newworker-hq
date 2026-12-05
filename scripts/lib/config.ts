@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { BUDGET_SCOPES, isTeamBudgetScope, ROUTING_JOBS, THING_KINDS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import type { Team } from "../../services/access/src/teams.js";
+import { readTeams } from "../../services/access/src/teams-file.js";
 
 export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const CONFIG_DIR = join(REPO_ROOT, "config");
@@ -112,6 +114,7 @@ export type Config = {
   prices: Price[];
   types: TypeRow[];
   budgets: { scope: string; usd: number }[];
+  teams: Team[];
 };
 
 function readYaml<T extends z.ZodType>(dir: string, file: string, schema: T): z.infer<T> {
@@ -171,7 +174,10 @@ function loadTypes(dir: string, areas: string[]): TypeRow[] {
   return rows;
 }
 
-export function loadConfig(dir: string = CONFIG_DIR): Config {
+export function loadConfig(
+  dir: string = CONFIG_DIR,
+  workersDir: string = join(REPO_ROOT, "workers"),
+): Config {
   const sectionsFile = readYaml(dir, "sections.yaml", byKind(sectionSchema));
   const questionsFile = readYaml(dir, "questions.yaml", byKind(questionSchema));
   const models = readYaml(dir, "models.yaml", modelsSchema);
@@ -218,5 +224,7 @@ export function loadConfig(dir: string = CONFIG_DIR): Config {
     prices: models.prices,
     types,
     budgets: Object.entries(budgets.budgets).map(([scope, usd]) => ({ scope, usd })),
+    // The workers config/teams.yaml names must have a card in workers/ or be marked planned.
+    teams: readTeams(join(dir, "teams.yaml"), workersDir),
   };
 }

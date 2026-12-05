@@ -9,6 +9,7 @@ import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
+import { matcherHandler } from "../../src/work/matcher.js";
 import { reader } from "../../src/work/reader.js";
 import { tick } from "../../src/work/run.js";
 import { PLAIN_SEARCH, type SearchConfig } from "../../src/work/search-setting.js";
@@ -909,6 +910,280 @@ export function readerTests() {
           { search: on, dryRun: true },
         );
         expect(await notes(id)).toEqual([]);
+      });
+    });
+
+    describe("types (B5)", () => {
+      const typed = (type: unknown, group?: unknown, kind = "company") =>
+        fact({ thing: { name: "Örnek A.Ş.", kind, type, ...(group ? { group } : {}) } });
+      const thingOf = async (name: string) =>
+        (
+          await asOwner<{
+            type_key: string | null;
+            kind: string;
+            section_code: string;
+            sensitivity: number;
+          }>(
+            "select type_key, kind, section_code, sensitivity from thing where brain_id = $1 and name = $2",
+            [brain, name],
+            true,
+          )
+        )[0];
+
+      it("gives the model the allowed types as a short list", async () => {
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [fact({})], gaps: [] });
+        const user = JSON.stringify(fake.sent.at(-1)?.messages);
+        expect(user).toContain("Types you may give a thing");
+        expect(user).toContain("Never write a key that is not in this list");
+        expect(user).toContain("kurum: Kurum (Kurumlar), area N");
+      });
+
+      it("sets the type, and the database sets the area and the kind from it", async () => {
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [typed("kurum")], gaps: [] });
+        expect(await thingOf("Örnek A.Ş.")).toMatchObject({
+          type_key: "kurum",
+          kind: "org",
+          section_code: "N",
+        });
+      });
+
+      it("a person-type thing is a role, and level 3", async () => {
+        const rec = await newRecord([
+          { body: "Örnek Ayşe Yılmaz genel müdür olarak çalışıyor ve ekibi yönetiyor." },
+        ]);
+        await run(rec, {
+          facts: [
+            {
+              thing: { name: "Örnek Ayşe Yılmaz", kind: "person", type: "kisi" },
+              statement: "Örnek Ayşe Yılmaz genel müdür olarak çalışıyor.",
+              quote: "genel müdür olarak çalışıyor ve ekibi yönetiyor",
+              section: "P",
+            },
+          ],
+          gaps: [],
+        });
+        expect(await thingOf("Örnek Ayşe Yılmaz")).toMatchObject({
+          type_key: "kisi",
+          kind: "role",
+          section_code: "P",
+          sensitivity: 3,
+        });
+      });
+
+      it("a key that is not in the list gives no type and keeps the kind", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [typed("hat")], gaps: [] }); // "hat" is a pack key; this Brain has no pack
+        brain = saved;
+        const row = (
+          await asOwner<{ type_key: string | null; kind: string }>(
+            "select type_key, kind from thing where brain_id = $1 and name = 'Örnek A.Ş.'",
+            [b],
+            true,
+          )
+        )[0];
+        expect(row).toEqual({ type_key: null, kind: "company" });
+      });
+
+      it("a second run finds the typed thing and does not make it twice", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const rec = await newRecord([{ body: text }]);
+        await run(rec, { facts: [typed("kurum")], gaps: [] });
+        const rec2 = await newRecord([{ body: text }]);
+        await run(rec2, { facts: [typed(null)], gaps: [] });
+        brain = saved;
+        const n = await asOwner<{ n: number }>(
+          "select count(*)::int as n from thing where brain_id = $1 and name = 'Örnek A.Ş.'",
+          [b],
+          true,
+        );
+        expect(n[0]?.n).toBe(1);
+      });
+
+      const ON = { ...PLAIN_SEARCH, groupProposals: true };
+
+      it("writes a group hint for a thing with no type, only when the switch is on, and none in a dry run", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const rec = await newRecord([{ body: text }]);
+        const group = { label: "Fon", plural: "Fonlar" };
+        const model = { facts: [typed(null, group)], gaps: [] };
+        const dry = await run(rec, model, { dryRun: true, search: ON });
+        const real = await run(rec, model, { search: ON });
+        brain = await brainId();
+        const off = await run(await newRecord([{ body: text }]), model);
+        brain = saved;
+        const hints = (id: string) =>
+          asOwner<{ message: { label: string }; error: string | null }>(
+            "select message, error from run_step where task_id = $1 and verb = 'group_hint'",
+            [id],
+          );
+        expect(await hints(dry.id)).toEqual([]);
+        expect(await hints(off.id)).toEqual([]);
+        const written = await hints(real.id);
+        expect(written.map((h) => h.message.label)).toEqual(["Fon"]);
+        expect(written[0]?.error).toBeNull(); // no word of the Brain in the line every screen reads
+      });
+
+      it("a person stays a person when the model gives a type of another base", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const body = "Örnek Ayşe Yılmaz genel müdür olarak çalışıyor ve ekibi yönetiyor.";
+        const person = (type: unknown) => ({
+          thing: { name: "Örnek Ayşe Yılmaz", kind: "person", type },
+          statement: "Örnek Ayşe Yılmaz genel müdür olarak çalışıyor.",
+          quote: "genel müdür olarak çalışıyor ve ekibi yönetiyor",
+          section: "P",
+        });
+        // a new thing: the type is dropped, the thing is a role at level 3
+        await run(await newRecord([{ body }]), { facts: [person("kurum")], gaps: [] });
+        // a thing found with no type: the same
+        await asOwner(
+          "insert into thing (brain_id, kind, name, section_code) values ($1, 'role', 'Örnek Mehmet Kaya', 'P')",
+          [b],
+          true,
+        );
+        await run(
+          await newRecord([
+            { body: "Örnek Mehmet Kaya satış müdürü olarak çalışıyor ve ekibi yönetiyor." },
+          ]),
+          {
+            facts: [
+              {
+                thing: { name: "Örnek Mehmet Kaya", kind: "person", type: "kurum" },
+                statement: "Örnek Mehmet Kaya satış müdürü olarak çalışıyor.",
+                quote: "satış müdürü olarak çalışıyor ve ekibi yönetiyor",
+                section: "P",
+              },
+            ],
+            gaps: [],
+          },
+        );
+        brain = saved;
+        const rows = await asOwner<{
+          name: string;
+          type_key: string | null;
+          kind: string;
+          sensitivity: number;
+        }>(
+          "select name, type_key, kind, sensitivity from thing where brain_id = $1 order by name",
+          [b],
+          true,
+        );
+        expect(rows).toEqual([
+          { name: "Örnek Ayşe Yılmaz", type_key: null, kind: "role", sensitivity: 3 },
+          { name: "Örnek Mehmet Kaya", type_key: null, kind: "role", sensitivity: 3 },
+        ]);
+      });
+
+      it.each([
+        ["belge", "project"],
+        ["sistem", "company"],
+        ["urun", "company"],
+      ])(
+        "a second run finds a thing typed %s (model kind %s) and makes no second",
+        async (type, kind) => {
+          const b = await brainId();
+          const saved = brain;
+          brain = b;
+          await run(await newRecord([{ body: text }]), {
+            facts: [typed(type, undefined, kind)],
+            gaps: [],
+          });
+          await run(await newRecord([{ body: text }]), {
+            facts: [typed(null, undefined, kind)],
+            gaps: [],
+          });
+          brain = saved;
+          const n = await asOwner<{ n: number; typed: number }>(
+            "select count(*)::int as n, count(type_key)::int as typed from thing where brain_id = $1 and name = 'Örnek A.Ş.'",
+            [b],
+            true,
+          );
+          expect(n[0]).toEqual({ n: 1, typed: 1 });
+        },
+      );
+
+      it("the whole chain: the Reader hints three things, the Matcher proposes one group", async () => {
+        const b = await brainId();
+        const saved = brain;
+        brain = b;
+        const body =
+          "Örnek Fon Bir bu yıl büyük bir yatırım yapıyor. Örnek Fon İki bu yıl küçük bir yatırım yapıyor. Örnek Fon Üç bu yıl orta bir yatırım yapıyor.";
+        const group = { label: "Fon", plural: "Fonlar" };
+        const item = (name: string, quote: string) => ({
+          thing: { name, kind: "company", type: null, group },
+          statement: `${name} yatırım yapıyor.`,
+          quote,
+          section: "D",
+        });
+        await run(
+          await newRecord([{ body }]),
+          {
+            facts: [
+              item("Örnek Fon Bir", "bu yıl büyük bir yatırım yapıyor"),
+              item("Örnek Fon İki", "bu yıl küçük bir yatırım yapıyor"),
+              item("Örnek Fon Üç", "bu yıl orta bir yatırım yapıyor"),
+            ],
+            gaps: [],
+          },
+          { search: ON },
+        );
+        const have = await asOwner(
+          "select 1 from worker_card where worker = 'matcher' and status = 'current'",
+        );
+        if (have.length === 0) {
+          const card = {
+            worker: "matcher",
+            budget: { usd: 0, tool_calls: 0, seconds: 30 },
+            writes: [],
+            starts_on: ["claims.checked"],
+            keep_messages: false,
+          };
+          await asOwner(
+            "insert into worker_card (worker, n, card, status) values ('matcher', 1, $1::jsonb, 'current')",
+            [JSON.stringify(card)],
+          ).catch(() => {});
+        }
+        const task = (
+          await asOwner<{ id: string }>(
+            `insert into task (brain_id, worker, kind, trigger, budget_usd, state)
+             values ($1, 'matcher', 'match', 'hand', 0, 'queued') returning id::text`,
+            [b],
+          )
+        )[0]?.id as string;
+        await tick(
+          {
+            data,
+            provider: fake,
+            clock,
+            log: () => {},
+            handlers: { matcher: matcherHandler(data, new Set()) },
+            search: ON,
+            settleMs: 100,
+          },
+          task,
+        );
+        brain = saved;
+        const types = await asOwner<{ label: string; state: string }>(
+          "select label, state from brain_type where brain_id = $1",
+          [b],
+          true,
+        );
+        expect(types).toEqual([{ label: "Fon", state: "proposed" }]);
+        const queue = await asOwner<{ title: string }>(
+          "select title from queue_item where brain_id = $1 and kind = 'proposal'",
+          [b],
+        );
+        expect(queue).toEqual([{ title: "Yeni grup önerisi" }]);
       });
     });
   });

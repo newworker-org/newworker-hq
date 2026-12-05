@@ -12,5 +12,14 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  if (page) document.title = "";
+  if (page) {
+    document.title = "";
+    // What a test kept in the browser (the zones' Sabit and Gizli) never reaches the next test.
+    try {
+      localStorage.removeItem("hq.side");
+      localStorage.removeItem("hq.deck");
+    } catch {
+      // Nothing kept.
+    }
+  }
 });

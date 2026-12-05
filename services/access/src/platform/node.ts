@@ -13,6 +13,7 @@ import { readNeverLoad } from "../exam/folders.js";
 import { readCard, WORKER_NAME } from "../model/cards.js";
 import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
+import type { Team } from "../teams.js";
 import { remoteAccessKeys } from "./access-keys.js";
 import type { Assets, Cards, Clock, Crypto, DbPool, FileStore, Platform } from "./types.js";
 
@@ -195,6 +196,8 @@ export function nodePlatform(options: {
   pageFolder: string;
   /** The folder store (STORAGE_DIR). */
   storageFolder: string;
+  /** config/teams.yaml, read by the caller (readTeams in ../teams-file.ts). */
+  teams?: Team[];
   log?: (line: string) => void;
 }): Platform & { db: pg.Pool } {
   const log = options.log ?? ((line: string) => console.log(line));
@@ -208,5 +211,6 @@ export function nodePlatform(options: {
     files: folderStore(options.storageFolder),
     neverLoad: readNeverLoad(),
     log,
+    ...(options.teams ? { teams: options.teams } : {}),
   };
 }

@@ -9,6 +9,7 @@ import pg from "pg";
 import { NEVER_LOAD_LIST } from "../never-load-list.js";
 import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
+import type { Team } from "../teams.js";
 import { remoteAccessKeys } from "./access-keys.js";
 import type { Assets, Clock, Crypto, DbClient, DbPool, FileStore, Platform } from "./types.js";
 
@@ -178,6 +179,7 @@ export function workerPlatform(options: {
   files: R2BucketBinding;
   log?: (line: string) => void;
   pool?: DbPool;
+  teams?: Team[];
 }): Platform {
   const log = options.log ?? ((line: string) => console.log(line));
   return {
@@ -190,5 +192,6 @@ export function workerPlatform(options: {
     files: r2Store(options.files),
     neverLoad: NEVER_LOAD_LIST,
     log,
+    ...(options.teams ? { teams: options.teams } : {}),
   };
 }

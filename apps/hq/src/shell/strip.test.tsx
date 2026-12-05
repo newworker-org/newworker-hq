@@ -58,10 +58,16 @@ describe("the live strip", () => {
   });
 
   it("speaks Turkish: the Answerer's last step reads Cevaplayıcı · cevap hazır, engine names never show", async () => {
+    at(14, 0, 5);
     await show(
       "/brains",
       feed(
-        sample.step(1, { worker: "answerer", verb: "ran", target: "meaning:question" }),
+        sample.step(1, {
+          worker: "answerer",
+          verb: "ran",
+          target: "meaning:question",
+          task_id: "00000000-0000-4000-8000-000000000199",
+        }),
         sample.step(2, { worker: "answerer", verb: "timed", target: "answer" }),
       ),
     );
@@ -126,8 +132,13 @@ describe("the live strip", () => {
   });
 
   it("pointing grows it upward to 7 lines after a short rest; leaving takes it back", async () => {
+    at(14, 0, 10);
+    // Nine tasks, each working now: the deck has a row for each, and shows seven.
     const many = Array.from({ length: 9 }, (_, i) =>
-      sample.step(i + 1, { target: `kayıt ${i + 1}.pdf` }),
+      sample.step(i + 1, {
+        target: `kayıt ${i + 1}.pdf`,
+        task_id: `00000000-0000-4000-8000-00000000020${i}`,
+      }),
     );
     const { user } = await show("/brains", {
       ...feed(...many),
@@ -156,7 +167,7 @@ describe("the live strip", () => {
     expect(grown()?.getAttribute("data-grown")).toBe("false");
   });
 
-  it("a click on the square pins it; Esc lets go, before the panel", async () => {
+  it("a click on the square pins it; Esc never takes a saved Sabit deck back, it goes on to the panel", async () => {
     const { user } = await show("/brains", feed(...sample.steps));
     await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     const handle = within(strip()).getByRole("button", { name: /Canlı şerit/ });
@@ -164,20 +175,31 @@ describe("the live strip", () => {
     await user.click(handle);
     expect(handle.getAttribute("aria-pressed")).toBe("true");
     expect(grown()).toBe("true");
-    // A question opens the panel too; Esc lets go of the pin first, then of the panel.
+    // A question opens the panel too. The first Esc leaves its field, the second closes the panel:
+    // the deck stays Sabit, because that is a choice kept in this browser.
     await user.keyboard(",");
-    // The cursor is in the panel's field: the first Esc leaves it, the second lets go of the pin.
     await user.keyboard("{Escape}");
     expect(handle.getAttribute("aria-pressed")).toBe("true");
-    await user.keyboard("{Escape}");
-    expect(handle.getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(
       "false",
     );
     await user.keyboard("{Escape}");
+    expect(handle.getAttribute("aria-pressed")).toBe("true");
+    expect(grown()).toBe("true");
+    expect(localStorage.getItem("hq.deck")).toBe("pin");
     expect(screen.getByRole("complementary", { hidden: true }).getAttribute("aria-hidden")).toBe(
       "true",
     );
+  });
+
+  it("Esc lets go of a deck the pointer has grown (Gizli), before the panel", async () => {
+    const { user } = await show("/brains", feed(...sample.steps));
+    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
+    await user.hover(strip());
+    await waitFor(() => expect(grown()).toBe("true"), { timeout: POINT_MS * 4 });
+    await user.keyboard("{Escape}");
+    expect(grown()).toBe("false");
   });
 });
 

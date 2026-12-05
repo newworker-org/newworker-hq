@@ -1,7 +1,7 @@
 // The Reader's extra tools (task E2): what it may read of its task's Brain beyond passages, and
 // the one thing it may make. Like every tool here, each is bound to the task's Brain.
 
-import type { Data, KeptClaim, RecordInfo } from "../data/index.js";
+import type { AllowedType, Data, KeptClaim, RecordInfo } from "../data/index.js";
 
 export type ReadingTools = {
   record(recordId: string): Promise<RecordInfo | null>;
@@ -10,9 +10,22 @@ export type ReadingTools = {
   /** What the Reader already wrote for this record. */
   kept(recordId: string): Promise<KeptClaim[]>;
   /** A thing by its exact name and kind, or null. Writes nothing. */
-  findThing(name: string, kind: string): Promise<string | null>;
-  /** The thing by its exact name, or a new one. In a dry run: only a look, null when none. */
-  thing(input: { name: string; kind: string; section: string }): Promise<string | null>;
+  findThing(name: string, kind: string | string[]): Promise<string | null>;
+  /** The types a thing of the task's Brain may carry (task B5). */
+  types(): Promise<AllowedType[]>;
+  /**
+   * The thing by its exact name, or a new one. In a dry run: only a look, null when none. With `typeKey`
+   * (one of types()) and `typeKind` (its kind) the thing gets that type.
+   */
+  thing(input: {
+    name: string;
+    kind: string;
+    section: string;
+    typeKey?: string | null;
+    typeKind?: string;
+    /** Other kinds the thing may stand under already. */
+    alsoKinds?: string[];
+  }): Promise<string | null>;
 };
 
 export function readingTools(args: {
@@ -41,9 +54,16 @@ export function readingTools(args: {
       await ready();
       return data.findThing(args.brainId(), name, kind);
     },
+    async types() {
+      await ready();
+      return data.allowedTypes(args.brainId());
+    },
     async thing(input) {
       await ready();
-      if (dryRun) return data.findThing(args.brainId(), input.name, input.kind);
+      if (dryRun)
+        return data.findThing(args.brainId(), input.name, [
+          ...new Set([...(input.alsoKinds ?? []), input.kind]),
+        ]);
       return track(
         data.findOrMakeThing(args.brainId(), { taskId: own.id, attempts: own.attempts }, input),
       );

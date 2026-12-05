@@ -69,7 +69,7 @@ describe("the top line", () => {
   it('"Sor" carries the answer-ready mark only while the panel is closed, and one control holds both jobs', async () => {
     const { user } = open("/");
     await home();
-    expect(screen.queryByRole("button", { name: /paneli aç/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Paneli aç/ })).toBeNull();
     await user.click(sor());
     // The first Esc leaves the field, the second lets go of the panel.
     await user.keyboard("{Escape}{Escape}");

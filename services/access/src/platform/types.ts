@@ -6,6 +6,7 @@
 
 import type { JWTVerifyGetKey } from "jose";
 import type { Settings } from "../settings.js";
+import type { Team } from "../teams.js";
 
 /** One connection taken from the pool. "pg" gives exactly this shape. */
 export interface DbClient {
@@ -122,4 +123,9 @@ export interface Platform {
    * yet: the machine for it is task 2.4a), so POST ask answers 503 model_down and queues nothing.
    */
   asks?: AskRunner | null;
+  /**
+   * The teams of config/teams.yaml. Read from disk on Node; bundled into the Worker as text (src/worker.ts).
+   * Missing only in a test that gives none, and then the two team calls answer 503 teams_not_loaded.
+   */
+  teams?: Team[];
 }

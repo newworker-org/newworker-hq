@@ -17,6 +17,8 @@ const CLASS_OF: Record<string, MatchClass> = {
   org: "company",
   company: "company",
   project: "project",
+  // A type may set the base "build" (a construction project): it has a contract number like a project (task B5).
+  build: "project",
 };
 
 /** The key kinds each class may merge on. A key of another kind never merges it. */
