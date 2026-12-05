@@ -226,10 +226,20 @@ export function parseReply(text: string): Parsed {
  */
 export function typeLines(types: AllowedType[]): string[] {
   if (types.length === 0) return [];
+  // A company's own label is a person's words: only letters, digits, spaces and hyphens reach the model.
+  const plain = (w: string) =>
+    cut(
+      w
+        .replace(/[^\p{L}\p{N} -]/gu, " ")
+        .replace(/ +/g, " ")
+        .trim(),
+      40,
+    );
   return [
     'Types you may give a thing. In each fact\'s "thing" object, add "type": the key of the one type that fits the thing best, or null when none fits. Never write a key that is not in this list.',
     ...types.map(
-      (t) => `${t.key}: ${t.label} (${t.plural}), area ${t.area} ${t.area_name}, kind ${t.base}`,
+      (t) =>
+        `${t.key}: ${plain(t.label)} (${plain(t.plural)}), area ${t.area} ${t.area_name}, kind ${t.base}`,
     ),
     'When "type" is null and the thing is clearly one of a kind this list lacks (a machine, a line, a fund), also add "group": {"label": "...", "plural": "..."}, that kind as a short Turkish label and its plural. Otherwise "group" is null.',
     "",
@@ -241,6 +251,35 @@ export function pickType(raw: unknown, types: AllowedType[]): AllowedType | null
   if (typeof raw !== "string") return null;
   const key = raw.trim();
   return types.find((t) => t.key === key) ?? null;
+}
+
+/**
+ * Task B5: a person stays a person. When the model calls the thing a person (kind "role"), a type whose
+ * base is not "role" is dropped: the type would set the kind and turn a person into a company at level 1.
+ */
+export function typeForKind(picked: AllowedType | null, modelKind: string): AllowedType | null {
+  return picked && modelKind === "role" && picked.base !== "role" ? null : picked;
+}
+
+/**
+ * Task B5: the kinds a thing of this name may already stand under: the model's kind, the kinds a type may
+ * have set for it, the picked type's base, and every base in the Brain's list except "role" (a company
+ * called like a person is not that person).
+ */
+export function lookupKinds(
+  modelKind: string,
+  modelWord: string,
+  picked: AllowedType | null,
+  types: AllowedType[],
+): string[] {
+  return [
+    ...new Set([
+      modelKind,
+      ...(ALSO_KINDS[modelWord] ?? []),
+      ...(picked ? [picked.base] : []),
+      ...types.map((t) => t.base).filter((b) => b !== "role"),
+    ]),
+  ];
 }
 
 /** Task B5: a new group the model names for a thing with no type: a short label and its plural. */
@@ -462,10 +501,8 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
       const place = parsed.places[factAt] ?? factAt + 1;
       const modelKind = THING_KINDS[fact.thing.kind];
       // Task B5: a type from the Brain's list sets the kind (the database does the same on write).
-      const picked = pickType(fact.thing.type, types);
-      const kinds = [
-        ...new Set([picked?.base ?? modelKind, modelKind, ...(ALSO_KINDS[fact.thing.kind] ?? [])]),
-      ];
+      const picked = typeForKind(pickType(fact.thing.type, types), modelKind);
+      const kinds = lookupKinds(modelKind, fact.thing.kind, picked, types);
       const name = fact.thing.name.trim();
       if (name === "") {
         await refuse("empty", fact.statement);
@@ -497,14 +534,19 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         alsoKinds: kinds,
         ...(picked ? { typeKey: picked.key, typeKind: picked.base } : {}),
       });
-      const group = picked ? null : pickGroup(fact.thing.group);
+      // Task B5. Off as shipped (config/search.yaml, group_proposals): the contract has no sealed place for a
+      // group hint, and run_step is read across Brains. Only a company Brain (a non-empty type list) has groups.
+      const group =
+        tools.search.groupProposals && types.length > 0 && !picked
+          ? pickGroup(fact.thing.group)
+          : null;
       if (group && thing && !task.dryRun) {
         // The Matcher's pass reads these: three things with one new group name make a proposal.
         await tools.step({
           verb: "group_hint",
           target,
           kind: "note",
-          error: `no type fits; the group "${group.label}" is named`,
+          error: null,
           message: { thing_id: thing, label: group.label, plural: group.plural },
         });
       }

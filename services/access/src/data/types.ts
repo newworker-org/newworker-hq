@@ -73,14 +73,26 @@ export const EXAMPLES_MAX = 3;
 
 export type Proposed = { key: string; label: string; things: number };
 
+/** A key that no label of a person's words gives: "g_" and ten hex digits. The key is the proposal's id. */
+function newKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(5));
+  return `g_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** What a proposal's queue item says. A fixed title: no word of the Brain stands in an unsealed table. */
+export const PROPOSAL_TITLE = "Yeni grup önerisi";
+
 /**
- * The proposal of new groups (task B5). The Reader writes a "group_hint" step ({ thing_id, label, plural })
- * for a thing it found no type for and could name a kind for. When at least GROUP_MIN things of this Brain
- * that still have no type (and are not merged away) carry the same name, this writes one `brain_type` row in
- * `proposed`, with up to three of them as examples, and one `queue_item` of kind `proposal`. The area and the
- * kind are the commonest ones of those things. A key that this Brain, its pack or core already holds, in any
- * state, and a key with an open proposal are left alone, so one label is never proposed twice and a group a
- * person turned down is never proposed again. Code decides; the model only named the group.
+ * The proposal of new groups (task B5). Off as shipped (config/search.yaml, group_proposals): the Reader's hint
+ * has no sealed place in the contract. The Reader writes a "group_hint" step ({ thing_id, label, plural }) for a
+ * thing it found no type for and could name a kind for. When at least GROUP_MIN things of this Brain that still
+ * have no type (and are not merged away) carry the same name, this writes one `brain_type` row in `proposed`
+ * with a generated key, up to three of them as examples, and one `queue_item` of kind `proposal` whose title
+ * is fixed and whose payload holds ids only: the `brain_type` key (its id) and the example things. The screen
+ * reads the sealed row for the words. A company Brain only. A label that this Brain already holds (in any
+ * state, so a group a person turned down is not proposed again), a key that any `thing_type` row holds in any
+ * pack, and a label with an open proposal are left alone, so one label is never proposed twice. Code decides;
+ * the model only named the group.
  */
 export async function proposeGroups(
   tx: Tx,
@@ -88,6 +100,10 @@ export async function proposeGroups(
   by: { taskId: string; worker: string },
 ): Promise<Proposed[]> {
   return inBrain(tx, brainId, async () => {
+    const company = await tx.query("select 1 from brain where id = $1 and kind = 'company'", [
+      brainId,
+    ]);
+    if (company.length === 0) return [];
     const hints = await tx.query<{
       thing_id: string;
       label: string;
@@ -109,19 +125,18 @@ export async function proposeGroups(
       if (key === "") continue;
       groups.set(key, [...(groups.get(key) ?? []), h]);
     }
+    const heldLabels = new Set(
+      (
+        await tx.query<{ label: string }>("select label from brain_type where brain_id = $1", [
+          brainId,
+        ])
+      ).map((r) => keyOfLabel(r.label)),
+    );
     const made: Proposed[] = [];
     for (const [key, members] of groups) {
-      if (members.length < GROUP_MIN) continue;
-      const taken = await tx.query(
-        `select 1 from brain_type where brain_id = $1 and key = $2
-         union all
-         select 1 from thing_type t where t.key = $2
-            and (t.pack = 'core' or t.pack = (select b.pack from brain b where b.id = $1))
-         union all
-         select 1 from queue_item q where q.brain_id = $1 and q.kind = 'proposal' and q.state = 'open'
-            and q.payload->>'key' = $2`,
-        [brainId, key],
-      );
+      if (members.length < GROUP_MIN || heldLabels.has(key)) continue;
+      // Any pack's key counts, not only this Brain's: a proposal must never block a pack for good.
+      const taken = await tx.query("select 1 from thing_type where key = $1", [key]);
       if (taken.length > 0) continue;
       const first = members[0];
       const label = first?.label?.trim() ?? "";
@@ -129,25 +144,27 @@ export async function proposeGroups(
       const area = modal(members.map((m) => m.section_code));
       const base = modal(members.map((m) => m.kind));
       const examples = members.slice(0, EXAMPLES_MAX).map((m) => m.thing_id);
+      const ownKey = newKey();
       const inserted = await tx.query<{ key: string }>(
         `insert into brain_type (brain_id, key, label, plural, area, base, state, proposed_by, examples)
          values ($1, $2, $3, $4, $5, $6, 'proposed', $7, $8::uuid[])
          on conflict (brain_id, key) do nothing returning key`,
-        [brainId, key, label, plural, area, base, by.worker, examples],
+        [brainId, ownKey, label, plural, area, base, by.worker, examples],
       );
       if (inserted.length === 0) continue;
+      heldLabels.add(key);
       await tx.query(
         `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
          values ($1, 'proposal', $2, $3::jsonb, $4, $5)`,
         [
           brainId,
-          `New group: ${label}`,
-          JSON.stringify({ key, label, plural, area, base, examples, things: members.length }),
+          PROPOSAL_TITLE,
+          JSON.stringify({ brain_type_key: ownKey, examples }),
           by.taskId,
           by.worker,
         ],
       );
-      made.push({ key, label, things: members.length });
+      made.push({ key: ownKey, label, things: members.length });
     }
     return made;
   });

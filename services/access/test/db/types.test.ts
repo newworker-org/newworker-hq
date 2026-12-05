@@ -10,6 +10,7 @@ import { createData, type Data } from "../../src/data/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import { matcherHandler } from "../../src/work/matcher.js";
 import { tick } from "../../src/work/run.js";
+import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
 import { FakeModel } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -77,7 +78,7 @@ describe("types and groups (B5)", () => {
     );
   }
 
-  async function matcherRun(brain: string, dryRun = false) {
+  async function matcherRun(brain: string, dryRun = false, groupProposals = true) {
     const task = (
       await asOwner<{ id: string }>(
         `insert into task (brain_id, worker, kind, trigger, budget_usd, dry_run, state)
@@ -92,6 +93,7 @@ describe("types and groups (B5)", () => {
         clock,
         log: () => {},
         handlers: { matcher: matcherHandler(data, new Set()) },
+        search: { ...PLAIN_SEARCH, groupProposals },
         settleMs: 100,
       },
       task,
@@ -107,7 +109,7 @@ describe("types and groups (B5)", () => {
       true,
     );
   const items = (brain: string) =>
-    asOwner<{ title: string; payload: { key: string } }>(
+    asOwner<{ title: string; payload: { brain_type_key: string; examples: string[] } }>(
       "select title, payload from queue_item where brain_id = $1 and kind = 'proposal' and state = 'open'",
       [brain],
     );
@@ -179,14 +181,19 @@ describe("types and groups (B5)", () => {
       for (const id of ids) await hint(brain, first, id);
       const second = await matcherRun(brain);
       expect(await proposals(brain)).toMatchObject([
-        { key: "fon", state: "proposed", area: "D", base: "project" },
+        { state: "proposed", area: "D", base: "project" },
       ]);
       const [row] = await proposals(brain);
+      expect(row?.key).toMatch(/^g_[0-9a-f]{10}$/);
       expect(row?.examples.length).toBe(3);
       expect(row?.examples.every((e) => ids.includes(e))).toBe(true);
       const open = await items(brain);
       expect(open).toHaveLength(1);
-      expect(open[0]?.payload.key).toBe("fon");
+      // No word of the Brain stands in the queue: a fixed title, and ids only
+      expect(open[0]?.title).toBe("Yeni grup önerisi");
+      expect(Object.keys(open[0]?.payload ?? {}).sort()).toEqual(["brain_type_key", "examples"]);
+      expect(open[0]?.payload.brain_type_key).toBe(row?.key);
+      expect(JSON.stringify(open[0])).not.toContain("Fon");
       // a second run, with the same hints, writes nothing new
       await matcherRun(brain);
       expect(await proposals(brain)).toHaveLength(1);
@@ -235,6 +242,39 @@ describe("types and groups (B5)", () => {
       expect(await items(brain)).toEqual([]);
     });
 
+    it("proposes nothing while the switch is off", async () => {
+      const brain = await newBrain();
+      const t = await matcherRun(brain);
+      for (const n of ["A", "B", "C"])
+        await hint(brain, t, await newThing(brain, `Örnek ${n}`), "Fon", "Fonlar");
+      await matcherRun(brain, false, false);
+      expect(await proposals(brain)).toEqual([]);
+      expect(await items(brain)).toEqual([]);
+    });
+
+    it("is not made for a key that any pack holds, whichever pack the Brain has", async () => {
+      const brain = await newBrain("ulasim"); // "makine" is a key of the pack "uretim"
+      const t = await matcherRun(brain);
+      for (const n of ["A", "B", "C"])
+        await hint(brain, t, await newThing(brain, `Örnek ${n}`), "Makine", "Makineler");
+      await matcherRun(brain);
+      expect(await proposals(brain)).toEqual([]);
+    });
+
+    it("is not made for a Brain that is not a company's", async () => {
+      // The things are written while the Brain is a company's, then it is turned into a sector's by the owner.
+      const sector = await newBrain();
+      const t = await matcherRun(sector);
+      for (const n of ["A", "B", "C"])
+        await hint(sector, t, await newThing(sector, `Örnek ${n}`), "Fon", "Fonlar");
+      await asOwner("update brain set kind = 'sector' where id = $1", [sector]);
+      await matcherRun(sector);
+      expect(await proposals(sector)).toEqual([]);
+      await asOwner("update brain set kind = 'company' where id = $1", [sector]);
+      await matcherRun(sector);
+      expect(await proposals(sector)).toHaveLength(1); // the same hints do make one in a company's Brain
+    });
+
     it("keeps one Brain's hints and types out of another's", async () => {
       const a = await newBrain();
       const b = await newBrain();
@@ -263,7 +303,7 @@ describe("types and groups (B5)", () => {
   });
 
   describe("a merge", () => {
-    it("gives the thing that stays the type of the one that went in", async () => {
+    it("copies no type: undo must be exact, so the thing that stays keeps its own", async () => {
       const brain = await newBrain();
       const stays = await newThing(brain, "Örnek Teklif Ltd.", "company", "B");
       const goes = await newThing(brain, "Örnek Teklif Limited", "company", "B");
@@ -312,7 +352,7 @@ describe("types and groups (B5)", () => {
         [stays],
         true,
       );
-      expect(row[0]).toEqual({ type_key: "kurum", kind: "org" });
+      expect(row[0]).toEqual({ type_key: null, kind: "company" });
     });
   });
 

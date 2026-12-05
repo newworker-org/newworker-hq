@@ -193,7 +193,7 @@ async function refuseHalfDone(client: pg.Client, config: Config): Promise<void> 
         .map((r) => `${r.slug} "${r.key}" (${r.pack})`)
         .join(
           ", ",
-        )}. The seed was undone. Give the key in config/types/ another name, or retire the Brain's type by a migration.`,
+        )}. The seed was undone. Rename the key in config/types/: a retired type of the Brain holds its key too, so retiring it does not clear the clash.`,
     );
   }
   const typesInFiles = new Set(config.types.map((t) => `${t.pack}/${t.key}`));

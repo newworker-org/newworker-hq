@@ -140,6 +140,7 @@ describe("config/search.yaml", () => {
       ownerTag: false,
       questionSplit: false,
       readerEndDates: false,
+      groupProposals: false,
       madeUpAnswer: false,
       neighbours: 0,
       facts: { wordWeight: 0.25, k: 20 },

@@ -43,6 +43,7 @@ const shape = z
     owner_tag: z.boolean().default(false),
     question_split: z.boolean().default(false),
     reader_end_dates: z.boolean().default(false),
+    group_proposals: z.boolean().default(false),
     made_up_answer: z.boolean().default(false),
     neighbours: z.number().int().min(0).max(20).default(0),
     // Fixed, never tuned: a different number is refused (work/join-split.ts SPLIT_WHOLE).
@@ -96,6 +97,7 @@ export function readSearchConfig(file = join(REPO_ROOT, "config", "search.yaml")
     ownerTag: c.owner_tag,
     questionSplit: c.question_split,
     readerEndDates: c.reader_end_dates,
+    groupProposals: c.group_proposals,
     madeUpAnswer: c.made_up_answer,
     ...(c.made_up_answer ? { madeUpPrompt: readMadeUpPrompt() } : {}),
     neighbours: c.neighbours,

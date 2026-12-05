@@ -29,7 +29,7 @@ export async function loadForMatch(
       `select id::text, kind, name, aliases, merged_into::text,
               (extract(epoch from created_at) * 1000)::bigint::text as created_ms
          from thing
-        where brain_id = $1 and kind in ('role', 'org', 'company', 'project')`,
+        where brain_id = $1 and kind in ('role', 'org', 'company', 'project', 'build')`,
       [brainId],
     );
     // A key counts only on a live fact that is Checked or Confirmed. Its passage must name one
@@ -174,13 +174,6 @@ export async function applyMatches(
           [brainId, action.survivor, action.merged],
         );
         if (moved.length !== 1) throw new Error("the merge did not find its thing in this Brain");
-        // Task B5: the thing that stays takes the type of the one that went in, when it has none of its own.
-        await tx.query(
-          `update thing s set type_key = m.type_key from thing m
-            where s.brain_id = $1 and s.id = $2 and s.type_key is null
-              and m.brain_id = $1 and m.id = $3 and m.type_key is not null`,
-          [brainId, action.survivor, action.merged],
-        );
         done.push({ action, matchId });
         continue;
       }

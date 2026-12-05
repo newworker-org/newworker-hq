@@ -58,6 +58,12 @@ export type SearchConfig = {
    */
   readerEndDates: boolean;
   /**
+   * Task B5: the Reader notes a new group for a thing with no type, and the Matcher proposes it to a person when three
+   * things share one. Off as shipped: the hint has no sealed place in the contract yet (it would stand in run_step, which
+   * is read across Brains). Do not turn it on before the contract has one.
+   */
+  groupProposals: boolean;
+  /**
    * Task S20 (m1, off): the small model (job "sort") writes a two-sentence made-up answer in Turkish; search treats it as one
    * more rewrite (one more meaning list, one more word list, same weights). Its instructions are `madeUpPrompt`, read from
    * config/made-up-answer.txt only while this is true. Needs `meaning`.
@@ -93,6 +99,7 @@ export const PLAIN_SEARCH: SearchConfig = {
   ownerTag: false,
   questionSplit: false,
   readerEndDates: false,
+  groupProposals: false,
   madeUpAnswer: false,
   neighbours: 0,
   facts: DEFAULT_MIX,

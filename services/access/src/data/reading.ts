@@ -100,13 +100,19 @@ export async function findOrMakeThing(
   },
 ): Promise<string> {
   const kinds = [...new Set([...(input.alsoKinds ?? []), input.kind])];
+  // A person stays a person: a type of another base is never given to a thing called a person (task B5).
+  const typeKey =
+    input.typeKey && input.kind === "role" && input.typeKind !== "role" ? null : input.typeKey;
   const found = await findThing(tx, brainId, input.name, kinds);
   if (found) {
-    if (input.typeKey) {
+    if (typeKey) {
+      // The type sets the kind, so a thing that is a person (role) takes only a type whose base is "role".
       await inBrain(tx, brainId, () =>
         tx.query(
-          `update thing set type_key = $3 where brain_id = $1 and id = $2 and type_key is null`,
-          [brainId, found, input.typeKey],
+          `update thing set type_key = $3
+            where brain_id = $1 and id = $2 and type_key is null
+              and (kind <> 'role' or $4::text = 'role')`,
+          [brainId, found, typeKey, input.typeKind ?? null],
         ),
       );
     }
@@ -118,10 +124,10 @@ export async function findOrMakeThing(
        returning id::text`,
       [
         brainId,
-        input.typeKey && input.typeKind ? input.typeKind : input.kind,
+        typeKey && input.typeKind ? input.typeKind : input.kind,
         input.name,
         input.section,
-        input.typeKey ?? null,
+        typeKey ?? null,
       ],
     );
     const id = rows[0]?.id;
