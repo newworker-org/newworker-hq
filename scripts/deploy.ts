@@ -15,6 +15,10 @@
 //   front       after the deploy: a request without a sign-in goes to Cloudflare Access
 //   model-try   one real model call (pnpm model:try), signed in as hq_access
 //
+// DEPLOY_TARGET=staging (set by .github/workflows/deploy-staging.yml) points the cloudflare and
+// front steps at the staging copy: the Hyperdrive config hq-staging, the section "env.staging"
+// of the Worker's settings file, and hq-staging.newworker.site. Empty means production.
+//
 // Each step reads only the environment. None prints a secret.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -31,6 +35,7 @@ import {
   directOrigin,
   ensureHyperdrive,
   recordSecrets,
+  targetOf,
 } from "./lib/deploy.js";
 import { loginUrl } from "./lib/logins.js";
 
@@ -53,6 +58,7 @@ function asAccess(): NodeJS.ProcessEnv {
 }
 
 async function main(step: string | undefined, file: string | undefined): Promise<number> {
+  const target = targetOf(process.env);
   switch (step) {
     case "address": {
       const origin = directOrigin(need("DATABASE_URL"));
@@ -68,12 +74,17 @@ async function main(step: string | undefined, file: string | undefined): Promise
         origin: directOrigin(need("DATABASE_URL")),
         accessPassword: need("HQ_ACCESS_DB_PASSWORD"),
         say,
+        target,
       });
       const folder = join(REPO_ROOT, "services", "access");
-      const text = deployConfig(readFileSync(join(folder, "wrangler.jsonc"), "utf8"), {
-        hyperdriveId: id,
-        ...access,
-      });
+      const text = deployConfig(
+        readFileSync(join(folder, "wrangler.jsonc"), "utf8"),
+        {
+          hyperdriveId: id,
+          ...access,
+        },
+        target,
+      );
       writeFileSync(join(folder, "wrangler.deploy.jsonc"), text);
       say(
         `cloudflare: wrote services/access/wrangler.deploy.jsonc (Access team ${access.teamDomain})`,
@@ -90,7 +101,7 @@ async function main(step: string | undefined, file: string | undefined): Promise
     }
     case "front": {
       const { teamDomain } = checkWorkerSettings(process.env);
-      await checkAccessInFront({ fetcher: fetch, teamDomain, say });
+      await checkAccessInFront({ fetcher: fetch, teamDomain, say, target });
       return 0;
     }
     case "person": {

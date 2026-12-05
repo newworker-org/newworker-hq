@@ -22,6 +22,7 @@ from typing import Any
 import asyncpg
 
 from record_service.db import Data, connect
+from record_service.fetching.client import Fetcher
 from record_service.runner import Runner
 from record_service.settings import ReadLimits, RunnerSettings
 from record_service.storage import LocalStorage, raw_key
@@ -71,11 +72,24 @@ class Harness:
     settings: RunnerSettings
     logs: list[str] = field(default_factory=list)
 
-    def runner(self, child: tuple[str, ...] | None = None, **settings: Any) -> Runner:
+    def runner(
+        self,
+        child: tuple[str, ...] | None = None,
+        *,
+        fetcher: Fetcher | None = None,
+        **settings: Any,
+    ) -> Runner:
         changed = replace(self.settings, **settings)
         if child is None:
-            return Runner(self.data, self.store, changed, log=self.logs.append)
-        return Runner(self.data, self.store, changed, child_command=child, log=self.logs.append)
+            return Runner(self.data, self.store, changed, log=self.logs.append, fetcher=fetcher)
+        return Runner(
+            self.data,
+            self.store,
+            changed,
+            child_command=child,
+            log=self.logs.append,
+            fetcher=fetcher,
+        )
 
     async def brain(self) -> str:
         slug = unique()
@@ -122,6 +136,18 @@ class Harness:
             state,
             json.dumps(given),
             file_date,
+        )
+        return str(row["id"])
+
+    async def placeholder(self, brain_id: str, url: str) -> str:
+        """What the access service writes for an address a worker wants read: a record of kind
+        web, origin crawl, with its url, waiting (contract worker.md)."""
+        row = await one(
+            """insert into record (brain_id, kind, origin, title, url, sensitivity, state)
+               values ($1, 'web', 'crawl', $2, $3, 1, 'received') returning id::text""",
+            brain_id,
+            url,
+            url,
         )
         return str(row["id"])
 
@@ -189,7 +215,8 @@ async def task_row(task_id: str) -> Any:
 async def record_row(record_id: str) -> Any:
     return await one(
         """select state, title, lang, pages, doc_date, doc_date_basis, text_key, mime,
-                  sensitivity, meta::text as meta, brain_id::text as brain_id
+                  sensitivity, meta::text as meta, brain_id::text as brain_id, storage_key, sha256,
+                  bytes, url, fetched_at
              from record where id = $1""",
         record_id,
     )

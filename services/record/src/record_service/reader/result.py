@@ -63,6 +63,11 @@ class ReadResult:
     """For text files: how the bytes were turned into letters."""
     cut: tuple[str, ...] = ()
     """What was left out because of a limit, in plain words. Empty when everything was read."""
+    ai_lines: tuple[str, ...] = ()
+    """Only for a fetched web page: lines that address an AI (at most five, short). The text
+    stays in the page; this only points at it."""
+    ai_hidden: bool = False
+    """Some of those lines sat in hidden text or a comment."""
 
 
 @dataclass(frozen=True, slots=True)
