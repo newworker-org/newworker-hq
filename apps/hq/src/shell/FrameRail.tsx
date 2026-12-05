@@ -3,12 +3,12 @@
 // pointer rests on it (200 ms) it opens to 220 px with each name, what the team is doing now and
 // what waits: it slides over the page and moves nothing, and leaves 300 ms after the pointer does.
 // Sabit keeps it at 220 px and the page gives it room (320 ms); the choice is kept in this browser.
-// Keyboard (focus inside opens it) and touch (the chevron) reach it too. Under 760 px there is no
+// Keyboard (focus by keyboard inside opens it and keeps it open; a press that left focus behind does not) and touch (the chevron) reach it too. Under 760 px there is no
 // rail column: the same list is in the menu of the bar (RailList is used there as well).
 
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { teamsQuery } from "../api/queries.js";
 import { Icon } from "./icons.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
@@ -19,19 +19,45 @@ export const REST_MS = 200;
 export const LEAVE_MS = 300;
 const STORE = "hq.rail";
 
+// Sabit is read by the rail and by the frame (which gives the page its room), so it is one store.
+// The browser's storage is the truth; the variable holds it only where storage is refused.
+let fallback = false;
+const watchers = new Set<() => void>();
 function readPinned(): boolean {
   try {
     return localStorage.getItem(STORE) === "pin";
   } catch {
-    return false;
+    return fallback;
   }
 }
 function writePinned(pinned: boolean) {
+  fallback = pinned;
   try {
     localStorage.setItem(STORE, pinned ? "pin" : "slim");
   } catch {
     // No storage: the choice lasts until the page closes.
   }
+  for (const watcher of watchers) watcher();
+}
+/** True while the rail is kept open (Sabit). Kept in this browser. */
+export function usePinnedRail(): boolean {
+  return useSyncExternalStore(
+    (watcher) => {
+      watchers.add(watcher);
+      return () => void watchers.delete(watcher);
+    },
+    readPinned,
+    () => false,
+  );
+}
+
+/** What a team holds, said in words for a screen reader: "Araştırma, 2 çalışıyor, 1 bekliyor". */
+export function teamLabel(name: string, working: number | null, waits: number | null): string {
+  if (working === null || waits === null) return name;
+  if (working === 0 && waits === 0) return `${name}, boşta`;
+  return [name, working > 0 ? `${working} çalışıyor` : "", waits > 0 ? `${waits} bekliyor` : ""]
+    .filter(Boolean)
+    .join(", ");
 }
 
 const box = "relative grid size-8 flex-none place-items-center border border-grey-3 text-grey-6";
@@ -52,17 +78,29 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   // What each team holds now. Until the teams route answers, the numbers are left out.
   const held = useQuery(teamsQuery).data?.teams;
   const { pins } = usePins();
+  const navigate = useNavigate();
   const item =
     "flex h-10 items-center gap-3 px-2 -outline-offset-2 hover:bg-grey-2 aria-[current=page]:bg-grey-2";
   return (
     <ul className="flex min-h-0 flex-col py-1">
       {TEAMS.map((team) => {
-        const now = held?.find((t) => t.mark === team.mark);
+        const now = held?.find((t) => t.key === team.key);
         const working = now?.working ?? 0;
         const waits = now?.waiting_for_person ?? 0;
         return (
           <li key={team.key}>
-            <Link to="/teams" aria-label={team.name} onClick={onGo} className={item}>
+            {/* No page shows one team yet, so no team is "the one being shown": a plain link, never aria-current. */}
+            <a
+              href="/teams"
+              aria-label={teamLabel(team.name, now ? working : null, now ? waits : null)}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                event.preventDefault();
+                onGo?.();
+                void navigate({ to: "/teams" });
+              }}
+              className={item}
+            >
               <span aria-hidden="true" data-team={team.mark} className={`${box} num font-medium`}>
                 {team.mark}
                 {working > 0 && (
@@ -92,7 +130,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
                   </span>
                 )}
               </span>
-            </Link>
+            </a>
           </li>
         );
       })}
@@ -113,13 +151,38 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   );
 }
 
+/**
+ * Whether the last thing the person did was press a key (not a pointer). :focus-visible says it in a
+ * browser, but a press that left its focus on a link is the case to tell apart, so the last input is
+ * followed here, on the document.
+ */
+function useKeyboardLast() {
+  const keyed = useRef(false);
+  useEffect(() => {
+    const key = () => {
+      keyed.current = true;
+    };
+    const pointer = () => {
+      keyed.current = false;
+    };
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("pointerdown", pointer, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("pointerdown", pointer, true);
+    };
+  }, []);
+  return keyed;
+}
+
 export function FrameRail({ children }: { children?: ReactNode }) {
-  const [pinned, setPinned] = useState(readPinned);
+  const pinned = usePinnedRail();
   const [peek, setPeek] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   // A press gives focus too. Only focus that comes by the keyboard opens the rail by itself.
   const pressed = useRef(false);
+  const keyed = useKeyboardLast();
   const wide = pinned || peek;
 
   const later = (on: boolean, ms: number) => {
@@ -144,8 +207,7 @@ export function FrameRail({ children }: { children?: ReactNode }) {
   }, [peek]);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the pointer's rest and the focus only open a view of the list inside; the nav and its buttons are the controls, and it is no landmark of its own
-    <div
+    <section
       ref={root}
       aria-label="Hızlı erişim"
       data-rail={wide ? "wide" : "slim"}
@@ -153,9 +215,11 @@ export function FrameRail({ children }: { children?: ReactNode }) {
       onPointerEnter={(e) => e.pointerType !== "touch" && later(true, REST_MS)}
       onPointerLeave={(e) => {
         if (e.pointerType === "touch") return;
-        // Focus inside keeps it open: a keyboard user is still there.
-        if (root.current?.contains(document.activeElement)) clearTimeout(timer.current);
-        else later(false, LEAVE_MS);
+        // Keyboard focus inside keeps it open: that person is still there. A press that left its
+        // focus behind does not.
+        if (keyed.current && root.current?.contains(document.activeElement)) {
+          clearTimeout(timer.current);
+        } else later(false, LEAVE_MS);
       }}
       onPointerDown={() => {
         pressed.current = true;
@@ -171,11 +235,11 @@ export function FrameRail({ children }: { children?: ReactNode }) {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) later(false, LEAVE_MS);
       }}
-      className={`relative z-20 hidden flex-none transition-[width] duration-(--nw-panel) ease-(--nw-ease) min-[760px]:block ${pinned ? "w-[220px]" : "w-12"}`}
+      className={`relative z-20 hidden flex-none transition-[width] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none rail:block ${pinned ? "w-[220px]" : "w-12"}`}
     >
       {/* The panel is as wide as the rail's state; a peek is wider than its place and lies over the page. */}
       <div
-        className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-grey-2 bg-night transition-[width] duration-(--nw-panel) ease-(--nw-ease) ${wide ? "w-[220px]" : "w-12"}`}
+        className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-grey-2 bg-night transition-[width] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none ${wide ? "w-[220px]" : "w-12"}`}
       >
         <nav aria-label="Ekipler ve sabitler" className="min-h-0 flex-1 overflow-y-auto">
           <RailList wide={wide} />
@@ -190,7 +254,6 @@ export function FrameRail({ children }: { children?: ReactNode }) {
               clearTimeout(timer.current);
               if (pinned) {
                 writePinned(false);
-                setPinned(false);
                 setPeek(false);
               } else setPeek(!peek);
             }}
@@ -202,17 +265,14 @@ export function FrameRail({ children }: { children?: ReactNode }) {
             <button
               type="button"
               aria-pressed={pinned}
-              onClick={() => {
-                writePinned(!pinned);
-                setPinned(!pinned);
-              }}
-              className="num h-8 cursor-pointer px-2 text-grey-5 hover:bg-grey-2 hover:text-paper aria-pressed:text-paper"
+              onClick={() => writePinned(!pinned)}
+              className="h-8 cursor-pointer px-2 text-grey-5 hover:bg-grey-2 hover:text-paper aria-pressed:text-paper"
             >
               {pinned ? "Sabit" : "Sabitle"}
             </button>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

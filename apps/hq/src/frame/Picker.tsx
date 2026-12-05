@@ -12,7 +12,7 @@ import { Icon } from "../shell/icons.js";
 import { Wordmark } from "../ui/bits.js";
 import { foldName } from "../ui/fold.js";
 import { PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "./kind.js";
-import type { Scope } from "./scope.js";
+import type { Scope, View } from "./scope.js";
 
 type Row =
   | { type: "head"; id: string; label: string; phase: Phase | null }
@@ -54,7 +54,19 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
 
 const choosable = (r: Row) => r.type !== "head";
 
-export function Picker({ scope, name }: { scope: Scope; name: string }) {
+export function Picker({ scope, name, view }: { scope: Scope; name: string; view: View }) {
+  // A customer sees one Brain, theirs: in Onlar the name is only a name, with no list and no phases.
+  if (scope.type === "brain" && view === "their") {
+    return (
+      <span className="flex h-8 min-w-0 max-w-[40vw] items-center truncate text-[17px] font-medium">
+        {name}
+      </span>
+    );
+  }
+  return <PickerMenu scope={scope} name={name} />;
+}
+
+function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
@@ -75,8 +87,11 @@ export function Picker({ scope, name }: { scope: Scope; name: string }) {
   useEffect(() => {
     if (!open) return;
     const away = (event: Event) => {
-      if (!box.current?.contains(event.target as Node) && event.target !== trigger.current) {
+      const target = event.target as Node;
+      if (!box.current?.contains(target) && !trigger.current?.contains(target)) {
         setOpen(false);
+        setText("");
+        setAt(0);
       }
     };
     document.addEventListener("pointerdown", away);
@@ -106,6 +121,9 @@ export function Picker({ scope, name }: { scope: Scope; name: string }) {
       event.preventDefault();
       const n = picks.length;
       setAt((a) => (n === 0 ? 0 : (a + (event.key === "ArrowDown" ? 1 : n - 1)) % n));
+    } else if (event.key === "Tab") {
+      // Tab leaves the picker: it closes, and the focus goes on from the name's button.
+      close(true);
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (current) go(current);
@@ -164,7 +182,7 @@ export function Picker({ scope, name }: { scope: Scope; name: string }) {
                   <div
                     key={row.id}
                     role="presentation"
-                    className={`lbl px-3.5 pt-2.5 pb-1 ${row.phase ? PHASE_TEXT[row.phase] : "text-grey-5"}`}
+                    className={`px-3.5 pt-2.5 pb-1 text-[12px] font-medium ${row.phase ? PHASE_TEXT[row.phase] : "text-grey-5"}`}
                   >
                     {row.label}
                   </div>
@@ -204,7 +222,9 @@ export function Picker({ scope, name }: { scope: Scope; name: string }) {
                         {row.brain.kind === "own" ? "newworker" : row.brain.name}
                       </span>
                       {row.brain.kind !== "own" && row.brain.gaps > 0 && (
-                        <span className="num flex-none text-grey-5">{row.brain.gaps} boşluk</span>
+                        <span className="flex-none text-[12px] text-grey-5">
+                          <b className="num font-medium">{row.brain.gaps}</b> boşluk
+                        </span>
                       )}
                     </>
                   ) : (

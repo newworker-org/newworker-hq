@@ -11,7 +11,7 @@ import { AskPage } from "./ask/AskPage.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
-import { BrainSoon, Rules, Teams } from "./places/Soon.js";
+import { BrainSoon, Rules, Teams, Today } from "./places/Soon.js";
 import { Gate } from "./shell/Gate.js";
 
 const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
@@ -38,8 +38,10 @@ const brains = createRoute({
 
 const routeTree = root.addChildren([
   at("/", Home),
-  // Harita of newworker is our own Brain's Map; Bugün is the same page until Bugün is built.
+  // Home and Harita of newworker are our own Brain's Map. Bugün has no page yet: it opens the place
+  // that says what will be there (no other place shows today's work and what waits).
   at("map", Home),
+  at("today", Today),
   brains,
   brain,
   brainTab,

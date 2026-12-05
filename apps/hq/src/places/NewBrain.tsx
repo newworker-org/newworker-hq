@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { newBrain } from "@hq/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainsQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
@@ -18,8 +18,16 @@ const KINDS = [
 const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
 const input = "w-full placeholder:text-grey-5";
 
+/**
+ * `startOpen` is the address asking for the dialog ("/brains?yeni=1"). It opens the dialog each time it
+ * turns on, not only at the first draw, and closing the dialog takes it out of the address, so the next
+ * press of "Yeni Beyin" is a change again.
+ */
 export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
+  useEffect(() => {
+    if (startOpen) setOpen(true);
+  }, [startOpen]);
   const [unfit, setUnfit] = useState<string | null>(null);
   const id = useId();
   const nameBox = useRef<HTMLInputElement>(null);
@@ -81,6 +89,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
     setOpen(false);
     setUnfit(null);
     create.reset();
+    if (startOpen) void navigate({ to: "/brains", search: {}, replace: true });
   }
 
   return (

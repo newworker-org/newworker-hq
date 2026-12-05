@@ -49,7 +49,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const view: MapView = frameKind(brain) === "customer" ? chosen : "our";
   const asked = useBrainMap(brain.slug);
   const map = asked.data;
-  useTitle(brain.kind === "own" ? "Bugün" : brain.name);
+  useTitle(brain.kind === "own" ? "Harita" : brain.name);
   return (
     <div className="flex h-full flex-col">
       <H1 className="sr-only">{brain.name}</H1>
@@ -67,13 +67,13 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   );
 }
 
-/** Bugün and Harita of newworker: our own Brain, until the Bugün page is built (page 5b). */
+/** Home and Harita of newworker: our own Brain's Map (Bugün is its own place, see Soon.tsx). */
 export function Home() {
   const asked = useAsked(brainsQuery);
   const own = asked.data?.brains.find((b) => b.kind === "own");
   if (!own) {
     return (
-      <Page title="Bugün">
+      <Page title="Harita">
         {asked.data ? (
           <Empty what="Kendi Beynimiz henüz burada değil." />
         ) : (

@@ -16,7 +16,7 @@ import { AskProvider } from "../ask/store.js";
 import { Bar } from "../frame/Bar.js";
 import { ViewProvider } from "../frame/View.js";
 import { Moved } from "../ui/bits.js";
-import { FrameRail } from "./FrameRail.js";
+import { FrameRail, usePinnedRail } from "./FrameRail.js";
 import { Icon } from "./icons.js";
 import { KeyMap } from "./KeyMap.js";
 import { KeyboardProvider } from "./keyboard.js";
@@ -81,6 +81,8 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
   const last = useRef(path);
   const moved = useRef(false);
   const panelOpen = usePanel().state.open;
+  // A pinned rail takes 220 px: the page middle counts from the main area that is left (index.css, page-left).
+  const pinned = usePinnedRail();
   useEffect(() => {
     if (last.current === path) return;
     last.current = path;
@@ -93,6 +95,7 @@ function Bars({ person, children }: { person: Person; children: ReactNode }) {
       <div
         className="group/frame flex h-full flex-col"
         data-panel={panelOpen ? "open" : "closed"}
+        data-rail-pinned={pinned ? "" : undefined}
         onFocusCapture={(event) => {
           if (event.target.tagName !== "H1") moved.current = false;
         }}

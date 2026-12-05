@@ -3,10 +3,13 @@
 // the tabs of the scope, and on the right the counts, Biz and Onlar, search and the account.
 // On a phone it is two rows: the first holds the mark, the name, the switch and the buttons, the
 // second holds the tabs, which scroll sideways. The rail's contents and the counts are in the menu.
+// From 760 to 1099 px the bar is one row and the counts (and the Brain's card and pin) are in the
+// menu too: the tabs scroll sideways where they do not fit, at every width.
 
+import type { BrainCard } from "@hq/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { brainQuery, meQuery } from "../api/queries.js";
 import { RailList } from "../shell/FrameRail.js";
 import { GitList } from "../shell/GitList.js";
@@ -45,6 +48,24 @@ function Switch({ view, onView }: { view: View; onView: (v: View) => void }) {
   );
 }
 
+/** Sabitle and Sabit: the Brain in the rail's pins, or out of them. */
+function PinButton({ brain }: { brain: BrainCard }) {
+  const { isPinned, toggle } = usePins();
+  const on = isPinned("brain", brain.slug);
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() =>
+        toggle({ kind: "brain", id: brain.slug, name: brain.name, to: `/brains/${brain.slug}` })
+      }
+      className="h-6 cursor-pointer border border-grey-3 px-2 text-[12px] text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
+    >
+      {on ? "Sabit" : "Sabitle"}
+    </button>
+  );
+}
+
 export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode }) {
   const path = useLocation({ select: (l) => l.pathname });
   const navigate = useNavigate();
@@ -62,9 +83,24 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   const tabs = slug && !brain ? [] : tabsFor(scope, view);
   const active = activeTab(tabs, path);
   const parts = useCountParts(scope, view, ownSlug ?? null);
-  const { isPinned, toggle } = usePins();
   const [menu, setMenu] = useState(false);
+  const header = useRef<HTMLElement>(null);
   const name = scope.type === "newworker" ? "newworker" : (brain?.name ?? "Beyin");
+
+  // The menu lets go on Esc and on a press outside the bar.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: Event) => {
+      if (!header.current?.contains(event.target as Node)) setMenu(false);
+    };
+    const esc = (event: KeyboardEvent) => event.key === "Escape" && setMenu(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
 
   // On a tab the other view does not have, the switch goes to the Map, which both have.
   function pickView(next: View) {
@@ -75,9 +111,9 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   }
 
   return (
-    <header className="relative z-30 flex-none border-b border-grey-2">
-      <div className="flex h-bar items-center gap-3 pr-3 pl-3 max-[759px]:h-auto desk:gap-4 desk:pr-4 max-[759px]:flex-wrap max-[759px]:gap-y-0">
-        <div className="flex h-bar min-w-0 flex-none items-center gap-3 max-[759px]:flex-1">
+    <header ref={header} className="relative z-30 flex-none border-b border-grey-2 bg-night">
+      <div className="flex h-bar items-center gap-3 pr-3 pl-3 max-rail:h-auto desk:gap-4 desk:pr-4 max-rail:flex-wrap max-rail:gap-y-0">
+        <div className="flex h-bar min-w-0 flex-none items-center gap-3 max-rail:flex-1">
           {lead}
           <Link
             to="/"
@@ -87,33 +123,19 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           >
             <Mark className="size-[20px]" />
           </Link>
-          <Picker scope={scope} name={name} />
+          <Picker scope={scope} name={name} view={view} />
         </div>
         {brain && scope.type === "brain" && (
-          <div className="flex h-bar min-w-0 flex-none items-center gap-3 max-[759px]:hidden">
+          <div className="flex h-bar min-w-0 flex-none items-center gap-3 max-bar:hidden">
             <BrainBits brain={brain} their={view === "their"} />
-            <button
-              type="button"
-              aria-pressed={isPinned("brain", brain.slug)}
-              onClick={() =>
-                toggle({
-                  kind: "brain",
-                  id: brain.slug,
-                  name: brain.name,
-                  to: `/brains/${brain.slug}`,
-                })
-              }
-              className="num h-6 cursor-pointer border border-grey-3 px-2 text-grey-5 hover:text-paper aria-pressed:border-paper aria-pressed:text-paper"
-            >
-              {isPinned("brain", brain.slug) ? "Sabit" : "Sabitle"}
-            </button>
+            <PinButton brain={brain} />
           </div>
         )}
-        <div className="h-bar min-w-0 flex-1 max-[759px]:order-last max-[759px]:h-9 max-[759px]:w-full max-[759px]:flex-none">
+        <div className="h-bar min-w-0 flex-1 max-rail:order-last max-rail:h-9 max-rail:w-full max-rail:flex-none">
           <Tabs tabs={tabs} active={active} />
         </div>
-        <div className="flex flex-none items-center gap-2 max-[759px]:ml-auto">
-          <Counts parts={parts} className="max-[1099px]:hidden" />
+        <div className="flex flex-none items-center gap-2 max-rail:ml-auto">
+          <Counts parts={parts} className="max-bar:hidden" />
           {kind === "customer" && <Switch view={view} onView={pickView} />}
           <GitList />
           <button
@@ -121,7 +143,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
             aria-label="Menü"
             aria-expanded={menu}
             onClick={() => setMenu(!menu)}
-            className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 min-[760px]:hidden"
+            className="grid size-[34px] flex-none cursor-pointer place-items-center text-grey-6 hover:bg-grey-2 hover:text-paper aria-expanded:bg-grey-2 bar:hidden"
           >
             <Icon name="menu" />
           </button>
@@ -131,15 +153,19 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
       {menu && (
         <nav
           aria-label="Menü"
-          className="absolute inset-x-0 z-30 max-h-[70vh] overflow-auto border-b border-grey-3 bg-night pb-2 min-[760px]:hidden"
+          className="absolute inset-x-0 z-30 max-h-[70vh] overflow-auto border-b border-grey-3 bg-night pb-2 bar:hidden"
         >
           <Counts parts={parts} className="px-4 py-3" />
           {brain && scope.type === "brain" && (
             <div className="flex items-center gap-3 px-4 pb-3">
               <BrainBits brain={brain} their={view === "their"} />
+              <PinButton brain={brain} />
             </div>
           )}
-          <RailList wide onGo={() => setMenu(false)} />
+          {/* From 760 px the rail is a column of its own. */}
+          <div className="rail:hidden">
+            <RailList wide onGo={() => setMenu(false)} />
+          </div>
         </nav>
       )}
     </header>

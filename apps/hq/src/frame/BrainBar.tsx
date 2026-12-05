@@ -1,5 +1,6 @@
 // What the bar shows of the Brain on screen, beside its name: the company card button, the phase as
-// six squares (the word only, no code, in the Onlar view), and on a public Brain the "Dış Beyin" chip.
+// six squares (only newworker's own people see phases: in the Onlar view there is none), and on a
+// public Brain the "Dış Beyin" chip.
 // The bar itself, the tabs and the picker are frame/Bar.tsx. No money and no Durdur here.
 
 import type { BrainCard, Phase } from "@hq/contracts";
@@ -9,7 +10,7 @@ import { frameKind, PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "./kin
 import { SAMPLE_LINK_LEFT } from "./sampleCard.js";
 
 /** Six squares, filled up to the phase, in the phase's colour. */
-export function PhaseSquares({ phase, their }: { phase: Phase; their: boolean }) {
+export function PhaseSquares({ phase }: { phase: Phase }) {
   const at = PHASE_LIST.indexOf(phase);
   return (
     <span
@@ -25,9 +26,7 @@ export function PhaseSquares({ phase, their }: { phase: Phase; their: boolean })
           />
         ))}
       </span>
-      <b className={`font-medium ${PHASE_TEXT[phase]}`}>
-        {their ? PHASE_WORD[phase] : `${phase} ${PHASE_WORD[phase]}`}
-      </b>
+      <b className={`font-medium ${PHASE_TEXT[phase]}`}>{`${phase} ${PHASE_WORD[phase]}`}</b>
     </span>
   );
 }
@@ -77,7 +76,7 @@ export function BrainBits({ brain, their }: { brain: BrainCard; their: boolean }
       >
         <CardDrawing />
       </button>
-      {brain.phase && <PhaseSquares phase={brain.phase} their={their} />}
+      {brain.phase && !their && <PhaseSquares phase={brain.phase} />}
       {kind === "public" && <PublicChip />}
       <CompanyWindow
         slug={brain.slug}

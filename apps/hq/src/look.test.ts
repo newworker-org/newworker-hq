@@ -299,9 +299,9 @@ describe("the source", () => {
     // square on a team's mark in the rail while one of its agents works (alive).
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
-      "frame/BrainBar.tsx:41",
-      "frame/Picker.tsx:190",
-      "shell/FrameRail.tsx:71",
+      "frame/BrainBar.tsx:40",
+      "frame/Picker.tsx:208",
+      "shell/FrameRail.tsx:109",
       "ui/bits.tsx:31",
     ]);
   });
@@ -309,7 +309,7 @@ describe("the source", () => {
   it("shades no token by opacity, except the one scrim", () => {
     const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|index\.css$/.test(file));
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
-      "places/NewBrain.tsx:97",
+      "places/NewBrain.tsx:106",
     ]);
   });
 

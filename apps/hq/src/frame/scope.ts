@@ -1,5 +1,6 @@
 // Where the person is, for the bar (B1a): the scope, and the tabs that scope has.
 //   newworker        our own Brain and everything of ours: Bugün, Beyinler, Harita, Ekipler, Geçmiş, Kurallar
+//                    (Bugün has no page yet and says what will be there; "/" and the mark are Harita)
 //   a customer, Biz  Harita, Ekipler, Geçmiş, Kurallar
 //   a customer, Onlar  Bugün, Beyin, Ekipler, Geçmiş, Kurallar ("Beyin" is the Map)
 //   a public Brain   Harita, Geçmiş
@@ -38,7 +39,7 @@ export function scopeSlug(path: string, ownSlug: string | null | undefined): str
 export function tabsFor(scope: Scope, view: View): Tab[] {
   if (scope.type === "newworker") {
     return [
-      { name: "Bugün", to: "/" },
+      { name: "Bugün", to: "/today" },
       { name: "Beyinler", to: "/brains" },
       { name: "Harita", to: "/map" },
       { name: "Ekipler", to: "/teams" },
@@ -76,6 +77,8 @@ export function activeTab(tabs: readonly Tab[], path: string): number {
   const clean = path.length > 1 ? path.replace(/\/+$/, "") : path;
   const at = tabs.findIndex((t) => t.to === clean);
   if (at >= 0) return at;
+  // "/" is our own Brain's Map: the tab Harita, until Bugün has a page of its own.
+  if (clean === "/") return tabs.findIndex((t) => t.to === "/map");
   if (clean === "/ask") return tabs.findIndex((t) => t.to === "/brains");
   return -1;
 }

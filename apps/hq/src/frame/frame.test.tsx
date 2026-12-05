@@ -2,7 +2,7 @@
 // company window, and Sor as one bar at the bottom right.
 
 import type { BrainCard } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
@@ -66,13 +66,64 @@ describe("the tabs follow the scope", () => {
     open("/", replies);
     await headingIs("Örnek Şirket");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita", "Ekipler", "Geçmiş", "Kurallar"]);
-    expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
+    // "/" is our own Brain's Map: Harita is the open tab until Bugün has a page of its own.
+    expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBeNull();
     expect(banner().getByRole("link", { name: "Harita" }).getAttribute("href")).toBe("/map");
-    // No card, no phase and no Biz / Onlar on our own Brain.
+    expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("href")).toBe("/today");
+    expect(document.title).toBe("Harita · HQ");
+    // B1b owns the card of our own Brain: until then the bar has no card, no phase and no Biz / Onlar.
     expect(bar()).toBeNull();
     expect(banner().queryByRole("button", { name: "Onlar" })).toBeNull();
     expect(document.querySelector("[data-line]")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Durdur|DURDUR|\$/);
+  });
+
+  it("Bugün and Harita are two places: Bugün says what will be there, the page's name follows the tab, and Harita is the Map", async () => {
+    const { user, router } = open("/", replies);
+    await headingIs("Örnek Şirket");
+    await user.click(banner().getByRole("link", { name: "Bugün" }));
+    await headingIs("Bugün");
+    expect(router.state.location.pathname).toBe("/today");
+    expect(screen.getByText("Bugün yapılan işler ve sizi bekleyenler burada olacak.")).toBeTruthy();
+    expect(document.title).toBe("Bugün · HQ");
+    expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
+    await user.click(banner().getByRole("link", { name: "Harita" }));
+    await headingIs("Örnek Şirket");
+    expect(router.state.location.pathname).toBe("/map");
+    expect(document.title).toBe("Harita · HQ");
+    // The mark opens Harita too (its address is Home).
+    await user.click(banner().getByRole("link", { name: "Bugün" }));
+    await headingIs("Bugün");
+    await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
+    await headingIs("Örnek Şirket");
+    expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it("the line under the open tab stands still on the first draw and travels only when the tab changes", async () => {
+    const { user } = open("/brains/ornek-tekstil", replies);
+    await headingIs("Örnek Tekstil");
+    const line = () => document.querySelector("[data-line]") as HTMLElement;
+    expect(line()).toBeTruthy();
+    expect(line().hasAttribute("data-moves")).toBe(false);
+    expect(line().className).not.toContain("transition-[inset-inline]");
+    await user.click(banner().getByRole("link", { name: "Ekipler" }));
+    await headingIs("Ekipler");
+    expect(line().hasAttribute("data-moves")).toBe(true);
+    // It moves for a reader and stands still for one who asked for less motion.
+    expect(line().className).toContain("motion-reduce:transition-none");
+  });
+
+  it("the row of tabs scrolls sideways at every width, never under the buttons", async () => {
+    open("/brains/ornek-tekstil", replies);
+    await headingIs("Örnek Tekstil");
+    const row = screen.getByRole("navigation", { name: "Yerler" });
+    expect(row.className).toContain("overflow-x-auto");
+    expect(row.className).not.toContain("max-[759px]");
   });
 
   it("a customer's Brain in Biz: Harita, Ekipler, Geçmiş, Kurallar; in Onlar: Bugün, Beyin, Ekipler, Geçmiş, Kurallar", async () => {
@@ -81,16 +132,23 @@ describe("the tabs follow the scope", () => {
     expect(tabs()).toEqual(["Harita", "Ekipler", "Geçmiş", "Kurallar"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
     expect(bar().querySelector("[data-phase]")?.textContent).toBe("P3 Yükleniyor");
+    expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
     expect(tabs()).toEqual(["Bugün", "Beyin", "Ekipler", "Geçmiş", "Kurallar"]);
-    expect(bar().querySelector("[data-phase]")?.textContent).toBe("Yükleniyor");
+    // Only newworker's own people see phases: in Onlar there is none, and the name is a plain name.
+    expect(bar().querySelector("[data-phase]")).toBeNull();
+    expect(screen.getByRole("banner").textContent).not.toMatch(
+      /P[0-5]|Yükleniyor|Görüşüldü|Bulundu/,
+    );
+    expect(screen.queryByRole("button", { name: /Beyin seç/ })).toBeNull();
+    expect(banner().getByText("Örnek Tekstil")).toBeTruthy();
     // Beyin is the Map. Bugün of theirs has no page yet and opens the place that says so.
     expect(banner().getByRole("link", { name: "Beyin" }).getAttribute("href")).toBe(
       "/brains/ornek-tekstil",
     );
     await user.click(banner().getByRole("link", { name: "Bugün" }));
     await headingIs("Bugün");
-    expect(screen.getByText("Bugün sonraki sette.")).toBeTruthy();
+    expect(screen.getByText("Bugün yapılan işler ve sizi bekleyenler burada olacak.")).toBeTruthy();
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/today");
     // Back to Biz, where there is no Bugün: the bar goes to the Map.
     await user.click(banner().getByRole("button", { name: "Biz" }));
@@ -212,12 +270,116 @@ describe("the picker", () => {
   });
 
   it("asks for the Brains only when it is opened", async () => {
-    const { user, count } = open("/", replies);
-    await headingIs("Örnek Şirket");
-    expect(count("GET /api/brains")).toBe(1); // the page's own (Home)
+    // Ekipler asks for no list of Brains itself, so any ask for it is the picker's.
+    const { user, count } = open("/teams", replies);
+    await headingIs("Ekipler");
+    expect(count("GET /api/brains")).toBe(0);
     await user.click(trigger());
     await screen.findByRole("listbox");
-    expect(count("GET /api/brains")).toBeGreaterThanOrEqual(1);
+    await waitFor(() => expect(count("GET /api/brains")).toBe(1));
+  });
+
+  it("a press on the name inside the button closes it, once; Tab leaves it; the typed text is gone when it opens again", async () => {
+    const { user } = open("/", replies);
+    await headingIs("Örnek Şirket");
+    await user.click(trigger());
+    await user.type(await screen.findByRole("combobox", { name: "Beyin ara" }), "kim");
+    // A press on what is inside the button (its name) is a press on the button.
+    const inside = trigger().firstElementChild as HTMLElement;
+    await user.click(inside);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.click(trigger());
+    expect((await screen.findByRole("combobox", { name: "Beyin ara" })).getAttribute("value")).toBe(
+      "",
+    );
+    expect((screen.getByRole("combobox", { name: "Beyin ara" }) as HTMLInputElement).value).toBe(
+      "",
+    );
+    await user.type(screen.getByRole("combobox", { name: "Beyin ara" }), "kim");
+    await user.tab();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.click(trigger());
+    expect(
+      ((await screen.findByRole("combobox", { name: "Beyin ara" })) as HTMLInputElement).value,
+    ).toBe("");
+    // A press outside lets go too, and clears.
+    await user.type(screen.getByRole("combobox", { name: "Beyin ara" }), "x");
+    await user.click(document.body);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.click(trigger());
+    expect(
+      ((await screen.findByRole("combobox", { name: "Beyin ara" })) as HTMLInputElement).value,
+    ).toBe("");
+  });
+});
+
+describe("Yeni Beyin", () => {
+  const trigger = () => screen.getByRole("button", { name: /Beyin seç/ });
+  const yeni = async (user: ReturnType<typeof open>["user"]) => {
+    await user.click(trigger());
+    await user.click(await screen.findByRole("option", { name: "Yeni Beyin" }));
+  };
+
+  it("opens the dialog from Brains, again after Esc, and leaves ?yeni=1 out of the address once it is closed", async () => {
+    const { user, router } = open("/brains", replies);
+    await headingIs("Brains");
+    await yeni(user);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(router.state.location.href).toBe("/brains");
+    // The second use opens it again.
+    await yeni(user);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("from Home twice: each use opens the dialog", async () => {
+    const { user, router } = open("/", replies);
+    await headingIs("Örnek Şirket");
+    await yeni(user);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
+    await headingIs("Örnek Şirket");
+    await yeni(user);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(router.state.location.href).toBe("/brains"));
+  });
+});
+
+describe("the phone menu and the counts in it", () => {
+  it("holds the counts and the rail; Esc and a press outside close it", async () => {
+    const { user } = open("/brains/ornek-tekstil", replies);
+    await headingIs("Örnek Tekstil");
+    const button = () => screen.getByRole("button", { name: "Menü" });
+    await user.click(button());
+    const menu = screen.getByRole("navigation", { name: "Menü" });
+    // The counts are in the menu (the bar shows them only from 1100 px), and so are the rail's teams.
+    await waitFor(() => expect(menu.querySelector("[data-counts]")).toBeTruthy());
+    expect(within(menu).getByRole("link", { name: /Araştırma/ })).toBeTruthy();
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("navigation", { name: "Menü" })).toBeNull();
+    await user.click(button());
+    expect(screen.getByRole("navigation", { name: "Menü" })).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("main"));
+    expect(screen.queryByRole("navigation", { name: "Menü" })).toBeNull();
+    // A press on the menu's own button toggles it, as before.
+    await user.click(button());
+    await user.click(button());
+    expect(screen.queryByRole("navigation", { name: "Menü" })).toBeNull();
+  });
+
+  it("the bar has a solid ground, and what stands under it starts at the bar's own height", async () => {
+    open("/", replies);
+    await headingIs("Örnek Şirket");
+    expect(banner().getAllByRole("link")[0]?.closest("header")?.className).toContain("bg-night");
+    const side = screen.getByRole("complementary", { hidden: true });
+    expect(side.className).toContain("top-(--bar-h)");
+    expect(side.className).not.toContain("top-bar");
   });
 });
 
@@ -232,6 +394,10 @@ describe("a customer's Brain: card and pin", () => {
       expect(within(win).getByRole("region", { name: g })).toBeTruthy();
     }
     expect(within(win).getAllByRole("img", { name: "Onaylı" }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByRole("img", { name: "Bizden" }).length).toBeGreaterThan(0);
+    expect(within(win).getAllByRole("img", { name: "Bulundu" }).length).toBeGreaterThan(0);
+    expect(within(win).getByText("Kendi sözleriyle")).toBeTruthy();
+    expect(win.querySelector("[data-initials]")?.textContent).toBe("ÖT");
     expect(within(win).getByRole("region", { name: "Bizim için" })).toBeTruthy();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -249,6 +415,10 @@ describe("a customer's Brain: card and pin", () => {
     await headingIs("Örnek Tekstil");
     const rail = () => within(screen.getByRole("navigation", { name: "Ekipler ve sabitler" }));
     expect(rail().queryByRole("link", { name: "Örnek Tekstil" })).toBeNull();
+    // Screen words are Archivo: the mono face is for codes and numbers.
+    expect(banner().getByRole("button", { name: "Sabitle" }).className).not.toMatch(
+      /\b(num|lbl)\b/,
+    );
     await user.click(banner().getByRole("button", { name: "Sabitle" }));
     expect(rail().getByRole("link", { name: "Örnek Tekstil" }).getAttribute("href")).toBe(
       "/brains/ornek-tekstil",
