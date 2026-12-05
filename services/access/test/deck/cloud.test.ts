@@ -7,10 +7,10 @@ import { AREA_COLORS, cloudInner, networkInner } from "../../src/deck/cloud.js";
 const AREAS = [
   { area: "D", count: 120 },
   { area: "B", count: 110 },
-  { area: "F", count: 30 },
+  { area: "N", count: 30 },
   { area: "I", count: 64 },
   { area: "P", count: 25 },
-  { area: "H", count: 18 },
+  { area: "Y", count: 18 },
 ];
 const ID = "4a1b2c3d-0000-4000-8000-000000000001";
 
@@ -48,9 +48,20 @@ describe("the cover cloud", () => {
       );
       expect(AREA_COLORS[kind]).toEqual(fromFile);
     }
-    const out = cloudInner([{ area: "H", count: 40 }], { brainId: ID });
-    expect(out).toContain(AREA_COLORS.company.H);
+    const out = cloudInner([{ area: "Y", count: 40 }], { brainId: ID });
+    expect(out).toContain(AREA_COLORS.company.Y);
     expect(out).not.toContain(AREA_COLORS.company.D);
+  });
+
+  it("never draws an area that is ours only, because a deck goes to the prospect", () => {
+    const file = load(readFileSync(join(__dirname, "../../../../config/sections.yaml"), "utf8"), {
+      schema: CORE_SCHEMA,
+    }) as Record<string, { code: string; us_only?: boolean }[]>;
+    const ours = (file.company ?? []).filter((s) => s.us_only === true).map((s) => s.code);
+    expect(ours).toEqual(["H", "F"]);
+    for (const code of ours) {
+      expect(cloudInner([{ area: code, count: 40 }], { brainId: ID })).toBe("");
+    }
   });
 
   it("is full: many dots, with the lines fainter than the dots", () => {
@@ -63,8 +74,9 @@ describe("the cover cloud", () => {
       { brainId: ID },
     );
     expect((small.match(/h0/g) ?? []).length).toBeGreaterThan(6000);
-    // every area shows in its own colour
-    for (const c of Object.values(AREA_COLORS.company)) expect(out).toContain(c);
+    // every area a deck may show is drawn in its own colour
+    const colors: Record<string, string> = AREA_COLORS.company;
+    for (const a of AREAS) expect(out).toContain(colors[a.area]);
     // the yellow cloud is dots first
     const y = networkInner(412, { brainId: ID });
     expect((y.match(/<circle/g) ?? []).length).toBeGreaterThan(140);

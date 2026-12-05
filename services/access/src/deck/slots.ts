@@ -51,7 +51,8 @@ const claims = z.array(z.string().uuid()).min(1);
 const fact = (max: number) => z.object({ text: text(max), claims });
 const count = z.number().int().min(0).max(999_999);
 
-export const COMPANY_AREA_CODES = ["I", "B", "P", "D", "H", "F"] as const;
+/** The company areas a deck may show. Sorunlar (H) and Uygunluk (F) are ours only, never on a deck. */
+export const COMPANY_AREA_CODES = ["I", "B", "D", "N", "P", "Y"] as const;
 
 export const AreaSlot = z.object({
   /** The section code of config/sections.yaml. */

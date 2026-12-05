@@ -7,9 +7,10 @@
 //
 // The picture is 1920 x 1440. Its parts keep one place, as in the approved cover: the people
 // are a tight white knot at the middle, data runs to the left in thin blue trails, the business
-// is a purple field on the right, identity is the orange hubs inside it, pain is a thin red net at
-// the upper left and fit is a green scatter below the middle. An area's count says how many dots
-// it gets, never where it goes.
+// is a purple field on the right, identity is the orange hubs inside it, money and rules is a thin
+// red net at the upper left and the network is a green scatter below the middle. Sorunlar and
+// Uygunluk are ours only and never drawn. An area's count says how many dots it gets, never where
+// it goes.
 
 export const CLOUD_W = 1920;
 export const CLOUD_H = 1440;
@@ -19,12 +20,14 @@ export const CLOUD_HUB = { x: 900, y: 715 } as const;
 /** The colours of config/sections.yaml, both kinds of Brain. A test keeps this list equal to the file. */
 export const AREA_COLORS = {
   company: {
-    I: "#E8A562",
-    B: "#C097E6",
+    I: "#F2A54A",
+    B: "#B98CF2",
+    D: "#5BA4F5",
+    N: "#4CC38A",
     P: "#FFFFFF",
-    D: "#6BA6F2",
-    H: "#E57C84",
-    F: "#58C795",
+    Y: "#F07178",
+    H: "#73736E",
+    F: "#9C9C96",
   },
   own: {
     M: "#E8A562",
@@ -53,9 +56,10 @@ export type CloudOptions = {
 };
 
 // How a code is drawn. Own-Brain codes borrow the form of the company area with the same colour.
+// Sorunlar (H) and Uygunluk (F) are ours only, so they have no form: a deck goes to the prospect.
 type Role = "hub" | "fan" | "field" | "nodes" | "net" | "scatter";
 const ROLE: Record<"company" | "own", Record<string, Role>> = {
-  company: { P: "hub", D: "fan", B: "field", I: "nodes", H: "net", F: "scatter" },
+  company: { P: "hub", D: "fan", B: "field", I: "nodes", Y: "net", N: "scatter" },
   own: { R: "hub", D: "fan", O: "field", M: "nodes", Y: "net", C: "scatter", L: "scatter" },
 };
 /**
@@ -251,7 +255,7 @@ function netDraw(n: number, r: () => number, d: Dots): void {
 }
 
 function scatterDraw(n: number, r: () => number, d: Dots): void {
-  // Fit: a green cloud of small dots below the hub, denser near its middle.
+  // Ağ: a green cloud of small dots below the hub, denser near its middle.
   for (let i = 0; i < n; i += 1) {
     const wide = r() < 0.35;
     const x = 790 + gauss(r) * (wide ? 200 : 95);
