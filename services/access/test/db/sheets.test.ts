@@ -5,6 +5,7 @@ import {
   apiError,
   claimSheet,
   newBrainReply,
+  RECORD_SHEET_FIRST,
   recordSheet,
   replaceReply,
   thingSheet,
@@ -13,7 +14,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   RECORD_SHEET_CHARS,
   RECORD_SHEET_CLAIMS,
-  RECORD_SHEET_PASSAGES,
   THING_SHEET_CLAIMS,
   THING_SHEET_QUESTIONS,
   THING_SHEET_TIES,
@@ -795,7 +795,7 @@ describe("the bounds, at scale", () => {
     expect(got.record.claims).toHaveLength(RECORD_SHEET_CLAIMS);
   });
 
-  it("a record with 3,000 passages stops at the character bound, in whole passages", {
+  it("a record with 3,000 passages sends its first 500, in whole passages, with a cursor", {
     timeout: 120_000,
   }, async () => {
     const brain = await made();
@@ -815,12 +815,12 @@ describe("the bounds, at scale", () => {
     console.log(`SCALE record sheet, 3000 passages: ${ms.toFixed(0)} ms`);
     expect(reply.status).toBe(200);
     const { record: got } = recordSheet.parse(reply.json);
-    const passages = Math.floor(RECORD_SHEET_CHARS / 150);
+    const passages = RECORD_SHEET_FIRST;
     const chars = got.pages.reduce((n, p) => n + p.text.replaceAll("\n\n", "").length, 0);
     expect(chars).toBe(passages * 150);
     expect(chars).toBeLessThanOrEqual(RECORD_SHEET_CHARS);
-    expect(passages).toBeLessThan(3000);
-    expect(RECORD_SHEET_PASSAGES).toBeGreaterThan(3000);
+    expect(passages * 150).toBeLessThan(RECORD_SHEET_CHARS);
+    expect(got.pages_next).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(ms).toBeLessThan(300);
   });
 });

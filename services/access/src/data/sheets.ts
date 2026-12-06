@@ -58,7 +58,6 @@ function thingSeen(t: { sensitivity: number; section_code: string; kind: string 
 const CLAIM_SEEN = (level: string, sections: string) =>
   `c.sensitivity <= ${level} and c.section_code = any(${sections}::text[])`;
 
-
 // ---------- Cursors: opaque to the screen, base64url (no padding) of a small JSON that is read back ----------
 
 function encodeCursor(key: object): string {
@@ -83,7 +82,7 @@ const claimKey = z.object({
   t: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/),
   i: z.guid(),
 });
-type ClaimKey = z.infer<typeof claimKey>;
+export type ClaimKey = z.infer<typeof claimKey>;
 
 /** A source's text is paged by (page, start_char, id); either of the first two may be null. */
 const passageKey = z.object({
@@ -91,7 +90,7 @@ const passageKey = z.object({
   s: z.number().int().nullable(),
   i: z.guid(),
 });
-type PassageKey = z.infer<typeof passageKey>;
+export type PassageKey = z.infer<typeof passageKey>;
 
 type ClaimLine = ThingSheetReply["claims"][number];
 type ClaimLineAt = ClaimLine & { at: string };
@@ -100,6 +99,30 @@ type ClaimLineAt = ClaimLine & { at: string };
  * A thing's live facts in the sheet's order (kind, newest first, id), after a key, `n + 1` of them so the
  * caller can tell whether more is left (index claim_about_live).
  */
+export function claimsAfterSql(
+  brainId: string,
+  id: string,
+  v: AskerView,
+  after: ClaimKey | null,
+  n: number,
+) {
+  const params: unknown[] = [brainId, id, v.level, v.sections];
+  let past = "";
+  if (after !== null) {
+    params.push(after.k, after.t, after.i);
+    past =
+      "and (c.kind > $5 or (c.kind = $5 and (c.created_at, c.id) < ($6::timestamptz, $7::uuid)))";
+  }
+  const text = `select c.id::text, c.kind, c.short, c.trust,
+            to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+       from claim c
+      where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
+        ${past}
+      order by c.kind, c.created_at desc, c.id desc
+      limit ${n + 1}`;
+  return { text, params };
+}
+
 async function claimsAfter(
   tx: Tx,
   brainId: string,
@@ -108,22 +131,8 @@ async function claimsAfter(
   after: ClaimKey | null,
   n: number,
 ): Promise<ClaimLineAt[]> {
-  const params: unknown[] = [brainId, id, v.level, v.sections];
-  let past = "";
-  if (after !== null) {
-    params.push(after.k, after.t, after.i);
-    past = "and (c.kind > $5 or (c.kind = $5 and (c.created_at, c.id) < ($6::timestamptz, $7::uuid)))";
-  }
-  return tx.query<ClaimLineAt>(
-    `select c.id::text, c.kind, c.short, c.trust,
-            to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
-       from claim c
-      where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
-        ${past}
-      order by c.kind, c.created_at desc, c.id desc
-      limit ${n + 1}`,
-    params,
-  );
+  const q = claimsAfterSql(brainId, id, v, after, n);
+  return tx.query<ClaimLineAt>(q.text, q.params);
 }
 
 /** At most `n` of the rows, and the cursor of the last one sent when more were left. */
@@ -136,6 +145,26 @@ function cutClaims(rows: ClaimLineAt[], n: number) {
       : null;
   return { claims: sent.map(({ at: _at, ...c }) => c), next };
 }
+
+/** The ties of a thing: $1 brain, $2 thing, $3 level, $4 areas, $5 the person kinds. */
+const tieBranch = (outer: string, far: string) =>
+  `(select c.id::text as claim_id, c.relation, c.created_at, c.id as at_id,
+           jsonb_build_object('id', o.id::text, 'name', o.name) as other
+      from claim c
+      join thing o on o.brain_id = c.brain_id and o.merged_into is null and o.id = ${far}
+     where c.brain_id = $1 and ${outer}
+       and c.state = 'live' and c.kind = 'relation'
+       and ${CLAIM_SEEN("$3", "$4")}
+       and o.sensitivity <= $3 and o.section_code = any($4::text[])
+       and ($3 >= 3 or o.kind <> all($5::text[]))
+     order by c.created_at desc, c.id desc
+     limit ${THING_SHEET_TIES})`;
+export const TIES_SQL = `select claim_id, relation, other
+     from (${tieBranch("c.about_id = $2 and c.to_id <> $2", "c.to_id")}
+           union all
+           ${tieBranch("c.to_id = $2 and c.about_id <> $2", "c.about_id")}) u
+    order by created_at desc, at_id desc
+    limit ${THING_SHEET_TIES}`;
 
 export async function thingSheet(
   tx: Tx,
@@ -177,31 +206,11 @@ export async function thingSheet(
     // that was not merged away; a tie to itself is left out. The area check comes before the limit.
     // Two branches (index claim_to for the far end, claim_about_live for the near one), each cut first;
     // the order and the limit then run over the two together.
-    const tie = (outer: string, far: string) =>
-      `(select c.id::text as claim_id, c.relation, c.created_at, c.id as at_id,
-               jsonb_build_object('id', o.id::text, 'name', o.name) as other
-          from claim c
-          join thing o on o.brain_id = c.brain_id and o.merged_into is null and o.id = ${far}
-         where c.brain_id = $1 and ${outer}
-           and c.state = 'live' and c.kind = 'relation'
-           and ${CLAIM_SEEN("$3", "$4")}
-           and o.sensitivity <= $3 and o.section_code = any($4::text[])
-           and ($3 >= 3 or o.kind <> all($5::text[]))
-         order by c.created_at desc, c.id desc
-         limit ${THING_SHEET_TIES})`;
     const ties = await tx.query<{
       claim_id: string;
       relation: string;
       other: { id: string; name: string };
-    }>(
-      `select claim_id, relation, other
-         from (${tie("c.about_id = $2 and c.to_id <> $2", "c.to_id")}
-               union all
-               ${tie("c.to_id = $2 and c.about_id <> $2", "c.about_id")}) u
-        order by created_at desc, at_id desc
-        limit ${THING_SHEET_TIES}`,
-      [brain.id, id, v.level, v.sections, [...THING_KINDS_PERSON]],
-    );
+    }>(TIES_SQL, [brain.id, id, v.level, v.sections, [...THING_KINDS_PERSON]]);
 
     const open_questions = await tx.query<{ question_code: string; label: string }>(
       `select q.code as question_code, q.label
@@ -427,8 +436,7 @@ type RecordPage = z.infer<typeof recordShape>["record"]["pages"][number];
  * still sent when it is first, or the reading could not move on. `next` is the key of the last passage sent
  * when more is left.
  */
-async function passagesRead(
-  tx: Tx,
+export function passagesReadSql(
   brainId: string,
   id: string,
   v: AskerView,
@@ -437,8 +445,7 @@ async function passagesRead(
 ) {
   const params: unknown[] = [brainId, id, v.level, v.sections];
   const past = after === null ? "" : passagesAfter(after, params);
-  const rows = await tx.query<PassageRow>(
-    `select y.id, y.page, y.start_char, y.page_last, y.body, y.len, y.run, y.pii
+  const text = `select y.id, y.page, y.start_char, y.page_last, y.body, y.len, y.run, y.pii
        from (select x.*, sum(x.len) over (order by x.page nulls last, x.start_char nulls last, x.id) as run
                from (select p.id::text, p.page, p.start_char, p.page_last, p.body, p.pii,
                             char_length(p.body) as len
@@ -449,9 +456,20 @@ async function passagesRead(
                       order by p.page nulls last, p.start_char nulls last, p.id
                       limit ${limit + 1}) x) y
       where y.run - y.len <= ${RECORD_SHEET_CHARS}
-      order by y.page nulls last, y.start_char nulls last, y.id`,
-    params,
-  );
+      order by y.page nulls last, y.start_char nulls last, y.id`;
+  return { text, params };
+}
+
+async function passagesRead(
+  tx: Tx,
+  brainId: string,
+  id: string,
+  v: AskerView,
+  after: PassageKey | null,
+  limit: number,
+) {
+  const q = passagesReadSql(brainId, id, v, after, limit);
+  const rows = await tx.query<PassageRow>(q.text, q.params);
   const sent = rows.filter((r, n) => n < limit && (n === 0 || Number(r.run) <= RECORD_SHEET_CHARS));
   const last = sent[sent.length - 1];
   const more = rows.length > sent.length;
