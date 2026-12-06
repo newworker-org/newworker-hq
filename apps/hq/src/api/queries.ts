@@ -60,6 +60,14 @@ export const cardQuery = (slug: string, name: string) =>
 export const phaseQuery = (slug: string) =>
   queryOptions({ queryKey: ["brains", slug, "phase"], queryFn: () => api.phase(slug) });
 
+/** What the Brain keeps: GET /api/brains/:slug/storage. Asked again each time the Ekle panel opens. */
+export const storageQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["brains", slug, "storage"],
+    queryFn: () => api.storage(slug),
+    staleTime: 0,
+  });
+
 export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
 
 /**

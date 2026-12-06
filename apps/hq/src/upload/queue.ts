@@ -58,7 +58,14 @@ export type Phase =
   | "failed"
   | "stopped"
   | "halted";
-export type Why = "too_large" | "never" | "not_taken" | "archived" | "not_opened" | "unsupported";
+export type Why =
+  | "too_large"
+  | "never"
+  | "not_taken"
+  | "archived"
+  | "not_opened"
+  | "unsupported"
+  | "full";
 
 export type Item = {
   key: string;
@@ -881,6 +888,7 @@ export function createUploadStore(options: Options = {}) {
     if (code === "too_large") stop({ phase: "refused", why: "too_large" });
     else if (code === "never_load") stop({ phase: "refused", why: "never", reason: "never_load" });
     else if (code === "brain_archived") stop({ phase: "refused", why: "archived" });
+    else if (code === "storage_full") stop({ phase: "refused", why: "full" });
     else if (code === "bad_request") stop({ phase: "refused", why: "not_taken" });
     else {
       // The file stays in the queue, so TEKRAR DENE can send it again (its parts go on from where they are).

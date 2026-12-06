@@ -11,6 +11,7 @@ import { trDay } from "../ui/dates.js";
 import { Alive } from "./Alive.js";
 import { fromList } from "./collect.js";
 import { Preflight } from "./Preflight.js";
+import { Storage } from "./Storage.js";
 import { STEPS, whereIs } from "./steps.js";
 import { type Item, stoppable, type Upload } from "./useUpload.js";
 
@@ -196,6 +197,7 @@ export function EklePanel({
           <X size={14} aria-hidden="true" />
         </button>
       </header>
+      <Storage slug={slug} />
       <div className="grid gap-2 px-3 py-3">
         <p className="leading-normal text-grey-6">
           Dosyaları ya da bir klasörü haritaya bırak. Her dosya dört adımdan geçer.

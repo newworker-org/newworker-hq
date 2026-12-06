@@ -183,7 +183,6 @@ import {
 } from "./replace.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
-import { storageUsed } from "./storage.js";
 import {
   type PlannedQueries,
   roundCandidates,
@@ -214,6 +213,7 @@ import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
+import { storageUsed } from "./storage.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
