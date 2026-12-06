@@ -1,6 +1,5 @@
 """Writes the files of a plan, then puts the key together from what the writers report."""
 
-import os
 import platform
 import shutil
 import zlib
@@ -14,6 +13,7 @@ from .model import FileResult, FileSpec, Placement
 from .plan import Plan
 from .world import PiiItem
 from .writers import write_file
+from .writers.sink import copy_whole
 
 MIME = {
     "pdf_text": "application/pdf", "pdf_scan": "application/pdf", "pdf_mixed": "application/pdf",
@@ -50,9 +50,7 @@ def write_all(plan: Plan, out: Path, jobs: int) -> dict[str, FileResult]:
     for spec in plan.specs:  # exact duplicates: the same bytes under another path
         if spec.duplicate_of:
             src = results[spec.duplicate_of]
-            shutil.copyfile(out / spec.duplicate_of, out / spec.path)
-            stamp = spec.file_date.timestamp()
-            os.utime(out / spec.path, (stamp, stamp))
+            copy_whole(out / spec.duplicate_of, out / spec.path, spec.file_date)
             results[spec.path] = FileResult(
                 spec.path, src.bytes, src.sha256, src.pages, src.deterministic, list(src.placements)
             )

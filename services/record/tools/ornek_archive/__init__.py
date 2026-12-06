@@ -15,6 +15,7 @@ from .expect import REPO, never_load_names
 from .manifest import Manifest
 from .plan import Plan, build_plan
 from .sizes import SIZES
+from .writers.sink import write_text_whole
 
 
 class ArchiveError(Exception):
@@ -81,12 +82,11 @@ def make(out: Path, size: str, seed: int, companies: int | None, jobs: int) -> M
     (out / "exam").mkdir(exist_ok=True)
     results = write_all(plan, out, jobs)
     manifest = assemble(plan, results)
-    (out / "exam" / "manifest.json").write_text(
-        manifest.model_dump_json(by_alias=True, indent=1), encoding="utf-8"
+    write_text_whole(
+        out / "exam" / "manifest.schema.json",
+        json.dumps(Manifest.model_json_schema(by_alias=True), indent=1),
     )
-    (out / "exam" / "manifest.schema.json").write_text(
-        json.dumps(Manifest.model_json_schema(by_alias=True), indent=1), encoding="utf-8"
-    )
+    write_text_whole(out / "exam" / "manifest.json", manifest.model_dump_json(by_alias=True, indent=1))
     return manifest
 
 

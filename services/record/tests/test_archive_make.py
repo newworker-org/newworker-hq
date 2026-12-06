@@ -109,6 +109,24 @@ def test_zip_members_never_share_a_temporary_file(tmp_path: Path) -> None:
     assert len(set(seen)) == 2
 
 
+def test_nothing_is_left_half_written(ornek_ci_archive: Any, tmp_path: Path) -> None:
+    from datetime import datetime
+
+    from ornek_archive.writers.sink import copy_whole
+
+    out, manifest = ornek_ci_archive
+    assert not list(out.rglob("*.part"))
+    assert not (out / ".tmp").exists()
+    json.loads((out / "exam" / "manifest.json").read_text(encoding="utf-8"))
+    source = tmp_path / "a.txt"
+    source.write_text("x", encoding="utf-8")
+    with pytest.raises(OSError):  # the target's folder is a file: the copy fails, no part stays
+        copy_whole(source, source / "b.txt", datetime(2025, 1, 1))
+    assert not list(tmp_path.rglob("*.part"))
+    for dup in manifest.duplicates:
+        assert (out / dup.file).read_bytes() == (out / dup.same_as).read_bytes()
+
+
 def test_another_seed_other_bytes_same_counts(ornek_ci_archive: Any, tmp_path: Path) -> None:
     out, first = ornek_ci_archive
     other = make(tmp_path / "two", "ci", 2, None, 1)

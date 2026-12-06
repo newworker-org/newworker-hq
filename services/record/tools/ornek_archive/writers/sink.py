@@ -6,6 +6,7 @@ data descriptor and never goes back: every byte is hashed as it passes. No file 
 
 import hashlib
 import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 from types import TracebackType
@@ -63,3 +64,24 @@ class Sink:
             self.close()
         else:
             self.abort()
+
+
+def write_text_whole(path: Path, text: str) -> None:
+    """Write a small text file to `<name>.part`, then rename it into place."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    os.replace(part, path)
+
+
+def copy_whole(source: Path, target: Path, when: datetime) -> None:
+    """Copy a file to `<name>.part`, then rename it into place and give it its own date."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    try:
+        shutil.copyfile(source, part)
+        os.replace(part, target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    stamp = when.timestamp()
+    os.utime(target, (stamp, stamp))
