@@ -10,8 +10,8 @@ import { smokeA2, smokeA3 } from "./recordings.js";
 
 describe("one line of Yorum", () => {
   it("loses its markdown and its bullet", () => {
-    expect(plain("Muse ile kurulum süresi **12 hafta**.")).toBe(
-      "Muse ile kurulum süresi 12 hafta.",
+    expect(plain("Örnek Ajans ile kurulum süresi **12 hafta**.")).toBe(
+      "Örnek Ajans ile kurulum süresi 12 hafta.",
     );
     expect(plain("- Bir `kod` ve *eğik* söz.")).toBe("Bir kod ve eğik söz.");
     expect(plain("## Başlık")).toBe("Başlık");
