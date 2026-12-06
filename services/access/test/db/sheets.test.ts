@@ -605,7 +605,7 @@ describe("the access rules of the sheets", () => {
 });
 
 describe("the bounds, at scale", () => {
-  it("a thing with 10,000 live facts answers 200 through claim_about, fast", {
+  it("a thing with 10,000 live facts answers 200 through an index on its thing, fast", {
     timeout: 120_000,
   }, async () => {
     const brain = await made();
@@ -642,7 +642,9 @@ describe("the bounds, at scale", () => {
       true,
     );
     const text = plan.map((r) => r["QUERY PLAN"]).join("\n");
-    expect(text).toContain("claim_about");
+    // Either index keyed on (brain_id, about_id) serves it: claim_about, or claim_sorter when a section filter
+    // is in play (CI picked claim_sorter). What must never happen is a scan of the whole table.
+    expect(text).toMatch(/Index Scan on (claim_about|claim_sorter)|Index Scan using (claim_about|claim_sorter)/);
     expect(text).not.toMatch(/Seq Scan on claim/);
   });
 
