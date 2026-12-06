@@ -569,18 +569,32 @@ def build_company(
         kind: [d for d in carriers if d.kind == kind]
         for kind in dict.fromkeys(d.kind for d in carriers)
     }
-    pool = sorted(f for f in b.placed if f not in b.protected and world.facts[f].company == cid)
+    def fit_for_corroboration(fid: str) -> bool:
+        """Not in a clash or an update, not on a price list (its v2 repeats every unchanged row),
+        and every file it already stands in is of a different kind."""
+        docs = b.placed[fid]
+        return (
+            fid not in b.protected
+            and world.facts[fid].company == cid
+            and all(d.hint != "price_list" and d.near_duplicate_of is None for d in docs)
+            and len({d.kind for d in docs}) == len(docs)
+            and len(docs) < 4
+        )
+
+    pool = sorted(f for f in b.placed if fit_for_corroboration(f))
     chosen = r.sample(pool, min(size.corroborations, len(pool)))
     pointer = 0
     for fid in sorted(chosen):
         have = {d.kind for d in b.placed[fid]}
         options = [k2 for k2 in kinds_of if k2 not in have]
         r.shuffle(options)
-        for kind in options[: r.randint(1, 3)]:
+        for kind in options[: r.randint(1, 4 - len(b.placed[fid]))]:
             pointer += 1
             b.put(kinds_of[kind][pointer % len(kinds_of[kind])], world.facts[fid], pointer)
+    corroborated: set[str] = set()
     for fid in sorted(chosen):
         world.corroborations.append((fid, [d.path for d in b.placed[fid]]))
+        corroborated |= {d.path for d in b.placed[fid]}
 
     # --- hostile lines, never-load files, the odd names -------------------------------------
     for n in range(size.hostile):
@@ -641,7 +655,8 @@ def build_company(
     b.doc(f"{info.folder}/Arşiv/Boş/Boş Dosya.txt", "empty", at(2025, 5, 9), "Boş")
 
     # --- duplicates and near duplicates of ordinary files ----------------------------------
-    prose = [d for d in carriers if d.blocks or d.rows]
+    # a copy or a new version of a corroborating file would be a fifth voice for the same fact
+    prose = [d for d in carriers if (d.blocks or d.rows) and d.path not in corroborated]
     for n in range(size.duplicates):
         src = pl25 if n == 0 else prose[(n * 7) % len(prose)]
         stem, dot, ext = src.path.rpartition(".")

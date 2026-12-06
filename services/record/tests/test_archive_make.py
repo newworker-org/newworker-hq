@@ -142,6 +142,45 @@ def _days(a: str | None, b: str | None) -> tuple[date | None, date | None]:
     return (date.fromisoformat(a) if a else None, date.fromisoformat(b) if b else None)
 
 
+def _check_corroborations(
+    corroborations: list[tuple[str, list[str]]],
+    kind_of: dict[str, str],
+    copies: set[str],
+) -> None:
+    """2 to 4 files of different kinds, never a copy and never a newer version of one."""
+    assert corroborations
+    for fact, files in corroborations:
+        assert 2 <= len(files) <= 4, (fact, files)
+        assert len(set(files)) == len(files), (fact, files)
+        kinds = [kind_of[f] for f in files]
+        assert len(set(kinds)) == len(kinds), (fact, files, kinds)
+        assert not set(files) & copies, (fact, files)
+
+
+def _copies(duplicates: list[tuple[str, str]], near: list[tuple[str, str]]) -> set[str]:
+    return {x for pair in duplicates + near for x in pair}
+
+
+@pytest.mark.parametrize(("size", "companies"), [(CI, None), (CI, 2), (SCALE, None)])
+def test_corroborations_are_independent(size: Any, companies: int | None) -> None:
+    plan = build_plan(size, 1, companies)
+    kind_of = {s.path: s.kind for s in plan.specs}
+    copies = _copies(
+        list(plan.world.duplicates), [(f, o) for f, o, _ in plan.world.near_duplicates]
+    )
+    _check_corroborations(plan.world.corroborations, kind_of, copies)
+
+
+def test_the_key_lists_independent_corroborations(ornek_ci_archive: Any) -> None:
+    _, manifest = ornek_ci_archive
+    kind_of = {e.path: e.kind for e in manifest.files}
+    copies = _copies(
+        [(d.file, d.same_as) for d in manifest.duplicates],
+        [(n.file, n.older) for n in manifest.near_duplicates],
+    )
+    _check_corroborations([(c.fact, c.files) for c in manifest.corroborations], kind_of, copies)
+
+
 def test_plants_are_consistent(ornek_ci_archive: Any) -> None:
     _, manifest = ornek_ci_archive
     facts = {f.id: f for f in manifest.facts}

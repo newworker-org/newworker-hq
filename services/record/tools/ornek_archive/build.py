@@ -190,7 +190,7 @@ def assemble(plan: Plan, results: dict[str, FileResult]) -> mf.Manifest:
         files=entries,
         things=[mf.Thing(id=t.id, company=t.company, name=t.name, type=t.type, area=t.area) for t in world.things.values()],
         facts=facts,
-        corroborations=[mf.Corroboration(fact=f, files=sorted({s.file for s in sources[f]})) for f, _ in world.corroborations],
+        corroborations=[mf.Corroboration(fact=f, files=sorted(paths)) for f, paths in world.corroborations],
         updates=[mf.Update(id=f"u-{i + 1}", old=o, new=n, closes_on=c, group=g) for i, (o, n, c, g) in enumerate(world.updates)],
         clashes=clashes,
         clash_groups=[mf.ClashGroup(id=g, files=world.clash_group_files[g], clashes=ids) for g, ids in world.clash_groups.items()],
