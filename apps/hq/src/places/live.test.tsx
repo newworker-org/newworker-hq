@@ -133,7 +133,7 @@ describe("Live", () => {
         "",
         "14:00:03",
         "Örnek Danışmanlık",
-        "Çalışan",
+        "Ajan",
         "yazıldı · Annual report 20252 bilgi",
         "$0.42",
       ],

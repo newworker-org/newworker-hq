@@ -12,7 +12,7 @@ const WORKERS: Record<string, string> = {
   "model-try": "Model denemesi",
   parser: "Dosya açıcı",
   fetcher: "İndirici",
-  sorter: "Sıralayıcı",
+  sorter: "Ayırıcı",
   grader: "Değerlendirici",
   replacer: "Düzeltici",
   reporter: "Raporcu",
@@ -21,9 +21,9 @@ const WORKERS: Record<string, string> = {
   "change-applier": "Değişiklik uygulayıcı",
 };
 
-/** A worker by its card's name, in Turkish. One the screen does not know is "Çalışan" (call). */
+/** A worker by its card's name, in Turkish. One the screen does not know is "Ajan" (call). */
 export function workerWord(name: string): string {
-  return WORKERS[name.trim().toLocaleLowerCase("en").replace(/\s+/g, "-")] ?? "Çalışan";
+  return WORKERS[name.trim().toLocaleLowerCase("en").replace(/\s+/g, "-")] ?? "Ajan";
 }
 
 /** The verbs of events.md, and the Answerer's own, as short past-tense Turkish (calls). */
