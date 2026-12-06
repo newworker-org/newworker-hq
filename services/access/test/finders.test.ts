@@ -39,7 +39,7 @@ describe("findIdentifiers", () => {
     const seps = [" ", "-", ". ", "\n"];
     let text = "";
     for (let i = 0; text.length < 200_000; i++) {
-      text += groups[i % groups.length] + seps[i % seps.length];
+      text += `${groups[i % groups.length]}${seps[i % seps.length]}`;
     }
     const found = findIdentifiers(text);
     expect(found.length).toBeLessThanOrEqual(500);

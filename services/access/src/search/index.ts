@@ -13,6 +13,7 @@
 
 import type { Data } from "../data/index.js";
 import type { RoundRoot } from "../data/rounds.js";
+import { findIdentifiers } from "../model/finders.js";
 import type { Model } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
 import { textKey } from "../storage-keys.js";
@@ -78,6 +79,7 @@ export type SearchAnswer =
         | "busy"
         | "task_not_running"
         | "not_counted"
+        | "held_back"
         | "no_route"
         | "no_price";
       reason: string;
@@ -239,6 +241,22 @@ export function createSearcher(deps: SearcherDeps) {
     };
     if (!/^[a-z]{2}$/.test(where.country) || !/^[a-z]{2}$/.test(where.lang)) {
       throw new Error("country and lang are two small letters each");
+    }
+
+    // A query that holds a checked identifier is sent to no engine: one step, never the query.
+    if (findIdentifiers(query).length > 0) {
+      const step = await model.heldBack({
+        task: input.task,
+        target: "a web search held back",
+        what: "A web search",
+      });
+      return {
+        ok: false,
+        engine: engines[0] ?? "serper",
+        why: "held_back",
+        reason: "A web search was held back: its query holds a personal identifier",
+        stepN: step.n,
+      };
     }
 
     // The engines in order. Each fallback is said: in the note step and in the record's meta.

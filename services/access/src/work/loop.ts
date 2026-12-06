@@ -333,27 +333,25 @@ async function writeNote(
   reason: keyof typeof WAIT_WORDS,
   now: Date,
 ): Promise<void> {
-  {
-    await data.writeStep({
-      taskId: task.id,
-      worker: task.worker,
-      workerVersion: null,
-      kind: "note",
-      verb: "skipped",
-      target: null,
-      state: "skipped",
-      model: null,
-      tokensIn: null,
-      tokensOut: null,
-      tokensCacheRead: null,
-      tokensCacheWrite: null,
-      tokensCacheWrite1h: null,
-      costUsd: "0",
-      ms: null,
-      error: WAIT_WORDS[reason],
-      message: null,
-      at: now,
-      reason: reason satisfies ReasonCode,
-    });
-  }
+  await data.writeStep({
+    taskId: task.id,
+    worker: task.worker,
+    workerVersion: null,
+    kind: "note",
+    verb: "skipped",
+    target: null,
+    state: "skipped",
+    model: null,
+    tokensIn: null,
+    tokensOut: null,
+    tokensCacheRead: null,
+    tokensCacheWrite: null,
+    tokensCacheWrite1h: null,
+    costUsd: "0",
+    ms: null,
+    error: WAIT_WORDS[reason],
+    message: null,
+    at: now,
+    reason: reason satisfies ReasonCode,
+  });
 }
