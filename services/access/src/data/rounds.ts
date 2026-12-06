@@ -342,8 +342,9 @@ export async function roundOpenTasks(tx: Tx, rootId: string): Promise<number> {
 }
 
 /**
- * The round's still queued tasks (not the root) are stopped, with the reason. Only a task that is
- * queued: one that runs goes on to its end. Answers how many.
+ * The round's tasks that have not begun (not the root) are stopped, with the reason: the queued
+ * ones and the waiting ones (a Reader the record service started under a fetcher waits until the
+ * loop funds it). A task that runs goes on to its end. Answers how many.
  */
 export async function stopRoundQueued(tx: Tx, rootId: string, why: string): Promise<number> {
   const rows = await tx.query(
@@ -355,7 +356,7 @@ export async function stopRoundQueued(tx: Tx, rootId: string, why: string): Prom
             select t.id from task t, root, r
              where t.parent_id = r.id and t.brain_id = root.brain_id and t.created_at >= root.created_at)
      update task set state = 'stopped', handover = $2
-      where id in (select id from r) and id <> $1 and state = 'queued'
+      where id in (select id from r) and id <> $1 and state in ('queued', 'waiting')
       returning id`,
     [rootId, why.slice(0, 1000), ROUND_WORKER, ROUND_KIND],
   );

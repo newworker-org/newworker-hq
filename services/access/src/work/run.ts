@@ -40,6 +40,7 @@ import type {
   WrittenStep,
 } from "../data/index.js";
 import type { ExtraPassage } from "../data/links.js";
+import { ROUND_KIND, ROUND_WORKER, type RoundRoot } from "../data/rounds.js";
 import type { PaperLink } from "../links/sentence.js";
 import { passageLine } from "../load/line.js";
 import { timeArgOf } from "../load/time-window.js";
@@ -247,11 +248,22 @@ export type RunEnd =
 /** "why" is there only when the open run's cap kept tasks from being taken. */
 export type TickResult = { kind: "idle"; why?: string } | ({ kind: "ran" } & RunEnd);
 
+/** What a stop by "budget" names, by the cap that refused (src/model/index.ts, payload.cap). */
+const CAP_WORDS: Record<string, string> = {
+  worker: "the worker's own cap",
+  run: "the root's own cap",
+  named_run: "the named run's cap",
+  round: "the round's cap",
+  month: "the month's cap",
+};
+
 /** A stop: the run ends, and says why. */
 export class StopRun extends Error {
   constructor(
     readonly why: "budget" | "seconds" | "errors" | "refused" | "ended" | "lost",
     message: string,
+    /** For "budget": which cap stopped it (worker, run, named_run, round, month). */
+    readonly cap?: string,
   ) {
     super(message);
   }
@@ -520,6 +532,17 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     }
   };
 
+  // The task's round, found once for the whole run and passed down to every priced call. A task with
+  // no parent that is not a round's root is in no round: it pays no query for it.
+  const mayBeInRound =
+    task.parentId !== null || (task.worker === ROUND_WORKER && task.kind === ROUND_KIND);
+  let roundOfRun: Promise<RoundRoot | null> | null = null;
+  const roundOfTask = (): Promise<RoundRoot | null> => {
+    if (!mayBeInRound) return Promise.resolve(null);
+    roundOfRun ??= data.roundOf(taskId);
+    return roundOfRun;
+  };
+
   const cards: Cards = {
     get: async (w) => (w === worker ? { worker, version, budgetUsd, keepMessages } : null),
   };
@@ -589,13 +612,14 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           await ready();
           const answer = await track(
             searcher.search({
-              task: { id: taskId, brainId: brainOfTask, worker },
+              task: { id: taskId, brainId: brainOfTask, worker, round: await track(roundOfTask()) },
               query: input.query,
               ...(input.options ? { options: input.options } : {}),
             }),
           );
           if (!answer.ok) {
-            if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason));
+            if (answer.why === "cap")
+              throw stopWith(new StopRun("budget", answer.reason, answer.cap));
             if (answer.why === "no_route" || answer.why === "no_price") {
               throw stopWith(new StopRun("refused", answer.reason));
             }
@@ -615,7 +639,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
               knownRecords: [],
             };
           }
-          const root = await track(data.roundOf(taskId));
+          const root = await track(roundOfTask());
           const done = await track(
             searcher.queueAddresses({
               brainId: brainId(),
@@ -643,11 +667,16 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           `the card of ${worker} may not ask for the job "${asked}": its jobs are ${jobs.join(", ")}`,
         );
       }
+      const round = await track(roundOfTask());
       const answer = await track(
-        model.ask({ ...input, job: asked, task: { id: taskId, brainId: brainOfTask, worker } }),
+        model.ask({
+          ...input,
+          job: asked,
+          task: { id: taskId, brainId: brainOfTask, worker, round },
+        }),
       );
       if (!answer.ok) {
-        if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason));
+        if (answer.why === "cap") throw stopWith(new StopRun("budget", answer.reason, answer.cap));
         if (answer.why === "no_route" || answer.why === "no_price") {
           throw stopWith(new StopRun("refused", answer.reason));
         }
@@ -940,10 +969,11 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       const why = `Stopped: ${s.message}.`;
       await note("stopped", "skipped", s.message, card.version);
       const ended = await data.endRun(own, "stopped", why);
-      // A round that hit its cap: the tasks it queued that have not begun are stopped too.
+      // A round's root that hit a cap: the tasks it queued that have not begun are stopped too, and
+      // the reason names the cap that stopped it, not always the round's own.
       if (ended && s.why === "budget") {
         try {
-          await data.stopRoundQueued(taskId, "the round's cap was reached");
+          await data.stopRoundQueued(taskId, `${CAP_WORDS[s.cap ?? ""] ?? "a cap"} was reached`);
         } catch (cause) {
           log(`task ${task.id}: the round's queued tasks could not be stopped: ${String(cause)}`);
         }

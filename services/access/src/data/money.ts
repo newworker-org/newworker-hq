@@ -12,7 +12,7 @@
 
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
-import { roundOf, roundSpend } from "./rounds.js";
+import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
 import type { Tx } from "./tx.js";
 
@@ -134,7 +134,13 @@ export async function monthSpend(
 }
 
 /** What the task and the month have spent and hold now. */
-export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promise<Spend> {
+export async function spendOf(
+  tx: Tx,
+  taskId: string,
+  month: MonthWindow,
+  /** The task's round when the caller knows it (null: none). Left out: it is looked up. */
+  known?: RoundRoot | null,
+): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(
     `select
        (select greatest(t.spent_usd,
@@ -146,7 +152,7 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
     [taskId, month.from, month.to, UNRECORDED],
   );
   const row = rows[0];
-  const root = await roundOf(tx, taskId);
+  const root = known === undefined ? await roundOf(tx, taskId) : known;
   return {
     task: row?.task ?? "0",
     month: row?.month ?? "0",
@@ -161,7 +167,13 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
 
 export async function moneyPlan(
   tx: Tx,
-  input: { taskId: string; job: string; day: string; month: MonthWindow },
+  input: {
+    taskId: string;
+    job: string;
+    day: string;
+    month: MonthWindow;
+    round?: RoundRoot | null;
+  },
 ): Promise<MoneyPlan> {
   // First the holds whose runner is gone, so that no cap counts them against this call.
   await releaseDeadHolds(tx);
@@ -178,7 +190,7 @@ export async function moneyPlan(
     task: tasks[0] ?? null,
     model,
     price,
-    spend: await spendOf(tx, input.taskId, input.month),
+    spend: await spendOf(tx, input.taskId, input.month, input.round),
   };
 }
 
@@ -272,7 +284,13 @@ export type Reserved =
  */
 export async function reserve(
   tx: Tx,
-  input: { taskId: string; month: MonthWindow; worstUsd: string; lockWaitMs: number },
+  input: {
+    taskId: string;
+    month: MonthWindow;
+    worstUsd: string;
+    lockWaitMs: number;
+    round?: RoundRoot | null;
+  },
   decide: (view: ReserveView) => Decision,
 ): Promise<Reserved> {
   // Any account can take the lock's number, and a piece of work that holds it can hang. So the
@@ -297,7 +315,7 @@ export async function reserve(
   const row = rows[0];
   if (!row) throw new Error(`there is no task ${input.taskId}`);
   const view = {
-    ...(await spendOf(tx, input.taskId, input.month)),
+    ...(await spendOf(tx, input.taskId, input.month, input.round)),
     state: row.state,
     budgetUsd: row.budget_usd,
   };

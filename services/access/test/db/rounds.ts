@@ -723,6 +723,101 @@ export function roundTests() {
         expect(done.kind === "ran" && done.state).toBe("stopped");
         expect(fake.sent).toHaveLength(0);
       });
+
+      it("a root stopped by the round's cap during a search names that cap, and its queued and waiting tasks are stopped", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { budget: "0.0025" });
+        // The round's money is nearly all spent by a task below the root: the root's own is not.
+        await child(brain, root, "fetcher", { state: "done", spent: "0.0024" });
+        const queued = await child(brain, root, "fetcher", { state: "queued" });
+        const waiting = await child(brain, queued, "reader", {
+          state: "waiting",
+          trigger: "event",
+        });
+        const searching: Handler = async (_task, _card, tools) => {
+          await tools.web?.search({ query: "Örnek sınır sorgusu", options: {} });
+          return { handover: "must not get here" };
+        };
+        await wake(root);
+        const done = await take({ "research-plan": searching }, root);
+        expect(done.kind === "ran" && done.state).toBe("stopped");
+        expect((await taskRow(root))?.state).toBe("stopped");
+        const kids = await owner<{ id: string; state: string; handover: string | null }>(
+          "select id::text, state, handover from task where id = any($1::uuid[])",
+          [[queued, waiting]],
+        );
+        for (const k of kids) {
+          expect(k.state).toBe("stopped");
+          expect(k.handover).toBe("the round's cap was reached");
+        }
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("the root's card cap is not a second, lower cap: a deep round's root may spend past the card's $8", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { depth: "deep", budget: "40" });
+        await owner("update task set spent_usd = 9 where id = $1", [root]);
+        let answer: unknown = null;
+        const searching: Handler = async (_task, _card, tools) => {
+          answer = await tools.web?.search({ query: "Örnek derin sorgu", options: {} });
+          return { handover: "searched" };
+        };
+        await wake(root);
+        const done = await take({ "research-plan": searching }, root);
+        expect(done.kind === "ran" && done.state).toBe("done");
+        expect(answer).toMatchObject({ ok: true });
+      });
+
+      it("a task's round is found once for the run, and a task outside any round pays no lookup", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { budget: "5" });
+        const yes = unique("ornek-web");
+        await worker(yes, ["search_web"]);
+        const t = await child(brain, root, yes, { state: "queued", trigger: "event" });
+        let lookups = 0;
+        const spied = {
+          ...data,
+          roundOf: (id: string) => {
+            lookups += 1;
+            return data.roundOf(id);
+          },
+        } as Data;
+        const handler: Handler = async (_task, _card, tools) => {
+          await tools.web?.search({ query: "Örnek bir", options: {} });
+          await tools.web?.search({ query: "Örnek iki", options: {} });
+          await tools.web?.search({ query: "Örnek üç", options: {} });
+          return { handover: "searched" };
+        };
+        const done = await take({ [yes]: handler }, t, { data: spied });
+        expect(done.kind === "ran" && done.state).toBe("done");
+        expect(lookups).toBe(1);
+        // A loose task: no parent, not a round's root.
+        lookups = 0;
+        const loose = await hand(brain, yes);
+        await take({ [yes]: handler }, loose, { data: spied });
+        expect(lookups).toBe(0);
+        // The hint is what the money code uses: told "no round", a call is not counted against one.
+        const m = createModel({
+          data,
+          provider: fake,
+          cards: fakeCards({}),
+          clock,
+          log: (l) => logs.push(l),
+        });
+        await owner("update task set budget_usd = 0.00001 where id = $1", [root]);
+        const call = (round?: null) =>
+          m.ask({
+            job: CARD_JOB,
+            task: { id: t, brainId: brain, worker: yes, ...(round === null ? { round } : {}) },
+            target: "ornek:hint",
+            messages: [{ role: "user", content: "Örnek." }],
+            maxTokens: 10,
+          });
+        await owner("update task set state = 'running' where id = $1", [t]);
+        expect(await call()).toMatchObject({ ok: false, why: "cap" });
+        await owner("update task set state = 'running' where id = $1", [t]);
+        expect(await call(null)).toMatchObject({ ok: true });
+      });
     });
 
     // ---------- a run that comes back later ----------

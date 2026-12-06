@@ -12,6 +12,7 @@
 // never executed or followed.
 
 import type { Data } from "../data/index.js";
+import type { RoundRoot } from "../data/rounds.js";
 import type { Model } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
 import { textKey } from "../storage-keys.js";
@@ -37,7 +38,13 @@ export type SearcherDeps = {
   fetch?: typeof fetch;
 };
 
-export type SearchTask = { id: string; brainId: string | null; worker: string };
+export type SearchTask = {
+  id: string;
+  brainId: string | null;
+  worker: string;
+  /** The task's round, found once by the loop and passed down to the money code. */
+  round?: RoundRoot | null;
+};
 
 export type SearchInput = {
   task: SearchTask;
@@ -75,6 +82,8 @@ export type SearchAnswer =
         | "no_price";
       reason: string;
       stepN: number | null;
+      /** For "cap": which cap refused (the wrapper's payload.cap: worker, run, named_run, round, month). */
+      cap?: string;
     };
 
 /** A query is cut to this many characters in a step and a record's title (a step cuts at 500). */
@@ -135,6 +144,7 @@ export function createSearcher(deps: SearcherDeps) {
             why: answer.why,
             reason: answer.reason,
             stepN: answer.step?.n ?? null,
+            ...("cap" in answer && answer.cap !== undefined ? { cap: answer.cap } : {}),
           },
         };
       }
@@ -197,6 +207,7 @@ export function createSearcher(deps: SearcherDeps) {
           why: answer.why,
           reason: withoutKey(answer.reason, key),
           stepN: answer.step?.n ?? null,
+          ...("cap" in answer && answer.cap !== undefined ? { cap: answer.cap } : {}),
         },
       };
     }
