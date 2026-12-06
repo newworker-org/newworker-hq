@@ -2179,21 +2179,21 @@ rollback to savepoint probe_g5b;
 -- 6h-4. part 4 (0021): the counts kept by the database. Every write of this part is the sample's own, as the owner.
 create function pg_temp.tally_str(of_brain text, of_batch text) returns text language sql as $$
   select pg_temp.peek('hq_app', of_brain,
-    'select coalesce(string_agg(key || ''='' || n, '' '' order by key collate "C"), '''') from tally where n > 0 and batch_id '
+    'select coalesce(string_agg(key || ''='' || n, '' '' order by key collate "C"), '''') from tally_sum where n > 0 and batch_id '
     || case when of_batch is null then 'is null' else '= ' || quote_literal(of_batch) || '::uuid' end)
 $$;
--- How many rows differ between the table and a recount of every Brain (zero rows count as no row).
+-- How many rows differ between the counts (tally plus its deltas) and a recount of every Brain (zero rows count as no row).
 create function pg_temp.tally_drift() returns text language plpgsql as $$
 declare
   r text;
 begin
   perform set_config('hq.all_brains', 'on', true);
   select count(*)::text into r from (
-    (select brain_id, batch_id, key, n from tally where n > 0
+    (select brain_id, batch_id, key, n from tally_sum
        except select c.brain_id, c.batch_id, c.key, c.n from brain b cross join lateral tally_counts(b.id) c)
     union all
     (select c.brain_id, c.batch_id, c.key, c.n from brain b cross join lateral tally_counts(b.id) c
-       except select brain_id, batch_id, key, n from tally where n > 0)) z;
+       except select brain_id, batch_id, key, n from tally_sum)) z;
   perform set_config('hq.all_brains', 'off', true);
   return r;
 end $$;
@@ -2235,17 +2235,17 @@ select pg_temp.all_fail('p339 the erase right cannot add or change a count', '42
 select pg_temp.same('p340 the erase right reads and deletes the counts',
   pg_temp.maint_works('x', 'tally', pg_temp.peek('hq_maint', '', 'select count(*)::text from tally')::int), 'x: ok');
 select pg_temp.same('p341 a Brain reads its own counts, never another Brain''s, and with no Brain named none',
-  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from tally where batch_id = ' || quote_literal('00000000-0000-0000-0000-0000000000b1') || '::uuid') || ' ' ||
-  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from tally where batch_id = ' || quote_literal('00000000-0000-0000-0000-0000000000b1') || '::uuid') || ' ' ||
-  pg_temp.peek('hq_app', '', 'select count(*)::text from tally'), '0 13 0');
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from tally_sum where batch_id = ' || quote_literal('00000000-0000-0000-0000-0000000000b1') || '::uuid') || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from tally_sum where batch_id = ' || quote_literal('00000000-0000-0000-0000-0000000000b1') || '::uuid') || ' ' ||
+  pg_temp.peek('hq_app', '', 'select count(*)::text from tally_sum'), '0 13 0');
 select pg_temp.same('p342 the owner without hq.all_brains sees no count',
-  pg_temp.peek(current_user, '', 'select count(*)::text from tally'), '0');
+  pg_temp.peek(current_user, '', 'select count(*)::text from tally_sum'), '0');
 select set_config('hq.all_brains', 'on', true) as _;
 select pg_temp.all_fail('p343 a count has a plain key and is never below zero', '23514', current_user, '',
   array[$q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'Not A Key', 1)$q$,
         $q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:odd', -1)$q$]);
 select pg_temp.must_fail('p344 a Brain count of one key is one row (the empty batch counts as one place)', '23505', current_user, '',
-  $q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:live', 1)$q$);
+  $q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:live', 1), ('00000000-0000-0000-0000-00000000000a', 'facts:live', 1)$q$);
 select set_config('hq.all_brains', 'off', true) as _;
 select pg_temp.same('p345 the access service cannot call the functions that read or write counts across Brains',
   pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
@@ -2301,6 +2301,62 @@ select pg_temp.same('p356 the owner''s rebuild leaves no difference', pg_temp.ta
 select pg_temp.same('p357 the indexes and the key of 0021 exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'tally'),
   'tally_key');
+-- 0021 as amended (the lead's ruling of 6 Dec): counts are insert-only deltas, summed on read, folded by tally_compact.
+-- the rebuild above put every count into tally; two fresh writes, one in each Brain, now sit in deltas
+select set_config('hq.all_brains', 'on', true) as _;
+insert into claim (id, brain_id, kind, section_code, short, body, origin, state) values
+  ('00000000-0000-0000-0000-000000000441', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek 41', 'x', 'hand', 'live'),
+  ('00000000-0000-0000-0000-000000000442', '00000000-0000-0000-0000-00000000000b', 'fact', 'B', 'Örnek 42', 'x', 'hand', 'live');
+select pg_temp.same('p429 a write lands in deltas and the table holds the rest',
+  (select count(distinct brain_id)::text from tally_delta) || ' ' || (select (count(*) > 0)::text from tally), '2 true');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.all_fail('p430 the access service cannot write, change or delete a delta', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into tally_delta (brain_id, key, n) values (current_brain(), 'facts:live', 1)$q$, $q$update tally_delta set n = 5$q$, 'delete from tally_delta']);
+select pg_temp.same('p431 the record service and a share link read no deltas', pg_temp.no_access('x', 'tally_delta'), 'x: ok');
+select pg_temp.all_fail('p432 the erase right cannot add or change a delta', '42501', 'hq_maint', '',
+  array[$q$insert into tally_delta (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:live', 1)$q$, $q$update tally_delta set n = 5$q$]);
+select pg_temp.same('p433 the erase right reads and deletes deltas',
+  pg_temp.maint_works('x', 'tally_delta', pg_temp.peek('hq_maint', '', 'select count(*)::text from tally_delta')::int), 'x: ok');
+select pg_temp.same('p434 a Brain reads its own deltas, never another Brain''s, and with no Brain named none',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select (count(*) > 0 and bool_and(brain_id = ''00000000-0000-0000-0000-00000000000b''))::text from tally_delta') || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select (count(*) > 0 and bool_and(brain_id = ''00000000-0000-0000-0000-00000000000a''))::text from tally_delta') || ' ' ||
+  pg_temp.peek('hq_app', '', 'select count(*)::text from tally_delta'), 'true true 0');
+select pg_temp.same('p435 the owner without hq.all_brains sees no delta',
+  pg_temp.peek(current_user, '', 'select count(*)::text from tally_delta'), '0');
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.all_fail('p436 a delta has a plain key and is never zero', '23514', current_user, '',
+  array[$q$insert into tally_delta (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'Not A Key', 1)$q$,
+        $q$insert into tally_delta (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:live', 0)$q$]);
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p437 the access service cannot compact the counts of another Brain, and a share link or the record service cannot compact at all',
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select tally_compact('00000000-0000-0000-0000-00000000000b')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select tally_compact('00000000-0000-0000-0000-00000000000a')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select tally_compact('00000000-0000-0000-0000-00000000000a')$q$, 'good-token'),
+  'x: ok x: ok x: ok');
+select set_config('probe.tally_before', pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', null) || '|' || pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'), true) as _;
+select pg_temp.same('p438 the access service compacts its own Brain',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select (tally_compact(current_brain()) > 0)::text'), 'true');
+-- the owner compacts every Brain for real
+select set_config('hq.all_brains', 'on', true) as _;
+select tally_compact(id) from brain;
+select pg_temp.same('p439 after a compaction the deltas are gone and the table holds the counts',
+  (select count(*)::text from tally_delta) || ' ' || (select (count(*) > 0)::text from tally), '0 true');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p440 a compaction changes no count',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', null) || '|' || pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'), current_setting('probe.tally_before'));
+select pg_temp.same('p441 and every count still equals a recount', pg_temp.tally_drift(), '0');
+-- changes after a compaction add to the table's rows, and a count that falls to zero leaves no row
+select set_config('hq.all_brains', 'on', true) as _;
+update claim set state = 'proposed' where id = '00000000-0000-0000-0000-000000000411';
+select pg_temp.same('p442 a change after a compaction is summed with the table', pg_temp.tally_drift(), '0');
+select set_config('hq.all_brains', 'on', true) as _;
+select tally_compact(id) from brain;
+select pg_temp.same('p443 and folded again it is still exact, with no row at zero',
+  pg_temp.tally_drift() || ' ' || (select count(*)::text from tally where n = 0), '0 0');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p444 the indexes of the delta table exist',
+  (select string_agg(indexname, ', ' order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'tally_delta'),
+  'tally_delta_read');
 rollback to savepoint probe_g5c;
 
 -- 6h-5. part 5 (0022): drops, uploads, parts of an upload, page ranges, personal data, the batch summary
@@ -2616,7 +2672,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, tally_delta, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

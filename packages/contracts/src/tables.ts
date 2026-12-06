@@ -741,6 +741,18 @@ export const tally = z.object({
 });
 
 /**
+ * 0021. One change to a count, inserted by the database's triggers and never updated: the sharded counter. A count is
+ * `tally` plus its deltas (the view `tally_sum`); `tally_compact` folds the deltas into `tally`. `n` may be negative.
+ */
+export const tallyDelta = z.object({
+  brain_id: uuid,
+  batch_id: uuid.nullable(),
+  key: text.regex(TALLY_KEY),
+  n: bigint,
+  at: timestamp,
+});
+
+/**
  * One answer. Its steps, time, cost and model are the run_steps of its task. Its level is worked
  * out by the database: the highest level of the facts in its packet (answer_fact), never below 2.
  */
@@ -1242,6 +1254,7 @@ export const tables = {
   answer_fact: answerFact,
   record_seen: recordSeen,
   tally,
+  tally_delta: tallyDelta,
   batch,
   grade,
   gold_case: goldCase,
@@ -1301,6 +1314,7 @@ export type Answer = z.infer<typeof answer>;
 export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
 export type Tally = z.infer<typeof tally>;
+export type TallyDelta = z.infer<typeof tallyDelta>;
 export type Batch = z.infer<typeof batch>;
 export type Grade = z.infer<typeof grade>;
 export type GoldCase = z.infer<typeof goldCase>;

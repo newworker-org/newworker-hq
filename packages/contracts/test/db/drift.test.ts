@@ -66,10 +66,12 @@ beforeAll(async () => {
   await client.connect();
   columns = (
     await client.query<Column>(
-      `select table_name, column_name, is_nullable, udt_name, character_maximum_length
-         from information_schema.columns
-        where table_schema = 'public' and table_name <> all ($1)
-        order by table_name, ordinal_position`,
+      `select c.table_name, c.column_name, c.is_nullable, c.udt_name, c.character_maximum_length
+         from information_schema.columns c
+         join information_schema.tables t
+           on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
+        where c.table_schema = 'public' and c.table_name <> all ($1)
+        order by c.table_name, c.ordinal_position`,
       [NOT_CONTRACT],
     )
   ).rows;

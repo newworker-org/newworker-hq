@@ -99,6 +99,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0021. mirrored by tally in tables.ts: a key in one written form (TALLY_KEY), a count never below zero
   tally: ["CHECK ((key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'::text))", "CHECK ((n >= 0))"],
+  // 0021. mirrored by tallyDelta in tables.ts: a key in one written form, a change that is not zero
+  tally_delta: ["CHECK ((key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'::text))", "CHECK ((n <> 0))"],
   // 0022. mirrored by batch, upload, uploadPart, recordPart, passage and record in tables.ts
   batch: ["CHECK ((char_length(hint) <= 200))"],
   upload: [

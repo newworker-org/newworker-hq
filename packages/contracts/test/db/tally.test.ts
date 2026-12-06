@@ -1,4 +1,5 @@
 // The counts the database keeps (migration 0021), at scale and with two writers at once.
+// Counts are insert-only deltas (tally_delta) summed with the compacted rows (view tally_sum); tally_compact folds them.
 // One Brain, one batch of 50 records, 10,000 facts in pages of 500 across 6 areas and 40 typed things. After every step
 // the table equals a recount from the rows. The time of the 10,000 inserts, with the triggers on, is printed.
 // Needs a migrated database in DATABASE_URL, like the drift test. The rows are committed (two writers cannot meet in one
@@ -26,23 +27,39 @@ let spot = "";
 
 const pool = new pg.Pool({ connectionString: url, max: 4 });
 
-/** One statement as the owner with every Brain on, in its own transaction. Retries the one PostgreSQL ends for a deadlock. */
+/** One statement as the owner with every Brain on, in its own transaction. No retry: a deadlock fails the test. */
 async function owner(sql: string, values: unknown[] = []) {
-  for (let tries = 0; ; tries++) {
-    const c = await pool.connect();
-    try {
-      await c.query("begin");
-      await c.query("set local hq.all_brains = 'on'");
-      const r = await c.query(sql, values);
-      await c.query("commit");
-      return r;
-    } catch (e) {
-      await c.query("rollback").catch(() => {});
-      if ((e as { code?: string }).code === "40P01" && tries < 3) continue;
-      throw e;
-    } finally {
-      c.release();
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local hq.all_brains = 'on'");
+    const r = await c.query(sql, values);
+    await c.query("commit");
+    return r;
+  } catch (e) {
+    await c.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/** Several statements as the owner in ONE transaction, with no retry. A deadlock (40P01) or any error fails the test. */
+async function piece(steps: { sql: string; values?: unknown[]; pauseMs?: number }[]) {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local hq.all_brains = 'on'");
+    for (const s of steps) {
+      await c.query(s.sql, s.values ?? []);
+      if (s.pauseMs) await new Promise((r) => setTimeout(r, s.pauseMs));
     }
+    await c.query("commit");
+  } catch (e) {
+    await c.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
   }
 }
 
@@ -50,11 +67,11 @@ async function owner(sql: string, values: unknown[] = []) {
 async function drift() {
   const r = await owner(
     `select count(*)::int as n from (
-       (select brain_id, batch_id, key, n from tally where brain_id = $1 and n > 0
+       (select brain_id, batch_id, key, n from tally_sum where brain_id = $1
           except select brain_id, batch_id, key, n from tally_counts($1))
        union all
        (select brain_id, batch_id, key, n from tally_counts($1)
-          except select brain_id, batch_id, key, n from tally where brain_id = $1 and n > 0)) z`,
+          except select brain_id, batch_id, key, n from tally_sum where brain_id = $1)) z`,
     [brain],
   );
   return r.rows[0].n as number;
@@ -62,7 +79,7 @@ async function drift() {
 
 async function n(key: string, inBatch = false) {
   const r = await owner(
-    "select n::int as n from tally where brain_id = $1 and batch_id is not distinct from $2 and key = $3",
+    "select n::int as n from tally_sum where brain_id = $1 and batch_id is not distinct from $2 and key = $3",
     [brain, inBatch ? batch : null, key],
   );
   return (r.rows[0]?.n ?? 0) as number;
@@ -102,7 +119,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (brain) {
-    for (const t of ["queue_item", "claim", "thing", "record", "tally"]) {
+    for (const t of ["queue_item", "claim", "thing", "record", "tally_delta", "tally"]) {
       await owner(`delete from ${t} where brain_id = $1`, [brain]);
     }
     await owner("delete from brain where id = $1", [brain]);
@@ -229,47 +246,114 @@ describe("tally: counts kept by the database, at scale", () => {
 
   it("reads the batch's summary in one statement, at most 60 rows", async () => {
     const r = await owner(
-      "select key, n::int as n from tally where brain_id = $1 and batch_id = $2 and n > 0",
+      "select key, n::int as n from tally_sum where brain_id = $1 and batch_id = $2",
       [brain, batch],
     );
     expect(r.rows.length).toBeGreaterThan(10);
     expect(r.rows.length).toBeLessThanOrEqual(TALLY_ROWS_MAX);
     for (const row of r.rows) expect(TALLY_KEY.test(row.key)).toBe(true);
     const brainRows = await owner(
-      "select key from tally where brain_id = $1 and batch_id is null and n > 0",
+      "select key from tally_sum where brain_id = $1 and batch_id is null",
       [brain],
     );
     expect(brainRows.rows.length).toBeLessThanOrEqual(TALLY_ROWS_MAX);
   });
 });
 
-describe("tally: two writers on the same batch at once", () => {
-  it("keeps the counts exact when both insert, move and erase facts in the same batch", async () => {
-    const before = await n("facts", true);
-    const writer = async (who: number) => {
-      for (let round = 0; round < 8; round++) {
-        await owner(
-          `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, about_id, state)
-           select $1, 'fact', ($2::text[])[1 + g % 6], 'Örnek', 'Örnek bilgi.', 'hand',
-                  ($3::uuid[])[1 + g % 50], ($4::uuid[])[1 + g % 40], case when g % 3 = 0 then 'proposed' else 'live' end
-             from generate_series(1, 100) g`,
-          [brain, AREAS, records, things],
-        );
-        await owner(
-          `update claim set state = 'proposed' where id in (select id from claim where brain_id = $1 and state = 'live' and short = 'Örnek' and created_at > now() - interval '1 minute' order by id limit 20 offset $2)`,
-          [brain, who * 7],
-        );
-        await owner(
-          `delete from claim where id in (select id from claim where brain_id = $1 and short = 'Örnek' and state = 'proposed' order by id desc limit 10 offset $2)`,
-          [brain, who * 3],
-        );
+describe("tally: two writers, many statements each, in opposite orders", () => {
+  const facts = (who: number) => ({
+    sql: `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, about_id, state)
+          select $1, 'fact', ($2::text[])[1 + g % 6], 'Örnek iki', 'Örnek bilgi.', 'hand',
+                 ($3::uuid[])[1 + g % 50], ($4::uuid[])[1 + g % 40], case when g % 3 = 0 then 'proposed' else 'live' end
+            from generate_series(1, 40 + $5::int) g`,
+    values: [brain, AREAS, records, things, who],
+  });
+  const move = () => ({
+    sql: `update claim set state = 'proposed' where id in (select id from claim where brain_id = $1 and state = 'live' and short = 'Örnek iki' order by id limit 15)`,
+    values: [brain],
+  });
+  const queue = (who: number) => ({
+    sql: `insert into queue_item (brain_id, kind, title, payload) values ($1, 'approve', 'Örnek ' || $2::text, '{}')`,
+    values: [brain, String(who)],
+  });
+  const closeQueue = () => ({
+    sql: `update queue_item set state = 'done', decision = 'approve' where id in (select id from queue_item where brain_id = $1 and state = 'open' and title like 'Örnek %' order by id limit 5)`,
+    values: [brain],
+  });
+
+  it("facts first then queue items, against queue items first then facts: no deadlock, exact counts", async () => {
+    const factsBefore = await n("facts:live");
+    const claimsBefore = (
+      await owner("select count(*)::int as c from claim where brain_id = $1", [brain])
+    ).rows[0].c as number;
+    // Each piece holds its first statement's changes while the other runs its first: with shared count rows this deadlocks.
+    const rounds = 6;
+    const run = async () => {
+      for (let i = 0; i < rounds; i++) {
+        await Promise.all([
+          // A: facts, then queue items
+          piece([{ ...facts(1), pauseMs: 40 }, move(), queue(1), queue(2)]),
+          // B: queue items, then facts
+          piece([{ ...queue(3), pauseMs: 40 }, closeQueue(), facts(2), queue(4)]),
+        ]);
       }
     };
-    await Promise.all([writer(0), writer(1)]);
-    expect(await n("facts", true)).toBe(
-      (await owner("select count(*)::int as c from claim where brain_id = $1", [brain])).rows[0].c,
+    await expect(run()).resolves.toBeUndefined();
+    const claimsAfter = (
+      await owner("select count(*)::int as c from claim where brain_id = $1", [brain])
+    ).rows[0].c as number;
+    expect(claimsAfter - claimsBefore).toBe(rounds * (41 + 42));
+    expect(await n("facts", true)).toBe(claimsAfter);
+    expect(await n("facts:live")).toBe(
+      (
+        await owner("select count(*)::int as c from claim where brain_id = $1 and state = 'live'", [
+          brain,
+        ])
+      ).rows[0].c,
     );
-    expect(await n("facts", true)).toBeGreaterThan(before);
+    expect(await n("queue:open")).toBe(
+      (
+        await owner(
+          "select count(*)::int as c from queue_item where brain_id = $1 and state = 'open'",
+          [brain],
+        )
+      ).rows[0].c,
+    );
+    expect(await n("facts:live")).not.toBe(factsBefore);
     expect(await drift()).toBe(0);
   }, 120000);
+
+  it("a compaction runs while a writer holds its piece open, and neither waits for the other", async () => {
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local hq.all_brains = 'on'");
+      await c.query(facts(3).sql, facts(3).values);
+      // another session compacts while this transaction is open: it returns at once, the open piece's deltas are not seen
+      const started = performance.now();
+      const folded = await owner("select tally_compact($1) as n", [brain]);
+      expect(performance.now() - started).toBeLessThan(5000);
+      expect(Number(folded.rows[0].n)).toBeGreaterThan(0);
+      await c.query("commit");
+    } catch (e) {
+      await c.query("rollback").catch(() => {});
+      throw e;
+    } finally {
+      c.release();
+    }
+    expect(await drift()).toBe(0);
+    await owner("select tally_compact($1)", [brain]);
+    const leftover = (
+      await owner("select count(*)::int as c from tally_delta where brain_id = $1", [brain])
+    ).rows[0].c;
+    expect(leftover).toBe(0);
+    expect(await drift()).toBe(0);
+  }, 60000);
+
+  it("tally_rebuild leaves the same counts", async () => {
+    const before = await n("facts:live");
+    await owner("select tally_rebuild($1)", [brain]);
+    expect(await n("facts:live")).toBe(before);
+    expect(await drift()).toBe(0);
+  });
 });

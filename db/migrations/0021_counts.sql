@@ -2,17 +2,27 @@ set local hq.all_brains = 'on';
 -- 0021 (contract PR 2, part 4): the counts of a Brain and of a batch, kept by the database as work lands.
 --
 -- Why: a review page and a Brain card must show counts in a fixed number of reads, however large a drop is.
--- Counting a Brain's facts or a batch's facts on every load grows with the drop. So the database keeps one small
--- row per count, like record_seen (0012), and code can never forget one.
+-- Counting a Brain's facts or a batch's facts on every load grows with the drop. So the database keeps the counts
+-- as work lands, and code can never forget one.
+--
+-- The design is a sharded counter: no row is shared between writers. A counter row that every writer updates
+-- serialises them until commit, and deadlocks them when they meet in opposite orders. The cure is to insert one delta
+-- row a change and add them up on read. (The standard pattern: the PostgreSQL wiki "Slow Counting", and the sharded
+-- counter of Google Cloud's Firestore guide, https://cloud.google.com/firestore/docs/solutions/counters .)
 --
 -- What holds:
--- - tally (brain_id, batch_id, key, n): one row per count. batch_id null is the whole Brain. A missing row is
---   zero. The summary of a batch or a Brain is its rows, read in one keyed statement (about 60 rows at most).
--- - Only the database's functions write it. hq_app reads the Brain it named. hq_maint reads and deletes (erase).
+-- - tally_delta (brain_id, batch_id, key, n, at): one row a change, insert only, n may be negative. A writer never
+--   updates or locks a row another writer holds, so counts never make two writers wait for each other or deadlock.
+--   batch_id null is the whole Brain.
+-- - tally (brain_id, batch_id, key, n): the compacted counts. Only tally_compact and tally_rebuild write it.
+-- - tally_sum (a view, security invoker): the count of a key is tally plus its deltas. A missing row is zero. The
+--   summary of a batch or a Brain is its rows, read in one keyed statement. Read this, never tally alone.
+-- - tally_compact(brain) folds the deltas of one Brain into tally, taking rows with for update skip locked, so it
+--   never blocks a writer. A later job's handler runs it (not this migration).
+-- - Only the database's functions write them. hq_app reads the Brain it named. hq_maint reads and deletes (erase).
 --   hq_ingest and hq_share get nothing. The owner passes only with hq.all_brains on, like every sealed table.
 -- - Statement-level triggers with transition tables on claim, record, thing and queue_item. Each statement works
---   out its changes grouped by (brain, batch, key), drops the zeros and applies them in one upsert ordered by
---   brain, batch (null first) and key, so two writers lock the rows in the same order.
+--   out its changes grouped by (brain, batch, key), drops the zeros and inserts the deltas.
 -- - The keys are in TALLY_KEYS (packages/contracts/src/values.ts) and in docs/contracts/data.md.
 -- - A truncate is the owner's only. After one, or after a restore, the owner runs tally_rebuild.
 
@@ -37,6 +47,40 @@ do $$ begin
 end $$;
 grant select on tally to hq_app;
 grant select, delete on tally to hq_maint;
+
+-- The deltas. Insert only (by tally_apply). No unique key: two writers' rows never meet.
+create table tally_delta (
+  brain_id    uuid not null references brain (id),
+  batch_id    uuid,
+  key         text not null constraint tally_delta_key_form check (key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'),
+  n           bigint not null constraint tally_delta_n check (n <> 0),
+  at          timestamptz not null default clock_timestamp()
+);
+create index tally_delta_read on tally_delta (brain_id, batch_id, key);
+
+alter table tally_delta enable row level security;
+alter table tally_delta force row level security;
+create policy tally_delta_app on tally_delta for select to hq_app
+  using (brain_id = (select public.current_brain()));
+create policy tally_delta_maint on tally_delta for select to hq_maint using (true);
+create policy tally_delta_maint_erase on tally_delta for delete to hq_maint using (true);
+do $$ begin
+  execute format('create policy tally_delta_owner on public.tally_delta for all to %I
+                    using ((select public.all_brains())) with check ((select public.all_brains()))', current_user);
+end $$;
+grant select on tally_delta to hq_app;
+grant select, delete on tally_delta to hq_maint;
+
+-- What a read uses: the compacted count plus the deltas not yet folded in. It runs with the reader's own rights, so the
+-- seal of both tables applies to it. A key that adds up to zero is not shown.
+create view tally_sum with (security_invoker = true) as
+  select s.brain_id, s.batch_id, s.key, sum(s.n)::bigint as n
+    from (select t.brain_id, t.batch_id, t.key, t.n from tally t
+          union all
+          select d.brain_id, d.batch_id, d.key, d.n from tally_delta d) s
+   group by s.brain_id, s.batch_id, s.key
+  having sum(s.n) <> 0;
+grant select on tally_sum to hq_app, hq_maint;
 
 -- ---------- what each row of each table counts under ----------
 -- A fact. in_batch marks the keys of the fact's batch (its record's batch); the others are the Brain's.
@@ -93,31 +137,60 @@ create function tally_thing_key(t_type text, t_merged uuid) returns text languag
 $$;
 
 -- ---------- the one place that writes ----------
--- Applies changes (which may be negative) in one upsert, ordered so two writers lock in the same order.
--- A row that does not exist and would go down is not made (it would be a drift; tally_rebuild repairs it).
--- A count never goes below zero. A key that does not fit the form of tally_key_form is dropped, here and in the rebuild.
+-- Inserts one delta row for each change (which may be negative). Nothing is updated, so no writer waits for another.
+-- A key that does not fit the form of tally_key_form is dropped, here and in the rebuild.
 create function tally_apply(brains uuid[], batches uuid[], keys text[], deltas bigint[]) returns void
   language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare
   before text := coalesce(current_setting('hq.all_brains', true), '');
 begin
   perform set_config('hq.all_brains', 'on', true);
-  with d as (
-    select x.brain_id, x.batch_id, x.key, x.delta
-      from unnest(brains, batches, keys, deltas) as x (brain_id, batch_id, key, delta)
-     where x.delta <> 0 and x.brain_id is not null and x.key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'
-     order by x.brain_id, x.batch_id nulls first, x.key)
-  insert into public.tally as t (brain_id, batch_id, key, n)
-  select d.brain_id, d.batch_id, d.key, greatest(d.delta, 0) from d
-   where d.delta > 0
-      or exists (select 1 from public.tally e
-                  where e.brain_id = d.brain_id and e.batch_id is not distinct from d.batch_id and e.key = d.key)
-  on conflict (brain_id, batch_id, key) do update
-    set n = greatest(t.n + (select d2.delta from d d2
-                             where d2.brain_id = excluded.brain_id and d2.batch_id is not distinct from excluded.batch_id
-                               and d2.key = excluded.key), 0),
-        updated_at = now();
+  insert into public.tally_delta (brain_id, batch_id, key, n)
+  select x.brain_id, x.batch_id, x.key, x.delta
+    from unnest(brains, batches, keys, deltas) as x (brain_id, batch_id, key, delta)
+   where x.delta <> 0 and x.brain_id is not null and x.key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$';
   perform set_config('hq.all_brains', before, true);
+end $$;
+
+-- Folds the deltas of one Brain into tally. It takes the delta rows with for update skip locked and a try-lock per
+-- Brain, so two compactions never wait for each other, and a writer is never blocked (writers only insert).
+-- Returns how many delta rows it folded (0 when another compaction of the Brain is running). A caller that names a
+-- Brain other than its own gets 42501. A later job's handler runs it (docs/contracts/data.md, "Counts"); none does yet.
+create function tally_compact(of_brain uuid) returns bigint
+  language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+declare
+  before text := coalesce(current_setting('hq.all_brains', true), '');
+  folded bigint;
+begin
+  if before <> 'on' and of_brain is distinct from public.current_brain() then
+    raise exception 'tally_compact: not this Brain' using errcode = '42501';
+  end if;
+  perform set_config('hq.all_brains', 'on', true);
+  if not pg_try_advisory_xact_lock(hashtextextended('tally_compact:' || of_brain::text, 0)) then
+    perform set_config('hq.all_brains', before, true);
+    return 0;
+  end if;
+  with taken as (
+    delete from public.tally_delta d
+     where d.ctid in (select e.ctid from public.tally_delta e where e.brain_id = of_brain for update skip locked)
+    returning d.brain_id, d.batch_id, d.key, d.n),
+  sums as (
+    select t.brain_id, t.batch_id, t.key, sum(t.n)::bigint as n, count(*) as c from taken t
+     group by t.brain_id, t.batch_id, t.key),
+  put as (
+    insert into public.tally as g (brain_id, batch_id, key, n)
+    select s.brain_id, s.batch_id, s.key, s.n from sums s where s.n > 0
+    on conflict (brain_id, batch_id, key) do update set n = g.n + excluded.n, updated_at = now()
+    returning 1),
+  down as (
+    update public.tally g set n = greatest(g.n + s.n, 0), updated_at = now()
+      from sums s
+     where s.n < 0 and g.brain_id = s.brain_id and g.batch_id is not distinct from s.batch_id and g.key = s.key
+    returning 1)
+  select coalesce(sum(c), 0) into folded from sums;
+  delete from public.tally g where g.brain_id = of_brain and g.n = 0;
+  perform set_config('hq.all_brains', before, true);
+  return folded;
 end $$;
 
 -- ---------- the recount: what every row of a Brain should be ----------
@@ -165,6 +238,7 @@ declare
 begin
   perform set_config('hq.all_brains', 'on', true);
   delete from public.tally where brain_id = of_brain;
+  delete from public.tally_delta where brain_id = of_brain;
   insert into public.tally (brain_id, batch_id, key, n)
     select c.brain_id, c.batch_id, c.key, c.n from public.tally_counts(of_brain) c
      order by c.brain_id, c.batch_id nulls first, c.key;
@@ -172,6 +246,8 @@ begin
 end $$;
 
 revoke all on function tally_apply(uuid[], uuid[], text[], bigint[]) from public;
+revoke all on function tally_compact(uuid) from public;
+grant execute on function tally_compact(uuid) to hq_app;
 revoke all on function tally_counts(uuid) from public;
 revoke all on function tally_rebuild(uuid) from public;
 
