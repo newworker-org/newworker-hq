@@ -19,12 +19,14 @@ const RULE_BEFORE = `select p.id from passage p join (
                           where c2.brain_id = $1 and c2.record_id = c.record_id
                             and not coalesce(t.sensitivity <= $2 and t.section_code = any($3::text[]), false))) r
         on r.record_id = p.record_id
-     where p.brain_id = $1 and p.sensitivity <= $2`;
+     where p.brain_id = $1 and p.sensitivity <= $2
+       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)`;
 
 /** The rule from the stored rows: the statement data/passages.ts runs. */
 const RULE_STORED = `select p.id from passage p
       join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
-     where p.brain_id = $1 and p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]`;
+     where p.brain_id = $1 and p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]
+       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)`;
 
 export type SeenDrift = {
   records: number;

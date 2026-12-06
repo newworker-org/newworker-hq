@@ -461,15 +461,15 @@ describe("refusals", () => {
     expect(await claimOf(mine)).toMatchObject({ state: "proposed", trust: "draft" });
     expect(await itemOf(mi)).toMatchObject({ state: "open" });
 
-    // A change set waits for B10.
+    // A change-set item whose set is not in this Brain is not found (B10A: the set engine answers it).
     const cs = await item(b.id, {
       kind: "approve",
       claim: await claim(b.id, src),
       payload: { change_set_id: randomUUID() },
     });
     const csr = await decide(cs, { decision: "approve" });
-    expect(csr.status).toBe(400);
-    expect(apiError.parse(csr.json).message).toBe("change sets come with B10");
+    expect(csr.status).toBe(404);
+    expect(err(csr.json)).toBe("not_found");
 
     // An archived Brain writes nothing.
     const arch = await brain("archived");

@@ -143,6 +143,7 @@ export async function sortPage(
          left join thing m on m.brain_id = c.brain_id and m.id = t.merged_into
         where c.brain_id = $1 and c.record_id = $2 and c.origin = 'worker'
           and c.passage_id is not null and c.state = 'live' and c.trust <> 'confirmed'
+          and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
           and ($3::uuid is null or c.checked_task_id = $3 or c.check_verdict is null)
           and ($4::uuid is null or c.id > $4)
         order by c.id

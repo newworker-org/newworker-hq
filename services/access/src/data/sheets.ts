@@ -14,6 +14,7 @@ import type { z } from "zod";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { writeAudit } from "./audit.js";
+import { carryTies, lockOpenItems } from "./ties.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** Contract request 2 (B4 brief): a thing's bilgi are read 200 at a time, until a paged read exists. */
@@ -358,6 +359,9 @@ export async function replaceClaim(
     if (from && to && to < from) return "bad_dates";
     const dated = input.true_from !== undefined || input.true_to !== undefined;
 
+    // The order of every piece of work that touches a fact: the open items first (those on this fact, and the clash
+    // items that name it as the older side), then the fact. A decision in Bekleyen takes them in the same order.
+    await lockOpenItems(tx, brain.id, [id]);
     // The guard: two fixes at once, the second finds no live row (read committed re-checks the where).
     const gone = await tx.query<{ id: string }>(
       `update claim c set state = 'superseded', retired_reason = 'hand_fix'
@@ -388,6 +392,8 @@ export async function replaceClaim(
         where brain_id = $1 and claim_id = $2 and state = 'open'`,
       [brain.id, id, personId],
     );
+    // The new fact carries the old one's ties: a gap it closed stays closed, a clash question stays asked.
+    await carryTies(tx, brain.id, [{ old: id, new: row.id }]);
     await writeAudit(tx, personId, "claim.replace", `claim:${row.id}`, { replaces: id });
     return { claim: { ...row, replaces: id } };
   });

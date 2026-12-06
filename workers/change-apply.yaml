@@ -1,0 +1,16 @@
+# The applier of change sets (job B10A). Code only, it calls no model. It moves a set's lines in pages of 500, each
+# page one piece of work: approve puts the new facts live, undo puts the old ones back. Handler:
+# services/access/src/work/change-apply.ts. Its task holds ids and a code only.
+worker: change-apply
+team: brain
+name: Change applier
+does: Applies and undoes a change set in pages of 500 lines. Moves facts between states by the lines' rules and keeps the state it found, so an undo is exact. Calls no model and writes no new fact.
+starts_on: [hand]
+reads: [claim, change_set]
+writes: []
+write_mode: direct
+tools: []
+budget: {usd: 0, tool_calls: 0, seconds: 600}
+keep_messages: false
+instructions: |
+  Code only. This worker calls no model. It reads the lines of one change set and moves the facts they name.

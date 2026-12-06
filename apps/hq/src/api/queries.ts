@@ -138,3 +138,16 @@ export const queueQuery = (which: QueueFilter = {}) =>
 /** One clash group and its first ten lines. */
 export const clashGroupQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["queue", "group", slug, id], queryFn: () => api.clashGroup(slug, id) });
+
+/** The change sets of a Brain, newest first (B10). */
+export const changesQuery = (
+  slug: string,
+  filter: { state?: string; before?: string; limit?: number } = {},
+) =>
+  queryOptions({
+    queryKey: ["changes", slug, filter],
+    queryFn: () => api.changes(slug, filter),
+  });
+/** One change set: its counts by action and its first ten lines. */
+export const changeQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["changes", slug, "set", id], queryFn: () => api.change(slug, id) });

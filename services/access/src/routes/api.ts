@@ -86,6 +86,7 @@ import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
+import { changeRoutes } from "./changes.js";
 import { queueRoutes } from "./queue.js";
 import { sheetRoutes } from "./sheets.js";
 
@@ -320,6 +321,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   });
 
   api.route("/", sheetRoutes(platform, data));
+  api.route("/", changeRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
     const slug = slugOf(c);

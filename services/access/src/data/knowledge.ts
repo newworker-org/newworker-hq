@@ -14,12 +14,13 @@ export type PassageRow = {
   context: string | null;
 };
 
-/** The passages of one record of this Brain, in order. A record of another Brain gives none. */
+/** The passages of one record of this Brain, in order. A record of another Brain, or a removed one, gives none. */
 export async function passagesOf(tx: Tx, brainId: string, recordId: string): Promise<PassageRow[]> {
   return inBrain(tx, brainId, () =>
     tx.query<PassageRow>(
       `select id::text, record_id::text, page, body, context from passage
-        where brain_id = $1 and record_id = $2 order by page nulls first, start_char nulls first, id`,
+        where brain_id = $1 and record_id = $2 and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
+        order by page nulls first, start_char nulls first, id`,
       [brainId, recordId],
     ),
   );
@@ -64,8 +65,10 @@ export async function writeClaims(
                             passage_id, about_id, task_id, worker, worker_version, true_from,
                             date_basis, quote, trust, key_kind, key_value, sensitivity_stated,
                             question_code)
-         values ($1, $2, $3, $4, $5, 'worker', $6, $7, $8, $9, $10, $11, $12::date, $13, $14,
-                 'draft', $15, $16, $17, $18)
+         select $1::uuid, $2, $3, $4, $5, 'worker', $6::uuid, $7::uuid, $8::uuid, $9::uuid, $10, $11::int,
+                $12::date, $13, $14, 'draft', $15, $16, $17::smallint, $18
+          where not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $6::uuid
+                              and rr.removed_at is not null)
          returning id::text`,
         [
           brainId,
@@ -89,7 +92,8 @@ export async function writeClaims(
         ],
       );
       const id = rows[0]?.id;
-      if (!id) throw new Error("the claim was not written");
+      // No row: the file was removed (record.removed_at). A removed file takes no new fact; the work rolls back.
+      if (!id) throw new Error("the claim was not written: its file is removed");
       ids.push(id);
       // A gap is closed by a tie, never by changing it (data.md, rule 2). Both ends are in this Brain: a key says so.
       if (c.closesId) {
