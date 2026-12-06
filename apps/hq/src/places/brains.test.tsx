@@ -46,6 +46,19 @@ describe("Brains", () => {
     ]);
   });
 
+  it("writes a big number with the Turkish dot", async () => {
+    const enerji = sample.brains.find(
+      (b) => b.name === "Örnek Enerji",
+    ) as (typeof sample.brains)[number];
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [200, { brains: [{ ...enerji, claims: 23000 }] }],
+    });
+    const table = within(await screen.findByRole("table"));
+    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
+    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toContain("23.000 bilgi");
+  });
+
   it("with only our own Brain the table shows that one row, and opens the Map", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [sample.own] }] });
     const table = within(await screen.findByRole("table"));
