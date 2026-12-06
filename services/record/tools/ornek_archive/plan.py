@@ -15,6 +15,7 @@ from .text_tr import (
     COMPANY_NAMES,
     HOSTILE_EN,
     HOSTILE_TR,
+    IDN_DOMAINS,
     PRODUCTS,
     SUPPLIERS,
     day_dots,
@@ -261,6 +262,20 @@ class Builder:
                 parts.append(f"E-posta: {person.email}")
                 refs.append(w.pii_ref(self.cid, "email", person.email, person.email))
         return Block("p", ", ".join(parts) + ".", refs=tuple(refs))
+
+    def mailbox_block(self, n: int) -> Block:
+        """A shared mailbox on an internationalised domain, and an outside party at example.com."""
+        shared = f"muhasebe@{IDN_DOMAINS[self.info.slug]}"
+        outside = f"temsilci.{n + 1}@example.com"
+        w = self.world
+        return Block(
+            "p",
+            f"Ortak posta kutusu: {shared}, dış temsilci: {outside}.",
+            refs=(
+                w.pii_ref(self.cid, "email", shared, shared),
+                w.pii_ref(self.cid, "email", outside, outside),
+            ),
+        )
 
     def zips(self, n: int, stem: str) -> None:
         """A flat ZIP, one with folders, and one ZIP inside a ZIP. Their facts are in the ZIP."""
@@ -542,6 +557,7 @@ def build_company(
                     sheet_people[pi % len(sheet_people)], ("phone", "email"), "Saygılarımla"
                 )
             )
+            doc.blocks.append(b.mailbox_block(pi))
             pi += 1
         elif doc.kind == "pptx":
             doc.blocks.append(Block("h1", "İletişim"))
@@ -569,6 +585,7 @@ def build_company(
         kind: [d for d in carriers if d.kind == kind]
         for kind in dict.fromkeys(d.kind for d in carriers)
     }
+
     def fit_for_corroboration(fid: str) -> bool:
         """Not in a clash or an update, not on a price list (its v2 repeats every unchanged row),
         and every file it already stands in is of a different kind."""

@@ -204,10 +204,15 @@ def test_the_ten_page_pdf_has_facts_on_many_known_pages(ornek_ci_archive: Any) -
     (path,) = manifest.sets.ten_page_pdf
     entry = next(e for e in manifest.files if e.path == path)
     assert entry.pages == 10
-    pages = {
-        src.where["page"] for f in manifest.facts for src in f.sources if src.file == path
-    }
+    pages = {src.where["page"] for f in manifest.facts for src in f.sources if src.file == path}
     assert len(pages) >= 5, pages
+
+
+def test_ci_has_an_outside_address_and_an_international_domain(ornek_ci_archive: Any) -> None:
+    _, manifest = ornek_ci_archive
+    mails = [p.value for p in manifest.pii if p.type == "email" and not p.decoy]
+    assert any(m.endswith("@example.com") for m in mails)
+    assert any(not m.rsplit("@", 1)[1].isascii() for m in mails)
 
 
 def test_plants_are_consistent(ornek_ci_archive: Any) -> None:

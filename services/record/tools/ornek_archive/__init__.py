@@ -86,7 +86,9 @@ def make(out: Path, size: str, seed: int, companies: int | None, jobs: int) -> M
         out / "exam" / "manifest.schema.json",
         json.dumps(Manifest.model_json_schema(by_alias=True), indent=1),
     )
-    write_text_whole(out / "exam" / "manifest.json", manifest.model_dump_json(by_alias=True, indent=1))
+    write_text_whole(
+        out / "exam" / "manifest.json", manifest.model_dump_json(by_alias=True, indent=1)
+    )
     return manifest
 
 

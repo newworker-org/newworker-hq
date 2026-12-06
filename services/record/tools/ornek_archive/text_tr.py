@@ -164,6 +164,13 @@ COMPANY_NAMES = (
     ("Örnek Tekstil Ticaret A.Ş.", "ornek-tekstil", "ornek-tekstil.example"),
 )  # fmt: skip
 
+# The shared mailbox of each company is on an internationalised domain (a letter outside ASCII).
+IDN_DOMAINS = {
+    "ornek-yapi": "örnek-yapı.example",
+    "ornek-gida": "örnek-gıda.example",
+    "ornek-tekstil": "örnek-tekstil.example",
+}
+
 # Words for filler lines. No digits, no cookie words, nothing that looks like a value.
 _SUBJECTS = (
     "Ekip", "Depo ekibi", "Satış birimi", "Muhasebe", "Yönetim", "Üretim hattı", "Kalite birimi",
