@@ -135,13 +135,34 @@ export function takeRefocus(key: string): string | null {
 /** True while a taken-back hold waits for its form to show again. */
 export const wasTakenBack = (key: string): boolean => refocus.has(key);
 
-/** Leaving the page sends every held decision at once. */
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => {
-    for (const [key, entry] of [...holds]) {
-      if (entry.state.phase === "held") void run(key, true);
+/**
+ * Tell the settled listeners of a key that its decision went through (it was found closed), as if the
+ * held call had succeeded.
+ */
+export function settle(key: string): void {
+  for (const fn of [...(settledBy.get(key) ?? [])]) fn(undefined);
+}
+
+/** The page is going away (or is frozen): every held decision is sent at once, and its draft says it left. */
+function leave(): void {
+  for (const [key, entry] of [...holds]) {
+    if (entry.state.phase !== "held") continue;
+    // The success branch cannot run in a page that is going away: the next page must find out whether it landed.
+    const d = readDraft(key);
+    if (d) {
+      const rest: Partial<Draft> = { ...d };
+      delete rest.at;
+      delete rest.unsent;
+      writeDraft(key, { ...rest, left: true });
     }
-  });
+    void run(key, true);
+  }
+}
+
+/** Leaving the page sends every held decision at once; a frozen tab (a phone's background) does the same. */
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", leave);
+  document.addEventListener("freeze", leave);
 }
 
 /** For tests: forget every hold. */

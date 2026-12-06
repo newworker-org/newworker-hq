@@ -214,6 +214,58 @@ describe("a 401 on the send", () => {
   });
 });
 
+describe("a decision held when the page goes away", () => {
+  const key = `hq.bekleyen.item:${guid(1001)}`;
+  const CHECK = "GET /api/queue?state=open&brain=ornek-lojistik&kind=approve&limit=50";
+  const stored = () => JSON.parse(sessionStorage.getItem(key) ?? "null");
+  const leftDraft = () =>
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({ decision: "approve", left: true, at: Date.now() }),
+    );
+
+  it("is sent at once, and its draft says it left instead of unsent", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    expect(stored().unsent).toBe(true);
+    act(() => {
+      document.dispatchEvent(new Event("freeze"));
+    });
+    expect(stored().left).toBe(true);
+    expect(stored().unsent).toBeUndefined();
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+  });
+
+  it("back on the page, a line still open says it was not saved", async () => {
+    leftDraft();
+    const { user } = open(
+      "/today",
+      withQueue([line(1)], {
+        [CHECK]: [200, queueReply.parse({ items: [line(1)], next: null, next_id: null })],
+      }),
+    );
+    await user.click(await head(1));
+    expect(await screen.findByText(/Bu karar kaydedilmedi/)).toBeTruthy();
+    expect(stored().unsent).toBe(true);
+    expect(stored().left).toBeUndefined();
+  });
+
+  it("back on the page, a line the service has closed says nothing, goes, and its draft is dropped", async () => {
+    leftDraft();
+    const { user } = open(
+      "/today",
+      withQueue([line(1), line(2)], {
+        [CHECK]: [200, queueReply.parse({ items: [line(2)], next: null, next_id: null })],
+      }),
+    );
+    await user.click(await head(1));
+    await waitFor(() => expect(sessionStorage.getItem(key)).toBeNull());
+    expect(screen.queryByText(/Bu karar kaydedilmedi/)).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Örnek iş 1/ })).toBeNull());
+  });
+});
+
 describe("a clash group decision is held the same way", () => {
   const G = guid(900);
   const lines = Array.from({ length: 3 }, (_, i) =>
@@ -286,5 +338,30 @@ describe("a clash group decision is held the same way", () => {
     await wait(10_500);
     expect(posts(calls).length).toBe(0);
     expect(screen.queryByRole("button", { name: "Gruba geri koy" })).toBeNull();
+  });
+  it("a group draft that left is shown as unsent only if the group is still open", async () => {
+    const gkey = `hq.bekleyen.group:${G}`;
+    sessionStorage.setItem(
+      gkey,
+      JSON.stringify({ decision: "take_new", left: true, at: Date.now() }),
+    );
+    const first = open("/today", replies());
+    await first.user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    expect(await screen.findByText(/Bu karar kaydedilmedi/)).toBeTruthy();
+    expect(JSON.parse(sessionStorage.getItem(gkey) ?? "null").unsent).toBe(true);
+    cleanup();
+    resetHolds();
+    sessionStorage.setItem(
+      gkey,
+      JSON.stringify({ decision: "take_new", left: true, at: Date.now() }),
+    );
+    const decided = { ...view, state: "decided", decision: "take_new", open: 1 };
+    const second = open(
+      "/today",
+      withQueue(lines, { [GROUP]: [200, clashGroupReply.parse({ group: decided, items: [] })] }),
+    );
+    await second.user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await waitFor(() => expect(sessionStorage.getItem(gkey)).toBeNull());
+    expect(screen.queryByText(/Bu karar kaydedilmedi/)).toBeNull();
   });
 });

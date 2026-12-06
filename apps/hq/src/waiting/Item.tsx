@@ -14,6 +14,7 @@ import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
 import { clearHold, type Hold, onSettled, startHold, useHold, wasTakenBack } from "./hold.js";
+import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
 import { age, CHANGE_SET_SOON, KIND_WORD, refusal, W } from "./words.js";
@@ -146,6 +147,7 @@ export function ItemBody({
   const slug = line.brain?.slug ?? null;
   const key = `item:${line.id}`;
   const hold = useHold(key);
+  const checked = useLeftChecked(key, line);
   const fact = isFactItem(line);
   const changeSet = line.points_at?.type === "change_set";
   const clash = line.kind === "clash" && line.points_at?.type === "claim";
@@ -193,6 +195,8 @@ export function ItemBody({
         <p className="leading-normal text-grey-6">{CHANGE_SET_SOON}</p>
       ) : inGroup && holding ? (
         <HoldStrip holdKey={key} hold={hold} />
+      ) : !checked ? (
+        <p className="text-grey-6">{W.reading}</p>
       ) : (
         <DecideForm
           kind={line.kind}

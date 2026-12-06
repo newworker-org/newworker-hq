@@ -14,6 +14,7 @@ import { clearDraft, readDraft, writeDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
 import { cancelHold, startHold, takeRefocus } from "./hold.js";
 import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome } from "./Item.js";
+import { useGroupLeft } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
 import { age, cutTitle, DECISION_WORD, FILTER_WORD, refusal, W } from "./words.js";
@@ -157,7 +158,7 @@ export function ClashGroup({
       return parsed.success ? [parsed.data] : [];
     }),
   );
-  const [unsent] = useState(start?.unsent === true);
+  const unsent = useGroupLeft(holdKey, slug, groupId, start);
   const [message, setMessage] = useState<string | null>(null);
   const [all, setAll] = useState<{ items: QueueLine[]; next: string | null } | null>(null);
   const [paging, setPaging] = useState(false);

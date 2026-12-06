@@ -14,6 +14,8 @@ export type Draft = {
   except?: QueueLine[];
   /** The decision was pressed but never reached the service. */
   unsent?: true;
+  /** The page went away while the decision was held: it was sent with keepalive, and nobody knows if it landed. */
+  left?: true;
   /** When it was written, in ms. */
   at: number;
 };
