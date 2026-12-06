@@ -4,7 +4,16 @@
 // area, bilgi count, ties, Sor). The drawing part (BrainMap.ts, three.js) is loaded with import()
 // after the page shows, so the first screen stays light.
 
-import { ChevronRight, ListFilter, Maximize, MessageSquare, Pause, Play, X } from "lucide-react";
+import {
+  ChevronRight,
+  ListFilter,
+  Maximize,
+  MessageSquare,
+  PanelRightOpen,
+  Pause,
+  Play,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAsk } from "../ask/store.js";
 import { usePanel } from "../shell/panel.js";
@@ -379,7 +388,7 @@ function DotCard({
   return (
     <section
       aria-label={name}
-      className="absolute top-14 right-gutter z-20 flex max-h-[calc(100%-150px)] w-[270px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] max-[700px]:top-auto max-[700px]:bottom-16 max-[700px]:left-gutter max-[700px]:max-h-[46%] max-[700px]:w-auto"
+      className="absolute top-14 right-gutter z-20 flex max-h-[calc(100%-150px)] w-[270px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] max-[700px]:top-auto max-[700px]:bottom-[100px] max-[700px]:left-gutter max-[700px]:max-h-[46%] max-[700px]:w-auto"
     >
       <header className="flex items-start gap-2.5 border-b border-grey-2 py-3 pr-2 pl-3.5">
         <i
@@ -455,9 +464,20 @@ function DotCard({
           </>
         )}
       </div>
-      {/* Aç waits for the thing's page: a control that goes nowhere is not drawn. (call) */}
       {!hole && (
         <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">
+          {thing && (
+            <button
+              type="button"
+              onClick={() =>
+                panel.open("thing", { slug: map.brain.slug, id: thing.id, name: thing.name })
+              }
+              className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
+            >
+              <PanelRightOpen size={16} strokeWidth={1.4} />
+              Aç
+            </button>
+          )}
           <button
             type="button"
             onClick={sor}
