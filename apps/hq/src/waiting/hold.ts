@@ -49,11 +49,11 @@ export function useHold(key: string): Hold | null {
 
 /** Called once when the held call has succeeded (even after the component that started it is gone). */
 export function onSettled(key: string, fn: (result: unknown) => void): () => void {
-  let set = settledBy.get(key);
-  if (!set) settledBy.set(key, (set = new Set()));
+  const set = settledBy.get(key) ?? new Set<(result: unknown) => void>();
+  settledBy.set(key, set);
   set.add(fn);
   return () => {
-    set?.delete(fn);
+    set.delete(fn);
   };
 }
 

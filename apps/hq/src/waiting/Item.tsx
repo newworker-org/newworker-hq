@@ -12,8 +12,8 @@ import { trDay } from "../ui/dates.js";
 import { Compare, olderIdsOf, useClashFiles } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
-import { clearHold, type Hold, onSettled, startHold, useHold, wasTakenBack } from "./hold.js";
 import { HoldStrip } from "./HoldStrip.js";
+import { clearHold, type Hold, onSettled, startHold, useHold, wasTakenBack } from "./hold.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
 import { age, CHANGE_SET_SOON, KIND_WORD, refusal, W } from "./words.js";
@@ -128,18 +128,15 @@ export function useDecisionOutcome(
 
 /**
  * What an open line holds: its fact and the form. Used by the line itself and by a line a person took
- * out of a clash group's decision. `onGone` is called when the line is decided, or when it turns out
- * it was decided already (then with the sentence to show). A decision is held for 10 seconds first
- * (hold.ts); the line's own owner shows the strip, except inside a group, where this does.
+ * out of a clash group's decision. A decision is held for 10 seconds first (hold.ts); the line's owner
+ * (`useDecisionOutcome`) hears when it was sent and shows the strip, except inside a group, where this does.
  */
 export function ItemBody({
   line,
-  onGone,
   withFact = true,
   inGroup = false,
 }: {
   line: QueueLine;
-  onGone: (id: string, notice?: string) => void;
   /** False: the fact is not read (a line taken out of a group reads it only when the person asks). */
   withFact?: boolean;
   /** The line stands inside a clash group's panel: its hold strip shows here, not under a row. */
@@ -282,7 +279,7 @@ export function Item({
           id={panelId}
           className={`${holding ? "hidden " : ""}absolute inset-x-0 top-full z-10 max-h-[calc(100vh-16rem)] overflow-y-auto border border-grey-3 bg-grey-1 p-pad`}
         >
-          <ItemBody line={line} onGone={onGone} />
+          <ItemBody line={line} />
         </div>
       )}
     </li>

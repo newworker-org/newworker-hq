@@ -1,0 +1,269 @@
+// The compare view of a clash: the new bilgi beside the old, with the files and their dates.
+// fetch answers with invented replies (Örnek names), each parsed through the contract's shapes.
+
+import { claimSheet, clashGroupReply, queueLine, queueReply, recordSheet } from "@hq/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { makeQueryClient } from "../api/queries.js";
+import { PanelProvider } from "../shell/panel.js";
+import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
+import { Compare } from "./Compare.js";
+import { HOLD, resetHolds } from "./hold.js";
+
+const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
+const at = (n: number) =>
+  new Date(Date.UTC(2026, 11, 6, 12, 0, 0) - n * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+const G = guid(900);
+const OLD = { id: guid(801), title: "Örnek Açıklama 0001" };
+const NEW = { id: guid(802), title: "Örnek Duyuru 6" };
+const base = "GET /api/brains/ornek-lojistik";
+
+const line = (n: number, rest: object = {}) =>
+  queueLine.parse({
+    id: guid(1000 + n),
+    kind: "clash",
+    title: `Örnek çelişki ${n}`,
+    state: "open",
+    created_at: at(n),
+    brain: LOJ,
+    points_at: { type: "claim", id: guid(5000 + n) },
+    ...rest,
+  });
+const claim = (n: number, source: { id: string; title: string } | null = NEW, more = {}) =>
+  claimSheet.parse({
+    claim: {
+      id: guid(5000 + n),
+      kind: "fact",
+      short: `Örnek bilgi ${n}`,
+      body: `Örnek yeni söz ${n}.`,
+      state: "proposed",
+      trust: "draft",
+      section_code: "B",
+      true_from: "2026-03-05",
+      true_to: null,
+      quote: null,
+      passage: null,
+      source: source ? { ...source, kind: "file" } : null,
+      check_verdict: null,
+      marks: 0,
+      ...more,
+    },
+  });
+const record = (r: { id: string; title: string }, doc_date: string | null) =>
+  recordSheet.parse({
+    record: {
+      ...r,
+      kind: "file",
+      state: "read",
+      url: null,
+      path: null,
+      doc_date,
+      claims: [],
+      pages: [],
+    },
+  });
+const files: Replies = {
+  [`${base}/records/${OLD.id}`]: [200, record(OLD, "2026-01-10")],
+  [`${base}/records/${NEW.id}`]: [200, record(NEW, null)],
+};
+const view = (n: number) => ({
+  id: G,
+  records: [OLD, NEW],
+  state: "open",
+  decision: null,
+  open: n,
+  created_at: at(0),
+});
+const FIRST = "GET /api/queue?state=open&limit=50";
+const queue = (items: unknown[], more: Replies = {}): Replies => ({
+  ...signedIn,
+  [FIRST]: [200, queueReply.parse({ items, next: null, next_id: null })],
+  ...files,
+  ...more,
+});
+
+beforeEach(() => {
+  HOLD.ms = 10_000;
+  sessionStorage.clear();
+});
+afterEach(() => {
+  resetHolds();
+  sessionStorage.clear();
+});
+
+const sides = () => ({
+  fresh: screen.getAllByRole("region", { name: "Yeni" }),
+  old: screen.getAllByRole("region", { name: "Eski" }),
+});
+
+describe("a single clash with no group", () => {
+  it("shows the new bilgi with its file and date, and says the old one cannot be shown", async () => {
+    const one = line(1);
+    const { user } = open(
+      "/today",
+      queue([one], { [`${base}/claims/${guid(5001)}`]: [200, claim(1)] }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    const { fresh } = sides();
+    expect(within(fresh[0] as HTMLElement).getByText("Örnek yeni söz 1.")).toBeTruthy();
+    expect(within(fresh[0] as HTMLElement).getByText(/Örnek Duyuru 6 · /)).toBeTruthy();
+    await waitFor(() => expect(within(fresh[0] as HTMLElement).getByText(/tarihsiz/)).toBeTruthy());
+    expect(within(fresh[0] as HTMLElement).getByText(/05\.03\.2026 – bugüne kadar/)).toBeTruthy();
+    expect(
+      screen.getByText("Eski bilgi burada henüz gösterilemiyor; eski dosyayı açıp bakın."),
+    ).toBeTruthy();
+    // No old file is named, so the buttons keep the plain words.
+    expect(screen.getByRole("button", { name: "Eskisi kalsın" })).toBeTruthy();
+  });
+});
+
+describe("a clash group of one", () => {
+  const one = line(1, { group_id: G });
+  const replies = (): Replies =>
+    queue([one], {
+      [`${base}/clash-groups/${G}`]: [200, clashGroupReply.parse({ group: view(1), items: [one] })],
+      [`${base}/claims/${guid(5001)}`]: [200, claim(1)],
+    });
+
+  it("names both files with their dates, in the compare view and on the buttons", async () => {
+    const { user } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    const { fresh, old } = sides();
+    await waitFor(() =>
+      expect(within(old[0] as HTMLElement).getByText(/10\.01\.2026/)).toBeTruthy(),
+    );
+    expect(within(old[0] as HTMLElement).getByText(/Örnek Açıklama 0001/)).toBeTruthy();
+    expect(within(fresh[0] as HTMLElement).getByText(/tarihsiz/)).toBeTruthy();
+    expect(
+      within(old[0] as HTMLElement).getByRole("button", { name: "Eski dosyayı aç" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Eski bilgi burada henüz gösterilemiyor; eski dosyayı açıp bakın."),
+    ).toBeTruthy();
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    await waitFor(() =>
+      expect(
+        choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
+      ).toBeTruthy(),
+    );
+    expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy();
+    expect(choices.getByRole("button", { name: "İkisi de doğru" })).toBeTruthy();
+    expect(screen.getByText(/Yeni: Örnek Duyuru 6/)).toBeTruthy();
+    expect(screen.getByText(/Eski: Örnek Açıklama 0001/)).toBeTruthy();
+  });
+
+  it("a line taken out shows the same compare view and named buttons when its fact is asked for", async () => {
+    const { user } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getByRole("button", { name: "Ayrı karar ver" }));
+    await user.click(screen.getByRole("button", { name: "Bilgiyi göster" }));
+    const form = within(screen.getAllByRole("group", { name: "Karar" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(form.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
+    );
+  });
+});
+
+describe("a clash group of three", () => {
+  const three = [1, 2, 3].map((n) => line(n, { group_id: G }));
+  const reads = (source = NEW): Replies =>
+    Object.fromEntries(
+      [1, 2, 3].map((n) => [`${base}/claims/${guid(5000 + n)}`, [200, claim(n, source)] as const]),
+    );
+  const group = (more: Replies = {}): Replies =>
+    queue(three, {
+      [`${base}/clash-groups/${G}`]: [200, clashGroupReply.parse({ group: view(3), items: three })],
+      ...reads(),
+      ...more,
+    });
+
+  it("shows three example pairs, and its buttons wait until the examples are read", async () => {
+    const slow = later();
+    const { user } = open("/today", group({ [`${base}/claims/${guid(5002)}`]: slow.reply }));
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    const choices = () => within(screen.getByRole("group", { name: "Grup kararı" }));
+    await waitFor(() => expect(sides().fresh.length).toBeGreaterThanOrEqual(1));
+    // One fact is still being read: nothing is decided blind.
+    for (const b of choices().getAllByRole("button"))
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    slow.answer(200, claim(2));
+    await waitFor(() => expect(sides().fresh.length).toBe(3));
+    expect(sides().old.length).toBe(3);
+    await waitFor(() =>
+      expect(
+        (choices().getByRole("button", { name: /Yenisi geçsin/ }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+  });
+
+  it("keeps the plain words and says so when the new facts come from both files", async () => {
+    const { user } = open(
+      "/today",
+      group({ [`${base}/claims/${guid(5002)}`]: [200, claim(2, OLD)] }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    expect(await screen.findByText("Bu grupta yeni bilgi iki dosyadan da geliyor.")).toBeTruthy();
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    await waitFor(() =>
+      expect(
+        (choices.getByRole("button", { name: "Yenisi geçsin" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+  });
+
+  it("works with the plain words when a read failed", async () => {
+    const { user } = open("/today", group({ [`${base}/claims/${guid(5002)}`]: [500, {}] }));
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    await waitFor(() =>
+      expect((choices.getAllByRole("button")[0] as HTMLButtonElement).disabled).toBe(false),
+    );
+  });
+});
+
+describe("Compare with the older facts' ids", () => {
+  const run = (older: string[]) => {
+    const replies: Replies = {
+      ...files,
+      [`${base}/claims/${guid(5001)}`]: [200, claim(1)],
+      [`${base}/claims/${guid(6001)}`]: [
+        200,
+        claim(0, OLD, {
+          id: guid(6001),
+          body: "Örnek eski söz.",
+          true_from: "2025-01-02",
+          true_to: "2026-03-04",
+        }),
+      ],
+    };
+    answerWith(replies);
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <PanelProvider>
+          <Compare
+            slug="ornek-lojistik"
+            newClaimId={guid(5001)}
+            olderClaimIds={older}
+            oldFile={OLD}
+          />
+        </PanelProvider>
+      </QueryClientProvider>,
+    );
+  };
+
+  it("shows the old body and its period beside the new", async () => {
+    run([guid(6001)]);
+    expect(await screen.findByText("Örnek eski söz.")).toBeTruthy();
+    expect(screen.getByText(/02\.01\.2025 – 04\.03\.2026/)).toBeTruthy();
+    expect(screen.getByText("Örnek yeni söz 1.")).toBeTruthy();
+    expect(screen.queryByText(/henüz gösterilemiyor/)).toBeNull();
+    expect(screen.queryByText(/eski bilgi daha/)).toBeNull();
+  });
+
+  it("three ids say +2 eski bilgi daha", async () => {
+    run([guid(6001), guid(6002), guid(6003)]);
+    expect(await screen.findByText("+2 eski bilgi daha")).toBeTruthy();
+  });
+});

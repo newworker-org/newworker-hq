@@ -97,7 +97,11 @@ export const W = {
 
 /** A file's title cut at 40 letters for a button. */
 export const cutTitle = (title: string, max = 40): string =>
-  Array.from(title).length > max ? `${Array.from(title).slice(0, max - 1).join("")}…` : title;
+  Array.from(title).length > max
+    ? `${Array.from(title)
+        .slice(0, max - 1)
+        .join("")}…`
+    : title;
 
 /** "N iş sizi bekliyor." with N the loaded count, and a plus while more wait on the next page. */
 export const heading = (n: number, more: boolean): string =>

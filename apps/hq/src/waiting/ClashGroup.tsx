@@ -11,8 +11,8 @@ import { claimQuery, clashGroupQuery, doorQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
 import { Compare, FileDate, olderIdsOf, useExampleFiles } from "./Compare.js";
 import { clearDraft, readDraft, writeDraft } from "./draft.js";
-import { startHold, takeRefocus } from "./hold.js";
 import { HoldStrip } from "./HoldStrip.js";
+import { startHold, takeRefocus } from "./hold.js";
 import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome } from "./Item.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
@@ -45,6 +45,8 @@ function GroupLine({
   onBack: () => void;
   onGone: (id: string, notice?: string) => void;
 }) {
+  // A line taken out is decided on its own: when its held call has gone through, it leaves.
+  useDecisionOutcome(`item:${line.id}`, { done: (notice) => onGone(line.id, notice) });
   const [peek, setPeek] = useState(false);
   const [showFact, setShowFact] = useState(false);
   const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
@@ -79,7 +81,7 @@ function GroupLine({
               </button>
             </div>
           )}
-          <ItemBody line={line} withFact={showFact} onGone={onGone} inGroup />
+          <ItemBody line={line} withFact={showFact} inGroup />
         </div>
       )}
     </li>
@@ -101,12 +103,7 @@ function Pair({
   const source = read.data?.claim.source ?? null;
   const oldFile = source ? (data?.group.records.find((r) => r.id !== source.id) ?? null) : null;
   return (
-    <Compare
-      slug={slug}
-      newClaimId={claimId}
-      olderClaimIds={olderIdsOf(line)}
-      oldFile={oldFile}
-    />
+    <Compare slug={slug} newClaimId={claimId} olderClaimIds={olderIdsOf(line)} oldFile={oldFile} />
   );
 }
 
@@ -353,9 +350,11 @@ export function ClashGroup({
                   ))}
                   {named && (
                     <p className="num text-grey-5">
-                      {W.fileNew}: {named.new} · <FileDate slug={slug} id={sides.newFile?.id ?? ""} />
+                      {W.fileNew}: {named.new} ·{" "}
+                      <FileDate slug={slug} id={sides.newFile?.id ?? ""} />
                       <br />
-                      {W.fileOld}: {named.old} · <FileDate slug={slug} id={sides.oldFile?.id ?? ""} />
+                      {W.fileOld}: {named.old} ·{" "}
+                      <FileDate slug={slug} id={sides.oldFile?.id ?? ""} />
                     </p>
                   )}
                   {sides.mixed && <p className="leading-normal text-grey-6">{W.mixedNew}</p>}

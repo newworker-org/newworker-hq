@@ -5,8 +5,8 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { claimQuery, clashGroupQuery, recordQuery } from "../api/queries.js";
-import { usePanel } from "../shell/panel.js";
 import { dayWords, period } from "../sheets/words.js";
+import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
 import { W } from "./words.js";
@@ -32,15 +32,12 @@ function FileDate({ slug, id }: { slug: string; id: string }) {
   return <>{day ? dayWords(day) : W.noDate}</>;
 }
 
-function Side({
-  name,
-  children,
-}: {
-  name: string;
-  children: ReactNode;
-}) {
+function Side({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <section aria-label={name} className="grid min-w-0 content-start gap-2 border border-grey-3 p-3">
+    <section
+      aria-label={name}
+      className="grid min-w-0 content-start gap-2 border border-grey-3 p-3"
+    >
       <span className="lbl text-grey-5">{name}</span>
       {children}
     </section>
@@ -164,7 +161,11 @@ const otherRecord = (data: ClashGroupData | undefined, newId: string): FileRef |
  * What a group's example pairs say about its two files. `pending`: a fact is still being read (the
  * buttons wait). `mixed`: the new facts come from both files, so the buttons keep the plain words.
  */
-export function useExampleFiles(slug: string, data: ClashGroupData | undefined, lines: QueueLine[]) {
+export function useExampleFiles(
+  slug: string,
+  data: ClashGroupData | undefined,
+  lines: QueueLine[],
+) {
   const reads = useQueries({
     queries: lines.map((l) => claimQuery(slug, claimIdOf(l))),
   });

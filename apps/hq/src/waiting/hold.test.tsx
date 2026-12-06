@@ -32,7 +32,8 @@ const withQueue = (items: unknown[], more: Replies = {}): Replies => ({
   [FIRST]: [200, queueReply.parse({ items, next: null, next_id: null })],
   ...more,
 });
-const posts = (calls: { call: string }[]) => calls.filter((c) => c.call.startsWith("POST"));
+const posts = (calls: { call: string; body?: unknown }[]) =>
+  calls.filter((c) => c.call.startsWith("POST"));
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -119,7 +120,7 @@ describe("a decision on a line is held", () => {
     });
     await waitFor(() => expect(posts(calls).length).toBe(1));
     const sent = fetch.mock.calls.find((c) => String(c[0]).endsWith("/decide"));
-    expect((sent?.[1] as RequestInit).keepalive).toBe(true);
+    expect((sent?.[1] as RequestInit | undefined)?.keepalive).toBe(true);
   });
 
   it("a hold started on Bugün is still sent after the app moves to another page", async () => {
@@ -154,9 +155,7 @@ describe("a 401 on the send", () => {
       `/today?is=${guid(1001)}`,
       withQueue([line(1)], { [DECIDE(1)]: [401, { error: "x" }] }),
     );
-    await waitFor(async () =>
-      expect((await head(1)).getAttribute("aria-expanded")).toBe("true"),
-    );
+    await waitFor(async () => expect((await head(1)).getAttribute("aria-expanded")).toBe("true"));
     await first.user.click(screen.getByRole("button", { name: "Reddet" }));
     await first.user.click(screen.getByRole("radio", { name: "Gereksiz" }));
     await first.user.type(screen.getByLabelText("Doğrusu ne?"), "Örnek doğru söz");
@@ -233,7 +232,10 @@ describe("a clash group decision is held the same way", () => {
   const replies = (): Replies =>
     withQueue(lines, {
       [GROUP]: [200, clashGroupReply.parse({ group: view, items: lines })],
-      [DECIDE_G]: [200, { group: { ...view, state: "decided", decision: "take_new", open: 1 }, closed: 2 }],
+      [DECIDE_G]: [
+        200,
+        { group: { ...view, state: "decided", decision: "take_new", open: 1 }, closed: 2 },
+      ],
     });
 
   const choice = (name: string) =>

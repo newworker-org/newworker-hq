@@ -97,14 +97,14 @@ export function FixForm({
     : empty
       ? FORM.bodyEmpty
       : badDates
-      ? FORM.badDates
-      : tooLong
-        ? FORM.tooLong
-        : bodyTooLong
-          ? FORM.bodyTooLong(BODY_MAX)
-          : shortEmpty
-            ? FORM.shortEmpty
-            : null;
+        ? FORM.badDates
+        : tooLong
+          ? FORM.tooLong
+          : bodyTooLong
+            ? FORM.bodyTooLong(BODY_MAX)
+            : shortEmpty
+              ? FORM.shortEmpty
+              : null;
 
   return (
     <form
