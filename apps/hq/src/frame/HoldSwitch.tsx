@@ -67,7 +67,7 @@ export function HoldSwitch({ slug }: { slug: string }) {
       </label>
       <p className="mt-2 text-[13px] text-grey-7">{on ? ON_LINE : OFF_LINE}</p>
       {asking && (
-        <div role="group" aria-label="Onay" className="mt-3 flex flex-wrap items-center gap-3">
+        <fieldset aria-label="Onay" className="mt-3 flex flex-wrap items-center gap-3">
           <p className="text-[13px]">Kapatınca 3. düzey metin yeniden modele gidebilir.</p>
           <button type="button" className={main} disabled={busy} onClick={() => void set(false)}>
             Kapat
@@ -75,7 +75,7 @@ export function HoldSwitch({ slug }: { slug: string }) {
           <button type="button" className={button} disabled={busy} onClick={() => setAsking(false)}>
             Vazgeç
           </button>
-        </div>
+        </fieldset>
       )}
       {problem && (
         <p role="alert" className="mt-2 text-[13px] text-paper">

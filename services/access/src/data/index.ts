@@ -155,6 +155,7 @@ import {
   switchOffPerson,
 } from "./people.js";
 import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
+import { setHoldLevel3 } from "./privacy.js";
 import {
   clashGroup,
   clashItems,
@@ -209,7 +210,6 @@ import {
   stopQueuedTask,
   stopRun,
 } from "./runs.js";
-import { setHoldLevel3 } from "./privacy.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as sheets from "./sheets.js";
