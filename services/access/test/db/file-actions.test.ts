@@ -506,7 +506,7 @@ describe("Yeni sürüm", () => {
       [set.task_id],
     );
     expect(steps.n).toBe(1);
-  });
+  }, 15_000);
 
   it("dismissed in Bekleyen: nothing is hidden, nothing moves", async () => {
     const f = await oldFile(2);

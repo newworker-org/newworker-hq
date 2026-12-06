@@ -2,8 +2,11 @@
 // Nothing here reaches the network. The models are made-up names, routed and priced in this
 // test's own database. events.md's three money tests are marked "events.md:".
 //
-// The month's cap counts every step of the month, and this is the only test file that writes
-// steps with a cost, so its tests run one after the other and own the "month" budget row.
+// The month's cap counts every step of the month, and other test files write steps with a cost,
+// run calls that sweep holds, and read the routes and prices set here. So this file runs in a
+// database of its own (OWN_DATABASE in vitest.config.ts, test/db/own-database.ts): its tests run
+// one after the other and own the "month" budget row, the routes and the prices, and no other
+// file's steps or sweeps reach it, nor its cap of 0 another file's calls.
 
 import { join } from "node:path";
 import { liveReply } from "@hq/contracts";
