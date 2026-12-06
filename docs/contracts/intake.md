@@ -111,6 +111,8 @@ The Report page is the way back out: it writes a readable document from a Brain'
 
 ## Two tiers
 
+A Brain may switch on `hold_level3` (contract PR 3; `events.md`, "Personal data and the model"): then no file text of level 3 or more goes to a model, so a held file stays in tier 1.
+
 Every dropped file is kept, read and made searchable. That is tier 1 and costs no model beyond the Sorter's one call. Tier 2, turning a file into claims, runs by itself only inside the drop's budget (set in Rules). Above it the drop waits with a `spend` item in the Queue that states the price.
 
 ## Limits for the start

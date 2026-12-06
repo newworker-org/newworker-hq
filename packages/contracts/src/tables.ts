@@ -142,6 +142,8 @@ export const brain = z.object({
   card: jsonObject.nullable(),
   // 0016: the sector pack (a name in thing_type, never "core"). Our own Brain has none.
   pack: text.nullable(),
+  // 0026 (contract PR 3, change 17): while true, no text of level 3 or more of this Brain goes to a model provider.
+  hold_level3: z.boolean(),
 });
 
 /** 0015: what the database refuses in a Brain row that the shape alone cannot say. */

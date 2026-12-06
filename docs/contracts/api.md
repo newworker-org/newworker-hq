@@ -377,6 +377,14 @@ The thing sheet reads at most 200 live facts and the source sheet at most 10,000
 | `GET things/:id/claims?after=<cursor>&limit=<1..200>` | `200 { claims: ClaimRef[], next }`: the thing's live facts after the first page, in the sheet's order (kind, then newest first, then id), through `claim_about_live`. `thingSheet` gains `claims_next` (optional: an opaque text, or null when the first page held them all). The sheet's first page stays at most 200 (`THING_SHEET_CLAIMS`). `limit` default 200 | `400 bad_request` (a bad cursor or limit). `404` |
 | `GET records/:id/pages?after=<cursor>&limit=<1..500>` | `200 { pages, next }`, each page as in `recordSheet`, read at the asker's level as the sheet is (`record_seen`), through `passage_record_order`. `recordSheet` gains `pages_next` (optional). The sheet's first page becomes at most `RECORD_SHEET_FIRST` (500) passages, sent by the job that builds the paging. `limit` default 500 | `400 bad_request`. `404` |
 
+### Personal data and the model (change 17)
+
+| Call | Success | Refusals |
+|---|---|---|
+| `POST privacy` with `{ hold_level3 }` (a boolean) | `200 { hold_level3 }`: sets the Brain's switch (`brain.hold_level3`) and writes one `audit` line, `brain.hold_level3`, with `{ on }` only. Setting what is already set writes the line again and answers `200` | `400 bad_request`. `404`. `409 brain_archived` |
+
+`BrainCard` gains `hold_level3` (optional, sent by the switch's job). The rules the switch sets are in `events.md`, "Personal data and the model". A step it skips has the reason `held_back`.
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.

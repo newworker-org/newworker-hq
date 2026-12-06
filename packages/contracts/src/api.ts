@@ -121,6 +121,8 @@ export const brainCard = brain
     claims: z.number().int().nonnegative(),
     gaps: z.number().int().nonnegative(),
     updated_at: moment,
+    // Contract PR 3, change 17: the Brain's switch that holds back level 3 text. Sent by the switch's job.
+    hold_level3: z.boolean().optional(),
   });
 export type BrainCard = z.infer<typeof brainCard>;
 
@@ -1393,3 +1395,7 @@ export const recordPagesReply = z.object({
   pages: recordSheet.shape.record.shape.pages,
   next: cursor.nullable(),
 });
+
+// Personal data and the model (change 17). POST privacy: sets the Brain's switch, one `audit` line `brain.hold_level3` with `{ on }` only.
+export const privacyBody = z.object({ hold_level3: z.boolean() });
+export const privacyReply = z.object({ hold_level3: z.boolean() });

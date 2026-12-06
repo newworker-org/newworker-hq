@@ -235,6 +235,8 @@ export const REASON_CODES = [
   "no_room",
   "paused",
   "brain_archived",
+  // Contract PR 3 (change 17): the Brain holds back level 3 text, so a model call that carries it is not sent. Its step is `skipped`.
+  "held_back",
   // the model
   "model_down",
   "provider_refused",

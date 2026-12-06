@@ -72,6 +72,14 @@ Nothing announces steps on a database channel. Every account that can connect to
 6. **Cheaper by design.** Long shared instructions are cached. Reading that can wait overnight goes through the batch door at half price. The cheap model reads, the strong model judges.
 7. **What the screens show (v1).** There is no running money in the top bar or the strip. Money shows in a task's trace (folded, `GET /api/tasks/:id`) and in Analiz (money per week, `GET /api/teams/:team/analysis`, and `GET /api/month`). Sums are over `run_step.cost_usd`, never `task.spent_usd` or `task.held_usd`. Money fields go only to the roles `founder` and `engineer`; any other role and every share link gets `null` (`api.md`, "Phase 4: v1"). A test holds it.
 
+## Personal data and the model (contract PR 3)
+
+Written by task G6, on esad's yes of 6 Dec 2026, 3:57 PM Istanbul ("ok for storage, personal data and wordings"). Two rules guard what a model provider may read: checked identifiers are masked in every Brain, and a Brain may hold level 3 back whole.
+
+**Hold back level 3** (`brain.hold_level3`, default off, set per Brain). While it is on, no text of level 3 or more of that Brain goes to a model provider: no passage, fact, thing name or file text whose level is 3 or more. Every model call states the highest level of the Brain text it carries, and the wrapper refuses a call whose level is 3 or more in such a Brain: its step is `skipped` with the reason `held_back`, nothing is sent and no money moves. The reads that build a request leave such text out first, so a run goes on with what it may send. The switch is read in the same piece of work that builds each request: turning it on stops the next send. It does not take back what was sent before. The job `meaning` is not held back (it never leaves our machine). The call that sets it is `POST privacy` (`api.md`, "Personal data and the model").
+
+**What it means in practice.** A file from outside is level 3 until it is sorted (`intake.md`). So in a held Brain the Sorter sends no file text: a file is labelled by the rules or by a person. A held passage stays tier 1: kept, found by words and by meaning, never read into facts. Facts about people (level 3) are not sent, so a report or an answer of a held Brain says nothing about people.
+
 ## Tests every change must keep green
 
 - A call over a cap writes no provider request.
@@ -79,3 +87,4 @@ Nothing announces steps on a database channel. Every account that can connect to
 - The month's figure in Analiz equals the sum of `run_step.cost_usd` for the month.
 - A call over a team's cap writes no provider request, as for the other three.
 - A round's tasks together never pass the round's cap.
+- With `hold_level3` on, no provider request holds text of level 3 or more of that Brain. (From the switch's job, contract PR 3.)

@@ -2793,6 +2793,29 @@ select pg_temp.same('p463 claim_to and claim_about_live are partial, on relation
     where schemaname = 'public' and indexname in ('claim_to', 'claim_about_live')),
   'claim_about_live:(state = ''live''::text) | claim_to:(kind = ''relation''::text)');
 
+-- 6i-17. change 17 (0026): the switch that holds back level 3 text, and the reason held_back
+select pg_temp.same('p464 a Brain starts with the switch off',
+  (select string_agg(slug || ':' || hold_level3::text, ' ' order by slug) from brain where slug in ('ornek-a', 'ornek-b', 'ornek-c')),
+  'ornek-a:false ornek-b:false ornek-c:false');
+select pg_temp.must_work('p465 the access service sets it', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update brain set hold_level3 = true where id = current_brain()$q$);
+select pg_temp.all_fail('p466 the record service and a share link cannot read it', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array['select hold_level3 from brain', $q$update brain set hold_level3 = true$q$]);
+select pg_temp.must_fail('p467 a share link cannot read it', '42501', 'hq_share', '', 'select hold_level3 from brain', 'good-token');
+select pg_temp.same('p468 a step takes the reason held_back, and still refuses a word that is not in the list',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values
+        ('00000000-0000-0000-0000-000000000071', 98, current_brain(), 'parser', 'note', 'skipped', 'skipped', 'held_back') returning reason)
+      select string_agg(reason, ',') from i$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values ('00000000-0000-0000-0000-000000000071', 99, current_brain(), 'parser', 'note', 'skipped', 'skipped', 'held')$q$),
+  'held_back x: ok');
+select pg_temp.same('p469 an upload and a part of a file take held_back too',
+  (select string_agg(tab || ':' || (pg_get_constraintdef(c.oid) like '%''held_back''%')::text, ' ' order by tab)
+     from (values ('record_part'), ('run_step'), ('upload')) v(tab)
+     join pg_constraint c on c.conrelid = v.tab::regclass and c.conname = v.tab || '_reason_check'),
+  'record_part:true run_step:true upload:true');
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.

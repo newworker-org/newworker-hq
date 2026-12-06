@@ -1,13 +1,17 @@
 // Contract PR 3 (task G6): the shapes this contract adds. One block for each change that has a shape.
 import { describe, expect, it } from "vitest";
 import {
+  brainCard,
   claimSheet,
   countsReply,
   PII_KINDS,
   piiSpan,
   piiSpans,
+  privacyBody,
+  privacyReply,
   queueLine,
   queueReply,
+  REASON_CODES,
   RECORD_SHEET_FIRST,
   recordPagesQuery,
   recordPagesReply,
@@ -190,5 +194,37 @@ describe("a payment card in personal data (change 16)", () => {
     expect(piiSpan.safeParse({ kind: "card", start: 0, end: 19 }).success).toBe(true);
     expect(piiSpans.safeParse([{ kind: "card", start: 4, end: 23 }]).success).toBe(true);
     expect(piiSpan.safeParse({ kind: "cards", start: 0, end: 19 }).success).toBe(false);
+  });
+});
+
+describe("the switch that holds back level 3 (change 17)", () => {
+  it("the reason held_back stands after brain_archived", () => {
+    const at = REASON_CODES.indexOf("brain_archived");
+    expect(REASON_CODES[at + 1]).toBe("held_back");
+    expect(new Set(REASON_CODES).size).toBe(REASON_CODES.length);
+  });
+  it("the call takes a boolean and answers it", () => {
+    expect(privacyBody.safeParse({ hold_level3: true }).success).toBe(true);
+    expect(privacyBody.safeParse({ hold_level3: "yes" }).success).toBe(false);
+    expect(privacyBody.safeParse({}).success).toBe(false);
+    expect(privacyReply.safeParse({ hold_level3: false }).success).toBe(true);
+  });
+  it("a Brain card may carry the switch", () => {
+    const card = {
+      id: id(1),
+      kind: "company",
+      slug: "ornek-a",
+      name: "Örnek A",
+      state: "target",
+      sector: null,
+      phase: "P0",
+      next_meeting: null,
+      claims: 0,
+      gaps: 0,
+      updated_at: "2026-12-06T10:00:00.000Z",
+    };
+    expect(brainCard.safeParse(card).success).toBe(true);
+    expect(brainCard.safeParse({ ...card, hold_level3: true }).success).toBe(true);
+    expect(brainCard.safeParse({ ...card, hold_level3: "no" }).success).toBe(false);
   });
 });

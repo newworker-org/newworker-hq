@@ -111,6 +111,7 @@ describe("row schemas", () => {
       phase: "P0",
       card: null,
       pack: null,
+      hold_level3: false, // 0026, contract PR 3
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
