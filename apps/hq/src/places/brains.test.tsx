@@ -35,6 +35,8 @@ describe("Brains", () => {
     ]);
     expect(table.queryByText(sample.own.name)).toBeNull();
     expect(table.queryByText("Örnek Arşiv")).toBeNull();
+    // Two things were one word: the table has no gap column, in the head or in the phone words.
+    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?|boşluk/i);
     const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
     expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toEqual([
       "",
