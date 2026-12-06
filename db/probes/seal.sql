@@ -1354,6 +1354,10 @@ begin
   end;
   return tab || ' ' || before || '>' || after;
 end $$;
+-- 0023's key from a file to its change set is deferred, and a truncate is refused while a deferred check of that table is pending
+-- (the inserts above queued some). Asking for the check now empties the queue; the truncate is tested as before.
+set constraints record_removed_by_same_brain immediate;
+set constraints record_removed_by_same_brain deferred;
 select pg_temp.same('p194 a truncate that empties the facts (claim, or thing, passage or record with cascade) leaves no row of record_seen',
   pg_temp.rows_after_truncate('claim') || ', ' || pg_temp.rows_after_truncate('thing') || ', '
   || pg_temp.rows_after_truncate('passage') || ', ' || pg_temp.rows_after_truncate('record'),
@@ -2710,25 +2714,34 @@ select pg_temp.all_fail('p423 the record service neither reads nor writes where 
 select pg_temp.all_fail('p424 a share link does not read it', '42501', 'hq_share', '', array['select removed_at from record', 'select removed_by from record'], 'good-token');
 select pg_temp.must_work('p425 a file is removed by a change set of its own Brain, with the time and the set together', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
-select pg_temp.must_fail('p426 the set without the time is refused (the time without the set is what is left when the set is erased, p447)', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  $q$update record set removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
+select pg_temp.all_fail('p426 the time without the set, or the set without the time, is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update record set removed_at = now() where id = '00000000-0000-0000-0000-0000000000a2'$q$,
+        $q$update record set removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2'$q$]);
+-- the key to the set is deferred (0023), so p427 asks for it at once: the same refusal, seen at the statement and not at the end of the work
+set constraints record_removed_by_same_brain immediate;
 select pg_temp.must_fail('p427 a file is not removed by another Brain''s set', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000642' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
+set constraints record_removed_by_same_brain deferred;
 select pg_temp.same('p428 the indexes of 0023 exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes
     where schemaname = 'public' and indexname in ('grade_task', 'grade_brain', 'gold_case_worker', 'change_set_brain', 'change_set_busy', 'grade_grader_task_id_key', 'gold_case_claim_id_key')),
   'change_set_brain, change_set_busy, gold_case_claim_id_key, gold_case_worker, grade_brain, grade_grader_task_id_key, grade_task');
--- fixes after the review (6 Dec): an erased change set leaves its removed file removed, and a removed file and its set can be erased together
+-- fixes after the review (6 Dec): the erase right erases a removed file and its set in one piece of work
 select set_config('hq.all_brains', 'on', true) as _;
 update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2';
 select set_config('hq.all_brains', 'off', true) as _;
 set local role hq_maint;
 delete from change_set_line where set_id = '00000000-0000-0000-0000-000000000641';
 delete from change_set where id = '00000000-0000-0000-0000-000000000641';
+delete from claim where record_id = '00000000-0000-0000-0000-0000000000a2';
+delete from passage where record_id = '00000000-0000-0000-0000-0000000000a2';
+delete from record where id = '00000000-0000-0000-0000-0000000000a2';
+set constraints all immediate;
 reset role;
 select set_config('hq.all_brains', 'on', true) as _;
-select pg_temp.same('p447 the erase right can erase the set that removed a file, and the file stays removed with no set',
-  (select (removed_at is not null)::text || ' ' || (removed_by is null)::text from record where id = '00000000-0000-0000-0000-0000000000a2'), 'true true');
+select pg_temp.same('p447 the erase right erases a removed file and its set in one piece of work, and both are gone',
+  (select count(*)::text from record where id = '00000000-0000-0000-0000-0000000000a2') || ' ' ||
+  (select count(*)::text from change_set where id = '00000000-0000-0000-0000-000000000641'), '0 0');
 select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_g5e;
 
