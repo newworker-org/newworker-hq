@@ -11,12 +11,18 @@ import { AskPage } from "./ask/AskPage.js";
 import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
-import { BrainSoon, Rules, Teams, Today } from "./places/Soon.js";
+import { BrainSoon, Rules, Teams } from "./places/Soon.js";
 import { Gate } from "./shell/Gate.js";
+import { Bekleyen } from "./waiting/Bekleyen.js";
+import { KIND_FILTERS, type KindFilter } from "./waiting/words.js";
 
 const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
 const at = <const P extends string>(path: P, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => root, path, component });
+
+/** The filters of Bekleyen live in the address: ?tur=<kind>, and on /today ?beyin=<slug>. */
+const kindOf = (search: Record<string, unknown>): KindFilter | undefined =>
+  KIND_FILTERS.find((k) => k !== "all" && k === search.tur);
 
 const brain = createRoute({ getParentRoute: () => root, path: "brains/$slug", component: Brain });
 
@@ -25,6 +31,24 @@ const brainTab = createRoute({
   getParentRoute: () => root,
   path: "brains/$slug/$tab",
   component: BrainSoon,
+  validateSearch: (search: Record<string, unknown>): { tur?: KindFilter } => {
+    const tur = kindOf(search);
+    return tur ? { tur } : {};
+  },
+});
+
+const today = createRoute({
+  getParentRoute: () => root,
+  path: "today",
+  component: () => <Bekleyen />,
+  validateSearch: (search: Record<string, unknown>): { tur?: KindFilter; beyin?: string } => {
+    const tur = kindOf(search);
+    const beyin =
+      typeof search.beyin === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(search.beyin)
+        ? search.beyin
+        : undefined;
+    return { ...(tur ? { tur } : {}), ...(beyin ? { beyin } : {}) };
+  },
 });
 
 // "/brains?yeni=1" opens the New Brain dialog (the picker's "Yeni Beyin").
@@ -38,10 +62,9 @@ const brains = createRoute({
 
 const routeTree = root.addChildren([
   at("/", Home),
-  // Home and Harita of newworker are our own Brain's Map. Bugün has no page yet: it opens the place
-  // that says what will be there (no other place shows today's work and what waits).
+  // Home and Harita of newworker are our own Brain's Map. Bugün is Bekleyen: what waits for a person.
   at("map", Home),
-  at("today", Today),
+  today,
   brains,
   brain,
   brainTab,
