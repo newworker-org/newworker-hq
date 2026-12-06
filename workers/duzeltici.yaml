@@ -2,12 +2,12 @@
 # the person's names and words reach and proposes a change set: for each fact it leaves it, retires it, or replaces it
 # with a new fact that has its proof. It only proposes: the new facts wait as proposed with their lines and one
 # Bekleyen item, and nothing changes until a person approves the set. Handler: services/access/src/work/duzeltici.ts.
-# Numbers: config/duzeltici.yaml. No model is named here: the job "check" picks it from config/models.yaml.
+# Numbers: config/duzeltici.yaml. No model is named here: the job "fix" picks it from config/models.yaml.
 # The cap of one run is usd 1 (test/duzeltici.test.ts pins it against the prices of config/models.yaml).
 worker: duzeltici
 team: brain
 name: Düzeltici
-job: check
+job: fix
 does: Reads what a person says is wrong and proposes a change set with a before and after for each fact. Writes new facts only as proposed, each with its proof, and never changes a fact in place.
 starts_on: [hand]
 reads: [record, passage, claim, thing]

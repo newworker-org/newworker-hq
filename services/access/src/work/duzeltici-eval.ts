@@ -1,7 +1,7 @@
 // The Düzeltici's own test set (job B10B): twelve made-up Örnek instructions and the lines each should give, a Brain
 // that holds the facts they are about, and the count of found, missed and wrong lines. Pure: no database, no model.
 // `pnpm engine:change eval` runs the cases through the real model once. It gates nothing in CI: the lead decides on
-// what it prints whether the job "check" holds or the card needs a job of its own.
+// what it prints whether the model of the job "fix" holds.
 
 import { z } from "zod";
 

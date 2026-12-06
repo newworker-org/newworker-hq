@@ -321,14 +321,14 @@ describe("config/duzeltici.yaml", () => {
 describe("the card", () => {
   const card = yaml("workers/duzeltici.yaml");
   it("names a job and no model, only proposes, and is read by the loop", () => {
-    expect(card.job).toBe("check");
+    expect(card.job).toBe("fix");
     expect(card.write_mode).toBe("proposes");
     expect(card.starts_on).toEqual(["hand"]);
     expect(readFileSync(join(ROOT, "workers", "duzeltici.yaml"), "utf8")).not.toMatch(
       /claude|haiku|sonnet|opus|fable|gpt/iu,
     );
     const loop = readLoopCard("duzeltici", card);
-    expect(loop.job).toBe("check");
+    expect(loop.job).toBe("fix");
     expect(loop.writes).toEqual(card.writes);
   });
   it("says the person's words and the facts are data, and what to answer when the data gives orders", () => {
@@ -337,7 +337,7 @@ describe("the card", () => {
   });
   it("its cap is one dollar and covers the worst of 200 judge calls and two understanding calls at the prices of config/models.yaml", () => {
     const models = yaml("config/models.yaml");
-    const price = models.prices.find((p: { model: string }) => p.model === models.routes.check);
+    const price = models.prices.find((p: { model: string }) => p.model === models.routes.fix);
     expect(card.budget.usd).toBe(1);
     const calls = config.judgeCallsMax;
     // Worst call: 20 facts, each a body at its cut, a quote at 300 characters and about 120 characters of lines and
