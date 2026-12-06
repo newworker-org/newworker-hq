@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { claimSheet, thingSheet } from "@hq/contracts";
+import { claimSheet, QUEUE_ITEM_KINDS, queueLine, queueReply, thingSheet } from "@hq/contracts";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,13 +115,53 @@ describe("the screens", () => {
     noEnglish("/yok-boyle-bir-yer");
   });
 
-  it("/today", async () => {
-    open("/today");
-    await screen.findByRole("heading", { level: 1 });
+  it("/today, with a line of every kind", async () => {
+    const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const items = QUEUE_ITEM_KINDS.map((kind, n) =>
+      queueLine.parse({
+        id: guid(1000 + n),
+        kind,
+        title: `Örnek iş ${n}`,
+        state: "open",
+        created_at: new Date(Date.UTC(2026, 11, 6, 12, 0, 0) - n * 3_600_000)
+          .toISOString()
+          .replace(/\.\d+Z$/, "Z"),
+        brain: { slug: "ornek-lojistik", name: "Örnek Lojistik" },
+        points_at: { type: "claim", id: guid(5000 + n) },
+      }),
+    );
+    open("/today", {
+      ...signedIn,
+      "GET /api/queue?state=open&limit=50": [
+        200,
+        queueReply.parse({ items, next: null, next_id: null }),
+      ],
+    });
+    await screen.findByText("Örnek iş 0");
     noEnglish("/today");
   });
 
-  it("a public Brain at P0 with its phase panel open", async () => {
+  it("a public Brain at P0, with the picker open", async () => {
+    const pub = {
+      ...(sample.brains[3] as (typeof sample.brains)[number]),
+      slug: "ornek-kimya",
+      name: "Örnek Kimya",
+      phase: "P0",
+    } as (typeof sample.brains)[number];
+    const page = open("/brains/ornek-kimya", {
+      ...signedIn,
+      "GET /api/brains": [200, { brains: [...sample.brains.filter((b) => b.id !== pub.id), pub] }],
+      "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: pub }],
+    });
+    await screen.findByText("Dış Beyin");
+    noEnglish("a public Brain");
+    // The picker open: its group heads are the phase words.
+    await page.user.click(screen.getByRole("button", { name: /Beyin seç/ }));
+    await screen.findByRole("listbox", { name: "Beyinler" });
+    noEnglish("a public Brain, picker open");
+  });
+
+  it("the phase panel on its own, at P0", async () => {
     const user = userEvent.setup();
     render(
       <PhaseBits
