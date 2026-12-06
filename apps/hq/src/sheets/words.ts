@@ -86,6 +86,10 @@ export const WORDS = {
   state: "Durum",
   noClaims: "Bu kayda dayanan bilgi yok.",
   openThing: "Konuyu aç",
+  moreClaims: "Daha fazla bilgi göster",
+  moreText: "Metnin devamını göster",
+  readingOn: "Yükleniyor.",
+  readFailed: "Okunamadı. Yeniden deneyin.",
 };
 
 /** The form. */

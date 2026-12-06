@@ -3,10 +3,14 @@
 
 import {
   claimSheet,
+  recordPagesQuery,
+  recordPagesReply,
   recordSheet,
   replaceBody,
   replaceReply,
   slug as slugShape,
+  thingClaimsQuery,
+  thingClaimsReply,
   thingSheet,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
@@ -39,6 +43,29 @@ export function sheetRoutes(_platform: Platform, data: Data) {
     const found = at === null ? null : await data.sheets.thing(at.slug, at.id);
     if (found === null) return notFound(c);
     return c.json(thingSheet.parse(found));
+  });
+
+  // The facts of a thing after the sheet's first page, and a source's text after its first page.
+  sheets.get("/brains/:slug/things/:id/claims", async (c) => {
+    const at = pathOf(c);
+    if (at === null) return notFound(c);
+    const asked = thingClaimsQuery.safeParse(c.req.query());
+    if (!asked.success) return badRequest(c);
+    const found = await data.sheets.thingClaims(at.slug, at.id, asked.data.after, asked.data.limit);
+    if (found === null) return notFound(c);
+    if (found === "bad_cursor") return badRequest(c);
+    return c.json(thingClaimsReply.parse(found));
+  });
+
+  sheets.get("/brains/:slug/records/:id/pages", async (c) => {
+    const at = pathOf(c);
+    if (at === null) return notFound(c);
+    const asked = recordPagesQuery.safeParse(c.req.query());
+    if (!asked.success) return badRequest(c);
+    const found = await data.sheets.recordPages(at.slug, at.id, asked.data.after, asked.data.limit);
+    if (found === null) return notFound(c);
+    if (found === "bad_cursor") return badRequest(c);
+    return c.json(recordPagesReply.parse(found));
   });
 
   sheets.get("/brains/:slug/claims/:id", async (c) => {

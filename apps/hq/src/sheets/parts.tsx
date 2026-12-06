@@ -142,3 +142,39 @@ export function Marked({ text, spans }: { text: string; spans?: readonly Span[] 
 export const label = "lbl text-grey-5";
 
 export { Loading };
+
+/** What a "read on" button is doing: waiting for a press, reading, or failed the last time. */
+export type ReadState = "idle" | "reading" | "failed";
+
+/**
+ * The button under a list that has more behind it. Nothing reads on by itself: a press reads one page.
+ * While it reads the button is disabled and says so; a failure says its line beside the button, which stays.
+ */
+export function ReadOn({
+  label,
+  state,
+  onPress,
+}: {
+  label: string;
+  state: ReadState;
+  onPress: () => void;
+}) {
+  const reading = state === "reading";
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <button
+        type="button"
+        disabled={reading}
+        onClick={onPress}
+        className="cursor-pointer text-num text-grey-6 underline hover:text-paper disabled:cursor-default disabled:no-underline"
+      >
+        {reading ? WORDS.readingOn : label}
+      </button>
+      {state === "failed" && (
+        <span role="status" className="text-num text-grey-5">
+          {WORDS.readFailed}
+        </span>
+      )}
+    </div>
+  );
+}

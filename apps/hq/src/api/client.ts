@@ -40,12 +40,14 @@ import {
   moveReply,
   type newBrain,
   newBrainReply,
+  OPAQUE_CURSOR,
   partReply,
   partsMissing,
   phaseReply,
   pickReply,
   type QueueItemKind,
   queueReply,
+  recordPagesReply,
   recordSheet,
   removeReply,
   type replaceBody,
@@ -57,6 +59,7 @@ import {
   startersReply,
   stepsReply,
   teamsReply,
+  thingClaimsReply,
   thingSheet,
   type tickBody,
   tickReply,
@@ -267,6 +270,21 @@ export const api = {
     brainSlug(slug);
     return ask(recordSheet, `/brains/${slug}/records/${anId(id)}`);
   },
+  // The rest of a thing's facts and of a source's text, a page at a time. The cursor is only ever one the service sent.
+  thingClaims: async (slug: string, id: string, after: string) => {
+    brainSlug(slug);
+    return ask(
+      thingClaimsReply,
+      `/brains/${slug}/things/${anId(id)}/claims?after=${cursorOf(after)}`,
+    );
+  },
+  recordPages: async (slug: string, id: string, after: string) => {
+    brainSlug(slug);
+    return ask(
+      recordPagesReply,
+      `/brains/${slug}/records/${anId(id)}/pages?after=${cursorOf(after)}`,
+    );
+  },
   replaceClaim: async (slug: string, id: string, body: z.input<typeof replaceBody>) => {
     brainSlug(slug);
     return ask(replaceReply, `/brains/${slug}/claims/${anId(id)}/replace`, {
@@ -470,6 +488,12 @@ export const api = {
 /** A slug without the contract's shape names no Brain, and is never put in an address. */
 export function brainSlug(slug: string): void {
   if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
+}
+
+/** A cursor goes into an address only when it has the shape of one the service sends. */
+function cursorOf(after: string): string {
+  if (!OPAQUE_CURSOR.test(after)) throw new ApiFailure("bad_request", null);
+  return after;
 }
 
 /** An id goes into an address only when it is one. */

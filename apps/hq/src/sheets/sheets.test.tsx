@@ -828,3 +828,185 @@ describe("the thing sheet under Onlar", () => {
     }
   });
 });
+
+describe("the sheets read on, a page a press", () => {
+  const CUT_1 = "AAAA1";
+  const CUT_2 = "AAAA2";
+  const answer = (status: number, body: unknown) => () =>
+    new Response(JSON.stringify(body), { status });
+  const asThing = (more: object) =>
+    ({ [`${base}/things/${kimya.id}`]: [200, thing([ref(1), ref(2), ref(3)], more)] }) as Replies;
+  const rows = () =>
+    within(within(side()).getByRole("region", { name: "Bilgiler" })).getAllByRole("listitem");
+
+  it("the thing sheet has a button while claims_next is set, adds the next facts in order, and leaves at the end", async () => {
+    const page = await openThing({
+      ...asThing({ claims_next: CUT_1 }),
+      [`${base}/things/${kimya.id}/claims?after=${CUT_1}`]: [
+        200,
+        { claims: [ref(4), ref(5)], next: CUT_2 },
+      ],
+      [`${base}/things/${kimya.id}/claims?after=${CUT_2}`]: [200, { claims: [ref(6)], next: null }],
+    });
+    const panel = side();
+    expect(rows()).toHaveLength(3);
+    await page.user.click(
+      await within(panel).findByRole("button", { name: "Daha fazla bilgi göster" }),
+    );
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(rows().map((r) => r.textContent?.replace("Onaysız", ""))).toEqual(
+      [1, 2, 3, 4, 5].map((n) => `Örnek bilgi ${n}`),
+    );
+    // The button stays while there is more, and goes when there is not.
+    await page.user.click(within(panel).getByRole("button", { name: "Daha fazla bilgi göster" }));
+    await waitFor(() => expect(rows()).toHaveLength(6));
+    expect(within(panel).queryByRole("button", { name: "Daha fazla bilgi göster" })).toBeNull();
+  });
+
+  it("a thing whose first page held every fact has no button, and nothing reads by itself", async () => {
+    const page = await openThing(asThing({ claims_next: null }));
+    await within(side()).findByText("Örnek bilgi 1");
+    expect(within(side()).queryByRole("button", { name: "Daha fazla bilgi göster" })).toBeNull();
+    expect(page.calls.some((c) => c.call.includes("/claims?after="))).toBe(false);
+  });
+
+  it("says Yükleniyor. while it reads, and a failed read says its line and keeps the button", async () => {
+    const slow = later();
+    let tries = 0;
+    const page = await openThing({
+      ...asThing({ claims_next: CUT_1 }),
+      [`${base}/things/${kimya.id}/claims?after=${CUT_1}`]: (init) => {
+        tries += 1;
+        return tries === 1
+          ? (slow.reply as (i?: RequestInit) => unknown)(init)
+          : answer(200, { claims: [ref(4)], next: null })();
+      },
+    });
+    const panel = side();
+    await page.user.click(
+      await within(panel).findByRole("button", { name: "Daha fazla bilgi göster" }),
+    );
+    const waiting = await within(panel).findByRole("button", { name: "Yükleniyor." });
+    expect((waiting as HTMLButtonElement).disabled).toBe(true);
+    slow.answer(500, { error: "unavailable" });
+    expect(await within(panel).findByText("Okunamadı. Yeniden deneyin.")).toBeTruthy();
+    expect(rows()).toHaveLength(3);
+    await page.user.click(within(panel).getByRole("button", { name: "Daha fazla bilgi göster" }));
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    expect(within(panel).queryByText("Okunamadı. Yeniden deneyin.")).toBeNull();
+  });
+
+  it("a failed read on one thing does not follow the reader to the next thing", async () => {
+    const other = uuid(4343);
+    const next = thingSheet.parse({
+      ...thing([ref(1)], { claims_next: CUT_2 }),
+      thing: {
+        id: other,
+        name: "Örnek Gıda",
+        type_key: null,
+        type_label: null,
+        section_code: "M",
+        kind: "company",
+      },
+    });
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thing([ref(1), ref(2), ref(3)], {
+          claims_next: CUT_1,
+          ties: [
+            { claim_id: TIE, relation: "tedarikçisi", other: { id: other, name: "Örnek Gıda" } },
+          ],
+        }),
+      ],
+      [`${base}/things/${kimya.id}/claims?after=${CUT_1}`]: answer(500, { error: "unavailable" }),
+      [`${base}/things/${other}`]: [200, next],
+    });
+    const panel = side();
+    await page.user.click(
+      await within(panel).findByRole("button", { name: "Daha fazla bilgi göster" }),
+    );
+    expect(await within(panel).findByText("Okunamadı. Yeniden deneyin.")).toBeTruthy();
+    await page.user.click(within(panel).getByRole("button", { name: /Örnek Gıda/ }));
+    expect(
+      await within(panel).findByRole("heading", { name: "Örnek Gıda", level: 3 }),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Okunamadı. Yeniden deneyin.")).toBeNull();
+    const button = within(panel).getByRole("button", { name: "Daha fazla bilgi göster" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  describe("the source sheet", () => {
+    const longer = (pages: unknown[], next: string | null) =>
+      recordSheet.parse({
+        record: { ...record.record, pages, pages_next: next },
+      });
+    async function toSource(replies: Replies) {
+      const page = await openThing({
+        ...asThing({}),
+        [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+        [`${base}/claims/${FACT}`]: [200, claim()],
+        ...replies,
+      });
+      await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+      await page.user.click(
+        await within(side()).findByRole("button", { name: /Örnek sözleşme\.pdf/ }),
+      );
+      return page;
+    }
+
+    it("joins a page cut across two reads, spans shifted in code points, and then the button goes", async () => {
+      const page = await toSource({
+        [`${base}/records/${RECORD}`]: [
+          200,
+          longer(
+            [
+              { page: 1, text: "Örnek birinci." },
+              { page: 2, text: "😀 Örnek ikinci başı." },
+            ],
+            CUT_1,
+          ),
+        ],
+        [`${base}/records/${RECORD}/pages?after=${CUT_1}`]: [
+          200,
+          {
+            pages: [
+              {
+                page: 2,
+                text: "Arayın 0555 000 00 00.",
+                pii: [{ kind: "phone", start: 7, end: 21 }],
+              },
+              { page: 3, text: "Örnek üçüncü." },
+            ],
+            next: null,
+          },
+        ],
+      });
+      const panel = side();
+      await within(panel).findByText(/Örnek ikinci başı/);
+      await page.user.click(within(panel).getByRole("button", { name: "Metnin devamını göster" }));
+      await within(panel).findByText("Örnek üçüncü.");
+      const two = panel.querySelectorAll('[data-page="2"]');
+      expect(two).toHaveLength(1);
+      expect(two[0]?.textContent).toContain("😀 Örnek ikinci başı.\n\nArayın 0555 000 00 00.");
+      // The span moved by the code points before it: 😀 is one, so the text before is 20 + 2 long.
+      const mark = two[0]?.querySelector("mark");
+      expect(mark?.textContent).toBe("0555 000 00 00");
+      expect(panel.querySelectorAll("[data-page]")).toHaveLength(3);
+      expect(within(panel).queryByRole("button", { name: "Metnin devamını göster" })).toBeNull();
+    });
+
+    it("a failed read says its line and keeps the button", async () => {
+      const page = await toSource({
+        [`${base}/records/${RECORD}`]: [200, longer([{ page: 1, text: "Örnek birinci." }], CUT_1)],
+        [`${base}/records/${RECORD}/pages?after=${CUT_1}`]: [503, { error: "unavailable" }],
+      });
+      const panel = side();
+      await page.user.click(
+        await within(panel).findByRole("button", { name: "Metnin devamını göster" }),
+      );
+      expect(await within(panel).findByText("Okunamadı. Yeniden deneyin.")).toBeTruthy();
+      expect(within(panel).getByRole("button", { name: "Metnin devamını göster" })).toBeTruthy();
+    });
+  });
+});
