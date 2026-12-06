@@ -20,7 +20,13 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
     pages: SheetPage[];
     next: string | null;
   } | null>(null);
-  const [reading, setReading] = useState<ReadState>("idle");
+  // The read state belongs to the sheet it began on: another sheet starts idle.
+  const [readState, setReadState] = useState<{ of: unknown; state: ReadState }>({
+    of: null,
+    state: "idle",
+  });
+  const reading: ReadState = readState.of === record ? readState.state : "idle";
+  const setReading = (state: ReadState) => setReadState({ of: record, state });
   if (record === undefined) return <Waiting asked={asked} />;
 
   // This sheet never says "the text was cut". The first page is at most 500 whole passages and

@@ -32,7 +32,13 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
     rows: ClaimRef[];
     next: string | null;
   } | null>(null);
-  const [reading, setReading] = useState<ReadState>("idle");
+  // The read state belongs to the sheet it began on: another sheet starts idle.
+  const [readState, setReadState] = useState<{ of: unknown; state: ReadState }>({
+    of: null,
+    state: "idle",
+  });
+  const reading: ReadState = readState.of === sheet ? readState.state : "idle";
+  const setReading = (state: ReadState) => setReadState({ of: sheet, state });
   if (sheet === undefined) return <Waiting asked={asked} />;
 
   const { thing, claims, open_questions: holes, report } = sheet;

@@ -896,6 +896,46 @@ describe("the sheets read on, a page a press", () => {
     expect(within(panel).queryByText("Okunamadı. Yeniden deneyin.")).toBeNull();
   });
 
+  it("a failed read on one thing does not follow the reader to the next thing", async () => {
+    const other = uuid(4343);
+    const next = thingSheet.parse({
+      ...thing([ref(1)], { claims_next: CUT_2 }),
+      thing: {
+        id: other,
+        name: "Örnek Gıda",
+        type_key: null,
+        type_label: null,
+        section_code: "M",
+        kind: "company",
+      },
+    });
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thing([ref(1), ref(2), ref(3)], {
+          claims_next: CUT_1,
+          ties: [
+            { claim_id: TIE, relation: "tedarikçisi", other: { id: other, name: "Örnek Gıda" } },
+          ],
+        }),
+      ],
+      [`${base}/things/${kimya.id}/claims?after=${CUT_1}`]: answer(500, { error: "unavailable" }),
+      [`${base}/things/${other}`]: [200, next],
+    });
+    const panel = side();
+    await page.user.click(
+      await within(panel).findByRole("button", { name: "Daha fazla bilgi göster" }),
+    );
+    expect(await within(panel).findByText("Okunamadı. Yeniden deneyin.")).toBeTruthy();
+    await page.user.click(within(panel).getByRole("button", { name: /Örnek Gıda/ }));
+    expect(
+      await within(panel).findByRole("heading", { name: "Örnek Gıda", level: 3 }),
+    ).toBeTruthy();
+    expect(within(panel).queryByText("Okunamadı. Yeniden deneyin.")).toBeNull();
+    const button = within(panel).getByRole("button", { name: "Daha fazla bilgi göster" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+  });
+
   describe("the source sheet", () => {
     const longer = (pages: unknown[], next: string | null) =>
       recordSheet.parse({
