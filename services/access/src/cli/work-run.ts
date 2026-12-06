@@ -10,8 +10,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
 import { realProvider } from "../model/real.js";
-import { nodeClock, nodePool } from "../platform/node.js";
+import { folderStore, nodeClock, nodePool, storageDir } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
+import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
@@ -66,6 +67,12 @@ export async function workRun(
       meaning: meaningFromEnv(env),
       search: readSearchConfig(),
       tapNextTurn: readAskConfig().tapNextTurn,
+      // A card that lists search_web gets the searcher: config/web-search.yaml, HQ_SERPER_KEY, STORAGE_DIR.
+      web: {
+        config: readWebSearchConfig(),
+        serperKey: readSerperKey(env),
+        files: folderStore(storageDir(env)),
+      },
     };
     let ticks = 0;
     let saidCap: string | null = null;
