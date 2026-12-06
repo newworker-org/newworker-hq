@@ -1,0 +1,87 @@
+// The switch that holds level 3 text back from models, at the foot of the company window (Biz only).
+// The server's value is the one shown; a press posts and the brain query is read again.
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { api, failureCode } from "../api/client.js";
+import { brainQuery } from "../api/queries.js";
+
+const OFF_LINE =
+  "Kapalı: kişisel veriler (kimlik, IBAN, telefon, e-posta, plaka, kart) maskelenerek gönderilir.";
+const ON_LINE =
+  "Açık: bu Beyinden modele 3. düzey ve üstü metin gitmez. Şimdilik bu, bu Beynin bütün model işlerini durdurur; dosyalar saklanır ve aramada bulunur.";
+
+const MESSAGE: Record<string, string> = {
+  not_allowed: "Bu ayarı yalnızca 4. düzey kişiler değiştirebilir.",
+  brain_archived: "Arşivdeki bir Beyinde değiştirilemez.",
+};
+
+const button =
+  "h-8 cursor-pointer border border-grey-3 px-3 text-paper -outline-offset-2 hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5 disabled:hover:bg-transparent";
+const main =
+  "h-8 cursor-pointer bg-paper px-3 font-medium text-night -outline-offset-2 hover:bg-grey-7 disabled:cursor-default disabled:bg-grey-3 disabled:text-grey-5 disabled:hover:bg-grey-3";
+
+export function HoldSwitch({ slug }: { slug: string }) {
+  const queries = useQueryClient();
+  const brain = useQuery(brainQuery(slug)).data?.brain;
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  if (!brain) return null;
+  const on = brain.hold_level3;
+
+  async function set(next: boolean) {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.setHoldLevel3(slug, next);
+      await queries.invalidateQueries({ queryKey: brainQuery(slug).queryKey });
+    } catch (error) {
+      setProblem(MESSAGE[failureCode(error)] ?? "Kaydedilemedi. Yeniden deneyin.");
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  }
+
+  return (
+    <section aria-label="Kişisel veri ve model" className="border-b border-grey-2 px-6 py-4">
+      <h3 className="mb-2 text-[11px] font-medium tracking-[0.09em] text-grey-5">
+        KİŞİSEL VERİ VE MODEL
+      </h3>
+      <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[13px]">
+        <input
+          id={id}
+          type="checkbox"
+          checked={on}
+          disabled={busy}
+          onChange={() => {
+            setProblem(null);
+            if (on) setAsking(true);
+            else void set(true);
+          }}
+          className="size-4 flex-none cursor-pointer accent-paper"
+        />
+        3. düzey metni modele gönderme
+      </label>
+      <p className="mt-2 text-[13px] text-grey-7">{on ? ON_LINE : OFF_LINE}</p>
+      {asking && (
+        <div role="group" aria-label="Onay" className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="text-[13px]">Kapatınca 3. düzey metin yeniden modele gidebilir.</p>
+          <button type="button" className={main} disabled={busy} onClick={() => void set(false)}>
+            Kapat
+          </button>
+          <button type="button" className={button} disabled={busy} onClick={() => setAsking(false)}>
+            Vazgeç
+          </button>
+        </div>
+      )}
+      {problem && (
+        <p role="alert" className="mt-2 text-[13px] text-paper">
+          {problem}
+        </p>
+      )}
+    </section>
+  );
+}
