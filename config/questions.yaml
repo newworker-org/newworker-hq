@@ -6,7 +6,7 @@
 company:
   - code: I1
     label: Resmi kimlik
-    body: Resmi olarak hangi şirket bu?
+    body: Resmi olarak bu hangi şirket?
   - code: I2
     label: Kuruluş ve sahip
     body: Ne zaman kuruldu, sahibi kim?
@@ -18,7 +18,7 @@ company:
     body: Ofisleri nerede?
 
   - code: B1
-    label: Ne satıyor
+    label: Ne satıyorlar
     body: Ne satıyorlar, kime?
   - code: B2
     label: Kim ödüyor
@@ -38,7 +38,7 @@ company:
     body: İşlerinin kayıtları nerede duruyor?
   - code: D2
     label: Kayıt miktarı
-    body: Bu kayıtlar ne kadar?
+    body: Ne kadar kayıt var?
   - code: D3
     label: Ne kadar dağınık
     body: Kayıtlar ne kadar dağınık?
@@ -48,10 +48,10 @@ company:
 
   - code: N1
     label: Ortaklar
-    body: Ana ortakları kim?
+    body: Ana ortakları kimler?
   - code: N2
     label: Tedarikçiler
-    body: Önemli şeyleri onlara kim sağlıyor?
+    body: Önemli tedarikçileri kimler?
   - code: N3
     label: Para kaynakları
     body: "Onları kim finanse ediyor: yatırımcı, hibe, banka?"
@@ -64,17 +64,17 @@ company:
     body: Bizimki gibi bir alıma kim karar verir?
   - code: P2
     label: Kim zorlanıyor
-    body: Bu sıkıntıyı her gün kim yaşıyor?
+    body: Bu işin sıkıntısını her gün kim yaşıyor?
   - code: P3
-    label: Bilgi işlem
-    body: Bilgi işlemlerini kim yönetiyor?
+    label: BT
+    body: BT tarafını (bilgi işlemi) kim yönetiyor?
   - code: P4
     label: Bizi kim savunur
     body: İçeride bizi kim savunabilir?
 
   - code: Y1
     label: Ciro
-    body: Cirosu ne, nasıl değişti?
+    body: Cirosu ne kadar, nasıl değişti?
   - code: Y2
     label: Belgeler
     body: Hangi izin, lisans ve sertifikaları var?
@@ -100,10 +100,10 @@ company:
     body: Hangi Beyin boyutu uyar?
   - code: F2
     label: İlk ajanlar
-    body: İlk hangi iki ajan?
+    body: İlk hangi iki ajanla başlamalı?
   - code: F3
     label: Fiyat aralığı
-    body: Hangi fiyat aralığı?
+    body: Hangi fiyat aralığı uygun?
   - code: F4
     label: Nasıl kazanırız
     body: Onları nasıl kazanırız?
@@ -118,10 +118,10 @@ own:
 
   - code: R1
     label: Durum
-    body: Her şirket nerede duruyor?
+    body: Her şirketle hangi aşamadayız?
   - code: R2
     label: Sonraki temas
-    body: Sıradaki temas ne?
+    body: Her şirketle sıradaki adım ne?
 
   - code: O1
     label: Teklif
@@ -149,7 +149,7 @@ own:
     body: Ne ödendi, ne bekleniyor, ne harcandı?
   - code: Y2
     label: Açık kalan
-    body: Ne açıkta kaldı?
+    body: Neler hâlâ açık?
 
   - code: L1
     label: Ders
