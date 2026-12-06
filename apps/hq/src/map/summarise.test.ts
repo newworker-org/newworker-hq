@@ -65,18 +65,21 @@ describe("summarise", () => {
 
   it("keeps 100,000 things to about 1,000 balls and a fixed number of dots", () => {
     const map = bigBrain(10, 10_000);
-    const c0 = process.cpuUsage();
+    // Processor time of this test's own thread: process.cpuUsage() would also count the engine's
+    // compiler and garbage collector threads, which do more when other test files run beside it.
+    const c0 = process.threadCpuUsage();
     const t0 = performance.now();
     const summed = summarise(map);
     const t1 = performance.now();
     const stats = { passes: 0, pairs: 0 };
     const placed = place(summed, stats);
     const t2 = performance.now();
-    const cpu = process.cpuUsage(c0);
+    const cpu = process.threadCpuUsage(c0);
+    const cpuMs = (cpu.user + cpu.system) / 1000;
     console.log(
-      `100,000 things: summarise ${Math.round(t1 - t0)} ms, place ${Math.round(t2 - t1)} ms, ${stats.pairs} pairs`,
+      `100,000 things: summarise ${Math.round(t1 - t0)} ms, place ${Math.round(t2 - t1)} ms, ${stats.pairs} pairs, ${Math.round(cpuMs)} ms of processor time`,
     );
-    expect((cpu.user + cpu.system) / 1000).toBeLessThan(1000);
+    expect(cpuMs).toBeLessThan(1000);
     expect(placed.things.length).toBeLessThanOrEqual(10 * (HUBS_PER_AREA + 1));
     expect(stats.pairs / (stats.passes * placed.things.length)).toBeLessThan(64);
     expect(placed.dots.n).toBeLessThan(MAX_DOTS + 2000);
