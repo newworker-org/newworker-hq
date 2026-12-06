@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from record_service.settings import SettingsError, load_env_file, read_settings, repository_root
-from record_service.storage import LocalStorage, StorageError, check_key, raw_key, text_key
+from record_service.storage import LocalStorage, StorageError, check_key, raw_key, text_key, up_key
 
 BRAIN = "00000000-0000-4000-8000-00000000000a"
 RECORD = "00000000-0000-4000-8000-0000000000b1"
@@ -17,6 +17,7 @@ def test_the_layout_is_the_one_the_access_service_writes() -> None:
     # services/access/test/storage-keys.test.ts checks the same two lines.
     assert raw_key(BRAIN, SHA) == f"brains/{BRAIN}/raw/{SHA}"
     assert text_key(BRAIN, RECORD, SHA) == f"brains/{BRAIN}/text/{RECORD}/{SHA}.txt"
+    assert up_key(BRAIN, RECORD) == f"brains/{BRAIN}/up/{RECORD}"
 
 
 @pytest.mark.parametrize(
@@ -49,6 +50,8 @@ def test_keys_take_only_ids() -> None:
         text_key(BRAIN, "örnek", SHA)
     with pytest.raises(StorageError):
         text_key(BRAIN, RECORD, "örnek")
+    with pytest.raises(StorageError):
+        up_key(BRAIN, "../x")
     with pytest.raises(StorageError):
         raw_key(BRAIN + "\n", SHA)
     with pytest.raises(StorageError):

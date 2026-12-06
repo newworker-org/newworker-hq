@@ -21,25 +21,57 @@ export type Where = {
 };
 
 const REFUSED: Record<Why, string> = {
-  too_large: "50 MB'tan büyük, alınmadı.",
+  too_large: "2 GB'tan büyük, alınmadı.",
   never: "Bu klasör Beyne alınmaz.",
   not_taken: "Bu dosya Beyne alınmadı.",
   archived: "Bu Beyin arşivde, dosya alınmadı.",
-  limit: "Bir bırakışta en çok 500 dosya alınır.",
+  not_opened: "Açılmadı.",
 };
+
+/** What a reason code of the Brain says, in words. Codes not listed read as "other". */
+const REASONS: Record<string, string> = {
+  never_load: "Bu klasör Beyne alınmaz.",
+  too_large: "Çok büyük, alınmadı.",
+  hash_mismatch: "Dosya yolda değişmiş, tutmadı. Yeniden ekle.",
+  damaged: "Dosya bozuk, okunamadı.",
+  password: "Dosya parolalı, okunamadı.",
+  needs_ocr: "Taranmış sayfa. Metne çevrilmeyi bekliyor.",
+  no_text: "İçinde okunacak metin yok.",
+  unsupported: "Bu dosya türü okunmuyor.",
+  duplicate: "Aynısı zaten Beyinde.",
+  seen: "Zaten Beyinde, atlandı.",
+  timeout: "Okuma zamanında bitmedi.",
+  other: "Bir sorun çıktı.",
+};
+export const reasonWords = (code: string | undefined): string | null =>
+  code === undefined ? null : (REASONS[code] ?? REASONS.other ?? null);
 
 /** `stalled`: we stopped asking, so a step that was moving is shown still. */
 export function whereIs(item: Item, stalled = false): Where {
   const rest = { working: null, needsYou: false, stopped: false, retry: false };
   switch (item.phase) {
+    case "hashing":
+      return { ...rest, done: 0, working: null, note: "Hazırlanıyor." };
     case "waiting":
       return { ...rest, done: 0, working: null, note: "Sırada.", stopped: false };
     case "sending":
       return { ...rest, done: 0, working: 0, note: null };
+    case "stopped":
+      return {
+        ...rest,
+        done: 0,
+        note: "Durdu: devam etmek için dosyayı yeniden seç.",
+        stopped: true,
+      };
     case "seen":
       return { ...rest, done: 0, note: "Zaten Beyinde, atlandı.", stopped: true };
     case "refused":
-      return { ...rest, done: 0, note: REFUSED[item.why ?? "not_taken"], stopped: true };
+      return {
+        ...rest,
+        done: 0,
+        note: item.detail ?? reasonWords(item.reason) ?? REFUSED[item.why ?? "not_taken"],
+        stopped: true,
+      };
     case "failed":
       return {
         ...rest,
@@ -86,11 +118,17 @@ export function whereIs(item: Item, stalled = false): Where {
           return {
             ...rest,
             done: 1,
-            note: "Atlandı: başka bir Beyne gitti ya da türü okunmuyor.",
+            note:
+              reasonWords(line.reason) ?? "Atlandı: başka bir Beyne gitti ya da türü okunmuyor.",
             stopped: true,
           };
         case "failed":
-          return { ...rest, done: 1, note: "Okunamadı.", stopped: true };
+          return {
+            ...rest,
+            done: 1,
+            note: reasonWords(line.reason) ?? "Okunamadı.",
+            stopped: true,
+          };
       }
       return { ...rest, done: 1, working: 1, note: null };
     }

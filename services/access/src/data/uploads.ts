@@ -1,0 +1,599 @@
+// Drops and uploads (docs/contracts/api.md, "Drops and uploads"; tables batch, upload, upload_part).
+// Every function is one piece of work in one Brain (inBrain). None holds a transaction open while
+// bytes stream: the route reads the upload in one piece of work, streams, then writes the part
+// row in another.
+
+import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contracts";
+import { UPLOAD_PART_BYTES } from "@hq/contracts";
+import { inBrain, type Tx } from "./tx.js";
+
+export type BatchRow = {
+  id: string;
+  hint: string | null;
+  files: number | null;
+  bytes: number | null;
+  pages: number | null;
+  made_at: string;
+};
+
+type RawBatch = Omit<BatchRow, "files" | "bytes" | "pages"> & {
+  files: number | null;
+  bytes: string | null;
+  pages: number | null;
+};
+
+const BATCH_COLUMNS = `id, hint, files, bytes::text as bytes, pages, to_char(made_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as made_at`;
+
+const batchOf = (r: RawBatch): BatchRow => ({
+  ...r,
+  bytes: r.bytes === null ? null : Number(r.bytes),
+});
+
+/**
+ * Makes the drop's row. `created` is false when it exists in this Brain. Null when the id belongs to
+ * another Brain (the seal hides that row from this one, so "on conflict do nothing" skips it and
+ * the read finds nothing).
+ */
+export async function makeBatch(
+  tx: Tx,
+  brainId: string,
+  batch: {
+    id: string;
+    hint?: string | undefined;
+    files?: number | undefined;
+    bytes?: number | undefined;
+    pages?: number | undefined;
+  },
+  madeBy: string | null,
+): Promise<{ batch: BatchRow; created: boolean } | null> {
+  return inBrain(tx, brainId, async () => {
+    const made = await tx.query<{ id: string }>(
+      `insert into batch (id, brain_id, hint, files, bytes, pages, made_by)
+       values ($1, $2, $3, $4, $5, $6, $7)
+       on conflict (id) do nothing
+       returning id`,
+      [
+        batch.id,
+        brainId,
+        batch.hint ?? null,
+        batch.files ?? null,
+        batch.bytes ?? null,
+        batch.pages ?? null,
+        madeBy,
+      ],
+    );
+    const rows = await tx.query<RawBatch>(
+      `select ${BATCH_COLUMNS} from batch where brain_id = $1 and id = $2`,
+      [brainId, batch.id],
+    );
+    const row = rows[0];
+    return row ? { batch: batchOf(row), created: made.length > 0 } : null;
+  });
+}
+
+/** The drop's row only when it is in this Brain. */
+export async function ensureBatch(
+  tx: Tx,
+  brainId: string,
+  batchId: string,
+  madeBy: string | null,
+): Promise<boolean> {
+  return (await makeBatch(tx, brainId, { id: batchId }, madeBy)) !== null;
+}
+
+export async function listBatches(
+  tx: Tx,
+  brainId: string,
+  before: Date | null,
+  limit: number,
+): Promise<BatchRow[]> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<RawBatch>(
+      `select ${BATCH_COLUMNS} from batch
+        where brain_id = $1 and ($2::timestamptz is null or made_at < $2)
+        order by made_at desc, id desc limit $3`,
+      [brainId, before, limit],
+    );
+    return rows.map(batchOf);
+  });
+}
+
+/** `settled`: nothing of the drop is still on its way (api.md, GET batches/:id). */
+export function settledOf(counts: Record<string, number>): boolean {
+  return ["upload:sending", "file:received", "file:parsed", "file:sorted"].every(
+    (key) => (counts[key] ?? 0) === 0,
+  );
+}
+
+export async function readBatch(
+  tx: Tx,
+  brainId: string,
+  batchId: string,
+): Promise<{
+  batch: BatchRow;
+  counts: Record<string, number>;
+  summary: (Omit<ReportView, "written_at"> & { written_at: string }) | null;
+} | null> {
+  return inBrain(tx, brainId, async () => {
+    const found = await tx.query<RawBatch>(
+      `select ${BATCH_COLUMNS} from batch where brain_id = $1 and id = $2`,
+      [brainId, batchId],
+    );
+    const batch = found[0];
+    if (!batch) return null;
+    const rows = await tx.query<{ key: string; n: string }>(
+      "select key, n::text as n from tally_sum where brain_id = $1 and batch_id = $2 order by key",
+      [brainId, batchId],
+    );
+    const counts: Record<string, number> = {};
+    for (const r of rows) counts[r.key] = Number(r.n);
+    const reports = await tx.query<Omit<ReportView, "written_at"> & { written_at: string }>(
+      `select id, scope, scope_key, edition, room, frozen, written_by, body,
+              to_char(written_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as written_at
+         from report
+        where brain_id = $1 and scope = 'batch' and scope_key = $2 and not room
+        order by edition desc limit 1`,
+      [brainId, batchId],
+    );
+    return { batch: batchOf(batch), counts, summary: reports[0] ?? null };
+  });
+}
+
+/** Which of these hashes (computed by the server) the Brain already has, with the record. */
+export async function seenHashes(
+  tx: Tx,
+  brainId: string,
+  hashes: string[],
+): Promise<{ sha256: string; record_id: string }[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query<{ sha256: string; record_id: string }>(
+      "select sha256, id as record_id from record where brain_id = $1 and sha256 = any($2::text[])",
+      [brainId, hashes],
+    ),
+  );
+}
+
+type UploadRow = {
+  id: string;
+  batch_id: string;
+  name: string;
+  path: string;
+  bytes: string;
+  last_modified: Date | null;
+  sha256: string | null;
+  doc_kind: "transcript" | null;
+  how: "one_call" | "parts";
+  storage_key: string | null;
+  r2_upload_id: string | null;
+  part_bytes: number | null;
+  parts: number | null;
+  state: UploadState;
+  reason: string | null;
+  record_id: string | null;
+  made_by: string | null;
+};
+
+export type Upload = Omit<UploadRow, "bytes"> & { bytes: number };
+
+const UPLOAD_COLUMNS = `id, batch_id, name, path, bytes::text as bytes, last_modified, sha256, doc_kind, how,
+  storage_key, r2_upload_id, part_bytes, parts, state, reason, record_id, made_by`;
+
+const uploadOf = (r: UploadRow): Upload => ({ ...r, bytes: Number(r.bytes) });
+
+export function viewOf(u: Upload, done: number[]): UploadView {
+  return {
+    id: u.id,
+    batch_id: u.batch_id,
+    name: u.name,
+    bytes: u.bytes,
+    state: u.state,
+    reason: (u.reason as UploadView["reason"]) ?? null,
+    part_bytes: u.part_bytes,
+    parts: u.parts,
+    done,
+    record_id: u.record_id,
+  };
+}
+
+/** The upload and the part numbers kept. Null when this Brain has no such upload. */
+export async function readUpload(
+  tx: Tx,
+  brainId: string,
+  uploadId: string,
+): Promise<{ upload: Upload; parts: { n: number; bytes: number; etag: string }[] } | null> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<UploadRow>(
+      `select ${UPLOAD_COLUMNS} from upload where brain_id = $1 and id = $2`,
+      [brainId, uploadId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    const parts = await tx.query<{ n: number; bytes: number; etag: string }>(
+      "select n, bytes, etag from upload_part where brain_id = $1 and upload_id = $2 order by n",
+      [brainId, uploadId],
+    );
+    return { upload: uploadOf(row), parts };
+  });
+}
+
+type StartedFields = {
+  batchId: string;
+  name: string;
+  path: string;
+  bytes: number;
+  lastModified: Date | null;
+  sha256: string | null;
+  docKind: "transcript" | null;
+  madeBy: string | null;
+};
+
+/** The id of a record of this Brain that has this hash as the server computed it, or null. */
+export async function recordWithHash(
+  tx: Tx,
+  brainId: string,
+  sha256: string,
+): Promise<string | null> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string }>(
+      "select id from record where brain_id = $1 and sha256 = $2",
+      [brainId, sha256],
+    );
+    return rows[0]?.id ?? null;
+  });
+}
+
+/** An upload row that ends at once: `seen` (with its record) or `refused` (with its reason). */
+export async function endedUpload(
+  tx: Tx,
+  brainId: string,
+  f: StartedFields & { how: "one_call" | "parts" },
+  end: { state: "seen"; recordId: string } | { state: "refused"; reason: string },
+): Promise<string> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string }>(
+      `insert into upload (brain_id, batch_id, name, path, bytes, last_modified, sha256, doc_kind, how,
+                           state, reason, record_id, made_by, ended_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+       returning id`,
+      [
+        brainId,
+        f.batchId,
+        f.name,
+        f.path,
+        f.bytes,
+        f.lastModified,
+        f.sha256,
+        f.docKind,
+        f.how,
+        end.state,
+        end.state === "refused" ? end.reason : null,
+        end.state === "seen" ? end.recordId : null,
+        f.madeBy,
+      ],
+    );
+    return rows[0]?.id ?? "";
+  });
+}
+
+/** The row of a parts upload that is sending. The R2 upload exists already. */
+export async function startedUpload(
+  tx: Tx,
+  brainId: string,
+  id: string,
+  f: StartedFields,
+  where: { storageKey: string; r2UploadId: string },
+): Promise<Upload> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<UploadRow>(
+      `insert into upload (id, brain_id, batch_id, name, path, bytes, last_modified, sha256, doc_kind, how,
+                           storage_key, r2_upload_id, part_bytes, parts, made_by)
+       values ($1, $2, $3, $4, $5, $6::bigint, $7, $8, $9, 'parts', $10, $11, $12::int,
+               greatest(1, ceil($6::bigint::numeric / $12::int)::int), $13)
+       returning ${UPLOAD_COLUMNS}`,
+      [
+        id,
+        brainId,
+        f.batchId,
+        f.name,
+        f.path,
+        f.bytes,
+        f.lastModified,
+        f.sha256,
+        f.docKind,
+        where.storageKey,
+        where.r2UploadId,
+        UPLOAD_PART_BYTES,
+        f.madeBy,
+      ],
+    );
+    const row = rows[0];
+    if (!row) throw new Error("The upload was not written.");
+    return uploadOf(row);
+  });
+}
+
+/** One part kept: sent again, it replaces. */
+export async function keepPart(
+  tx: Tx,
+  brainId: string,
+  uploadId: string,
+  n: number,
+  bytes: number,
+  etag: string,
+): Promise<void> {
+  await inBrain(tx, brainId, async () => {
+    await tx.query(
+      `insert into upload_part (brain_id, upload_id, n, bytes, etag)
+       values ($1, $2, $3, $4, $5)
+       on conflict (upload_id, n) do update set bytes = excluded.bytes, etag = excluded.etag, at = now()`,
+      [brainId, uploadId, n, bytes, etag],
+    );
+  });
+}
+
+/** `seen`: another file of the Brain has this hash. The upload ends with that record. */
+export async function seenAtFinish(
+  tx: Tx,
+  brainId: string,
+  uploadId: string,
+  recordId: string,
+): Promise<void> {
+  await inBrain(tx, brainId, async () => {
+    await tx.query(
+      `update upload set state = 'seen', record_id = $3, ended_at = now()
+        where brain_id = $1 and id = $2 and state = 'sending'`,
+      [brainId, uploadId, recordId],
+    );
+  });
+}
+
+export type FinishedKept =
+  | { kept: true; recordId: string; state: RecordState }
+  | { kept: false; why: "closed" };
+
+/**
+ * The last step of a parts upload (seam with the record service, docs/contracts/intake.md): lock the
+ * upload, and when it is still sending, write the record and the parser task and end the upload
+ * `kept`. The record has no `sha256` (the record service checks the claim against what it computes)
+ * and its file is the object under `storage_key`.
+ */
+export async function keepFinished(
+  tx: Tx,
+  brainId: string,
+  uploadId: string,
+  fileDate: Date | null,
+): Promise<FinishedKept> {
+  return inBrain(tx, brainId, async () => {
+    const locked = await tx.query<UploadRow>(
+      `select ${UPLOAD_COLUMNS} from upload where brain_id = $1 and id = $2 for update`,
+      [brainId, uploadId],
+    );
+    const u = locked[0];
+    if (!u || u.state !== "sending" || u.storage_key === null)
+      return { kept: false, why: "closed" };
+    const meta = { file_name: u.name };
+    const rows = await tx.query<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, path, bytes, sha256, storage_key,
+                           sensitivity, state, batch_id, meta, file_date, doc_kind, sorted_by,
+                           created_by)
+       values ($1, 'file', 'upload', $2, $3, $4, null, $5, 3, 'received', $6, $7, $8, $9,
+               case when $9::text is null then null else 'hand' end, $10)
+       returning id`,
+      [
+        brainId,
+        u.name,
+        u.path === "" ? null : u.path,
+        Number(u.bytes),
+        u.storage_key,
+        u.batch_id,
+        JSON.stringify(meta),
+        fileDate,
+        u.doc_kind,
+        u.made_by,
+      ],
+    );
+    const recordId = rows[0]?.id;
+    if (!recordId) throw new Error("The record was not written.");
+    await tx.query(
+      `insert into task (brain_id, worker, kind, trigger, input, dedupe)
+       values ($1, 'parser', 'intake', 'event', $2, $3)`,
+      [brainId, JSON.stringify({ record_id: recordId }), `parse:${recordId}`],
+    );
+    await tx.query(
+      "update upload set state = 'kept', record_id = $3, ended_at = now() where brain_id = $1 and id = $2",
+      [brainId, uploadId, recordId],
+    );
+    return { kept: true, recordId, state: "received" };
+  });
+}
+
+/** A record's state, for a finish asked twice. */
+export async function recordState(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+): Promise<RecordState | null> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ state: RecordState }>(
+      "select state from record where brain_id = $1 and id = $2",
+      [brainId, recordId],
+    );
+    return rows[0]?.state ?? null;
+  });
+}
+
+/** Ends an upload as aborted. Returns false when it was not found. An upload already ended stays as it is. */
+export async function abortUpload(tx: Tx, brainId: string, uploadId: string): Promise<void> {
+  await inBrain(tx, brainId, async () => {
+    await tx.query(
+      `update upload set state = 'aborted', ended_at = now()
+        where brain_id = $1 and id = $2 and state = 'sending'`,
+      [brainId, uploadId],
+    );
+  });
+}
+
+/** Uploads still sending after this many days, oldest first, at most `limit`. */
+export async function staleUploads(
+  tx: Tx,
+  brainId: string,
+  days: number,
+  limit: number,
+): Promise<{ id: string; storage_key: string | null; r2_upload_id: string | null }[]> {
+  return inBrain(tx, brainId, () =>
+    tx.query(
+      `select id, storage_key, r2_upload_id from upload
+        where brain_id = $1 and state = 'sending' and made_at < now() - make_interval(days => $2)
+        order by made_at limit $3`,
+      [brainId, days, limit],
+    ),
+  );
+}
+
+// ---------- the lines of a drop ----------
+
+export type FileFilter = "all" | "waiting" | "problems";
+
+export type DropLine = {
+  id: string;
+  upload_id: string | null;
+  name: string;
+  state: RecordState;
+  doc_kind: string | null;
+  claims: number;
+  needs_you: boolean;
+  reason: string | null;
+  bytes: number | null;
+  pages: number | null;
+  summary: string | null;
+  key: [string, string];
+};
+
+type LineRow = Omit<DropLine, "key" | "claims" | "bytes" | "pages"> & {
+  claims: string;
+  bytes: string | null;
+  pages: number | null;
+  made_key: string;
+  sort_id: string;
+};
+
+/** What a line shows for an upload that has no record yet (or never will). */
+const STATE_OF_UPLOAD = `case u.state when 'refused' then 'skipped' when 'failed' then 'failed'
+                                 when 'aborted' then 'failed' else 'received' end`;
+
+const CLAIMS = `(select count(*) from claim c where c.brain_id = r.brain_id and c.record_id = r.id and c.state = 'live')`;
+// A file waits for its person while its sort item is open, or while any of its facts waits.
+const NEEDS_YOU = `exists (select 1 from queue_item q where q.brain_id = r.brain_id and q.record_id = r.id
+                           and q.state = 'open' and q.kind in ('sort', 'clash', 'approve'))`;
+
+/**
+ * One page of a drop's lines, oldest first. A drop that has `upload` rows reads them (through
+ * `upload_batch`, keyed by `(made_at, id)`), each joined to its record; a drop made before the
+ * uploads were written reads its records (keyed by `(fetched_at, id)`). `after` is the key of the
+ * last line of the page before. One line more than `limit` is read to know whether `next` exists.
+ */
+export async function dropLines(
+  tx: Tx,
+  brainId: string,
+  batchId: string,
+  filter: FileFilter,
+  after: [string, string] | null,
+  limit: number,
+): Promise<{ lines: DropLine[]; more: boolean }> {
+  return inBrain(tx, brainId, async () => {
+    const hasUploads =
+      (
+        await tx.query<{ x: number }>(
+          "select 1 as x from upload where brain_id = $1 and batch_id = $2 limit 1",
+          [brainId, batchId],
+        )
+      ).length > 0;
+    // A seen line is this drop's own file: it takes the earlier record's state, and nothing else
+    // of it (not its id, reason, claims or waiting), so two seen lines never share an id.
+    const problems = `(u.state in ('refused', 'failed', 'aborted')
+                      or (u.state <> 'seen' and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
+    const recordProblems = `(r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
+    const rows = hasUploads
+      ? await tx.query<LineRow>(
+          `select case when u.state = 'seen' then u.id else coalesce(r.id, u.id) end as id,
+                  u.id as upload_id,
+                  coalesce(u.name, r.title) as name,
+                  coalesce(r.state, ${STATE_OF_UPLOAD}) as state,
+                  coalesce(r.doc_kind, u.doc_kind) as doc_kind,
+                  case when r.id is null or u.state = 'seen' then 0 else ${CLAIMS} end as claims,
+                  case when r.id is null or u.state = 'seen' then false else ${NEEDS_YOU} end as needs_you,
+                  case when u.state = 'seen' then null else coalesce(u.reason, r.meta ->> 'reason') end as reason,
+                  coalesce(r.bytes, u.bytes)::text as bytes, r.pages, r.summary,
+                  u.made_at::text as made_key, u.id::text as sort_id
+             from upload u
+             left join record r on r.brain_id = u.brain_id and r.id = u.record_id
+            where u.brain_id = $1 and u.batch_id = $2
+              and ($3::timestamptz is null or (u.made_at, u.id) > ($3::timestamptz, $4::uuid))
+              and (case $5 when 'problems' then ${problems}
+                           when 'waiting' then (r.id is not null and u.state <> 'seen' and ${NEEDS_YOU})
+                           else true end)
+            order by u.made_at, u.id
+            limit $6`,
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+        )
+      : await tx.query<LineRow>(
+          `select r.id, null::uuid as upload_id, r.title as name, r.state, r.doc_kind,
+                  ${CLAIMS} as claims, ${NEEDS_YOU} as needs_you,
+                  r.meta ->> 'reason' as reason, r.bytes::text as bytes, r.pages, r.summary,
+                  r.fetched_at::text as made_key, r.id::text as sort_id
+             from record r
+            where r.brain_id = $1 and r.batch_id = $2
+              and ($3::timestamptz is null or (r.fetched_at, r.id) > ($3::timestamptz, $4::uuid))
+              and (case $5 when 'problems' then ${recordProblems}
+                           when 'waiting' then ${NEEDS_YOU}
+                           else true end)
+            order by r.fetched_at, r.id
+            limit $6`,
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
+        );
+    const page = rows.slice(0, limit).map(
+      (r): DropLine => ({
+        id: r.id,
+        upload_id: r.upload_id,
+        name: r.name,
+        state: r.state,
+        doc_kind: r.doc_kind,
+        claims: Number(r.claims),
+        needs_you: r.needs_you,
+        reason: r.reason,
+        bytes: r.bytes === null ? null : Number(r.bytes),
+        pages: r.pages,
+        summary: r.summary,
+        key: [r.made_key, r.sort_id],
+      }),
+    );
+    return { lines: page, more: rows.length > limit };
+  });
+}
+
+// ---------- counts kept as work lands (data.md, "Counts kept as work lands") ----------
+
+/** More than this many unfolded delta rows in a Brain make the loop fold them. */
+export const TALLY_BACKLOG = 1000;
+
+/** True when the Brain has more than TALLY_BACKLOG delta rows (read to the limit, never counted whole). */
+export async function tallyBacklog(tx: Tx, brainId: string): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ n: string }>(
+      "select count(*)::text as n from (select 1 from tally_delta where brain_id = $1 limit $2) d",
+      [brainId, TALLY_BACKLOG + 1],
+    );
+    return Number(rows[0]?.n ?? 0) > TALLY_BACKLOG;
+  });
+}
+
+/**
+ * Folds the Brain's deltas into its counts. The form with no argument only: it folds the Brain
+ * that `hq.brain` names, and answers 0 when another fold of that Brain holds the lock.
+ */
+export async function tallyCompact(tx: Tx, brainId: string): Promise<number> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ folded: string }>("select tally_compact()::text as folded");
+    return Number(rows[0]?.folded ?? 0);
+  });
+}

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { copyAndHash, printable, trustedDate } from "../src/cli/files.js";
 import { folderStore } from "../src/platform/node.js";
-import { isPlainKey, rawKey, textKey } from "../src/storage-keys.js";
+import { isPlainKey, rawKey, textKey, upKey } from "../src/storage-keys.js";
 
 const BRAIN = "00000000-0000-4000-8000-00000000000a";
 const RECORD = "00000000-0000-4000-8000-0000000000b1";
@@ -26,6 +26,7 @@ describe("the key layout", () => {
   it("is the one the record service reads (services/record/tests/test_storage.py)", () => {
     expect(rawKey(BRAIN, SHA)).toBe(`brains/${BRAIN}/raw/${SHA}`);
     expect(textKey(BRAIN, RECORD, SHA)).toBe(`brains/${BRAIN}/text/${RECORD}/${SHA}.txt`);
+    expect(upKey(BRAIN, RECORD)).toBe(`brains/${BRAIN}/up/${RECORD}`);
   });
 
   it("takes only ids", () => {
@@ -33,6 +34,8 @@ describe("the key layout", () => {
     expect(() => rawKey(BRAIN, SHA.toUpperCase())).toThrow();
     expect(() => textKey(BRAIN, "örnek", SHA)).toThrow();
     expect(() => textKey(BRAIN, RECORD, "örnek")).toThrow();
+    expect(() => upKey(BRAIN, "../x")).toThrow();
+    expect(() => upKey(`${BRAIN}\n`, RECORD)).toThrow();
     expect(() => rawKey(`${BRAIN}\n`, SHA)).toThrow();
     expect(() => rawKey(BRAIN, `${SHA}\n`)).toThrow();
   });
@@ -94,6 +97,85 @@ describe("the folder store", () => {
     );
     expect(readdirSync(outside)).toEqual([]);
   });
+});
+
+describe("the folder store, in parts", () => {
+  const MIB = 1024 * 1024;
+  const UP = `brains/${BRAIN}/up/${RECORD}`;
+  const part = (n: number, bytes: number) =>
+    new Blob([new Uint8Array(bytes).fill(n)]).stream() as ReadableStream<Uint8Array>;
+
+  it("joins parts sent out of order and removes its folder", async () => {
+    const root = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const store = folderStore(root);
+    const { uploadId } = await store.startParts(UP, SHA);
+    const two = await store.putPart(UP, uploadId, 2, part(2, 10), 10);
+    const one = await store.putPart(UP, uploadId, 1, part(1, 20), 20);
+    expect(await store.size(UP)).toBeNull();
+    await store.finishParts(UP, uploadId, [
+      { n: 2, etag: two.etag },
+      { n: 1, etag: one.etag },
+    ]);
+    const bytes = readFileSync(join(root, UP));
+    expect(bytes.length).toBe(30);
+    expect([...new Set(bytes.subarray(0, 20))]).toEqual([1]);
+    expect([...new Set(bytes.subarray(20))]).toEqual([2]);
+    expect(await store.size(UP)).toBe(30);
+    expect(readdirSync(join(root, ".parts"))).toEqual([]);
+  });
+
+  it("keeps nothing of a part of the wrong length, and refuses a wrong etag", async () => {
+    const root = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const store = folderStore(root);
+    const { uploadId } = await store.startParts(UP, SHA);
+    await expect(store.putPart(UP, uploadId, 1, part(1, 9), 10)).rejects.toThrow(/changed/);
+    expect(readdirSync(join(root, ".parts", uploadId))).toEqual([]);
+    const ok = await store.putPart(UP, uploadId, 1, part(1, 10), 10);
+    await expect(
+      store.finishParts(UP, uploadId, [{ n: 1, etag: "00".repeat(32) }]),
+    ).rejects.toThrow(/not what was kept/);
+    expect(await store.size(UP)).toBeNull();
+    expect(ok.etag).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("aborts twice without error and refuses an id that is not 32 hex letters", async () => {
+    const root = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const store = folderStore(root);
+    const { uploadId } = await store.startParts(UP, SHA);
+    await store.abortParts(UP, uploadId);
+    await store.abortParts(UP, uploadId);
+    expect(readdirSync(join(root, ".parts"))).toEqual([]);
+    await expect(store.abortParts(UP, "../..")).rejects.toThrow(/upload id/);
+    await expect(store.putPart(UP, uploadId, 1, part(1, 1), 1)).rejects.toThrow(/No such/);
+  });
+
+  it("assembles 200 MiB from 25 parts without holding the file in memory", async () => {
+    const root = mkdtempSync(join(tmpdir(), "hq-store-"));
+    const store = folderStore(root);
+    const { uploadId } = await store.startParts(UP, SHA);
+    const size = 8 * MIB;
+    const generated = (n: number) => {
+      let sent = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= size) return controller.close();
+          controller.enqueue(new Uint8Array(MIB).fill(n));
+          sent += MIB;
+        },
+      });
+    };
+    const parts: { n: number; etag: string }[] = [];
+    const before = process.memoryUsage().rss;
+    let peak = before;
+    for (let n = 1; n <= 25; n++) {
+      parts.push({ n, etag: (await store.putPart(UP, uploadId, n, generated(n), size)).etag });
+      peak = Math.max(peak, process.memoryUsage().rss);
+    }
+    await store.finishParts(UP, uploadId, parts);
+    peak = Math.max(peak, process.memoryUsage().rss);
+    expect(await store.size(UP)).toBe(25 * size);
+    expect(peak - before).toBeLessThan(64 * MIB);
+  }, 60_000);
 });
 
 describe("how pnpm file:keep reads a file", () => {

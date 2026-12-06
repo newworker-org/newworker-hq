@@ -56,12 +56,42 @@ export type AccessKeys = JWTVerifyGetKey;
  * src/storage-keys.ts, and both refuse a key that is not plain before anything is written.
  * "pnpm file:keep" keeps files today; the upload route will use Platform.files.
  */
+/** A part whose body was shorter or longer than it was announced: nothing was kept. */
+export class WrongLength extends Error {
+  constructor(message = "The body is not as long as it was said to be.") {
+    super(message);
+    this.name = "WrongLength";
+  }
+}
+
 export interface FileStore {
   /**
    * Keeps `body`, which is `bytes` long, under `key`: whole or not at all. A body of another
    * length is refused and nothing is kept.
    */
   put(key: string, body: ReadableStream<Uint8Array>, bytes: number): Promise<void>;
+
+  /**
+   * A file in parts (docs/contracts/intake.md, "Upload in parts"). `startParts` opens one under
+   * `key` and keeps `claimSha256` (the browser's hash, lower-case hex) with the object where the
+   * record service can read it (R2 custom metadata "sha256"; a laptop keeps none). Nothing is
+   * visible under `key` until `finishParts`.
+   */
+  startParts(key: string, claimSha256: string): Promise<{ uploadId: string }>;
+  /** One part, `bytes` long, streamed: never held whole. A body of another length keeps nothing. */
+  putPart(
+    key: string,
+    uploadId: string,
+    n: number,
+    body: ReadableStream<Uint8Array>,
+    bytes: number,
+  ): Promise<{ etag: string }>;
+  /** Joins the parts, in the order given, into the object under `key`. */
+  finishParts(key: string, uploadId: string, parts: { n: number; etag: string }[]): Promise<void>;
+  /** Throws the parts away. Asking again, or for an upload that is gone, is not an error. */
+  abortParts(key: string, uploadId: string): Promise<void>;
+  /** The size of the object under `key`, or null when there is none. */
+  size(key: string): Promise<number | null>;
 }
 
 /**

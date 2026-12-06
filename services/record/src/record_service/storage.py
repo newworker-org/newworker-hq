@@ -6,6 +6,7 @@ So the folder on a laptop can move, and R2 can take its place later behind the s
 
 The layout, shared with the access service (services/access/src/storage-keys.ts):
   brains/<brain id>/raw/<sha256>                       the file exactly as it arrived
+  brains/<brain id>/up/<upload id>                     a file sent in parts by the screen
   brains/<brain id>/text/<record id>/<text sha256>.txt  the reader's text, UTF-8. Passage
       offsets count characters (Unicode code points) of this text, not bytes and not UTF-16
       units. The text's own SHA-256 is in the key, so two reads of one record never overwrite
@@ -50,6 +51,12 @@ def text_key(brain_id: str, record_id: str, text_sha256: str) -> str:
     ):
         raise StorageError("a text key needs a Brain id, a record id and the text's SHA-256")
     return f"brains/{brain_id}/text/{record_id}/{text_sha256}.txt"
+
+
+def up_key(brain_id: str, upload_id: str) -> str:
+    if not _UUID.fullmatch(brain_id) or not _UUID.fullmatch(upload_id):
+        raise StorageError("an upload key needs a Brain id and an upload id")
+    return f"brains/{brain_id}/up/{upload_id}"
 
 
 def check_key(key: str) -> str:

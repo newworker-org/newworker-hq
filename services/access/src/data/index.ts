@@ -188,6 +188,7 @@ import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
 import { allowedTypes, proposeGroups } from "./types.js";
+import * as up from "./uploads.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
 export type {
@@ -390,6 +391,56 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
     batchFiles: (brainId: string, batchId: string) =>
       work(pool, (tx) => batchFiles(tx, brainId, batchId)),
+    // ---------- drops and uploads (api.md, "Drops and uploads") ----------
+    makeBatch: (
+      brainId: string,
+      batch: Parameters<typeof up.makeBatch>[2],
+      madeBy: string | null,
+    ) => work(pool, (tx) => up.makeBatch(tx, brainId, batch, madeBy)),
+    ensureBatch: (brainId: string, batchId: string, madeBy: string | null) =>
+      work(pool, (tx) => up.ensureBatch(tx, brainId, batchId, madeBy)),
+    listBatches: (brainId: string, before: Date | null, limit: number) =>
+      work(pool, (tx) => up.listBatches(tx, brainId, before, limit)),
+    readBatch: (brainId: string, batchId: string) =>
+      work(pool, (tx) => up.readBatch(tx, brainId, batchId)),
+    seenHashes: (brainId: string, hashes: string[]) =>
+      work(pool, (tx) => up.seenHashes(tx, brainId, hashes)),
+    recordWithHash: (brainId: string, sha256: string) =>
+      work(pool, (tx) => up.recordWithHash(tx, brainId, sha256)),
+    endedUpload: (
+      brainId: string,
+      f: Parameters<typeof up.endedUpload>[2],
+      end: Parameters<typeof up.endedUpload>[3],
+    ) => work(pool, (tx) => up.endedUpload(tx, brainId, f, end)),
+    startedUpload: (
+      brainId: string,
+      id: string,
+      f: Parameters<typeof up.startedUpload>[3],
+      where: Parameters<typeof up.startedUpload>[4],
+    ) => work(pool, (tx) => up.startedUpload(tx, brainId, id, f, where)),
+    readUpload: (brainId: string, uploadId: string) =>
+      work(pool, (tx) => up.readUpload(tx, brainId, uploadId)),
+    keepPart: (brainId: string, uploadId: string, n: number, bytes: number, etag: string) =>
+      work(pool, (tx) => up.keepPart(tx, brainId, uploadId, n, bytes, etag)),
+    seenAtFinish: (brainId: string, uploadId: string, recordId: string) =>
+      work(pool, (tx) => up.seenAtFinish(tx, brainId, uploadId, recordId)),
+    keepFinished: (brainId: string, uploadId: string, fileDate: Date | null) =>
+      work(pool, (tx) => up.keepFinished(tx, brainId, uploadId, fileDate)),
+    recordState: (brainId: string, recordId: string) =>
+      work(pool, (tx) => up.recordState(tx, brainId, recordId)),
+    abortUpload: (brainId: string, uploadId: string) =>
+      work(pool, (tx) => up.abortUpload(tx, brainId, uploadId)),
+    staleUploads: (brainId: string, days: number, limit: number) =>
+      work(pool, (tx) => up.staleUploads(tx, brainId, days, limit)),
+    tallyBacklog: (brainId: string) => work(pool, (tx) => up.tallyBacklog(tx, brainId)),
+    tallyCompact: (brainId: string) => work(pool, (tx) => up.tallyCompact(tx, brainId)),
+    dropLines: (
+      brainId: string,
+      batchId: string,
+      filter: up.FileFilter,
+      after: [string, string] | null,
+      limit: number,
+    ) => work(pool, (tx) => up.dropLines(tx, brainId, batchId, filter, after, limit)),
     keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
     queueFetches: (input: {
       brainId: string;
