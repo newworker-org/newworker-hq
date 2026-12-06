@@ -336,6 +336,12 @@ The summary of a Brain or of a batch must be read in a fixed number of rows, how
 - **Indexes are built without `concurrently`** (the runner works in one transaction), on `claim`, `task`, `record` and `queue_item`. With today's data that holds a short write lock on each. Plan the deploy for a quiet moment. If a table has grown large by the deploy, the lead decides how to build its indexes.
 - **The counts fill themselves.** 0021 ends with `tally_rebuild` for every Brain. After it, nothing compacts the deltas until job F1 wires `tally_compact()` into the loop's upkeep (reads stay right, only slower as deltas pile up). See "Compaction schedule" and "Erasing a Brain" under Counts.
 
+## Contract PR 3 (migrations 0024 to 0027)
+
+Written by task G6. The owner's yes: esad, 6 Dec 2026, 3:57 PM Istanbul, "ok for storage, personal data and wordings". The calls are in `api.md`, "Phase 6".
+
+- **Bounded reads for the sheets and the queue (change 6, migration 0025).** Five indexes, no new column: `claim_to (brain_id, to_id) where kind = 'relation'` (a thing's ties, read from the far end), `claim_replaced_by (brain_id, replaces) where replaces is not null` (the newest fact that replaces a given fact), `claim_about_live (brain_id, about_id, kind, created_at desc, id desc) where state = 'live'` (a thing's facts, paged), `passage_record_order (record_id, page, start_char, id)` (a source's text, paged in the order the sheet reads it) and `queue_open_unbrained (created_at) where state = 'open' and brain_id is null` (the queue total's items that have no Brain).
+
 ## Money in a task
 
 Three columns of `task` hold money, all in dollars:

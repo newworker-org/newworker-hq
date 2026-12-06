@@ -35,6 +35,7 @@ import {
   R2_PARTS_MAX,
   REASON_CODES,
   RECORD_KINDS,
+  RECORD_SHEET_FIRST,
   RECORD_STATES,
   REJECT_REASONS,
   REPORT_SCOPES,
@@ -49,6 +50,7 @@ import {
   TASK_KINDS,
   TASK_STATES,
   THING_KINDS,
+  THING_SHEET_CLAIMS,
   UPLOAD_PART_BYTES,
   UPLOAD_STATES,
   WORKER_CARD_STATUSES,
@@ -508,6 +510,9 @@ export const fileLine = z.object({
 export const filesReply = z.object({ files: z.array(fileLine), next: z.string().optional() });
 
 // C3. The sheets behind a dot.
+/** A cursor is text the screen only sends back and never reads. */
+export const OPAQUE_CURSOR = /^[A-Za-z0-9_.~-]{1,200}$/;
+const cursor = z.string().regex(OPAQUE_CURSOR);
 /** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
 export const piiSpans = z.array(piiSpan).max(500);
 const claimRef = z.object({
@@ -558,7 +563,9 @@ export const thingSheet = z.object({
     section_code: z.string(),
     kind: z.enum(THING_KINDS),
   }),
-  claims: z.array(claimRef),
+  claims: z.array(claimRef).max(THING_SHEET_CLAIMS),
+  /** Contract PR 3, change 6: the cursor for `GET things/:id/claims`, or null when the first page held every live fact. Sent by the job that builds the paging. */
+  claims_next: cursor.nullable().optional(),
   ties: z.array(
     z.object({ claim_id: id, relation: z.string(), other: z.object({ id, name: z.string() }) }),
   ),
@@ -623,6 +630,8 @@ export const recordSheet = z.object({
         pii: piiSpans.optional(),
       }),
     ),
+    /** Contract PR 3, change 6: the cursor for `GET records/:id/pages`, or null when the first page held every passage. Sent by the job that builds the paging. */
+    pages_next: cursor.nullable().optional(),
   }),
 });
 /** POST claims/:id/replace. */
@@ -803,10 +812,14 @@ export const queueLine = z.object({
     .nullable(),
   // Contract PR 2 (part 3): the clash group a clash item belongs to. Optional: B8 sends it.
   group_id: id.nullable().optional(),
+  // Contract PR 3, change 6 (and A2): a `clash` or `approve` item's older facts, copied from `payload.other_claim_ids` of the Sorter. Left out on other kinds.
+  other_claim_ids: z.array(id).max(5).optional(),
 });
 export const queueReply = z.object({
   items: z.array(queueLine),
   next: moment.nullable(),
+  /** Contract PR 3, change 6: the open items the same query pages through, `before` left aside (api.md, C7). Sent by the queue job. */
+  total: count.optional(),
   /** Contract PR 2: the id of the last item, so a page never skips items that share a millisecond. Send it back as `before_id`. */
   next_id: id.nullable().optional(),
 });
@@ -972,9 +985,6 @@ export const archiveReply = z.object({ brain: brainCard });
 /** A page size: a whole number from 1 to `max`, as a query string gives it. */
 const pageSize = (max: number, standard = max) =>
   z.coerce.number().int().min(1).max(max).default(standard);
-/** A cursor is text the screen only sends back and never reads. */
-export const OPAQUE_CURSOR = /^[A-Za-z0-9_.~-]{1,200}$/;
-const cursor = z.string().regex(OPAQUE_CURSOR);
 
 // Bekleyen (C7) as the query: the open items, newest first by created_at then id.
 export const queueQuery = z.object({
@@ -1358,3 +1368,25 @@ export const CHANGE_LINES_MAX = CHANGE_SET_MAX_LINES;
 export const removeReply = z.object({ change_set_id: id, task_id: id });
 /** POST files/:id/resort: a hint (an area code or a doc kind) for the Sorter to read the file again. */
 export const resortBody = z.object({ hint: z.string().trim().min(1).max(60) });
+
+// ---------- Phase 6: contract PR 3 (migrations 0024 to 0027) ----------
+// docs/contracts/api.md, "Phase 6: contract PR 3". Every field added to a reply that exists is optional.
+
+/** GET things/:id/claims?after=<cursor>&limit=<1..200>: the live facts of a thing after the sheet's first page (`claim_about_live`). */
+export const thingClaimsQuery = z.object({
+  after: cursor.optional(),
+  limit: pageSize(THING_SHEET_CLAIMS),
+});
+export const thingClaimsReply = z.object({
+  claims: z.array(claimRef).max(THING_SHEET_CLAIMS),
+  next: cursor.nullable(),
+});
+/** GET records/:id/pages?after=<cursor>&limit=<1..500>: the source's text after the sheet's first page (`passage_record_order`). */
+export const recordPagesQuery = z.object({
+  after: cursor.optional(),
+  limit: pageSize(RECORD_SHEET_FIRST),
+});
+export const recordPagesReply = z.object({
+  pages: recordSheet.shape.record.shape.pages,
+  next: cursor.nullable(),
+});

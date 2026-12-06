@@ -1,6 +1,18 @@
 // Contract PR 3 (task G6): the shapes this contract adds. One block for each change that has a shape.
 import { describe, expect, it } from "vitest";
-import { claimSheet, recordSheet } from "../src/index.js";
+import {
+  claimSheet,
+  queueLine,
+  queueReply,
+  RECORD_SHEET_FIRST,
+  recordPagesQuery,
+  recordPagesReply,
+  recordSheet,
+  THING_SHEET_CLAIMS,
+  thingClaimsQuery,
+  thingClaimsReply,
+  thingSheet,
+} from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 
@@ -75,5 +87,86 @@ describe("the sheets (change 5)", () => {
         },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("bounded reads of the sheets and the queue (change 6)", () => {
+  it("has the two first-page sizes", () => {
+    expect(THING_SHEET_CLAIMS).toBe(200);
+    expect(RECORD_SHEET_FIRST).toBe(500);
+  });
+  it("the rest of a thing's facts: a cursor and a limit of 1 to 200", () => {
+    expect(thingClaimsQuery.parse({})).toEqual({ limit: 200 });
+    expect(thingClaimsQuery.safeParse({ after: "abc.def", limit: "200" }).success).toBe(true);
+    expect(thingClaimsQuery.safeParse({ limit: "0" }).success).toBe(false);
+    expect(thingClaimsQuery.safeParse({ limit: "201" }).success).toBe(false);
+    expect(thingClaimsQuery.safeParse({ after: "has space" }).success).toBe(false);
+    expect(thingClaimsQuery.safeParse({ after: "x".repeat(201) }).success).toBe(false);
+    const one = { id: id(1), kind: "fact", short: "Örnek", trust: "checked" };
+    expect(thingClaimsReply.safeParse({ claims: [one], next: null }).success).toBe(true);
+    expect(thingClaimsReply.safeParse({ claims: Array(201).fill(one), next: null }).success).toBe(
+      false,
+    );
+  });
+  it("the rest of a source's text: a cursor and a limit of 1 to 500", () => {
+    expect(recordPagesQuery.parse({})).toEqual({ limit: 500 });
+    expect(recordPagesQuery.safeParse({ limit: "500" }).success).toBe(true);
+    expect(recordPagesQuery.safeParse({ limit: "0" }).success).toBe(false);
+    expect(recordPagesQuery.safeParse({ limit: "501" }).success).toBe(false);
+    expect(
+      recordPagesReply.safeParse({ pages: [{ page: 1, text: "Örnek" }], next: "a1" }).success,
+    ).toBe(true);
+    expect(recordPagesReply.safeParse({ pages: [], next: "bad cursor" }).success).toBe(false);
+  });
+  it("the sheets take their cursors as optional fields", () => {
+    const thing = {
+      thing: {
+        id: id(2),
+        name: "Örnek",
+        type_key: null,
+        type_label: null,
+        section_code: "B",
+        kind: "company",
+      },
+      claims: [],
+      ties: [],
+      open_questions: [],
+      report: null,
+    };
+    expect(thingSheet.safeParse(thing).success).toBe(true);
+    expect(thingSheet.safeParse({ ...thing, claims_next: "abc" }).success).toBe(true);
+    expect(thingSheet.safeParse({ ...thing, claims_next: null }).success).toBe(true);
+    expect(thingSheet.safeParse({ ...thing, claims_next: "bad cursor" }).success).toBe(false);
+    const rec = {
+      id: id(3),
+      title: "Örnek",
+      kind: "file",
+      state: "read",
+      url: null,
+      path: null,
+      doc_date: null,
+      claims: [],
+      pages: [],
+    };
+    expect(recordSheet.safeParse({ record: { ...rec, pages_next: "p9" } }).success).toBe(true);
+  });
+  it("the queue has a total, and a line may name the older facts of a clash", () => {
+    const line = {
+      id: id(4),
+      kind: "clash",
+      title: "Çelişki",
+      state: "open",
+      created_at: "2026-12-06T10:00:00.000Z",
+      brain: null,
+      points_at: null,
+    };
+    expect(queueLine.safeParse(line).success).toBe(true);
+    expect(queueLine.safeParse({ ...line, other_claim_ids: [id(5), id(6)] }).success).toBe(true);
+    expect(queueLine.safeParse({ ...line, other_claim_ids: Array(6).fill(id(5)) }).success).toBe(
+      false,
+    );
+    expect(queueReply.safeParse({ items: [line], next: null }).success).toBe(true);
+    expect(queueReply.safeParse({ items: [line], next: null, total: 53 }).success).toBe(true);
+    expect(queueReply.safeParse({ items: [], next: null, total: -1 }).success).toBe(false);
   });
 });

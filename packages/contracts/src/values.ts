@@ -688,3 +688,9 @@ export const RUBRIC_SAYS_MAX = 300;
 export const GRADE_WHY_MAX = 500;
 /** A grader's score for one item: 0 (not met), 1 (partly), 2 (met). */
 export const GRADE_SCORES = [0, 1, 2] as const;
+
+// ---------- Contract PR 3 (migrations 0024 to 0027) ----------
+/** The most live facts the first page of a thing sheet holds. The rest is read with `GET things/:id/claims`. */
+export const THING_SHEET_CLAIMS = 200;
+/** The most passages the first page of a source sheet holds (since the job that builds the paging). The rest is read with `GET records/:id/pages`. */
+export const RECORD_SHEET_FIRST = 500;

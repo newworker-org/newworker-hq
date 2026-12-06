@@ -2783,6 +2783,16 @@ select pg_temp.must_fail('p461 a file name with a control character is still ref
   $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000701', E'Örnek\nteklif.pdf', 1, 'one_call')$q$);
 rollback to savepoint probe_g6a;
 
+-- 6i-6. change 6 (0025): the keys of the bounded sheet and queue reads
+select pg_temp.same('p462 the five indexes of the sheet and queue reads stand, each on its table',
+  (select string_agg(tablename || '.' || indexname, ', ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('claim_to', 'claim_replaced_by', 'claim_about_live', 'passage_record_order', 'queue_open_unbrained')),
+  'claim.claim_about_live, claim.claim_replaced_by, claim.claim_to, passage.passage_record_order, queue_item.queue_open_unbrained');
+select pg_temp.same('p463 claim_to and claim_about_live are partial, on relations and on live facts',
+  (select string_agg(indexname || ':' || (regexp_replace(indexdef, '^.* WHERE ', '')), ' | ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('claim_to', 'claim_about_live')),
+  'claim_about_live:(state = ''live''::text) | claim_to:(kind = ''relation''::text)');
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
