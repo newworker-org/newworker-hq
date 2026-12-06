@@ -11,6 +11,7 @@ import { findIdentifiers } from "../src/model/finders.js";
 import { MaskFull, maskRequest, unmaskReply } from "../src/model/mask.js";
 import type { ModelReply, ModelRequest } from "../src/model/provider.js";
 import { readLoopCard } from "../src/work/card.js";
+import { searchResultBlock, sendPassages } from "../src/work/passages.js";
 import { reply } from "./support/model.js";
 
 const IBAN = "TR140000000123456789012345";
@@ -154,6 +155,58 @@ describe("maskRequest: every place a provider reads as text", () => {
     expect(() =>
       maskRequest(base({ messages: [{ role: "user", content: emails(PII_PLACEHOLDER_MAX + 1) }] })),
     ).toThrow(MaskFull);
+  });
+});
+
+describe("maskRequest: a value split across two neighbouring blocks", () => {
+  // A wrapped value, as a PDF gives it: the record service finds each whole (a line break is
+  // allowed between an IBAN's groups and a phone's), and the answerer cuts the body at every line.
+  const WRAPPED_IBAN = "TR14 0000 0001 2345\n6789 0123 45";
+  const WRAPPED_PHONE = "0528 123\n45 67";
+  const body =
+    `Örnek Ali hesabına ödeme bu hafta yapıldı. Ödeme yapılan banka hesabı ${WRAPPED_IBAN} Örnek Ali ` +
+    `adına açılmış vadesiz hesaptır. Örnek Can ile bu sabah görüşüldü, numarası ${WRAPPED_PHONE} ` +
+    "olarak yazıldı ve dönüşü bekleniyor.";
+  const sent = () =>
+    sendPassages([
+      {
+        id: "pid-wrap",
+        recordId: "rec",
+        recordTitle: "Örnek belge.pdf",
+        recordDate: "2026-05-04",
+        body,
+        anchors: ["a"],
+        score: 1,
+      },
+    ]);
+
+  it("masks the whole value, keeps every block in its place, and puts the value back whole", () => {
+    const p = sent()[0];
+    if (!p) throw new Error("no passage");
+    // The answerer's own split cuts both values in two: neither half is a value on its own.
+    expect(p.blocks.some((b) => b.includes(WRAPPED_IBAN))).toBe(false);
+    expect(p.blocks.some((b) => b.includes(WRAPPED_PHONE))).toBe(false);
+    for (const b of p.blocks) expect(findIdentifiers(b)).toEqual([]);
+
+    const block = searchResultBlock(p);
+    const { request, back } = maskRequest(
+      base({ messages: [{ role: "user", content: [block, { type: "text", text: "Soru?" }] }] }),
+    );
+    const masked = JSON.stringify(request);
+    for (const group of ["0001", "2345", "6789", "0123", "0528", "45 67"]) {
+      expect(masked).not.toContain(group);
+    }
+    const out = ((request.messages[0]?.content ?? []) as unknown as (typeof block)[])[0];
+    expect(out?.content.length).toBe(block.content.length);
+    expect(out?.citations).toEqual({ enabled: true });
+    expect(out?.source).toBe(block.source);
+    expect(back.get("[[iban-1]]")).toBe(WRAPPED_IBAN);
+    expect(back.get("[[phone-1]]")).toBe(WRAPPED_PHONE);
+    // The placeholder stands in the block where the value starts; the next block lost the rest.
+    const texts = out?.content.map((t) => t.text) ?? [];
+    const at = texts.findIndex((t) => t.includes("[[iban-1]]"));
+    expect(texts[at]).toMatch(/hesabı \[\[iban-1\]\]$/);
+    expect(texts[at + 1]).toMatch(/^ Örnek Ali adına açılmış vadesiz hesaptır\./);
   });
 });
 
