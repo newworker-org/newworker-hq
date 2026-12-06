@@ -12,7 +12,7 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { stepWords, workerWord } from "../ui/words.js";
 import type { LiveStep } from "./liveFeed.js";
-import { isWaitNote, RUNNING_MS, waitOf } from "./wait.js";
+import { isWaitNote, RUNNING_MS, type Wait, waitOf } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
 import { ZoneButton } from "./ZoneButton.js";
 
@@ -91,18 +91,21 @@ export function Deck({
   steps,
   now = Date.now(),
   failed = null,
+  wait,
 }: {
   steps: readonly LiveStep[];
   now?: number;
   /** Why the last ask of the feed failed, or null. */
   failed?: unknown;
+  /** The strip's own answer, so both name one reason; worked out here when the deck stands alone. */
+  wait?: Pick<Wait, "reason">;
 }) {
   const [tab, setTab] = useState<Tab>("now");
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const working = workingNow(steps, now);
   const stops = stopped(steps);
-  const { reason } = waitOf(steps, now, failed);
+  const reason = (wait ?? waitOf(steps, now, failed)).reason;
   const count: Record<Tab, number | null> = { now: working.length, stops: null };
   const move = (event: KeyboardEvent) => {
     const at = TABS.findIndex(([key]) => key === tab);
@@ -182,7 +185,13 @@ export function Deck({
       >
         {tab === "now" &&
           (rows(working) ??
-            empty("Şu an çalışan bir iş yok.", reason ? waitingWords(reason) : undefined))}
+            // Offline the strip already says the lost line, and "no work" is a claim the screen cannot know.
+            (reason === "offline"
+              ? empty(waitingWords("offline"))
+              : empty(
+                  "Şu an çalışan bir iş yok.",
+                  reason ? waitingWords(reason) : undefined,
+                )))}
         {tab === "stops" && (rows(stops, true) ?? empty("Durmuş ya da olmamış bir iş yok."))}
       </div>
     </div>

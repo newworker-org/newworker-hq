@@ -105,9 +105,11 @@ describe("the deck", () => {
     expect(document.querySelectorAll("li").length).toBe(0);
   });
 
-  it("an offline feed says so under Şimdi", () => {
-    render(<Deck steps={[]} now={NOW} failed="network" />);
-    expect(document.body.textContent).toContain("Bağlantı yok, yeniden deniyor.");
+  it("an offline feed with no fresh rows says only the lost line under Şimdi", () => {
+    render(<Deck steps={[work(60_000)]} now={NOW} failed="network" />);
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Bağlantı yok, yeniden deniyor.");
+    expect(text).not.toContain("Şu an çalışan bir iş yok.");
   });
 });
 
@@ -136,6 +138,31 @@ describe("the strip", () => {
     );
     expect(square().className).not.toContain("live-blink");
     expect(screen.getByRole("button", { name: "Canlı şerit: sırada" })).toBeTruthy();
+  });
+
+  it("inside a Brain the reason is that Brain's own, not another Brain's newer note", async () => {
+    at(10);
+    const stamp = (sec: number) => new Date(2026, 10, 27, 14, 0, sec).toISOString();
+    open(
+      "/brains/ornek-danismanlik",
+      feed(
+        note(0, "cap", { brain_slug: "ornek-baska", at: stamp(8) }),
+        note(0, "model_down", { brain_slug: "ornek-danismanlik", at: stamp(2) }),
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(strip().querySelector("p[aria-live]")?.textContent).toBe("Sırada: model bekleniyor."),
+    );
+  });
+
+  it("a Brain with no note of its own names no reason, whatever another Brain waits for", async () => {
+    at(10);
+    open(
+      "/brains/ornek-danismanlik",
+      feed(note(0, "cap", { brain_slug: "ornek-baska", at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })),
+    );
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Canlı şerit: sakin" })).toBeTruthy());
+    expect(strip().querySelector("p[aria-live]")?.textContent).not.toContain("Sırada");
   });
 
   it("a fresh step blinks, and shows the step, not a note", async () => {
