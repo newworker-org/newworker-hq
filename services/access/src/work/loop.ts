@@ -272,8 +272,8 @@ const WAIT_WORDS = {
 } as const;
 
 /**
- * Task A3A: the loop says why work waits. One note (kind "note", verb "skipped", state "skipped", the reason) on one task
- * that waits for that reason, at most once for each reason in WAIT_NOTE_MS, so the live strip can say "Sırada" and why
+ * Task A3A: the loop says why work waits. One note for each Brain (kind "note", verb "skipped", state "skipped", the reason) on one task
+ * that waits for that reason, at most once for each reason in each Brain in WAIT_NOTE_MS, so the live strip can say "Sırada" and why
  * instead of a mark that blinks for good. For "model_down" and "cap" the task is the oldest due task of a worker that
  * calls a model (`workers`); for "no_room" it is `task`, a follow-up the month has no room for. The task is not taken,
  * not leased and not changed. No task: no note. Never throws: a failure is logged.
@@ -284,25 +284,57 @@ export async function waitNotes(
     clock: Clock;
     log: (line: string) => void;
   },
-  input: { reason: keyof typeof WAIT_WORDS; workers: string[]; task?: string },
+  input: { reason: keyof typeof WAIT_WORDS; workers: string[]; tasks?: string[] },
 ): Promise<boolean> {
   try {
     const now = deps.clock.now();
     const last = waitLast.get(deps.data) ?? new Map<string, number>();
     waitLast.set(deps.data, last);
-    if (now.getTime() - (last.get(input.reason) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) {
-      return false;
-    }
-    let task: { id: string; worker: string } | null = null;
+    let tasks: { id: string; worker: string; brainId: string }[] = [];
     if (input.reason === "no_room") {
-      const worker = input.task ? await deps.data.taskWorker(input.task) : null;
-      task = input.task && worker ? { id: input.task, worker } : null;
+      for (const id of input.tasks ?? []) {
+        const t = await deps.data.taskWorker(id);
+        if (t) tasks.push({ id, ...t });
+      }
     } else {
-      task = await deps.data.dueModelTask(input.workers);
+      tasks = await deps.data.dueModelTask(input.workers);
     }
-    if (!task) return false;
-    last.set(input.reason, now.getTime());
-    await deps.data.writeStep({
+    // One note for each reason in each Brain, on that Brain's own task: no Brain's note is read by another.
+    const seen = new Set<string>();
+    let wrote = false;
+    for (const task of tasks) {
+      if (seen.has(task.brainId)) continue;
+      seen.add(task.brainId);
+      const key = `${input.reason}:${task.brainId}`;
+      if (now.getTime() - (last.get(key) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) continue;
+      try {
+        await writeNote(deps.data, task, input.reason, now);
+        // Set after the write: a failed write is tried again on the next tick.
+        last.set(key, now.getTime());
+        wrote = true;
+      } catch (cause) {
+        deps.log(
+          `waiting note failed, the next tick tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      }
+    }
+    return wrote;
+  } catch (cause) {
+    deps.log(
+      `waiting note failed, the next tick tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    return false;
+  }
+}
+
+async function writeNote(
+  data: Pick<Data, "writeStep">,
+  task: { id: string; worker: string },
+  reason: keyof typeof WAIT_WORDS,
+  now: Date,
+): Promise<void> {
+  {
+    await data.writeStep({
       taskId: task.id,
       worker: task.worker,
       workerVersion: null,
@@ -318,16 +350,10 @@ export async function waitNotes(
       tokensCacheWrite1h: null,
       costUsd: "0",
       ms: null,
-      error: WAIT_WORDS[input.reason],
+      error: WAIT_WORDS[reason],
       message: null,
       at: now,
-      reason: input.reason satisfies ReasonCode,
+      reason: reason satisfies ReasonCode,
     });
-    return true;
-  } catch (cause) {
-    deps.log(
-      `waiting note failed, the next tick tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
-    );
-    return false;
   }
 }

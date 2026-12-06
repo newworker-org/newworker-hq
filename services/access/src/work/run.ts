@@ -435,10 +435,13 @@ export async function tick(
   // Work that waits says why: after an idle tick, or one that could take only the tasks that need no model.
   if (!only && (!ran || free.length < all.length)) {
     const modelWorkers = all.filter((w) => !free.includes(w));
-    const waiting = round?.kind === "done" ? (round.waiting[0]?.task ?? null) : null;
+    const waiting = round?.kind === "done" ? round.waiting.map((w) => w.task) : [];
     if (deps.modelOff) await waitNotes(deps, { reason: deps.modelOff, workers: modelWorkers });
     if (reached !== null) await waitNotes(deps, { reason: "cap", workers: modelWorkers });
-    if (waiting !== null) await waitNotes(deps, { reason: "no_room", workers: [], task: waiting });
+    // With the model off the one true reason is model_down: follow-ups the month has no room for are only so
+    // because funding reserves room while nobody spends.
+    if (waiting.length > 0 && !deps.modelOff)
+      await waitNotes(deps, { reason: "no_room", workers: [], tasks: waiting });
   }
   if (ran) return ran;
   return reached === null ? { kind: "idle" } : { kind: "idle", why: reached };

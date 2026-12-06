@@ -180,13 +180,13 @@ describe("the loop with no model key (A3A)", () => {
     const reader = await queued(b.id, worker);
     const set = await work(h.pool, (tx) => removeFile(tx, b.slug, rec, me));
     const lines: string[] = [];
+    // The loop of the command starts with no key and only for the handler of its own model worker, so it takes
+    // no other test's change-apply task (this database is shared).
     const code = await workRun(
       { ACCESS_DATABASE_URL: ACCESS_URL },
       ["--until-idle"],
       (l) => lines.push(l),
-      {
-        handlers: { "change-apply": changeApplyHandler(data), [worker]: never },
-      },
+      { handlers: { [worker]: never } },
     );
     expect(code).toBe(0);
     expect(
@@ -194,6 +194,20 @@ describe("the loop with no model key (A3A)", () => {
         (l) => l.startsWith("No model key (") && l.includes("only workers that call no model run"),
       ),
     ).toBe(true);
+    // The change set is applied by the loop's own tick on this Brain's task alone, with no key.
+    const mine = await asOwner<{ id: string }>(
+      "select id::text from task where brain_id = $1 and worker = 'change-apply' and state = 'queued'",
+      [b.id],
+    );
+    expect(mine).toHaveLength(1);
+    const done = await tick(
+      deps(worker, new TestClock(), {
+        modelOff: "model_down",
+        handlers: { "change-apply": changeApplyHandler(data), [worker]: never },
+      }),
+      mine[0]?.id,
+    );
+    expect(done.kind).toBe("ran");
     const state = await asOwner<{ state: string }>(
       "select state from change_set where id = $1",
       [set.change_set_id],
@@ -338,6 +352,77 @@ describe("the loop with no model key (A3A)", () => {
       reason: "no_room",
       error: "waiting: the month has no room",
     });
+  }, 30_000);
+
+  it("two Brains with waiting model work each get their own note, and neither sees the other's", async () => {
+    const one = await brain();
+    const two = await brain();
+    const worker = await modelWorker();
+    const t1 = await queued(one.id, worker);
+    const t1b = await queued(one.id, worker);
+    const t2 = await queued(two.id, worker);
+    const clock = new TestClock();
+    const d = deps(worker, clock, { modelOff: "model_down" });
+    await tick(d);
+    const n1 = (await stepsOf(t1)).filter((s) => s.kind === "note");
+    const n2 = (await stepsOf(t2)).filter((s) => s.kind === "note");
+    expect(n1).toHaveLength(1);
+    expect(n2).toHaveLength(1);
+    expect(n1[0]).toMatchObject({ ...NOTE, reason: "model_down" });
+    expect(n2[0]).toMatchObject({ ...NOTE, reason: "model_down" });
+    expect(await stepsOf(t1b)).toHaveLength(0);
+    // Each note stands in its own Brain only.
+    const brains = await asOwner<{ task_id: string; brain_id: string }>(
+      "select task_id::text, brain_id::text from run_step where task_id = any($1::uuid[]) and kind = 'note'",
+      [[t1, t1b, t2]],
+    );
+    expect(brains.find((r) => r.task_id === t1)?.brain_id).toBe(one.id);
+    expect(brains.find((r) => r.task_id === t2)?.brain_id).toBe(two.id);
+    // A second tick within 5 minutes writes none in either; after them, one more in each.
+    await tick(d);
+    expect(await stepsOf(t1)).toHaveLength(1);
+    expect(await stepsOf(t2)).toHaveLength(1);
+    clock.move(WAIT_NOTE_MS + 1000);
+    await tick(d);
+    expect(await stepsOf(t1)).toHaveLength(2);
+    expect(await stepsOf(t2)).toHaveLength(2);
+  }, 60_000);
+
+  it("with the model off a no_room follow-up gets no note: the true reason is model_down", async () => {
+    const b = await brain();
+    const worker = await modelWorker();
+    const t = await queued(b.id, worker);
+    const none = {
+      ...data,
+      fundFollowUps: async () => ({
+        kind: "done" as const,
+        funded: [],
+        waiting: [{ task: t, why: "month" as const }],
+      }),
+    } as Data;
+    await tick({ ...deps(worker, new TestClock(), { modelOff: "model_down" }), data: none });
+    const notes = await stepsOf(t);
+    expect(notes.map((n) => n.reason)).toEqual(["model_down"]);
+  }, 30_000);
+
+  it("a note that could not be written is tried again on the next tick", async () => {
+    const b = await brain();
+    const worker = await modelWorker();
+    const t = await queued(b.id, worker);
+    let fail = true;
+    const flaky = {
+      ...data,
+      writeStep: async (...a: Parameters<Data["writeStep"]>) => {
+        if (fail) throw new Error("lock timeout");
+        return data.writeStep(...a);
+      },
+    } as Data;
+    const d = { ...deps(worker, new TestClock(), { modelOff: "model_down" }), data: flaky };
+    await tick(d);
+    expect(await stepsOf(t)).toHaveLength(0);
+    fail = false;
+    await tick(d);
+    expect(await stepsOf(t)).toHaveLength(1);
   }, 30_000);
 
   it("GET /api/live sends the reason of a note, null on older steps", async () => {
