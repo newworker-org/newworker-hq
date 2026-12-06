@@ -52,7 +52,7 @@ export function FactSheet({
       <h3 className="sr-only">{claim.short}</h3>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-num text-grey-5">
         <span className="inline-flex items-center gap-1.5 text-grey-6">
-          <TrustMark trust={claim.trust} word={trustWord} />
+          <TrustMark trust={claim.trust} word={trustWord === WORDS.edited ? "" : undefined} />
           {trustWord}
         </span>
         {state !== undefined && <b className="font-medium text-paper">{state}</b>}
