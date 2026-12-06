@@ -12,7 +12,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import DependencyError
 from reader_checks import check_result
 
-from record_service.reader import ReadResult, read_file
+from record_service.reader import ReadResult, count_pages, read_file
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -75,6 +75,49 @@ def test_a_passage_never_crosses_a_page(tmp_path: Path) -> None:
     line = "Örnek cümle sayfa sonunda bitmiyor ve bir sonraki sayfada devam"
     found = read(tmp_path, build_pdf([[Line(line)], [Line("ediyor. Yeni cümle.")]]))
     assert [(p.page, p.body) for p in found.passages] == [(1, line), (2, "ediyor. Yeni cümle.")]
+
+
+def test_every_passage_says_where_it_stands_on_its_page(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf(REPORT))
+    starts = {page.number: page.start_char for page in found.pages}
+    assert len(found.passages) == 3
+    for passage in found.passages:
+        # The page it starts on, and its place in that page's text, in characters.
+        assert passage.page_char == passage.start_char - starts[passage.page or 0]
+        assert (
+            found.pages[(passage.page or 1) - 1]
+            .text[passage.page_char or 0 :]
+            .startswith(passage.body)
+        )
+        assert passage.page_last is None  # a passage never crosses a page (see above)
+    assert [p.page for p in found.passages] == [1, 2, 3]
+
+
+def test_a_passage_that_runs_onto_the_next_page_names_its_last_page() -> None:
+    from record_service.reader.passages import stand
+    from record_service.reader.result import Page, Passage
+
+    # Three pages joined by a blank line: "aaaa", "bbbb", "cccc".
+    text = "aaaa\n\nbbbb\n\ncccc"
+    pages = (Page(1, "aaaa", 0, 4), Page(2, "bbbb", 6, 10), Page(3, "cccc", 12, 16))
+    runs = stand(Passage(1, 2, 8, text[2:8], "x"), pages)  # from page 1 into page 2
+    assert (runs.page, runs.page_last, runs.page_char) == (1, 2, 2)
+    last = stand(Passage(2, 8, 14, text[8:14], "x"), pages)  # from page 2 into page 3
+    assert (last.page, last.page_last, last.page_char) == (2, 3, 2)
+    whole = stand(Passage(2, 6, 10, text[6:10], "x"), pages)  # inside page 2
+    assert (whole.page, whole.page_last, whole.page_char) == (2, None, 0)
+    # An empty page between has no width: the passage ends on the page that holds its last letter.
+    gap = (Page(1, "aaaa", 0, 4), Page(2, "", 6, 6), Page(3, "cccc", 6, 10))
+    over = stand(Passage(1, 2, 9, "x" * 7, "x"), gap)
+    assert (over.page_last, over.page_char) == (3, 2)
+
+
+def test_a_file_with_no_pages_names_no_page(tmp_path: Path) -> None:
+    path = tmp_path / "örnek.txt"
+    path.write_text("Örnek cümle bir. Örnek cümle iki.\n", encoding="utf-8")
+    found = read_file(path)
+    assert found.passages
+    assert {(p.page, p.page_last, p.page_char) for p in found.passages} == {(None, None, None)}
 
 
 def test_a_page_with_only_a_picture_is_listed_for_text_recognition(tmp_path: Path) -> None:
@@ -636,3 +679,76 @@ def test_a_run_without_made_up_spaces_lends_its_step_to_nobody(tmp_path: Path) -
     # With made-up spaces in the long run ("2026" spaced wide), "ÖZE" is joined.
     data = build_chrome_pdf(["2026\x0bÖZE"], letter_spacing=0.3, **LABEL)
     assert read(tmp_path, data).text == "2026 ÖZE"
+
+
+# ---------- a range of pages, and the count ----------
+
+
+def numbered(count: int) -> bytes:
+    return build_pdf(
+        [
+            [Line(f"Sayfa {i}", size=15), Line(f"Örnek cümle sayfa {i} için yazıldı.")]
+            for i in range(1, count + 1)
+        ]
+    )
+
+
+def test_a_range_of_pages_is_read_with_the_numbers_it_has_in_the_whole_file(tmp_path: Path) -> None:
+    path = tmp_path / "uzun.pdf"
+    path.write_bytes(numbered(7))
+    found = read_file(path, pages=(3, 5))
+    check_range(found, 3, 5)
+    assert found.state == "parsed" and found.pages_count == 3
+    assert [page.number for page in found.pages] == [3, 4, 5]
+    assert [p.page for p in found.passages] == [3, 4, 5]
+    assert "sayfa 4 için" in found.text and "sayfa 2 için" not in found.text
+    assert "sayfa 6 için" not in found.text
+    # The same hash as the whole file: the part is checked against the file it came from.
+    assert found.sha256 == read_file(path).sha256
+    # A range that runs past the end is cut to it.
+    assert [page.number for page in read_file(path, pages=(6, 50)).pages] == [6, 7]
+
+
+def check_range(found: ReadResult, first: int, last: int) -> None:
+    """The promises of check_result, for pages that start at `first`."""
+    assert found.text == "\n\n".join(page.text for page in found.pages)
+    for passage in found.passages:
+        assert found.text[passage.start_char : passage.end_char] == passage.body
+        assert first <= (passage.page or 0) <= last
+
+
+def test_a_range_past_the_end_of_the_file_is_damaged(tmp_path: Path) -> None:
+    path = tmp_path / "kısa.pdf"
+    path.write_bytes(numbered(3))
+    found = read_file(path, pages=(4, 10))
+    assert found.state == "skipped" and (found.reason or "").startswith("damaged:")
+
+
+def test_a_range_of_a_file_that_is_not_a_pdf_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "örnek.txt"
+    path.write_text("Örnek cümle.\n", encoding="utf-8")
+    found = read_file(path, pages=(1, 2))
+    assert found.state == "skipped" and (found.reason or "").startswith("a kind we do not read")
+
+
+def test_the_page_count_comes_with_the_hash_and_no_text(tmp_path: Path) -> None:
+    path = tmp_path / "uzun.pdf"
+    path.write_bytes(numbered(120))
+    counted = count_pages(path)
+    assert (counted.pages_count, counted.mime) == (120, "application/pdf")
+    assert counted.sha256 == read_file(path, pages=(1, 1)).sha256
+    assert counted.bytes == path.stat().st_size
+
+
+def test_a_file_that_is_not_a_pdf_the_reader_can_open_counts_no_pages(tmp_path: Path) -> None:
+    text = tmp_path / "örnek.txt"
+    text.write_text("Örnek cümle.\n", encoding="utf-8")
+    assert count_pages(text).pages_count == 0 and count_pages(text).mime == "text/plain"
+    damaged = tmp_path / "bozuk.pdf"
+    damaged.write_bytes(b"%PDF-1.7\nnot really")
+    assert count_pages(damaged).pages_count == 0
+    assert count_pages(damaged).sha256 is not None
+    empty = tmp_path / "boş.pdf"
+    empty.write_bytes(b"")
+    assert count_pages(empty).pages_count == 0 and count_pages(empty).sha256 is None
+    assert count_pages(tmp_path / "yok.pdf").pages_count == 0
