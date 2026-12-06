@@ -47,7 +47,7 @@ instructions: |
 
   How to write a query:
   - Use the company's full legal name as written on its card, or its name with a word that tells
-    it apart ("IDEMA Global", not "IDEMA"). One topic in a query. Few proper nouns.
+    it apart ("Örnek Global", not "Örnek"). One topic in a query. Few proper nouns.
   - Write in the language of the source you expect: Turkish for Turkish filings, registries, job
     posts and press (lang tr, country tr); English or the local language for a foreign office,
     partner or regulator (set lang and country to match).

@@ -528,14 +528,14 @@ LABEL: dict[str, Any] = {"mono": True, "size": 10.5}
 
 def test_a_letter_spaced_heading_as_on_the_covers_comes_out_whole(tmp_path: Path) -> None:
     # Spacing of 0.12: pypdf makes up a space only before the Turkish letters ("Ö RNEK İ ÇİN").
-    lines = ["ÖRNEK İÇİN", "MUSE İSTANBUL İÇİN HAZIRLANDI"]
+    lines = ["ÖRNEK İÇİN", "DERE İSTANBUL İÇİN HAZIRLANDI"]
     found = read(tmp_path, build_chrome_pdf(lines, letter_spacing=0.12, **LABEL))
     assert found.text.splitlines() == lines
 
 
 def test_a_letter_spaced_heading_as_on_the_web_pages_comes_out_whole(tmp_path: Path) -> None:
     # Spacing of 0.3: pypdf makes up a space between every two letters ("Ö R N E K  İ Çİ N").
-    lines = ["ÖRNEK İÇİN", "MUSE İSTANBUL"]
+    lines = ["ÖRNEK İÇİN", "DERE İSTANBUL"]
     for one_object in (False, True):
         data = build_chrome_pdf(lines, letter_spacing=0.3, one_object=one_object, **LABEL)
         assert read(tmp_path, data).text.splitlines() == lines
@@ -616,28 +616,28 @@ def test_a_made_up_space_at_the_end_of_a_piece_goes_when_the_next_piece_continue
 ):
     from record_service.reader.formats.pdf import _close_runs, _Part
 
-    # "MU" ends with a made-up space, "SE" begins with one: one gap, two spaces, step 7.
-    first = _Part("MU ", _chunks("MU", start=0, step=7), end_space=True)
-    second = _Part(" SE", _chunks("SE", start=14, step=7, space=True))
+    # "DE" ends with a made-up space, "RE" begins with one: one gap, two spaces, step 7.
+    first = _Part("DE ", _chunks("DE", start=0, step=7), end_space=True)
+    second = _Part(" RE", _chunks("RE", start=14, step=7, space=True))
     _close_runs([first, second])
-    assert first.written() + second.written() == "MUSE"
+    assert first.written() + second.written() == "DERE"
 
 
 def test_a_step_that_changes_size_or_baseline_is_not_compared() -> None:
     from record_service.reader.formats.pdf import _Chunk, _close_runs, _Part
 
     def part(**move: float) -> list[_Part]:
-        chunks = _chunks("MUS", start=0, step=7)
+        chunks = _chunks("DER", start=0, step=7)
         chunks.append(
             _Chunk("E", 21 + move.get("x", 0), move.get("y", 0), move.get("h", 10), True, 0.6, 0.6)
         )
-        return [_Part(" ".join("MUS"), chunks[:3]), _Part(" E", chunks[3:])]
+        return [_Part(" ".join("DER"), chunks[:3]), _Part(" E", chunks[3:])]
 
     for move in ({}, {"y": 2.0}, {"h": 12.0}):
         parts = part(**move)
         _close_runs(parts)
         joined = "".join(item.written() for item in parts)
-        assert joined == ("MUSE" if not move else "MUS E"), move
+        assert joined == ("DERE" if not move else "DER E"), move
 
 
 def test_letters_drawn_almost_on_top_of_each_other_are_not_letter_spacing() -> None:
@@ -647,11 +647,11 @@ def test_letters_drawn_almost_on_top_of_each_other_are_not_letter_spacing() -> N
     for step in (1.0, 20.0):
         chunks = [
             _Chunk(char, number * step, 0.0, 10.0, number > 0, 0.6, 0.6)
-            for number, char in enumerate("MUSE")
+            for number, char in enumerate("DERE")
         ]
-        part = _Part("M U S E", chunks)
+        part = _Part("D E R E", chunks)
         _close_runs([part])
-        assert part.written() == "M U S E", step
+        assert part.written() == "D E R E", step
 
 
 def test_one_letter_words_at_a_gap_of_a_space_or_more_stay_apart(tmp_path: Path) -> None:
