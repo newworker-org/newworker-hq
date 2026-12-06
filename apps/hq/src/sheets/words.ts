@@ -1,0 +1,139 @@
+// The fixed words of the three sheets (thing, bilgi, source) and the fix form, in one place.
+// Plain Turkish (design/README.md, 1). A word the contract sends as a code is said here.
+
+import type { ClaimKind, ClaimState, ClaimTrust, RecordState } from "./types.js";
+
+/** The sheets show at most this many rows of a group before "Tümü". */
+export const FIRST_ROWS = 7;
+/** The service sends at most this many bilgi of a thing (contract request 2 asks for the rest). */
+export const THING_SHEET_CLAIMS = 200;
+/** A text block is cut after this many lines (design 1). */
+export const CUT_LINES = 3;
+/** The short line of a bilgi is at most this long (replaceBody). */
+export const SHORT_MAX = 48;
+
+/** What a kind of bilgi is called as a group heading. */
+export const KIND_GROUP: Record<ClaimKind, string> = {
+  fact: "Bilgiler",
+  quote: "Alıntılar",
+  signal: "İşaretler",
+  guess: "Tahminler",
+  idea: "Fikirler",
+  gap: "Eksikler",
+  need: "İhtiyaçlar",
+  ask: "İstekler",
+  promise: "Verilen sözler",
+  objection: "İtirazlar",
+  decision: "Kararlar",
+  lesson: "Dersler",
+  wish: "Dilekler",
+  relation: "Bağlar",
+};
+
+export const TRUST_WORD: Record<ClaimTrust, string> = {
+  draft: "Onaysız",
+  checked: "Denetlendi",
+  confirmed: "Onaylı",
+};
+
+/** Said only when a bilgi is not live. */
+export const STATE_WORD: Partial<Record<ClaimState, string>> = {
+  proposed: "Önerildi",
+  closed: "Kapandı",
+  superseded: "Eskidi",
+  rejected: "Reddedildi",
+};
+
+export const VERDICT_WORD = {
+  holds: "Denetçi: tutuyor",
+  broken: "Denetçi: tutmuyor",
+  not_sure: "Denetçi: emin değil",
+} as const;
+
+export const RECORD_STATE_WORD: Record<RecordState, string> = {
+  received: "Geldi",
+  parsed: "Metne çevrildi",
+  needs_ocr: "Taranmış, okunamadı",
+  sorted: "Ayrıldı",
+  read: "Anlaşıldı",
+  needs_you: "Sizi bekliyor",
+  skipped: "Atlandı",
+  failed: "Olmadı",
+};
+
+export const WORDS = {
+  loading: "Yükleniyor.",
+  gone: "Bu sayfa bulunamadı. Silinmiş ya da görmeye izniniz olmayabilir.",
+  count: (n: number) => `${n.toLocaleString("tr-TR")} bilgi`,
+  firstOnly: (n: number) => `ilk ${n.toLocaleString("tr-TR")} gösteriliyor`,
+  empty: "Bu konuda henüz bilgi yok.",
+  all: (n: number) => `Tümü (${n.toLocaleString("tr-TR")})`,
+  fewer: "Daha az",
+  ties: "Bağlı olduğu",
+  gaps: "Boşluklar",
+  latestReport: "Son rapor",
+  readAll: "Tümünü oku",
+  readLess: "Kısalt",
+  trueDuring: "Geçerli olduğu dönem",
+  until: "bugüne kadar",
+  noDates: "Dönemi belirtilmemiş",
+  to: "–",
+  source: "Kaynak",
+  quote: "Alıntı",
+  around: "Çevresindeki metin",
+  page: (p: number, last?: number | null) =>
+    last != null && last > p ? `s. ${p} – ${last}` : `s. ${p}`,
+  marks: (n: number) => `${n.toLocaleString("tr-TR")} işaret`,
+  fix: "Düzelt",
+  edited: "Elle düzeltildi",
+  old: "eskisi",
+  restsOn: "Dayandığı bilgiler",
+  noPassage: "Bu bilginin kaynakta tuttuğu bir yer yok.",
+  pages: "Metin",
+  noText: "Bu kayıtta okunmuş metin yok.",
+  textCut: "Metnin başı gösteriliyor; kayıt daha uzun.",
+  claimsOf: "Bu kayda dayanan bilgiler",
+  kind: "Tür",
+  date: "Tarih",
+  place: "Yer",
+  state: "Durum",
+  noClaims: "Bu kayda dayanan bilgi yok.",
+  openThing: "Konuyu aç",
+};
+
+/** The form. */
+export const FORM = {
+  title: "Bilgiyi düzelt",
+  body: "Bilgi",
+  short: "Kısa hali",
+  shortCount: (n: number) => `${n} / ${SHORT_MAX}`,
+  from: "Başlangıç günü",
+  to: "Bitiş günü",
+  save: "Kaydet",
+  saving: "Kaydediliyor",
+  cancel: "Vazgeç",
+  nothing: "Değiştirdiğiniz bir şey yok.",
+  rule: "Eskisi silinmez; yenisi onun yerine geçer.",
+  badDates: "Bitiş günü başlangıçtan önce olamaz.",
+  tooLong: "Kısa hali 48 karakteri geçemez.",
+  refused: {
+    bad_request: "Bu bilgi artık güncel değil; sayfayı yenileyin.",
+    brain_archived: "Bu Beyin arşivde; düzeltilemez.",
+    not_found: "Bu bilgi bulunamadı; sayfayı yenileyin.",
+    cross_site: "Bu istek reddedildi; sayfayı yenileyip yeniden deneyin.",
+    offline: "Çevrimdışısınız. Yazdığınız duruyor.",
+  } as Record<string, string>,
+  other: "Kaydedilemedi. Yazdığınız duruyor; yeniden deneyin.",
+};
+
+/** "2026-03-05" as "05.03.2026" (a call: the Turkish way of writing a day). */
+export function dayWords(day: string): string {
+  const [y, m, d] = day.split("-");
+  return `${d}.${m}.${y}`;
+}
+
+/** The period a bilgi was true: "05.03.2026 – bugüne kadar". */
+export function period(from: string | null, to: string | null): string {
+  if (from === null && to === null) return WORDS.noDates;
+  return `${from === null ? "" : dayWords(from)} ${WORDS.to} ${to === null ? WORDS.until : dayWords(to)}`.trim();
+}

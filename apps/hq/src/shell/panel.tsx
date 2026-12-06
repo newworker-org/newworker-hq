@@ -16,7 +16,12 @@ export type PanelPayloads = {
   /** The typed question. The conversation itself is built in A1. */
   conversation: { text: string };
   /** A fact (bilgi), by its Brain and its id (C3: GET claims/:id). */
-  fact: { slug: string; id: string };
+  fact: {
+    slug: string;
+    id: string;
+    /** B4B: set when a hand fix just wrote this bilgi; the id of the one it replaced. */
+    replaces?: string;
+  };
   /** A thing, as a dot on the Map opens it (GET things/:id). */
   thing: {
     slug: string;

@@ -1,0 +1,124 @@
+// The sheet of one bilgi: the words, when it was true, how far it is trusted, and the exact
+// source lines it stands on. The one main action is Düzelt (the fix by hand). GET claims/:id (C3).
+
+import { useState } from "react";
+import { brainQuery, claimQuery, useAsked } from "../api/queries.js";
+import { KIND_WORDS } from "../ask/format.js";
+import { usePanel } from "../shell/panel.js";
+import { button } from "../ui/bits.js";
+import { FixForm } from "./FixForm.js";
+import { Cut, label, TrustMark, Waiting } from "./parts.js";
+import { period, STATE_WORD, TRUST_WORD, VERDICT_WORD, WORDS } from "./words.js";
+
+export function FactSheet({
+  slug,
+  id,
+  replaces,
+}: {
+  slug: string;
+  id: string;
+  /** Set when this bilgi was just written by a fix: the one it replaced. */
+  replaces?: string;
+}) {
+  const panel = usePanel();
+  const asked = useAsked(claimQuery(slug, id));
+  const archived = useAsked(brainQuery(slug)).data?.brain.state === "archived";
+  const [fixing, setFixing] = useState(false);
+  const claim = asked.data?.claim;
+  if (claim === undefined) return <Waiting asked={asked} />;
+
+  const state = STATE_WORD[claim.state];
+  const { passage, source } = claim;
+  const canFix = claim.state === "live" && !archived;
+
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-num text-grey-5">
+        <span className="inline-flex items-center gap-1.5 text-grey-6">
+          <TrustMark trust={claim.trust} />
+          {TRUST_WORD[claim.trust]}
+        </span>
+        {state !== undefined && <b className="font-medium text-paper">{state}</b>}
+        {replaces !== undefined && (
+          <>
+            <b className="font-medium text-paper">{WORDS.edited}</b>
+            <button
+              type="button"
+              onClick={() => panel.open("fact", { slug, id: replaces })}
+              className="cursor-pointer underline hover:text-paper"
+            >
+              {WORDS.old}
+            </button>
+          </>
+        )}
+      </div>
+
+      <Cut text={claim.body} className="text-[16px] leading-[1.6] text-paper" />
+
+      <dl className="grid gap-2 border-t border-grey-2 pt-3 text-name">
+        <div className="grid gap-0.5">
+          <dt className={label}>{WORDS.trueDuring}</dt>
+          <dd className="num text-grey-6">{period(claim.true_from, claim.true_to)}</dd>
+        </div>
+        {claim.check_verdict !== null && (
+          <div className="text-grey-6">{VERDICT_WORD[claim.check_verdict]}</div>
+        )}
+        <div className="num text-grey-5">{WORDS.marks(claim.marks)}</div>
+      </dl>
+
+      {fixing ? (
+        <FixForm
+          slug={slug}
+          claim={claim}
+          onCancel={() => setFixing(false)}
+          onDone={(next) => {
+            setFixing(false);
+            panel.open("fact", { slug, id: next, replaces: claim.id });
+          }}
+        />
+      ) : (
+        canFix && (
+          <div>
+            <button type="button" onClick={() => setFixing(true)} className={button(true)}>
+              {WORDS.fix}
+            </button>
+          </div>
+        )
+      )}
+
+      <section aria-label={WORDS.source} className="grid gap-2 border-t border-grey-2 pt-3">
+        <h4 className={label}>{WORDS.source}</h4>
+        {claim.quote !== null && claim.quote !== "" && (
+          <blockquote className="border-l-2 border-grey-4 pl-3.5">
+            <Cut text={claim.quote} className="text-[15px] leading-[1.6] text-paper" />
+          </blockquote>
+        )}
+        {passage !== null && (
+          <div className="grid gap-1">
+            {passage.page !== null && (
+              <span className="num text-grey-5">{WORDS.page(passage.page, passage.page_last)}</span>
+            )}
+            <span className={label}>{WORDS.around}</span>
+            <Cut
+              text={passage.context ?? passage.body}
+              className="text-name leading-normal text-grey-6"
+            />
+          </div>
+        )}
+        {passage === null && (claim.quote === null || claim.quote === "") && (
+          <p className="text-name text-grey-6">{WORDS.noPassage}</p>
+        )}
+        {source !== null && (
+          <button
+            type="button"
+            onClick={() => panel.open("source", { slug, id: source.id })}
+            className="flex w-full cursor-pointer items-baseline gap-2.5 py-1 text-left text-name hover:underline"
+          >
+            <span className="min-w-0 flex-1 break-words">{source.title}</span>
+            <span className="text-num text-grey-5">{KIND_WORDS[source.kind]}</span>
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}

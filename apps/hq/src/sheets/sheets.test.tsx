@@ -1,0 +1,363 @@
+// The three sheets in the side panel, the Map's Aç and the fix by hand. jsdom has no WebGL, so
+// the drawing part of the Map is a stand-in. The API is answered by a table of invented replies
+// ("Örnek" names), each one parsed through the contract's own shape first.
+
+import { claimSheet, recordSheet, replaceReply, thingSheet } from "@hq/contracts";
+import { screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { MapEvents } from "../map/BrainMap.js";
+import { place } from "../map/place.js";
+import { sampleMap } from "../map/sample.js";
+import { brain, brains } from "../test/fixtures.js";
+import { open, type Replies, signedIn } from "../test/open.js";
+
+const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
+vi.mock("../map/BrainMap.js", () => ({
+  createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
+    drawn.events = on;
+    return {
+      load: () => {},
+      select: (dot: number) => on.select(dot),
+      setFilter: () => {},
+      fit: () => {},
+      setTurn: () => {},
+      get turning() {
+        return true;
+      },
+      setPadLeft: () => {},
+      destroy: () => {},
+    };
+  },
+}));
+
+const SLUG = "ornek-danismanlik";
+const base = `GET /api/brains/${SLUG}`;
+const placed = place(sampleMap);
+const kimya = placed.things.find((t) => t.name === "Örnek Kimya") as (typeof placed.things)[number];
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const FACT = uuid(9001);
+const FACT_NEW = uuid(9002);
+const RECORD = uuid(9101);
+const TIE = uuid(9201);
+const BODY = "Örnek Kimya, sözleşmeyi 31 Mart 2027'de yenileyecek.";
+
+const thing = (claims: ReturnType<typeof ref>[], more: object = {}) =>
+  thingSheet.parse({
+    thing: {
+      id: kimya.id,
+      name: "Örnek Kimya",
+      type_key: "company",
+      type_label: "Şirket",
+      section_code: "M",
+      kind: "company",
+    },
+    claims,
+    ties: [],
+    open_questions: [],
+    report: null,
+    ...more,
+  });
+const ref = (n: number, kind = "fact", short = `Örnek bilgi ${n}`, trust = "draft") => ({
+  id: uuid(5000 + n),
+  kind,
+  short,
+  trust,
+});
+
+const claim = (more: object = {}) =>
+  claimSheet.parse({
+    claim: {
+      id: FACT,
+      kind: "fact",
+      short: "Sözleşme yenilenecek",
+      body: BODY,
+      state: "live",
+      trust: "checked",
+      section_code: "M",
+      true_from: "2026-03-05",
+      true_to: null,
+      quote: "Sözleşme 31 Mart 2027'de yenilenecektir.",
+      passage: {
+        id: uuid(7001),
+        page: 4,
+        page_last: 6,
+        body: "Madde 9. Sözleşme 31 Mart 2027'de yenilenecektir. Taraflar anlaştı.",
+        context: "Madde 9. Taraflar anlaştı.",
+      },
+      source: { id: RECORD, title: "Örnek sözleşme.pdf", kind: "file" },
+      check_verdict: "holds",
+      marks: 2,
+      ...more,
+    },
+  });
+
+const record = recordSheet.parse({
+  record: {
+    id: RECORD,
+    title: "Örnek sözleşme.pdf",
+    kind: "file",
+    state: "read",
+    url: null,
+    path: "Örnek/sözleşme.pdf",
+    doc_date: "2026-03-01",
+    claims: [ref(1)],
+    pages: [
+      { page: 1, text: "Örnek birinci sayfa." },
+      { page: 4, page_last: 6, text: "Örnek dördüncü sayfa." },
+    ],
+  },
+});
+
+// The Brain's own areas, with the codes the sample Map uses.
+const ownBrain = {
+  ...brain,
+  sections: sampleMap.sections.map((s, i) => ({
+    code: s.code,
+    name: s.name,
+    color: s.color,
+    pos: i + 1,
+    us_only: s.us_only,
+    claims: s.claims,
+  })),
+};
+
+async function openThing(replies: Replies, user?: ReturnType<typeof open>) {
+  const page =
+    user ?? open(`/brains/${SLUG}`, { ...signedIn, [base]: [200, ownBrain], ...replies });
+  await screen.findByRole("list", { name: "Gruplar" });
+  await waitFor(() => expect(drawn.events).not.toBeNull());
+  drawn.events?.select(kimya.dot);
+  const card = await screen.findByRole("region", { name: "Örnek Kimya" });
+  await page.user.click(within(card).getByRole("button", { name: "Aç" }));
+  return page;
+}
+const side = () => screen.getByRole("complementary", { name: "Yan panel" });
+
+beforeEach(() => {
+  drawn.events = null;
+});
+
+describe("Aç and the thing sheet", () => {
+  it("Aç opens the thing sheet beside the Map, titled with the thing's name", async () => {
+    const claims = [ref(1, "fact", "Örnek ilk bilgi"), ref(2, "decision", "Örnek karar")];
+    await openThing({ [`${base}/things/${kimya.id}`]: [200, thing(claims)] });
+    const panel = side();
+    expect(await within(panel).findByText("Örnek ilk bilgi")).toBeTruthy();
+    expect(within(panel).getByRole("heading", { level: 2 }).textContent).toBe("Örnek Kimya");
+    expect(within(panel).getByRole("heading", { name: "Örnek Kimya", level: 3 })).toBeTruthy();
+    expect(within(panel).getByRole("region", { name: "Kararlar" })).toBeTruthy();
+    expect(within(panel).getByText("Şirket · Pazar")).toBeTruthy();
+  });
+
+  it("a row opens the bilgi, its source button opens the source, and Geri walks back", async () => {
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: [200, claim()],
+      [`${base}/records/${RECORD}`]: [200, record],
+    });
+    const panel = side();
+    await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
+    expect(await within(panel).findByText(BODY)).toBeTruthy();
+    // the exact source lines: the quote, the page "s. 4 – 6" and the text around it
+    expect(within(panel).getByText("Sözleşme 31 Mart 2027'de yenilenecektir.")).toBeTruthy();
+    expect(within(panel).getByText("s. 4 – 6")).toBeTruthy();
+    expect(within(panel).getByText("Madde 9. Taraflar anlaştı.")).toBeTruthy();
+    expect(within(panel).getByText("05.03.2026 – bugüne kadar")).toBeTruthy();
+    expect(within(panel).getByText("Denetçi: tutuyor")).toBeTruthy();
+    await page.user.click(within(panel).getByRole("button", { name: /Örnek sözleşme\.pdf/ }));
+    expect(await within(panel).findByText("Örnek dördüncü sayfa.")).toBeTruthy();
+    expect(within(panel).getByText("Örnek/sözleşme.pdf")).toBeTruthy();
+    // Geri: source, then bilgi, then the thing
+    await page.user.click(within(panel).getByRole("button", { name: /Bilgi/ }));
+    expect(await within(panel).findByText(BODY)).toBeTruthy();
+    await page.user.click(within(panel).getByRole("button", { name: /Örnek Kimya/ }));
+    expect(await within(panel).findByText("Örnek bilgi 1")).toBeTruthy();
+  });
+
+  it("a tie opens the other thing", async () => {
+    const other = uuid(4242);
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thing([ref(1)], {
+          ties: [
+            { claim_id: TIE, relation: "tedarikçisi", other: { id: other, name: "Örnek Gıda" } },
+          ],
+        }),
+      ],
+      [`${base}/things/${other}`]: [
+        200,
+        thingSheet.parse({
+          ...thing([]),
+          thing: {
+            id: other,
+            name: "Örnek Gıda",
+            type_key: null,
+            type_label: null,
+            section_code: "M",
+            kind: "company",
+          },
+        }),
+      ],
+    });
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek Gıda/ }));
+    expect(
+      await within(side()).findByRole("heading", { name: "Örnek Gıda", level: 3 }),
+    ).toBeTruthy();
+  });
+
+  it("a thing with 10.000 bilgi on the Map and 200 in the reply says so, and shows 7 rows a kind", async () => {
+    const claims = Array.from({ length: 200 }, (_, i) => ref(i + 1));
+    const page = open(`/brains/${SLUG}`, {
+      ...signedIn,
+      [base]: [200, ownBrain],
+      [`${base}/things/${kimya.id}`]: [200, thing(claims)],
+    });
+    await screen.findByRole("list", { name: "Gruplar" });
+    page.queries.setQueryData(["brains", SLUG, "map"], {
+      ...sampleMap,
+      brain: { ...sampleMap.brain, slug: SLUG },
+      things: sampleMap.things.map((t) => (t.id === kimya.id ? { ...t, claims: 10000 } : t)),
+    });
+    await openThing({}, page);
+    const panel = side();
+    expect(await within(panel).findByText("10.000 bilgi")).toBeTruthy();
+    expect(within(panel).getByText(/ilk 200 gösteriliyor/)).toBeTruthy();
+    const group = within(panel).getByRole("region", { name: "Bilgiler" });
+    expect(within(group).getAllByRole("listitem")).toHaveLength(7);
+    await page.user.click(within(group).getByRole("button", { name: "Tümü (200)" }));
+    expect(within(group).getAllByRole("listitem")).toHaveLength(200);
+  });
+
+  it("says plainly when the thing is not found", async () => {
+    await openThing({ [`${base}/things/${kimya.id}`]: [404, { error: "not_found" }] });
+    expect(await within(side()).findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
+  });
+});
+
+describe("the bilgi sheet and the fix by hand", () => {
+  const factOnly = (more: Replies = {}, c = claim()) => ({
+    ...signedIn,
+    [`${base}/claims/${FACT}`]: [200, c] as const,
+    [`${base}/records/${RECORD}`]: [200, record] as const,
+    ...more,
+  });
+  async function openFact(replies: Replies) {
+    const page = open(`/brains/${SLUG}`, replies);
+    await screen.findByRole("list", { name: "Gruplar" });
+    // The panel is opened as any row of any page opens it.
+    page.router.history.push(`/brains/${SLUG}`);
+    return page;
+  }
+  void openFact;
+
+  async function viaThing(replies: Replies) {
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      ...replies,
+    });
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await within(side()).findByText(BODY);
+    return page;
+  }
+
+  it("Düzelt sends the body and only the fields that changed, then shows the new bilgi marked", async () => {
+    const page = await viaThing({
+      ...factOnly(),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [
+        201,
+        replaceReply.parse({
+          claim: { id: FACT_NEW, kind: "fact", short: "Yeni", trust: "draft", replaces: FACT },
+        }),
+      ],
+      [`${base}/claims/${FACT_NEW}`]: [
+        200,
+        claim({ id: FACT_NEW, body: "Örnek Kimya, sözleşmeyi uzattı.", trust: "draft" }),
+      ],
+    });
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
+    const form = within(panel).getByRole("form", { name: "Bilgiyi düzelt" });
+    const save = within(form).getByRole("button", { name: "Kaydet" });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    const field = within(form).getByLabelText("Bilgi");
+    await page.user.clear(field);
+    await page.user.type(field, "Örnek Kimya, sözleşmeyi uzattı.");
+    await page.user.type(within(form).getByLabelText("Bitiş günü"), "2027-03-31");
+    await page.user.click(save);
+    await waitFor(() =>
+      expect(page.calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
+        body: "Örnek Kimya, sözleşmeyi uzattı.",
+        true_to: "2027-03-31",
+      }),
+    );
+    expect(await within(panel).findByText("Elle düzeltildi")).toBeTruthy();
+    expect(within(panel).getByText("Örnek Kimya, sözleşmeyi uzattı.")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Kaydet" })).toBeNull();
+    // the Brain's queries were asked for again (the thing sheet's key sits under ["brains", slug])
+    expect(page.count(`${base}/claims/${FACT}`)).toBe(2);
+    // "eskisi" goes back to the old bilgi
+    await page.user.click(within(panel).getByRole("button", { name: "eskisi" }));
+    expect(await within(panel).findByText(BODY)).toBeTruthy();
+  });
+
+  it.each([
+    [400, { error: "bad_request" }, "Bu bilgi artık güncel değil; sayfayı yenileyin."],
+    [409, { error: "brain_archived" }, "Bu Beyin arşivde; düzeltilemez."],
+  ])("a %i keeps what was typed and says it in one line", async (status, error, line) => {
+    const page = await viaThing({
+      ...factOnly(),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [status, error],
+    });
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
+    const field = within(panel).getByLabelText("Bilgi");
+    await page.user.type(field, " Ek.");
+    await page.user.click(within(panel).getByRole("button", { name: "Kaydet" }));
+    expect((await within(panel).findByRole("alert")).textContent).toBe(line);
+    expect((within(panel).getByLabelText("Bilgi") as HTMLTextAreaElement).value).toBe(
+      `${BODY} Ek.`,
+    );
+  });
+
+  it("Esc cancels the form and leaves the panel open", async () => {
+    const page = await viaThing(factOnly());
+    const panel = side();
+    await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
+    await page.user.keyboard("{Escape}");
+    expect(within(panel).queryByRole("form")).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Düzelt" })).toBeTruthy();
+    expect(panel.getAttribute("data-open")).toBe("true");
+  });
+
+  it("has no Düzelt on a superseded bilgi, and says it is Eskidi", async () => {
+    await viaThing(factOnly({}, claim({ state: "superseded" })));
+    expect(within(side()).queryByRole("button", { name: "Düzelt" })).toBeNull();
+    expect(within(side()).getByText("Eskidi")).toBeTruthy();
+  });
+
+  it("has no Düzelt in an archived Brain", async () => {
+    await viaThing({
+      ...factOnly(),
+      [base]: [200, { ...brain, brain: { ...brain.brain, state: "archived" } }],
+    });
+    expect(within(side()).queryByRole("button", { name: "Düzelt" })).toBeNull();
+  });
+
+  it("cuts a body of more than three lines with Tümünü oku", async () => {
+    const long = Array.from({ length: 12 }, (_, i) => `Örnek satır ${i + 1} burada.`).join(" ");
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      ...factOnly({}, claim({ body: long })),
+    });
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    const text = await within(side()).findByText(long);
+    expect(text.hasAttribute("data-cut")).toBe(true);
+    await page.user.click(within(side()).getByRole("button", { name: "Tümünü oku" }));
+    expect(text.hasAttribute("data-cut")).toBe(false);
+    expect(within(side()).getByRole("button", { name: "Kısalt" })).toBeTruthy();
+  });
+});
+
+void brains;

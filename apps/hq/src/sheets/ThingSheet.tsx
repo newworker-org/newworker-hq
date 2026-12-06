@@ -1,0 +1,141 @@
+// The sheet behind a dot: the thing's name, its group and area, its bilgi by kind, its ties and
+// its holes, and its latest report's lead. GET things/:id (C3). A press on a row opens the bilgi.
+
+import { useQuery } from "@tanstack/react-query";
+import { brainQuery, mapQuery, thingQuery, useAsked } from "../api/queries.js";
+import { AREA_BG, pick } from "../map/colours.js";
+import { usePanel } from "../shell/panel.js";
+import { Cut, Fold, label, TrustMark, Waiting } from "./parts.js";
+import type { ClaimKind, ClaimRef } from "./types.js";
+import { KIND_GROUP, WORDS } from "./words.js";
+
+const KIND_ORDER = Object.keys(KIND_GROUP) as ClaimKind[];
+
+export function ThingSheet({ slug, id }: { slug: string; id: string }) {
+  const panel = usePanel();
+  const asked = useAsked(thingQuery(slug, id));
+  const brain = useAsked(brainQuery(slug)).data;
+  // The Map's own count, when the Map is already held. It is never asked for here.
+  const map = useQuery({ ...mapQuery(slug), enabled: false }).data;
+  const sheet = asked.data;
+  if (sheet === undefined) return <Waiting asked={asked} />;
+
+  const { thing, claims, ties, open_questions: holes, report } = sheet;
+  const areas = [...(brain?.sections ?? [])].sort((a, b) => a.pos - b.pos);
+  const at = areas.findIndex((a) => a.code === thing.section_code);
+  const area = areas[at];
+  const known = map?.things.find((t) => t.id === thing.id)?.claims;
+  const total = Math.max(known ?? claims.length, claims.length);
+
+  const groups = KIND_ORDER.map((kind) => ({
+    kind,
+    rows: claims.filter((c) => c.kind === kind),
+  })).filter((g) => g.rows.length > 0);
+
+  const openFact = (c: ClaimRef) => panel.open("fact", { slug, id: c.id });
+
+  return (
+    <div className="grid gap-5">
+      <header className="flex items-start gap-2.5">
+        <i
+          aria-hidden="true"
+          className={`mt-2 size-2.5 flex-none ${at >= 0 ? pick(AREA_BG, (at % 6) + 1) : "bg-grey-4"}`}
+        />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-head font-medium break-words">{thing.name}</h3>
+          <p className="text-num text-grey-5">
+            {[thing.type_label, area?.name ?? thing.section_code]
+              .filter((x) => x !== null && x !== "")
+              .join(" · ")}
+          </p>
+        </div>
+      </header>
+
+      <p className="text-name text-grey-6">
+        <b className="num font-medium text-paper">{WORDS.count(total)}</b>
+        {total > claims.length && <span> · {WORDS.firstOnly(claims.length)}</span>}
+      </p>
+
+      {report !== null && (
+        <section aria-label={WORDS.latestReport} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>{WORDS.latestReport}</h4>
+          <Cut text={report.body.lead.text} className="text-name leading-normal text-grey-6" />
+        </section>
+      )}
+
+      {claims.length === 0 && <p className="text-name leading-normal text-grey-6">{WORDS.empty}</p>}
+
+      {groups.map((g) => (
+        <section
+          key={g.kind}
+          aria-label={KIND_GROUP[g.kind]}
+          className="grid gap-1 border-t border-grey-2 pt-3"
+        >
+          <h4 className={label}>
+            {KIND_GROUP[g.kind]} · <span className="num">{g.rows.length}</span>
+          </h4>
+          <Fold
+            items={g.rows}
+            row={(c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => openFact(c)}
+                  className="group flex w-full cursor-pointer items-start gap-2.5 py-1 text-left text-name"
+                >
+                  <span className="mt-1">
+                    <TrustMark trust={c.trust} />
+                  </span>
+                  <span className="min-w-0 flex-1 break-words group-hover:underline">
+                    {c.short}
+                  </span>
+                </button>
+              </li>
+            )}
+          />
+        </section>
+      ))}
+
+      {ties.length > 0 && (
+        <section aria-label={WORDS.ties} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>
+            {WORDS.ties} · <span className="num">{ties.length}</span>
+          </h4>
+          <Fold
+            items={ties}
+            row={(t) => (
+              <li key={`${t.claim_id}`}>
+                <button
+                  type="button"
+                  onClick={() => panel.open("thing", { slug, id: t.other.id, name: t.other.name })}
+                  className="group flex w-full cursor-pointer items-baseline gap-2.5 py-1 text-left text-name"
+                >
+                  <span className="min-w-0 flex-1 break-words group-hover:underline">
+                    {t.other.name}
+                  </span>
+                  <span className="text-num text-grey-5">{t.relation}</span>
+                </button>
+              </li>
+            )}
+          />
+        </section>
+      )}
+
+      {holes.length > 0 && (
+        <section aria-label={WORDS.gaps} className="grid gap-1 border-t border-grey-2 pt-3">
+          <h4 className={label}>
+            {WORDS.gaps} · <span className="num">{holes.length}</span>
+          </h4>
+          <Fold
+            items={holes}
+            row={(h) => (
+              <li key={h.question_code} className="py-1 text-name text-grey-6">
+                {h.label}
+              </li>
+            )}
+          />
+        </section>
+      )}
+    </div>
+  );
+}

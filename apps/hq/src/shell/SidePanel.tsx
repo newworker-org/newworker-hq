@@ -10,6 +10,9 @@ import { useLocation } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Conversation } from "../ask/Conversation.js";
 import { DetailsView, ProofView } from "../ask/Proof.js";
+import { FactSheet } from "../sheets/FactSheet.js";
+import { SourceSheet } from "../sheets/SourceSheet.js";
+import { ThingSheet } from "../sheets/ThingSheet.js";
 import { Tip } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
 import { type PanelEntry, usePanel } from "./panel.js";
@@ -39,9 +42,17 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "conversation":
       return null;
     case "fact":
+      return (
+        <FactSheet
+          slug={entry.payload.slug}
+          id={entry.payload.id}
+          replaces={entry.payload.replaces}
+        />
+      );
     case "thing":
+      return <ThingSheet slug={entry.payload.slug} id={entry.payload.id} />;
     case "source":
-      return <p className="leading-normal text-grey-6">Bilgi sayfası daha yapılmadı.</p>;
+      return <SourceSheet slug={entry.payload.slug} id={entry.payload.id} />;
     case "details":
       return <DetailsView about={entry.payload.about} />;
     case "proof":
@@ -213,7 +224,7 @@ export function SidePanel() {
                     Seçili bir şey yok. Bir soru sorun ya da bir kart seçin.
                   </p>
                 ) : (
-                  <Body entry={current} />
+                  <Body key={current.id} entry={current} />
                 )}
               </div>
             </>
