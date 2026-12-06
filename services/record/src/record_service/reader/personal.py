@@ -1,5 +1,5 @@
 """Finds personal data in a passage's text: T.C. kimlik numbers, IBANs, phone numbers, e-mail
-addresses and car plates.
+addresses, car plates and payment card numbers.
 
 Each finder is a pattern for the shape, then a check in code (check digits, lengths, the
 structure of the numbering plan). No finder holds a list of real banks, operators, area codes,
@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-Kind = Literal["tc_kimlik", "iban", "phone", "email", "plate"]
+Kind = Literal["tc_kimlik", "iban", "phone", "email", "plate", "card"]
 
 MAX_SPANS = 500
 """The most spans one passage keeps (the contract's `piiSpans` limit)."""
@@ -177,14 +177,43 @@ def _plate_spans(body: str) -> list[Span]:
     return found
 
 
-_FINDERS = (_iban_spans, _tc_spans, _phone_spans, _email_spans, _plate_spans)
+# --- Card: 13 to 19 digits, whole or in groups split by one space or dash, Luhn check ----------
+
+_CARD = re.compile(
+    r"(?<![\w+-])(?:[0-9]{13,19}"
+    r"|[0-9]{1,6}(?P<sep>-|[^\S\r\n])[0-9]{1,6}(?:(?P=sep)[0-9]{1,6}){1,5})(?!\w)"
+)
+
+
+def _card_ok(digits: str) -> bool:
+    """13 to 19 digits that pass the Luhn check. No brands, issuers or prefixes."""
+    if not 13 <= len(digits) <= 19:
+        return False
+    total = 0
+    for i, c in enumerate(reversed(digits)):
+        n = int(c)
+        if i % 2 == 1:
+            n = n * 2 - 9 if n > 4 else n * 2
+        total += n
+    return total % 10 == 0
+
+
+def _card_spans(body: str) -> list[Span]:
+    return [
+        Span("card", m.start(), m.end())
+        for m in _CARD.finditer(body)
+        if _card_ok(re.sub(r"[^0-9]", "", m.group()))
+    ]
+
+
+_FINDERS = (_iban_spans, _tc_spans, _phone_spans, _email_spans, _plate_spans, _card_spans)
 
 
 def find(body: str) -> list[Span]:
     """Every personal value in `body`, sorted by start, never overlapping, at most 500.
 
     When two finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email,
-    plate).
+    plate, card).
     """
     taken = bytearray(len(body))
     kept: list[Span] = []

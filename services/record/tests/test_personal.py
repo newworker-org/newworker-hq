@@ -13,7 +13,7 @@ from ornek_archive import pii as p0
 from record_service.reader import personal
 from record_service.reader.personal import Span, as_json, find, mask
 
-KINDS = {"tc_kimlik", "iban", "phone", "email", "plate"}
+KINDS = {"tc_kimlik", "iban", "phone", "email", "plate", "card"}
 
 
 def tc(base: int = 100000001) -> str:
@@ -222,7 +222,17 @@ def test_find_is_fast_on_two_megabytes_of_digits_spaces_and_words() -> None:
 
 
 def test_find_is_fast_on_hostile_runs() -> None:
-    for body in ("a" * 1_000_000, "1" * 1_000_000, "TR33" + "A1" * 500_000, "a." * 500_000):
+    hostile = (
+        "a" * 1_000_000,
+        "1" * 1_000_000,
+        "TR33" + "A1" * 500_000,
+        "a." * 500_000,
+        "1 " * 500_000,
+        "1-" * 500_000,
+        "123456 " * 150_000,
+        "1234-" * 200_000,
+    )
+    for body in hostile:
         started = time.perf_counter()
         find(body)
         assert time.perf_counter() - started < 2
@@ -289,3 +299,72 @@ def test_a_phone_or_an_iban_wrapped_between_its_groups_is_found() -> None:
     assert texts("Tel 0528 123\n45 67 tamam") == [("phone", "0528 123\n45 67")]
     wrapped = grouped(TR_IBAN).replace(" ", "\n", 2)
     assert texts(wrapped) == [("iban", wrapped)]
+
+
+def luhn_complete(prefix: str) -> str:
+    for check in "0123456789":
+        total = 0
+        for i, c in enumerate(reversed(prefix + check)):
+            n = int(c)
+            if i % 2 == 1:
+                n = n * 2 - 9 if n > 4 else n * 2
+            total += n
+        if total % 10 == 0:
+            return prefix + check
+    raise AssertionError
+
+
+CARD16 = "4111111111111111"
+CARD15 = "378282246310005"
+CARD13 = luhn_complete("422222222222")
+CARD19 = luhn_complete("411111111111111111")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        CARD16,
+        grouped(CARD16),
+        "-".join(grouped(CARD16).split()),
+        f"{CARD15[:4]} {CARD15[4:10]} {CARD15[10:]}",
+        CARD13,
+        CARD19,
+        grouped(CARD19),
+    ],
+)
+def test_a_card_is_found_compact_or_in_groups_with_one_separator(value: str) -> None:
+    only(value, "card")
+
+
+def test_a_card_that_fails_luhn_or_has_the_wrong_length_is_refused() -> None:
+    wrong = CARD16[:-1] + "2"
+    assert texts(f"Örnek {wrong} {grouped(wrong)}") == []
+    short = luhn_complete("41111111111")
+    long = luhn_complete("4111111111111111111")
+    assert (len(short), len(long)) == (12, 20)
+    assert texts(f"Örnek {short} {grouped(short)} {long} {grouped(long)}") == []
+
+
+def test_a_card_with_mixed_separators_a_line_break_or_glued_characters_is_refused() -> None:
+    assert texts("Örnek 4111 1111-1111 1111") == []
+    assert texts("Örnek 4111 1111\n1111 1111") == []
+    assert texts("Örnek 4111-1111\n1111-1111") == []
+    assert texts(f"Örnek A{CARD16}") == []
+    assert texts(f"Örnek {CARD16}B") == []
+    assert texts(f"Örnek _{CARD16}") == []
+    assert texts(f"Örnek +{CARD16}") == []
+    assert texts(f"Örnek -{CARD16}") == []
+    assert texts(f"Örnek {CARD16}7") == []
+
+
+def test_a_card_does_not_change_what_the_other_finders_mark() -> None:
+    spaced = f"{CARD16[:4]} {CARD16[4:8]} {CARD16[8:12]} {CARD16[12:]}"
+    body = f"{TR_IBAN} {p0.tckn_spaced(tc())} 0528 123 45 67 ali@ornek.example 34 QX1234 {spaced}"
+    assert [s.kind for s in find(body)] == [
+        "iban",
+        "tc_kimlik",
+        "phone",
+        "email",
+        "plate",
+        "card",
+    ]
