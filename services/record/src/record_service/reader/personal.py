@@ -36,8 +36,9 @@ class Span:
 
 _IBAN = re.compile(r"(?<![^\W_])[A-Z]{2}[0-9]{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?")
 
-# IBAN length by country code, from the SWIFT IBAN Registry (the "IBAN Registry" release current
-# in 2024, as read on 6 Dec 2026). A public standard of formats: no banks, no bank codes.
+# IBAN length by country code, as the SWIFT IBAN Registry publishes them (a public standard of
+# formats: no banks, no bank codes). Written from the registry's known values on 6 Dec 2026, not
+# copied from a fetched release: check it against the current registry PDF when it is next touched.
 _IBAN_LENGTH = dict(
     (code, int(n))
     for code, n in (
