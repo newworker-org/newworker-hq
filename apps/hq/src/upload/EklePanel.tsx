@@ -62,6 +62,18 @@ function Line({ item, retry, stalled }: { item: Item; retry: () => void; stalled
         )}
       </div>
       {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} /> : null}
+      {item.phase === "sending" && item.parts !== undefined && (
+        <progress
+          aria-label="Parçalar"
+          aria-valuemin={0}
+          aria-valuemax={item.parts.total}
+          aria-valuenow={item.parts.done}
+          aria-valuetext={`${item.parts.done} / ${item.parts.total} parça`}
+          value={item.parts.done}
+          max={item.parts.total}
+          className="mt-1.5 block h-[3px] w-full appearance-none bg-grey-2 [&::-moz-progress-bar]:bg-paper [&::-webkit-progress-bar]:bg-grey-2 [&::-webkit-progress-value]:bg-paper"
+        />
+      )}
       {at.note !== null && (
         <p
           className={`mt-1.5 flex items-center gap-2 text-[12px] ${at.needsYou ? "text-paper" : "text-grey-6"}`}
@@ -96,7 +108,7 @@ export function EklePanel({
   const urgent = (i: Item) =>
     i.phase === "failed" || i.phase === "refused" || i.line?.state === "needs_you" ? 0 : 1;
   const shown = [...items].sort((x, y) => urgent(x) - urgent(y)).slice(0, SHOWN);
-  const finished = items.filter((i) => i.line?.state === "read").length;
+  const finished = Math.max(items.filter((i) => i.line?.state === "read").length, upload.read);
   const picked = (list: FileList | null, input: HTMLInputElement | null) => {
     const found = fromList(list);
     upload.add(found.picked, found.hidden);
