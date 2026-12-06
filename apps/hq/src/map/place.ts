@@ -13,6 +13,7 @@
 //     area, so an area's holes are dealt to its things in turn, biggest first. An area with no
 //     thing gets one ball of outlines only.
 
+import type { SummedMap } from "./summarise.js";
 import type { MapReply } from "./types.js";
 
 export type Vec = [number, number, number];
@@ -37,6 +38,8 @@ export type PlacedThing = {
   kind: string;
   area: number;
   claims: number;
+  /** How many things this ball stands for (0 for a real thing; see summarise.ts). */
+  rest: number;
   /** Empty places dealt to this thing: outline slots in its ball. */
   holes: number;
   /** Ties to other things: how many, and their weight (the sum of n). */
@@ -185,31 +188,123 @@ function keepInCone(b: Body, cone: { dir: Vec; half: number }, rMin: number, pul
   b.p = [v[0] * r, v[1] * r, v[2] * r];
 }
 
-/** Pushes every pair of balls apart until they no longer overlap. Returns true when none do. */
-function pushApart(bodies: Body[]): boolean {
+/** What a run of pushApart cost: how many passes, and how many candidate pairs it measured. */
+export type PlaceStats = { passes: number; pairs: number };
+
+/**
+ * Pushes every pair of overlapping balls apart until they no longer overlap. Returns true when
+ * none do. Exact: only balls that share a cell of a hash grid are measured, and two balls that
+ * overlap always share a cell (a ball too wide for the grid is compared with all).
+ */
+function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): boolean {
+  const n = bodies.length;
+  if (stats) stats.passes++;
+  const lo = new Int32Array(n * 3);
+  const hi = new Int32Array(n * 3);
+  const big: number[] = [];
+  const isBig = new Uint8Array(n);
+  let entries = 0;
+  for (let i = 0; i < n; i++) {
+    const b = bodies[i] as Body;
+    const reach = b.r + BALL_GAP / 2;
+    let wide = false;
+    for (let k = 0; k < 3; k++) {
+      const a = Math.floor(((b.p[k] as number) - reach) / cell);
+      const z = Math.floor(((b.p[k] as number) + reach) / cell);
+      lo[i * 3 + k] = a;
+      hi[i * 3 + k] = z;
+      if (z - a + 1 > 4) wide = true;
+    }
+    if (wide) {
+      isBig[i] = 1;
+      big.push(i);
+    } else {
+      entries +=
+        ((hi[i * 3] as number) - (lo[i * 3] as number) + 1) *
+        ((hi[i * 3 + 1] as number) - (lo[i * 3 + 1] as number) + 1) *
+        ((hi[i * 3 + 2] as number) - (lo[i * 3 + 2] as number) + 1);
+    }
+  }
+  // The grid as flat arrays: the buckets of a hash table, each holding the bodies in its cells.
+  let size = 1024;
+  while (size < entries * 2) size *= 2;
+  const mask = size - 1;
+  const start = new Int32Array(size + 1);
+  const keyOf = (x: number, y: number, z: number) =>
+    (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
+  for (let i = 0; i < n; i++) {
+    if (isBig[i]) continue;
+    for (let x = lo[i * 3] as number; x <= (hi[i * 3] as number); x++)
+      for (let y = lo[i * 3 + 1] as number; y <= (hi[i * 3 + 1] as number); y++)
+        for (let z = lo[i * 3 + 2] as number; z <= (hi[i * 3 + 2] as number); z++) {
+          const key = keyOf(x, y, z) + 1;
+          start[key] = (start[key] as number) + 1;
+        }
+  }
+  for (let k = 0; k < size; k++) start[k + 1] = (start[k + 1] as number) + (start[k] as number);
+  const fillAt = start.slice(0, size);
+  const items = new Int32Array(entries);
+  for (let i = 0; i < n; i++) {
+    if (isBig[i]) continue;
+    for (let x = lo[i * 3] as number; x <= (hi[i * 3] as number); x++)
+      for (let y = lo[i * 3 + 1] as number; y <= (hi[i * 3 + 1] as number); y++)
+        for (let z = lo[i * 3 + 2] as number; z <= (hi[i * 3 + 2] as number); z++) {
+          const key = keyOf(x, y, z);
+          items[fillAt[key] as number] = i;
+          fillAt[key] = (fillAt[key] as number) + 1;
+        }
+  }
+
   let clear = true;
-  for (let i = 0; i < bodies.length; i++) {
+  const seen = new Int32Array(n);
+  const meet = (i: number, j: number) => {
     const A = bodies[i] as Body;
-    for (let j = i + 1; j < bodies.length; j++) {
-      const B = bodies[j] as Body;
-      const dx = B.p[0] - A.p[0];
-      const dy = B.p[1] - A.p[1];
-      const dz = B.p[2] - A.p[2];
-      const d = Math.hypot(dx, dy, dz) || 0.01;
-      const need = A.r + B.r + BALL_GAP;
-      if (d < need) {
-        clear = false;
-        const q = ((need - d) / d) * 0.5;
-        A.p = [A.p[0] - dx * q, A.p[1] - dy * q, A.p[2] - dz * q];
-        B.p = [B.p[0] + dx * q, B.p[1] + dy * q, B.p[2] + dz * q];
-      }
+    const B = bodies[j] as Body;
+    if (stats) stats.pairs++;
+    const dx = B.p[0] - A.p[0];
+    const dy = B.p[1] - A.p[1];
+    const dz = B.p[2] - A.p[2];
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.01;
+    const need = A.r + B.r + BALL_GAP;
+    if (d < need) {
+      clear = false;
+      const q = ((need - d) / d) * 0.5;
+      A.p[0] -= dx * q;
+      A.p[1] -= dy * q;
+      A.p[2] -= dz * q;
+      B.p[0] += dx * q;
+      B.p[1] += dy * q;
+      B.p[2] += dz * q;
+    }
+  };
+  for (let i = 0; i < n; i++) {
+    if (isBig[i]) {
+      for (let j = i + 1; j < n; j++) meet(i, j);
+      continue;
+    }
+    const stamp = i + 1;
+    for (let x = lo[i * 3] as number; x <= (hi[i * 3] as number); x++)
+      for (let y = lo[i * 3 + 1] as number; y <= (hi[i * 3 + 1] as number); y++)
+        for (let z = lo[i * 3 + 2] as number; z <= (hi[i * 3 + 2] as number); z++) {
+          const key = keyOf(x, y, z);
+          for (let at = start[key] as number; at < (start[key + 1] as number); at++) {
+            const j = items[at] as number;
+            if (j <= i || seen[j] === stamp) continue;
+            seen[j] = stamp;
+            meet(i, j);
+          }
+        }
+    for (const j of big) {
+      if (j <= i || seen[j] === stamp) continue;
+      seen[j] = stamp;
+      meet(i, j);
     }
   }
   return clear;
 }
 
 /** Where everything goes. Same answer, same positions. */
-export function place(map: MapReply): Placed {
+export function place(map: SummedMap, stats?: PlaceStats): Placed {
   const sections = [...map.sections].sort((a, b) => a.pos - b.pos || (a.code < b.code ? -1 : 1));
   const areaOf = new Map(sections.map((s, i) => [s.code, i]));
   // Things in a fixed order, whatever order the answer gave them in.
@@ -246,6 +341,7 @@ export function place(map: MapReply): Placed {
     .map((_, i) => i)
     .sort(
       (x, y) =>
+        ((things[x]?.rest ?? 0) > 0 ? 1 : 0) - ((things[y]?.rest ?? 0) > 0 ? 1 : 0) ||
         (weight[y] as number) - (weight[x] as number) ||
         (degree[y] as number) - (degree[x] as number) ||
         (things[y]?.claims ?? 0) - (things[x]?.claims ?? 0) ||
@@ -270,7 +366,7 @@ export function place(map: MapReply): Placed {
     const mine = holes.filter((h) => h.section_code === s.code);
     const takers = things
       .map((t, i) => ({ t, i }))
-      .filter(({ t }) => t.section_code === s.code)
+      .filter(({ t }) => t.section_code === s.code && !t.rest)
       .sort((x, y) => y.t.claims - x.t.claims || x.i - y.i);
     mine.forEach((h, k) => {
       const taker = takers[k % Math.max(takers.length, 1)];
@@ -296,6 +392,8 @@ export function place(map: MapReply): Placed {
   const coverage = cone.reduce((s, c) => s + (1 - Math.cos(c.half)) / 2, 0) || 0.01;
   const rMax = Math.max(Math.cbrt(volume / (FILL * coverage)), 4);
   const rMin = rMax * 0.2;
+  const r90 = [...all.map((b) => b.r)].sort((x, y) => x - y)[Math.floor(all.length * 0.9)] ?? 1;
+  const cell = Math.max(1, 2 * r90 + BALL_GAP);
   bodies.forEach((b, i) => {
     b.target = rMin + (rank[i] as number) ** 1.25 * (rMax * 0.84 - rMin);
   });
@@ -339,14 +437,22 @@ export function place(map: MapReply): Placed {
       A.p = [A.p[0] + d[0] * m, A.p[1] + d[1] * m, A.p[2] + d[2] * m];
       B.p = [B.p[0] - d[0] * m, B.p[1] - d[1] * m, B.p[2] - d[2] * m];
     }
-    pushApart(all);
+    pushApart(all, cell, stats);
     for (const b of all) keepInCone(b, cone[b.area] as { dir: Vec; half: number }, rMin, 0.18);
   }
   // Then only push and keep, until no two balls overlap.
   for (let it = 0; it < 400; it++) {
-    const clear = pushApart(all);
+    const clear = pushApart(all, cell, stats);
     for (const b of all) keepInCone(b, cone[b.area] as { dir: Vec; half: number }, rMin, 0);
-    if (clear && pushApart(all.map((b) => ({ ...b, p: [...b.p] as Vec })))) break;
+    if (
+      clear &&
+      pushApart(
+        all.map((b) => ({ ...b, p: [...b.p] as Vec })),
+        cell,
+        stats,
+      )
+    )
+      break;
   }
 
   // The dots, in world units.
@@ -424,6 +530,7 @@ export function place(map: MapReply): Placed {
       kind: t.kind,
       area: b.area,
       claims: t.claims,
+      rest: t.rest ?? 0,
       holes: empty.length,
       ties: degree[i] as number,
       weight: weight[i] as number,

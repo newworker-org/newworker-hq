@@ -2,6 +2,7 @@
 // One test per placement rule of the approved Map (preview/hq-map-1/NOTES.md, version 2).
 
 import { describe, expect, it } from "vitest";
+import { bigBrain } from "./bigbrain.js";
 import {
   BALL_GAP,
   ballRadius,
@@ -9,6 +10,7 @@ import {
   forView,
   healthLine,
   type Placed,
+  type PlaceStats,
   place,
   type Vec,
   worldScale,
@@ -275,4 +277,38 @@ describe("the health line", () => {
       `3.400 bilgi · ${sampleMap.total.ties} bağ · ${sampleMap.total.holes} boşluk`,
     );
   });
+});
+
+describe("at scale", () => {
+  const run = (areas: number, perArea: number) => {
+    const map = bigBrain(areas, perArea);
+    const stats: PlaceStats = { passes: 0, pairs: 0 };
+    const t0 = performance.now();
+    const placed = place(map, stats);
+    const ms = performance.now() - t0;
+    console.log(
+      `place ${map.things.length} things: ${Math.round(ms)} ms, ${stats.passes} passes, ${stats.pairs} pairs`,
+    );
+    return { placed, stats, n: placed.things.length };
+  };
+
+  it("measures about n candidate pairs a pass at 1,000 things, and no ball overlaps", () => {
+    const { placed, stats, n } = run(10, 100);
+    expect(stats.passes).toBeGreaterThan(0);
+    expect(stats.pairs / (stats.passes * n)).toBeLessThan(64);
+    const balls = ballsOf(placed);
+    for (let i = 0; i < balls.length; i++)
+      for (let j = i + 1; j < balls.length; j++) {
+        const a = balls[i] as (typeof balls)[number];
+        const b = balls[j] as (typeof balls)[number];
+        expect(dist(a.p, b.p)).toBeGreaterThan(a.r + b.r + BALL_GAP - 0.05);
+      }
+  });
+
+  it("grows in step with n, not with n squared: 10 times the things, under 25 times the pairs", () => {
+    const small = run(10, 100);
+    const large = run(10, 1000);
+    expect(large.stats.pairs / (large.stats.passes * large.n)).toBeLessThan(64);
+    expect(large.stats.pairs / small.stats.pairs).toBeLessThan(25);
+  }, 120_000);
 });
