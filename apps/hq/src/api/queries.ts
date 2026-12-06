@@ -93,6 +93,14 @@ export function makeQueryClient(): QueryClient {
   return client;
 }
 
+/** The sheets behind a dot (C3). Refetched with the rest of the Brain after a fix (key ["brains", slug]). */
+export const thingQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["brains", slug, "thing", id], queryFn: () => api.thing(slug, id) });
+export const claimQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["brains", slug, "claim", id], queryFn: () => api.claim(slug, id) });
+export const recordQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["brains", slug, "record", id], queryFn: () => api.record(slug, id) });
+
 /** One question to the access service, as a page needs it. */
 export type Asked<T> = {
   /** The last good answer. It stays while a later ask fails. */

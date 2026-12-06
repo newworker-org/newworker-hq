@@ -60,7 +60,11 @@ describe("the slot's rules (the reducer)", () => {
 
   it("opening something else puts what it showed on the back line, one at a time", () => {
     let s = open();
-    s = panelReducer(s, { type: "open", kind: "fact", payload: { id: "F-1" } });
+    s = panelReducer(s, {
+      type: "open",
+      kind: "fact",
+      payload: { slug: "ornek-sirket", id: "F-1" },
+    });
     s = panelReducer(s, { type: "open", kind: "details", payload: { about: "x" } });
     expect(s.current?.kind).toBe("details");
     expect(s.back.map((e) => e.kind)).toEqual(["conversation", "fact"]);
@@ -73,7 +77,11 @@ describe("the slot's rules (the reducer)", () => {
 
   it("back goes to what it showed before, and the line shortens", () => {
     let s = open();
-    s = panelReducer(s, { type: "open", kind: "fact", payload: { id: "F-1" } });
+    s = panelReducer(s, {
+      type: "open",
+      kind: "fact",
+      payload: { slug: "ornek-sirket", id: "F-1" },
+    });
     s = panelReducer(s, { type: "back" });
     expect(s.current?.kind).toBe("conversation");
     expect(s.back).toEqual([]);
@@ -82,7 +90,11 @@ describe("the slot's rules (the reducer)", () => {
 
   it("close lets go fully, and reopen brings back the same thing with its back line", () => {
     let s = open();
-    s = panelReducer(s, { type: "open", kind: "fact", payload: { id: "F-1" } });
+    s = panelReducer(s, {
+      type: "open",
+      kind: "fact",
+      payload: { slug: "ornek-sirket", id: "F-1" },
+    });
     const shown = s.current;
     s = panelReducer(s, { type: "close" });
     expect(s.open).toBe(false);
@@ -105,7 +117,11 @@ describe("the slot's rules (the reducer)", () => {
 
   it("opening from closed starts fresh: the old back line goes with what was let go", () => {
     let s = open();
-    s = panelReducer(s, { type: "open", kind: "fact", payload: { id: "F-1" } });
+    s = panelReducer(s, {
+      type: "open",
+      kind: "fact",
+      payload: { slug: "ornek-sirket", id: "F-1" },
+    });
     s = panelReducer(s, { type: "close" });
     s = panelReducer(s, { type: "open", kind: "details", payload: { about: "x" } });
     expect(s.back).toEqual([]);
@@ -183,7 +199,7 @@ describe("the slot in a page", () => {
     const get = await harness();
     act(() => get().open("conversation", { text: "" }));
     expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
-    act(() => get().open("fact", { id: "F-1" }));
+    act(() => get().open("fact", { slug: "ornek-sirket", id: "F-1" }));
     const back = screen.getByRole("button", { name: /geri/ });
     expect(back.textContent).toContain("← Konuşma");
     await user.click(back);
@@ -193,7 +209,7 @@ describe("the slot in a page", () => {
 
   it("closing keeps what it showed and the scroll place; reopening restores both", async () => {
     const get = await harness();
-    act(() => get().open("fact", { id: "F-1" }));
+    act(() => get().open("fact", { slug: "ornek-sirket", id: "F-1" }));
     const box = side().querySelector<HTMLElement>(".overflow-auto");
     if (!box) throw new Error("no scroll box");
     // jsdom does not scroll: the box keeps the number it was given, as a browser would.
@@ -217,7 +233,7 @@ describe("the slot in a page", () => {
 
   it("the API: open, back, close, reopen, and foldAway closes", () => {
     const { result } = renderHook(() => usePanel(), { wrapper: Wrap });
-    act(() => result.current.open("fact", { id: "F-1" }));
+    act(() => result.current.open("fact", { slug: "ornek-sirket", id: "F-1" }));
     expect(result.current.state.open).toBe(true);
     act(() => result.current.foldAway());
     expect(result.current.state.open).toBe(false);

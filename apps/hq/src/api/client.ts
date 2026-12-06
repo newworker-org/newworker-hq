@@ -10,6 +10,7 @@ import {
   brainReply,
   brainsReply,
   cardReply,
+  claimSheet,
   conversationsReply,
   countsReply,
   filesReply,
@@ -22,11 +23,15 @@ import {
   type newBrain,
   newBrainReply,
   pickReply,
+  recordSheet,
+  type replaceBody,
+  replaceReply,
   signOutReply,
   slug as slugShape,
   startersReply,
   stepsReply,
   teamsReply,
+  thingSheet,
   turnsReply,
   uploadReply,
 } from "@hq/contracts";
@@ -62,7 +67,7 @@ export const TIME_LIMIT_MS = 15_000;
 /** A file of 50 MB on a slow line needs longer than a question does. */
 export const UPLOAD_TIME_LIMIT_MS = 120_000;
 
-async function ask<T>(
+export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
   send?: { method: "POST"; body?: unknown; form?: FormData; limitMs?: number },
@@ -172,6 +177,26 @@ export const api = {
     brainSlug(slug);
     return ask(countsReply, `/brains/${slug}/counts`);
   },
+  // The sheets behind a dot, and the fix by hand (C3).
+  thing: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(thingSheet, `/brains/${slug}/things/${anId(id)}`);
+  },
+  claim: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(claimSheet, `/brains/${slug}/claims/${anId(id)}`);
+  },
+  record: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(recordSheet, `/brains/${slug}/records/${anId(id)}`);
+  },
+  replaceClaim: async (slug: string, id: string, body: z.input<typeof replaceBody>) => {
+    brainSlug(slug);
+    return ask(replaceReply, `/brains/${slug}/claims/${anId(id)}/replace`, {
+      method: "POST",
+      body,
+    });
+  },
   // A tap on a question back: the choice is stored, nothing else. The next turn is the engine's (api.md).
   pick: async (slug: string, answerId: string, n: number) => {
     brainSlug(slug);
@@ -204,12 +229,12 @@ export const api = {
 };
 
 /** A slug without the contract's shape names no Brain, and is never put in an address. */
-function brainSlug(slug: string): void {
+export function brainSlug(slug: string): void {
   if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
 }
 
 /** An id goes into an address only when it is one. */
-function anId(id: string): string {
+export function anId(id: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     throw new ApiFailure("not_found", null);
   }

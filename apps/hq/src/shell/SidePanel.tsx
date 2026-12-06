@@ -24,6 +24,8 @@ export const SIDE_LEAVE_MS = 300;
 const TITLES: Record<PanelEntry["kind"], string> = {
   conversation: "Konuşma",
   fact: "Bilgi",
+  thing: "Ayrıntı",
+  source: "Kaynak",
   details: "Ayrıntılar",
   proof: "Kaynak",
 };
@@ -33,6 +35,8 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "conversation":
       return null;
     case "fact":
+    case "thing":
+    case "source":
       return <p className="leading-normal text-grey-6">Bilgi sayfası daha yapılmadı.</p>;
     case "details":
       return <DetailsView about={entry.payload.about} />;

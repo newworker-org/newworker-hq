@@ -58,6 +58,7 @@ import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
+import { sheetRoutes } from "./sheets.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
@@ -286,6 +287,8 @@ export function apiRoutes(platform: Platform, data: Data) {
     }
     return c.json(cardReply.parse({ phase: row.phase, card }));
   });
+
+  api.route("/", sheetRoutes(platform, data));
 
   // ---------- Upload from the screen (api.md, "Upload from the screen"; C2) ----------
   // One file per call: the same Keep step as "pnpm file:keep" (data.keepFile), with the bytes
