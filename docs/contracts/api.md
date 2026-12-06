@@ -339,7 +339,7 @@ Every shape is in `api.ts`. New error code: `409 too_late` (an undo after its 30
 | `GET grades?worker=&before=&limit=<1..50>` | `200 { grades }`: newest first (`grade_brain`). A grade is `{ id, task_id, report_id, output_id, worker, card_n, total, passed, scores, created_at }`; `scores` is `[{ key, score: 0\|1\|2, why }]` | `400`. `404` |
 | `GET gold?worker=&before=&limit=<1..50>` | `200 { cases }`: the rejections kept as test cases, newest first (`gold_case_worker`) | `400`. `404` |
 | `POST gold/:id/retire` | `200 { case }`. A retired case stays and is no longer tested | `404` |
-| `POST changes` with `{ instruction, area? }` | `202 { task_id }`: the person's words kept as a typed note, and the Düzeltici's task | `400`. `409 brain_archived` |
+| `POST changes` with `{ instruction, area? }` | `202 { task_id }`: the person's words kept as a typed note, and the Düzeltici's task | `400`. `409 brain_archived`. `409 too_many_fixes` (contract PR 3: the Brain has 2 fixes being prepared, or 20 started in the last 24 hours: `config/duzeltici.yaml`; `message` says which. It stays 409: this contract lists no 429) |
 | `GET changes?state=&before=&limit=<1..50>` | `200 { sets }`, newest first (`change_set_brain`) | `400`. `404` |
 | `GET changes/:id` | `200 { set, by_action, examples }`: counts by action and the first 10 lines | `404` |
 | `GET changes/:id/lines?after=<n>&limit=<1..200>` | `200 { lines, next }`, keyed by the line's number | `400`. `404` |
