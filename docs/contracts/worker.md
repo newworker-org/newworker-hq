@@ -31,7 +31,7 @@ A card may have a `rubric` (contract PR 2, migration 0023): `{ pass: 0..1, items
 
 ## The loop
 
-1. Take the next due task (`for update skip locked`), set a lease.
+1. Take the next due task (`for update skip locked`), set a lease. A card with no job (code only: the Matcher, the change-set applier) runs when no model key is set (contract PR 3). Only a task whose card names a job waits for the key.
 2. Load the card version that is `current`. If the worker is paused (`worker_switch`), put the task back and stop. The record service may read the switch and the current card of its own two workers for this.
 3. Build the request: the card's instructions (cached), the task's ids turned into content, the tools the card allows.
 4. Call the model through the money wrapper. Each reply and each tool call is a `run_step`.
