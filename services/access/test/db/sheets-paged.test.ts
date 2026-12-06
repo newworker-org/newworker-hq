@@ -396,5 +396,30 @@ describe("the ties, and the plans of the three reads", () => {
     expect(await plan(q.text, q.params)).toContain("claim_about_live");
     const p = passagesReadSql(brain.id, rec, v, null, 500);
     expect(await plan(p.text, p.params)).toContain("passage_record_order");
+
+    // A later page, with the "or" conditions of a cursor, must use the same indexes.
+    const mid = await asOwner<{ id: string; kind: string; at: string }>(
+      `select id::text, kind,
+              to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+         from claim where brain_id = $1 and about_id = $2 and kind = 'fact' order by id limit 1 offset 4000`,
+      [brain.id, t],
+      true,
+    );
+    const m = mid[0];
+    expect(m).toBeTruthy();
+    const later = claimsAfterSql(brain.id, t, v, { k: "fact", t: m?.at ?? "", i: m?.id ?? "" }, 200);
+    expect(await plan(later.text, later.params)).toContain("claim_about_live");
+    const keys = [
+      { p: 100, s: 5000, i: crypto.randomUUID() },
+      { p: null, s: 5000, i: crypto.randomUUID() },
+      { p: 100, s: null, i: crypto.randomUUID() },
+      { p: null, s: null, i: crypto.randomUUID() },
+    ];
+    for (const key of keys) {
+      const after = passagesReadSql(brain.id, rec, v, key, 500);
+      expect(await plan(after.text, after.params), JSON.stringify(key)).toContain(
+        "passage_record_order",
+      );
+    }
   });
 });
