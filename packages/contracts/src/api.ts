@@ -1155,8 +1155,9 @@ export const uploadStartBody = z.object({
     .string()
     .min(1)
     .max(255)
+    // Contract PR 3 (change 2): no control character, NUL included, and no slash.
     // biome-ignore lint/suspicious/noControlCharactersInRegex: a name with a control character is refused
-    .regex(/^[^\u0001-\u001f\u007f]+$/),
+    .regex(/^[^\u0000-\u001f\u007f/]+$/),
   path: z.string().max(1000),
   bytes: z.number().int().min(0).max(MAX_FILE_BYTES),
   last_modified: z.number().int().nonnegative(),

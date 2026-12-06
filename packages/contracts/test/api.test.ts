@@ -884,6 +884,10 @@ describe("drops and uploads (migration 0022)", () => {
     expect(uploadStartBody.safeParse({ ...start, name: "" }).success).toBe(false);
     expect(uploadStartBody.safeParse({ ...start, name: "x".repeat(256) }).success).toBe(false);
     expect(uploadStartBody.safeParse({ ...start, name: "a\nb.pdf" }).success).toBe(false);
+    // Contract PR 3, change 2: a slash and NUL are refused, a Turkish name passes.
+    expect(uploadStartBody.safeParse({ ...start, name: "Örnek/teklif.pdf" }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, name: "a\u0000b.pdf" }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, name: "Örnek teklif.pdf" }).success).toBe(true);
     expect(uploadStartBody.safeParse({ ...start, path: "x".repeat(1001) }).success).toBe(false);
     expect(uploadStartBody.safeParse({ ...start, sha256: "x" }).success).toBe(false);
     expect(uploadStartBody.safeParse({ ...start, doc_kind: "transcript" }).success).toBe(true);

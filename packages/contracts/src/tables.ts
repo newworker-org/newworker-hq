@@ -695,6 +695,8 @@ export const upload = z.object({
   made_by: uuid.nullable(),
   made_at: timestamp,
   ended_at: timestamp.nullable(),
+  // 0024 (contract PR 3, change 2): the record this file stands in for, same Brain by key.
+  replaces: uuid.nullable(),
 });
 
 /**
