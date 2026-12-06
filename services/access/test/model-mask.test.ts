@@ -429,6 +429,69 @@ describe("unmaskReply: citations of a sentence that held a value", () => {
   });
 });
 
+describe("maskRequest: an assistant turn with citations sent back", () => {
+  it("masks every string of its citations, so no value leaves", () => {
+    const { request, back } = maskRequest(
+      base({
+        messages: [
+          { role: "user", content: [{ type: "text", text: `Hesap ${IBAN} kimin?` }] },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "text",
+                text: "Hesap Örnek Ali adına.",
+                citations: [
+                  {
+                    type: "search_result_location",
+                    source: "passage:pid-1",
+                    title: `Ödeme ${EMAIL}`,
+                    cited_text: `Ödeme yapılan banka hesabı ${IBAN} Örnek Ali adına.`,
+                    search_result_index: 0,
+                    start_block_index: 0,
+                    end_block_index: 1,
+                  },
+                  {
+                    type: "char_location",
+                    document_title: `Belge ${TC}`,
+                    cited_text: `Kart ${CARD}, telefon ${PHONE}.`,
+                    document_index: 0,
+                    start_char_index: 0,
+                    end_char_index: 30,
+                  },
+                ],
+              },
+            ],
+          },
+          { role: "user", content: "Peki ya kart?" },
+        ],
+      }),
+    );
+    const json = JSON.stringify(request);
+    for (const value of [IBAN, EMAIL, TC, CARD, PHONE, "0001", "2345", "6789", "0123"]) {
+      expect(json).not.toContain(value);
+    }
+    const [c1, c2] =
+      (
+        (request.messages[1]?.content ?? []) as unknown as {
+          citations: Record<string, unknown>[];
+        }[]
+      )[0]?.citations ?? [];
+    expect(c1).toMatchObject({
+      source: "passage:pid-1",
+      title: "Ödeme [[email-1]]",
+      cited_text: "Ödeme yapılan banka hesabı [[iban-1]] Örnek Ali adına.",
+      search_result_index: 0,
+    });
+    expect(c2).toMatchObject({
+      document_title: "Belge [[tc_kimlik-1]]",
+      cited_text: "Kart [[card-1]], telefon [[phone-1]].",
+      end_char_index: 30,
+    });
+    expect(back.get("[[iban-1]]")).toBe(IBAN);
+  });
+});
+
 describe("the cards' own instructions", () => {
   it("hold no identifier, so they need no masking", () => {
     const folder = resolve(dirname(fileURLToPath(import.meta.url)), "../../../workers");

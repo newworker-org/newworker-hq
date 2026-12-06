@@ -33,8 +33,9 @@
 // value runs across) to the value once, so the text comes back as it was.
 //
 // What is masked is every string a provider reads as text: the system prompt, message text, the
-// text and content of tool results, a text document, and every string inside a tool call we
-// send back. Our own tool definitions, the model name, numbers and keys are left alone.
+// text and content of tool results, a text document, every string inside a tool call we send
+// back, and every string of the citations of a text block we send back (cited_text, titles).
+// Our own tool definitions, the model name, numbers and keys are left alone.
 
 import type { PiiKind } from "@hq/contracts";
 import { PII_PLACEHOLDER, PII_PLACEHOLDER_MAX, piiPlaceholder } from "@hq/contracts";
@@ -97,10 +98,19 @@ function mapContent(content: unknown, fn: Fn): unknown {
     }
     const texts = fn(run.map((b) => b.text));
     run.forEach((b, k) => {
-      out.push({ ...b, text: texts[k] });
+      out.push({ ...b, text: texts[k], ...citationsOf(b, fn) });
     });
   }
   return out;
+}
+
+/**
+ * The citations of a text block we send back (an assistant turn), each string masked on its own:
+ * since the reply's cited_text holds the value put back, it would go out in clear.
+ */
+function citationsOf(block: Obj, fn: Fn): Obj {
+  if (!("citations" in block)) return {};
+  return { citations: mapDeep(block.citations, (text) => one(fn, text)) };
 }
 
 function mapBlock(block: unknown, fn: Fn): unknown {
@@ -110,6 +120,7 @@ function mapBlock(block: unknown, fn: Fn): unknown {
   switch (block.type) {
     case "text":
       if (typeof block.text === "string") out.text = single(block.text);
+      Object.assign(out, citationsOf(block, fn));
       break;
     case "tool_result":
       if ("content" in block) out.content = mapContent(block.content, fn);
