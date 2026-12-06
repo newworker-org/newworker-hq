@@ -311,6 +311,8 @@ export const ROUTING_JOBS = [
   // Contract PR 2: a web search through the money wrapper, with its own route. Its price per search stays in
   // config/web-search.yaml (claude.usd_per_search, serper.usd_per_search).
   "search",
+  // Contract PR 3 (change 10): the Düzeltici's fix, routed and capped on its own. Its model is the one `check` names.
+  "fix",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */
