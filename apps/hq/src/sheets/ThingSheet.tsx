@@ -2,6 +2,8 @@
 // its holes, and its latest report's lead. GET things/:id (C3). A press on a row opens the bilgi.
 
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "../api/client.js";
 import { brainQuery, mapQuery, thingQuery, useAsked } from "../api/queries.js";
 import { frameKind } from "../frame/kind.js";
 import { useView } from "../frame/View.js";
@@ -9,7 +11,7 @@ import { AREA_BG, pick } from "../map/colours.js";
 import { forView } from "../map/place.js";
 import { usePanel } from "../shell/panel.js";
 import { Failed } from "../ui/states.js";
-import { Cut, Fold, label, TrustMark, Waiting } from "./parts.js";
+import { Cut, Fold, label, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
 import type { ClaimKind, ClaimRef } from "./types.js";
 import { KIND_GROUP, WORDS } from "./words.js";
 
@@ -23,6 +25,14 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   const map = useQuery({ ...mapQuery(slug), enabled: false }).data;
   const [chosen] = useView(slug);
   const sheet = asked.data;
+  // The facts after the sheet's first page, read one page a press. They belong to the sheet they came
+  // after: a new first page drops them.
+  const [grown, setGrown] = useState<{
+    of: unknown;
+    rows: ClaimRef[];
+    next: string | null;
+  } | null>(null);
+  const [reading, setReading] = useState<ReadState>("idle");
   if (sheet === undefined) return <Waiting asked={asked} />;
 
   const { thing, claims, open_questions: holes, report } = sheet;
@@ -45,13 +55,33 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
       : sheet.ties.filter((t) => shown.has(t.other.id));
   const at = areas.findIndex((a) => a.code === thing.section_code);
   const area = areas[at];
+  const more = grown !== null && grown.of === sheet ? grown : null;
+  const cursor = more !== null ? more.next : (sheet.claims_next ?? null);
+  const shownRows = more === null ? claims : [...claims, ...more.rows];
   const known = map?.things.find((t) => t.id === thing.id)?.claims;
-  const total = Math.max(known ?? claims.length, claims.length);
+  const total = Math.max(known ?? shownRows.length, shownRows.length);
 
   const groups = KIND_ORDER.map((kind) => ({
     kind,
-    rows: claims.filter((c) => c.kind === kind),
+    rows: shownRows.filter((c) => c.kind === kind),
   })).filter((g) => g.rows.length > 0);
+
+  const readOn = async () => {
+    if (cursor === null || reading === "reading") return;
+    setReading("reading");
+    try {
+      const page = await api.thingClaims(slug, id, cursor);
+      const have = new Set(shownRows.map((c) => c.id));
+      setGrown({
+        of: sheet,
+        rows: [...(more?.rows ?? []), ...page.claims.filter((c) => !have.has(c.id))],
+        next: page.next,
+      });
+      setReading("idle");
+    } catch {
+      setReading("failed");
+    }
+  };
 
   const openFact = (c: ClaimRef) => panel.open("fact", { slug, id: c.id });
 
@@ -74,7 +104,7 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
 
       <p className="text-name text-grey-6">
         <b className="num font-medium text-paper">{WORDS.count(total)}</b>
-        {total > claims.length && <span> · {WORDS.firstOnly(claims.length)}</span>}
+        {total > shownRows.length && <span> · {WORDS.firstOnly(shownRows.length)}</span>}
       </p>
 
       {report !== null && (
@@ -84,7 +114,9 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
         </section>
       )}
 
-      {claims.length === 0 && <p className="text-name leading-normal text-grey-6">{WORDS.empty}</p>}
+      {shownRows.length === 0 && (
+        <p className="text-name leading-normal text-grey-6">{WORDS.empty}</p>
+      )}
 
       {groups.map((g) => (
         <section
@@ -116,6 +148,8 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
           />
         </section>
       ))}
+
+      {cursor !== null && <ReadOn label={WORDS.moreClaims} state={reading} onPress={readOn} />}
 
       {ties.length > 0 && (
         <section aria-label={WORDS.ties} className="grid gap-1 border-t border-grey-2 pt-3">

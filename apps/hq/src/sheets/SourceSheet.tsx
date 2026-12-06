@@ -1,27 +1,48 @@
 // The sheet of one source: what it is, the bilgi that stand on it, and its text by page.
 // GET records/:id (C3). The text is whole passages up to a bound; the sheet says when it stopped.
 
+import { useState } from "react";
+import { api } from "../api/client.js";
 import { recordQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
 import { usePanel } from "../shell/panel.js";
-import { Fold, label, Marked, TrustMark, Waiting } from "./parts.js";
+import { joinPages, type SheetPage } from "./join.js";
+import { Fold, label, Marked, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
 import { dayWords, RECORD_STATE_WORD, WORDS } from "./words.js";
 
 export function SourceSheet({ slug, id }: { slug: string; id: string }) {
   const panel = usePanel();
   const asked = useAsked(recordQuery(slug, id));
   const record = asked.data?.record;
+  // The text after the sheet's first page, read one page a press. It belongs to the sheet it came after.
+  const [grown, setGrown] = useState<{
+    of: unknown;
+    pages: SheetPage[];
+    next: string | null;
+  } | null>(null);
+  const [reading, setReading] = useState<ReadState>("idle");
   if (record === undefined) return <Waiting asked={asked} />;
 
-  // This sheet never says "the text was cut". The service (services/access/src/data/sheets.ts,
-  // lines 283-300, RECORD_SHEET_CHARS = 200_000) takes whole passages in reading order and stops
-  // before the first one that would take the running total of their characters past the bound
-  // (`where run <= ...`); it also reads at most RECORD_SHEET_PASSAGES = 10_000 passages, and it
-  // leaves out passages above the asker's level and areas. A reply of any length, even one right
-  // under the bound, is therefore the whole text or its start, and nothing in the reply tells
-  // which: the omitted passage is not counted anywhere (contract request 3 asks for `cut`).
-  // Where it cannot be proved, the screen says nothing.
+  // This sheet never says "the text was cut". The first page is at most 500 whole passages and
+  // RECORD_SHEET_CHARS characters; what is left is behind `pages_next`, read a press at a time with
+  // "Metnin devamını göster". Passages above the asker's level are left out and counted nowhere, so
+  // the screen never claims to know how long the text is.
   const where = record.path ?? record.url;
+  const more = grown !== null && grown.of === record ? grown : null;
+  const pages = more === null ? record.pages : more.pages;
+  const cursor = more !== null ? more.next : (record.pages_next ?? null);
+
+  const readOn = async () => {
+    if (cursor === null || reading === "reading") return;
+    setReading("reading");
+    try {
+      const read = await api.recordPages(slug, id, cursor);
+      setGrown({ of: record, pages: joinPages(pages, read.pages), next: read.next });
+      setReading("idle");
+    } catch {
+      setReading("failed");
+    }
+  };
 
   return (
     <div className="grid gap-4">
@@ -70,11 +91,11 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
 
       <section aria-label={WORDS.pages} className="grid gap-3 border-t border-grey-2 pt-3">
         <h4 className={label}>{WORDS.pages}</h4>
-        {record.pages.some((p) => p.pii !== undefined && p.pii.length > 0) && (
+        {pages.some((p) => p.pii !== undefined && p.pii.length > 0) && (
           <p className="text-num text-grey-5">{WORDS.personal}</p>
         )}
-        {record.pages.length === 0 && <p className="text-name text-grey-6">{WORDS.noText}</p>}
-        {record.pages.map((p, i) => (
+        {pages.length === 0 && <p className="text-name text-grey-6">{WORDS.noText}</p>}
+        {pages.map((p, i) => (
           <div
             // Several passages may stand on one page, so the place in the list is part of the key.
             // biome-ignore lint/suspicious/noArrayIndexKey: the list is never reordered
@@ -90,6 +111,7 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
             </p>
           </div>
         ))}
+        {cursor !== null && <ReadOn label={WORDS.moreText} state={reading} onPress={readOn} />}
       </section>
     </div>
   );
