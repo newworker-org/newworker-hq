@@ -407,7 +407,13 @@ describe("the ties, and the plans of the three reads", () => {
     );
     const m = mid[0];
     expect(m).toBeTruthy();
-    const later = claimsAfterSql(brain.id, t, v, { k: "fact", t: m?.at ?? "", i: m?.id ?? "" }, 200);
+    const later = claimsAfterSql(
+      brain.id,
+      t,
+      v,
+      { k: "fact", t: m?.at ?? "", i: m?.id ?? "" },
+      200,
+    );
     expect(await plan(later.text, later.params)).toContain("claim_about_live");
     const keys = [
       { p: 100, s: 5000, i: crypto.randomUUID() },
