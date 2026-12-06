@@ -541,7 +541,7 @@ describe("the lists of 0020", () => {
     expect(UPLOAD_ABORT_DAYS).toBe(7);
     expect(SEEN_MAX_HASHES).toBe(1000);
     expect(PAGE_RANGE_PAGES).toBe(50);
-    expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate"]);
+    expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate", "card"]); // contract PR 3, change 16: card
     expect(REPORT_SCOPES).toContain("batch");
   });
 });

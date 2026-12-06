@@ -664,7 +664,8 @@ export const PAGE_RANGE_PAGES = 50;
 /** The most readers on the parts of one file at the same time. */
 export const PAGE_RANGE_READERS = 3;
 /** The kinds of personal data the record service marks in a passage (spans in `passage.pii`). */
-export const PII_KINDS = ["tc_kimlik", "iban", "phone", "email", "plate"] as const;
+/** Contract PR 3 (change 16) adds `card`: a payment card number, 13 to 19 digits, whole or in groups split by one space or dash, that passes the Luhn check. */
+export const PII_KINDS = ["tc_kimlik", "iban", "phone", "email", "plate", "card"] as const;
 export type UploadState = (typeof UPLOAD_STATES)[number];
 export type PiiKind = (typeof PII_KINDS)[number];
 /** How a screen filters the lines of a drop. */

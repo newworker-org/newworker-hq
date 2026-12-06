@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   claimSheet,
   countsReply,
+  PII_KINDS,
+  piiSpan,
+  piiSpans,
   queueLine,
   queueReply,
   RECORD_SHEET_FIRST,
@@ -178,5 +181,14 @@ describe("spot checks on the count line (change 7)", () => {
     expect(countsReply.safeParse(line).success).toBe(true);
     expect(countsReply.safeParse({ ...line, spot_right: 4, spot_wrong: 1 }).success).toBe(true);
     expect(countsReply.safeParse({ ...line, spot_right: -1 }).success).toBe(false);
+  });
+});
+
+describe("a payment card in personal data (change 16)", () => {
+  it("a span may be a card, and nothing else is a kind", () => {
+    expect(PII_KINDS).toContain("card");
+    expect(piiSpan.safeParse({ kind: "card", start: 0, end: 19 }).success).toBe(true);
+    expect(piiSpans.safeParse([{ kind: "card", start: 4, end: 23 }]).success).toBe(true);
+    expect(piiSpan.safeParse({ kind: "cards", start: 0, end: 19 }).success).toBe(false);
   });
 });
