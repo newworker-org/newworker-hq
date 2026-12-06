@@ -39,11 +39,11 @@ import signal
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from ..reader.result import Limits
 from ..settings import ReadLimits
@@ -55,7 +55,7 @@ from .child import (
     EXIT_TOO_LARGE,
 )
 from .confine import LINUX, become_subreaper, orphans
-from .wire import BadAnswer, Reading, from_wire
+from .wire import BadAnswer, Counted, Reading, from_count_wire, from_wire
 
 CHILD = (sys.executable, "-I", "-X", "utf8", "-m", "record_service.reading.child")
 """-I: no PYTHON* settings, no user packages, not the current folder on the path."""
@@ -114,6 +114,8 @@ class Failure:
 
     reason: str
     detail: str = ""
+    code: str | None = None
+    """The reason code (REASON_CODES) when the runner knows it better than the words say."""
 
 
 def _megabytes(n: int) -> str:
@@ -242,6 +244,7 @@ async def read_in_child(
     command: Sequence[str] = CHILD,
     user: tuple[int, int] | None | Literal["auto"] = "auto",
     web: bool = False,
+    pages: tuple[int, int] | None = None,
 ) -> Reading | Failure:
     """Reads `path` in a child. Never raises for what the child does. When this coroutine is
     cancelled, the child is killed before the cancellation goes on.
@@ -249,19 +252,76 @@ async def read_in_child(
     `user`: who the child reads as. "auto": the user and group of the reading folder's
     number when own_users(), else the runner's own user. With a user of its own, the child
     gets a copy of the file in its reading folder, which only that user's group may enter,
-    and nothing else of the runner's."""
+    and nothing else of the runner's.
+
+    `pages`: a range of a long PDF, (first, last), 1-based and inclusive. Only those pages are
+    read, numbered by their place in the whole file."""
+    job: dict[str, Any] = {"web": web}
+    if pages is not None:
+        job["pages"] = list(pages)
+    return await _run(
+        path,
+        mime=mime,
+        name=name,
+        file_date=file_date,
+        limits=limits,
+        command=command,
+        user=user,
+        job=job,
+        check=from_wire,
+    )
+
+
+async def count_in_child(
+    path: Path,
+    *,
+    mime: str | None,
+    name: str | None,
+    limits: ReadLimits,
+    command: Sequence[str] = CHILD,
+    user: tuple[int, int] | None | Literal["auto"] = "auto",
+) -> Counted | Failure:
+    """The same child, asked only for the file's SHA-256, its kind and the pages a PDF states:
+    no text is read."""
+    return await _run(
+        path,
+        mime=mime,
+        name=name,
+        file_date=None,
+        limits=limits,
+        command=command,
+        user=user,
+        job={"count_only": True},
+        check=from_count_wire,
+    )
+
+
+async def _run[T](
+    path: Path,
+    *,
+    mime: str | None,
+    name: str | None,
+    file_date: date | None,
+    limits: ReadLimits,
+    command: Sequence[str],
+    user: tuple[int, int] | None | Literal["auto"],
+    job: dict[str, Any],
+    check: Callable[[object], T],
+) -> T | Failure:
     global _spawning, _subreaper
     if _subreaper is None:
         _subreaper = become_subreaper()
     room, number = claim_folder()
     try:
         as_user = ((number, number) if own_users() else None) if user == "auto" else user
-        return await _read_in(room, path, mime, name, file_date, limits, command, as_user, web)
+        return await _read_in(
+            room, path, mime, name, file_date, limits, command, as_user, job, check
+        )
     finally:
         shutil.rmtree(room, ignore_errors=True)
 
 
-async def _read_in(
+async def _read_in[T](
     room: Path,
     path: Path,
     mime: str | None,
@@ -270,8 +330,9 @@ async def _read_in(
     limits: ReadLimits,
     command: Sequence[str],
     as_user: tuple[int, int] | None,
-    web: bool = False,
-) -> Reading | Failure:
+    extra: dict[str, Any],
+    check: Callable[[object], T],
+) -> T | Failure:
     global _spawning
     folder = str(room)
     if as_user is not None:
@@ -286,7 +347,7 @@ async def _read_in(
                 "mime": mime,
                 "name": name,
                 "file_date": file_date.isoformat() if file_date else None,
-                "web": web,
+                **extra,
                 "memory_bytes": limits.memory_bytes,
                 "file_bytes": ANSWER_MAX,
                 "parent_pid": os.getpid(),
@@ -360,7 +421,7 @@ async def _read_in(
     if size > ANSWER_MAX:
         return Failure(f"the reader's answer is too large ({_megabytes(size)})", detail)
     try:
-        return from_wire(json.loads(answer.read_text(encoding="utf-8")))
+        return check(json.loads(answer.read_text(encoding="utf-8")))
     except (OSError, ValueError, RecursionError, BadAnswer) as error:
         what = str(error) if isinstance(error, BadAnswer) else type(error).__name__
         return Failure(f"the reader's answer did not check out: {what}", detail)
