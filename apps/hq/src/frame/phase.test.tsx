@@ -88,10 +88,10 @@ describe("the rules of a phase (phases.ts)", () => {
 describe("the phase panel", () => {
   it("shows the squares, the name and the first missing item; the panel lists the gate", async () => {
     const { win } = await panel(<Harness phase="P0" />);
-    expect(within(win).getByRole("heading", { name: "Bulundu → Görüşüldü" })).toBeTruthy();
+    expect(within(win).getByRole("heading", { name: "Aday → Görüşüldü" })).toBeTruthy();
     const items = within(win).getByRole("list", { name: "Geçiş listesi" });
     expect(within(items).getAllByRole("listitem")).toHaveLength(3);
-    expect(document.querySelector("[data-phase=P0]")?.textContent).toBe("Bulundu");
+    expect(document.querySelector("[data-phase=P0]")?.textContent).toBe("Aday");
   });
 
   it("a system tick says where it came from; a hand item is ticked with the mark elle", async () => {
@@ -154,10 +154,10 @@ describe("the phase panel", () => {
     const phases = within(win).getByRole("list", { name: "Fazlar" });
     expect(within(phases).getAllByRole("button")).toHaveLength(6);
     expect(
-      within(phases).getByRole("button", { name: "Yükleniyor" }).hasAttribute("disabled"),
+      within(phases).getByRole("button", { name: "Veri yükleniyor" }).hasAttribute("disabled"),
     ).toBe(true);
     await user.click(within(phases).getByRole("button", { name: "Görüşüldü" }));
-    const sure = await screen.findByRole("dialog", { name: /Yükleniyor → Görüşüldü/ });
+    const sure = await screen.findByRole("dialog", { name: /Veri yükleniyor → Görüşüldü/ });
     expect(within(sure).getByText("Hiçbir şey silinmez.")).toBeTruthy();
     expect(within(sure).queryByRole("region", { name: "Eksik olanlar" })).toBeNull();
     await user.click(within(sure).getByRole("button", { name: "Geç" }));
@@ -215,7 +215,7 @@ describe("in the app: phases and the card by scope", () => {
     expect(await bar().findByRole("button", { name: "Şirket kartı" })).toBeTruthy();
     const counts = await bar().findByRole("list", { name: "Kart alanları" });
     expect(counts.textContent).toMatch(/Bulundu \d+Bizden \d+Onaylı \d+/);
-    expect(document.querySelector("[data-phase]")?.textContent).toBe("Yükleniyor");
+    expect(document.querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     // The service has no call for ticks or a move, so no line and no button: only the squares.
     expect(bar().queryByRole("button", { name: /^Sıradaki:/ })).toBeNull();
   });
