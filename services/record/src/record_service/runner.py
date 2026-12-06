@@ -34,7 +34,7 @@ import sys
 import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from pathlib import Path
 from typing import Literal, TypeVar
 
@@ -42,7 +42,11 @@ from .cards import followers
 from .db import (
     READABLE,
     Data,
+    Joined,
     LeaseLost,
+    PartJoiner,
+    PartWritten,
+    RecordPart,
     RecordToRead,
     StepState,
     Task,
@@ -52,7 +56,10 @@ from .db import (
 )
 from .fetching.client import Fetched, Fetcher
 from .fetching.guard import Refused
+from .joining import join_texts
 from .r2 import Copy, R2Storage
+from .ranges import PAGE_RANGE_PAGES
+from .reader import detect
 from .reader.tidy import one_line
 from .reading.confine import (
     RUNNER_CAPABILITIES,
@@ -61,8 +68,16 @@ from .reading.confine import (
     hide_from_same_user,
     keep_only_capabilities,
 )
-from .reading.isolate import CHILD, Failure, clear_stale_folders, own_users, read_in_child
-from .reading.wire import Reading
+from .reading.isolate import (
+    CHILD,
+    Failure,
+    clear_stale_folders,
+    count_in_child,
+    own_users,
+    read_in_child,
+)
+from .reading.wire import Counted, Reading
+from .reasons import code_of
 from .settings import (
     SECRET_NAMES,
     RunnerSettings,
@@ -115,6 +130,20 @@ def handover_for(reading: Reading) -> str:
     return f"Not read: {reading.reason}."
 
 
+def handover_for_part(reading: Reading, part: RecordPart) -> str:
+    """The same note for one range of pages of a long file."""
+    where = f"pages {part.page_from} to {part.page_to}"
+    if reading.state == "parsed":
+        count = len(reading.passages)
+        note = f"Read {where} into {count} passage{'s' if count != 1 else ''}."
+        if reading.slow_pages:
+            note += f" Pages still to recognise (OCR): {_pages(reading.slow_pages)}."
+        return note
+    if reading.state == "needs_ocr":
+        return f"No text to read yet in {where}: {reading.reason}. It waits for text recognition."
+    return f"Not read, {where}: {reading.reason}."
+
+
 PASSAGES_ONLY = "passages_only"
 """The record.meta key that pnpm file:keep --passages-only sets. Value "yes": the record is read
 into passages and no worker is started after it (no Reader)."""
@@ -138,6 +167,8 @@ class Runner:
         self.fetch_limit = settings.fetch.overall_timeout
         """The last limit on one whole fetch, in seconds (tests set it short)."""
         self.storage = storage
+        self.raw = RawCache(storage)
+        """The raw copy of the file whose page ranges this runner is reading: one at most."""
         self.settings = settings
         self.child_command = tuple(child_command)
         self.log = log
@@ -150,6 +181,12 @@ class Runner:
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """Takes tasks until `stop` is set. A task under way when it is set is given back."""
+        try:
+            await self._loop(stop)
+        finally:
+            await self.raw.drop()  # the runner stops: no raw copy stays on the disk
+
+    async def _loop(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             work = asyncio.create_task(self.run_once())
             stopping = asyncio.create_task(stop.wait())
@@ -171,7 +208,7 @@ class Runner:
 
     async def run_once(self) -> bool:
         """Takes one due task and does it. False when no task was due."""
-        task = await self.data.take_task(self.settings.lease_seconds)
+        task = await self.data.take_task(self.settings.lease_seconds, self.settings.workers)
         if task is None:
             return False
         self.log(f"took {task.worker} task {task.id} (take {task.attempts})")
@@ -207,12 +244,15 @@ class Runner:
         await self._parse(task)
 
     async def _fail(self, task: Task, record_id: object, reason: str) -> None:
-        """Ends the task as failed, and its record too when it waits to be read."""
+        """Ends the task as failed, and its record too when it waits to be read. A page-range
+        task fails its part instead, and the last part at rest still joins the record."""
         named = record_id if is_uuid(record_id) else None
         await self.data.add_step(
             task, kind="note", verb="failed", target=None, state="failed", error=reason
         )
-        if task.brain_id is None or not is_uuid(task.brain_id):
+        if _part_of(task) is not None and named is not None and is_uuid(task.brain_id):
+            await self._fail_part(task, named, reason)
+        elif task.brain_id is None or not is_uuid(task.brain_id):
             await self.data.end_task(task, "failed", f"Could not read the file: {reason}.")
         else:
             await self.data.write_failure(
@@ -452,6 +492,9 @@ class Runner:
         if not record.storage_key:
             await self._fail(task, record.id, "the record names no stored copy")
             return
+        if "part" in task.input:
+            await self._parse_part(task, record, target)
+            return
         # A record with no SHA-256 and a stored copy is a file sent in parts (F1): its hash is
         # computed while the child reads it and checked after (`_write`), against the claim
         # the stored object carries and against the Brain's other records. With no hash to
@@ -466,7 +509,7 @@ class Runner:
         lost: list[str] = []
         losing = asyncio.Event()
         beating = asyncio.create_task(self._beat(task, target, lost, losing))
-        reading = asyncio.create_task(self._read(record))
+        reading = asyncio.create_task(self._first_read(task, record, target))
         waiting = asyncio.create_task(losing.wait())
         try:
             started = time.monotonic()
@@ -486,7 +529,10 @@ class Runner:
             outcome, claim = reading.result()
             ms = int((time.monotonic() - started) * 1000)
             await _cancel(beating)
-            await self._write(task, record, outcome, target, ms, claim)
+            if isinstance(outcome, Counted):
+                await self._split(task, record, outcome, claim, target, ms)
+            else:
+                await self._write(task, record, outcome, target, ms, claim)
         finally:
             # Also when this coroutine is cancelled: the child is killed, nothing is left running.
             for job in (reading, waiting, beating):
@@ -506,30 +552,350 @@ class Runner:
             except Exception as error:  # one missed beat is not the end: the lease is longer
                 self.log(f"task {task.id}: a beat failed ({type(error).__name__})")
 
-    async def _read(self, record: RecordToRead) -> tuple[Reading | Failure, str | None]:
-        """The child's reading of the stored copy, and the SHA-256 the stored object claims
-        for itself (None when it claims none, as on a laptop)."""
+    def _hints(self, record: RecordToRead) -> tuple[bool, str | None]:
+        """What the child is told of the file besides its path: whether it is a fetched web
+        page, and its name (a page's address is its name, so a page with no title of its own
+        takes the address)."""
+        web = record.origin == "crawl" and record.url is not None
+        name = record.meta.get("file_name")
+        return web, record.url if web else (name if isinstance(name, str) else record.title)
+
+    async def _first_read(
+        self, task: Task, record: RecordToRead, target: str
+    ) -> tuple[Reading | Failure | Counted, str | None]:
+        """The child's first look at the stored copy, and the SHA-256 the stored object claims
+        for itself (None when it claims none, as on a laptop).
+
+        A PDF (and any file with no hash yet) is counted first: its hash, its kind and the
+        pages it states, and no text. A PDF of more than PAGE_RANGE_PAGES pages is not read
+        here: the answer is the count, and the raw copy stays for the page ranges
+        (`_split`). Anything else is read whole, in one go."""
         assert record.storage_key is not None
+        keep = False
         try:
-            async with _copy_of(self.storage, record.storage_key, record.bytes) as copy:
-                web = record.origin == "crawl" and record.url is not None
-                name = record.meta.get("file_name")
-                read = await read_in_child(
+            copy = await self.raw.get(record.storage_key, record.bytes)
+            web, name = self._hints(record)
+            if record.sha256 is None or _may_be_pdf(record):
+                counted = await count_in_child(
                     copy.path,
                     mime=record.mime,
-                    # A fetched page: its address is its name, so a page with no title of its
-                    # own takes the address, as it should.
-                    name=record.url if web else (name if isinstance(name, str) else record.title),
-                    web=web,
-                    # The file's own date as the Keep step gave it. Never the stored copy's date
-                    # on disk: that is only the day the copy was made.
-                    file_date=record.file_day,
+                    name=name,
                     limits=self.settings.read,
                     command=self.child_command,
                 )
-                return read, copy.claim
+                if isinstance(counted, Failure):
+                    return counted, copy.claim
+                if counted.mime == detect.PDF and counted.pages_count > PAGE_RANGE_PAGES:
+                    keep = True
+                    return counted, copy.claim
+            read = await read_in_child(
+                copy.path,
+                mime=record.mime,
+                name=name,
+                web=web,
+                # The file's own date as the Keep step gave it. Never the stored copy's date
+                # on disk: that is only the day the copy was made.
+                file_date=record.file_day,
+                limits=self.settings.read,
+                command=self.child_command,
+            )
+            return read, copy.claim
         except StorageError as error:
             return Failure(str(error)), None
+        finally:
+            if not keep:
+                await self.raw.drop()
+
+    async def _read_range(self, record: RecordToRead, part: RecordPart) -> Reading | Failure:
+        """One page range of the stored copy, read in the child. The raw copy is the one the
+        runner kept for the last range of this file, or a new download."""
+        assert record.storage_key is not None
+        try:
+            copy = await self.raw.get(record.storage_key, record.bytes)
+            _, name = self._hints(record)
+            return await read_in_child(
+                copy.path,
+                mime=record.mime,
+                name=name,
+                file_date=record.file_day,
+                limits=self.settings.read,
+                command=self.child_command,
+                pages=(part.page_from, part.page_to),
+            )
+        except StorageError as error:
+            await self.raw.drop()
+            return Failure(str(error))
+
+    # ---------- a long file, in page ranges ----------
+
+    async def _split(
+        self,
+        task: Task,
+        record: RecordToRead,
+        counted: Counted,
+        claim: str | None,
+        target: str,
+        ms: int,
+    ) -> None:
+        """The first task found a long PDF: after the same hash checks as a whole read, one
+        part and one task for each range of pages, and this task ends."""
+        sha = counted.sha256
+        if record.sha256 is not None:
+            if sha != record.sha256:
+                await self.raw.drop()
+                await self._write(
+                    task,
+                    record,
+                    Failure("the stored copy is not the file that was kept (its SHA-256 differs)"),
+                    target,
+                    ms,
+                )
+                return
+            computed = None
+        else:
+            computed = sha
+            if claim is None:
+                self.log(f"task {task.id}: no hash claim on the stored copy")
+            elif claim != sha:
+                await self.raw.drop()
+                await self._write(
+                    task,
+                    record,
+                    Failure(
+                        "the stored copy is not the file the sender hashed (its SHA-256 "
+                        "differs from the claim)",
+                        code="hash_mismatch",
+                    ),
+                    target,
+                    ms,
+                )
+                return
+            other = sha and await self.data.find_duplicate(task, record.id, sha)
+            if other:
+                await self.raw.drop()
+                await self._end_duplicate(task, record, other, target, ms)
+                return
+        ranges = [
+            (first, min(first + PAGE_RANGE_PAGES - 1, counted.pages_count))
+            for first in range(1, counted.pages_count + 1, PAGE_RANGE_PAGES)
+        ]
+        outcome = await self.data.write_split(
+            task,
+            record.id,
+            pages=counted.pages_count,
+            ranges=ranges,
+            sha256=computed,
+            handover=f"Split into {len(ranges)} page ranges.",
+        )
+        if outcome in ("split", "already_split"):
+            await self.data.add_step(
+                task,
+                kind="tool",
+                verb="split",
+                target=target,
+                state="ok",
+                ms=ms,
+            )
+            self.log(f"task {task.id}: split into {len(ranges)} page ranges ({outcome})")
+            return
+        await self.raw.drop()  # no part will be read here
+        await self.data.add_step(
+            task,
+            kind="note",
+            verb="skipped",
+            target=target,
+            state="skipped",
+            ms=ms,
+            error="duplicate"
+            if outcome == "duplicate"
+            else "the record was read already, nothing written again"
+            if outcome == "already_read"
+            else "the record is gone from this Brain",
+        )
+
+    def _joiner(self, brain_id: str, record_id: str) -> PartJoiner:
+        async def join(parts: Sequence[RecordPart]) -> Joined:
+            return await asyncio.to_thread(join_texts, self.storage, brain_id, record_id, parts)
+
+        return join
+
+    async def _parse_part(self, task: Task, record: RecordToRead, target: str) -> None:
+        """One range of pages of a long PDF: read it, keep its text, and write its passages and
+        its part. The part that rests last joins the record (`Data.write_part`)."""
+        n = _part_of(task)
+        if n is None:
+            await self.data.add_step(
+                task,
+                kind="note",
+                verb="failed",
+                target=target,
+                state="failed",
+                error="this task names no page range",
+            )
+            await self.data.end_task(task, "failed", "Could not read the file: no page range.")
+            return
+        part = next((p for p in await self.data.parts_of(task, record.id) if p.n == n), None)
+        if part is None:
+            await self.data.add_step(
+                task,
+                kind="note",
+                verb="failed",
+                target=target,
+                state="failed",
+                error="the record has no such page range",
+            )
+            await self.data.end_task(
+                task, "failed", "Could not read the file: the record has no such page range."
+            )
+            return
+        if part.state != "queued":
+            await self.data.add_step(
+                task,
+                kind="note",
+                verb="skipped",
+                target=target,
+                state="skipped",
+                error=f"the page range is {part.state}, not waiting to be read",
+            )
+            await self.data.end_task(
+                task, "done", f"Already read (the part is {part.state}). Nothing changed."
+            )
+            return
+        if not record.sha256:
+            await self._fail(task, record.id, "the file's SHA-256 is not set")
+            return
+        where = f"{target}, pages {part.page_from} to {part.page_to}"
+        started = time.monotonic()
+        outcome = await self._under_beat(task, where, self._read_range(record, part))
+        ms = int((time.monotonic() - started) * 1000)
+        if isinstance(outcome, Reading) and outcome.sha256 != record.sha256:
+            outcome = Failure(
+                "the stored copy is not the file that was kept (its SHA-256 differs)",
+                code="hash_mismatch",
+            )
+        if isinstance(outcome, Failure):
+            state: Literal["parsed", "needs_ocr", "failed"] = "failed"
+            reason: str | None = outcome.code or code_of(outcome.reason, "failed")
+            reading: Reading | None = None
+            task_state: Literal["done", "failed"] = "failed"
+            handover = f"Could not read the file: {outcome.reason}, {_pages_of(part)}."
+            words: str | None = outcome.reason
+            step_state: StepState = "failed"
+            if outcome.detail:
+                self.log(f"task {task.id}: the child said: {outcome.detail}")
+        else:
+            reading, task_state = outcome, "done"
+            handover = handover_for_part(outcome, part)
+            if outcome.state == "parsed":
+                state, reason, words, step_state = "parsed", None, None, "ok"
+            elif outcome.state == "needs_ocr":
+                state, reason, words, step_state = (
+                    "needs_ocr",
+                    "needs_ocr",
+                    outcome.reason,
+                    "skipped",
+                )
+            else:
+                # Skipped: a range with no text, or one the reader refused. It is a part that
+                # failed, with the reason the reader gave.
+                state, reason = "failed", code_of(outcome.reason, "skipped")
+                words, step_state, reading = outcome.reason, "skipped", None
+
+        async def keep_and_write() -> object:
+            key: str | None = None
+            chars: int | None = None
+            if reading is not None and state == "parsed":
+                key = text_key(
+                    record.brain_id, record.id, hashlib.sha256(reading.text.encode()).hexdigest()
+                )
+                await keep_text(self.storage, key, reading.text)
+                chars = len(reading.text)
+            passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
+            return await self.data.write_part(
+                task,
+                record.id,
+                n,
+                state=state,
+                reason=reason,
+                reading=reading if state != "failed" else None,
+                text_key=key,
+                chars=chars,
+                task_state=task_state,
+                handover=handover,
+                joiner=self._joiner(record.brain_id, record.id),
+                follow_ups=() if passages_only else self.follow_ups,
+            )
+
+        written = await self._under_beat(task, where, keep_and_write())
+        assert isinstance(written, PartWritten)
+        if written.outcome != "written":
+            await self.data.add_step(
+                task,
+                kind="note",
+                verb="skipped",
+                target=where,
+                state="skipped",
+                ms=ms,
+                error="the page range was read already, nothing written again"
+                if written.outcome == "already_read"
+                else "the record is gone from this Brain",
+            )
+            return
+        await self.data.add_step(
+            task, kind="tool", verb="read", target=where, state=step_state, ms=ms, error=words
+        )
+        self.log(f"task {task.id}: {state}. {handover}")
+        if written.joined:
+            self.log(
+                f"task {task.id}: the last page range: the record is now {written.record_state}"
+            )
+            await self.data.add_step(
+                task,
+                kind="action",
+                verb="joined",
+                target=target,
+                state="ok" if written.record_state == "parsed" else "skipped",
+                error=None,
+            )
+            for worker in written.started:
+                await self.data.add_step(
+                    task, kind="action", verb="queued", target=worker, state="ok"
+                )
+                self.log(f"task {task.id}: started a waiting task for {worker}")
+
+    async def _fail_part(self, task: Task, record_id: str, words: str) -> None:
+        """A page-range task that cannot go on (its tries are spent, or the file is wrong):
+        the task ends failed and its part ends failed, with `timeout` when it only ran out of
+        tries, else the code the words say, in one transaction. Then, like any part at rest,
+        it joins the record when it is the last. The record itself is never failed from here:
+        it takes the state of its parts (docs/contracts/intake.md)."""
+        n = _part_of(task)
+        record = await self.data.record_to_read(task, record_id)
+        if n is None or record is None:
+            await self.data.end_task(task, "failed", f"Could not read the file: {words}.")
+            return
+        out_of_tries = words.startswith("tried ") or words == "the runner ran into an error"
+        code = "timeout" if out_of_tries else code_of(words, "failed")
+        passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
+        target = _target(record)
+        await self._under_beat(
+            task,
+            target,
+            self.data.write_part(
+                task,
+                record_id,
+                n,
+                state="failed",
+                reason=code,
+                reading=None,
+                text_key=None,
+                chars=None,
+                task_state="failed",
+                handover=f"Could not read the file: {words}.",
+                joiner=self._joiner(record.brain_id, record.id),
+                follow_ups=() if passages_only else self.follow_ups,
+            ),
+        )
 
     async def _write(
         self,
@@ -678,6 +1044,55 @@ class Runner:
             error="duplicate",
         )
         self.log(f"task {task.id}: skipped: duplicate of {other}")
+
+
+def _part_of(task: Task) -> int | None:
+    """The page range a task reads: its input's `part`. None for a first parser task (or a
+    task whose input is not a part number)."""
+    part = task.input.get("part")
+    return part if type(part) is int and part >= 0 else None
+
+
+def _pages_of(part: RecordPart) -> str:
+    return f"pages {part.page_from} to {part.page_to}"
+
+
+def _may_be_pdf(record: RecordToRead) -> bool:
+    """Whether to count the pages first: what the sender said it is, or its name. The child
+    decides by the file's content; a wrong guess only costs a second look."""
+    name = record.meta.get("file_name")
+    named = name if isinstance(name, str) else (record.url or "")
+    return record.mime == detect.PDF or named.lower().split("?")[0].endswith(".pdf")
+
+
+class RawCache:
+    """The raw copy of the one file whose page ranges this runner reads, kept from one task to
+    the next: a long PDF is downloaded once, not once for each range. At most one file. It
+    lives in the runner's own 0700 folder (R2Storage.copy_of, named with READ_FOLDER_PREFIX, so
+    a restart clears one a killed runner left), and goes when a different file is needed, when
+    the file's ranges are done with (`drop`) and when the runner stops. The child still gets
+    its own private copy (isolate._hand_over)."""
+
+    def __init__(self, storage: Storage) -> None:
+        self.storage = storage
+        self._key: str | None = None
+        self._copy: Copy | None = None
+        self._manager: AbstractAsyncContextManager[Copy] | None = None
+
+    async def get(self, key: str, size: int | None = None) -> Copy:
+        if self._key == key and self._copy is not None:
+            return self._copy
+        await self.drop()
+        manager = _copy_of(self.storage, key, size)
+        copy = await manager.__aenter__()
+        self._key, self._copy, self._manager = key, copy, manager
+        return copy
+
+    async def drop(self) -> None:
+        manager, self._manager = self._manager, None
+        self._key = self._copy = None
+        if manager is not None:
+            await manager.__aexit__(None, None, None)
 
 
 def _as_web_page(

@@ -554,3 +554,31 @@ def test_a_copy_a_killed_runner_left_is_removed_at_the_next_start(own_temp: Path
 def test_the_runner_settings_type_still_takes_a_folder() -> None:
     plain = RunnerSettings(database_url="x", storage_dir=Path("/srv"))
     assert plain.r2 is None and not plain.production
+
+
+# ---------- the raw copy kept for the ranges of one file ----------
+
+
+def test_the_raw_copy_is_kept_for_the_next_range_of_the_same_file_and_dropped_for_another(
+    r2: FakeR2, own_temp: Path
+) -> None:
+    store = R2Storage(r2.settings())
+    first, second = raw_key(BRAIN, SHA), raw_key(BRAIN, "b" * 64)
+    r2.objects[first] = b"Ornek bir"
+    r2.objects[second] = b"Ornek iki"
+
+    async def go() -> None:
+        cache = runner.RawCache(store)
+        one = await cache.get(first, 9)
+        again = await cache.get(first, 9)
+        assert again is one and one.path.read_bytes() == b"Ornek bir"
+        assert len(left_in(own_temp)) == 1
+        other = await cache.get(second, 9)  # a different file: the first copy goes
+        assert other.path.read_bytes() == b"Ornek iki"
+        assert not one.path.exists() and len(left_in(own_temp)) == 1
+        await cache.drop()
+        assert left_in(own_temp) == []
+        await cache.drop()  # dropping nothing is fine
+
+    asyncio.run(go())
+    assert [method for method, _ in r2.seen] == ["GET", "GET"]  # one download for each file

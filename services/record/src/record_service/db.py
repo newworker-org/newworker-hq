@@ -15,7 +15,7 @@ passages.
 
 import json
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -91,6 +91,52 @@ class RecordToRead:
     origin: str = "upload"
     bytes: int | None = None
     """The stored copy's size, as the Keep step (or the end of a parts upload) wrote it."""
+
+
+@dataclass(frozen=True, slots=True)
+class RecordPart:
+    """One range of pages of a long file (`record_part`)."""
+
+    n: int
+    page_from: int
+    page_to: int
+    state: str
+    """queued, parsed, needs_ocr or failed. The last three are at rest."""
+    text_key: str | None
+    chars: int | None
+    """Characters (code points) of the part's text."""
+    reason: str | None
+
+
+AT_REST = ("parsed", "needs_ocr", "failed")
+
+
+@dataclass(frozen=True, slots=True)
+class Joined:
+    """What the joiner made of the parts' texts: the record's one text, and for each part that
+    went into it how many characters stand before that part's text."""
+
+    text_key: str | None
+    chars: int
+    shifts: dict[int, int]
+
+
+PartJoiner = Callable[[Sequence[RecordPart]], Awaitable[Joined]]
+"""Reads the parsed parts' texts in part order and writes the record's one text. Called inside
+the transaction that holds the record's row, once, by the part that rests last."""
+
+SplitOutcome = Literal["split", "already_split", "duplicate", "already_read", "not_found"]
+PartOutcome = Literal["written", "already_read", "not_found"]
+
+
+@dataclass(frozen=True, slots=True)
+class PartWritten:
+    outcome: PartOutcome
+    joined: bool = False
+    """True when this part was the last at rest and joined the record."""
+    record_state: str | None = None
+    started: tuple[str, ...] = ()
+    """The workers whose follow-up task the join started."""
 
 
 StepState = Literal["ok", "failed", "skipped", "blocked"]
@@ -431,17 +477,7 @@ class Data:
             if outcome == "written" and sha256 is not None:
                 other = await _set_sha256(conn, brain, record_id, sha256)
                 if other is not None:
-                    await conn.execute(
-                        """update public.record
-                              set state = 'skipped',
-                                  meta = (meta - $3::text[]) || jsonb_build_object(
-                                           'reason', 'duplicate', 'duplicate_of', $4::text)
-                            where id = $1 and brain_id = $2""",
-                        record_id,
-                        brain,
-                        list(FETCH_KEYS),
-                        other,
-                    )
+                    await _mark_duplicate(conn, brain, record_id, other)
                     await _end_ours(
                         conn, task, "done", "Not kept: the same content is already in this Brain."
                     )
@@ -456,15 +492,7 @@ class Data:
                 for at in range(0, len(reading.passages), _CHUNK):
                     chunk = reading.passages[at : at + _CHUNK]
                     await conn.execute(
-                        """insert into public.passage
-                             (record_id, page, page_last, page_char, start_char, end_char, body,
-                              context)
-                           select $1, page, page_last, page_char, start_char, end_char, body,
-                                  context
-                             from unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[],
-                                         $7::text[], $8::text[])
-                                  as p (page, page_last, page_char, start_char, end_char, body,
-                                        context)""",
+                        _INSERT_PASSAGES,
                         record_id,
                         [p.page for p in chunk],
                         [p.page_last for p in chunk],
@@ -473,6 +501,7 @@ class Data:
                         [p.end_char for p in chunk],
                         [reading.body(p) for p in chunk],
                         [p.context or None for p in chunk],
+                        None,
                     )
             meta: dict[str, Any] = {}
             if reading.reason:
@@ -611,6 +640,198 @@ class Data:
                 list(FETCH_KEYS),
             )
 
+    # ---------- a long file read in page ranges ----------
+
+    async def parts_of(self, task: Task, record_id: str) -> list[RecordPart]:
+        """The page ranges of a record, in part order. Empty for a file read whole."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            return await _parts(conn, brain, record_id)
+
+    async def write_split(
+        self,
+        task: Task,
+        record_id: str,
+        *,
+        pages: int,
+        ranges: Sequence[tuple[int, int]],
+        sha256: str | None,
+        handover: str,
+    ) -> SplitOutcome:
+        """The first parser task opened a long PDF: one `record_part` and one task for each
+        range of pages, and this task ends done. In one transaction, with the record's row
+        locked. The record stays `received`. `sha256` is the computed hash of a file sent in
+        parts (None when the record has it already). A retry that finds the parts there writes
+        nothing new. The tasks are exactly what policy `task_ingest_part` allows. Raises
+        LeaseLost, and writes nothing, when the task is not ours."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            found = await conn.fetchrow(
+                "select state from public.record where id = $1 and brain_id = $2 for update",
+                record_id,
+                brain,
+            )
+            if found is None:
+                await _end_ours(
+                    conn,
+                    task,
+                    "failed",
+                    "Could not read the file: the record is not in this task's Brain.",
+                )
+                return "not_found"
+            if found["state"] not in READABLE:
+                await _end_ours(
+                    conn,
+                    task,
+                    "done",
+                    f"Already read (the record is {found['state']}). Nothing changed.",
+                )
+                return "already_read"
+            if sha256 is not None:
+                other = await _set_sha256(conn, brain, record_id, sha256)
+                if other is not None:
+                    await _mark_duplicate(conn, brain, record_id, other)
+                    await _end_ours(
+                        conn, task, "done", "Not kept: the same content is already in this Brain."
+                    )
+                    return "duplicate"
+            had = await conn.fetchval(
+                "select count(*) from public.record_part where record_id = $1 and brain_id = $2",
+                record_id,
+                brain,
+            )
+            await conn.execute(
+                "update public.record set pages = $3 where id = $1 and brain_id = $2",
+                record_id,
+                brain,
+                pages,
+            )
+            await conn.execute(
+                """insert into public.record_part (brain_id, record_id, n, page_from, page_to)
+                   select $1, $2, r.n::smallint, r.f, r.t
+                     from unnest($3::int[], $4::int[], $5::int[]) as r (n, f, t)
+                   on conflict do nothing""",
+                brain,
+                record_id,
+                list(range(len(ranges))),
+                [first for first, _ in ranges],
+                [last for _, last in ranges],
+            )
+            # One task for each part, in the shape policy task_ingest_part allows: the parser,
+            # kind intake, by "ask", waiting, and the record and the part in its input.
+            # "on conflict do nothing" has no target: a target would need a right to read the
+            # new task. task_one_part keeps one task for each part.
+            for n in range(len(ranges)):
+                await conn.execute(
+                    """insert into public.task
+                         (brain_id, worker, kind, trigger, state, input, parent_id)
+                       values ($1, 'parser', 'intake', 'ask', 'queued',
+                               jsonb_build_object('record_id', $2::text, 'part', $3::int), $4)
+                       on conflict do nothing""",
+                    brain,
+                    record_id,
+                    n,
+                    task.id,
+                )
+            await _end_ours(conn, task, "done", handover)
+        return "already_split" if had else "split"
+
+    async def write_part(
+        self,
+        task: Task,
+        record_id: str,
+        n: int,
+        *,
+        state: Literal["parsed", "needs_ocr", "failed"],
+        reason: str | None,
+        reading: Reading | None,
+        text_key: str | None,
+        chars: int | None,
+        task_state: Literal["done", "failed"],
+        handover: str,
+        joiner: PartJoiner,
+        follow_ups: Sequence[str] = (),
+    ) -> PartWritten:
+        """Ends a part's task and writes what its range gave, in one transaction. The record's
+        row is locked first, then the task's, as `write_reading` does.
+
+        The part's passages are written only when the part was still `queued`, so a part read
+        twice never has its passages twice. The part takes its state, text key and size; part 0
+        also gives the record its title, language, date and kind; the pages to recognise and
+        the notes on what was left out are added to the record's `meta`.
+
+        Then, when every part of the record is at rest and the record is still `received`, this
+        part is the last: `joiner` makes the one text from the parsed parts, each part's
+        passages move by that part's start (one statement for each part, and `part` is left
+        empty), and the record becomes `needs_ocr` if any part is, else `failed` if none is
+        parsed, else `parsed`; `meta.reason` is the first failing part's code. A `parsed`
+        record starts its follow-ups, with the file's first parser task as their parent: a
+        part's task is never one. Raises LeaseLost, and writes nothing, when the task is not
+        ours."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            record = await conn.fetchrow(
+                "select state, meta::text as meta from public.record"
+                " where id = $1 and brain_id = $2 for update",
+                record_id,
+                brain,
+            )
+            part = await conn.fetchrow(
+                """select state from public.record_part
+                    where record_id = $1 and brain_id = $2 and n = $3 for update""",
+                record_id,
+                brain,
+                n,
+            )
+            outcome: PartOutcome
+            if record is None or part is None:
+                outcome = "not_found"
+                handover = "Could not read the file: the part is not in this task's Brain."
+                task_state = "failed"
+            elif part["state"] != "queued":
+                outcome = "already_read"
+                handover = f"Already read (the part is {part['state']}). Nothing written again."
+            else:
+                outcome = "written"
+            await _end_ours(conn, task, task_state, handover)
+            if outcome != "written":
+                return PartWritten(outcome)
+            if reading is not None and state == "parsed":
+                for at in range(0, len(reading.passages), _CHUNK):
+                    chunk = reading.passages[at : at + _CHUNK]
+                    await conn.execute(
+                        _INSERT_PASSAGES,
+                        record_id,
+                        [p.page for p in chunk],
+                        [p.page_last for p in chunk],
+                        [p.page_char for p in chunk],
+                        [p.start_char for p in chunk],
+                        [p.end_char for p in chunk],
+                        [reading.body(p) for p in chunk],
+                        [p.context or None for p in chunk],
+                        n,
+                    )
+            await conn.execute(
+                """update public.record_part
+                      set state = $4, reason = $5, text_key = $6, chars = $7, task_id = $8,
+                          updated_at = now()
+                    where record_id = $1 and brain_id = $2 and n = $3""",
+                record_id,
+                brain,
+                n,
+                state,
+                reason,
+                text_key,
+                chars,
+                task.id,
+            )
+            if reading is not None:
+                await _part_gives_record(conn, brain, record_id, n, state, reading)
+            parts = await _parts(conn, brain, record_id)
+            if record["state"] != "received" or any(p.state not in AT_REST for p in parts):
+                return PartWritten("written", record_state=record["state"])
+            return await _join(conn, task, brain, record_id, parts, joiner, follow_ups)
+
     async def write_duplicate(self, task: Task, record_id: str, other: str, handover: str) -> None:
         """A file sent in parts has the content of another record of the Brain: this record
         ends `skipped`, reason `duplicate`, `meta.duplicate_of` the other one, its SHA-256
@@ -683,6 +904,139 @@ async def _set_sha256(conn: Any, brain: str, record_id: str, sha256: str) -> str
             raise
         return str(found)
     return None
+
+
+_INSERT_PASSAGES = """insert into public.passage
+     (record_id, page, page_last, page_char, start_char, end_char, body, context, part)
+   select $1, page, page_last, page_char, start_char, end_char, body, context, $9::smallint
+     from unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[], $7::text[], $8::text[])
+          as p (page, page_last, page_char, start_char, end_char, body, context)"""
+
+
+async def _parts(conn: Any, brain: str, record_id: str) -> list[RecordPart]:
+    rows = await conn.fetch(
+        """select n, page_from, page_to, state, text_key, chars, reason
+             from public.record_part where record_id = $1 and brain_id = $2 order by n""",
+        record_id,
+        brain,
+    )
+    return [RecordPart(**dict(row)) for row in rows]
+
+
+async def _mark_duplicate(conn: Any, brain: str, record_id: str, other: str) -> None:
+    await conn.execute(
+        """update public.record
+              set state = 'skipped',
+                  meta = (meta - $3::text[]) || jsonb_build_object(
+                           'reason', 'duplicate', 'duplicate_of', $4::text)
+            where id = $1 and brain_id = $2""",
+        record_id,
+        brain,
+        list(FETCH_KEYS),
+        other,
+    )
+
+
+async def _part_gives_record(
+    conn: Any, brain: str, record_id: str, n: int, state: str, reading: Reading
+) -> None:
+    """What a part's reading adds to its record's own row."""
+    if n == 0:
+        # The first range gives the record what a whole read would: its title, language, date
+        # and kind (the facts the file states are on its first pages).
+        await conn.execute(
+            """update public.record
+                  set title = coalesce($3, title), lang = $4, doc_date = $5,
+                      doc_date_basis = $6, mime = coalesce($7, mime)
+                where id = $1 and brain_id = $2""",
+            record_id,
+            brain,
+            reading.title,
+            None if reading.lang == "unknown" else reading.lang,
+            reading.doc_date,
+            reading.doc_date_basis,
+            reading.mime,
+        )
+    # The record's lock makes adding to a list in `meta` safe.
+    if state == "parsed" and reading.slow_pages:
+        await conn.execute(
+            """update public.record
+                  set meta = meta || jsonb_build_object(
+                        'ocr_pages', coalesce(meta -> 'ocr_pages', '[]'::jsonb) || $3::jsonb)
+                where id = $1 and brain_id = $2""",
+            record_id,
+            brain,
+            json.dumps(list(reading.slow_pages)),
+        )
+    if reading.cut:
+        await conn.execute(
+            """update public.record
+                  set meta = meta || jsonb_build_object(
+                        'cut', coalesce(meta -> 'cut', '[]'::jsonb) || $3::jsonb)
+                where id = $1 and brain_id = $2""",
+            record_id,
+            brain,
+            json.dumps(list(reading.cut), ensure_ascii=False),
+        )
+
+
+async def _join(
+    conn: Any,
+    task: Task,
+    brain: str,
+    record_id: str,
+    parts: Sequence[RecordPart],
+    joiner: PartJoiner,
+    follow_ups: Sequence[str],
+) -> PartWritten:
+    """The last part at rest joins the record. The caller holds the record's row."""
+    joined = await joiner(parts)
+    for part in parts:
+        if part.state == "parsed" and part.n in joined.shifts:
+            await conn.execute(
+                """update public.passage
+                      set start_char = start_char + $3, end_char = end_char + $3, part = null
+                    where record_id = $1 and brain_id = $2 and part = $4""",
+                record_id,
+                brain,
+                joined.shifts[part.n],
+                part.n,
+            )
+    failing = next((p for p in parts if p.state in ("failed", "needs_ocr")), None)
+    state = (
+        "needs_ocr"
+        if any(p.state == "needs_ocr" for p in parts)
+        else "parsed"
+        if any(p.state == "parsed" for p in parts)
+        else "failed"
+    )
+    ocr = await conn.fetchval(
+        "select meta -> 'ocr_pages' from public.record where id = $1 and brain_id = $2",
+        record_id,
+        brain,
+    )
+    await conn.execute(
+        """update public.record
+              set state = $3, text_key = $4,
+                  meta = case when $5::text is null then meta - 'reason'
+                              else meta || jsonb_build_object('reason', $5::text) end
+                         || case when $6::jsonb is null then '{}'::jsonb
+                                 else jsonb_build_object('ocr_pages', $6::jsonb) end
+            where id = $1 and brain_id = $2""",
+        record_id,
+        brain,
+        state,
+        joined.text_key,
+        failing.reason or "other" if failing else None,
+        None if ocr is None else json.dumps(sorted(set(json.loads(ocr)))),
+    )
+    started: list[str] = []
+    if state == "parsed" and task.parent_id is not None:
+        parent = Task(task.parent_id, brain, "parser", {}, 0)
+        for worker in follow_ups:
+            if await _start_follow_up(conn, parent, brain, record_id, worker):
+                started.append(worker)
+    return PartWritten("written", joined=True, record_state=state, started=tuple(started))
 
 
 async def _start_follow_up(
