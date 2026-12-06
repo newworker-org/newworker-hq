@@ -12,6 +12,7 @@ import { Brain, Home, NotFound } from "./places/Brain.js";
 import { Brains } from "./places/Brains.js";
 import { Live } from "./places/Live.js";
 import { BrainSoon, Rules, Teams } from "./places/Soon.js";
+import { Review } from "./review/Review.js";
 import { Gate } from "./shell/Gate.js";
 import { Bekleyen } from "./waiting/Bekleyen.js";
 import { KIND_FILTERS, type KindFilter } from "./waiting/words.js";
@@ -51,6 +52,15 @@ const today = createRoute({
   },
 });
 
+// One drop's review: /brains/<slug>/uploads/<batch id>, the tab in ?sekme=dosyalar.
+const review = createRoute({
+  getParentRoute: () => root,
+  path: "brains/$slug/uploads/$batch",
+  component: Review,
+  validateSearch: (search: Record<string, unknown>): { sekme?: "dosyalar" } =>
+    search.sekme === "dosyalar" ? { sekme: "dosyalar" } : {},
+});
+
 // "/brains?yeni=1" opens the New Brain dialog (the picker's "Yeni Beyin").
 const brains = createRoute({
   getParentRoute: () => root,
@@ -68,6 +78,7 @@ const routeTree = root.addChildren([
   brains,
   brain,
   brainTab,
+  review,
   at("live", Live),
   at("ask", AskPage),
   at("teams", Teams),
