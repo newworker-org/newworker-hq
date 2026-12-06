@@ -19,7 +19,14 @@ import pytest
 from fake_r2 import BUCKET, KEY_ID, SECRET, FakeR2, fake_r2
 
 from record_service import runner
-from record_service.r2 import READ_FOLDER_PREFIX, R2Settings, R2Storage, sign
+from record_service.r2 import (
+    CALL_SECONDS,
+    READ_FOLDER_PREFIX,
+    R2Settings,
+    R2Storage,
+    seconds_for,
+    sign,
+)
 from record_service.reading.isolate import clear_stale_folders, read_in_child
 from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits, RunnerSettings, SettingsError, read_settings
@@ -395,9 +402,9 @@ def test_the_child_reads_the_downloaded_copy_with_no_r2_setting_and_no_network(
     r2.objects[key] = "Örnek Rapor\n\nÖrnek A.Ş. İzmir'de yeni bir depo açtı.\n".encode()
 
     async def go() -> object:
-        async with runner._copy_of(store, key) as path:
+        async with runner._copy_of(store, key) as copy:
             return await read_in_child(
-                path,
+                copy.path,
                 mime="text/plain",
                 name="örnek.txt",
                 file_date=None,
@@ -464,6 +471,35 @@ def test_a_read_cancelled_while_the_copy_comes_leaves_no_copy(r2: FakeR2, own_te
     asyncio.run(go())
     assert store.handed  # still held: only the runner's clean-up could have removed it
     assert left_in(own_temp) == []
+
+
+# ---------- the claim of a file sent in parts ----------
+
+
+def test_the_claim_comes_with_the_copy_in_one_call(r2: FakeR2, own_temp: Path) -> None:
+    key = f"brains/{BRAIN}/up/{RECORD}"
+    r2.objects[key] = b"Ornek"
+    r2.claims[key] = SHA.upper()  # the reader lower-cases it
+    store = R2Storage(r2.settings())
+    with store.copy_of(key) as copy:
+        assert copy.claim == SHA
+        assert copy.path.read_bytes() == b"Ornek"
+    assert r2.seen == [("GET", f"/{BUCKET}/{key}")]
+    assert left_in(own_temp) == []
+
+
+def test_an_object_with_no_claim_gives_none(r2: FakeR2) -> None:
+    r2.objects[raw_key(BRAIN, SHA)] = b"Ornek"
+    with R2Storage(r2.settings()).copy_of(raw_key(BRAIN, SHA)) as copy:
+        assert copy.claim is None
+
+
+def test_a_big_file_gets_more_time_than_the_floor() -> None:
+    assert seconds_for(None) == CALL_SECONDS
+    assert seconds_for(0) == CALL_SECONDS
+    assert seconds_for(8 * 1024 * 1024 * 100) == CALL_SECONDS + 100
+    assert seconds_for(2 * 1024**3) == CALL_SECONDS + 256
+    assert seconds_for(1000, floor=5) == pytest.approx(5.0001, abs=0.001)
 
 
 def ticks_during(work: Callable[[], object]) -> int:

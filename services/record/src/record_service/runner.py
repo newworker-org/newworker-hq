@@ -33,7 +33,8 @@ import signal
 import sys
 import tempfile
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Literal, TypeVar
 
@@ -51,7 +52,7 @@ from .db import (
 )
 from .fetching.client import Fetched, Fetcher
 from .fetching.guard import Refused
-from .r2 import R2Storage
+from .r2 import Copy, R2Storage
 from .reader.tidy import one_line
 from .reading.confine import (
     RUNNER_CAPABILITIES,
@@ -451,10 +452,9 @@ class Runner:
         if not record.storage_key:
             await self._fail(task, record.id, "the record names no stored copy")
             return
-        if not record.sha256:
-            # Without it the stored copy cannot be checked: the key could name any file.
-            await self._fail(task, record.id, "the record has no SHA-256 to check its copy by")
-            return
+        # A record with no SHA-256 and a stored copy is a file sent in parts (F1): its hash is
+        # computed while the child reads it and checked after (`_write`), against the claim
+        # the stored object carries and against the Brain's other records.
 
         why = await self.data.beat(task, target, self.settings.lease_seconds)
         if why is not None:
@@ -479,10 +479,10 @@ class Runner:
                     error=lost[0],
                 )
                 raise LeaseLost(lost[0])
-            outcome = reading.result()
+            outcome, claim = reading.result()
             ms = int((time.monotonic() - started) * 1000)
             await _cancel(beating)
-            await self._write(task, record, outcome, target, ms)
+            await self._write(task, record, outcome, target, ms, claim)
         finally:
             # Also when this coroutine is cancelled: the child is killed, nothing is left running.
             for job in (reading, waiting, beating):
@@ -502,14 +502,16 @@ class Runner:
             except Exception as error:  # one missed beat is not the end: the lease is longer
                 self.log(f"task {task.id}: a beat failed ({type(error).__name__})")
 
-    async def _read(self, record: RecordToRead) -> Reading | Failure:
+    async def _read(self, record: RecordToRead) -> tuple[Reading | Failure, str | None]:
+        """The child's reading of the stored copy, and the SHA-256 the stored object claims
+        for itself (None when it claims none, as on a laptop)."""
         assert record.storage_key is not None
         try:
-            async with _copy_of(self.storage, record.storage_key) as path:
+            async with _copy_of(self.storage, record.storage_key, record.bytes) as copy:
                 web = record.origin == "crawl" and record.url is not None
                 name = record.meta.get("file_name")
-                return await read_in_child(
-                    path,
+                read = await read_in_child(
+                    copy.path,
                     mime=record.mime,
                     # A fetched page: its address is its name, so a page with no title of its
                     # own takes the address, as it should.
@@ -521,8 +523,9 @@ class Runner:
                     limits=self.settings.read,
                     command=self.child_command,
                 )
+                return read, copy.claim
         except StorageError as error:
-            return Failure(str(error))
+            return Failure(str(error)), None
 
     async def _write(
         self,
@@ -531,8 +534,29 @@ class Runner:
         outcome: Reading | Failure,
         target: str,
         ms: int,
+        claim: str | None = None,
     ) -> None:
-        if isinstance(outcome, Reading) and outcome.state != "skipped":
+        # A file sent in parts has no hash yet: the one the reader computed is checked against
+        # the object's claim, and against the Brain's other records, and then written.
+        computed: str | None = None
+        if record.sha256 is None and isinstance(outcome, Reading):
+            computed = outcome.sha256
+            if computed is None:
+                pass  # refused for its size before it was read: it keeps no hash
+            elif claim is None:
+                self.log(f"task {task.id}: no hash claim on the stored copy")
+            elif claim != computed:
+                outcome = Failure(
+                    "the stored copy is not the file the sender hashed (its SHA-256 differs "
+                    "from the claim)",
+                    code="hash_mismatch",
+                )
+            if computed is not None and isinstance(outcome, Reading):
+                other = await self.data.find_duplicate(task, record.id, computed)
+                if other is not None:
+                    await self._end_duplicate(task, record, other, target, ms)
+                    return
+        elif isinstance(outcome, Reading) and outcome.state != "skipped":
             if outcome.sha256 is None:
                 outcome = Failure("the reader gave no SHA-256 for the stored copy")
             elif outcome.sha256 != record.sha256:
@@ -543,7 +567,11 @@ class Runner:
             if outcome.detail:
                 self.log(f"task {task.id}: the child said: {outcome.detail}")
             await self.data.write_failure(
-                task, record.id, outcome.reason, f"Could not read the file: {outcome.reason}."
+                task,
+                record.id,
+                outcome.reason,
+                f"Could not read the file: {outcome.reason}.",
+                code=outcome.code,
             )
             await self.data.add_step(
                 task,
@@ -583,7 +611,20 @@ class Runner:
             follow_ups=() if passages_only else self.follow_ups,
             extra_meta=extra,
             title=title,
+            sha256=computed,
         )
+        if written == "duplicate":
+            await self.data.add_step(
+                task,
+                kind="tool",
+                verb="read",
+                target=target,
+                state="skipped",
+                ms=ms,
+                error="duplicate",
+            )
+            self.log(f"task {task.id}: skipped: the same content is in this Brain already")
+            return
         if written == "written":
             await self.data.add_step(
                 task,
@@ -612,6 +653,25 @@ class Runner:
                 if written == "already_read"
                 else "the record is gone from this Brain",
             )
+
+    async def _end_duplicate(
+        self, task: Task, record: RecordToRead, other: str, target: str, ms: int
+    ) -> None:
+        """A file sent in parts that has the content of another record of the Brain: skipped,
+        reason duplicate, its hash left empty."""
+        await self.data.write_duplicate(
+            task, record.id, other, "Not kept: the same content is already in this Brain."
+        )
+        await self.data.add_step(
+            task,
+            kind="tool",
+            verb="read",
+            target=target,
+            state="skipped",
+            ms=ms,
+            error="duplicate",
+        )
+        self.log(f"task {task.id}: skipped: duplicate of {other}")
 
 
 def _as_web_page(
@@ -648,17 +708,21 @@ def _as_web_page(
 
 
 @contextlib.asynccontextmanager
-async def _copy_of(storage: Storage, key: str) -> AsyncIterator[Path]:
+async def _copy_of(storage: Storage, key: str, size: int | None = None) -> AsyncIterator[Copy]:
     """storage.local_copy in a thread: a download from R2 waits on the network, and the beat
     must go on meanwhile. When the read is cancelled while the copy is still coming, the copy
-    is removed once its thread has finished: no raw copy is left on the disk."""
-    manager = storage.local_copy(key)
+    is removed once its thread has finished: no raw copy is left on the disk.
+
+    Gives the copy's path and the SHA-256 the stored object claims for itself. R2 answers the
+    claim in the same call, and gives a big file (`size`) more time. A store that knows no
+    claims (the folder on a laptop) gives None."""
+    manager = _open(storage, key, size)
     entering = asyncio.ensure_future(asyncio.to_thread(manager.__enter__))
     try:
         path = await asyncio.shield(entering)
     except asyncio.CancelledError:
 
-        def clear(done: "asyncio.Future[Path]") -> None:
+        def clear(done: "asyncio.Future[Copy]") -> None:
             if not done.cancelled() and done.exception() is None:
                 manager.__exit__(None, None, None)
 
@@ -668,6 +732,21 @@ async def _copy_of(storage: Storage, key: str) -> AsyncIterator[Path]:
         yield path
     finally:
         await asyncio.shield(asyncio.to_thread(manager.__exit__, None, None, None))
+
+
+def _open(storage: Storage, key: str, size: int | None) -> AbstractContextManager[Copy]:
+    """The store's copy with its claim. Only R2Storage has `copy_of`; any other store's
+    local_copy gives a path and no claim."""
+    opener = getattr(storage, "copy_of", None)
+    if opener is not None:
+        return opener(key, size)  # type: ignore[no-any-return]
+    return _without_claim(storage.local_copy(key))
+
+
+@contextlib.contextmanager
+def _without_claim(manager: AbstractContextManager[Path]) -> Iterator[Copy]:
+    with manager as path:
+        yield Copy(path, None)
 
 
 async def keep_text(storage: Storage, key: str, text: str) -> None:

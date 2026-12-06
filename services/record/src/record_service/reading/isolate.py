@@ -114,6 +114,8 @@ class Failure:
 
     reason: str
     detail: str = ""
+    code: str | None = None
+    """The reason code (REASON_CODES) when the runner knows it better than the words say."""
 
 
 def _megabytes(n: int) -> str:

@@ -68,6 +68,8 @@ class Task:
     input: dict[str, Any]
     attempts: int
     """The number this runner took the task with. It is the lease's token."""
+    parent_id: str | None = None
+    """The task that started this one. For a page-range task: the file's first parser task."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,11 +88,13 @@ class RecordToRead:
     url: str | None = None
     """The web address of a placeholder record (origin crawl). None for a file."""
     origin: str = "upload"
+    bytes: int | None = None
+    """The stored copy's size, as the Keep step (or the end of a parts upload) wrote it."""
 
 
 StepState = Literal["ok", "failed", "skipped", "blocked"]
 StepKind = Literal["tool", "action", "note"]
-WriteOutcome = Literal["written", "already_read", "not_found"]
+WriteOutcome = Literal["written", "already_read", "not_found", "duplicate"]
 
 
 def is_uuid(value: object) -> TypeGuard[str]:
@@ -194,7 +198,7 @@ class Data:
                           lease_until = now() + make_interval(secs => $2)
                      from next where t.id = next.id
                    returning t.id::text as id, t.brain_id::text as brain_id, t.worker,
-                             t.input::text as input, t.attempts""",
+                             t.input::text as input, t.attempts, t.parent_id::text as parent_id""",
                 list(workers),
                 float(lease_seconds),
             )
@@ -210,6 +214,7 @@ class Data:
             worker=row["worker"],
             input=given if isinstance(given, dict) else {},
             attempts=row["attempts"],
+            parent_id=row["parent_id"],
         )
 
     async def beat(self, task: Task, target: str, lease_seconds: float) -> str | None:
@@ -342,7 +347,7 @@ class Data:
             row = await conn.fetchrow(
                 """select id::text as id, brain_id::text as brain_id, title, state, storage_key,
                           mime, sha256, meta::text as meta,
-                          (file_date at time zone 'UTC')::date as file_day, url, origin
+                          (file_date at time zone 'UTC')::date as file_day, url, origin, bytes
                      from public.record where id = $1 and brain_id = $2""",
                 record_id,
                 brain,
@@ -362,6 +367,7 @@ class Data:
             file_day=row["file_day"],
             url=row["url"],
             origin=row["origin"],
+            bytes=row["bytes"],
         )
 
     async def write_reading(
@@ -375,8 +381,15 @@ class Data:
         follow_ups: Sequence[str] = (),
         extra_meta: dict[str, Any] | None = None,
         title: str | None = None,
+        sha256: str | None = None,
     ) -> tuple[WriteOutcome, list[str]]:
         """Writes what the reader found and ends the task as done, in one transaction.
+
+        `sha256` is for a file sent in parts, whose record keeps its hash empty until the
+        record service has computed it: it is written with the reading. When another record
+        of the Brain has that hash already (`record_brain_id_sha256_key`), nothing of the
+        reading is written: the record ends `skipped`, reason `duplicate`, `meta.duplicate_of`
+        the other record, its hash still empty, and the outcome is "duplicate".
 
         The passages are written only when the record waits to be read and has none yet. So
         a record read twice never has its passages twice. The record's level is not touched:
@@ -406,6 +419,24 @@ class Data:
                 handover = f"Already read (the record is {found['state']}). Nothing written again."
             else:
                 outcome = "written"
+            if outcome == "written" and sha256 is not None:
+                other = await _set_sha256(conn, brain, record_id, sha256)
+                if other is not None:
+                    await conn.execute(
+                        """update public.record
+                              set state = 'skipped',
+                                  meta = (meta - $3::text[]) || jsonb_build_object(
+                                           'reason', 'duplicate', 'duplicate_of', $4::text)
+                            where id = $1 and brain_id = $2""",
+                        record_id,
+                        brain,
+                        list(FETCH_KEYS),
+                        other,
+                    )
+                    await _end_ours(
+                        conn, task, "done", "Not kept: the same content is already in this Brain."
+                    )
+                    return "duplicate", []
             if outcome == "not_found":
                 handover = "Could not read the file: the record is not in this task's Brain."
             await _end_ours(conn, task, "done" if outcome != "not_found" else "failed", handover)
@@ -564,11 +595,38 @@ class Data:
                 list(FETCH_KEYS),
             )
 
+    async def write_duplicate(self, task: Task, record_id: str, other: str, handover: str) -> None:
+        """A file sent in parts has the content of another record of the Brain: this record
+        ends `skipped`, reason `duplicate`, `meta.duplicate_of` the other one, its SHA-256
+        still empty. The task ends done. Raises LeaseLost, and writes nothing, when the task
+        is not ours."""
+        brain = _brain_of(task)
+        async with self._work(brain) as conn:
+            await _end_ours(conn, task, "done", handover)
+            await conn.execute(
+                """update public.record
+                      set state = 'skipped',
+                          meta = (meta - $4::text[]) || jsonb_build_object(
+                                   'reason', 'duplicate', 'duplicate_of', $3::text)
+                    where id = $1 and brain_id = $2 and state = any($5::text[])""",
+                record_id,
+                brain,
+                other,
+                list(FETCH_KEYS),
+                list(READABLE),
+            )
+
     async def write_failure(
-        self, task: Task, record_id: str | None, reason: str, handover: str
+        self,
+        task: Task,
+        record_id: str | None,
+        reason: str,
+        handover: str,
+        code: str | None = None,
     ) -> None:
         """Ends the task as failed. A record that waits to be read becomes "failed", with the
-        reason in its meta. Raises LeaseLost, and writes nothing, when the task is not ours."""
+        reason in its meta: `code` when given, else `reason`. Raises LeaseLost, and writes
+        nothing, when the task is not ours."""
         async with self._work(_brain_of(task)) as conn:
             await _end_ours(conn, task, "failed", handover)
             if record_id is not None:
@@ -579,9 +637,36 @@ class Data:
                         where id = $1 and brain_id = $2 and state = any($4::text[])""",
                     record_id,
                     task.brain_id,
-                    reason,
+                    code or reason,
                     list(READABLE),
                 )
+
+
+async def _set_sha256(conn: Any, brain: str, record_id: str, sha256: str) -> str | None:
+    """Writes the computed hash of a file sent in parts. None when written. The id of the
+    other record that has this hash already when the Brain's unique key refuses it: only the
+    insert is undone (a savepoint), so the caller's transaction goes on."""
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                """update public.record set sha256 = $3
+                    where id = $1 and brain_id = $2 and sha256 is null""",
+                record_id,
+                brain,
+                sha256,
+            )
+    except asyncpg.UniqueViolationError:
+        found = await conn.fetchval(
+            """select id::text from public.record
+                where brain_id = $1 and sha256 = $2 and id <> $3 limit 1""",
+            brain,
+            sha256,
+            record_id,
+        )
+        if found is None:
+            raise
+        return str(found)
+    return None
 
 
 async def _start_follow_up(
