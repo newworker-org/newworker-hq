@@ -237,25 +237,49 @@ describe("the card", () => {
     expect(screen.getByText("Yerine bir şey yok.")).toBeTruthy();
   });
 
-  it("the full list reads only rows in view, 200 a page by next", async () => {
-    const page = (from: number, n: number, next: number | null) =>
-      changeLinesReply.parse({ lines: Array.from({ length: n }, (_, i) => line(from + i)), next });
-    // Only the first four rows are in view; the end mark is not.
-    view.allow = (el) =>
-      el.getAttribute("data-line") !== null && Number(el.getAttribute("data-line")) <= 4;
-    const { calls } = show(<ChangeLines slug={SLUG} id={SET} />, {
-      [`GET ${base}/changes/${SET}/lines?after=0&limit=200`]: [200, page(1, 200, 201)],
-      [`GET ${base}/changes/${SET}/lines?after=201&limit=200`]: [200, page(201, 200, 401)],
-      ...claimReplies(),
-    });
-    expect(await screen.findAllByRole("listitem")).toHaveLength(200);
-    await waitFor(() => expect(factReads(calls)).toBe(8));
+  it("the full list is virtual: 2,000 lines draw a few rows, read only what stood in view, 200 a page by next", async () => {
+    const at = (after: number) => `GET ${base}/changes/${SET}/lines?after=${after}&limit=200`;
+    const page = (from: number) =>
+      changeLinesReply.parse({
+        lines: Array.from({ length: 200 }, (_, i) => line(from + i)),
+        next: from + 199 >= 2000 ? null : from + 199,
+      });
+    const replies: Replies = { ...claimReplies() };
+    for (let k = 0; k < 10; k++) replies[at(k === 0 ? 0 : k * 200)] = [200, page(k * 200 + 1)];
+    const { calls } = show(<ChangeLines slug={SLUG} id={SET} />, replies);
+    const rows = () => document.querySelectorAll("li[data-line]");
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    // Only the window and a little around it are drawn, not 200 rows.
+    expect(rows().length).toBeLessThan(40);
+    // The first rows are read once the window has stood still: 7 rows, two facts each.
+    await waitFor(() => expect(factReads(calls)).toBe(14));
     expect(calls.filter((c) => c.call.includes("/lines?")).length).toBe(1);
-    // Daha fazla reads the next page by its cursor.
-    fireEvent.click(screen.getByRole("button", { name: "Daha fazla" }));
-    await waitFor(() => expect(calls.filter((c) => c.call.includes("/lines?")).length).toBe(2));
-    expect(factReads(calls)).toBe(8);
-  });
+    // Daha fazla reads the next page by its cursor, nine times, to hold all 2,000.
+    for (let k = 1; k < 10; k++) {
+      fireEvent.click(screen.getByRole("button", { name: "Daha fazla" }));
+      await waitFor(() =>
+        expect(calls.filter((c) => c.call.includes("/lines?")).length).toBe(k + 1),
+      );
+    }
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Daha fazla" })).toBeNull());
+    expect(factReads(calls)).toBe(14);
+    // A fast scroll: three places within one breath. Only where it stops is read.
+    const list = screen.getByRole("list", { name: "Değişen bilgiler" });
+    const scrollTo = (px: number) => {
+      Object.defineProperty(list, "scrollTop", { value: px, configurable: true });
+      fireEvent.scroll(list);
+    };
+    scrollTo(64 * 400);
+    scrollTo(64 * 900);
+    scrollTo(64 * 1500);
+    await waitFor(() => expect(factReads(calls)).toBe(28));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(factReads(calls)).toBe(28);
+    expect(document.querySelector('li[data-line="1501"]')).not.toBeNull();
+    expect(document.querySelector('li[data-line="401"]')).toBeNull();
+    expect(rows().length).toBeLessThan(40);
+    expect(calls.some((c) => c.call.endsWith(uuid(10_000 + 401)))).toBe(false);
+  }, 20_000);
 
   it("Geri al is on an applied set, sends the undo once and shows the refusal of a late one", async () => {
     const s = set({ state: "applied", applied_at: day(-1), undo_until: day(29), lines: 3 });

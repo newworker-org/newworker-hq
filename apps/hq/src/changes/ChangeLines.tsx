@@ -2,13 +2,18 @@
 // when its row has been on the screen. A set of 2,000 lines draws 2,000 empty rows and reads what is looked at.
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { claimQuery } from "../api/queries.js";
-import { useInView } from "./useInView.js";
 import { W } from "./words.js";
 
 const PAGE = 200;
+/** Every row is this tall (h-16), so the window is found by arithmetic. */
+export const ROW_PX = 64;
+const VIEW_PX = 416;
+const OVER = 6;
+/** A row's facts are read only after the window has stood still this long: a fling reads nothing it passes. */
+export const SETTLE = { ms: 150 };
 
 function Side({
   slug,
@@ -30,23 +35,30 @@ function Side({
 function Row({
   slug,
   line,
+  at,
+  of,
+  read,
 }: {
   slug: string;
   line: { n: number; claim_id: string; new_claim_id: string | null; action: string };
+  at: number;
+  of: number;
+  /** The row has stood in the window for a moment: its facts are read. */
+  read: boolean;
 }) {
-  const [ref, seen] = useInView<HTMLLIElement>();
   return (
     <li
-      ref={ref}
       data-line={line.n}
+      aria-posinset={at}
+      aria-setsize={of}
       className="grid h-16 grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 overflow-hidden border-t border-grey-2 py-1.5 text-name leading-snug"
     >
       <span className="num text-grey-5">{line.n}</span>
       <span className="line-clamp-2 text-grey-6">
-        <Side slug={slug} id={line.claim_id} on={seen} none="" />
+        <Side slug={slug} id={line.claim_id} on={read} none="" />
       </span>
       <span className="line-clamp-2">
-        <Side slug={slug} id={line.new_claim_id} on={seen} none={W.nothingAfter} />
+        <Side slug={slug} id={line.new_claim_id} on={read} none={W.nothingAfter} />
       </span>
     </li>
   );
@@ -60,6 +72,26 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
     getNextPageParam: (last) => last.next,
   });
   const lines = pages.data?.pages.flatMap((p) => p.lines) ?? [];
+  const box = useRef<HTMLUListElement>(null);
+  const [top, setTop] = useState(0);
+  const [height, setHeight] = useState(VIEW_PX);
+  // Where the window stood when it last stopped; nothing is read before that.
+  const [still, setStill] = useState<number | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setStill(top), SETTLE.ms);
+    return () => clearTimeout(timer);
+  }, [top]);
+  const first = Math.floor(top / ROW_PX);
+  const last = Math.ceil((top + height) / ROW_PX);
+  const from = Math.max(0, first - OVER);
+  const to = Math.min(lines.length, last + OVER);
+  const readFrom = still === null ? 0 : Math.floor(still / ROW_PX);
+  const readTo = still === null ? -1 : Math.ceil((still + height) / ROW_PX);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages;
+  // The next page is read when the window comes near the end of what is loaded.
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && last + 3 * OVER >= lines.length) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, last, lines.length]);
   if (pages.isError && lines.length === 0)
     return (
       <p className="text-grey-6">
@@ -76,17 +108,26 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
         <span>{W.before}</span>
         <span>{W.after}</span>
       </div>
-      <ul aria-label={W.list} className="max-h-[26rem] overflow-y-auto overflow-x-hidden">
-        {lines.map((l) => (
-          <Row key={l.n} slug={slug} line={l} />
-        ))}
-        {pages.hasNextPage && (
-          // Keyed by the count: a page that came makes a new mark, and it is watched again.
-          <Sentinel
-            key={lines.length}
-            onSeen={() => !pages.isFetchingNextPage && void pages.fetchNextPage()}
+      <ul
+        ref={box}
+        aria-label={W.list}
+        onScroll={(e) => {
+          setTop(e.currentTarget.scrollTop);
+          setHeight(e.currentTarget.clientHeight || VIEW_PX);
+        }}
+        style={{ paddingBlockStart: from * ROW_PX, paddingBlockEnd: (lines.length - to) * ROW_PX }}
+        className="max-h-[26rem] overflow-y-auto overflow-x-hidden"
+      >
+        {lines.slice(from, to).map((l, i) => (
+          <Row
+            key={l.n}
+            slug={slug}
+            line={l}
+            at={from + i + 1}
+            of={lines.length}
+            read={from + i >= readFrom && from + i < readTo}
           />
-        )}
+        ))}
       </ul>
       {pages.hasNextPage && (
         <button
@@ -100,15 +141,4 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
       )}
     </div>
   );
-}
-
-/** A thin empty row at the foot of what is loaded: when it comes into view the next page is read. */
-function Sentinel({ onSeen }: { onSeen: () => void }) {
-  const [ref, seen] = useInView<HTMLLIElement>();
-  const go = useRef(onSeen);
-  go.current = onSeen;
-  useEffect(() => {
-    if (seen) go.current();
-  }, [seen]);
-  return <li ref={ref} aria-hidden="true" className="h-px" />;
 }
