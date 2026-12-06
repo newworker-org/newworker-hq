@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seed } from "../../../../scripts/lib/seed.js";
 import { createData, type Data } from "../../src/data/index.js";
+import { keyOfLabel } from "../../src/data/types.js";
 import { nodePool } from "../../src/platform/node.js";
 import { matcherHandler } from "../../src/work/matcher.js";
 import { tick } from "../../src/work/run.js";
@@ -63,7 +64,7 @@ describe("types and groups (B5)", () => {
       )
     )[0]?.id ?? "";
 
-  /** What the Reader writes for a thing with no type: one step of its own. */
+  /** What the Reader writes for a thing with no type: its row in group_hint. */
   async function hint(
     brain: string,
     taskId: string,
@@ -72,9 +73,11 @@ describe("types and groups (B5)", () => {
     plural = "Fonlar",
   ) {
     await asOwner(
-      `insert into run_step (task_id, n, brain_id, worker, kind, verb, message)
-       values ($1, (select coalesce(max(n), 0) + 1 from run_step where task_id = $1), $2, 'reader', 'note', 'group_hint', $3::jsonb)`,
-      [taskId, brain, JSON.stringify({ thing_id: thing, label, plural })],
+      `insert into group_hint (brain_id, thing_id, label, label_key, plural, task_id)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (brain_id, thing_id) do update set label = excluded.label, label_key = excluded.label_key`,
+      [brain, thing, label, keyOfLabel(label).replace(/_/g, "-"), plural, taskId],
+      true,
     );
   }
 
@@ -109,7 +112,7 @@ describe("types and groups (B5)", () => {
       true,
     );
   const items = (brain: string) =>
-    asOwner<{ title: string; payload: { brain_type_key: string; examples: string[] } }>(
+    asOwner<{ title: string; payload: { brain_type_key: string } }>(
       "select title, payload from queue_item where brain_id = $1 and kind = 'proposal' and state = 'open'",
       [brain],
     );
@@ -191,7 +194,7 @@ describe("types and groups (B5)", () => {
       expect(open).toHaveLength(1);
       // No word of the Brain stands in the queue: a fixed title, and ids only
       expect(open[0]?.title).toBe("Yeni grup önerisi");
-      expect(Object.keys(open[0]?.payload ?? {}).sort()).toEqual(["brain_type_key", "examples"]);
+      expect(Object.keys(open[0]?.payload ?? {}).sort()).toEqual(["brain_type_key"]);
       expect(open[0]?.payload.brain_type_key).toBe(row?.key);
       expect(JSON.stringify(open[0])).not.toContain("Fon");
       // a second run, with the same hints, writes nothing new
@@ -199,6 +202,28 @@ describe("types and groups (B5)", () => {
       expect(await proposals(brain)).toHaveLength(1);
       expect(await items(brain)).toHaveLength(1);
       expect(second).not.toBe(first);
+    });
+
+    it("keeps a word of the Brain out of every queue item and run step, whatever the label", async () => {
+      const brain = await newBrain();
+      const t = await matcherRun(brain);
+      for (const n of ["A", "B", "C"])
+        await hint(
+          brain,
+          t,
+          await newThing(brain, `Örnek Varlık ${n}`),
+          "Örnekkelime",
+          "Örnekkelimeler",
+        );
+      const second = await matcherRun(brain);
+      expect(await proposals(brain)).toHaveLength(1);
+      const words = await asOwner<{ n: string }>(
+        `select (select count(*) from queue_item where payload::text ilike '%rnekkelime%' or title ilike '%rnekkelime%')
+              + (select count(*) from run_step where task_id in ($1, $2)
+                  and (coalesce(message::text, '') || coalesce(error, '') || coalesce(target, '')) ilike '%rnekkelime%') as n`,
+        [t, second],
+      );
+      expect(Number(words[0]?.n)).toBe(0);
     });
 
     it("needs three things, and not a thing that has a type or was merged away", async () => {

@@ -2,6 +2,7 @@
 // the Brain for its own statements only (inBrain). SQL takes parameters only.
 
 import { inBrain, type Tx } from "./tx.js";
+import { keyOfLabel } from "./types.js";
 
 export type RecordInfo = {
   title: string;
@@ -133,6 +134,34 @@ export async function findOrMakeThing(
     const id = rows[0]?.id;
     if (!id) throw new Error("the thing was not written");
     return id;
+  });
+}
+
+/**
+ * The group a thing could not be typed into, in its sealed place (migration 0020): one hint per thing, a later
+ * one replaces it. `label_key` is the folded label with single dashes (what the table's check holds); a label
+ * that folds to nothing writes nothing. Answers whether a row was written.
+ */
+export async function writeGroupHint(
+  tx: Tx,
+  brainId: string,
+  taskId: string,
+  hint: { thingId: string; label: string; plural: string | null },
+): Promise<boolean> {
+  const label = hint.label.trim().slice(0, 60);
+  const labelKey = keyOfLabel(label).replace(/_/g, "-");
+  if (label === "" || labelKey === "") return false;
+  const plural = hint.plural?.trim().slice(0, 60) || null;
+  return inBrain(tx, brainId, async () => {
+    await tx.query(
+      `insert into group_hint (brain_id, thing_id, label, label_key, plural, task_id)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (brain_id, thing_id) do update
+         set label = excluded.label, label_key = excluded.label_key, plural = excluded.plural,
+             task_id = excluded.task_id, created_at = now()`,
+      [brainId, hint.thingId, label, labelKey, plural, taskId],
+    );
+    return true;
   });
 }
 

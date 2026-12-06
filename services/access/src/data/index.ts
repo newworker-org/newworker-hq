@@ -143,6 +143,7 @@ import {
   queueReadTask,
   recordInfo,
   sectionsOfBrain,
+  writeGroupHint,
 } from "./reading.js";
 import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import {
@@ -892,6 +893,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           throw new Error("the task is no longer this runner's: no thing was written");
         }
         return findOrMakeThing(tx, brainId, input);
+      }),
+
+    /** A group hint for a thing, held to the task's lease. */
+    writeGroupHint: (
+      brainId: string,
+      by: { taskId: string; attempts: number },
+      hint: Parameters<typeof writeGroupHint>[3],
+    ) =>
+      work(pool, async (tx) => {
+        if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+          throw new Error("the task is no longer this runner's: no hint was written");
+        }
+        return writeGroupHint(tx, brainId, by.taskId, hint);
       }),
 
     queueReadTask: (input: Parameters<typeof queueReadTask>[1]) =>

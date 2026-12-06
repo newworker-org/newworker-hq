@@ -558,21 +558,14 @@ export const reader: Handler = async (task: LoopTask, card: LoopCard, tools: Too
         alsoKinds: kinds,
         ...(picked ? { typeKey: picked.key, typeKind: picked.base } : {}),
       });
-      // Task B5. Off as shipped (config/search.yaml, group_proposals): the contract has no sealed place for a
-      // group hint, and run_step is read across Brains. Only a company Brain (a non-empty type list) has groups.
+      // Task B5. Only a company Brain (a non-empty type list) has groups. The hint goes to its sealed place
+      // (group_hint); the Matcher reads it there. A dry run writes nothing.
       const group =
         tools.search.groupProposals && types.length > 0 && !picked
           ? pickGroup(fact.thing.group)
           : null;
       if (group && thing && !task.dryRun) {
-        // The Matcher's pass reads these: three things with one new group name make a proposal.
-        await tools.step({
-          verb: "group_hint",
-          target,
-          kind: "note",
-          error: null,
-          message: { thing_id: thing, label: group.label, plural: group.plural },
-        });
+        await brain.reading.groupHint({ thingId: thing, label: group.label, plural: group.plural });
       }
       const end = ends ? endDateOf(fact.true_to, checked.quote) : null;
       if (end && "drop" in end) plus(counts.refused, end.drop);

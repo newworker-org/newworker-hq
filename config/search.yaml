@@ -69,10 +69,9 @@ question_split: false
 # the same call (workers/reader.yaml, the END DATES part, read only while this is true). The Checker's step writes them, only for
 # facts it holds; a replaced fact stays live with its period closed. Judged on a fresh read, off against on.
 reader_end_dates: false
-# Task B5 (off): the Reader notes a new group name for a thing no type fits, and the Matcher proposes the group to a person
-# when three things share one. Off because the hint has no sealed place in the contract yet (run_step is read across Brains).
-# Turn it on only when docs/contracts/data.md gives the hint a sealed place and the code writes it there.
-group_proposals: false
+# Task B5 (on since B3b): the Reader notes a new group name for a thing no type fits, in the sealed table group_hint
+# (migration 0020), and the Matcher proposes the group to a person when three untyped things share one. A company Brain only.
+group_proposals: true
 # Task S20 (m1, off): the small model (job "sort") writes a two-sentence made-up answer in Turkish to the question, at the same
 # time as the sort call. Search treats it as one more rewrite: one more meaning list and one more word list, the same weights as
 # a rewrite. The text is a guess used only for search, never shown. Its instructions: config/made-up-answer.txt. Needs "meaning: true".
