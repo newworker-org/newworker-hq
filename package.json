@@ -28,6 +28,8 @@
     "people:off": "tsx services/access/src/cli/people.ts off",
     "file:keep": "tsx services/access/src/cli/files.ts keep",
     "file:title-facts": "tsx services/access/src/cli/title-facts.ts",
+    "archive:make": "PYTHONPATH=services/record/tools uv run --project services/record --locked python -m ornek_archive make",
+    "archive:verify": "PYTHONPATH=services/record/tools uv run --project services/record --locked python -m ornek_archive verify",
     "record:run": "uv run --project services/record python -m record_service.runner",
     "search:compare": "tsx services/access/src/cli/search-compare.ts",
     "model:try": "tsx services/access/src/cli/model-try.ts",

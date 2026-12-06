@@ -19,7 +19,7 @@ teams:
     name: Araştırma
     starts_on: [research_round]
     steps:
-      - {id: plan, worker: research-plan, planned: true}
+      - {id: plan, worker: research-plan}
       - {id: fetch, worker: fetcher, service: record}
       - {id: read, worker: reader}
       - {id: check, worker: checker}

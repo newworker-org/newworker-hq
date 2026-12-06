@@ -66,6 +66,7 @@ import {
   type Warning,
   type WrittenStep,
 } from "../data/index.js";
+import type { RoundRoot } from "../data/rounds.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
 import {
   attoToUsd,
@@ -112,7 +113,7 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type Ask = {
   job: RoutingJob;
-  task: { id: string; brainId: string | null; worker: string };
+  task: { id: string; brainId: string | null; worker: string; round?: RoundRoot | null };
   /** What the call works on: an address, a file name, a thing. Never content. */
   target?: string | null;
   system?: ModelRequest["system"];
@@ -142,7 +143,7 @@ export type Ask = {
  * (refusedByProvider); any other failure may have been billed and costs the whole price.
  */
 export type PricedAsk<T> = {
-  task: { id: string; brainId: string | null; worker: string };
+  task: { id: string; brainId: string | null; worker: string; round?: RoundRoot | null };
   target: string;
   /** What the call costs, in dollars: held before it is sent and written in its step. */
   usd: string;
@@ -161,7 +162,8 @@ export type Refused = "cap" | "no_route" | "no_price";
 
 export type Answer =
   | { ok: true; message: ModelReply; costUsd: string; step: WrittenStep }
-  | { ok: false; why: Refused; reason: string; step: WrittenStep }
+  // "cap": which cap refused it (payload.cap: worker, run, named_run, round, month), when known.
+  | { ok: false; why: Refused; reason: string; step: WrittenStep; cap?: string }
   // "unbilled": a failed call the provider refused itself, so nothing was billed (the step costs 0).
   | {
       ok: false;
@@ -323,7 +325,15 @@ export function refusedByProvider(cause: unknown): boolean {
 const usd = (atto: bigint) => `$${attoToUsd(atto)}`;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-type Cap = { cap: string; name: string; limit: bigint; spent: bigint; run?: OpenRun };
+type Cap = {
+  cap: string;
+  name: string;
+  limit: bigint;
+  spent: bigint;
+  run?: OpenRun;
+  /** A research round's name ("research:<task id>"): its refusals are one Queue item for the round. */
+  round?: string;
+};
 
 /** A cap that would be passed. "runFull": the open run's cap, which is full from now on. */
 type Over = {
@@ -434,7 +444,14 @@ export function createModel(deps: ModelDeps) {
     const now = clock.now();
     const day = dayOf(now);
     const month = monthWindow(now);
-    const plan = await data.moneyPlan({ taskId: input.task.id, job: input.job, day, month });
+    const known = input.task.round === undefined ? {} : { round: input.task.round };
+    const plan = await data.moneyPlan({
+      taskId: input.task.id,
+      job: input.job,
+      day,
+      month,
+      ...known,
+    });
     const task = plan.task;
     if (!task) throw new Error(`there is no task ${input.task.id}`);
     // The Brain and the worker are the task's. A caller that names others is a fault: no step.
@@ -495,16 +512,21 @@ export function createModel(deps: ModelDeps) {
       ...refusal(over.why, over.reason, over.payload),
       ...(over.runFull ? { runFull: over.runFull } : {}),
     });
-    const refused = (why: Refused, reason: string, step: WrittenStep): Answer => {
+    const refused = (why: Refused, reason: string, step: WrittenStep, cap?: unknown): Answer => {
       log(`model call refused for task ${step.brain_id ?? "-"}/${base.taskId}: ${reason}`);
-      return { ok: false, why, reason, step };
+      return { ok: false, why, reason, step, ...(typeof cap === "string" ? { cap } : {}) };
     };
     async function refuse(
       why: Refused,
       reason: string,
       payload: Record<string, string | number | boolean | null>,
     ): Promise<Answer> {
-      return refused(why, reason, await data.refuseCall(refusal(why, reason, payload)));
+      return refused(
+        why,
+        reason,
+        await data.refuseCall(refusal(why, reason, payload)),
+        payload.cap,
+      );
     }
 
     // A priced call that is not a model call has no route and no model price: its own price is held.
@@ -541,7 +563,11 @@ export function createModel(deps: ModelDeps) {
       if (spend.monthCapUsd === null) return null;
       const caps: Cap[] = [];
       // The worker's cap is per run, and a task is one worker's run: both count the task's money.
-      if (card?.budgetUsd != null) {
+      // The root of a round has no card cap of its own: its money is the round's, and the round's
+      // cap is the root's budget (task.budget_usd, set from the depth), so a fixed figure on the
+      // card can never sit below the depth's cap.
+      const isRoot = spend.round !== null && spend.round.taskId === task.id;
+      if (card?.budgetUsd != null && !isRoot) {
         caps.push({
           cap: "worker",
           name: "the worker's own cap",
@@ -549,12 +575,16 @@ export function createModel(deps: ModelDeps) {
           spent: usdToAtto(spend.task, "up"),
         });
       }
-      caps.push({
-        cap: "run",
-        name: "the run's cap",
-        limit: usdToAtto(task.budget_usd, "down"),
-        spent: usdToAtto(spend.task, "up"),
-      });
+      // The root's budget is the round's cap and the round counts the root's money too, so for the
+      // root the round's cap is the one named, never a second, equal "run" cap.
+      if (!isRoot) {
+        caps.push({
+          cap: "run",
+          name: "the run's cap",
+          limit: usdToAtto(task.budget_usd, "down"),
+          spent: usdToAtto(spend.task, "up"),
+        });
+      }
       // The open named run: every call while it is open counts, in every task (src/data/runs.ts).
       if (spend.run !== null) {
         caps.push({
@@ -563,6 +593,18 @@ export function createModel(deps: ModelDeps) {
           limit: usdToAtto(spend.run.capUsd, "down"),
           spent: usdToAtto(spend.run.spentUsd, "up") + usdToAtto(spend.run.heldUsd, "up"),
           run: spend.run,
+        });
+      }
+      // A research round: every task below its root counts against the root's cap, whichever
+      // worker or Brain-step it is (src/data/rounds.ts). Checked here, under the month's lock.
+      if (spend.round !== null) {
+        const name = `research:${spend.round.taskId}`;
+        caps.push({
+          cap: "round",
+          name: `the round "${name}"`,
+          limit: usdToAtto(spend.round.capUsd, "down"),
+          spent: usdToAtto(spend.round.spentUsd, "up"),
+          round: name,
         });
       }
       caps.push({
@@ -589,6 +631,7 @@ export function createModel(deps: ModelDeps) {
               cap_usd: attoToUsd(c.limit),
               spent_usd: attoToUsd(c.spent),
               worst_usd: attoToUsd(more),
+              ...(c.round === undefined ? {} : { round: c.round }),
             },
           };
         }
@@ -659,7 +702,14 @@ export function createModel(deps: ModelDeps) {
         ? usdToAtto(priced?.usd ?? "0", "down")
         : leastWorstCase(price, input.maxTokens) + searchWorst;
     const early = overCap(firstCaps, least, "at least");
-    if (early) return refused("cap", early.reason, await data.refuseCall(refusalOf(early)));
+    if (early) {
+      return refused(
+        "cap",
+        early.reason,
+        await data.refuseCall(refusalOf(early)),
+        early.payload.cap,
+      );
+    }
 
     const request: ModelRequest = {
       model: plan.model ?? "",
@@ -719,8 +769,9 @@ export function createModel(deps: ModelDeps) {
 
     // The caps again, under the locks, with every hold in: and the worst case held if it fits.
     let capReason = "";
+    let capName: unknown;
     const reserved = await data.reserve(
-      { taskId: task.id, month, worstUsd: held, lockWaitMs },
+      { taskId: task.id, month, worstUsd: held, lockWaitMs, ...known },
       (view: ReserveView) => {
         if (view.state !== "running") return "not_running";
         const caps = capsOf(view);
@@ -734,12 +785,13 @@ export function createModel(deps: ModelDeps) {
             : overCap(caps, worst, "up to");
         if (over === null) return warning(view, worst);
         capReason = over.reason;
+        capName = over.payload.cap;
         return refusalOf(over);
       },
     );
     if (reserved.kind === "not_running") return notRunning(reserved.state);
     if (reserved.kind === "refused") {
-      return refused("cap", capReason, reserved.written);
+      return refused("cap", capReason, reserved.written, capName);
     }
     if (reserved.kind === "busy") {
       const what = reserved.lock === "task" ? "the task" : "the month's money";

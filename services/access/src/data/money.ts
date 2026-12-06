@@ -12,6 +12,7 @@
 
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
+import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
 import { type OpenRun, openRun, RUN_FULL, RUN_WARNED } from "./runs.js";
 import type { Tx } from "./tx.js";
 
@@ -36,6 +37,11 @@ export type Spend = {
   monthCapUsd: string | null;
   /** The run that is open now, with its money (./runs.ts). Null when none is. */
   run: OpenRun | null;
+  /**
+   * The research round the task belongs to (./rounds.ts): its root task, its cap and the money
+   * every task of the round has spent or holds. Null for a task in no round.
+   */
+  round: { taskId: string; capUsd: string; spentUsd: string } | null;
 };
 
 /** Everything the wrapper needs to decide before a call, read in one piece of work. */
@@ -128,7 +134,13 @@ export async function monthSpend(
 }
 
 /** What the task and the month have spent and hold now. */
-export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promise<Spend> {
+export async function spendOf(
+  tx: Tx,
+  taskId: string,
+  month: MonthWindow,
+  /** The task's round when the caller knows it (null: none). Left out: it is looked up. */
+  known?: RoundRoot | null,
+): Promise<Spend> {
   const rows = await tx.query<{ task: string; month: string; cap: string | null }>(
     `select
        (select greatest(t.spent_usd,
@@ -140,17 +152,28 @@ export async function spendOf(tx: Tx, taskId: string, month: MonthWindow): Promi
     [taskId, month.from, month.to, UNRECORDED],
   );
   const row = rows[0];
+  const root = known === undefined ? await roundOf(tx, taskId) : known;
   return {
     task: row?.task ?? "0",
     month: row?.month ?? "0",
     monthCapUsd: row?.cap ?? null,
     run: await openRun(tx),
+    round:
+      root === null
+        ? null
+        : { taskId: root.id, capUsd: root.capUsd, spentUsd: await roundSpend(tx, root.id) },
   };
 }
 
 export async function moneyPlan(
   tx: Tx,
-  input: { taskId: string; job: string; day: string; month: MonthWindow },
+  input: {
+    taskId: string;
+    job: string;
+    day: string;
+    month: MonthWindow;
+    round?: RoundRoot | null;
+  },
 ): Promise<MoneyPlan> {
   // First the holds whose runner is gone, so that no cap counts them against this call.
   await releaseDeadHolds(tx);
@@ -167,7 +190,7 @@ export async function moneyPlan(
     task: tasks[0] ?? null,
     model,
     price,
-    spend: await spendOf(tx, input.taskId, input.month),
+    spend: await spendOf(tx, input.taskId, input.month, input.round),
   };
 }
 
@@ -261,7 +284,13 @@ export type Reserved =
  */
 export async function reserve(
   tx: Tx,
-  input: { taskId: string; month: MonthWindow; worstUsd: string; lockWaitMs: number },
+  input: {
+    taskId: string;
+    month: MonthWindow;
+    worstUsd: string;
+    lockWaitMs: number;
+    round?: RoundRoot | null;
+  },
   decide: (view: ReserveView) => Decision,
 ): Promise<Reserved> {
   // Any account can take the lock's number, and a piece of work that holds it can hang. So the
@@ -286,7 +315,7 @@ export async function reserve(
   const row = rows[0];
   if (!row) throw new Error(`there is no task ${input.taskId}`);
   const view = {
-    ...(await spendOf(tx, input.taskId, input.month)),
+    ...(await spendOf(tx, input.taskId, input.month, input.round)),
     state: row.state,
     budgetUsd: row.budget_usd,
   };
@@ -548,23 +577,45 @@ export async function refuse(
   refusal: Refusal,
 ): Promise<WrittenStep & { queueItem: string }> {
   const written = await writeStep(tx, refusal.step);
+  // A round's cap is one cap for many tasks: one "spend" item for the round, not one for each task
+  // it stops. The lock makes the look and the write one thing, also for a refusal made outside the
+  // month's lock (the first, cheap check). It is taken after writeStep, which locks the task's row:
+  // every path takes the task's row first and the round's lock second, so none waits in a circle.
+  const round = refusal.payload.round;
+  if (typeof round === "string") {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `spend-item:${round}`,
+    ]);
+  }
   // A task that already ended keeps its state. One that is still at work stops here.
   await tx.query(
     `update task set state = 'stopped', lease_until = null
       where id = $1 and state in ('queued', 'running', 'waiting')`,
     [refusal.step.taskId],
   );
-  const items = await tx.query<{ id: string }>(
-    `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
-     values ($1, 'spend', $2, $3::jsonb, $4, $5) returning id`,
-    [
-      written.brain_id,
-      refusal.title,
-      JSON.stringify(refusal.payload),
-      refusal.step.taskId,
-      refusal.step.worker,
-    ],
-  );
+  const open =
+    typeof round === "string"
+      ? await tx.query<{ id: string }>(
+          `select id::text from queue_item
+            where brain_id = $2 and kind = 'spend' and state = 'open'
+              and payload->>'round' = $1 limit 1`,
+          [round, written.brain_id],
+        )
+      : [];
+  const items =
+    open.length > 0
+      ? open
+      : await tx.query<{ id: string }>(
+          `insert into queue_item (brain_id, kind, title, payload, task_id, worker)
+           values ($1, 'spend', $2, $3::jsonb, $4, $5) returning id`,
+          [
+            written.brain_id,
+            refusal.title,
+            JSON.stringify(refusal.payload),
+            refusal.step.taskId,
+            refusal.step.worker,
+          ],
+        );
   const id = items[0]?.id;
   if (!id) throw new Error("the Queue item was not written");
   if (refusal.runFull) {

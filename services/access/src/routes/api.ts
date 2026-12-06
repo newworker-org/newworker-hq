@@ -27,10 +27,13 @@ import {
   newBrainReply,
   pickBody,
   pickReply,
+  researchBody,
+  researchReply,
   signOutReply,
   slug as slugShape,
   startersReply,
   stepsReply,
+  taskStarted,
   teamsReply,
   teamTasksReply,
   todayReply,
@@ -47,7 +50,7 @@ import type { Data, LiveRow } from "../data/index.js";
 import { trustedDate } from "../data/records.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
-import { monthWindow } from "../model/index.js";
+import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
 import type { Platform } from "../platform/types.js";
@@ -438,6 +441,66 @@ export function apiRoutes(platform: Platform, data: Data) {
     void platform.asks?.start(queued.task_id);
     const { kind: _kind, ...reply } = queued;
     return c.json(askReply.parse(reply), 202);
+  });
+
+  // ---------- C5: research rounds (api.md, "Research rounds (C5)") ----------
+  // A note may be up to 20,000 characters: more than the small limit of the other calls.
+  const researchBodyLimit = bodyLimit({
+    maxSize: 128 * 1024,
+    onError: (c) => c.json({ error: "bad_request" }, 400),
+  });
+
+  // Starts a round: the note, the card fields and the round's task, with the depth's cap as its
+  // budget. The runner (pnpm work:run) takes the task. The reply does not wait for anything.
+  api.post("/brains/:slug/research", researchBodyLimit, async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const asked = researchBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const started = await data.startRound(slug, {
+      body: asked.data,
+      personId: c.get("person").id,
+      month: monthWindow(platform.clock.now()),
+      lockWaitMs: MONTH_LOCK_WAIT_MS,
+    });
+    if (started.kind === "not_found") return notFound(c);
+    if (started.kind === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (started.kind === "no_room") return c.json({ error: "budget_reached" }, 429);
+    if (started.kind === "card_unreadable") {
+      return c.json(
+        {
+          error: "card_unreadable",
+          reason: "the Brain's card does not read as a company card; it was left as it is",
+        },
+        409,
+      );
+    }
+    return c.json(taskStarted.parse({ task_id: started.taskId }), 202);
+  });
+
+  // The Brain's newest rounds. The counts are the newest "checked" step's: nothing is counted here.
+  api.get("/brains/:slug/research", async (c) => {
+    const slug = slugOf(c);
+    const rounds = slug === null ? null : await data.listRounds(slug);
+    if (rounds === null) return notFound(c);
+    const money = seesMoney(c.get("person").role);
+    return c.json(
+      researchReply.parse({
+        rounds: rounds.map((r) => ({
+          task_id: r.taskId,
+          depth: r.depth,
+          state: r.state,
+          started_at: r.startedAt.toISOString(),
+          questions_asked: r.asked,
+          questions_answered: r.answered,
+          pages_read: r.pagesRead,
+          new_claims: r.newClaims,
+          gaps_left: r.gapsLeft,
+          make_deck: r.makeDeck,
+          cost_usd: money ? Number(r.costUsd) : null,
+        })),
+      }),
+    );
   });
 
   api.get("/brains/:slug/answers/:answer_id", async (c) => {

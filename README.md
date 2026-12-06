@@ -261,3 +261,28 @@ uv run --project services/record python -m record_service.reader <file>
 
 It prints what the reader found: the state, the kind, the title, the language, the pages, and
 the first passages (`--passages 10` for more). It changes nothing and opens no network.
+
+### Test archives
+
+Fake company archives for scale tests. Every name starts with "Örnek". Nothing here is real.
+
+```sh
+pnpm archive:make --size ci --seed 1 --out /tmp/ornek-ci
+pnpm archive:verify --out /tmp/ornek-ci --sample 200
+```
+
+Three sizes: `ci` (1 company, about 45 files, under 6 MB, in a second), `scale` (2 companies,
+about 1,200 files, about 300 MB) and `large` (3 companies, about 3,800 files, about 3.7 GB, with a
+scanned PDF of about 930 MiB). `--dry-run` prints the plan and writes nothing. `--jobs N` writes
+files in parallel; the bytes do not change. `--companies N` makes fewer companies.
+
+The output has two parts. `<out>/files/<company>/...` is what a company drops on a Brain (one
+company folder, one Brain). `<out>/exam/manifest.json` is the key: every file, every planted
+fact and personal value with its place, the clashes, updates and duplicates, what each file
+should end as, and the named subsets for the speed targets. It sits in `exam/`, which is on the
+never-load list, so it is never loaded by mistake. `--out` must be outside the repository, must
+not be a never-load folder name, and must be empty or new. Never commit an archive.
+
+The same seed gives the same bytes, except the password PDFs (`"deterministic": false`). Password
+Word and Excel files and password ZIPs are not made (see `not_covered` in the key). The code is in
+`services/record/tools/ornek_archive/` and is checked by `pnpm check`.

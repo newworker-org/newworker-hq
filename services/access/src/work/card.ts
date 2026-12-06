@@ -15,6 +15,9 @@ const loopShape = z.object({
   // checks). Needs a "job". The money is still the card's one budget.
   more_jobs: z.array(z.enum(ROUTING_JOBS)).optional(),
   starts_on: z.array(z.string().min(1)).optional(),
+  // The tools the loop hands the handler besides the model and the Brain: "search_web" gives it
+  // tools.web, the searcher on the same money wrapper (src/work/run.ts).
+  tools: z.array(z.string()).optional(),
   writes: z.array(z.enum(CLAIM_KINDS)).optional(),
   budget: z
     .object({
@@ -35,6 +38,8 @@ export type LoopCard = WorkerCard & {
   toolCalls: number | null;
   writes: string[];
   startsOn: string[];
+  /** The tools the card lists: "search_web" is the only one the loop gives. */
+  tools: string[];
   instructions: string;
 };
 
@@ -59,6 +64,7 @@ export function readLoopCard(worker: string, parsed: unknown, version = 1): Loop
     toolCalls: c.budget?.tool_calls ?? null,
     writes: c.writes ?? [],
     startsOn: c.starts_on ?? [],
+    tools: c.tools ?? [],
     instructions: c.instructions ?? "",
   };
 }

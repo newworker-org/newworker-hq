@@ -84,3 +84,9 @@ instructions: |
   - A value the source calls old ("eski kira ... idi") may have "true_to". It never replaces
     anything, and the new value that follows it is the fact that carries "replaces_ref".
   - Never use what you know yourself. When unsure, write null.
+
+  === ROUND QUESTIONS ===
+  This source was read for a research round. Its questions come in the user message after the
+  source, each with a key. When a fact you write answers one of them, add "answers": "<key>" to
+  that fact. Only when the quote itself answers it; otherwise leave "answers" out. Never write a
+  fact only to answer a question.
