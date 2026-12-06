@@ -225,14 +225,9 @@ describe("the list", () => {
 
 describe("the count in the bar", () => {
   it("the word bekliyor opens Bugün", async () => {
-    const teams = {
-      teams: [
-        { key: "a", mark: "AR", name: "Araştırma", working: 0, waiting_for_person: 2, stopped: 0 },
-      ],
-    };
     const { user, router } = open("/", {
       ...withQueue({ [FIRST]: [200, page([])] }),
-      "GET /api/teams": [200, teams],
+      "GET /api/queue?state=open": [200, page([line(1), line(2)])],
     });
     await user.click(await screen.findByRole("link", { name: "bekliyor" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/today"));
