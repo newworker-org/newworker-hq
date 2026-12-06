@@ -199,7 +199,7 @@ function Confirm({
                 ))}
               </ul>
               <p className="mt-3 text-grey-6">
-                Geçiş Geçmiş’e yazılır. Eksikler Beynin açık işleri olarak kalır.
+                Geçiş Geçmiş’e yazılır. Eksikler, Beyin’in açık işleri olarak kalır.
               </p>
             </section>
           )}
