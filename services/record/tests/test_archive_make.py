@@ -181,6 +181,17 @@ def test_the_key_lists_independent_corroborations(ornek_ci_archive: Any) -> None
     _check_corroborations([(c.fact, c.files) for c in manifest.corroborations], kind_of, copies)
 
 
+def test_the_ten_page_pdf_has_facts_on_many_known_pages(ornek_ci_archive: Any) -> None:
+    _, manifest = ornek_ci_archive
+    (path,) = manifest.sets.ten_page_pdf
+    entry = next(e for e in manifest.files if e.path == path)
+    assert entry.pages == 10
+    pages = {
+        src.where["page"] for f in manifest.facts for src in f.sources if src.file == path
+    }
+    assert len(pages) >= 5, pages
+
+
 def test_plants_are_consistent(ornek_ci_archive: Any) -> None:
     _, manifest = ornek_ci_archive
     facts = {f.id: f for f in manifest.facts}

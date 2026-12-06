@@ -127,7 +127,7 @@ def layout(
     pages: list[list[tuple[str, float, bool]]] = [[]]
     placed: list[tuple[int, Block]] = []
     slots: list[int] = []
-    if pages_wanted > len(blocks) and blocks:
+    if pages_wanted > 1 and blocks:
         slots = [i * pages_wanted // len(blocks) for i in range(len(blocks))]
     for index, lines in enumerate(prepared):
         if slots:
