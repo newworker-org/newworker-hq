@@ -179,15 +179,38 @@ def _plate_spans(body: str) -> list[Span]:
 
 # --- Card: 13 to 19 digits, whole or in groups split by one space or dash, Luhn check ----------
 
-_CARD = re.compile(
-    r"(?<![\w+-])(?:[0-9]{13,19}"
-    r"|[0-9]{1,6}(?P<sep>-|[^\S\r\n])[0-9]{1,6}(?:(?P=sep)[0-9]{1,6}){1,5})(?!\w)"
+_CARD = re.compile(r"(?<![\w+-])[0-9]{13,19}(?!\w)")
+# A whole run of groups of 1 to 6 digits split by one kind of separator. A card is searched for
+# inside the run, a window of at most 7 groups at a time.
+_RUN = re.compile(
+    r"(?<![\w+-])[0-9]{1,6}(?P<sep>-|[^\S\r\n])[0-9]{1,6}(?:(?P=sep)[0-9]{1,6})*(?!\w)"
 )
+_MAX_GROUPS = 7
+
+
+_DIGITS = re.compile(r"[0-9]+")
+_DIGITS_ONLY = re.compile(r"[^0-9]")
+
+
+def _issuer_ok(digits: str) -> bool:
+    """A known issuer range with a length that issuer uses."""
+    n = len(digits)
+    if digits[0] == "4":  # Visa
+        return n in (13, 16, 19)
+    if n == 16 and (51 <= int(digits[:2]) <= 55 or 2221 <= int(digits[:4]) <= 2720):
+        return True  # Mastercard
+    if n == 15 and digits[:2] in ("34", "37"):
+        return True  # American Express
+    if n == 16 and digits[:4] == "9792":
+        return True  # Troy
+    if 16 <= n <= 19 and (digits[:4] == "6011" or digits[:2] in ("65", "62")):
+        return True  # Discover, UnionPay
+    return False
 
 
 def _card_ok(digits: str) -> bool:
-    """13 to 19 digits that pass the Luhn check. No brands, issuers or prefixes."""
-    if not 13 <= len(digits) <= 19:
+    """13 to 19 digits, a known issuer range and length, and the Luhn check."""
+    if not 13 <= len(digits) <= 19 or not _issuer_ok(digits):
         return False
     total = 0
     for i, c in enumerate(reversed(digits)):
@@ -199,11 +222,40 @@ def _card_ok(digits: str) -> bool:
 
 
 def _card_spans(body: str) -> list[Span]:
-    return [
-        Span("card", m.start(), m.end())
-        for m in _CARD.finditer(body)
-        if _card_ok(re.sub(r"[^0-9]", "", m.group()))
-    ]
+    found = [Span("card", m.start(), m.end()) for m in _CARD.finditer(body) if _card_ok(m.group())]
+    for m in _RUN.finditer(body):
+        found.extend(_card_in_run(body, m.start(), m.group()))
+    return found
+
+
+def _card_in_run(body: str, base: int, run: str) -> list[Span]:
+    """Cards in a run of digit groups: from each group, the longest window that passes.
+
+    A window has at most 7 groups and 13 to 19 digits, so each group costs at most 7 tries and
+    the whole run stays linear. After a card the search goes on past its last group.
+    """
+    groups = [(g.start(), g.end()) for g in _DIGITS.finditer(run)]
+    sizes = [e - s for s, e in groups]
+    found: list[Span] = []
+    i = 0
+    while i < len(groups):
+        hit = None
+        if run[groups[i][0]] in "234569":  # the first digit of every issuer range
+            total = 0
+            for j in range(i, min(i + _MAX_GROUPS, len(groups))):
+                total += sizes[j]
+                if total > 19:
+                    break
+                if total >= 13:
+                    digits = _DIGITS_ONLY.sub("", run[groups[i][0] : groups[j][1]])
+                    if _card_ok(digits):
+                        hit = j  # keep going: a longer window that passes wins
+        if hit is None:
+            i += 1
+        else:
+            found.append(Span("card", base + groups[i][0], base + groups[hit][1]))
+            i = hit + 1
+    return found
 
 
 _FINDERS = (_iban_spans, _tc_spans, _phone_spans, _email_spans, _plate_spans, _card_spans)

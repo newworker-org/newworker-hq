@@ -340,7 +340,7 @@ def test_a_card_that_fails_luhn_or_has_the_wrong_length_is_refused() -> None:
     wrong = CARD16[:-1] + "2"
     assert texts(f"Örnek {wrong} {grouped(wrong)}") == []
     short = luhn_complete("41111111111")
-    long = luhn_complete("4111111111111111111")
+    long = luhn_complete("9111111111111111111")
     assert (len(short), len(long)) == (12, 20)
     assert texts(f"Örnek {short} {grouped(short)} {long} {grouped(long)}") == []
 
@@ -368,3 +368,46 @@ def test_a_card_does_not_change_what_the_other_finders_mark() -> None:
         "plate",
         "card",
     ]
+
+
+@pytest.mark.parametrize(
+    "text, card",
+    [
+        ("Kart 4111 1111 1111 1111 12/28", "4111 1111 1111 1111"),
+        ("Kart 4111 1111 1111 1111 123", "4111 1111 1111 1111"),
+        ("Adet 3 4111 1111 1111 1111", "4111 1111 1111 1111"),
+        ("Tel 0528 123 45 67 4111 1111 1111 1111", "4111 1111 1111 1111"),
+        ("Kart 4111-1111-1111-1111 12/28", "4111-1111-1111-1111"),
+        ("Kart 5500 0055 5555 5559 CVV 123", "5500 0055 5555 5559"),
+        ("Kart 3782 822463 10005 12 28", "3782 822463 10005"),
+    ],
+)
+def test_a_spaced_card_beside_other_numbers_is_found(text: str, card: str) -> None:
+    assert [t for k, t in texts(text) if k == "card"] == [card]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Satış 412 873 190 655 301 TL",
+        "Satış 123456 789012 345674",
+        "Sipariş 1000 2000 3000 4000 5000",
+        "T.C. 10000000146",
+        "T.C. 100 000 001 46",
+        "IBAN TR33 0006 1005 1978 6457 8413 26",
+        "Tel +90 528 123 45 67",
+        "Tel 0528 123 45 67 89 01",
+        "Barkod 8690 1234 5678 9",
+    ],
+)
+def test_a_row_of_plain_numbers_an_identity_number_an_iban_or_a_phone_is_not_a_card(
+    text: str,
+) -> None:
+    assert [k for k, _ in texts(text) if k == "card"] == []
+
+
+def test_a_number_that_passes_luhn_without_an_issuer_range_or_length_is_refused() -> None:
+    assert texts(luhn_complete("100000000000000")) == []  # 16 digits, no issuer
+    assert texts(luhn_complete("41111111111111")) == []  # Visa prefix, 15 digits
+    assert texts(luhn_complete("37828224631000")) == [("card", luhn_complete("37828224631000"))]
+    assert texts(luhn_complete("550000555555555")) == [("card", luhn_complete("550000555555555"))]

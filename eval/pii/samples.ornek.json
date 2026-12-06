@@ -532,6 +532,60 @@
     ]
   },
   {
+    "note": "Örnek Deniz: a spaced card followed by an expiry date",
+    "text": "Kart 4111 1111 1111 1111 12/28",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: a spaced card followed by a CVV",
+    "text": "Kart 4111 1111 1111 1111 123",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: a spaced card after a number",
+    "text": "Adet 3 4111 1111 1111 1111",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 7,
+        "end": 26
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: a spaced card after a phone number",
+    "text": "Tel 0528 123 45 67 4111 1111 1111 1111",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 4,
+        "end": 18
+      },
+      {
+        "kind": "card",
+        "start": 19,
+        "end": 38
+      }
+    ]
+  },
+  {
+    "note": "Refusal: a row of plain numbers that passes Luhn but has no issuer range",
+    "text": "Satış 412 873 190 655 301 TL",
+    "spans": []
+  },
+  {
     "note": "No identifiers at all",
     "text": "Örnek rapor: 2025 yılında 10 kalem, 34 adet, 12 TL.",
     "spans": []
