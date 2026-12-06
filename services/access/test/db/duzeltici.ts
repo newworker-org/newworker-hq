@@ -49,18 +49,20 @@ const rentJudge: Judge = (f) =>
       }
     : { ref: f.ref, do: "leave" };
 
-/** The data line of a request, parsed, and the fence word around it. */
 // The scans of an EXPLAIN that read claim through an index whose Index Cond holds brain_id:
 // an Index Scan or Index Only Scan on claim, or a Bitmap Heap Scan on claim whose Bitmap Index
 // Scan does. Each node's own lines are those indented deeper than it, up to its next node.
-function keyedClaimScans(plan: string): string[] {
+// Returns every scan of claim in the plan and the ones among them that are keyed.
+function claimScans(plan: string): { all: string[]; keyed: string[] } {
   const lines = plan.split("\n");
   const indent = (l: string) => l.length - l.trimStart().length;
   const found: string[] = [];
+  const all: string[] = [];
   for (const [i, line] of lines.entries()) {
     const direct = /Index (?:Only )?Scan(?: Backward)? using \w+ on claim\b/.test(line);
     const bitmap = /Bitmap Heap Scan on claim\b/.test(line);
     if (!direct && !bitmap) continue;
+    all.push(line.trim());
     const own: string[] = [];
     for (const next of lines.slice(i + 1)) {
       if (indent(next) <= indent(line)) break;
@@ -71,9 +73,10 @@ function keyedClaimScans(plan: string): string[] {
     }
     if (own.some((l) => /Index Cond: .*\bbrain_id = /.test(l))) found.push(line.trim());
   }
-  return found;
+  return { all, keyed: found };
 }
 
+/** The data line of a request, parsed, and the fence word around it. */
 function dataOf(request: ModelRequest) {
   const text = String(request.messages.at(-1)?.content ?? "");
   const lines = text.split("\n");
@@ -1192,7 +1195,10 @@ export function duzelticiTests() {
         // Keyed means an index scan on claim whose index condition holds this Brain. The planner
         // chooses which index (claim_brain_id_key before 0025, claim_about_live since), so the
         // name is not pinned.
-        expect(keyedClaimScans(plan.page), plan.page).not.toHaveLength(0);
+        // Every read of claim in the plan must be keyed, and there must be one at least.
+        const scans = claimScans(plan.page);
+        expect(scans.all, plan.page).not.toHaveLength(0);
+        expect(scans.keyed, plan.page).toEqual(scans.all);
         expect(plan.page).not.toMatch(/Seq Scan on claim\b/);
         expect(plan.group).not.toMatch(/Seq Scan on claim\b/);
         // A's engine then moves 2,000 lines and brings them back.
