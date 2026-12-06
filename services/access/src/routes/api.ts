@@ -27,6 +27,9 @@ import {
   liveReply,
   MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
+  STORAGE_ALLOWANCE_BYTES,
+  storageLevel,
+  storageReply,
   mapQuery,
   mapReply,
   markBody,
@@ -300,6 +303,20 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(countsReply.parse(counts));
   });
 
+  api.get("/brains/:slug/storage", async (c) => {
+    const slug = slugOf(c);
+    const brain = slug === null ? null : await data.brainBySlug(slug);
+    if (brain === null) return notFound(c);
+    const used = await data.storageUsed(brain.id);
+    return c.json(
+      storageReply.parse({
+        used_bytes: used,
+        allowance_bytes: STORAGE_ALLOWANCE_BYTES,
+        level: storageLevel(used),
+      }),
+    );
+  });
+
   // ---------- Phase 3: the Map and the frame (api.md; migration 0015) ----------
   api.get("/brains/:slug/map", async (c) => {
     const slug = slugOf(c);
@@ -448,6 +465,9 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.endedUpload(brain.id, { ...ledger, sha256 }, { state: "seen", recordId: before });
       return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     }
+    // Full: nothing is stored, and no `upload` row is written (REASON_CODES has no code for it).
+    if ((await data.storageUsed(brain.id)) + file.size > STORAGE_ALLOWANCE_BYTES)
+      return c.json({ error: "storage_full" }, 409);
     const storageKey = rawKey(brain.id, sha256);
     await platform.files.put(storageKey, file.stream(), file.size);
     const fileDate = lastModified;
@@ -607,6 +627,8 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.endedUpload(brain.id, fields, { state: "seen", recordId: before });
       return c.json(uploadStartReply.parse({ skipped: "seen", record_id: before }), 200);
     }
+    if ((await data.storageUsed(brain.id)) + body.bytes > STORAGE_ALLOWANCE_BYTES)
+      return c.json({ error: "storage_full" }, 409);
     const id = crypto.randomUUID();
     const storageKey = upKey(brain.id, id);
     const { uploadId } = await platform.files.startParts(storageKey, body.sha256);

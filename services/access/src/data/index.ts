@@ -183,6 +183,7 @@ import {
 } from "./replace.js";
 import { listRounds, startRound } from "./research.js";
 import * as review from "./review.js";
+import { storageUsed } from "./storage.js";
 import {
   type PlannedQueries,
   roundCandidates,
@@ -636,6 +637,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** The frame's count line. */
     brainCounts: (slug: string) =>
       work(pool, (tx) => inBrainOf(tx, slug, (id) => brainCounts(tx, id))),
+
+    /** The bytes the Brain keeps, from the tally (data/storage.ts). Null: no such Brain. */
+    storageUsed: (brainId: string) =>
+      work(pool, (tx) => inBrain(tx, brainId, () => storageUsed(tx, brainId))),
 
     // ---------- teams (C6) ----------
     /** GET /api/teams: each team's tasks working, waiting for a person and stopped (data/teams.ts). */
