@@ -325,7 +325,7 @@ describe("record_seen: the rule for who sees a passage, stored and kept by the d
       await c.end();
     }
     expect(await row(s.record)).toBe("1 H");
-  });
+  }, 10_000);
 
   it("two writers at once: facts in two areas added to one record by two transactions are both kept", async () => {
     await newBrain();

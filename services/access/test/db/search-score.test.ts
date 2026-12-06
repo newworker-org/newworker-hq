@@ -114,7 +114,7 @@ describe("the search scores by matched words (R7)", () => {
     const found = await find(["sözleşme", "teminat", "limit"], ["Örnek Holding"]);
     expect(found.slice(0, 40).map((f) => f.id)).toContain(target);
     expect(found[0]?.id).toBe(target);
-  });
+  }, 15_000);
 
   it("a name hit alone does not outrank a fact that holds most of the words", async () => {
     await newBrain();

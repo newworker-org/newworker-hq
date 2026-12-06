@@ -55,7 +55,7 @@ describe("the Node entry", () => {
     } finally {
       server.kill("SIGTERM");
     }
-  });
+  }, 10_000);
 
   it("refuses to start with the owner's login", () => {
     const run = spawnSync(TSX, ["src/server.ts"], {

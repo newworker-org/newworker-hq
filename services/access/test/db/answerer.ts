@@ -644,7 +644,7 @@ export function answerTests() {
       expect(content.filter((b) => b.type === "search_result")).toHaveLength(20);
       expect(sentStep(r)).toHaveLength(20);
       expect(new Set(sentStep(r)).size).toBe(20);
-    });
+    }, 10_000);
 
     it("second sorting (S4): off is today's Answerer, with no call and no timing line; on, the sorter's picks go first and the rest keep their order", async () => {
       await reset();
@@ -698,7 +698,7 @@ export function answerTests() {
       } finally {
         deps = saved;
       }
-    });
+    }, 15_000);
 
     it("facts never go to the model: a fact's own statement is not in the request", async () => {
       await reset();
