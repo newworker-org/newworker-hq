@@ -532,14 +532,17 @@ export function roundTests() {
            values ($1, 'ornek-loose', 'research', 'hand', 'running', 1) returning id::text`,
           [brain],
         );
-        // Every call that is let through stays on its way until all three are sent (the two of the
-        // round that fit and the loose one), so the holds are all in before any is given back.
+        // Every call that is let through stays on its way until the round's fourth call has been refused,
+        // so the holds of the others are all in while it is decided, whatever order they reserve in.
         // A wait of fixed length made the test depend on how fast the runner reserved: on a slow
         // one the first call was done and its hold returned before the third reserved, and all four fit.
-        fake.during = async () => {
-          const until = Date.now() + 10_000;
-          while (fake.sent.length < 3 && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
-        };
+        // The safety limit (3 s) is shorter than the test's own timeout (5 s), so it can fire first:
+        // with no refusal the calls go, four pass, and the assertions below fail with their own words.
+        let openGate!: () => void;
+        const gate = new Promise<void>((r) => {
+          openGate = r;
+        });
+        fake.during = () => Promise.race([gate, new Promise<void>((r) => setTimeout(r, 3_000))]);
         const m = createModel({
           data,
           provider: fake,
@@ -548,13 +551,18 @@ export function roundTests() {
           log: (l) => logs.push(l),
         });
         const callAs = (id: string, worker: string) =>
-          m.ask({
-            job: CARD_JOB,
-            task: { id, brainId: brain, worker },
-            target: "ornek:call",
-            messages: [{ role: "user", content: "Örnek." }],
-            maxTokens: 1000,
-          });
+          m
+            .ask({
+              job: CARD_JOB,
+              task: { id, brainId: brain, worker },
+              target: "ornek:call",
+              messages: [{ role: "user", content: "Örnek." }],
+              maxTokens: 1000,
+            })
+            .then((o) => {
+              if (!o.ok) openGate();
+              return o;
+            });
         const out = await Promise.all([
           callAs(root, "research-plan"),
           callAs(fetcher, "fetcher"),
