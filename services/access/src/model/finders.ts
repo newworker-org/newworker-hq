@@ -11,8 +11,12 @@
 //
 // One difference: offsets are JavaScript string indexes (UTF-16 units), because the masking
 // replaces in the same string. Python's `\w` is Unicode, so here `\w` is [\p{L}\p{N}_] and
-// `[^\W_]` is [\p{L}\p{N}] (u flag). Every pattern runs in linear time: bounded repeats only,
-// no nested quantifiers.
+// `[^\W_]` is [\p{L}\p{N}] (u flag). Python's `\s` is not JavaScript's: Python counts U+001C to
+// U+001F and U+0085 as white space and not U+FEFF, JavaScript the other way round. So no
+// pattern here writes `\s`: each uses WS (Python's set, the same as `str.isspace`) or WS_LINE
+// (WS without \r and \n, Python's `[^\S\r\n]`). eval/pii/parity.ornek.json, made by Python,
+// holds the two copies equal over every separator. Every pattern runs in linear time: bounded
+// repeats only, no nested quantifiers.
 
 import type { PiiKind } from "@hq/contracts";
 
@@ -21,8 +25,18 @@ export type Found = { kind: PiiKind; start: number; end: number };
 /** The most spans one text keeps (the contract's `piiSpans` limit). */
 export const MAX_SPANS = 500;
 
+// Python's white space: the characters of `\s` in a str pattern, and of `str.isspace()`.
+const WS_CHARS =
+  "\\t\\n\\x0b\\x0c\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const WS = `[${WS_CHARS}]`;
+const WS_LINE = `[${WS_CHARS.replace("\\n", "").replace("\\r", "")}]`;
+const WS_ALL = new RegExp(WS, "gu");
+const WS_ONE = new RegExp(`^${WS}$`, "u");
+/** Python's `"".join(text.split())`. */
+const compactOf = (text: string) => text.replace(WS_ALL, "");
+
 const ALNUM = /[\p{L}\p{N}]/u;
-const isSpace = (c: string) => /\s/u.test(c);
+const isSpace = (c: string) => WS_ONE.test(c);
 const isAlnumAt = (text: string, i: number): boolean => {
   const cp = text.codePointAt(i);
   return cp !== undefined && ALNUM.test(String.fromCodePoint(cp));
@@ -30,7 +44,10 @@ const isAlnumAt = (text: string, i: number): boolean => {
 
 // --- IBAN: two letters, two digits, 11 to 30 more, compact or in groups of 4 ---------------
 
-const IBAN = /(?<![\p{L}\p{N}])[A-Z]{2}[0-9]{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?/gu;
+const IBAN = new RegExp(
+  `(?<![\\p{L}\\p{N}])[A-Z]{2}[0-9]{2}(?:${WS}?[A-Z0-9]{4}){2,7}(?:${WS}?[A-Z0-9]{1,3})?`,
+  "gu",
+);
 
 // IBAN length by country code, as the SWIFT IBAN Registry publishes them (same table as
 // personal.py: no banks, no bank codes).
@@ -76,7 +93,7 @@ function ibanSpans(body: string): Found[] {
     for (let i = text.length - 1; i > 0; i--) if (isSpace(text.charAt(i))) ends.push(i);
     pos = at + 1; // on failure, every later start is tried too
     for (const cut of [text.length, ...ends]) {
-      const compact = text.slice(0, cut).replace(/\s/gu, "");
+      const compact = compactOf(text.slice(0, cut));
       if (compact.length < 15) break;
       const after = at + cut >= body.length ? "" : body.charAt(at + cut);
       if ((after === "" || !isAlnumAt(body, at + cut)) && ibanOk(compact)) {
@@ -91,8 +108,10 @@ function ibanSpans(body: string): Found[] {
 
 // --- T.C. kimlik no: 11 digits, two check digits ---------------------------------------------
 
-const TC =
-  /(?<![\p{L}\p{N}+])(?:[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2})(?![0-9])/gu;
+const TC = new RegExp(
+  `(?<![\\p{L}\\p{N}+])(?:[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2})(?![0-9])`,
+  "gu",
+);
 
 function tcOk(digits: string): boolean {
   const d = Array.from(digits, Number) as number[];
@@ -106,7 +125,7 @@ function tcOk(digits: string): boolean {
 function tcSpans(body: string): Found[] {
   const found: Found[] = [];
   for (const m of body.matchAll(TC)) {
-    if (tcOk(m[0].replace(/\s/gu, ""))) {
+    if (tcOk(compactOf(m[0]))) {
       found.push({ kind: "tc_kimlik", start: m.index, end: m.index + m[0].length });
     }
   }
@@ -115,8 +134,11 @@ function tcSpans(body: string): Found[] {
 
 // --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------
 
-const PHONE =
-  /(?<![\p{L}\p{N}+])(?:\(0[2-5][0-9]{2}\)|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?(?:\([2-5][0-9]{2}\)|[2-5][0-9]{2}))[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])/gu;
+const SEP = `(?:${WS}|[.-])`;
+const PHONE = new RegExp(
+  `(?<![\\p{L}\\p{N}+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  "gu",
+);
 
 function phoneSpans(body: string): Found[] {
   const found: Found[] = [];
@@ -124,7 +146,10 @@ function phoneSpans(body: string): Found[] {
     const whole = m[0];
     let national = whole.replace(/[^0-9]/gu, "");
     if (national.startsWith("0090")) national = national.slice(4);
-    else if (national.startsWith("90") && whole.trimStart().startsWith("+"))
+    else if (
+      national.startsWith("90") &&
+      whole.replace(new RegExp(`^${WS}+`, "u"), "").startsWith("+")
+    )
       national = national.slice(2);
     else if (national.startsWith("0")) national = national.slice(1);
     const first = national.charAt(0);
@@ -161,8 +186,10 @@ function emailSpans(body: string): Found[] {
 
 // --- Plate: province 01 to 81, then one of the six legal letter-and-digit shapes ---------------
 
-const PLATE =
-  /(?<![\p{L}\p{N}_])(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n](?:([A-Z])[^\S\r\n]?[0-9]{4,5}|([A-Z]{2})[^\S\r\n]?[0-9]{3,4}|([A-Z]{3})[^\S\r\n]?[0-9]{2,3})(?![\p{L}\p{N}_])/gu;
+const PLATE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}(?:([A-Z])${WS_LINE}?[0-9]{4,5}|([A-Z]{2})${WS_LINE}?[0-9]{3,4}|([A-Z]{3})${WS_LINE}?[0-9]{2,3})(?![\\p{L}\\p{N}_])`,
+  "gu",
+);
 // Words that are never on a plate: units and currencies. Not a list of plates or provinces.
 const NOT_A_PLATE = new Set(
   "TL TRY YTL USD EUR GBP KDV ADT AY GB MB TB KB KG KM CM MM LT GR KW KWH HP FT ML MT TON PCS SET ADET".split(
@@ -186,8 +213,10 @@ function plateSpans(body: string): Found[] {
 const CARD = /(?<![\p{L}\p{N}_+-])[0-9]{13,19}(?![\p{L}\p{N}_])/gu;
 // A whole run of groups of 1 to 6 digits split by one kind of separator. A card is searched for
 // inside the run, a window of at most 7 groups at a time.
-const RUN =
-  /(?<![\p{L}\p{N}_+-])[0-9]{1,6}(?<sep>-|[^\S\r\n])[0-9]{1,6}(?:\k<sep>[0-9]{1,6})*(?![\p{L}\p{N}_])/gu;
+const RUN = new RegExp(
+  `(?<![\\p{L}\\p{N}_+-])[0-9]{1,6}(?<sep>-|${WS_LINE})[0-9]{1,6}(?:\\k<sep>[0-9]{1,6})*(?![\\p{L}\\p{N}_])`,
+  "gu",
+);
 const MAX_GROUPS = 7;
 
 /** A known issuer range with a length that issuer uses. */

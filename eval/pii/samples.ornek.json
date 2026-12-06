@@ -586,6 +586,28 @@
     "spans": []
   },
   {
+    "note": "Örnek Can: phone split by NEL (U+0085), white space to Python",
+    "text": "Ara: 05281234567 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 19
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: card in groups split by U+001F, white space to Python",
+    "text": "Kart 4111\u001f1111\u001f1111\u001f1111 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
     "note": "No identifiers at all",
     "text": "Örnek rapor: 2025 yılında 10 kalem, 34 adet, 12 TL.",
     "spans": []
