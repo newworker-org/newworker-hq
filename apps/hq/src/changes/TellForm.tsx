@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainQuery, changeQuery, changesQuery } from "../api/queries.js";
+import { typingIn } from "../shell/keys.js";
 import { button } from "../ui/bits.js";
 import { refreshAfterChange } from "./after.js";
 import { ChangeCard, Mark } from "./ChangeCard.js";
@@ -122,6 +123,10 @@ export function TellForm({
   };
 
   const waiting = phase === "waiting";
+  // The form is gone after Öneri iste: the focus goes to the waiting line, not to the page.
+  useEffect(() => {
+    if (waiting) root.current?.focus();
+  }, [waiting]);
   // One loop: find the set once (the first read after the 202 already holds it), then read that one set until it
   // leaves "Hazırlanıyor". It stops when the set is ready, at the time limit, when the form goes away, and it
   // reads nothing while the panel is shut (the panel stays drawn but `inert`).
@@ -170,7 +175,12 @@ export function TellForm({
 
   if (waiting) {
     return (
-      <section ref={root} aria-label={TELL.title} className="grid gap-3 border border-grey-3 p-3">
+      <section
+        ref={root}
+        tabIndex={-1}
+        aria-label={TELL.title}
+        className="grid gap-3 border border-grey-3 p-3 outline-none"
+      >
         {ready && mineId !== null ? (
           <ChangeCard slug={slug} id={mineId} />
         ) : (
@@ -222,7 +232,9 @@ export function TellForm({
         void submit();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && onCancel) {
+        // The first Esc leaves the text field (the frame does that) and keeps what was typed; Esc from the
+        // area or a button lets go of the form.
+        if (e.key === "Escape" && onCancel && !typingIn(e.target)) {
           e.preventDefault();
           onCancel();
         }

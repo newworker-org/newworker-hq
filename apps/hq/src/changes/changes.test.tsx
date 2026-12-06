@@ -625,12 +625,28 @@ describe("Düzelt: söyle", () => {
     );
   }, 10_000);
 
-  it("Esc lets go of the form", async () => {
+  it("Esc in the field keeps the typed text; Esc from Vazgeç lets go of the form", async () => {
     const onCancel = vi.fn();
     const { user } = show(<TellForm slug={SLUG} onCancel={onCancel} />, {});
-    await user.click(screen.getByLabelText(/Ne yanlış/));
+    const field = screen.getByLabelText(/Ne yanlış/) as HTMLTextAreaElement;
+    await user.type(field, "Örnek yazı");
+    await user.keyboard("{Escape}");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(field.value).toBe("Örnek yazı");
+    screen.getByRole("button", { name: "Vazgeç" }).focus();
     await user.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("after Öneri iste the focus is on the waiting line, not lost", async () => {
+    const { user } = show(<TellForm slug={SLUG} />, {
+      [changes]: [200, { sets: [] }],
+      [post]: [202, { task_id: uuid(904) }],
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    const section = await screen.findByRole("region", { name: "Düzelt: söyle" });
+    await waitFor(() => expect(document.activeElement).toBe(section));
   });
 });
 
@@ -678,6 +694,8 @@ describe("the file actions", () => {
     ).toBeTruthy();
     expect(count(remove)).toBe(1);
     expect(screen.getByRole("button", { name: "Değişikliği aç" })).toBeTruthy();
+    // The pressed button is gone: the focus is on the answer, not lost.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status")));
   });
 
   it("Kaldır on a file that is busy shows its sentence", async () => {
@@ -763,10 +781,8 @@ describe("the file actions", () => {
     expect(
       await screen.findByText("Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer."),
     ).toBeTruthy();
-    expect(
-      (calls.find((c) => c.call === `POST ${base}/uploads`)?.body as { replaces?: string })
-        .replaces,
-    ).toBe(FILE);
+    const started = calls.find((c) => c.call === `POST ${base}/uploads`);
+    expect(((started?.body ?? {}) as { replaces?: string }).replaces).toBe(FILE);
     expect(calls.filter((c) => c.call.startsWith("PUT")).length).toBe(2);
     expect(calls.filter((c) => c.call === `POST ${base}/files`)).toHaveLength(0);
   });
@@ -869,9 +885,15 @@ describe("the sheets", () => {
     expect(screen.getByRole("form", { name: "Düzelt: söyle" })).toBeTruthy();
     await screen.findByRole("option", { name: "Fit" });
     expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
+    // Esc in the field leaves the field and keeps the form (and what was typed).
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("form", { name: "Düzelt: söyle" })).toBeTruthy();
+    screen.getByRole("button", { name: "Vazgeç" }).focus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("form", { name: "Düzelt: söyle" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Düzelt: söyle" })).toBeTruthy();
+    // The focus goes back to the button that opened it.
+    const opener = screen.getByRole("button", { name: "Düzelt: söyle" });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it("a source sheet of a file has the file actions in its head; a web page has none", async () => {

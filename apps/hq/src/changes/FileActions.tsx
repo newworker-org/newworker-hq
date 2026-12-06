@@ -4,7 +4,7 @@
 
 import { MAX_FILE_BYTES, MAX_UPLOAD_BYTES } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
@@ -41,6 +41,11 @@ export function FileActions({
   const [problem, setProblem] = useState<string | null>(null);
   const sent = useRef(false);
   const dots = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLDivElement>(null);
+  // A verb that went through removes its own form (and the pressed button): the focus goes to the answer.
+  useEffect(() => {
+    if (done !== null) status.current?.focus();
+  }, [done]);
 
   const letGo = () => {
     if (mode !== null) setMode(null);
@@ -318,7 +323,12 @@ export function FileActions({
         </p>
       )}
       {done !== null && (
-        <div role="status" className="grid gap-2 leading-normal">
+        <div
+          ref={status}
+          tabIndex={-1}
+          role="status"
+          className="grid gap-2 leading-normal outline-none"
+        >
           <p>{done.text}</p>
           {done.change !== undefined && (
             <div>

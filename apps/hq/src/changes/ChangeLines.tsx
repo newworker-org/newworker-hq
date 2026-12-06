@@ -32,6 +32,23 @@ function Side({
   return <span>{read.data?.claim.body ?? ""}</span>;
 }
 
+/** The room of the rows that are not drawn, so the scroll bar is the size of the whole list. A size is an
+ * attribute here: the app sets no inline style (look.test.ts). */
+function Space({ rows }: { rows: number }) {
+  if (rows <= 0) return null;
+  return (
+    <li aria-hidden="true" className="block">
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        width="1"
+        height={rows * ROW_PX}
+        className="block"
+      />
+    </li>
+  );
+}
+
 function Row({
   slug,
   line,
@@ -115,9 +132,9 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
           setTop(e.currentTarget.scrollTop);
           setHeight(e.currentTarget.clientHeight || VIEW_PX);
         }}
-        style={{ paddingBlockStart: from * ROW_PX, paddingBlockEnd: (lines.length - to) * ROW_PX }}
         className="max-h-[26rem] overflow-y-auto overflow-x-hidden"
       >
+        <Space rows={from} />
         {lines.slice(from, to).map((l, i) => (
           <Row
             key={l.n}
@@ -128,6 +145,7 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
             read={from + i >= readFrom && from + i < readTo}
           />
         ))}
+        <Space rows={lines.length - to} />
       </ul>
       {pages.hasNextPage && (
         <button

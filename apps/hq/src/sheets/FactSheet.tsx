@@ -33,6 +33,9 @@ export function FactSheet({
   // the focus would fall to the page and the next Esc would close the whole panel.
   const fixButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(replaces !== undefined);
+  // The same for Düzelt: söyle: when its form is let go of, the focus goes back to its button.
+  const tellButton = useRef<HTMLButtonElement>(null);
+  const refocusTell = useRef(false);
   const ready = claim !== undefined;
   useEffect(() => {
     if (ready && !fixing && refocus.current) {
@@ -40,6 +43,12 @@ export function FactSheet({
       fixButton.current?.focus();
     }
   }, [ready, fixing]);
+  useEffect(() => {
+    if (ready && !telling && refocusTell.current) {
+      refocusTell.current = false;
+      tellButton.current?.focus();
+    }
+  }, [ready, telling]);
   if (claim === undefined) return <Waiting asked={asked} />;
 
   // A bilgi a person wrote by a fix is theirs, not "Onaysız": the read says it (`origin`), so a reload
@@ -128,7 +137,14 @@ export function FactSheet({
           }}
         />
       ) : telling ? (
-        <TellForm slug={slug} area={claim.section_code} onCancel={() => setTelling(false)} />
+        <TellForm
+          slug={slug}
+          area={claim.section_code}
+          onCancel={() => {
+            refocusTell.current = true;
+            setTelling(false);
+          }}
+        />
       ) : (
         canFix && (
           <div className="flex flex-wrap gap-2">
@@ -140,7 +156,12 @@ export function FactSheet({
             >
               {WORDS.fix}
             </button>
-            <button type="button" onClick={() => setTelling(true)} className={button()}>
+            <button
+              ref={tellButton}
+              type="button"
+              onClick={() => setTelling(true)}
+              className={button()}
+            >
               {TELL.open}
             </button>
           </div>
