@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   claimSheet,
+  countsReply,
   queueLine,
   queueReply,
   RECORD_SHEET_FIRST,
@@ -168,5 +169,14 @@ describe("bounded reads of the sheets and the queue (change 6)", () => {
     expect(queueReply.safeParse({ items: [line], next: null }).success).toBe(true);
     expect(queueReply.safeParse({ items: [line], next: null, total: 53 }).success).toBe(true);
     expect(queueReply.safeParse({ items: [], next: null, total: -1 }).success).toBe(false);
+  });
+});
+
+describe("spot checks on the count line (change 7)", () => {
+  const line = { facts: 3, checked: 2, in_clash: 0, latest_at: null };
+  it("a count line of before still parses, and one with the spot checks too", () => {
+    expect(countsReply.safeParse(line).success).toBe(true);
+    expect(countsReply.safeParse({ ...line, spot_right: 4, spot_wrong: 1 }).success).toBe(true);
+    expect(countsReply.safeParse({ ...line, spot_right: -1 }).success).toBe(false);
   });
 });

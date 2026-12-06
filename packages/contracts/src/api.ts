@@ -393,6 +393,9 @@ export const countsReply = z.object({
   checked: count,
   in_clash: count,
   latest_at: moment.nullable(),
+  // Contract PR 3, change 7: the Brain's spot checks decided right and wrong (`tally_sum` `spot:right`, `spot:wrong`). Sent by the job that next touches GET counts.
+  spot_right: count.optional(),
+  spot_wrong: count.optional(),
 });
 /** "bugün N satır": the day in Europe/Istanbul, and the steps written since it began. */
 export const todayReply = z.object({ day, lines: count });
