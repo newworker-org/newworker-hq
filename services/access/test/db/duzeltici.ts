@@ -50,6 +50,30 @@ const rentJudge: Judge = (f) =>
     : { ref: f.ref, do: "leave" };
 
 /** The data line of a request, parsed, and the fence word around it. */
+// The scans of an EXPLAIN that read claim through an index whose Index Cond holds brain_id:
+// an Index Scan or Index Only Scan on claim, or a Bitmap Heap Scan on claim whose Bitmap Index
+// Scan does. Each node's own lines are those indented deeper than it, up to its next node.
+function keyedClaimScans(plan: string): string[] {
+  const lines = plan.split("\n");
+  const indent = (l: string) => l.length - l.trimStart().length;
+  const found: string[] = [];
+  for (const [i, line] of lines.entries()) {
+    const direct = /Index (?:Only )?Scan(?: Backward)? using \w+ on claim\b/.test(line);
+    const bitmap = /Bitmap Heap Scan on claim\b/.test(line);
+    if (!direct && !bitmap) continue;
+    const own: string[] = [];
+    for (const next of lines.slice(i + 1)) {
+      if (indent(next) <= indent(line)) break;
+      const node = /^\s*(->|SubPlan|InitPlan)/.test(next);
+      // a direct scan's own details end at its first child; a bitmap scan's index is its child
+      if (node && !(bitmap && /Bitmap (Index Scan|And|Or)/.test(next))) break;
+      own.push(next);
+    }
+    if (own.some((l) => /Index Cond: .*\bbrain_id = /.test(l))) found.push(line.trim());
+  }
+  return found;
+}
+
 function dataOf(request: ModelRequest) {
   const text = String(request.messages.at(-1)?.content ?? "");
   const lines = text.split("\n");
@@ -1165,7 +1189,10 @@ export function duzelticiTests() {
             .filter((l) => /claim|thing|Scan/.test(l))
             .join("\n"),
         );
-        expect(plan.page).toMatch(/claim_brain_id_key|claim_brain\b/);
+        // Keyed means an index scan on claim whose index condition holds this Brain. The planner
+        // chooses which index (claim_brain_id_key before 0025, claim_about_live since), so the
+        // name is not pinned.
+        expect(keyedClaimScans(plan.page), plan.page).not.toHaveLength(0);
         expect(plan.page).not.toMatch(/Seq Scan on claim\b/);
         expect(plan.group).not.toMatch(/Seq Scan on claim\b/);
         // A's engine then moves 2,000 lines and brings them back.
