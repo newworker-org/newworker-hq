@@ -10,10 +10,12 @@ import {
   REJECT_REASONS,
   type RejectReason,
 } from "@hq/contracts";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { button } from "../ui/bits.js";
-import { DECISION_WORD, REASON_WORD, W } from "./words.js";
+import { type Draft, readDraft, writeDraft } from "./draft.js";
+import { takeRefocus } from "./hold.js";
+import { cutTitle, DECISION_WORD, REASON_WORD, W } from "./words.js";
 
 export type DecideBody = z.input<typeof decideBody>;
 
@@ -27,6 +29,8 @@ export function DecideForm({
   busy,
   message,
   onSend,
+  files,
+  draftKey,
 }: {
   kind: QueueItemKind;
   /** A waiting fact: kind approve with a claim and no change set. */
@@ -34,13 +38,55 @@ export function DecideForm({
   busy: boolean;
   /** The sentence of the last refusal, if any. */
   message: string | null;
-  onSend: (body: DecideBody) => void;
+  /** `decision` is the button that was pressed; `words` is what that button says. */
+  onSend: (body: DecideBody, decision: string, words: string) => void;
+  /** A clash: the two files, so the buttons say which one stays and which one passes. */
+  files?: { old: string; new: string };
+  /** Where what the person typed is kept (sessionStorage), and read back when the form shows again. */
+  draftKey?: string;
 }) {
   const takes: readonly string[] = DECISIONS_OF[kind];
-  const [asking, setAsking] = useState<string | null>(null);
-  const [reason, setReason] = useState<RejectReason | null>(null);
-  const [fix, setFix] = useState("");
-  const [short, setShort] = useState("");
+  // What was typed before (a reload, a sign-in, Geri al) is still there.
+  const [start] = useState<Draft | null>(() => (draftKey ? readDraft(draftKey) : null));
+  const [asking, setAsking] = useState<string | null>(
+    start?.decision && needsReason(kind, fact, start.decision) ? start.decision : null,
+  );
+  const [reason, setReason] = useState<RejectReason | null>(
+    start?.reason && (REJECT_REASONS as readonly string[]).includes(start.reason)
+      ? (start.reason as RejectReason)
+      : null,
+  );
+  const [fix, setFix] = useState(start?.fix ?? "");
+  const [short, setShort] = useState(start?.short ?? "");
+  const unsent = start?.unsent === true;
+  const row = useRef<HTMLFieldSetElement>(null);
+  // Geri al gives the focus back to the button that was pressed.
+  useEffect(() => {
+    const back = draftKey && !busy ? takeRefocus(draftKey) : null;
+    if (back === null) return;
+    row.current?.querySelector<HTMLElement>(`[data-decision="${back}"]`)?.focus();
+  }, [draftKey, busy]);
+  const keep = (next: Partial<Draft>) => {
+    if (!draftKey) return;
+    const now = { decision: asking ?? undefined, reason: reason ?? undefined, fix, short, ...next };
+    writeDraft(draftKey, {
+      ...now,
+      ...(unsent ? { unsent: true as const } : {}),
+    });
+  };
+  const label = (decision: string): string => {
+    const word = DECISION_WORD[decision] ?? decision;
+    if (!files) return word;
+    if (decision === "keep_old") return `${word}: ${cutTitle(files.old)}`;
+    if (decision === "take_new") return `${word}: ${cutTitle(files.new)}`;
+    return word;
+  };
+  const fullLabel = (decision: string): string => {
+    const word = DECISION_WORD[decision] ?? decision;
+    if (files && decision === "keep_old") return `${word}: ${files.old}`;
+    if (files && decision === "take_new") return `${word}: ${files.new}`;
+    return word;
+  };
 
   const bodyOf = (decision: string): DecideBody => {
     if (!needsReason(kind, fact, decision)) return { decision };
@@ -52,14 +98,16 @@ export function DecideForm({
   };
   const press = (decision: string) => {
     if (needsReason(kind, fact, decision)) {
-      setAsking(asking === decision ? null : decision);
+      const next = asking === decision ? null : decision;
+      setAsking(next);
+      keep({ decision: next ?? undefined });
       return;
     }
     send(decision);
   };
   const send = (decision: string) => {
     const body = bodyOf(decision);
-    if (decideBodyFor(kind, fact).safeParse(body).success) onSend(body);
+    if (decideBodyFor(kind, fact).safeParse(body).success) onSend(body, decision, label(decision));
   };
   const ready = asking !== null && decideBodyFor(kind, fact).safeParse(bodyOf(asking)).success;
 
@@ -71,17 +119,24 @@ export function DecideForm({
         if (asking !== null && ready && !busy) send(asking);
       }}
     >
-      <fieldset aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
+      {unsent && message === null && (
+        <p role="status" className="leading-normal text-grey-6">
+          {W.unsent}
+        </p>
+      )}
+      <fieldset ref={row} aria-label="Karar" className="flex min-w-0 flex-wrap gap-2">
         {takes.map((decision) => (
           <button
             key={decision}
             type="button"
+            data-decision={decision}
+            title={fullLabel(decision) !== label(decision) ? fullLabel(decision) : undefined}
             disabled={busy}
             aria-pressed={needsReason(kind, fact, decision) ? asking === decision : undefined}
             className={`${button()} disabled:cursor-default disabled:text-grey-5 ${asking === decision ? "bg-grey-2" : ""}`}
             onClick={() => press(decision)}
           >
-            {DECISION_WORD[decision]}
+            {label(decision)}
           </button>
         ))}
       </fieldset>
@@ -96,7 +151,10 @@ export function DecideForm({
                 role="radio"
                 aria-checked={reason === code}
                 className={`${button()} ${reason === code ? "border-paper bg-grey-2" : ""}`}
-                onClick={() => setReason(code)}
+                onClick={() => {
+                  setReason(code);
+                  keep({ reason: code });
+                }}
               >
                 {REASON_WORD[code]}
               </button>
@@ -108,7 +166,10 @@ export function DecideForm({
               rows={2}
               maxLength={4000}
               value={fix}
-              onChange={(e) => setFix(e.target.value)}
+              onChange={(e) => {
+                setFix(e.target.value);
+                keep({ fix: e.target.value });
+              }}
               className="resize-none border border-grey-3 bg-night p-2 leading-normal text-paper outline-none focus:border-paper"
             />
           </label>
@@ -119,7 +180,10 @@ export function DecideForm({
                 type="text"
                 maxLength={48}
                 value={short}
-                onChange={(e) => setShort(e.target.value)}
+                onChange={(e) => {
+                  setShort(e.target.value);
+                  keep({ short: e.target.value });
+                }}
                 className="h-7 border border-grey-3 bg-night px-2 text-paper outline-none focus:border-paper"
               />
             </label>

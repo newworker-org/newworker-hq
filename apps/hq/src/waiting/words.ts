@@ -76,7 +76,32 @@ export const W = {
   sourceName: "Kaynak",
   groupTooMany: "En fazla 100 iş ayrı bırakılabilir.",
   groupOnItsOwn: "Ayrı karar",
+  undo: "Geri al",
+  holdNote: "10 saniye içinde kaydedilecek.",
+  sending: "Kaydediliyor.",
+  unsent: "Bu karar kaydedilmedi. Seçimleriniz duruyor; yeniden gönderin.",
+  newName: "Yeni",
+  oldName: "Eski",
+  noDate: "tarihsiz",
+  dateUnread: "okunamadı",
+  validFor: "Doğru olduğu tarih",
+  oldUnknown: "Eski bilgi burada henüz gösterilemiyor; eski dosyayı açıp bakın.",
+  moreOlder: (n: number) => `+${n.toLocaleString("tr-TR")} eski bilgi daha`,
+  mixedNew: "Bu grupta yeni bilgi iki dosyadan da geliyor.",
+  fileNew: "Yeni",
+  fileOld: "Eski",
+  examples: "Örnekler",
+  pairsName: "Yeni ve eski bilgi",
+  onlyN: (n: number) => `${n.toLocaleString("tr-TR")} iş`,
 } as const;
+
+/** A file's title cut at 40 letters for a button. */
+export const cutTitle = (title: string, max = 40): string =>
+  Array.from(title).length > max
+    ? `${Array.from(title)
+        .slice(0, max - 1)
+        .join("")}…`
+    : title;
 
 /** "N iş sizi bekliyor." with N the loaded count, and a plus while more wait on the next page. */
 export const heading = (n: number, more: boolean): string =>

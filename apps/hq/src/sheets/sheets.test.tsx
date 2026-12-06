@@ -9,7 +9,7 @@ import type { MapEvents } from "../map/BrainMap.js";
 import { place } from "../map/place.js";
 import { sampleMap } from "../map/sample.js";
 import { brain } from "../test/fixtures.js";
-import { open, type Replies, signedIn } from "../test/open.js";
+import { later, open, type Replies, signedIn } from "../test/open.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
 vi.mock("../map/BrainMap.js", () => ({
@@ -280,7 +280,7 @@ describe("the bilgi sheet and the fix by hand", () => {
     return page;
   }
 
-  it("Düzelt sends the body, the short line the form shows and only the dates that changed, then shows the new bilgi marked", async () => {
+  it("Düzelt sends the body and only the dates that changed (no short line when the body changed and the short was left alone), then shows the new bilgi marked", async () => {
     const page = await viaThing({
       ...factOnly(),
       [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [
@@ -307,7 +307,6 @@ describe("the bilgi sheet and the fix by hand", () => {
     await waitFor(() =>
       expect(page.calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
         body: "Örnek Kimya, sözleşmeyi uzattı.",
-        short: "Sözleşme yenilenecek",
         true_to: "2027-03-31",
       }),
     );
@@ -342,6 +341,107 @@ describe("the bilgi sheet and the fix by hand", () => {
     expect(
       (within(panel).getByRole("textbox", { name: /^Bilgi/ }) as HTMLTextAreaElement).value,
     ).toBe(`${BODY} Ek.`);
+  });
+
+  describe("the fix form, second round", () => {
+    const replied = (more: Replies = {}) => ({
+      ...factOnly(),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [
+        201,
+        replaceReply.parse({
+          claim: { id: FACT_NEW, kind: "fact", short: "Yeni", trust: "draft", replaces: FACT },
+        }),
+      ] as const,
+      [`${base}/claims/${FACT_NEW}`]: [
+        200,
+        claim({ id: FACT_NEW, body: "Örnek yeni söz.", trust: "draft" }),
+      ] as const,
+      ...more,
+    });
+    const posts = (page: { calls: { call: string; body: unknown }[] }) =>
+      page.calls.filter((c) => c.call.startsWith("POST"));
+
+    it("a changed body with the short line untouched empties the short field, says so, and sends no short", async () => {
+      const page = await viaThing(replied());
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      const short = within(side()).getByLabelText(/^Kısa hali/) as HTMLInputElement;
+      expect(short.value).toBe("Sözleşme yenilenecek");
+      await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+      expect(short.value).toBe("");
+      expect(
+        within(side()).getByText("Kısa hali yeni metinden yazılacak. İsterseniz kendiniz yazın."),
+      ).toBeTruthy();
+      await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+      await waitFor(() => expect(posts(page).length).toBe(1));
+      expect(posts(page)[0]?.body).toEqual({ body: `${BODY} Ek.` });
+    });
+
+    it("a short line the person typed is sent", async () => {
+      const page = await viaThing(replied());
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+      await page.user.type(within(side()).getByLabelText(/^Kısa hali/), "Örnek kısa");
+      expect(within(side()).queryByText(/yeni metinden yazılacak/)).toBeNull();
+      await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+      await waitFor(() => expect(posts(page).length).toBe(1));
+      expect(posts(page)[0]?.body).toEqual({ body: `${BODY} Ek.`, short: "Örnek kısa" });
+    });
+
+    it("an empty body says why, moves the focus to the line and sends nothing", async () => {
+      const page = await viaThing(replied());
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      await page.user.clear(within(side()).getByRole("textbox", { name: /^Bilgi/ }));
+      const alert = await within(side()).findByRole("alert");
+      expect(alert.textContent).toBe("Bilgi boş olamaz.");
+      await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+      expect(document.activeElement).toBe(alert);
+      expect(posts(page).length).toBe(0);
+    });
+
+    it("a double click on Kaydet with a slow reply sends one call", async () => {
+      const slow = later();
+      const page = await viaThing(
+        replied({ [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: slow.reply }),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+      const save = within(side()).getByRole("button", { name: "Kaydet" });
+      fireEvent.click(save);
+      fireEvent.click(save);
+      fireEvent.submit(within(side()).getByRole("form", { name: "Bilgiyi düzelt" }));
+      await waitFor(() => expect(posts(page).length).toBe(1));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(posts(page).length).toBe(1);
+      slow.answer(
+        201,
+        replaceReply.parse({
+          claim: { id: FACT_NEW, kind: "fact", short: "Yeni", trust: "draft", replaces: FACT },
+        }),
+      );
+      await within(side()).findByText("Elle düzeltildi");
+      expect(posts(page).length).toBe(1);
+    });
+
+    it("after Kaydet the new bilgi says Elle düzeltildi and not Onaysız", async () => {
+      const page = await viaThing(replied());
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+      await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+      await within(side()).findByText("Elle düzeltildi");
+      expect(within(side()).queryByText("Onaysız")).toBeNull();
+    });
+
+    it("the new bilgi says Elle düzeltildi whatever trust it comes back with", async () => {
+      const page = await viaThing(
+        replied({
+          [`${base}/claims/${FACT_NEW}`]: [200, claim({ id: FACT_NEW, trust: "checked" })],
+        }),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+      await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+      await within(side()).findByText("Elle düzeltildi");
+    });
   });
 
   it("Esc cancels the form and leaves the panel open", async () => {

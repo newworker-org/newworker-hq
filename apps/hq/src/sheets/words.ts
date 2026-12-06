@@ -100,6 +100,8 @@ export const FORM = {
   badDates: "Bitiş günü başlangıçtan önce olamaz.",
   tooLong: "Kısa hali 48 karakteri geçemez.",
   shortEmpty: "Kısa hali boş olamaz.",
+  shortFromBody: "Kısa hali yeni metinden yazılacak. İsterseniz kendiniz yazın.",
+  bodyEmpty: "Bilgi boş olamaz.",
   bodyTooLong: (n: number) => `Bilgi en çok ${n.toLocaleString("tr-TR")} karakter olabilir.`,
   bodyCount: (n: number, max: number) =>
     `${n.toLocaleString("tr-TR")} / ${max.toLocaleString("tr-TR")}`,

@@ -4,7 +4,7 @@
 
 import { replaceBody } from "@hq/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { button } from "../ui/bits.js";
 import type { ClaimSheetData } from "./types.js";
@@ -32,15 +32,22 @@ export function FixForm({
   const ids = useId();
   const [body, setBody] = useState(claim.body);
   const [short, setShort] = useState(claim.short);
+  // The person has typed in "Kısa hali": only then is it theirs. Otherwise a changed body gets a new short
+  // line from the service (it cuts one from the body), and the field says so.
+  const [shortTouched, setShortTouched] = useState(false);
   const [from, setFrom] = useState(claim.true_from ?? "");
   const [to, setTo] = useState(claim.true_to ?? "");
 
-  // The body and the short line the form shows are always sent, so what is saved is what the person
-  // saw (left out, the service would cut a new short from the body). The dates go only when they
-  // changed: a date left empty means "as it was", and a date cannot be taken away by this call.
+  // The dates go only when they changed: a date left empty means "as it was", and a date cannot be taken
+  // away by this call. The short line goes as the form shows it, unless the body changed and the person
+  // left the short line alone (or emptied it): then the service writes a new one from the body.
+  const bodyChanged = body.trim() !== claim.body.trim();
+  const fromBody = bodyChanged && !shortTouched;
+  const shownShort = fromBody ? "" : short;
+  const shortGiven = shownShort.trim() !== "";
   const changed = {
-    body: body.trim() !== claim.body.trim(),
-    short: short.trim() !== claim.short,
+    body: bodyChanged,
+    short: shortGiven && shownShort.trim() !== claim.short,
     true_from: from !== "" && from !== (claim.true_from ?? ""),
     true_to: to !== "" && to !== (claim.true_to ?? ""),
   };
@@ -48,18 +55,23 @@ export function FixForm({
   const endFrom = changed.true_from ? from : (claim.true_from ?? "");
   const endTo = changed.true_to ? to : (claim.true_to ?? "");
   const badDates = endFrom !== "" && endTo !== "" && endTo < endFrom;
-  const tooLong = short.trim().length > SHORT_MAX;
+  const tooLong = shownShort.trim().length > SHORT_MAX;
   const empty = body.trim() === "";
-  const shortEmpty = short.trim() === "";
+  // An empty short line is refused only when the body did not change (else it is cut from the body).
+  const shortEmpty = !shortGiven && !bodyChanged;
   // The same check the service makes, with the contract's own number.
   const bodyTooLong = body.trim().length > BODY_MAX;
   const ready = any && !badDates && !tooLong && !empty && !bodyTooLong && !shortEmpty;
+  // One call a save: a ref is set on the first submit (isPending is state, and two submits in one tick
+  // both see it false), and let go of when the call fails.
+  const sent = useRef(false);
+  const message = useRef<HTMLParagraphElement>(null);
 
   const save = useMutation({
     mutationFn: () =>
       api.replaceClaim(slug, claim.id, {
         body: body.trim(),
-        short: short.trim(),
+        ...(shortGiven ? { short: shownShort.trim() } : {}),
         ...(changed.true_from ? { true_from: from } : {}),
         ...(changed.true_to ? { true_to: to } : {}),
       }),
@@ -70,6 +82,7 @@ export function FixForm({
       onDone(reply.claim.id);
     },
     onError: (error) => {
+      sent.current = false;
       // The bilgi may have changed or gone while the form was open: ask for it again, so the sheet
       // shows what is true now. What was typed stays in the form.
       const code = failureCode(error);
@@ -81,22 +94,31 @@ export function FixForm({
 
   const refusal = save.isError
     ? (FORM.refused[failureCode(save.error)] ?? FORM.other)
-    : badDates
-      ? FORM.badDates
-      : tooLong
-        ? FORM.tooLong
-        : bodyTooLong
-          ? FORM.bodyTooLong(BODY_MAX)
-          : shortEmpty
-            ? FORM.shortEmpty
-            : null;
+    : empty
+      ? FORM.bodyEmpty
+      : badDates
+        ? FORM.badDates
+        : tooLong
+          ? FORM.tooLong
+          : bodyTooLong
+            ? FORM.bodyTooLong(BODY_MAX)
+            : shortEmpty
+              ? FORM.shortEmpty
+              : null;
 
   return (
     <form
       aria-label={FORM.title}
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && !save.isPending) save.mutate();
+        if (!ready) {
+          // Nothing is sent; the line that says why gets the focus.
+          message.current?.focus();
+          return;
+        }
+        if (sent.current) return;
+        sent.current = true;
+        save.mutate();
       }}
       onKeyDown={(e) => {
         // Esc lets go of the form first, and only then of the panel.
@@ -127,15 +149,19 @@ export function FixForm({
       <label htmlFor={`${ids}-short`} className="grid gap-1 text-num text-grey-5">
         <span className="flex justify-between">
           {FORM.short}
-          <span className="num">{FORM.shortCount(short.trim().length)}</span>
+          <span className="num">{FORM.shortCount(shownShort.trim().length)}</span>
         </span>
         <input
           id={`${ids}-short`}
-          value={short}
+          value={shownShort}
           maxLength={SHORT_MAX}
-          onChange={(e) => setShort(e.target.value)}
+          onChange={(e) => {
+            setShortTouched(true);
+            setShort(e.target.value);
+          }}
           className={field}
         />
+        {fromBody && <span className="text-num text-grey-5">{FORM.shortFromBody}</span>}
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label htmlFor={`${ids}-from`} className="grid gap-1 text-num text-grey-5">
@@ -160,11 +186,20 @@ export function FixForm({
         </label>
       </div>
       {refusal !== null && (
-        <p role="alert" className="text-name leading-normal text-risk">
+        <p
+          ref={message}
+          tabIndex={-1}
+          role="alert"
+          className="text-name leading-normal text-risk outline-none"
+        >
           {refusal}
         </p>
       )}
-      {refusal === null && !any && <p className="text-num text-grey-5">{FORM.nothing}</p>}
+      {refusal === null && !any && (
+        <p ref={message} tabIndex={-1} className="text-num text-grey-5 outline-none">
+          {FORM.nothing}
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           type="submit"

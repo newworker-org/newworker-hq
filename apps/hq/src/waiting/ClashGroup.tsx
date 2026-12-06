@@ -2,17 +2,23 @@
 // decided once (Eskisi kalsın, Yenisi geçsin, İkisi de doğru). Any line can be taken out of that
 // decision with "Ayrı karar ver" and is then decided on its own, with its own form.
 
-import { CLASH_EXCEPT_MAX, type clashDecideBody } from "@hq/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { CLASH_EXCEPT_MAX, type clashDecideBody, queueLine } from "@hq/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
-import { claimQuery, clashGroupQuery } from "../api/queries.js";
+import { claimQuery, clashGroupQuery, doorQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
-import { ItemBody, NeedsMark, REST_MS } from "./Item.js";
+import { Compare, FileDate, olderIdsOf, useExampleFiles } from "./Compare.js";
+import { clearDraft, readDraft, writeDraft } from "./draft.js";
+import { HoldStrip } from "./HoldStrip.js";
+import { cancelHold, startHold, takeRefocus, useAnyHolding } from "./hold.js";
+import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome, whereOf } from "./Item.js";
+import { useGroupLeft } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
-import { age, DECISION_WORD, FILTER_WORD, refusal, W } from "./words.js";
+import { age, cutTitle, DECISION_WORD, FILTER_WORD, refusal, W } from "./words.js";
 
 const GROUP_DECISIONS = ["keep_old", "take_new", "both_true"] as const;
 
@@ -41,6 +47,10 @@ function GroupLine({
   onBack: () => void;
   onGone: (id: string, notice?: string) => void;
 }) {
+  // A line taken out is decided on its own: when its held call has gone through, it leaves.
+  const own = useDecisionOutcome(`item:${line.id}`, { done: (notice) => onGone(line.id, notice) });
+  // Once its own decision is on its way (sending) the line cannot be put back; while held it can, and that cancels the hold.
+  const sending = own?.phase === "sending";
   const [peek, setPeek] = useState(false);
   const [showFact, setShowFact] = useState(false);
   const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
@@ -56,7 +66,7 @@ function GroupLine({
         <span className="min-w-0 flex-1 truncate">{tells}</span>
         <span className="num text-grey-5">{age(line.created_at)}</span>
         {isApart ? (
-          <button type="button" disabled={locked} className={button()} onClick={onBack}>
+          <button type="button" disabled={locked || sending} className={button()} onClick={onBack}>
             {W.back}
           </button>
         ) : (
@@ -75,10 +85,29 @@ function GroupLine({
               </button>
             </div>
           )}
-          <ItemBody line={line} withFact={showFact} onGone={onGone} />
+          <ItemBody line={line} withFact={showFact} inGroup />
         </div>
       )}
     </li>
+  );
+}
+
+/** One example of a group: one line's new bilgi beside the old one. Its old file is the group's other record. */
+function Pair({
+  slug,
+  line,
+  data,
+}: {
+  slug: string;
+  line: QueueLine;
+  data: ClashGroupData | undefined;
+}) {
+  const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
+  const read = useQuery(claimQuery(slug, claimId));
+  const source = read.data?.claim.source ?? null;
+  const oldFile = source ? (data?.group.records.find((r) => r.id !== source.id) ?? null) : null;
+  return (
+    <Compare slug={slug} newClaimId={claimId} olderClaimIds={olderIdsOf(line)} oldFile={oldFile} />
   );
 }
 
@@ -116,12 +145,22 @@ export function ClashGroup({
   onGroupConflict: (groupId: string) => void;
 }) {
   const queries = useQueryClient();
+  const router = useRouter();
   const key = groupId;
+  const holdKey = `group:${groupId}`;
   const [timer] = useState<{ id?: ReturnType<typeof setTimeout> }>({});
   useEffect(() => {
     if (leaving) clearTimeout(timer.id);
   }, [leaving, timer]);
-  const [apart, setApart] = useState<QueueLine[]>([]);
+  // The lines taken out of the decision are kept in this tab, so a sign-in or a reload gives them back.
+  const [start] = useState(() => readDraft(holdKey));
+  const [apart, setApart] = useState<QueueLine[]>(() =>
+    (start?.except ?? []).flatMap((l) => {
+      const parsed = queueLine.safeParse(l);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
+  const unsent = useGroupLeft(holdKey, slug, groupId, start);
   const [message, setMessage] = useState<string | null>(null);
   const [all, setAll] = useState<{ items: QueueLine[]; next: string | null } | null>(null);
   const [paging, setPaging] = useState(false);
@@ -142,35 +181,88 @@ export function ClashGroup({
   const openCount = group?.open ?? loaded.length;
   const names = group ? `${group.records[0].title} ve ${group.records[1].title}` : null;
 
-  // One decision, one call: the buttons stay locked from the press until the group has left.
-  const sent = useRef(false);
-  const decide = useMutation({
-    mutationFn: (v: { decision: (typeof GROUP_DECISIONS)[number]; except: string[] }) => {
-      const body: GroupBody = { decision: v.decision };
-      if (v.except.length > 0) body.except = v.except;
-      return api.decideGroup(slug, groupId, body);
-    },
-    onSuccess: (reply, v) => {
-      queries.setQueryData(clashGroupQuery(slug, groupId).queryKey, (old) =>
-        old ? { ...old, group: reply.group } : old,
-      );
-      refreshAfterDecision(queries, slug);
-      // The lines taken out when the button was pressed are the ones the service left open.
-      const kept = apart.filter((l) => v.except.includes(l.id));
-      onGroupDecided(groupId, kept, Math.max(0, reply.group.open - kept.length));
-    },
-    onError: (error) => {
-      const code = failureCode(error);
-      if (code === "already_decided") {
-        refreshAfterDecision(queries, slug);
+  // The group's decision is held 10 seconds (hold.ts) and then sent; the page's callbacks run when it is.
+  const hold = useDecisionOutcome(holdKey, {
+    done: (notice, result) => {
+      if (notice !== undefined) {
         onGroupConflict(groupId);
         return;
       }
-      sent.current = false;
-      setMessage(refusal(code));
+      const r = result as { kept: QueueLine[]; open: number } | undefined;
+      if (r) onGroupDecided(groupId, r.kept, Math.max(0, r.open - r.kept.length));
     },
+    back: () => onPin(key),
   });
-  const locked = decide.isPending || decide.isSuccess;
+  const holding = hold !== null && hold.phase !== "failed";
+  const failedMessage =
+    hold?.phase === "failed" && hold.code !== "already_decided" ? refusal(hold.code) : null;
+  const locked = holding;
+  // A line taken out whose own decision is still held keeps its Geri al: the group is not decided over it.
+  const apartBusy = useAnyHolding(apart.map((l) => `item:${l.id}`));
+
+  const examples = base.filter((l) => l.points_at?.type === "claim").slice(0, 3);
+  const sides = useExampleFiles(slug, data, examples);
+  // A group is never decided blind: its buttons wait until the examples' facts are read (or failed).
+  const blind = !decided && examples.length > 0 && sides.pending;
+  const named = sides.files;
+  const labelOf = (decision: (typeof GROUP_DECISIONS)[number]): string => {
+    const word = DECISION_WORD[decision] ?? decision;
+    if (named && decision === "keep_old") return `${word}: ${cutTitle(named.old)}`;
+    if (named && decision === "take_new") return `${word}: ${cutTitle(named.new)}`;
+    return word;
+  };
+  const fullOf = (decision: (typeof GROUP_DECISIONS)[number]): string => {
+    const word = DECISION_WORD[decision] ?? decision;
+    if (named && decision === "keep_old") return `${word}: ${named.old}`;
+    if (named && decision === "take_new") return `${word}: ${named.new}`;
+    return word;
+  };
+  const decideNow = (decision: (typeof GROUP_DECISIONS)[number]) => {
+    const taken = apart;
+    const except = taken.map((l) => l.id);
+    const body: GroupBody = { decision, ...(except.length > 0 ? { except } : {}) };
+    setMessage(null);
+    startHold(
+      holdKey,
+      async (keepalive) => {
+        let reply: Awaited<ReturnType<typeof api.decideGroup>>;
+        try {
+          reply = await api.decideGroup(slug, groupId, body, { keepalive });
+        } catch (error) {
+          const code = failureCode(error);
+          if (code === "not_signed_in") queries.setQueryData(doorQuery.queryKey, false);
+          if (code === "already_decided") {
+            refreshAfterDecision(queries, slug);
+            clearDraft(holdKey);
+          }
+          throw error;
+        }
+        queries.setQueryData(clashGroupQuery(slug, groupId).queryKey, (old) =>
+          old ? { ...old, group: reply.group } : old,
+        );
+        refreshAfterDecision(queries, slug);
+        clearDraft(holdKey);
+        // The lines taken out when the button was pressed are the ones the service left open.
+        return { kept: taken, open: reply.group.open };
+      },
+      {
+        words: `${fullOf(decision)} · ${W.onlyN(Math.max(0, openCount - taken.length))}`,
+        button: decision,
+        draft: { decision, except: taken },
+        where: whereOf(router, groupId),
+      },
+    );
+  };
+  // Geri al gives the focus back to the button that was pressed.
+  useEffect(() => {
+    if (open && !holding) {
+      const back = takeRefocus(holdKey);
+      if (back !== null)
+        document
+          .querySelector<HTMLElement>(`[data-group="${groupId}"] [data-decision="${back}"]`)
+          ?.focus();
+    }
+  }, [open, holding, holdKey, groupId]);
 
   const takeOut = (line: QueueLine) => {
     if (apart.length >= CLASH_EXCEPT_MAX) {
@@ -178,11 +270,17 @@ export function ClashGroup({
       return;
     }
     setMessage(null);
-    setApart([...apart, line]);
+    const next = [...apart, line];
+    setApart(next);
+    writeDraft(holdKey, { except: next });
   };
   const putBack = (line: QueueLine) => {
     setMessage(null);
-    setApart(apart.filter((l) => l.id !== line.id));
+    // The line's own decision, if it is still held, is taken back with it: it is decided with the group now.
+    cancelHold(`item:${line.id}`);
+    const next = apart.filter((l) => l.id !== line.id);
+    setApart(next);
+    writeDraft(holdKey, { except: next });
   };
 
   const more = async () => {
@@ -220,12 +318,12 @@ export function ClashGroup({
     >
       <button
         type="button"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
+        aria-expanded={open && !holding}
+        aria-controls={open && !holding ? panelId : undefined}
         onClick={() => onPin(key)}
         className={`grid h-9 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-3 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_120px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
-        <NeedsMark />
+        {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
         <span className="lbl text-grey-5 max-desk:hidden">{FILTER_WORD.clash}</span>
         <span className="flex min-w-0 items-baseline">
           <span className="truncate font-medium">
@@ -239,15 +337,39 @@ export function ClashGroup({
         <span className="truncate text-grey-5 max-desk:hidden">{first?.brain?.name}</span>
         <span className="num text-right text-grey-5">{first ? age(first.created_at) : ""}</span>
       </button>
+      {holding && <HoldStrip holdKey={holdKey} hold={hold} />}
+      {/* A held group's panel is shut by its class, not taken away: the lines taken out stay as they were. */}
       {open && (
         <div
           id={panelId}
-          className="absolute inset-x-0 top-full z-10 grid max-h-[calc(100vh-16rem)] gap-3 overflow-y-auto border border-grey-3 bg-grey-1 p-pad"
+          className={`${holding ? "hidden " : ""}absolute inset-x-0 top-full z-10 grid max-h-[calc(100vh-16rem)] gap-3 overflow-y-auto border border-grey-3 bg-grey-1 p-pad`}
         >
           {decided ? (
             <p className="leading-normal text-grey-6">{W.groupDecidedNote(openCount)}</p>
           ) : (
             <>
+              {unsent && failedMessage === null && message === null && (
+                <p role="status" className="leading-normal text-grey-6">
+                  {W.unsent}
+                </p>
+              )}
+              {examples.length > 0 && (
+                <div className="grid gap-3">
+                  {examples.map((l) => (
+                    <Pair key={l.id} slug={slug} line={l} data={data} />
+                  ))}
+                  {named && (
+                    <p className="num text-grey-5">
+                      {W.fileNew}: {named.new} ·{" "}
+                      <FileDate slug={slug} id={sides.newFile?.id ?? ""} />
+                      <br />
+                      {W.fileOld}: {named.old} ·{" "}
+                      <FileDate slug={slug} id={sides.oldFile?.id ?? ""} />
+                    </p>
+                  )}
+                  {sides.mixed && <p className="leading-normal text-grey-6">{W.mixedNew}</p>}
+                </div>
+              )}
               <p className="leading-normal text-grey-6">
                 {rest.toLocaleString("tr-TR")} işe uygulanır
                 {apart.length > 0 &&
@@ -259,24 +381,21 @@ export function ClashGroup({
                   <button
                     key={decision}
                     type="button"
-                    disabled={locked || rest === 0}
+                    data-decision={decision}
+                    title={fullOf(decision) !== labelOf(decision) ? fullOf(decision) : undefined}
+                    disabled={locked || apartBusy || rest === 0 || blind}
                     className={`${button()} disabled:cursor-default disabled:text-grey-5`}
-                    onClick={() => {
-                      if (sent.current) return;
-                      sent.current = true;
-                      setMessage(null);
-                      decide.mutate({ decision, except: apart.map((l) => l.id) });
-                    }}
+                    onClick={() => decideNow(decision)}
                   >
-                    {DECISION_WORD[decision]}
+                    {labelOf(decision)}
                   </button>
                 ))}
               </fieldset>
             </>
           )}
-          {message !== null && (
+          {(failedMessage ?? message) !== null && (
             <p role="alert" className="leading-normal text-grey-6">
-              {message}
+              {failedMessage ?? message}
             </p>
           )}
           <ul className="grid">

@@ -104,7 +104,7 @@ type Row =
 
 export function Bekleyen({ brain }: { brain?: string }) {
   useTitle("Bugün");
-  const search = useSearch({ strict: false }) as { tur?: KindFilter; beyin?: string };
+  const search = useSearch({ strict: false }) as { tur?: KindFilter; beyin?: string; is?: string };
   const navigate = useNavigate();
   const slug = brain ?? search.beyin;
   const kind: KindFilter = KIND_FILTERS.includes(search.tur as KindFilter)
@@ -127,6 +127,8 @@ export function Bekleyen({ brain }: { brain?: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [hot, setHot] = useState<string | null>(null);
+  // The open line lives in the address (?is=<id>), so a reload or a sign-in brings the person back to it.
+  const [restored, setRestored] = useState(false);
   const [moreNote, setMoreNote] = useState(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const reading = useRef(false);
@@ -326,6 +328,26 @@ export function Bekleyen({ brain }: { brain?: string }) {
   );
   const more = list.hasNextPage;
   const opened = pinned ?? hot;
+  const wanted = search.is;
+  const rowIdsNow = rows.map((r) => (r.type === "line" ? r.line.id : r.id)).join(",");
+  // Once the first page is here, the line the address names is pinned (if it is a line or group on it).
+  useEffect(() => {
+    if (restored || !list.data) return;
+    if (wanted && rowIdsNow.split(",").includes(wanted)) setPinned(wanted);
+    setRestored(true);
+  }, [restored, list.data, wanted, rowIdsNow]);
+  // After that, the address follows the pin.
+  useEffect(() => {
+    if (!restored || pinned === (wanted ?? null)) return;
+    void navigate({
+      to: ".",
+      replace: true,
+      search: ((prev: Record<string, unknown>) => ({
+        ...prev,
+        is: pinned ?? undefined,
+      })) as never,
+    });
+  }, [restored, pinned, wanted, navigate]);
   now.current.opened = opened;
 
   // No empty list over a "more": read on until something is there.

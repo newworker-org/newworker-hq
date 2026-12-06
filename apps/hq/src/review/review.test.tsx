@@ -13,8 +13,9 @@ import {
   recordSheet,
 } from "@hq/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { later, open, type Replies, signedIn } from "../test/open.js";
+import { HOLD, resetHolds } from "../waiting/hold.js";
 import { FAST_MS, GIVE_UP_MS, readEvery, SETTLED_FOR_MS, SLOW_MS } from "./Review.js";
 import { waitingTiming } from "./Waiting.js";
 import { DOC_KIND_WORD, SORTER_TITLES } from "./words.js";
@@ -177,6 +178,16 @@ const bigQueue = () => {
 };
 
 describe("the review of a big drop that still runs", () => {
+  // A2 holds a decision for HOLD.ms before it is sent. These tests are about the review, so the hold
+  // is zero here; the last test of the block keeps the real hold and asserts it.
+  beforeEach(() => {
+    HOLD.ms = 0;
+  });
+  afterEach(() => {
+    HOLD.ms = 10_000;
+    resetHolds();
+  });
+
   it("draws the counts first, at most ten decisions and ten updates, and reads little before a group", async () => {
     const { clashes, singles, approves } = bigQueue();
     const changed = Array.from({ length: 10 }, (_, i) =>
@@ -293,6 +304,30 @@ describe("the review of a big drop that still runs", () => {
       expect(calls.some((c) => c.call === `POST /api/queue/${one.id}/decide`)).toBe(true),
     );
     expect(await screen.findByText("Seni bekleyen bir şey yok.")).toBeTruthy();
+  });
+
+  it("with the real hold, a decision made in place waits and can be taken back: nothing is sent yet", async () => {
+    HOLD.ms = 10_000;
+    const one = line(1);
+    const { user, calls } = open(
+      address,
+      withApi({
+        [BATCH_CALL]: [200, read({ ...BIG, "facts:proposed": 1 }, { summary: summary(false) })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([one])],
+        [claimCall(guid(5001))]: [200, claim(guid(5001))],
+        [`POST /api/queue/${one.id}/decide`]: [
+          200,
+          decideReply.parse({ item: { ...one, state: "done" } }),
+        ],
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: new RegExp(SORTER_TITLES.low_confidence) }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Onayla" }));
+    expect(await screen.findByRole("button", { name: /Geri al/ })).toBeTruthy();
+    expect(calls.some((c) => c.call === `POST /api/queue/${one.id}/decide`)).toBe(false);
   });
 });
 
