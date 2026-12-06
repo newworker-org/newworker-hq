@@ -4,6 +4,7 @@ record's one text. Signed in as hq_record. PDFs from pdf_builder.py and P0's `ci
 
 import asyncio
 import json
+import random
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,6 +24,7 @@ from db_support import (
     task_row,
     unique,
 )
+from ornek_archive import pii
 from pdf_builder import Item, Line, Picture, build_pdf
 
 from record_service.db import Data, connect
@@ -47,8 +49,9 @@ def nothing_left_waiting() -> Iterator[None]:
 PAGE_WORDS = "Örnek cümle numara {i}. Bu sayfanın metni İzmir'deki depo hakkındadır. "
 
 
-def long_pdf(count: int, scans: range = range(0)) -> bytes:
-    """`count` pages, each with its own heading and text. Pages in `scans` are only a picture."""
+def long_pdf(count: int, scans: range = range(0), extra: dict[int, str] | None = None) -> bytes:
+    """`count` pages, each with its own heading and text. Pages in `scans` are only a picture;
+    `extra` adds one more line to a page."""
     pages: list[list[Item]] = []
     for i in range(1, count + 1):
         if i in scans:
@@ -58,6 +61,7 @@ def long_pdf(count: int, scans: range = range(0)) -> bytes:
                 [
                     Line(f"Örnek Bölüm {i}", size=15),
                     Line(f"Sayfa {i} metni. " + PAGE_WORDS.format(i=i) * 4),
+                    *([Line(extra[i])] if extra and i in extra else []),
                 ]
             )
     return build_pdf(pages, title="Örnek Uzun Rapor")
@@ -180,6 +184,34 @@ async def test_a_pdf_of_50_pages_is_read_whole(h: Harness) -> None:
 
 
 # ---------- reading the parts and the join ----------
+
+
+@in_db
+async def test_personal_data_on_a_late_page_of_a_split_pdf_ends_in_its_passage_pii(
+    h: Harness,
+) -> None:
+    tc = pii.tckn_spaced(pii.TCKN_POOL[3])
+    iban = pii.iban_spaced(pii.make_iban(random.Random(5)))
+    line = f"Örnek personel kaydı: T.C. {tc}, IBAN {iban}."
+    brain, record, first, runner = await split(h, long_pdf(120, extra={110: line}))
+    assert await drain(runner) == 3
+    assert (await record_row(record))["state"] == "parsed"
+    rows = await owner(
+        """select body, pii, sensitivity, part, start_char, end_char from passage
+            where record_id = $1 order by start_char""",
+        record,
+    )
+    marked = [r for r in rows if r["pii"]]
+    assert len(marked) == 1 and all(r["part"] is None for r in rows)
+    row = marked[0]
+    assert row["sensitivity"] >= 3
+    spans = json.loads(row["pii"])
+    assert {s["kind"] for s in spans} == {"tc_kimlik", "iban"}
+    shown = {row["body"][s["start"] : s["end"]] for s in spans}
+    assert {tc, iban} <= shown
+    # The count is the parts' own: the last part's handover names it, the join's adds none.
+    handovers = [r["handover"] for r in [await task_row(t["id"]) for t in await tasks_under(first)]]
+    assert sum("1 with personal data." in x for x in handovers) == 1
 
 
 @in_db

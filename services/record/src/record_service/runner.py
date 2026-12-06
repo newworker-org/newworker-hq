@@ -59,7 +59,7 @@ from .fetching.guard import Refused
 from .joining import join_texts
 from .r2 import Copy, R2Storage
 from .ranges import PAGE_RANGE_PAGES
-from .reader import detect
+from .reader import detect, personal
 from .reader.result import Limits
 from .reader.tidy import one_line
 from .reading.confine import (
@@ -115,7 +115,7 @@ def _pages(numbers: Sequence[int]) -> str:
     return shown + (f" and {len(numbers) - 10} more" if len(numbers) > 10 else "")
 
 
-def handover_for(reading: Reading) -> str:
+def handover_for(reading: Reading, found: int = 0) -> str:
     """A short note on how the task ended, for the next worker and for the screen."""
     if reading.state == "parsed":
         pages = "1 page" if reading.pages_count == 1 else f"{reading.pages_count} pages"
@@ -125,13 +125,15 @@ def handover_for(reading: Reading) -> str:
             note += f" Pages still to recognise (OCR): {_pages(reading.slow_pages)}."
         if reading.cut:
             note += " Some of it was left out: see the record."
+        if found:
+            note += f" {found} with personal data."
         return note
     if reading.state == "needs_ocr":
         return f"No text to read yet: {reading.reason}. It waits for text recognition."
     return f"Not read: {reading.reason}."
 
 
-def handover_for_part(reading: Reading, part: RecordPart) -> str:
+def handover_for_part(reading: Reading, part: RecordPart, found: int = 0) -> str:
     """The same note for one range of pages of a long file."""
     where = f"pages {part.page_from} to {part.page_to}"
     if reading.state == "parsed":
@@ -139,6 +141,8 @@ def handover_for_part(reading: Reading, part: RecordPart) -> str:
         note = f"Read {where} into {count} passage{'s' if count != 1 else ''}."
         if reading.slow_pages:
             note += f" Pages still to recognise (OCR): {_pages(reading.slow_pages)}."
+        if found:
+            note += f" {found} with personal data."
         return note
     if reading.state == "needs_ocr":
         return f"No text to read yet in {where}: {reading.reason}. It waits for text recognition."
@@ -815,6 +819,7 @@ class Runner:
                 "the stored copy is not the file that was kept (its SHA-256 differs)",
                 code="hash_mismatch",
             )
+        spans: list[list[personal.Span]] = []
         if isinstance(outcome, Failure):
             state: Literal["parsed", "needs_ocr", "failed"] = "failed"
             reason: str | None = outcome.code or code_of(outcome.reason, "failed")
@@ -827,7 +832,14 @@ class Runner:
                 self.log(f"task {task.id}: the child said: {outcome.detail}")
         else:
             reading, task_state = outcome, "done"
-            handover = handover_for_part(outcome, part)
+            spans = (
+                [personal.find(outcome.body(p)) for p in outcome.passages]
+                if outcome.state == "parsed"
+                else []
+            )
+            # The count is from the parts, each counting its own passages once; the join's note
+            # ("Joined the page ranges.") adds none, so nothing is counted twice.
+            handover = handover_for_part(outcome, part, sum(1 for f in spans if f))
             if outcome.state == "parsed":
                 state, reason, words, step_state = "parsed", None, None, "ok"
             elif outcome.state == "needs_ocr":
@@ -870,6 +882,7 @@ class Runner:
             handover=handover,
             joiner=self._joiner(record.brain_id, record.id),
             follow_ups=() if passages_only else self.follow_ups,
+            pii=spans if state == "parsed" and reading is not None else (),
         )
         assert isinstance(written, PartWritten)
         if written.outcome != "written":
@@ -1026,12 +1039,19 @@ class Runner:
             await keep_text(self.storage, key, outcome.text)
         # A file kept with "passages only" (record.meta) is read into passages and starts no Reader.
         passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
+        spans = (
+            [personal.find(outcome.body(p)) for p in outcome.passages]
+            if outcome.state == "parsed"
+            else []
+        )
+        with_personal = sum(1 for found in spans if found)
         written, started = await self.data.write_reading(
             task,
             record.id,
             outcome,
             text_key=key,
-            handover=handover_for(outcome),
+            handover=handover_for(outcome, with_personal),
+            pii=spans,
             follow_ups=() if passages_only else self.follow_ups,
             extra_meta=extra,
             title=title,
@@ -1059,7 +1079,7 @@ class Runner:
                 ms=ms,
                 error=outcome.reason,
             )
-            self.log(f"task {task.id}: {outcome.state}. {handover_for(outcome)}")
+            self.log(f"task {task.id}: {outcome.state}. {handover_for(outcome, with_personal)}")
             for worker in started:
                 await self.data.add_step(
                     task, kind="action", verb="queued", target=worker, state="ok"

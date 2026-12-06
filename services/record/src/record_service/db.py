@@ -23,6 +23,7 @@ from typing import Any, Literal, TypeGuard
 
 import asyncpg
 
+from .reader.personal import Span, as_json
 from .reading.wire import Reading
 from .reasons import code_of
 
@@ -443,6 +444,7 @@ class Data:
         extra_meta: dict[str, Any] | None = None,
         title: str | None = None,
         sha256: str | None = None,
+        pii: Sequence[Sequence[Span]] = (),
     ) -> tuple[WriteOutcome, list[str]]:
         """Writes what the reader found and ends the task as done, in one transaction.
 
@@ -451,6 +453,10 @@ class Data:
         of the Brain has that hash already (`record_brain_id_sha256_key`), nothing of the
         reading is written: the record ends `skipped`, reason `duplicate`, `meta.duplicate_of`
         the other record, its hash still empty, and the outcome is "duplicate".
+
+        `pii` holds the personal-data spans of each passage, aligned with `reading.passages`
+        (empty: none found); each passage's spans go to `passage.pii`, and the database makes a
+        passage with a span level 3 or more.
 
         The passages are written only when the record waits to be read and has none yet. So
         a record read twice never has its passages twice. The record's level is not touched:
@@ -461,6 +467,8 @@ class Data:
         workers whose task was started.
         Raises LeaseLost, and writes nothing, when the task is no longer ours.
         """
+        if pii and len(pii) != len(reading.passages):
+            raise ValueError("pii must hold one list of spans for each passage")
         brain = _brain_of(task)
         async with self._work(brain) as conn:
             found = await conn.fetchrow(
@@ -498,7 +506,12 @@ class Data:
                 for at in range(0, len(reading.passages), _CHUNK):
                     chunk = reading.passages[at : at + _CHUNK]
                     await _insert_passages(
-                        conn, record_id, chunk, [reading.body(p) for p in chunk], None
+                        conn,
+                        record_id,
+                        chunk,
+                        [reading.body(p) for p in chunk],
+                        None,
+                        pii[at : at + len(chunk)] if pii else (),
                     )
             meta: dict[str, Any] = {}
             if reading.reason:
@@ -752,6 +765,7 @@ class Data:
         handover: str,
         joiner: PartJoiner,
         follow_ups: Sequence[str] = (),
+        pii: Sequence[Sequence[Span]] = (),
     ) -> PartWritten:
         """Ends a part's task and writes what its range gave, in one transaction. The record's
         row is locked first, then the task's, as `write_reading` does.
@@ -768,7 +782,12 @@ class Data:
         parsed, else `parsed`; `meta.reason` is the first failing part's code. A `parsed`
         record starts its follow-ups, with the file's first parser task as their parent: a
         part's task is never one. Raises LeaseLost, and writes nothing, when the task is not
-        ours."""
+        ours.
+
+        `pii` is as in `write_reading`, for this part's passages: they keep it through the join
+        (its shift moves only start_char and end_char)."""
+        if pii and (reading is None or len(pii) != len(reading.passages)):
+            raise ValueError("pii must hold one list of spans for each passage")
         brain = _brain_of(task)
         async with self._work(brain) as conn:
             record = await conn.fetchrow(
@@ -801,7 +820,12 @@ class Data:
                 for at in range(0, len(reading.passages), _CHUNK):
                     chunk = reading.passages[at : at + _CHUNK]
                     await _insert_passages(
-                        conn, record_id, chunk, [reading.body(p) for p in chunk], n
+                        conn,
+                        record_id,
+                        chunk,
+                        [reading.body(p) for p in chunk],
+                        n,
+                        pii[at : at + len(chunk)] if pii else (),
                     )
             if outcome == "written":
                 await conn.execute(
@@ -979,16 +1003,24 @@ async def _read_parts_again(conn: Any, brain: str, record_id: str) -> list[int]:
 
 
 async def _insert_passages(
-    conn: Any, record_id: str, chunk: Sequence[Any], texts: list[str], part: int | None
+    conn: Any,
+    record_id: str,
+    chunk: Sequence[Any],
+    texts: list[str],
+    part: int | None,
+    pii: Sequence[Sequence[Span]] = (),
 ) -> None:
+    """Writes passages. `pii` holds each passage's spans (relative to its body, so a join's
+    shift of start_char and end_char leaves them right), or nothing at all."""
     await conn.execute(
         """insert into public.passage
-             (record_id, page, page_last, page_char, start_char, end_char, body, context, part)
+             (record_id, page, page_last, page_char, start_char, end_char, body, context, part,
+              pii)
            select $1, page, page_last, page_char, start_char, end_char, body, context,
-                  $9::smallint
+                  $9::smallint, pii::jsonb
              from unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[], $7::text[],
-                         $8::text[])
-                  as p (page, page_last, page_char, start_char, end_char, body, context)""",
+                         $8::text[], $10::text[])
+                  as p (page, page_last, page_char, start_char, end_char, body, context, pii)""",
         record_id,
         [p.page for p in chunk],
         [p.page_last for p in chunk],
@@ -998,6 +1030,7 @@ async def _insert_passages(
         texts,
         [p.context or None for p in chunk],
         part,
+        [as_json(pii[i]) if pii else None for i in range(len(chunk))],
     )
 
 
