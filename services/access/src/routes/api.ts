@@ -14,8 +14,10 @@ import {
   companyCard,
   conversationsReply,
   countsReply,
+  filesReply,
   LIVE_CURSOR,
   liveReply,
+  MAX_UPLOAD_BYTES,
   mapReply,
   markBody,
   markReply,
@@ -36,6 +38,8 @@ import {
   teamTasksReply,
   todayReply,
   turnsReply,
+  uploadFields,
+  uploadReply,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -43,13 +47,16 @@ import { z } from "zod";
 import { seesMoney } from "../auth/money-role.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
 import type { Data, LiveRow } from "../data/index.js";
+import { trustedDate } from "../data/records.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
+import { underNeverLoadNames } from "../never-load.js";
 import type { Platform } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
+import { rawKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
@@ -278,6 +285,93 @@ export function apiRoutes(platform: Platform, data: Data) {
       else platform.log(`GET /api/brains/${slug}/card: the stored card has the wrong shape`);
     }
     return c.json(cardReply.parse({ phase: row.phase, card }));
+  });
+
+  // ---------- Upload from the screen (api.md, "Upload from the screen"; C2) ----------
+  // One file per call: the same Keep step as "pnpm file:keep" (data.keepFile), with the bytes
+  // hashed here instead of read from a folder. Room for the file and the small fields around it.
+  const bigUpload = bodyLimit({
+    maxSize: MAX_UPLOAD_BYTES + 256 * 1024,
+    onError: (c) => c.json({ error: "too_large" }, 413),
+  });
+
+  api.post("/brains/:slug/files", bigUpload, async (c) => {
+    const slug = slugOf(c);
+    const brain = slug === null ? null : await data.brainBySlug(slug);
+    if (brain === null) return notFound(c);
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch {
+      return badRequest(c);
+    }
+    const file = form.get("file");
+    if (!(file instanceof File)) return badRequest(c);
+    if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: "too_large" }, 413);
+    if (form.getAll("file").length !== 1) return badRequest(c);
+    // The raw text must be whole digits: a missing or odd value is refused, not read as 0 or NaN.
+    const rawModified = form.get("last_modified");
+    if (typeof rawModified !== "string" || !/^\d+$/.test(rawModified)) return badRequest(c);
+    const fields = uploadFields.safeParse({
+      batch_id: form.get("batch_id"),
+      path: form.get("path") ?? "",
+      last_modified: Number(rawModified),
+      doc_kind: form.get("doc_kind") ?? undefined,
+    });
+    if (!fields.success) return badRequest(c);
+    const name = file.name.split(/[\\/]/).pop() ?? "";
+    if (name === "" || name.length > 255) return badRequest(c);
+    // A NUL or another control letter cannot be kept (the database refuses NUL): 400, never a 500.
+    const control = (text: string) =>
+      Array.from(text).some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
+    if (control(name) || control(fields.data.path)) return badRequest(c);
+    const path = fields.data.path.replace(/^[\\/]+|[\\/]+$/g, "").replace(/\\/g, "/");
+    // Hidden names (a dot at the start) are not filtered here: the person chose the files on the
+    // screen, and the command line's filter is for a walk of a whole folder. The exam's folders are
+    // never loaded, also under a dropped folder (E6).
+    const parts = path === "" ? [] : path.split("/");
+    if (parts.some((part) => part === "" || part === "." || part === "..")) return badRequest(c);
+    const listed = underNeverLoadNames([...parts, name], platform.neverLoad);
+    if (listed !== null) {
+      return c.json(
+        { error: "bad_request", message: `"${listed}" is never loaded into a Brain` },
+        400,
+      );
+    }
+    // The file is read twice as a stream, never copied whole again: once to hash, once into storage.
+    const sha256 = await platform.crypto.sha256Stream(file.stream());
+    if ((await data.seenBefore(brain.id, sha256)) !== null) {
+      return c.json(uploadReply.parse({ skipped: "seen" }), 200);
+    }
+    const storageKey = rawKey(brain.id, sha256);
+    await platform.files.put(storageKey, file.stream(), file.size);
+    const fileDate = trustedDate(new Date(fields.data.last_modified), platform.clock.now());
+    if (!fileDate)
+      platform.log(`upload: no usable date for "${name}" in Brain ${brain.slug}, left empty`);
+    const kept = await data.keepFile({
+      brainId: brain.id,
+      name,
+      path: path === "" ? null : path,
+      bytes: file.size,
+      sha256,
+      storageKey,
+      batchId: fields.data.batch_id,
+      fileDate,
+      docKind: fields.data.doc_kind,
+      createdBy: c.get("person").id,
+    });
+    if (!kept.kept) return c.json(uploadReply.parse({ skipped: "seen" }), 200);
+    return c.json(uploadReply.parse({ id: kept.recordId, state: "received" }), 201);
+  });
+
+  api.get("/brains/:slug/files", async (c) => {
+    const slug = slugOf(c);
+    const brain = slug === null ? null : await data.brainBySlug(slug);
+    if (brain === null) return notFound(c);
+    const batch = one(c, "batch");
+    if (typeof batch !== "string" || !ID.safeParse(batch).success) return badRequest(c);
+    return c.json(filesReply.parse({ files: await data.batchFiles(brain.id, batch) }));
   });
 
   // ---------- asking (the engine side; brief w2b3b) ----------

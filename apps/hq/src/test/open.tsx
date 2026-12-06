@@ -56,7 +56,14 @@ export function answerWith(replies: Replies) {
   const calls: { call: string; body: unknown }[] = [];
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     const call = `${init?.method ?? "GET"} ${path}`;
-    calls.push({ call, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    // A form (an upload) is kept as the form; any other body is JSON.
+    const body =
+      init?.body instanceof FormData
+        ? init.body
+        : init?.body
+          ? JSON.parse(String(init.body))
+          : undefined;
+    calls.push({ call, body });
     const reply = replies[call];
     if (!reply) throw new TypeError("Failed to fetch");
     return typeof reply === "function" ? reply(init) : respond(...reply);

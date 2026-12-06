@@ -9,6 +9,7 @@ import {
   type KeyObject,
   SignJWT,
 } from "jose";
+import { NEVER_LOAD_LIST } from "../../src/never-load-list.js";
 import { nodeCrypto } from "../../src/platform/node.js";
 import type { AccessKeys, Assets, DbPool, FileStore, Platform } from "../../src/platform/types.js";
 import { readSettings, type Settings } from "../../src/settings.js";
@@ -51,6 +52,7 @@ export function testPlatform(parts: Partial<Platform> = {}): Platform {
     accessKeys: null,
     assets: noAssets,
     files: noFiles,
+    neverLoad: NEVER_LOAD_LIST,
     log: () => {},
     ...parts,
   };
