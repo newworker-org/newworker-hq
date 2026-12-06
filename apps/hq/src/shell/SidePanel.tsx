@@ -135,7 +135,8 @@ export function SidePanel() {
     : tucked
       ? "translate-x-full border-transparent"
       : "translate-x-full border-transparent side:w-0 side:translate-x-0";
-  const frame = tucked ? "fixed z-20" : "fixed z-10 side:static side:z-auto side:max-w-none";
+  // z-30: the Map's own cards and bars stand at z-20, and a panel lying over the page must cover them.
+  const frame = tucked ? "fixed z-30" : "fixed z-30 side:static side:z-auto side:max-w-none";
 
   return (
     <>

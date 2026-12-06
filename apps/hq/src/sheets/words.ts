@@ -7,8 +7,6 @@ import type { ClaimKind, ClaimState, ClaimTrust, RecordState } from "./types.js"
 export const FIRST_ROWS = 7;
 /** The service sends at most this many bilgi of a thing (contract request 2 asks for the rest). */
 export const THING_SHEET_CLAIMS = 200;
-/** A text block is cut after this many lines (design 1). */
-export const CUT_LINES = 3;
 /** The short line of a bilgi is at most this long (replaceBody). */
 export const SHORT_MAX = 48;
 
@@ -91,7 +89,6 @@ export const WORDS = {
   noPassage: "Bu bilginin kaynakta tuttuğu bir yer yok.",
   pages: "Metin",
   noText: "Bu kayıtta okunmuş metin yok.",
-  textCut: "Metnin başı gösteriliyor; kayıt daha uzun.",
   claimsOf: "Bu kayda dayanan bilgiler",
   kind: "Tür",
   date: "Tarih",
@@ -116,10 +113,14 @@ export const FORM = {
   rule: "Eskisi silinmez; yenisi onun yerine geçer.",
   badDates: "Bitiş günü başlangıçtan önce olamaz.",
   tooLong: "Kısa hali 48 karakteri geçemez.",
+  shortEmpty: "Kısa hali boş olamaz.",
+  bodyTooLong: (n: number) => `Bilgi en çok ${n.toLocaleString("tr-TR")} karakter olabilir.`,
+  bodyCount: (n: number, max: number) =>
+    `${n.toLocaleString("tr-TR")} / ${max.toLocaleString("tr-TR")}`,
   refused: {
-    bad_request: "Bu bilgi artık güncel değil; sayfayı yenileyin.",
+    bad_request: "Kaydedilemedi. Bilgi bu arada değişmiş olabilir; yazdığınız duruyor.",
     brain_archived: "Bu Beyin arşivde; düzeltilemez.",
-    not_found: "Bu bilgi bulunamadı; sayfayı yenileyin.",
+    not_found: "Bu bilgi bulunamadı. Yazdığınız duruyor.",
     cross_site: "Bu istek reddedildi; sayfayı yenileyip yeniden deneyin.",
     offline: "Çevrimdışısınız. Yazdığınız duruyor.",
   } as Record<string, string>,

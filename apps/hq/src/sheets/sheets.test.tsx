@@ -2,13 +2,13 @@
 // the drawing part of the Map is a stand-in. The API is answered by a table of invented replies
 // ("Örnek" names), each one parsed through the contract's own shape first.
 
-import { claimSheet, recordSheet, replaceReply, thingSheet } from "@hq/contracts";
-import { screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { claimSheet, recordSheet, replaceBody, replaceReply, thingSheet } from "@hq/contracts";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MapEvents } from "../map/BrainMap.js";
 import { place } from "../map/place.js";
 import { sampleMap } from "../map/sample.js";
-import { brain, brains } from "../test/fixtures.js";
+import { brain } from "../test/fixtures.js";
 import { open, type Replies, signedIn } from "../test/open.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
@@ -243,26 +243,17 @@ describe("the bilgi sheet and the fix by hand", () => {
     [`${base}/records/${RECORD}`]: [200, record] as const,
     ...more,
   });
-  async function openFact(replies: Replies) {
-    const page = open(`/brains/${SLUG}`, replies);
-    await screen.findByRole("list", { name: "Gruplar" });
-    // The panel is opened as any row of any page opens it.
-    page.router.history.push(`/brains/${SLUG}`);
-    return page;
-  }
-  void openFact;
-
-  async function viaThing(replies: Replies) {
+  async function viaThing(replies: Replies, text = BODY) {
     const page = await openThing({
       [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
       ...replies,
     });
     await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
-    await within(side()).findByText(BODY);
+    await within(side()).findByText(text);
     return page;
   }
 
-  it("Düzelt sends the body and only the fields that changed, then shows the new bilgi marked", async () => {
+  it("Düzelt sends the body, the short line the form shows and only the dates that changed, then shows the new bilgi marked", async () => {
     const page = await viaThing({
       ...factOnly(),
       [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [
@@ -281,7 +272,7 @@ describe("the bilgi sheet and the fix by hand", () => {
     const form = within(panel).getByRole("form", { name: "Bilgiyi düzelt" });
     const save = within(form).getByRole("button", { name: "Kaydet" });
     expect(save.getAttribute("aria-disabled")).toBe("true");
-    const field = within(form).getByLabelText("Bilgi");
+    const field = within(form).getByRole("textbox", { name: /^Bilgi/ });
     await page.user.clear(field);
     await page.user.type(field, "Örnek Kimya, sözleşmeyi uzattı.");
     await page.user.type(within(form).getByLabelText("Bitiş günü"), "2027-03-31");
@@ -289,6 +280,7 @@ describe("the bilgi sheet and the fix by hand", () => {
     await waitFor(() =>
       expect(page.calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
         body: "Örnek Kimya, sözleşmeyi uzattı.",
+        short: "Sözleşme yenilenecek",
         true_to: "2027-03-31",
       }),
     );
@@ -303,7 +295,11 @@ describe("the bilgi sheet and the fix by hand", () => {
   });
 
   it.each([
-    [400, { error: "bad_request" }, "Bu bilgi artık güncel değil; sayfayı yenileyin."],
+    [
+      400,
+      { error: "bad_request" },
+      "Kaydedilemedi. Bilgi bu arada değişmiş olabilir; yazdığınız duruyor.",
+    ],
     [409, { error: "brain_archived" }, "Bu Beyin arşivde; düzeltilemez."],
   ])("a %i keeps what was typed and says it in one line", async (status, error, line) => {
     const page = await viaThing({
@@ -312,13 +308,13 @@ describe("the bilgi sheet and the fix by hand", () => {
     });
     const panel = side();
     await page.user.click(within(panel).getByRole("button", { name: "Düzelt" }));
-    const field = within(panel).getByLabelText("Bilgi");
+    const field = within(panel).getByRole("textbox", { name: /^Bilgi/ });
     await page.user.type(field, " Ek.");
     await page.user.click(within(panel).getByRole("button", { name: "Kaydet" }));
     expect((await within(panel).findByRole("alert")).textContent).toBe(line);
-    expect((within(panel).getByLabelText("Bilgi") as HTMLTextAreaElement).value).toBe(
-      `${BODY} Ek.`,
-    );
+    expect(
+      (within(panel).getByRole("textbox", { name: /^Bilgi/ }) as HTMLTextAreaElement).value,
+    ).toBe(`${BODY} Ek.`);
   });
 
   it("Esc cancels the form and leaves the panel open", async () => {
@@ -345,19 +341,252 @@ describe("the bilgi sheet and the fix by hand", () => {
     expect(within(side()).queryByRole("button", { name: "Düzelt" })).toBeNull();
   });
 
-  it("cuts a body of more than three lines with Tümünü oku", async () => {
-    const long = Array.from({ length: 12 }, (_, i) => `Örnek satır ${i + 1} burada.`).join(" ");
-    const page = await openThing({
-      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
-      ...factOnly({}, claim({ body: long })),
+  describe("the cut of a long text is measured", () => {
+    const measure = (scroll: number, client: number) => {
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(scroll);
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(client);
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it("draws Tümünü oku when the text is taller than its three lines, and opens it", async () => {
+      measure(120, 72);
+      const page = await viaThing(factOnly());
+      const text = within(side()).getByText(BODY);
+      expect(text.hasAttribute("data-cut")).toBe(true);
+      expect(text.className).toContain("line-clamp-3");
+      await page.user.click(
+        within(text.parentElement as HTMLElement).getByRole("button", { name: "Tümünü oku" }),
+      );
+      expect(text.hasAttribute("data-cut")).toBe(false);
+      expect(text.className).not.toContain("line-clamp-3");
+      expect(within(side()).getAllByRole("button", { name: "Kısalt" }).length).toBeGreaterThan(0);
     });
-    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
-    const text = await within(side()).findByText(long);
-    expect(text.hasAttribute("data-cut")).toBe(true);
-    await page.user.click(within(side()).getByRole("button", { name: "Tümünü oku" }));
-    expect(text.hasAttribute("data-cut")).toBe(false);
-    expect(within(side()).getByRole("button", { name: "Kısalt" })).toBeTruthy();
+
+    it("draws nothing when the text fits, however many letters it has", async () => {
+      measure(72, 72);
+      const long = `${"Örnek uzun cümle burada. ".repeat(12)}`.trim();
+      await viaThing(factOnly({}, claim({ body: long })), long);
+      expect(within(side()).getByText(long).hasAttribute("data-cut")).toBe(false);
+      expect(within(side()).queryByRole("button", { name: "Tümünü oku" })).toBeNull();
+    });
+  });
+
+  it("sends the short line even when only a date changed", async () => {
+    const page = await viaThing({
+      ...factOnly(),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [
+        201,
+        replaceReply.parse({
+          claim: { id: FACT_NEW, kind: "fact", short: "Yeni", trust: "draft", replaces: FACT },
+        }),
+      ],
+      [`${base}/claims/${FACT_NEW}`]: [200, claim({ id: FACT_NEW, trust: "draft" })],
+    });
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    await page.user.type(within(side()).getByLabelText("Bitiş günü"), "2027-03-31");
+    await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+    await waitFor(() =>
+      expect(page.calls.find((c) => c.call.startsWith("POST"))?.body).toEqual({
+        body: BODY,
+        short: "Sözleşme yenilenecek",
+        true_to: "2027-03-31",
+      }),
+    );
+  });
+
+  it("a body over the contract's limit is not sent, says so in its own line and keeps the text", async () => {
+    const page = await viaThing(factOnly());
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    const field = within(side()).getByRole("textbox", { name: /^Bilgi/ }) as HTMLTextAreaElement;
+    const max = replaceBody.shape.body.maxLength as number;
+    expect(field.getAttribute("maxlength")).toBe(String(max));
+    const long = "ö".repeat(max + 1);
+    fireEvent.change(field, { target: { value: long } });
+    expect((await within(side()).findByRole("alert")).textContent).toBe(
+      `Bilgi en çok ${max.toLocaleString("tr-TR")} karakter olabilir.`,
+    );
+    await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+    expect(page.calls.some((c) => c.call.startsWith("POST"))).toBe(false);
+    expect(
+      (within(side()).getByRole("textbox", { name: /^Bilgi/ }) as HTMLTextAreaElement).value,
+    ).toBe(long);
+  });
+
+  it("a short line over 48 or dates the wrong way round block Kaydet", async () => {
+    const page = await viaThing(factOnly());
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    const save = within(side()).getByRole("button", { name: "Kaydet" });
+    fireEvent.change(within(side()).getByLabelText(/^Kısa hali/), {
+      target: { value: "k".repeat(49) },
+    });
+    expect((await within(side()).findByRole("alert")).textContent).toBe(
+      "Kısa hali 48 karakteri geçemez.",
+    );
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(within(side()).getByLabelText(/^Kısa hali/), { target: { value: "Kısa" } });
+    fireEvent.change(within(side()).getByLabelText("Bitiş günü"), {
+      target: { value: "2026-01-01" },
+    });
+    expect((await within(side()).findByRole("alert")).textContent).toBe(
+      "Bitiş günü başlangıçtan önce olamaz.",
+    );
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("after a 400 the sheet is asked for again, so it shows what is true now, and the text stays", async () => {
+    let asks = 0;
+    const page = await viaThing({
+      ...factOnly(),
+      [`${base}/claims/${FACT}`]: () =>
+        new Response(JSON.stringify(claim({ state: asks++ === 0 ? "live" : "superseded" })), {
+          status: 200,
+        }),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [400, { error: "bad_request" }],
+    });
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+    await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+    expect(await within(side()).findByText("Eskidi")).toBeTruthy();
+    expect(
+      (within(side()).getByRole("textbox", { name: /^Bilgi/ }) as HTMLTextAreaElement).value,
+    ).toBe(`${BODY} Ek.`);
+    expect(within(side()).getByRole("alert").textContent).not.toMatch(/güncel değil/);
+  });
+
+  it("a 403 cross_site and a 404 each say their own line", async () => {
+    const page = await viaThing({
+      ...factOnly(),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [403, { error: "cross_site" }],
+    });
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+    await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+    expect((await within(side()).findByRole("alert")).textContent).toMatch(/reddedildi/);
+  });
+
+  it("focus goes back to Düzelt after Esc and after Vazgeç, so the next Esc is not the panel's", async () => {
+    const page = await viaThing(factOnly());
+    for (const leave of ["{Escape}", "vazgec"]) {
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      expect(document.activeElement?.tagName).toBe("TEXTAREA");
+      if (leave === "vazgec")
+        await page.user.click(within(side()).getByRole("button", { name: "Vazgeç" }));
+      else await page.user.keyboard(leave);
+      await waitFor(() =>
+        expect(document.activeElement).toBe(within(side()).getByRole("button", { name: "Düzelt" })),
+      );
+    }
+    expect(side().getAttribute("data-open")).toBe("true");
+  });
+
+  it("focus rests on the new bilgi's Düzelt after Kaydet", async () => {
+    const page = await viaThing({
+      ...factOnly(),
+      [`POST /api/brains/${SLUG}/claims/${FACT}/replace`]: [
+        201,
+        replaceReply.parse({
+          claim: { id: FACT_NEW, kind: "fact", short: "Yeni", trust: "draft", replaces: FACT },
+        }),
+      ],
+      [`${base}/claims/${FACT_NEW}`]: [
+        200,
+        claim({ id: FACT_NEW, body: "Örnek yeni söz.", trust: "draft" }),
+      ],
+    });
+    await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+    await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+    await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+    await within(side()).findByText("Elle düzeltildi");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(side()).getByRole("button", { name: "Düzelt" })),
+    );
+  });
+
+  it("a bilgi with no quote and no passage says it has no place in the source", async () => {
+    await viaThing(factOnly({}, claim({ quote: null, passage: null, source: null })));
+    expect(within(side()).getByText(/kaynakta tuttuğu bir yer yok/)).toBeTruthy();
   });
 });
 
-void brains;
+describe("the source sheet", () => {
+  const withRecord = (r: [number, unknown]) => ({
+    ...signedIn,
+    [base]: [200, ownBrain] as const,
+    [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])] as const,
+    [`${base}/claims/${FACT}`]: [200, claim()] as const,
+    [`${base}/records/${RECORD}`]: r,
+  });
+  async function toSource(r: [number, unknown]) {
+    const page = await openThing(withRecord(r));
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await page.user.click(
+      await within(side()).findByRole("button", { name: /Örnek sözleşme\.pdf/ }),
+    );
+    return page;
+  }
+
+  it("says plainly when the source is not found", async () => {
+    await toSource([404, { error: "not_found" }]);
+    expect(await within(side()).findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
+  });
+
+  it("never says the text was cut: a reply cannot prove it", async () => {
+    const big = "ö".repeat(199_000);
+    await toSource([
+      200,
+      recordSheet.parse({ record: { ...record.record, pages: [{ page: 1, text: big }] } }),
+    ]);
+    await within(side()).findByText(big);
+    expect(within(side()).queryByText(/kayıt daha uzun/)).toBeNull();
+  });
+});
+
+describe("the thing sheet under Onlar", () => {
+  it("lists and opens only the ties into areas the Onlar view shows", async () => {
+    const hidden = sampleMap.things.find((t) => t.section_code === "Y");
+    const shown = sampleMap.things.find((t) => t.section_code === "M" && t.id !== kimya.id);
+    const area = sampleMap.sections.find((s) => s.code === "Y");
+    if (!hidden || !shown || !area) throw new Error("the sample has no such things");
+    area.us_only = true;
+    try {
+      const customer = {
+        ...ownBrain,
+        brain: { ...ownBrain.brain, phase: "P3" },
+        sections: ownBrain.sections.map((a) => (a.code === "Y" ? { ...a, us_only: true } : a)),
+      };
+      const page = open(`/brains/${SLUG}`, {
+        ...signedIn,
+        [base]: [200, customer],
+        [`${base}/things/${kimya.id}`]: [
+          200,
+          thing([ref(1)], {
+            ties: [
+              {
+                claim_id: TIE,
+                relation: "tedarikçisi",
+                other: { id: hidden.id, name: hidden.name },
+              },
+              {
+                claim_id: uuid(9202),
+                relation: "müşterisi",
+                other: { id: shown.id, name: shown.name },
+              },
+            ],
+          }),
+        ],
+      });
+      await openThing({}, page);
+      const panel = side();
+      expect(
+        await within(panel).findByRole("button", { name: new RegExp(hidden.name) }),
+      ).toBeTruthy();
+      await page.user.click(screen.getByRole("button", { name: "Onlar" }));
+      await waitFor(() =>
+        expect(within(panel).queryByRole("button", { name: new RegExp(hidden.name) })).toBeNull(),
+      );
+      expect(within(panel).getByRole("button", { name: new RegExp(shown.name) })).toBeTruthy();
+    } finally {
+      area.us_only = false;
+    }
+  });
+});

@@ -2,12 +2,16 @@
 // Kaydet sends a new bilgi that replaces this one (POST claims/:id/replace); nothing is changed in
 // place. Every refusal has one plain line, and what was typed stays.
 
+import { replaceBody } from "@hq/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { button } from "../ui/bits.js";
 import type { ClaimSheetData } from "./types.js";
 import { FORM, SHORT_MAX } from "./words.js";
+
+/** The longest body the service takes, read from the contract's own shape. */
+export const BODY_MAX = replaceBody.shape.body.maxLength ?? Number.MAX_SAFE_INTEGER;
 
 const field =
   "w-full border border-grey-3 bg-night px-2.5 py-2 text-name text-paper outline-none focus:border-grey-6";
@@ -31,11 +35,12 @@ export function FixForm({
   const [from, setFrom] = useState(claim.true_from ?? "");
   const [to, setTo] = useState(claim.true_to ?? "");
 
-  // The body is always sent (the contract needs it); the rest only when it changed. A date left
-  // empty means "as it was": a date cannot be taken away by this call.
+  // The body and the short line the form shows are always sent, so what is saved is what the person
+  // saw (left out, the service would cut a new short from the body). The dates go only when they
+  // changed: a date left empty means "as it was", and a date cannot be taken away by this call.
   const changed = {
     body: body.trim() !== claim.body.trim(),
-    short: short.trim() !== claim.short && short.trim() !== "",
+    short: short.trim() !== claim.short,
     true_from: from !== "" && from !== (claim.true_from ?? ""),
     true_to: to !== "" && to !== (claim.true_to ?? ""),
   };
@@ -45,20 +50,32 @@ export function FixForm({
   const badDates = endFrom !== "" && endTo !== "" && endTo < endFrom;
   const tooLong = short.trim().length > SHORT_MAX;
   const empty = body.trim() === "";
-  const ready = any && !badDates && !tooLong && !empty;
+  const shortEmpty = short.trim() === "";
+  // The same check the service makes, with the contract's own number.
+  const bodyTooLong = body.trim().length > BODY_MAX;
+  const ready = any && !badDates && !tooLong && !empty && !bodyTooLong && !shortEmpty;
 
   const save = useMutation({
     mutationFn: () =>
       api.replaceClaim(slug, claim.id, {
         body: body.trim(),
-        ...(changed.short ? { short: short.trim() } : {}),
+        short: short.trim(),
         ...(changed.true_from ? { true_from: from } : {}),
         ...(changed.true_to ? { true_to: to } : {}),
       }),
-    onSuccess: async (reply) => {
-      // The Map, the counts and every thing and bilgi of this Brain are asked for again.
-      await queries.invalidateQueries({ queryKey: ["brains", slug] });
+    onSuccess: (reply) => {
+      // The Map, the counts and every thing and bilgi of this Brain are asked for again. The new
+      // bilgi shows at once; it does not wait for the Map.
+      void queries.invalidateQueries({ queryKey: ["brains", slug] });
       onDone(reply.claim.id);
+    },
+    onError: (error) => {
+      // The bilgi may have changed or gone while the form was open: ask for it again, so the sheet
+      // shows what is true now. What was typed stays in the form.
+      const code = failureCode(error);
+      if (code === "bad_request" || code === "not_found") {
+        void queries.invalidateQueries({ queryKey: ["brains", slug, "claim", claim.id] });
+      }
     },
   });
 
@@ -68,7 +85,11 @@ export function FixForm({
       ? FORM.badDates
       : tooLong
         ? FORM.tooLong
-        : null;
+        : bodyTooLong
+          ? FORM.bodyTooLong(BODY_MAX)
+          : shortEmpty
+            ? FORM.shortEmpty
+            : null;
 
   return (
     <form
@@ -88,12 +109,16 @@ export function FixForm({
     >
       <p className="text-num text-grey-5">{FORM.rule}</p>
       <label htmlFor={`${ids}-body`} className="grid gap-1 text-num text-grey-5">
-        {FORM.body}
+        <span className="flex justify-between">
+          {FORM.body}
+          <span className="num">{FORM.bodyCount(body.trim().length, BODY_MAX)}</span>
+        </span>
         <textarea
           id={`${ids}-body`}
           // biome-ignore lint/a11y/noAutofocus: the person pressed Düzelt to type here
           autoFocus
           rows={5}
+          maxLength={BODY_MAX}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           className={`${field} resize-y leading-normal`}
@@ -107,6 +132,7 @@ export function FixForm({
         <input
           id={`${ids}-short`}
           value={short}
+          maxLength={SHORT_MAX}
           onChange={(e) => setShort(e.target.value)}
           className={field}
         />

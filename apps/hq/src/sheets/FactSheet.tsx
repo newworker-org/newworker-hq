@@ -1,7 +1,7 @@
 // The sheet of one bilgi: the words, when it was true, how far it is trusted, and the exact
 // source lines it stands on. The one main action is Düzelt (the fix by hand). GET claims/:id (C3).
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { brainQuery, claimQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
 import { usePanel } from "../shell/panel.js";
@@ -25,6 +25,18 @@ export function FactSheet({
   const archived = useAsked(brainQuery(slug)).data?.brain.state === "archived";
   const [fixing, setFixing] = useState(false);
   const claim = asked.data?.claim;
+  // Focus goes back to Düzelt, the button that opened the form, when the form is let go of by
+  // Vazgeç, Esc or Kaydet (a fix opens the new bilgi, whose own Düzelt takes it). Without this
+  // the focus would fall to the page and the next Esc would close the whole panel.
+  const fixButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(replaces !== undefined);
+  const ready = claim !== undefined;
+  useEffect(() => {
+    if (ready && !fixing && refocus.current) {
+      refocus.current = false;
+      fixButton.current?.focus();
+    }
+  }, [ready, fixing]);
   if (claim === undefined) return <Waiting asked={asked} />;
 
   const state = STATE_WORD[claim.state];
@@ -33,6 +45,7 @@ export function FactSheet({
 
   return (
     <div className="grid gap-4">
+      <h3 className="sr-only">{claim.short}</h3>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-num text-grey-5">
         <span className="inline-flex items-center gap-1.5 text-grey-6">
           <TrustMark trust={claim.trust} />
@@ -70,7 +83,10 @@ export function FactSheet({
         <FixForm
           slug={slug}
           claim={claim}
-          onCancel={() => setFixing(false)}
+          onCancel={() => {
+            refocus.current = true;
+            setFixing(false);
+          }}
           onDone={(next) => {
             setFixing(false);
             panel.open("fact", { slug, id: next, replaces: claim.id });
@@ -79,7 +95,12 @@ export function FactSheet({
       ) : (
         canFix && (
           <div>
-            <button type="button" onClick={() => setFixing(true)} className={button(true)}>
+            <button
+              ref={fixButton}
+              type="button"
+              onClick={() => setFixing(true)}
+              className={button(true)}
+            >
               {WORDS.fix}
             </button>
           </div>

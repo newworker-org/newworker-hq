@@ -3,8 +3,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { brainQuery, mapQuery, thingQuery, useAsked } from "../api/queries.js";
+import { frameKind } from "../frame/kind.js";
+import { useView } from "../frame/View.js";
 import { AREA_BG, pick } from "../map/colours.js";
+import { forView } from "../map/place.js";
 import { usePanel } from "../shell/panel.js";
+import { Failed } from "../ui/states.js";
 import { Cut, Fold, label, TrustMark, Waiting } from "./parts.js";
 import type { ClaimKind, ClaimRef } from "./types.js";
 import { KIND_GROUP, WORDS } from "./words.js";
@@ -17,11 +21,28 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   const brain = useAsked(brainQuery(slug)).data;
   // The Map's own count, when the Map is already held. It is never asked for here.
   const map = useQuery({ ...mapQuery(slug), enabled: false }).data;
+  const [chosen] = useView(slug);
   const sheet = asked.data;
   if (sheet === undefined) return <Waiting asked={asked} />;
 
-  const { thing, claims, ties, open_questions: holes, report } = sheet;
+  const { thing, claims, open_questions: holes, report } = sheet;
   const areas = [...(brain?.sections ?? [])].sort((a, b) => a.pos - b.pos);
+  // Under Onlar (a customer's Brain, shown to the customer) the areas that are ours alone do not
+  // exist: the thing is not found there, and a tie leads only to a thing the Map still shows. The
+  // contract's bilgi rows carry no area, so they cannot be told apart here; the service sends
+  // what the asker's level allows, and the Map's view is the screen's own limit. If the Map is
+  // not held, no tie is listed (nothing can be shown that the screen cannot vouch for).
+  const their = brain !== undefined && frameKind(brain.brain) === "customer" && chosen === "their";
+  if (their && areas.some((a) => a.us_only && a.code === thing.section_code)) {
+    return <Failed what={WORDS.gone} />;
+  }
+  const shown =
+    their && map !== undefined ? new Set(forView(map, "their").things.map((t) => t.id)) : null;
+  const ties = !their
+    ? sheet.ties
+    : shown === null
+      ? []
+      : sheet.ties.filter((t) => shown.has(t.other.id));
   const at = areas.findIndex((a) => a.code === thing.section_code);
   const area = areas[at];
   const known = map?.things.find((t) => t.id === thing.id)?.claims;

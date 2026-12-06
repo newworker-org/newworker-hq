@@ -7,18 +7,20 @@ import { usePanel } from "../shell/panel.js";
 import { Fold, label, TrustMark, Waiting } from "./parts.js";
 import { dayWords, RECORD_STATE_WORD, WORDS } from "./words.js";
 
-/** The service's bound on a record's text (RECORD_SHEET_CHARS in data/sheets.ts). */
-export const RECORD_TEXT_BOUND = 200_000;
-
 export function SourceSheet({ slug, id }: { slug: string; id: string }) {
   const panel = usePanel();
   const asked = useAsked(recordQuery(slug, id));
   const record = asked.data?.record;
   if (record === undefined) return <Waiting asked={asked} />;
 
-  const chars = record.pages.reduce((n, p) => n + p.text.length, 0);
-  // The reply has no flag for a cut (contract request 3). A text this near the bound was cut.
-  const cut = chars >= RECORD_TEXT_BOUND * 0.97;
+  // This sheet never says "the text was cut". The service (services/access/src/data/sheets.ts,
+  // lines 283-300, RECORD_SHEET_CHARS = 200_000) takes whole passages in reading order and stops
+  // before the first one that would take the running total of their characters past the bound
+  // (`where run <= ...`); it also reads at most RECORD_SHEET_PASSAGES = 10_000 passages, and it
+  // leaves out passages above the asker's level and areas. A reply of any length, even one right
+  // under the bound, is therefore the whole text or its start, and nothing in the reply tells
+  // which: the omitted passage is not counted anywhere (contract request 3 asks for `cut`).
+  // Where it cannot be proved, the screen says nothing.
   const where = record.path ?? record.url;
 
   return (
@@ -85,7 +87,6 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
             </p>
           </div>
         ))}
-        {cut && <p className="text-num text-grey-5">{WORDS.textCut}</p>}
       </section>
     </div>
   );

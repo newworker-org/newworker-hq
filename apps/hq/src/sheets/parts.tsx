@@ -1,10 +1,10 @@
 // The small parts the three sheets share: the wait, a trust mark, a cut text, a folded list.
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { Asked } from "../api/queries.js";
 import { Failed, Loading, Unready } from "../ui/states.js";
 import type { ClaimTrust } from "./types.js";
-import { CUT_LINES, FIRST_ROWS, TRUST_WORD, WORDS } from "./words.js";
+import { FIRST_ROWS, TRUST_WORD, WORDS } from "./words.js";
 
 /** What a sheet shows while it has no answer: the wait, "not found" in words, or the failure. */
 export function Waiting({ asked }: { asked: Asked<unknown> }) {
@@ -28,20 +28,42 @@ export function TrustMark({ trust }: { trust: ClaimTrust }) {
   );
 }
 
-/** A text of at most three lines; more opens with "Tümünü oku" (design 1). */
+/** Whether a clamped element hides text: its content is taller than the room it was given. */
+export function overflows(el: { scrollHeight: number; clientHeight: number }): boolean {
+  // One pixel of rounding is not hidden text.
+  return el.scrollHeight - el.clientHeight > 1;
+}
+
+/**
+ * A text of at most three lines (design 1). The cut is the browser's own (line-clamp), and
+ * "Tümünü oku" is drawn only when the text really is taller than three lines: it is measured after
+ * the layout, when the panel is resized and when the fonts arrive, never guessed from the letters.
+ */
 export function Cut({ text, className = "" }: { text: string; className?: string }) {
   const [all, setAll] = useState(false);
-  // About three lines of the panel: a long text, or one with many line breaks.
-  const long = text.length > 140 || text.split("\n").length > CUT_LINES;
+  const [over, setOver] = useState(false);
+  const box = useRef<HTMLParagraphElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new text is measured again
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null || all) return;
+    const measure = () => setOver(overflows(el));
+    measure();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    watch?.observe(el);
+    void document.fonts?.ready.then(measure);
+    return () => watch?.disconnect();
+  }, [text, all]);
   return (
     <div className="grid justify-items-start gap-1">
       <p
-        data-cut={long && !all ? "" : undefined}
-        className={`whitespace-pre-line break-words ${long && !all ? "line-clamp-3" : ""} ${className}`}
+        ref={box}
+        data-cut={over && !all ? "" : undefined}
+        className={`whitespace-pre-line break-words ${all ? "" : "line-clamp-3"} ${className}`}
       >
         {text}
       </p>
-      {long && (
+      {(over || all) && (
         <button
           type="button"
           aria-expanded={all}

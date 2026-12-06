@@ -388,7 +388,7 @@ function DotCard({
   return (
     <section
       aria-label={name}
-      className="absolute top-14 right-gutter z-20 flex max-h-[calc(100%-150px)] w-[270px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] max-[700px]:top-auto max-[700px]:bottom-16 max-[700px]:left-gutter max-[700px]:max-h-[46%] max-[700px]:w-auto"
+      className="absolute top-14 right-gutter z-20 flex max-h-[calc(100%-150px)] w-[270px] flex-col border border-grey-3 bg-grey-1 opacity-[.999] max-[700px]:top-auto max-[700px]:bottom-[100px] max-[700px]:left-gutter max-[700px]:max-h-[46%] max-[700px]:w-auto"
     >
       <header className="flex items-start gap-2.5 border-b border-grey-2 py-3 pr-2 pl-3.5">
         <i
