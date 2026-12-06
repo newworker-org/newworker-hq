@@ -3,10 +3,11 @@
 // round's root: every task below it counts against the round's cap (src/data/rounds.ts).
 //
 // Each take of the root does the next thing and ends "later" or done:
-//   plan     step PLAN (pass 1) or NEXT (after a check) names the questions and the searches;
-//            code runs the searches, step PICK names the pages; code queues them for the fetcher.
-//            One note step "queued" ("round pass N") says what the pass asked and queued: keys and
-//            ids only, never text.
+//   plan     step PLAN (pass 1) or NEXT (after a check) names the questions and the searches. The
+//            pass's first note step "queued" ("round pass N") is written right after it, before any
+//            search: keys, codes and the queries, never question text. Code runs the searches, step
+//            PICK names the pages; code queues them and writes the second note step ("round pass N
+//            reads"): record ids only.
 //   wait     the pass is settled when none of the round's tasks is queued, running or waiting, or
 //            after settle_max_minutes. Not settled: back later, with no new step.
 //   check    one note step "checked" counts the round, then it stops or goes on.
@@ -16,8 +17,8 @@
 // words) goes to the model only between DATA lines and is never followed (rule 7).
 //
 // A take that runs twice writes nothing twice: it reads its own steps first, runs no query that
-// has a lookup of this round, queues no address twice (the Brain's address list says so), and
-// writes the pass's one "queued" step once. A model call cut off before its step may be paid again.
+// has a lookup of this round, queues no address twice (the Brain's address list says so), plans a
+// pass once (its plan step is read back) and writes each step of a pass once. A model call cut off before its step may be paid again.
 
 import { randomBytes } from "node:crypto";
 import { companyCard, RESEARCH_QUESTIONS, researchInput } from "@hq/contracts";
@@ -61,7 +62,13 @@ const sameQuery = (q: string) => normalQuery(q).toLocaleLowerCase("tr");
 type Query = { q: string; lang: string; country: string };
 type Planned = RoundQuestion & { queries: Query[] };
 
-/** What a pass's one "queued" step holds: keys and ids only. */
+const queryRecord = z.object({ q: z.string(), lang: z.string(), country: z.string() });
+
+/**
+ * What a pass's plan step holds, written right after PLAN or NEXT and before any search: the
+ * questions as keys, codes and claim ids (never their text) and the queries chosen for them. A
+ * take that is killed later reads this step and does not plan again.
+ */
 const passMessage = z.object({
   pass: z.number().int(),
   questions: z.array(
@@ -72,12 +79,24 @@ const passMessage = z.object({
       claim_id: z.string().optional(),
     }),
   ),
+  /** Per question: the queries to run. */
+  queries: z.record(z.string(), z.array(queryRecord)).default({}),
+});
+/** What the pass's second step holds, written once its pages are queued: record ids only. */
+const readsMessage = z.object({
+  pass: z.number().int(),
   /** Per question: the page records queued for it (placeholder records). */
   reads: z.record(z.string(), z.array(z.string())).default({}),
   /** Per question: the lookup records of its searches (their titles are the queries). */
   searches: z.record(z.string(), z.array(z.string())).default({}),
 });
-type Pass = z.infer<typeof passMessage> & { n: number; at: Date };
+type Pass = z.infer<typeof passMessage> & {
+  /** Set once the reads step is written: the time of that step, the settle clock's start. */
+  at: Date;
+  done: boolean;
+  reads: Record<string, string[]>;
+  searches: Record<string, string[]>;
+};
 
 const checkedMessage = z.object({
   pass: z.number().int(),
@@ -85,6 +104,7 @@ const checkedMessage = z.object({
 });
 
 const PASS_TARGET = /^round pass (\d+)$/;
+const READS_TARGET = /^round pass (\d+) reads$/;
 
 /** The model's reply as one JSON object, or null. Never throws. */
 function jsonOf(text: string): unknown {
@@ -134,14 +154,25 @@ export function researchPlan(config: ResearchConfig): Handler {
 
     // ---------- what this task has done already ----------
     const steps = await tools.stepsBefore();
-    const passes: Pass[] = [];
+    const byPass = new Map<number, Pass>();
     const checks = new Map<number, number>(); // pass -> answered
     let waitingWritten = new Set<number>();
     for (const s of steps) {
       const at = PASS_TARGET.exec(s.target ?? "");
       if (s.verb === "queued" && at && s.state === "ok") {
         const m = passMessage.safeParse(s.message);
-        if (m.success) passes.push({ ...m.data, n: s.n, at: s.at });
+        if (m.success && !byPass.has(m.data.pass)) {
+          byPass.set(m.data.pass, { ...m.data, at: s.at, done: false, reads: {}, searches: {} });
+        }
+      } else if (s.verb === "queued" && READS_TARGET.test(s.target ?? "") && s.state === "ok") {
+        const m = readsMessage.safeParse(s.message);
+        const there = m.success ? byPass.get(m.data.pass) : undefined;
+        if (m.success && there) {
+          there.reads = m.data.reads;
+          there.searches = m.data.searches;
+          there.done = true;
+          there.at = s.at;
+        }
       } else if (s.verb === "checked" && at) {
         const m = checkedMessage.safeParse(s.message);
         if (m.success) checks.set(m.data.pass, m.data.answered);
@@ -149,8 +180,10 @@ export function researchPlan(config: ResearchConfig): Handler {
         waitingWritten = waitingWritten.add(Number((s.target ?? "").split(" ")[2]));
       }
     }
-    passes.sort((a, b) => a.pass - b.pass);
-    const lastPass = passes.at(-1) ?? null;
+    const passes = [...byPass.values()].sort((a, b) => a.pass - b.pass);
+    // A pass whose plan step is there and whose reads step is not: a take was cut off in it.
+    const pending = passes.find((p) => !p.done) ?? null;
+    const lastPass = passes.filter((p) => p.done).at(-1) ?? null;
 
     // ---------- the room: the Brain, the card, the note ----------
     const brain = await round.brain();
@@ -291,6 +324,29 @@ export function researchPlan(config: ResearchConfig): Handler {
      * pass's one "queued" step. Ends later.
      */
     async function searchAndPick(pass: number, planned: Planned[], texts: Map<string, string>) {
+      // The plan is written first: a take cut off from here on reads it back and plans nothing
+      // again, and a Reader that starts under this round finds its questions before any fetcher.
+      if (!passes.some((p) => p.pass === pass)) {
+        const planMessage = {
+          pass,
+          questions: planned.map(({ queries: _q, ...rest }) => rest),
+          queries: Object.fromEntries(planned.map((p) => [p.key, p.queries])),
+        };
+        await tools.step({
+          verb: "queued",
+          target: `round pass ${pass}`,
+          kind: "note",
+          message: planMessage,
+          error: null,
+        });
+        passes.push({
+          ...passMessage.parse(planMessage),
+          at: tools.now(),
+          done: false,
+          reads: {},
+          searches: {},
+        });
+      }
       // A query this round ran before this pass is never run again; a lookup of this round that
       // no pass step names yet is a search a cut-off take made: its results are reused.
       const allQueries = new Map<string, Query>();
@@ -425,20 +481,13 @@ export function researchPlan(config: ResearchConfig): Handler {
           }
         }
       }
-      const message = {
-        pass,
-        questions: planned.map(({ queries: _q, ...rest }) => rest),
-        reads,
-        searches,
-      };
       await tools.step({
         verb: "queued",
-        target: `round pass ${pass}`,
+        target: `round pass ${pass} reads`,
         kind: "note",
-        message,
+        message: { pass, reads, searches },
         error: null,
       });
-      passes.push({ ...passMessage.parse(message), n: 0, at: tools.now() });
       const count = Object.values(reads).flat().length;
       return later(
         `Pass ${pass}: ${planned.length} questions, ${count} pages queued. Looking again later.`,
@@ -446,6 +495,19 @@ export function researchPlan(config: ResearchConfig): Handler {
     }
 
     // ---------- what to do with this take ----------
+    if (pending !== null) {
+      // The plan of this pass is written; the take that wrote it did not finish. Go on from it.
+      const texts = new Map(
+        (await round.texts(pending.questions.map((q) => ({ ...q })))).map(
+          (t) => [t.key, t.text] as const,
+        ),
+      );
+      const planned: Planned[] = pending.questions.map((q) => ({
+        ...q,
+        queries: pending.queries[q.key] ?? [],
+      }));
+      return searchAndPick(pending.pass, planned, texts);
+    }
     if (lastPass !== null && !checks.has(lastPass.pass)) {
       // The pass is out; wait for its pages, then check.
       const open = await round.openTasks();

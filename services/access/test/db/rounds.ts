@@ -53,6 +53,12 @@ export function roundTests() {
     values: unknown[] = [],
   ) => asOwner<R>(sql, values, true);
 
+  // The pass's plan steps (written after PLAN or NEXT) and its reads steps (written after queueing).
+  const planSteps = <T extends { verb: string; target: string | null }>(steps: T[]) =>
+    steps.filter((s) => s.verb === "queued" && /^round pass \d+$/.test(s.target ?? ""));
+  const readsSteps = <T extends { verb: string; target: string | null }>(steps: T[]) =>
+    steps.filter((s) => s.verb === "queued" && /^round pass \d+ reads$/.test(s.target ?? ""));
+
   describe("research rounds (W4)", () => {
     let pool: ReturnType<typeof nodePool>;
     let data: Data;
@@ -340,7 +346,7 @@ export function roundTests() {
     async function fetchAll(root: string) {
       const pass = await owner<{ message: { reads?: Record<string, string[]> } }>(
         `select message from run_step where task_id = $1 and verb = 'queued'
-           and target ~ '^round pass [0-9]+$' order by n`,
+           and target ~ '^round pass [0-9]+ reads$' order by n`,
         [root],
       );
       const queuedFor = new Map<string, { key: string; i: number }>();
@@ -607,11 +613,13 @@ export function roundTests() {
           expect(r).toMatchObject({ ok: false });
         }
         expect(refused.some((r) => !r.ok && r.why === "cap")).toBe(true);
-        expect(refused.every((r) => !r.ok && (r.why === "cap" || r.why === "task_not_running"))).toBe(
-          true,
-        );
+        expect(
+          refused.every((r) => !r.ok && (r.why === "cap" || r.why === "task_not_running")),
+        ).toBe(true);
         expect(Number(await data.roundSpend(root))).toBeLessThanOrEqual(0.0025);
-        const state = await owner<{ state: string }>("select state from task where id = $1", [callee]);
+        const state = await owner<{ state: string }>("select state from task where id = $1", [
+          callee,
+        ]);
         expect(state[0]?.state).toBe("stopped");
         const items = await owner(
           `select 1 from queue_item where brain_id = $1 and kind = 'spend' and payload->>'round' = $2`,
@@ -832,18 +840,29 @@ export function roundTests() {
         );
         expect(kinds.filter((k) => k.startsWith("asked")).length).toBe(2); // PLAN and PICK
         expect(steps.filter((s) => s.verb === "found")).toHaveLength(6);
-        const queued1 = steps.filter((s) => s.verb === "queued");
+        const queued1 = planSteps(steps);
         expect(queued1).toHaveLength(1);
         expect(queued1[0]?.target).toBe("round pass 1");
         expect(queued1[0]?.kind).toBe("note");
         const m1 = queued1[0]?.message as {
           pass: number;
           questions: { key: string; kind: string }[];
-          reads: Record<string, string[]>;
         };
         expect(m1.pass).toBe(1);
         expect(m1.questions.map((q) => q.key)).toEqual(keys);
-        expect(Object.values(m1.reads).flat()).toHaveLength(6);
+        // The plan step comes before every search; the reads step after the queueing.
+        const reads1 = readsSteps(steps);
+        expect(reads1).toHaveLength(1);
+        expect(reads1[0]?.target).toBe("round pass 1 reads");
+        expect(reads1[0]?.n).toBeGreaterThan(
+          Math.max(...steps.filter((x) => x.verb === "found").map((x) => x.n)),
+        );
+        expect(queued1[0]?.n).toBeLessThan(
+          Math.min(...steps.filter((x) => x.verb === "found").map((x) => x.n)),
+        );
+        expect(
+          Object.values((reads1[0]?.message as { reads: Record<string, string[]> }).reads).flat(),
+        ).toHaveLength(6);
         // The step's message holds keys and ids only: none of the question text.
         expect(JSON.stringify(m1)).not.toContain("ortakları");
         // Every model call and every search is a priced step.
@@ -869,7 +888,7 @@ export function roundTests() {
         expect(
           steps.filter((s) => s.verb === "ran" && /waiting$/.test(s.target ?? "")),
         ).toHaveLength(1);
-        expect(steps.filter((s) => s.verb === "queued")).toHaveLength(1);
+        expect(planSteps(steps)).toHaveLength(1);
         expect(steps.filter((s) => s.verb === "found")).toHaveLength(6);
 
         // ---- the pages are read, then the check
@@ -903,7 +922,7 @@ export function roundTests() {
         expect(ties[0]?.n).toBe(1);
 
         // ---- pass 2: only the open question
-        const queued2 = steps.filter((s) => s.verb === "queued");
+        const queued2 = planSteps(steps);
         expect(queued2.map((s) => s.target)).toEqual(["round pass 1", "round pass 2"]);
         const m2 = queued2[1]?.message as { questions: { key: string }[] };
         expect(m2.questions.map((q) => q.key)).toEqual([hole2?.key]);
@@ -966,7 +985,7 @@ export function roundTests() {
         const root = await newRound(brain, { depth: "light" });
         expect(await runRound(root)).toBe("done");
         const steps = await stepsOf(root);
-        expect(steps.filter((s) => s.verb === "queued")).toHaveLength(2);
+        expect(planSteps(steps)).toHaveLength(2);
         expect(steps.filter((s) => s.verb === "checked")).toHaveLength(2);
         expect((await taskRow(root))?.handover).toBe(
           "Stopped: the light round's 2 passes are done. Answered 0 of 3 questions.",
@@ -1008,7 +1027,7 @@ export function roundTests() {
         behave.pick = () => [];
         expect(await runRound(root)).toBe("done");
         const steps = await stepsOf(root);
-        expect(steps.filter((s) => s.verb === "queued")).toHaveLength(1);
+        expect(planSteps(steps)).toHaveLength(1);
         expect((await taskRow(root))?.handover).toContain(
           "answered nothing and queued nothing new",
         );
@@ -1020,7 +1039,7 @@ export function roundTests() {
         behave.queries = (key, step) => (step === "PLAN" ? [`Örnek ${key} bir`] : []);
         expect(await runRound(root)).toBe("done");
         expect((await taskRow(root))?.handover).toContain("gave no new query");
-        expect((await stepsOf(root)).filter((s) => s.verb === "queued")).toHaveLength(1);
+        expect(planSteps(await stepsOf(root))).toHaveLength(1);
       });
 
       it("a Brain with no open question has nothing to plan", async () => {
@@ -1040,16 +1059,23 @@ export function roundTests() {
     // ---------- taken twice ----------
 
     describe("taken twice", () => {
-      it("a take killed after the searches and the queueing, before its queued step, runs no query and queues no address again", async () => {
+      it("a take killed after the searches and the queueing, before its reads step, plans nothing again, runs no query and queues no address again", async () => {
         const { id: brain } = await newBrain();
         const root = await newRound(brain);
+        // A model that answers differently every time: a take that planned again would show it.
+        let calls = 0;
+        const was = behave.queries;
+        behave.queries = (key, step) => {
+          calls += 1;
+          return was(key, step).map((q) => `${q} ${calls}`);
+        };
         let killed = false;
         const plan = researchPlan(config);
         const dying: Handler = (task, card, tools) =>
           plan(task, card, {
             ...tools,
             step: async (s) => {
-              if (s.verb === "queued" && !killed) {
+              if (s.verb === "queued" && /reads$/.test(s.target ?? "") && !killed) {
                 killed = true;
                 throw new Error("the runner was killed");
               }
@@ -1059,38 +1085,32 @@ export function roundTests() {
         await wake(root);
         await take({ "research-plan": dying }, root);
         expect(killed).toBe(true);
+        const num = async (sql: string, values: unknown[]) =>
+          Number((await owner<{ n: number }>(sql, values))[0]?.n);
         const count = async () => ({
           found: (await stepsOf(root)).filter((s) => s.verb === "found").length,
-          queuedSteps: (await stepsOf(root)).filter((s) => s.verb === "queued").length,
-          lookups: Number(
-            (
-              await owner<{ n: number }>(
-                "select count(*)::int as n from record where brain_id = $1 and origin = 'lookup'",
-                [brain],
-              )
-            )[0]?.n,
+          planSteps: planSteps(await stepsOf(root)).length,
+          readsSteps: readsSteps(await stepsOf(root)).length,
+          plans: fake.sent.filter((r) => lastUser(r).startsWith("STEP: PLAN")).length,
+          lookups: await num(
+            "select count(*)::int as n from record where brain_id = $1 and origin = 'lookup'",
+            [brain],
           ),
-          placeholders: Number(
-            (
-              await owner<{ n: number }>(
-                "select count(*)::int as n from record where brain_id = $1 and origin = 'crawl'",
-                [brain],
-              )
-            )[0]?.n,
+          placeholders: await num(
+            "select count(*)::int as n from record where brain_id = $1 and origin = 'crawl'",
+            [brain],
           ),
-          fetchers: Number(
-            (
-              await owner<{ n: number }>(
-                "select count(*)::int as n from task where parent_id = $1 and worker = 'fetcher'",
-                [root],
-              )
-            )[0]?.n,
+          fetchers: await num(
+            "select count(*)::int as n from task where parent_id = $1 and worker = 'fetcher'",
+            [root],
           ),
         });
         const before = await count();
         expect(before).toMatchObject({
           found: 6,
-          queuedSteps: 0,
+          planSteps: 1,
+          readsSteps: 0,
+          plans: 1,
           lookups: 6,
           placeholders: 6,
           fetchers: 6,
@@ -1102,10 +1122,14 @@ export function roundTests() {
         );
         await take(handlers(), root);
         const after = await count();
-        expect(after).toEqual({ ...before, queuedSteps: 1 });
-        // The queued step holds the pages the first take queued: ids of its placeholders.
-        const queued = (await stepsOf(root)).find((s) => s.verb === "queued");
-        const reads = ((queued?.message ?? {}) as { reads: Record<string, string[]> }).reads;
+        // No second PLAN, no second search, no second page; only the reads step is new.
+        expect(after).toEqual({ ...before, readsSteps: 1 });
+        // The reads step holds the pages the first take queued: ids of its placeholders.
+        const reads = (
+          (readsSteps(await stepsOf(root))[0]?.message ?? {}) as {
+            reads: Record<string, string[]>;
+          }
+        ).reads;
         expect(Object.values(reads).flat()).toHaveLength(6);
       });
 
@@ -1118,7 +1142,7 @@ export function roundTests() {
         await turn(root);
         await turn(root);
         const steps = await stepsOf(root);
-        expect(steps.filter((s) => s.verb === "queued")).toHaveLength(1);
+        expect(planSteps(steps)).toHaveLength(1);
         expect(steps.filter((s) => s.verb === "found")).toHaveLength(
           before.filter((s) => s.verb === "found").length,
         );
