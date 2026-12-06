@@ -125,6 +125,8 @@ describe("r2Store, on the local R2 that wrangler runs", () => {
     const answer = await worker.fetch(`http://local/parts?${query}`, { method: "POST" });
     return (await answer.json()) as {
       failed: string[];
+      names: string[];
+      abortAfter?: string;
       size: number | null;
       meta: Record<string, string> | null;
       runs?: number[][];
@@ -149,8 +151,17 @@ describe("r2Store, on the local R2 that wrangler runs", () => {
     const key = `brains/${BRAIN}/up/00000000-0000-4000-8000-0000000000c2`;
     const got = await parts(key, `1:${MIB5}!`, { abort: "1" });
     expect(got.failed).toHaveLength(1);
-    expect(got.failed[0]).toMatch(/FixedLengthStream/);
+    // the route tells this from any other store failure by its type, never by words
+    expect(got.names).toEqual(["WrongLength"]);
     expect(got.size).toBeNull();
+  }, 60_000);
+
+  it("lets an abort of an upload that is already complete pass", async () => {
+    const key = `brains/${BRAIN}/up/00000000-0000-4000-8000-0000000000c4`;
+    const got = await parts(key, `1:${MIB5}`, { abortAfter: "1" });
+    expect(got.failed).toEqual([]);
+    expect(got.abortAfter).toBe("ok");
+    expect(got.size).toBe(MIB5);
   }, 60_000);
 
   it("leaves nothing after an abort, also when it is asked twice", async () => {

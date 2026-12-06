@@ -48,7 +48,13 @@ const server = {
   /** Parts the Brain holds, by upload id (what GET uploads/:id says). */
   held: new Map<string, number[]>(),
   finished: [] as string[],
+  /** Uploads the Brain has closed since the page went away: what GET uploads/:id says. */
+  closed: new Map<string, { state: "kept" | "seen"; record_id: string }>(),
   finishGaps: [] as number[][],
+  /** How long GET batches/:id takes, and how many of them are open at once (the peak). */
+  batchDelay: 0,
+  batchOpen: new Map<string, number>(),
+  batchPeak: new Map<string, number>(),
 };
 
 let n = 0;
@@ -85,6 +91,10 @@ beforeEach(() => {
     parts: [],
     partFails: new Map(),
     held: new Map(),
+    closed: new Map(),
+    batchDelay: 0,
+    batchOpen: new Map(),
+    batchPeak: new Map(),
     finished: [],
     finishGaps: [],
   });
@@ -173,6 +183,8 @@ beforeEach(() => {
       const one = /^\/uploads\/([^/]+)(\/finish)?$/.exec(tail);
       if (method === "GET" && one) {
         const id = one[1] as string;
+        const closed = server.closed.get(id);
+        if (closed) return json(200, view(id, 20 * MIB, [1, 2, 3], closed));
         if (!server.held.has(id)) return json(404, { error: "not_found" });
         return json(200, view(id, 20 * MIB, server.held.get(id) ?? []));
       }
@@ -190,6 +202,16 @@ beforeEach(() => {
         return json(201, { id: uuid(700 + server.finished.length), state: "received" });
       }
       if (method === "GET" && tail.startsWith("/batches/")) {
+        // Only a slow test counts, and only the drop it made (older tests' stores may still ask).
+        const slow = server.batchDelay > 0;
+        if (slow) {
+          const id = tail.slice(9);
+          const open = (server.batchOpen.get(id) ?? 0) + 1;
+          server.batchOpen.set(id, open);
+          server.batchPeak.set(id, Math.max(server.batchPeak.get(id) ?? 0, open));
+          await new Promise((r) => setTimeout(r, server.batchDelay));
+          server.batchOpen.set(id, open - 1);
+        }
         return json(200, {
           batch: {
             id: tail.slice(9),
@@ -563,6 +585,17 @@ describe("a drop of many files, and a big file in parts", () => {
     expect(screen.getByText("…ve 950 dosya daha")).toBeTruthy();
   }, 60_000);
 
+  it("a slow answer is never met by a second poll on top of it", async () => {
+    server.batchDelay = 120; // eight ticks of 15 ms fit in one answer
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek yavaş.pdf"));
+    await waitFor(() => expect(server.uploads).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 500));
+    const mine = (server.uploads[0] as (typeof server.uploads)[number]).batch;
+    expect(server.batchPeak.get(mine)).toBe(1);
+  });
+
   it("20 MiB goes in three parts; a part that fails twice is sent again, and the file is finished once", async () => {
     server.partFails.set(2, 2);
     const user = userEvent.setup();
@@ -627,6 +660,47 @@ describe("a drop of many files, and a big file in parts", () => {
     expect(localStorage.getItem("hq.uploads.v1")).toBe("[]");
     expect(screen.queryByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeNull();
   }, 30_000);
+
+  it.each(["kept", "seen"] as const)(
+    "a reload after the Brain closed the upload (%s) sends nothing again",
+    async (state) => {
+      const modified = Date.UTC(2026, 10, 4);
+      const id = uuid(560);
+      server.closed.set(id, { state, record_id: uuid(801) });
+      localStorage.setItem(
+        "hq.uploads.v1",
+        JSON.stringify([
+          {
+            slug: SLUG,
+            uploadId: id,
+            batch: uuid(904),
+            name: "Örnek bitti.bin",
+            path: "",
+            size: 20 * MIB,
+            lastModified: modified,
+            sha256: "12".repeat(32),
+            at: Date.now(),
+          },
+        ]),
+      );
+      const user = userEvent.setup();
+      mount();
+      expect(await screen.findByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeTruthy();
+      await user.upload(
+        screen.getByLabelText("Dosya seç"),
+        big("Örnek bitti.bin", 20 * MIB, modified),
+      );
+      await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"), {
+        timeout: 20_000,
+      });
+      expect(server.started).toHaveLength(0);
+      expect(server.parts).toHaveLength(0);
+      expect(server.finished).toHaveLength(0);
+      if (state === "seen") expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
+      else await waitFor(() => expect(stepsOf("Örnek bitti.bin")[0]).toBe("done"));
+    },
+    30_000,
+  );
 
   it("an upload the Brain no longer knows is dropped, and the file starts again", async () => {
     const modified = Date.UTC(2026, 10, 4);

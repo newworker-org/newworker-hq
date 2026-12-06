@@ -56,6 +56,14 @@ export type AccessKeys = JWTVerifyGetKey;
  * src/storage-keys.ts, and both refuse a key that is not plain before anything is written.
  * "pnpm file:keep" keeps files today; the upload route will use Platform.files.
  */
+/** A part whose body was shorter or longer than it was announced: nothing was kept. */
+export class WrongLength extends Error {
+  constructor(message = "The body is not as long as it was said to be.") {
+    super(message);
+    this.name = "WrongLength";
+  }
+}
+
 export interface FileStore {
   /**
    * Keeps `body`, which is `bytes` long, under `key`: whole or not at all. A body of another

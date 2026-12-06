@@ -594,6 +594,19 @@ export function createUploadStore(options: Options = {}) {
           rt.done = new Set(got.upload.done);
           return toParts(key);
         }
+        // The Brain already holds it: the finish worked and the page went away before it knew.
+        // Nothing is sent again.
+        const held = got.upload;
+        if (held.state === "kept" && held.record_id !== null) {
+          forget(rt.uploadId);
+          runtime.delete(key);
+          return patch(key, { phase: "kept", id: held.record_id });
+        }
+        if (held.state === "seen") {
+          forget(rt.uploadId);
+          runtime.delete(key);
+          return patch(key, { phase: "seen" });
+        }
       } catch (cause) {
         if (
           !(cause instanceof ApiFailure) ||
@@ -747,7 +760,19 @@ export function createUploadStore(options: Options = {}) {
     }
   }
 
+  // One ask at a time: a slow answer never lets the next tick pile a second one on it.
+  let polling = false;
   async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      await pollOnce();
+    } finally {
+      polling = false;
+    }
+  }
+
+  async function pollOnce() {
     if (Date.now() - changedAt > IDLE_MS) {
       stalled = true;
       emit();
@@ -780,6 +805,7 @@ export function createUploadStore(options: Options = {}) {
     }
   }
 
+  /** At most 20 pages of 500 lines: the lines past 10,000 of one drop are not followed. */
   async function allLines(slug: string, batch: string): Promise<FileLine[]> {
     const lines: FileLine[] = [];
     let after: string | undefined;

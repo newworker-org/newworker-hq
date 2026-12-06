@@ -5,7 +5,7 @@ import { makeZip } from "../test/zip.js";
 import { hashHere } from "./hash-core.js";
 import { sha256OfBlob } from "./sha256.js";
 import { type Source, sliceOf } from "./source.js";
-import { check, readZip } from "./zip.js";
+import { check, readZip, vet, type ZipMember } from "./zip.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const hex = (b: ArrayBuffer) =>
@@ -93,6 +93,50 @@ describe("reading a ZIP's central directory", () => {
       "Bu sıkıştırma türü açılmaz.",
       null,
     ]);
+  });
+
+  it("two entries that point at the same bytes are both refused, with words", async () => {
+    const zip = makeZip([
+      { name: "bir.txt", data: one, method: 0 },
+      { name: "iki.txt", data: one, method: 0 },
+      { name: "uc.txt", data: two, method: 0 },
+    ]);
+    const raw = new Uint8Array(await zip.arrayBuffer());
+    const dv = new DataView(raw.buffer);
+    // the second central entry's local header offset becomes the first's (the Fifield construction)
+    const entries: number[] = [];
+    for (let i = 0; i + 4 < raw.length; i++)
+      if (dv.getUint32(i, true) === 0x02014b50) entries.push(i);
+    dv.setUint32(
+      (entries[1] as number) + 42,
+      dv.getUint32((entries[0] as number) + 42, true),
+      true,
+    );
+    const members = await readZip(new Blob([raw]));
+    expect(check(members[0] as never)).toMatch(/aynı baytları/);
+    expect(check(members[1] as never)).toMatch(/aynı baytları/);
+    expect(check(members[2] as never)).toBeNull();
+  });
+
+  it("a member that runs past the end of the ZIP, or a total no ZIP of this size can hold, is refused", () => {
+    const m = (name: string, start: number, compressed: number, size: number): ZipMember => ({
+      name,
+      method: 8,
+      flags: 0,
+      crc: 0,
+      compressed,
+      size,
+      start,
+      modified: 0,
+    });
+    const past = [m("a", 90, 20, 20)];
+    vet(past, 100);
+    expect(check(past[0] as never)).toMatch(/Bozuk/);
+    // a 10 MiB ZIP may declare about 1000 MiB in all: 0.9 GiB fits, the third member does not
+    const GIB = 1024 * 1024 * 1024;
+    const big = [m("a", 0, 10, 0.4 * GIB), m("b", 10, 10, 0.4 * GIB), m("c", 20, 10, GIB)];
+    vet(big, 10 * 1024 * 1024);
+    expect(big.map((x) => check(x))).toEqual([null, null, expect.stringMatching(/Toplam/)]);
   });
 
   it("a member over 2 GB is not opened", () => {

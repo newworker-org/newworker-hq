@@ -432,6 +432,95 @@ describe("a file in parts", () => {
     expect((await req(me, "POST", `${x.slug}/uploads/${id}/finish`)).status).toBe(409);
   });
 
+  it("an archived Brain takes no part and no finish, but still lets an upload be aborted", async () => {
+    const x = await brain();
+    const file = content(9 * MIB, 11);
+    const upload = uploadStartReply.parse((await start(x.slug, randomUUID(), file)).json);
+    if (!("upload" in upload)) throw new Error("not started");
+    const id = upload.upload.id;
+    expect((await sendPart(x.slug, id, 1, file)).status).toBe(200);
+    expect((await sendPart(x.slug, id, 2, file)).status).toBe(200);
+    await asOwner("update brain set state = 'archived' where id = $1", [x.id]);
+    const late = await sendPart(x.slug, id, 2, file);
+    expect([late.status, apiError.parse(late.json).error]).toEqual([409, "brain_archived"]);
+    const done = await req(me, "POST", `${x.slug}/uploads/${id}/finish`);
+    expect([done.status, apiError.parse(done.json).error]).toEqual([409, "brain_archived"]);
+    const records = await asOwner<{ n: string }>(
+      "select count(*)::text as n from record where brain_id = $1",
+      [x.id],
+      true,
+    );
+    const tasks = await asOwner<{ n: string }>(
+      "select count(*)::text as n from task where brain_id = $1",
+      [x.id],
+      true,
+    );
+    expect([records[0]?.n, tasks[0]?.n, (await uploadRow(id))?.state]).toEqual([
+      "0",
+      "0",
+      "sending",
+    ]);
+    expect((await req(me, "POST", `${x.slug}/uploads/${id}/abort`)).status).toBe(200);
+  });
+
+  it("a name with NUL or a slash is a 400, never a 500, and a folder in a name is not a way round never-load", async () => {
+    const x = await brain();
+    const file = content(9 * MIB, 12);
+    const batch = randomUUID();
+    expect((await start(x.slug, batch, file, { name: "a\u0000b.bin" })).status).toBe(400);
+    expect((await start(x.slug, batch, file, { name: "Örnek/exam/x.pdf", path: "" })).status).toBe(
+      400,
+    );
+    expect((await start(x.slug, batch, file, { name: "a\\b.pdf", path: "" })).status).toBe(400);
+    const lines = await asOwner<{ n: string }>(
+      "select count(*)::text as n from upload where brain_id = $1",
+      [x.id],
+      true,
+    );
+    expect(lines[0]?.n).toBe("0");
+  });
+
+  it("a part whose body is short or long is 400 by its kind, and keeps nothing", async () => {
+    const x = await brain();
+    const file = content(9 * MIB, 13);
+    const upload = uploadStartReply.parse((await start(x.slug, randomUUID(), file)).json);
+    if (!("upload" in upload)) throw new Error("not started");
+    const id = upload.upload.id;
+    // The header says the right length; the body is a different one.
+    const short = await req(me, "PUT", `${x.slug}/uploads/${id}/parts/2`, {
+      body: file.subarray(0, MIB - 10),
+      length: false,
+      headers: { "content-length": String(MIB) },
+    }).catch((e: unknown) => ({ status: 500, error: String(e) }));
+    expect(short.status).toBe(400);
+    const got = uploadGetReply.parse((await req(me, "GET", `${x.slug}/uploads/${id}`)).json);
+    expect(got.upload.done).toEqual([]);
+    await req(me, "POST", `${x.slug}/uploads/${id}/abort`);
+  });
+
+  it("seen lines of a drop show the dropped file, with their own id and no old reason", async () => {
+    const x = await brain();
+    const batch = randomUUID();
+    const file = content(9 * MIB, 14);
+    const rec = await asOwner<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, bytes, sha256, storage_key, sensitivity, state, meta)
+       values ($1, 'file', 'upload', 'Örnek eski ad', $2, $3, $4, 3, 'parsed', '{"reason":"unreadable"}') returning id`,
+      [x.id, file.length, sha(file), `brains/${x.id}/raw/${sha(file)}`],
+      true,
+    );
+    expect((await start(x.slug, batch, file, { name: "yeni-ad-1.bin" })).status).toBe(200);
+    expect((await start(x.slug, batch, file, { name: "yeni-ad-2.bin" })).status).toBe(200);
+    const all = filesReply.parse((await req(me, "GET", `${x.slug}/files?batch=${batch}`)).json);
+    expect(all.files.map((f) => f.name)).toEqual(["yeni-ad-1.bin", "yeni-ad-2.bin"]);
+    expect(new Set(all.files.map((f) => f.id)).size).toBe(2);
+    expect(all.files.map((f) => f.id)).not.toContain(rec[0]?.id);
+    expect(all.files.every((f) => f.reason === undefined && !f.needs_you)).toBe(true);
+    const problems = filesReply.parse(
+      (await req(me, "GET", `${x.slug}/files?batch=${batch}&filter=problems`)).json,
+    );
+    expect(problems.files).toEqual([]);
+  });
+
   it("another Brain's upload id answers 404 on every call", async () => {
     const file = content(9 * MIB, 8);
     const upload = uploadStartReply.parse((await start(a.slug, randomUUID(), file)).json);

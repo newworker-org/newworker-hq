@@ -74,7 +74,7 @@ import { settledOf, viewOf } from "../data/uploads.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
-import type { Platform } from "../platform/types.js";
+import { type Platform, WrongLength } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
@@ -502,6 +502,9 @@ export function apiRoutes(platform: Platform, data: Data) {
     const asked = uploadStartBody.safeParse(raw);
     if (!asked.success || asked.data.bytes < 1) return badRequest(c);
     const body = asked.data;
+    // The contract's name rule lets NUL through, and a name is one segment: a slash would hide a
+    // listed folder from the never-load check.
+    if (control(body.name) || /[\\/]/.test(body.name)) return badRequest(c);
     const path = cleanPath(body.path);
     if (path === null) return badRequest(c);
     if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
@@ -583,6 +586,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (header === undefined) return c.json({ error: "length_required" }, 411);
     const found = await data.readUpload(brain.id, id);
     if (found === null) return notFound(c);
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
     const { upload } = found;
     if (upload.state !== "sending") return c.json({ error: "upload_closed" }, 409);
     if (!params.success || !/^\d+$/.test(header)) return badRequest(c);
@@ -609,7 +613,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     } catch (cause) {
       // A body that ends short or long: nothing was kept and no row is written. Anything else is
       // the store's own trouble, a 500 the screen sends again.
-      if (/length|too (few|many)|changed while|bytes/i.test(String(cause))) return badRequest(c);
+      if (cause instanceof WrongLength) return badRequest(c);
       throw cause;
     }
     await data.keepPart(brain.id, id, n, length, etag);
@@ -620,6 +624,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     const found = await uploadOf(c);
     if (found === null) return notFound(c);
     const { brain, upload } = found;
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
     const again = async (recordId: string | null) => {
       const state = recordId === null ? null : await data.recordState(brain.id, recordId);
       if (recordId === null || state === null) return c.json({ error: "upload_closed" }, 409);

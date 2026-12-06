@@ -15,7 +15,16 @@ import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
 import type { Team } from "../teams.js";
 import { remoteAccessKeys } from "./access-keys.js";
-import type { Assets, Cards, Clock, Crypto, DbPool, FileStore, Platform } from "./types.js";
+import {
+  type Assets,
+  type Cards,
+  type Clock,
+  type Crypto,
+  type DbPool,
+  type FileStore,
+  type Platform,
+  WrongLength,
+} from "./types.js";
 
 export const nodeClock: Clock = { now: () => new Date() };
 
@@ -201,7 +210,9 @@ export function folderStore(folder: string): FileStore {
       );
       const written = (await stat(temp)).size;
       if (written !== bytes) {
-        throw new Error(`The file changed while it was kept: ${written} bytes, not ${bytes}.`);
+        throw new WrongLength(
+          `The file changed while it was kept: ${written} bytes, not ${bytes}.`,
+        );
       }
       await rename(temp, join(dir, name));
       return hash.digest("hex");

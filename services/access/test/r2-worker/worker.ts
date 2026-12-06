@@ -28,6 +28,7 @@ async function parts(url: URL, env: Env): Promise<Response> {
   const { uploadId } = await store.startParts(key, claim);
   const etags: { n: number; etag: string }[] = [];
   const failed: string[] = [];
+  const names: string[] = [];
   for (const p of plan) {
     const sent = p.short ? p.bytes - 1 : p.bytes;
     try {
@@ -41,14 +42,25 @@ async function parts(url: URL, env: Env): Promise<Response> {
       etags.push({ n: p.n, etag });
     } catch (cause) {
       failed.push(cause instanceof Error ? cause.message : String(cause));
+      names.push(cause instanceof Error ? cause.name : "");
     }
   }
   out.failed = failed;
+  out.names = names;
   if (url.searchParams.get("abort")) {
     await store.abortParts(key, uploadId);
     await store.abortParts(key, uploadId); // twice is fine
   } else {
     await store.finishParts(key, uploadId, etags);
+    if (url.searchParams.get("abortAfter")) {
+      // Aborting an upload that is complete, or gone: R2's own words for it must be let through.
+      try {
+        await store.abortParts(key, uploadId);
+        out.abortAfter = "ok";
+      } catch (cause) {
+        out.abortAfter = cause instanceof Error ? cause.message : String(cause);
+      }
+    }
   }
   const head = await env.FILES.head(key);
   out.size = await store.size(key);

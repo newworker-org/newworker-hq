@@ -11,7 +11,16 @@ import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
 import type { Team } from "../teams.js";
 import { remoteAccessKeys } from "./access-keys.js";
-import type { Assets, Clock, Crypto, DbClient, DbPool, FileStore, Platform } from "./types.js";
+import {
+  type Assets,
+  type Clock,
+  type Crypto,
+  type DbClient,
+  type DbPool,
+  type FileStore,
+  type Platform,
+  WrongLength,
+} from "./types.js";
 
 /** The parts of the Hyperdrive binding we use. */
 export type HyperdriveBinding = { connectionString: string };
@@ -98,10 +107,28 @@ export function r2Store(
       if (!Number.isSafeInteger(bytes) || bytes < 0) {
         throw new Error("The length of a kept file must be a whole number of bytes.");
       }
-      const part = await bucket
-        .resumeMultipartUpload(key, uploadId)
-        .uploadPart(n, body.pipeThrough(fixedLength(bytes)));
-      return { etag: part.etag };
+      // The count is ours, so a wrong length is told from any other store failure by what the
+      // body did (ended, or went past), never by the words of an error.
+      let seen = 0;
+      let ended = false;
+      const counter = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          seen += chunk.byteLength;
+          controller.enqueue(chunk);
+        },
+        flush() {
+          ended = true;
+        },
+      });
+      try {
+        const part = await bucket
+          .resumeMultipartUpload(key, uploadId)
+          .uploadPart(n, body.pipeThrough(counter).pipeThrough(fixedLength(bytes)));
+        return { etag: part.etag };
+      } catch (cause) {
+        if (seen > bytes || (ended && seen !== bytes)) throw new WrongLength();
+        throw cause;
+      }
     },
     async finishParts(key, uploadId, parts) {
       plain(key);

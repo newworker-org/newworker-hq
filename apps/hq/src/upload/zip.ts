@@ -18,7 +18,14 @@ export type ZipMember = {
   start: number;
   /** The member's own date, in milliseconds since 1970. */
   modified: number;
+  /** Set by readZip when the directory as a whole shows the member cannot be trusted: the words. */
+  bad?: string;
 };
+
+/** The sum of the sizes a ZIP may declare is at most this many times the ZIP's own size... */
+const MAX_EXPANSION = 100;
+/** ...and never more than this many bytes in all (a ZIP of the 2 GiB limit, times a few). */
+const MAX_TOTAL = 16 * 1024 * 1024 * 1024;
 
 /** Why a member is not opened, in words. */
 export type NotOpened = { name: string; why: string };
@@ -143,11 +150,45 @@ export async function readZip(zip: Blob): Promise<ZipMember[]> {
       modified: dosTime(date, time),
     });
   }
+  vet(members, zip.size);
   return members;
+}
+
+/**
+ * The directory may lie. A member whose bytes run past the file, or share bytes with another
+ * member (the overlapping-members ZIP: a few MB that lists terabytes), is marked bad, and so is
+ * every member after the declared sizes together pass what a ZIP of this size can honestly hold.
+ */
+export function vet(members: ZipMember[], zipSize: number): void {
+  const bytes = members.filter((m) => m.compressed > 0);
+  for (const m of bytes) {
+    if (m.start + m.compressed > zipSize) m.bad = "Bozuk, açılmadı.";
+  }
+  const byStart = [...bytes].sort((x, y) => x.start - y.start);
+  let end = 0;
+  let last: ZipMember | undefined;
+  for (const m of byStart) {
+    if (last !== undefined && m.start < end) {
+      m.bad = "Başka bir dosyayla aynı baytları paylaşıyor, açılmadı.";
+      last.bad = m.bad;
+    }
+    if (m.start + m.compressed > end) {
+      end = m.start + m.compressed;
+      last = m;
+    }
+  }
+  const ceiling = Math.min(zipSize * MAX_EXPANSION, MAX_TOTAL);
+  let total = 0;
+  for (const m of members) {
+    if (m.bad !== undefined) continue;
+    total += m.size;
+    if (total > ceiling) m.bad = "Toplam boyut ZIP'in boyuna göre çok büyük, açılmadı.";
+  }
 }
 
 /** A member that can be opened as it is, or the words for why not. */
 export function check(member: ZipMember): string | null {
+  if (member.bad !== undefined) return member.bad;
   const parts = member.name.replace(/\\/g, "/").split("/");
   // biome-ignore lint/suspicious/noControlCharactersInRegex: a name with a control character is refused
   if (/[\u0000-\u001f\u007f]/.test(member.name)) return "Adında geçersiz bir işaret var.";
@@ -158,7 +199,6 @@ export function check(member: ZipMember): string | null {
   if (member.method !== 0 && member.method !== 8) return "Bu sıkıştırma türü açılmaz.";
   if (/\.zip$/i.test(member.name)) return "ZIP içinde ZIP açılmaz.";
   if (member.size > MAX_FILE_BYTES) return "2 GB'tan büyük, açılmadı.";
-  if (member.start + member.compressed < member.start) return "Bozuk, açılmadı.";
   return null;
 }
 

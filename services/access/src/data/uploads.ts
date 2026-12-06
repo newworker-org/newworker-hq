@@ -508,17 +508,21 @@ export async function dropLines(
           [brainId, batchId],
         )
       ).length > 0;
-    const problems = `(u.state in ('refused', 'failed', 'aborted') or r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
+    // A seen line is this drop's own file: it takes the earlier record's state, and nothing else
+    // of it (not its id, reason, claims or waiting), so two seen lines never share an id.
+    const problems = `(u.state in ('refused', 'failed', 'aborted')
+                      or (u.state <> 'seen' and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
     const recordProblems = `(r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
     const rows = hasUploads
       ? await tx.query<LineRow>(
-          `select coalesce(r.id, u.id) as id, u.id as upload_id,
-                  coalesce(r.title, u.name) as name,
+          `select case when u.state = 'seen' then u.id else coalesce(r.id, u.id) end as id,
+                  u.id as upload_id,
+                  coalesce(u.name, r.title) as name,
                   coalesce(r.state, ${STATE_OF_UPLOAD}) as state,
                   coalesce(r.doc_kind, u.doc_kind) as doc_kind,
-                  case when r.id is null then 0 else ${CLAIMS} end as claims,
-                  case when r.id is null then false else ${NEEDS_YOU} end as needs_you,
-                  coalesce(u.reason, r.meta ->> 'reason') as reason,
+                  case when r.id is null or u.state = 'seen' then 0 else ${CLAIMS} end as claims,
+                  case when r.id is null or u.state = 'seen' then false else ${NEEDS_YOU} end as needs_you,
+                  case when u.state = 'seen' then null else coalesce(u.reason, r.meta ->> 'reason') end as reason,
                   coalesce(r.bytes, u.bytes)::text as bytes, r.pages, r.summary,
                   u.made_at::text as made_key, u.id::text as sort_id
              from upload u
@@ -526,7 +530,7 @@ export async function dropLines(
             where u.brain_id = $1 and u.batch_id = $2
               and ($3::timestamptz is null or (u.made_at, u.id) > ($3::timestamptz, $4::uuid))
               and (case $5 when 'problems' then ${problems}
-                           when 'waiting' then (r.id is not null and ${NEEDS_YOU})
+                           when 'waiting' then (r.id is not null and u.state <> 'seen' and ${NEEDS_YOU})
                            else true end)
             order by u.made_at, u.id
             limit $6`,
