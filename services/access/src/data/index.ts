@@ -411,7 +411,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     makeBrain: (input: NewBrainRow) => work(pool, (tx) => makeBrain(tx, input)),
 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
-    brainMap: (slug: string) => work(pool, (tx) => brainMapOf(tx, slug)),
+    brainMap: (slug: string, perArea: number) => work(pool, (tx) => brainMapOf(tx, slug, perArea)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
     // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
     sheets: {
