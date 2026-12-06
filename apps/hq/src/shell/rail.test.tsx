@@ -270,8 +270,22 @@ describe("the rail", () => {
     open("/", signedIn);
     await headingIs("Örnek Şirket");
     expect(rail().querySelectorAll("[data-team]")).toHaveLength(0);
-    expect(list().getByRole("link", { name: "Örnek Tekstil" })).toBeTruthy();
+    expect(
+      within(screen.getByRole("navigation", { name: "Sabitler" })).getByRole("link", {
+        name: "Örnek Tekstil",
+      }),
+    ).toBeTruthy();
     // No divider before the pins when there is nothing above them.
     expect(rail().querySelector("li[role=presentation]")).toBeNull();
+  });
+
+  it("with nothing to list, the slim rail is only the chevron and the open one says so in one line", async () => {
+    BUILT.teams = false;
+    const { user } = open("/", signedIn);
+    await headingIs("Örnek Şirket");
+    expect(rail().querySelectorAll("li")).toHaveLength(0);
+    expect(within(rail()).getByRole("navigation", { name: "Sabitler" })).toBeTruthy();
+    await user.click(within(rail()).getByRole("button", { name: "Genişlet" }));
+    expect(await within(rail()).findByText("Sabitlenmiş bir şey yok.")).toBeTruthy();
   });
 });
