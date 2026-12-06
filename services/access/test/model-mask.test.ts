@@ -520,6 +520,101 @@ describe("maskRequest: an assistant turn with citations sent back", () => {
   });
 });
 
+describe("unmaskReply: one value written two ways, cited", () => {
+  const cited = (out: string[], back: Map<string, string>, k: number, source: string) => {
+    const answer = reply("m", {}, "Örnek.");
+    (answer.content[0] as unknown as { citations: Citation[] }).citations = [
+      {
+        type: "search_result_location",
+        search_result_index: 0,
+        source,
+        start_block_index: k,
+        end_block_index: k + 1,
+        cited_text: out[k] as string,
+      },
+    ];
+    return (unmaskReply(answer, back).content[0] as unknown as { citations: Citation[] })
+      .citations[0] as Citation;
+  };
+
+  it("gets each cited block back as it was, though the placeholder is shared", () => {
+    const body =
+      "Ödeme yapılan banka hesabının numarası TR14 0000 0001 2345\n6789 0123 45 olarak yazıldı. " +
+      "Örnek Can bu sabah aradı ve numarası 05281234567 olarak not edildi bugün.";
+    const sent = sendPassages([
+      {
+        id: "pid-two",
+        recordId: "rec",
+        recordTitle: "Örnek belge.pdf",
+        recordDate: "2026-05-04",
+        body,
+        anchors: ["a"],
+        score: 1,
+      },
+    ]);
+    const p = sent[0];
+    if (!p) throw new Error("no passage");
+    const { request, back } = maskRequest(
+      base({
+        system: `Hesap ${IBAN}, telefon ${PHONE}.`,
+        messages: [{ role: "user", content: [searchResultBlock(p)] }],
+      }),
+    );
+    expect(request.system).toBe("Hesap [[iban-1]], telefon [[phone-1]].");
+    const out = (
+      (request.messages[0]?.content ?? []) as unknown as { content: { text: string }[] }[]
+    )[0]?.content.map((b) => b.text) as string[];
+    expect(out.join(" ")).toContain("[[iban-1]]");
+    expect(out.join(" ")).toContain("[[phone-1]]");
+    expect([...back.keys()].sort()).toEqual(["[[iban-1]]", "[[phone-1]]"]);
+    let checked = 0;
+    out.forEach((text, k) => {
+      if (!/\[\[/.test(text)) return;
+      const q = citedQuote(sent, cited(out, back, k, sourceOf(p)));
+      expect(q, text).toMatchObject({ ok: true });
+      checked++;
+    });
+    expect(checked).toBe(2);
+  });
+
+  it("every block of the sample passage that held a value is found in its citation", () => {
+    const folder = resolve(dirname(fileURLToPath(import.meta.url)), "../../../eval/pii");
+    const samples = (
+      JSON.parse(readFileSync(join(folder, "samples.ornek.json"), "utf8")) as {
+        note: string;
+        text: string;
+        spans: unknown[];
+      }[]
+    ).filter((x) => x.note.startsWith("Örnek") && x.spans.length > 0);
+    const sent = sendPassages([
+      {
+        id: "pid-all",
+        recordId: "rec",
+        recordTitle: "Örnek belge.pdf",
+        recordDate: "2026-05-04",
+        body: samples.map((x) => x.text).join("\n"),
+        anchors: ["a"],
+        score: 1,
+      },
+    ]);
+    const p = sent[0];
+    if (!p) throw new Error("no passage");
+    const { request, back } = maskRequest(
+      base({ messages: [{ role: "user", content: [searchResultBlock(p)] }] }),
+    );
+    const out = (
+      (request.messages[0]?.content ?? []) as unknown as { content: { text: string }[] }[]
+    )[0]?.content.map((b) => b.text) as string[];
+    let checked = 0;
+    out.forEach((text, k) => {
+      if (!/\[\[/.test(text)) return;
+      expect(citedQuote(sent, cited(out, back, k, sourceOf(p))), text).toMatchObject({ ok: true });
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(20);
+  });
+});
+
 describe("the cards' own instructions", () => {
   it("hold no identifier, so they need no masking", () => {
     const folder = resolve(dirname(fileURLToPath(import.meta.url)), "../../../workers");

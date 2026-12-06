@@ -176,9 +176,20 @@ const KINDS = PII_PLACEHOLDER.source.slice(
 const STAND_IN = `\\[\\[${KINDS}-([1-9][0-9]{0,3})\\+([1-9][0-9]{0,3})\\]\\]`;
 const standIn = (placeholder: string, m: number) => `${placeholder.slice(0, -2)}+${m}]]`;
 
+/**
+ * What one call sent, to put back in its reply: each placeholder and stand-in to its text, and
+ * (`texts`) each masked text that holds one to the text it was. One value written in two ways
+ * (whole and wrapped, spaced and compact) has one placeholder, put back as the first way met; a
+ * cited text is the provider's copy of what we sent, so it gets back each text as it was, letter
+ * for letter, and code finds it in the passage.
+ */
+export class MaskBack extends Map<string, string> {
+  readonly texts = new Map<string, string>();
+}
+
 export function maskRequest(request: ModelRequest): {
   request: ModelRequest;
-  back: Map<string, string>;
+  back: MaskBack;
 } {
   // First pass: the placeholders the text already holds, whose numbers are never used.
   const written = new Map<string, Set<number>>();
@@ -196,7 +207,7 @@ export function maskRequest(request: ModelRequest): {
     return texts;
   });
 
-  const back = new Map<string, string>();
+  const back = new MaskBack();
   const placeholderOf = new Map<string, string>(); // `${kind}\u0000${compact value}` -> placeholder
   const last = new Map<PiiKind, number>();
   const next = (kind: PiiKind): number => {
@@ -265,10 +276,12 @@ export function maskRequest(request: ModelRequest): {
     const tail: ({ placeholder: string; cutFrom: number; cutTo: number } | undefined)[] = texts.map(
       () => undefined,
     );
+    const reach = texts.map((text, k) => (starts[k] as number) + text.length);
     for (const f of found) {
       const placeholder = placeholderFor(f.kind, joined.slice(f.start, f.end));
       const first = owner(f.start);
       const last = owner(f.end - 1);
+      reach[first] = Math.max(reach[first] as number, f.end);
       for (let k = first; k <= last; k++) {
         const text = texts[k] as string;
         const base = starts[k] as number;
@@ -280,7 +293,7 @@ export function maskRequest(request: ModelRequest): {
         from[k] = Math.max(from[k] as number, cutTo);
       }
     }
-    return texts.map((text, k) => {
+    const sent = texts.map((text, k) => {
       const out = (parts[k] as string[]).join("") + text.slice(from[k]);
       const cut = tail[k];
       // Nothing but white space is left: the block held only a piece of a value. A text that
@@ -291,6 +304,14 @@ export function maskRequest(request: ModelRequest): {
         text.slice(0, cut.cutFrom) + standInFor(cut.placeholder, piece) + text.slice(cut.cutTo)
       );
     });
+    sent.forEach((out, k) => {
+      if (out !== texts[k] && new RegExp(`${PII_PLACEHOLDER.source}|${STAND_IN}`).test(out)) {
+        // As it was, with each value that starts in it whole (the placeholder stands for it all).
+        const was = joined.slice(starts[k], reach[k]);
+        if (!back.texts.has(out)) back.texts.set(out, was);
+      }
+    });
+    return sent;
   };
 
   return { request: mapRequest(request, mask), back };
@@ -308,15 +329,36 @@ export function unmaskReply(reply: ModelReply, back: Map<string, string>): Model
     `(${PII_PLACEHOLDER.source})((?:[${WS_CHARS}]*\\[\\[\\2-\\3\\+[1-9][0-9]{0,3}\\]\\])+)`,
     "g",
   );
+  const collapse = (text: string) =>
+    text.replace(run, (whole, placeholder: string, _k, _n, rest: string) =>
+      [...rest.matchAll(new RegExp(STAND_IN, "g"))].every((m) => back.has(m[0]))
+        ? placeholder
+        : whole,
+    );
   const putAll = (text: string) =>
-    text
-      .replace(run, (whole, placeholder: string, _k, _n, rest: string) =>
-        [...rest.matchAll(new RegExp(STAND_IN, "g"))].every((m) => back.has(m[0]))
-          ? placeholder
-          : whole,
-      )
+    collapse(text)
       .replace(new RegExp(STAND_IN, "g"), (whole) => back.get(whole) ?? whole)
       .replace(new RegExp(PII_PLACEHOLDER), (whole) => back.get(whole) ?? whole);
+  // A cited text: each whole text we sent masked goes back to the text it was, longest first, in
+  // one pass; what is left is put back as any text is.
+  const texts = back instanceof MaskBack ? [...back.texts.keys()] : [];
+  texts.sort((a, b) => b.length - a.length);
+  const sentText =
+    texts.length === 0
+      ? null
+      : new RegExp(texts.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  const putCited = (whole: string) => {
+    if (sentText === null) return putAll(whole);
+    const text = collapse(whole);
+    const pieces: string[] = [];
+    let at = 0;
+    for (const m of text.matchAll(sentText)) {
+      pieces.push(putAll(text.slice(at, m.index)), (back as MaskBack).texts.get(m[0]) as string);
+      at = m.index + m[0].length;
+    }
+    pieces.push(putAll(text.slice(at)));
+    return pieces.join("");
+  };
   const out = structuredClone(reply) as unknown as Obj;
   if (Array.isArray(out.content)) {
     out.content = out.content.map((block) => {
@@ -326,7 +368,7 @@ export function unmaskReply(reply: ModelReply, back: Map<string, string>): Model
         const citations = Array.isArray(block.citations)
           ? block.citations.map((c) =>
               isObj(c) && typeof c.cited_text === "string"
-                ? { ...c, cited_text: putAll(c.cited_text) }
+                ? { ...c, cited_text: putCited(c.cited_text) }
                 : c,
             )
           : block.citations;
