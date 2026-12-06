@@ -15,7 +15,8 @@ export const WAIT_FRESH_MS = 10 * 60_000;
 /** The most steps one pass reads: the feed keeps 200, so this is never the limit in use. */
 const LOOK = 500;
 
-export type Wait = { running: boolean; reason: WaitReason | "offline" | null };
+/** `until` is the first moment (ms) the answer can change by itself, or null when only a new step can. */
+export type Wait = { running: boolean; reason: WaitReason | "offline" | null; until: number | null };
 
 /** A step the loop wrote to say a task waits. Only these three reasons count. */
 export function isWaitNote(step: LiveStep): boolean {
@@ -36,9 +37,11 @@ const young = (step: LiveStep, now: number, ms: number) => now - new Date(step.a
  * too old to say anything.
  */
 export function waitOf(steps: readonly LiveStep[], now: number, failed: unknown = null): Wait {
-  if (failed !== null && failed !== undefined) return { running: false, reason: "offline" };
+  if (failed !== null && failed !== undefined) return { running: false, reason: "offline", until: null };
   let running = false;
   let reason: WaitReason | null = null;
+  let workedAt = 0;
+  let noteAt = 0;
   let decided = false;
   for (let i = 0; i < steps.length && i < LOOK; i++) {
     const step = steps[i] as LiveStep;
@@ -46,16 +49,24 @@ export function waitOf(steps: readonly LiveStep[], now: number, failed: unknown 
     if (isWaitNote(step)) {
       if (!decided) {
         reason = step.reason as WaitReason;
+        noteAt = new Date(step.at).getTime();
         decided = true;
       }
       continue;
     }
-    if (!running && young(step, now, RUNNING_MS)) running = true;
+    if (young(step, now, RUNNING_MS)) {
+      running = true;
+      workedAt = Math.max(workedAt, new Date(step.at).getTime());
+    }
     if (step.kind === "model" && step.state === "ok") decided = true;
     if (decided && !young(step, now, RUNNING_MS)) break;
     if (running && decided) break;
   }
-  return { running, reason };
+  // The answer changes when the newest working step ages out, or when the reason's note does.
+  const ends = [running ? workedAt + RUNNING_MS : null, reason ? noteAt + WAIT_FRESH_MS : null].filter(
+    (n): n is number => n !== null,
+  );
+  return { running, reason, until: ends.length ? Math.min(...ends) : null };
 }
 
 /** Whether a Brain is working: a step of that Brain, younger than RUNNING_MS, that is not a wait note. */
@@ -68,28 +79,38 @@ export function brainWorking(steps: readonly LiveStep[], slug: string, now: numb
 }
 
 /**
- * The feed's answer for the whole frame, or for one Brain. `now` ticks only when something fresh would
- * age out, so a quiet page does not render by the second.
+ * The feed's answer for the whole frame, or for one Brain. `slug` picks the steps that decide working;
+ * `reasonSlug` (default the same) picks the Brain whose note names the reason. One timer, armed for the
+ * first moment the answer can change, so a quiet page does not render by the second.
  */
-export function useWait(slug?: string): Wait {
+export function useWait(slug?: string, reasonSlug: string | undefined = slug): Wait {
   const { steps, failed } = useLiveState();
   const [now, setNow] = useState(() => Date.now());
-  const mine = useMemo(
-    () => (slug === undefined ? steps : steps?.filter((s) => s.brain_slug === slug)),
-    [steps, slug],
-  );
-  const newest = mine?.[0] ? new Date(mine[0].at).getTime() : null;
+  const answer = useMemo(() => {
+    const of = (s: string | undefined) =>
+      s === undefined ? steps : steps?.filter((x) => x.brain_slug === s);
+    const working = waitOf(of(slug) ?? [], now, failed);
+    if (reasonSlug === slug) return working;
+    const named = waitOf(of(reasonSlug) ?? [], now, failed);
+    const ends = [working.until, named.until].filter((n): n is number => n !== null);
+    return {
+      running: working.running,
+      reason: failed ? "offline" : named.reason,
+      until: ends.length ? Math.min(...ends) : null,
+    } satisfies Wait;
+  }, [steps, slug, reasonSlug, now, failed]);
+  const until = answer.until;
   useEffect(() => {
     // A new step arrives on a stale clock: take the real time once. A fresh clock does not loop.
     if (Date.now() - now > 1000) setNow(Date.now());
-    if (newest === null) return;
-    const left = [RUNNING_MS, WAIT_FRESH_MS]
-      .map((ms) => newest + ms - Date.now())
-      .filter((n) => n > 0)
-      .sort((a, b) => a - b)[0];
-    if (left === undefined) return;
+    if (until === null) return;
+    const left = until - Date.now();
+    if (left <= 0) {
+      setNow(Date.now());
+      return;
+    }
     const timer = setTimeout(() => setNow(Date.now()), left + 50);
     return () => clearTimeout(timer);
-  }, [newest, now]);
-  return useMemo(() => waitOf(mine ?? [], now, failed), [mine, now, failed]);
+  }, [until, now]);
+  return answer;
 }

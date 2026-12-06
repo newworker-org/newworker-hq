@@ -8,7 +8,7 @@ import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { Deck } from "./Deck.js";
 import type { LiveStep } from "./liveFeed.js";
-import { brainWorking, isWaitNote, waitOf } from "./wait.js";
+import { brainWorking, isWaitNote, WAIT_FRESH_MS, waitOf } from "./wait.js";
 
 const NOW = new Date(2026, 10, 27, 14, 30, 0).getTime();
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -31,18 +31,18 @@ const work = (ms: number, rest: Record<string, unknown> = {}) => make({ at: ago(
 
 describe("waitOf", () => {
   it("a fresh step that is not a note is working, with no reason", () => {
-    expect(waitOf([work(2000)], NOW, null)).toEqual({ running: true, reason: null });
+    expect(waitOf([work(2000)], NOW, null)).toMatchObject({ running: true, reason: null });
   });
 
   it("only a wait note: not working, and its reason", () => {
     const only = [note(2000, "cap")];
     expect(isWaitNote(only[0] as LiveStep)).toBe(true);
-    expect(waitOf(only, NOW, null)).toEqual({ running: false, reason: "cap" });
+    expect(waitOf(only, NOW, null)).toMatchObject({ running: false, reason: "cap" });
   });
 
   it("a model step that answered after the note takes the reason away", () => {
     const steps = [work(30_000, { kind: "model", state: "ok" }), note(60_000)];
-    expect(waitOf(steps, NOW, null)).toEqual({ running: false, reason: null });
+    expect(waitOf(steps, NOW, null)).toMatchObject({ running: false, reason: null });
   });
 
   it("the newest note names the reason when a model has not answered since", () => {
@@ -52,7 +52,7 @@ describe("waitOf", () => {
   });
 
   it("a note older than ten minutes names nothing", () => {
-    expect(waitOf([note(11 * 60_000)], NOW, null)).toEqual({ running: false, reason: null });
+    expect(waitOf([note(11 * 60_000)], NOW, null)).toMatchObject({ running: false, reason: null });
   });
 
   it("a note with another reason, or a skipped step that is not a note, is not a wait note", () => {
@@ -71,8 +71,16 @@ describe("waitOf", () => {
     expect(brainWorking(steps, "ornek-b", NOW)).toBe(true);
   });
 
+  it("until is the first moment the answer can change: the working step's, or the note's", () => {
+    const w = work(2000);
+    const n = note(1000);
+    expect(waitOf([n, w], NOW, null).until).toBe(NOW - 2000 + 15_000);
+    expect(waitOf([note(1000)], NOW, null).until).toBe(NOW - 1000 + WAIT_FRESH_MS);
+    expect(waitOf([], NOW, null).until).toBeNull();
+  });
+
   it("a lost feed is offline, over everything, and nothing blinks", () => {
-    expect(waitOf([work(1000), note(2000)], NOW, "network")).toEqual({
+    expect(waitOf([work(1000), note(2000)], NOW, "network")).toMatchObject({
       running: false,
       reason: "offline",
     });
