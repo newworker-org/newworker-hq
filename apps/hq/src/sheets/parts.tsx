@@ -3,6 +3,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { Asked } from "../api/queries.js";
 import { Failed, Loading, Unready } from "../ui/states.js";
+import { markSpans, type Span } from "./pii.js";
 import type { ClaimTrust } from "./types.js";
 import { FIRST_ROWS, TRUST_WORD, WORDS } from "./words.js";
 
@@ -41,7 +42,16 @@ export function overflows(el: { scrollHeight: number; clientHeight: number }): b
  * "Tümünü oku" is drawn only when the text really is taller than three lines: it is measured after
  * the layout, when the panel is resized and when the fonts arrive, never guessed from the letters.
  */
-export function Cut({ text, className = "" }: { text: string; className?: string }) {
+export function Cut({
+  text,
+  className = "",
+  spans,
+}: {
+  text: string;
+  className?: string;
+  /** Spans of personal data in `text`, by code point. */
+  spans?: readonly Span[];
+}) {
   const [all, setAll] = useState(false);
   const [over, setOver] = useState(false);
   const box = useRef<HTMLParagraphElement>(null);
@@ -63,7 +73,7 @@ export function Cut({ text, className = "" }: { text: string; className?: string
         data-cut={over && !all ? "" : undefined}
         className={`whitespace-pre-line break-words ${all ? "" : "line-clamp-3"} ${className}`}
       >
-        {text}
+        <Marked text={text} spans={spans} />
       </p>
       {(over || all) && (
         <button
@@ -105,6 +115,27 @@ export function Fold<T>({
         </button>
       )}
     </div>
+  );
+}
+
+/** A text with its personal data marked: a grey ground and a grey underline, no new colour. */
+export function Marked({ text, spans }: { text: string; spans?: readonly Span[] }) {
+  if (spans === undefined || spans.length === 0) return <>{text}</>;
+  let at = 0;
+  return (
+    <>
+      {markSpans(text, spans).map((piece) => {
+        const key = at;
+        at += piece.text.length;
+        return piece.marked ? (
+          <mark key={key} className="bg-grey-2 text-paper underline decoration-grey-5">
+            {piece.text}
+          </mark>
+        ) : (
+          <span key={key}>{piece.text}</span>
+        );
+      })}
+    </>
   );
 }
 

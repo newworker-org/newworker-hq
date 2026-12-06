@@ -31,6 +31,7 @@ import {
   filesReply,
   LIVE_CURSOR,
   liveReply,
+  mapReply,
   type markBody,
   markReply,
   meReply,
@@ -66,7 +67,7 @@ import {
   uploadStartReply,
 } from "@hq/contracts";
 import type { z } from "zod";
-import { mapReply } from "../map/types.js";
+import { HUBS_PER_AREA } from "../map/summarise.js";
 
 /**
  * A code from the contract, or one of our own three:
@@ -224,11 +225,11 @@ export const api = {
     brainSlug(slug);
     return ask(startersReply, `/brains/${slug}/starters`);
   },
-  // The Map: areas, things, ties and holes (page 5a, task 1). Its shape is local until the
-  // contract has it (map/types.ts).
+  // The Map: areas, things, ties and holes. It asks for at most HUBS_PER_AREA things of each
+  // area; the server sums the rest (the contract's rest and rest_ties).
   map: async (slug: string) => {
     brainSlug(slug);
-    return ask(mapReply, `/brains/${slug}/map`);
+    return ask(mapReply, `/brains/${slug}/map?per_area=${HUBS_PER_AREA}`);
   },
   // The company card and the phase, for the Brain bar (page 5a, task 1).
   card: async (slug: string) => {

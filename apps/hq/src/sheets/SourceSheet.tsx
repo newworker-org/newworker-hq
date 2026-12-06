@@ -4,7 +4,7 @@
 import { recordQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
 import { usePanel } from "../shell/panel.js";
-import { Fold, label, TrustMark, Waiting } from "./parts.js";
+import { Fold, label, Marked, TrustMark, Waiting } from "./parts.js";
 import { dayWords, RECORD_STATE_WORD, WORDS } from "./words.js";
 
 export function SourceSheet({ slug, id }: { slug: string; id: string }) {
@@ -70,6 +70,9 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
 
       <section aria-label={WORDS.pages} className="grid gap-3 border-t border-grey-2 pt-3">
         <h4 className={label}>{WORDS.pages}</h4>
+        {record.pages.some((p) => p.pii !== undefined && p.pii.length > 0) && (
+          <p className="text-num text-grey-5">{WORDS.personal}</p>
+        )}
         {record.pages.length === 0 && <p className="text-name text-grey-6">{WORDS.noText}</p>}
         {record.pages.map((p, i) => (
           <div
@@ -83,7 +86,7 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
               <span className="num text-grey-5">{WORDS.page(p.page, p.page_last)}</span>
             )}
             <p className="text-[15px] leading-[1.6] whitespace-pre-wrap break-words text-grey-6">
-              {p.text}
+              <Marked text={p.text} spans={p.pii} />
             </p>
           </div>
         ))}

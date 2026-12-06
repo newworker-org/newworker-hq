@@ -11,6 +11,7 @@ import { brainQuery, clashGroupQuery, useAsked } from "../api/queries.js";
 import { button, H1, middle, useTitle } from "../ui/bits.js";
 import { Failed, Loading } from "../ui/states.js";
 import { ClashGroup } from "./ClashGroup.js";
+import { useHeldKeys } from "./hold.js";
 import { Item, LEAVE_MS } from "./Item.js";
 import type { ClashGroupData, QueueLine, QueuePage } from "./types.js";
 import { FILTER_WORD, heading, KIND_FILTERS, type KindFilter, refusal, W } from "./words.js";
@@ -124,6 +125,8 @@ export function Bekleyen({ brain }: { brain?: string }) {
   // Lines the person decided in this visit: they leave (180 ms) and are then kept out of the list.
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  // The service's total as read again after a decision (the first page, quietRefresh).
+  const [latest, setLatest] = useState<{ key: string; total: number; at: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [hot, setHot] = useState<string | null>(null);
@@ -224,11 +227,14 @@ export function Bekleyen({ brain }: { brain?: string }) {
         const params = (now.current.list.data?.pageParams ?? [null]) as Cursor[];
         const before = now.current.lines.map((l) => l.id);
         const fresh = new Set<string>();
+        let firstTotal: number | undefined;
         for (const at of params) {
           const page = await readPage(slug, kind, at);
+          if (at === params[0]) firstTotal = page.total;
           for (const l of page.items) fresh.add(l.id);
         }
         if (key !== now.current.key) return;
+        if (firstTotal !== undefined) setLatest({ key, total: firstTotal, at: Date.now() });
         const closed = before.filter((id) => !fresh.has(id) && !now.current.leaving.has(id));
         if (closed.length > 0) setGone((g) => new Set([...g, ...closed]));
       } while (state.again);
@@ -327,6 +333,30 @@ export function Bekleyen({ brain }: { brain?: string }) {
     0,
   );
   const more = list.hasNextPage;
+  // The service's own number for this list: the first page, or the newer read after a decision.
+  // Only what is still held in the browser (not yet sent, or sending) is taken off, counted once
+  // from the hold set: a held group by its full size as the service gave it, a held line by one.
+  const heldKeys = useHeldKeys();
+  const firstTotal = list.data?.pages[0]?.total;
+  const serviceTotal =
+    latest !== null && latest.key === filterKey && latest.at > (list.dataUpdatedAt ?? 0)
+      ? latest.total
+      : firstTotal;
+  let heldLines = 0;
+  if (serviceTotal !== undefined && heldKeys.size > 0) {
+    const inGroup = new Set<string>();
+    for (const [gid, data] of groups) {
+      if (!heldKeys.has(`group:${gid}`)) continue;
+      const mine = lines.filter((l) => l.group_id === gid);
+      if (mine.length === 0) continue;
+      for (const l of mine) inGroup.add(l.id);
+      heldLines += data?.group.open ?? mine.length;
+    }
+    for (const l of lines) {
+      if (!inGroup.has(l.id) && heldKeys.has(`item:${l.id}`)) heldLines += 1;
+    }
+  }
+  const total = serviceTotal === undefined ? undefined : Math.max(0, serviceTotal - heldLines);
   const opened = pinned ?? hot;
   const wanted = search.is;
   const rowIdsNow = rows.map((r) => (r.type === "line" ? r.line.id : r.id)).join(",");
@@ -403,7 +433,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
     <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
       <div className="grid gap-2">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">
-          {list.data ? heading(shown, more) : "Bugün"}
+          {list.data ? heading(shown, more, total) : "Bugün"}
         </H1>
         {notice !== null && (
           <p role="status" className="leading-normal text-grey-6">

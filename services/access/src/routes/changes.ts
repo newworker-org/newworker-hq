@@ -1,5 +1,4 @@
 // Change sets and Kaldır (api.md "Grades, gold cases, change sets"). Every path starts /brains/:slug/.
-// POST files/:id/resort is another part of B10.
 
 import {
   CHANGE_SET_EXAMPLES,
@@ -12,6 +11,7 @@ import {
   changesQuery,
   changesReply,
   removeReply,
+  resortBody,
   slug as slugShape,
 } from "@hq/contracts";
 import { type Context, Hono } from "hono";
@@ -141,6 +141,18 @@ export function changeRoutes(_platform: Platform, data: Data) {
     const done = await data.changes.remove(at.slug, at.id, c.get("person").id);
     if ("refused" in done) return refusal(c, done.refused);
     return c.json(removeReply.parse(done.ok), 202);
+  });
+
+  // Yeniden ayır (B10C): the hint is an area code of the Brain's kind. Nothing is moved in place (data/file-actions.ts).
+  api.post("/brains/:slug/files/:id/resort", small, async (c) => {
+    const at = pathOf(c);
+    if (at === null) return notFound(c);
+    const body = resortBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return badRequest(c);
+    const done = await data.changes.resort(at.slug, at.id, c.get("person").id, body.data.hint);
+    if ("refused" in done) return refusal(c, done.refused);
+    if ("bad_request" in done.ok) return badRequest(c);
+    return c.json(changeStarted.parse(done.ok), 202);
   });
 
   return api;
