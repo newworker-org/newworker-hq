@@ -7,6 +7,7 @@ import {
   apiError,
   type askBody,
   askReply,
+  batchesReply,
   batchRead,
   batchReply,
   brainReply,
@@ -286,13 +287,25 @@ export const api = {
       limitMs: UPLOAD_TIME_LIMIT_MS,
     });
   },
-  files: async (slug: string, batch: string, after?: string) => {
+  files: async (
+    slug: string,
+    batch: string,
+    after?: string,
+    more: { limit?: number; only?: "all" | "waiting" | "problems" } = {},
+  ) => {
     brainSlug(slug);
     const next = after === undefined ? "" : `&after=${encodeURIComponent(after)}`;
-    return ask(filesReply, `/brains/${slug}/files?batch=${anId(batch)}&limit=500${next}`);
+    const only = more.only === undefined || more.only === "all" ? "" : `&filter=${more.only}`;
+    return ask(
+      filesReply,
+      `/brains/${slug}/files?batch=${anId(batch)}&limit=${more.limit ?? 500}${next}${only}`,
+    );
   },
   // Drops and uploads (F1): a drop's row, its counts, the hashes the Brain has, and a file in parts.
-  makeBatch: async (slug: string, body: { batch_id: string; files?: number; bytes?: number }) => {
+  makeBatch: async (
+    slug: string,
+    body: { batch_id: string; hint?: string; files?: number; bytes?: number; pages?: number },
+  ) => {
     brainSlug(slug);
     return ask(batchReply, `/brains/${slug}/batches`, { method: "POST", body });
   },
@@ -343,6 +356,11 @@ export const api = {
     return ask(uploadGetReply, `/brains/${slug}/uploads/${anId(upload)}/abort`, {
       method: "POST",
     });
+  },
+  batches: async (slug: string, limit?: number) => {
+    brainSlug(slug);
+    const page = limit !== undefined && Number.isInteger(limit) && limit >= 1 && limit <= 50;
+    return ask(batchesReply, `/brains/${slug}/batches${page ? `?limit=${limit}` : ""}`);
   },
   mark: async (slug: string, body: z.input<typeof markBody>) => {
     brainSlug(slug);

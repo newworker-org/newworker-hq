@@ -681,6 +681,44 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
             : changeSets.undoPage(tx, brainId, setId, by),
         ),
       brainOfSet: (setId: string) => work(pool, (tx) => changeSets.brainOfSet(tx, setId)),
+      // ---------- the Düzeltici (B10B) ----------
+      /** POST changes: the person's words as a note, the set and the Düzeltici's task, in one piece of work. */
+      start: (
+        slug: string,
+        personId: string,
+        body: Parameters<typeof changeSets.startFix>[3],
+        limits: changeSets.FixLimits,
+      ) =>
+        changeSets.refusedChange(
+          workAgain(pool, (tx) => changeSets.startFix(tx, slug, personId, body, limits)),
+        ),
+      fixToDo: (brainId: string, setId: string) =>
+        work(pool, (tx) => changeSets.fixToDo(tx, brainId, setId)),
+      fixView: (brainId: string) => work(pool, (tx) => changeSets.fixView(tx, brainId)),
+      candidates: (
+        brainId: string,
+        view: Parameters<typeof changeSets.changeCandidates>[2],
+        input: Parameters<typeof changeSets.changeCandidates>[3],
+      ) => work(pool, (tx) => changeSets.changeCandidates(tx, brainId, view, input)),
+      passageWords: (
+        brainId: string,
+        view: Parameters<typeof changeSets.passageWords>[2],
+        ids: string[],
+      ) => work(pool, (tx) => changeSets.passageWords(tx, brainId, view, ids)),
+      /** The last piece of work of a run: new facts, lines and the open item, all or none. Run again on a deadlock. */
+      propose: (
+        brainId: string,
+        by: Parameters<typeof changeSets.writeProposal>[2],
+        setId: string,
+        view: Parameters<typeof changeSets.writeProposal>[4],
+        lines: Parameters<typeof changeSets.writeProposal>[5],
+      ) => workAgain(pool, (tx) => changeSets.writeProposal(tx, brainId, by, setId, view, lines)),
+      failFix: (
+        brainId: string,
+        by: Parameters<typeof changeSets.failFix>[2],
+        setId: string,
+        code: changeSets.FixFailure,
+      ) => workAgain(pool, (tx) => changeSets.failFix(tx, brainId, by, setId, code)),
       /** A fresh task for a set left `applying` or `undoing`. Null: it is neither. */
       resume: (brainId: string, setId: string) =>
         workAgain(pool, (tx) => changeSets.resumeChange(tx, brainId, setId)),

@@ -117,10 +117,16 @@ export class Sha256 {
 export const HASH_PIECE = 8 * 1024 * 1024;
 
 /** Hashes a blob, 8 MiB at a time. `progress` is called with the bytes done. */
-export async function sha256OfBlob(blob: Blob, progress?: (done: number) => void): Promise<string> {
+export async function sha256OfBlob(
+  blob: Blob,
+  progress?: (done: number) => void,
+  each?: (piece: Uint8Array) => void,
+): Promise<string> {
   const hash = new Sha256();
   for (let at = 0; at < blob.size; at += HASH_PIECE) {
-    hash.update(new Uint8Array(await blob.slice(at, at + HASH_PIECE).arrayBuffer()));
+    const piece = new Uint8Array(await blob.slice(at, at + HASH_PIECE).arrayBuffer());
+    each?.(piece);
+    hash.update(piece);
     progress?.(Math.min(at + HASH_PIECE, blob.size));
   }
   return hash.digest();
