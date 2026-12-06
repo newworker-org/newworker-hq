@@ -39,6 +39,11 @@ export type KeptFile = {
   docKind?: "transcript";
   /** The signed-in person who dropped it. Null from the command line. */
   createdBy?: string | null;
+  /**
+   * The one-call upload's own row (api.md, "Drops and uploads"), written in this same piece of work:
+   * `kept` with the record, or `seen` with the record that was there. The drop's row must exist.
+   */
+  upload?: { lastModified: Date | null };
 };
 
 const EARLIEST = Date.UTC(1980, 0, 1);
@@ -57,6 +62,34 @@ export function trustedDate(at: Date, now: Date): Date | null {
 export type KeepResult =
   | { kept: true; recordId: string; taskId: string }
   | { kept: false; sameAs: string };
+
+/** One upload row for a file that came in one call. */
+async function oneCallRow(
+  tx: Tx,
+  file: KeptFile,
+  state: "kept" | "seen",
+  recordId: string,
+  lastModified: Date | null,
+): Promise<void> {
+  await tx.query(
+    `insert into upload (brain_id, batch_id, name, path, bytes, last_modified, sha256, doc_kind, how,
+                         state, record_id, made_by, ended_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 'one_call', $9, $10, $11, now())`,
+    [
+      file.brainId,
+      file.batchId,
+      file.name,
+      file.path ?? "",
+      file.bytes,
+      lastModified,
+      file.sha256,
+      file.docKind ?? null,
+      state,
+      recordId,
+      file.createdBy ?? null,
+    ],
+  );
+}
 
 /** The title of a record with this SHA-256 in this Brain, or null. */
 export async function seenBefore(tx: Tx, brainId: string, sha256: string): Promise<string | null> {
@@ -102,10 +135,14 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
     );
     const recordId = rows[0]?.id;
     if (!recordId) {
-      const before = await tx.query<{ title: string }>(
-        "select title from record where brain_id = $1 and sha256 = $2",
+      const before = await tx.query<{ id: string; title: string }>(
+        "select id, title from record where brain_id = $1 and sha256 = $2",
         [file.brainId, file.sha256],
       );
+      const sameId = before[0]?.id ?? "";
+      if (file.upload && sameId !== "") {
+        await oneCallRow(tx, file, "seen", sameId, file.upload.lastModified);
+      }
       return { kept: false, sameAs: before[0]?.title ?? "" };
     }
     // Ids only in a task's input (data.md, rule 8). The dedupe line makes one parser task per record.
@@ -117,6 +154,7 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
     );
     const taskId = tasks[0]?.id;
     if (!taskId) throw new Error("The parser's task was not written.");
+    if (file.upload) await oneCallRow(tx, file, "kept", recordId, file.upload.lastModified);
     return { kept: true, recordId, taskId };
   });
 }

@@ -49,6 +49,19 @@ async function brain(state = "target") {
   return { id: rows[0]?.id ?? "", slug };
 }
 
+/** A form as a browser sends it: its bytes and its Content-Length (a Request made from FormData has none). */
+async function sized(form: FormData) {
+  const packed = new Response(form);
+  const bytes = new Uint8Array(await packed.arrayBuffer());
+  return {
+    body: bytes,
+    headers: {
+      "content-type": packed.headers.get("content-type") ?? "",
+      "content-length": String(bytes.length),
+    },
+  };
+}
+
 type Sent = {
   text?: string;
   name?: string;
@@ -57,6 +70,7 @@ type Sent = {
   modified?: string | number;
   extra?: Record<string, string>;
   noFile?: boolean;
+  noLength?: boolean;
 };
 
 async function send(
@@ -71,10 +85,15 @@ async function send(
   form.set("path", s.path ?? "");
   form.set("last_modified", String(s.modified ?? Date.UTC(2026, 10, 3, 9, 0, 0)));
   for (const [k, v] of Object.entries(s.extra ?? {})) form.set(k, v);
+  const packed = await sized(form);
+  if (s.noLength) packed.headers["content-length"] = "";
+  const lengthless = s.noLength
+    ? { "content-type": packed.headers["content-type"] }
+    : packed.headers;
   const response = await h.app.request(`${ORIGIN}/api/brains/${slug}/files`, {
     method: "POST",
-    headers: { "sec-fetch-site": "same-origin", ...headers },
-    body: form,
+    headers: { "sec-fetch-site": "same-origin", ...lengthless, ...headers },
+    body: packed.body,
   });
   const text = await response.text();
   return { status: response.status, json: text ? JSON.parse(text) : undefined };
@@ -243,10 +262,11 @@ describe("POST /api/brains/:slug/files", () => {
       form.set("batch_id", randomUUID());
       form.set("path", path);
       form.set("last_modified", "1700000000000");
+      const packed = await sized(form);
       const r = await app.request(`${ORIGIN}/api/brains/${a.slug}/files`, {
         method: "POST",
-        headers: { "sec-fetch-site": "same-origin" },
-        body: form,
+        headers: { "sec-fetch-site": "same-origin", ...packed.headers },
+        body: packed.body,
       });
       return r.status;
     };
@@ -275,11 +295,12 @@ describe("POST /api/brains/:slug/files", () => {
       fill(f);
       return f;
     };
-    const post = async (body: FormData) => {
+    const post = async (form: FormData) => {
+      const packed = await sized(form);
       const r = await me.app.request(`${ORIGIN}/api/brains/${a.slug}/files`, {
         method: "POST",
-        headers: { "sec-fetch-site": "same-origin" },
-        body,
+        headers: { "sec-fetch-site": "same-origin", ...packed.headers },
+        body: packed.body,
       });
       return r.status;
     };
@@ -309,6 +330,7 @@ describe("POST /api/brains/:slug/files", () => {
     for (const path of ["Örnek/EXAM/soru", "eval", "x/product/proof/y", "exam"]) {
       const r = await send(me, a.slug, { text: `Örnek ${path}`, name: "z.txt", path });
       expect(r.status, path).toBe(400);
+      expect(r.json.error).toBe("never_load");
       expect(r.json.message).toMatch(/never loaded/);
     }
     // a folder that only starts with a listed name ("examples") is not the listed folder
@@ -316,6 +338,48 @@ describe("POST /api/brains/:slug/files", () => {
     expect(
       (await send(me, a.slug, { text: "Örnek ok", name: "ok.txt", path: "Örnek/examples" })).status,
     ).toBe(201);
+  });
+
+  it("411 length_required without a Content-Length, before the body is read", async () => {
+    const r = await send(me, a.slug, { text: "Örnek uzunluk", noLength: true });
+    expect(r.status).toBe(411);
+    expect(apiError.parse(r.json).error).toBe("length_required");
+  });
+
+  it("writes one upload line for each file: kept, seen, refused", async () => {
+    const brainX = await brain();
+    const batch = randomUUID();
+    const kept = await send(me, brainX.slug, { text: "Örnek satır", name: "satir.txt", batch });
+    const seen = await send(me, brainX.slug, { text: "Örnek satır", name: "ikinci.txt", batch });
+    const refused = await send(me, brainX.slug, { text: "Örnek yasak", path: "exam", batch });
+    expect([kept.status, seen.status, refused.status]).toEqual([201, 200, 400]);
+    const lines = await asOwner<{
+      name: string;
+      how: string;
+      state: string;
+      reason: string | null;
+      record_id: string | null;
+    }>(
+      "select name, how, state, reason, record_id from upload where brain_id = $1 order by name",
+      [brainX.id],
+      true,
+    );
+    expect(lines.map((l) => [l.name, l.how, l.state, l.reason])).toEqual([
+      ["ikinci.txt", "one_call", "seen", null],
+      ["ornek.txt", "one_call", "refused", "never_load"],
+      ["satir.txt", "one_call", "kept", null],
+    ]);
+    expect(lines[0]?.record_id).toBe(kept.json.id);
+    expect(lines[2]?.record_id).toBe(kept.json.id);
+  });
+
+  it("a batch id of another Brain is refused before anything is kept", async () => {
+    const other = await brain();
+    const batch = randomUUID();
+    expect((await send(me, other.slug, { batch, text: "Örnek diğer" })).status).toBe(201);
+    const r = await send(me, b.slug, { batch, text: "Örnek başka" });
+    expect(r.status).toBe(400);
+    expect(await recordsOf(b.id)).toHaveLength(0);
   });
 
   it("refuses a path that leaves its folder", async () => {
