@@ -21,6 +21,8 @@ const kept = new Map<string, number>();
 const started: string[] = [];
 const finished: string[] = [];
 const aborted: string[] = [];
+const removed: string[] = [];
+let removeFails = false;
 const partBytes = new Map<string, number>();
 let nextR2 = 0;
 const store: FileStore = {
@@ -48,6 +50,11 @@ const store: FileStore = {
     aborted.push(key);
   },
   size: async (key) => kept.get(key) ?? null,
+  remove: async (key) => {
+    removed.push(key);
+    if (removeFails) throw new Error("no delete");
+    kept.delete(key);
+  },
 };
 
 const ALLOWANCE = STORAGE_ALLOWANCE_BYTES;
@@ -359,5 +366,67 @@ describe("two keeps at the same moment (the check is made again under the Brain'
     expect(r.status).toBe(409);
     expect(apiError.parse(await r.json()).error).toBe("storage_full");
     expect(finished.length).toBe(joined);
+  });
+
+  it("a finish repeated after the file was kept is never storage_full (the state is looked at before the room)", async () => {
+    const b = await brain();
+    const id = await send(b.slug, "Örnek tek kez");
+    await plant(b.id, ALLOWANCE - Buffer.byteLength("Örnek tek kez"));
+    expect((await finish(b.slug, id)).status).toBe(201);
+    // The Brain is full now. A second finish that got past the route's first look meets the data call.
+    const again = await me.data.keepFinishedWithin(b.id, id, null, ALLOWANCE);
+    expect(again).toEqual({ kept: false, why: "closed" });
+    const r = await finish(b.slug, id);
+    expect(r.status).toBe(201);
+  });
+
+  it("a refusal after the parts were joined deletes the joined object and ends the upload aborted", async () => {
+    const b = await brain();
+    const id = await send(b.slug, "Örnek birleşen");
+    const key = (
+      await asOwner<{ storage_key: string }>(
+        "select storage_key from upload where id = $1",
+        [id],
+        true,
+      )
+    )[0]?.storage_key;
+    // The room is there at the route's first look and gone at the keep: plant between the two.
+    const real = store.finishParts;
+    store.finishParts = async (k, u, p) => {
+      await real(k, u, p);
+      await plant(b.id, ALLOWANCE - 1);
+    };
+    try {
+      const r = await finish(b.slug, id);
+      expect(r.status).toBe(409);
+      expect(apiError.parse(await r.json()).error).toBe("storage_full");
+    } finally {
+      store.finishParts = real;
+    }
+    expect(removed).toContain(key);
+    expect(kept.has(key ?? "")).toBe(false);
+    const state = await asOwner<{ state: string }>("select state from upload where id = $1", [id], true);
+    expect(state[0]?.state).toBe("aborted");
+  });
+
+  it("when that delete fails the object stays and the upload stays sending, for the clean-up of unfinished uploads", async () => {
+    const b = await brain();
+    const id = await send(b.slug, "Örnek kalan");
+    const real = store.finishParts;
+    store.finishParts = async (k, u, p) => {
+      await real(k, u, p);
+      await plant(b.id, ALLOWANCE - 1);
+    };
+    removeFails = true;
+    try {
+      const r = await finish(b.slug, id);
+      expect(r.status).toBe(409);
+      expect(apiError.parse(await r.json()).error).toBe("storage_full");
+    } finally {
+      store.finishParts = real;
+      removeFails = false;
+    }
+    const state = await asOwner<{ state: string }>("select state from upload where id = $1", [id], true);
+    expect(state[0]?.state).toBe("sending");
   });
 });

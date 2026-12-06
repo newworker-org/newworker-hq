@@ -92,6 +92,8 @@ export interface FileStore {
   abortParts(key: string, uploadId: string): Promise<void>;
   /** The size of the object under `key`, or null when there is none. */
   size(key: string): Promise<number | null>;
+  /** Deletes the object under `key`. One that is not there is not an error. */
+  remove(key: string): Promise<void>;
 }
 
 /**

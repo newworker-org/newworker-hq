@@ -151,6 +151,10 @@ export function r2Store(
       plain(key);
       return (await bucket.head(key))?.size ?? null;
     },
+    async remove(key) {
+      plain(key);
+      await bucket.delete(key);
+    },
   };
 }
 

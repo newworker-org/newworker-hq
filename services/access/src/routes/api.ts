@@ -755,14 +755,24 @@ export function apiRoutes(platform: Platform, data: Data) {
       return c.json(uploadFinishReply.parse({ skipped: "seen", record_id: same }), 200);
     }
     // Full already: the parts are thrown away and nothing is joined (the keep below checks again under the lock).
-    const full = async () => {
+    const full = async (joined: boolean) => {
       await platform.files
         .abortParts(upload.storage_key ?? "", upload.r2_upload_id ?? "")
         .catch(() => {});
+      if (joined) {
+        // The room check refused after the parts were joined: the joined object (its key is this
+        // upload's own) goes in the same request. If that fails, the row stays `sending`, so the
+        // clean-up of unfinished uploads finds it after its days and removes the object then.
+        const gone = await platform.files.remove(upload.storage_key ?? "").then(
+          () => true,
+          () => false,
+        );
+        if (!gone) return c.json({ error: "storage_full" }, 409);
+      }
       await data.abortUpload(brain.id, upload.id);
       return c.json({ error: "storage_full" }, 409);
     };
-    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES) return full();
+    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES) return full(false);
     try {
       await platform.files.finishParts(
         upload.storage_key,
@@ -783,7 +793,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       fileDate,
       STORAGE_ALLOWANCE_BYTES,
     );
-    if ("full" in kept) return full();
+    if ("full" in kept) return full(true);
     if (kept.kept) {
       return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);
     }

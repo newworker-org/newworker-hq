@@ -292,6 +292,13 @@ export function folderStore(folder: string): FileStore {
         return null;
       }
     },
+    async remove(key) {
+      const full = resolve(root, key);
+      if (!isPlainKey(key) || !full.startsWith(root + sep)) {
+        throw new Error("This storage key is not a plain relative path.");
+      }
+      await rm(full, { force: true });
+    },
   };
 }
 
