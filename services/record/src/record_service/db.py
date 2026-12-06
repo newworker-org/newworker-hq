@@ -491,17 +491,8 @@ class Data:
             if reading.state == "parsed":
                 for at in range(0, len(reading.passages), _CHUNK):
                     chunk = reading.passages[at : at + _CHUNK]
-                    await conn.execute(
-                        _INSERT_PASSAGES,
-                        record_id,
-                        [p.page for p in chunk],
-                        [p.page_last for p in chunk],
-                        [p.page_char for p in chunk],
-                        [p.start_char for p in chunk],
-                        [p.end_char for p in chunk],
-                        [reading.body(p) for p in chunk],
-                        [p.context or None for p in chunk],
-                        None,
+                    await _insert_passages(
+                        conn, record_id, chunk, [reading.body(p) for p in chunk], None
                     )
             meta: dict[str, Any] = {}
             if reading.reason:
@@ -799,17 +790,8 @@ class Data:
             if reading is not None and state == "parsed":
                 for at in range(0, len(reading.passages), _CHUNK):
                     chunk = reading.passages[at : at + _CHUNK]
-                    await conn.execute(
-                        _INSERT_PASSAGES,
-                        record_id,
-                        [p.page for p in chunk],
-                        [p.page_last for p in chunk],
-                        [p.page_char for p in chunk],
-                        [p.start_char for p in chunk],
-                        [p.end_char for p in chunk],
-                        [reading.body(p) for p in chunk],
-                        [p.context or None for p in chunk],
-                        n,
+                    await _insert_passages(
+                        conn, record_id, chunk, [reading.body(p) for p in chunk], n
                     )
             await conn.execute(
                 """update public.record_part
@@ -906,11 +888,27 @@ async def _set_sha256(conn: Any, brain: str, record_id: str, sha256: str) -> str
     return None
 
 
-_INSERT_PASSAGES = """insert into public.passage
-     (record_id, page, page_last, page_char, start_char, end_char, body, context, part)
-   select $1, page, page_last, page_char, start_char, end_char, body, context, $9::smallint
-     from unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[], $7::text[], $8::text[])
-          as p (page, page_last, page_char, start_char, end_char, body, context)"""
+async def _insert_passages(
+    conn: Any, record_id: str, chunk: Sequence[Any], texts: list[str], part: int | None
+) -> None:
+    await conn.execute(
+        """insert into public.passage
+             (record_id, page, page_last, page_char, start_char, end_char, body, context, part)
+           select $1, page, page_last, page_char, start_char, end_char, body, context,
+                  $9::smallint
+             from unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[], $7::text[],
+                         $8::text[])
+                  as p (page, page_last, page_char, start_char, end_char, body, context)""",
+        record_id,
+        [p.page for p in chunk],
+        [p.page_last for p in chunk],
+        [p.page_char for p in chunk],
+        [p.start_char for p in chunk],
+        [p.end_char for p in chunk],
+        texts,
+        [p.context or None for p in chunk],
+        part,
+    )
 
 
 async def _parts(conn: Any, brain: str, record_id: str) -> list[RecordPart]:

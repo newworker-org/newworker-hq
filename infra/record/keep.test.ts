@@ -12,7 +12,7 @@ const VARS = {
   HQ_ENV: "production",
   R2_BUCKET: "hq-files",
   HQ_WORKERS_DIR: "/app/workers",
-  HQ_READ_MEMORY_MB: "768",
+  HQ_READ_MEMORY_MB: "3072",
   RECORD_AWAKE_MINUTES: "15",
 };
 const ENV = { ...SECRETS, ...VARS };
@@ -97,8 +97,15 @@ describe("each call of the Cron Trigger", () => {
     expect(calls.start).toHaveLength(0);
   });
 
-  it("goes to the one Durable Object, by its one name", async () => {
+  it("starts a runner with the workers it is given, and no other", async () => {
+    const { container, calls } = fakeContainer(false);
+    await keepRunning({ container }, { ...ENV, HQ_RECORD_WORKERS: "fetcher" }, "parser");
+    expect(calls.start[0]?.HQ_RECORD_WORKERS).toBe("parser");
+  });
+
+  it("goes to the three Durable Objects, each by its name, each with its workers", async () => {
     const asked: string[] = [];
+    const urls: string[] = [];
     const { container } = fakeContainer(false);
     const env = {
       ...ENV,
@@ -107,10 +114,38 @@ describe("each call of the Cron Trigger", () => {
           asked.push(name);
           return name;
         },
-        get: () => new RecordRunner({ container }, env),
+        get: () => ({
+          fetch: (url: string) => {
+            urls.push(url);
+            return new RecordRunner({ container }, env).fetch(new Request(url));
+          },
+        }),
       },
     };
     await host.scheduled(undefined, env);
-    expect(asked).toEqual(["runner"]);
+    expect(asked).toEqual(["runner", "runner-2", "runner-3"]);
+    expect(urls.map((u) => new URL(u).searchParams.get("workers"))).toEqual([
+      "parser,fetcher",
+      "parser",
+      "parser",
+    ]);
+  });
+
+  it("asks all three even when one fails, then raises", async () => {
+    const asked: string[] = [];
+    const env = {
+      ...ENV,
+      RECORD_RUNNER: {
+        idFromName: (name: string) => name,
+        get: (id: unknown) => ({
+          fetch: async () => {
+            asked.push(String(id));
+            return new Response("no", { status: id === "runner" ? 500 : 200 });
+          },
+        }),
+      },
+    };
+    await expect(host.scheduled(undefined, env)).rejects.toThrow("runner could not be kept");
+    expect(asked).toEqual(["runner", "runner-2", "runner-3"]);
   });
 });

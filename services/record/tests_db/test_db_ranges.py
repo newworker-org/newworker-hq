@@ -397,6 +397,13 @@ async def test_a_retried_first_task_and_a_retried_part_write_nothing_twice(h: Ha
     assert (await task_row(first))["state"] == "done"
 
     zero = await part_task(first, 0)
+    for n in (0, 1, 2):  # a fixed order: part 0 first
+        await owner(
+            "update task set wake_at = now() - interval '1 h' + $2 * interval '1 min' "
+            "where id = $1",
+            await part_task(first, n),
+            n,
+        )
     assert await runner.run_once()  # part 0 (the oldest wake_at)
     again = len(await passages_of(record))
     assert again > 0

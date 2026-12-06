@@ -202,6 +202,11 @@ class Harness:
 
 @asynccontextmanager
 async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
+    # The tests share one database: a task an earlier test left waiting would be taken by this one.
+    await owner(
+        """update task set state = 'done', lease_until = null
+            where state in ('queued', 'running') and worker in ('parser', 'fetcher')"""
+    )
     pool = await connect(RECORD_URL)
     try:
         store = LocalStorage(tmp_path / "store")

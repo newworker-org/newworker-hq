@@ -202,7 +202,7 @@ could see it:
   uses: to give a folder to a read's group (CAP_CHOWN), to stop a child (CAP_KILL), and to let
   the child change user (CAP_SETUID and CAP_SETGID). When it cannot, it does not start, and
   says why.
-- One runner per container. At start it removes every reading folder it finds: a runner that
+- One runner per container, and up to three containers (see "The file reader"). At start it removes every reading folder it finds: a runner that
   was stopped in the middle of a read leaves one.
 - The key, the database address and the rest come from the Worker `hq-record` when it starts
   the container. The image holds none of them.
@@ -380,13 +380,26 @@ in the EU, in the step "Deploy the file reader". From then on:
   weekend is read the next working morning, within about 5 minutes of 8 AM (the runner may
   stay up for up to 15 minutes after the last call, so it can also finish late work).
   Run the workflow again after a change.
+- There are three containers (`max_instances` 3), each with its own Durable Object (`runner`,
+  `runner-2`, `runner-3`; `infra/record/keep.ts`), each one runner, each on `standard-1` (half a
+  processor, 4 GiB of memory, 8 GB of disk). A large PDF is read in ranges of 50 pages, and
+  the three runners take the ranges in turn, so a big file is read about three times as fast.
+  Only the first runner takes web fetching too (`HQ_RECORD_WORKERS`): the fetcher keeps its
+  pace for each site in one process. The other two take file reading only. The reading
+  child's memory cap is 3072 MB (`HQ_READ_MEMORY_MB`).
 
 ### What the file reader costs
 
 Read on Cloudflare's and Neon's pages on 2026-11-27 (developers.cloudflare.com/containers/
 pricing/, developers.cloudflare.com/durable-objects/platform/pricing/, neon.com/pricing).
-Running all month, about 720 hours, on the size it uses ("basic": a quarter of a processor,
-1 GB of memory, 4 GB of disk):
+Running all month, about 720 hours, on the size each of the three containers uses
+("standard-1": half a processor, 4 GiB of memory, 8 GB of disk; prices from the pricing page
+on 2026-12-06: memory 0.0000025 dollars per GiB-second, disk 0.00000007 per GB-second,
+processor 0.000020 per vCPU-second; included each month: 25 GiB-hours, 200 GB-hours, 375
+vCPU-minutes). The table below was worked out for one "basic" container (1 GiB, 4 GB) and is
+kept as it was; for the three on the new size, memory is the cost: one container is about 26
+dollars if it never sleeps and about 9 with the working-hours timer, and three about three
+times that, less one share of the included hours. Check the pricing page before relying on it:
 
 | What | Monthly | Why |
 |---|---|---|
