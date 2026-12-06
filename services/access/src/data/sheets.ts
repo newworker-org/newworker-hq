@@ -76,18 +76,30 @@ function decodeCursor<T>(text: string, shape: z.ZodType<T>): T | null {
   }
 }
 
+// The columns are int4: a number past them would make Postgres throw.
+const INT4_MIN = -2_147_483_648;
+const INT4_MAX = 2_147_483_647;
+
 /** A thing's facts are paged by (kind, created_at, id). The time is written to the microsecond. */
 const claimKey = z.object({
   k: z.enum(CLAIM_KINDS),
-  t: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/),
+  t: z
+    .string()
+    .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/)
+    .refine((t) => {
+      // A real date: it must survive a round trip, or Postgres would refuse it and the answer would be a 500.
+      const ms = `${t.slice(0, 23)}Z`;
+      const d = new Date(ms);
+      return !Number.isNaN(d.getTime()) && d.toISOString() === ms;
+    }),
   i: z.guid(),
 });
 export type ClaimKey = z.infer<typeof claimKey>;
 
 /** A source's text is paged by (page, start_char, id); either of the first two may be null. */
 const passageKey = z.object({
-  p: z.number().int().nullable(),
-  s: z.number().int().nullable(),
+  p: z.number().int().min(INT4_MIN).max(INT4_MAX).nullable(),
+  s: z.number().int().min(INT4_MIN).max(INT4_MAX).nullable(),
   i: z.guid(),
 });
 export type PassageKey = z.infer<typeof passageKey>;

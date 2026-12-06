@@ -70,6 +70,7 @@ async function record(brainId: string) {
 }
 
 const get = (slug: string, path: string) => h.call(`/api/brains/${slug}/${path}`);
+const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 const code = (json: unknown) => apiError.parse(json).error;
 
 /** 450 live facts of one thing over three kinds, 12 of them at level 4, ties of created_at on purpose. */
@@ -163,6 +164,8 @@ describe("a thing's facts, paged", () => {
       `after=${other}`,
       `after=${notJson}`,
       "after=a.b",
+      `after=${enc({ k: "fact", t: "2026-13-45T99:99:99.000000Z", i: crypto.randomUUID() })}`,
+      `after=${enc({ k: "fact", t: "2026-02-30T10:00:00.000000Z", i: crypto.randomUUID() })}`,
       "limit=0",
       "limit=201",
     ]) {
@@ -288,7 +291,15 @@ describe("a source's text, paged", () => {
     const rec = await record(brain.id);
     const other = Buffer.from(JSON.stringify({ k: "fact", t: "x", i: "y" })).toString("base64url");
     const notJson = Buffer.from("{nope").toString("base64url");
-    for (const q of ["after=x", `after=${other}`, `after=${notJson}`, "limit=0", "limit=501"]) {
+    for (const q of [
+      "after=x",
+      `after=${other}`,
+      `after=${notJson}`,
+      `after=${enc({ p: 1e15, s: null, i: crypto.randomUUID() })}`,
+      `after=${enc({ p: null, s: 2 ** 31, i: crypto.randomUUID() })}`,
+      "limit=0",
+      "limit=501",
+    ]) {
       const r = await get(brain.slug, `records/${rec}/pages?${q}`);
       expect(r.status, q).toBe(400);
       expect(code(r.json)).toBe("bad_request");
