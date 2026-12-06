@@ -47,6 +47,20 @@ export function useHold(key: string): Hold | null {
   );
 }
 
+/** True while any of these keys is held or sending (a failed hold does not count). */
+export function useAnyHolding(keys: readonly string[]): boolean {
+  const names = keys.join("|");
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      names.split("|").some((k) => {
+        const p = holds.get(k)?.state.phase;
+        return p === "held" || p === "sending";
+      }),
+    () => false,
+  );
+}
+
 /** Called once when the held call has succeeded (even after the component that started it is gone). */
 export function onSettled(key: string, fn: (result: unknown) => void): () => void {
   const set = settledBy.get(key) ?? new Set<(result: unknown) => void>();

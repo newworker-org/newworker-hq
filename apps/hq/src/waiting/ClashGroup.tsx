@@ -12,7 +12,7 @@ import { button } from "../ui/bits.js";
 import { Compare, FileDate, olderIdsOf, useExampleFiles } from "./Compare.js";
 import { clearDraft, readDraft, writeDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
-import { cancelHold, startHold, takeRefocus } from "./hold.js";
+import { cancelHold, startHold, takeRefocus, useAnyHolding } from "./hold.js";
 import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome } from "./Item.js";
 import { useGroupLeft } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
@@ -195,6 +195,8 @@ export function ClashGroup({
   const failedMessage =
     hold?.phase === "failed" && hold.code !== "already_decided" ? refusal(hold.code) : null;
   const locked = holding;
+  // A line taken out whose own decision is still held keeps its Geri al: the group is not decided over it.
+  const apartBusy = useAnyHolding(apart.map((l) => `item:${l.id}`));
 
   const examples = base.filter((l) => l.points_at?.type === "claim").slice(0, 3);
   const sides = useExampleFiles(slug, data, examples);
@@ -378,7 +380,7 @@ export function ClashGroup({
                     type="button"
                     data-decision={decision}
                     title={fullOf(decision) !== labelOf(decision) ? fullOf(decision) : undefined}
-                    disabled={locked || rest === 0 || blind}
+                    disabled={locked || apartBusy || rest === 0 || blind}
                     className={`${button()} disabled:cursor-default disabled:text-grey-5`}
                     onClick={() => decideNow(decision)}
                   >

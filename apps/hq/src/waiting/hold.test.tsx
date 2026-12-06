@@ -56,6 +56,11 @@ describe("a decision on a line is held", () => {
     const strip = document.querySelector("[data-hold]") as HTMLElement;
     expect(strip.textContent).toContain("Onayla");
     expect(strip.textContent).toContain("10 saniye içinde kaydedilecek.");
+    // One live region, and Geri al is described by it.
+    const live = strip.querySelector('[role="status"]') as HTMLElement;
+    expect(
+      within(strip).getByRole("button", { name: "Geri al" }).getAttribute("aria-describedby"),
+    ).toBe(live.id);
     // A held line is decided: its square is not yellow, and the column keeps its width.
     expect(document.querySelector(`[data-item="${guid(1001)}"] .bg-yellow`)).toBeNull();
     expect(document.querySelector(`[data-item="${guid(1002)}"] .bg-yellow`)).not.toBeNull();
@@ -363,5 +368,22 @@ describe("a clash group decision is held the same way", () => {
     await second.user.click(await screen.findByRole("button", { name: /Çelişki: / }));
     await waitFor(() => expect(sessionStorage.getItem(gkey)).toBeNull());
     expect(screen.queryByText(/Bu karar kaydedilmedi/)).toBeNull();
+  });
+  it("while a line taken out has its own hold, the group's buttons are off and its Geri al stays", async () => {
+    const { user, calls } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));
+    const own = within(screen.getByRole("group", { name: "Karar" }));
+    await user.click(own.getAllByRole("button")[0] as HTMLElement);
+    expect(choice("Yenisi geçsin").disabled).toBe(true);
+    expect(choice("Eskisi kalsın").disabled).toBe(true);
+    await user.click(
+      within(document.querySelector("[data-hold]") as HTMLElement).getByRole("button", {
+        name: "Geri al",
+      }),
+    );
+    await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));
+    expect(posts(calls).length).toBe(0);
   });
 });
