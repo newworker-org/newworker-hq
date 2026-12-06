@@ -2,8 +2,11 @@
 
 import { type BrainCard, brainReply, brainsReply, mapReply, newBrainReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { brainCards, claimCounts } from "../../src/data/brains.js";
+import { inBrain, type Tx, work } from "../../src/data/tx.js";
+import { nodePool } from "../../src/platform/node.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
@@ -97,5 +100,52 @@ describe("the Brain card: hold_level3", () => {
     expect(brains.find((x) => x.id === brain.id)?.hold_level3).toBe(true);
     // A new Brain's own card, as the create call answers it, has the switch off.
     expect((await made()).hold_level3).toBe(false);
+  });
+});
+
+describe("the Brains list: statements", () => {
+  it("adds no statement per Brain for the holes: the same number at 3 Brains and at 30", async () => {
+    const pool = nodePool(ACCESS_URL, () => {});
+    /** Runs the list and counts the statements it sends, and the Brains it listed. */
+    async function listed(): Promise<{ statements: number; brains: number }> {
+      let statements = 0;
+      const cards = await work(pool, (tx) =>
+        brainCards({
+          query: (sql, values) => {
+            statements += 1;
+            return tx.query(sql, values);
+          },
+        }),
+      );
+      return { statements, brains: cards.length };
+    }
+    async function add(count: number) {
+      for (let i = 0; i < count; i++) {
+        await asOwner("insert into brain (kind, slug, name) values ('company', $1, $1)", [
+          unique("ornek-stmt"),
+        ]);
+      }
+    }
+    // What one Brain cost before the holes: naming it, one claimCounts, and leaving it.
+    const [base] = await asOwner<{ id: string }>("select id from brain limit 1");
+    let before = 0;
+    await work(pool, (tx) => {
+      const counting: Tx = {
+        query: (sql, values) => {
+          before += 1;
+          return tx.query(sql, values);
+        },
+      };
+      return inBrain(counting, base?.id ?? "", () => claimCounts(counting, base?.id ?? ""));
+    });
+
+    const first = await listed();
+    await add(27);
+    const second = await listed();
+    await pool.end();
+
+    // Other test files may add Brains at the same time: the cost is read per Brain listed.
+    expect(second.brains - first.brains).toBeGreaterThanOrEqual(27);
+    expect((second.statements - first.statements) / (second.brains - first.brains)).toBe(before);
   });
 });
