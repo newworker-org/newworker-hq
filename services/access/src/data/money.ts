@@ -558,16 +558,17 @@ export async function refuse(
   tx: Tx,
   refusal: Refusal,
 ): Promise<WrittenStep & { queueItem: string }> {
+  const written = await writeStep(tx, refusal.step);
   // A round's cap is one cap for many tasks: one "spend" item for the round, not one for each task
   // it stops. The lock makes the look and the write one thing, also for a refusal made outside the
-  // month's lock (the first, cheap check).
+  // month's lock (the first, cheap check). It is taken after writeStep, which locks the task's row:
+  // every path takes the task's row first and the round's lock second, so none waits in a circle.
   const round = refusal.payload.round;
   if (typeof round === "string") {
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `spend-item:${round}`,
     ]);
   }
-  const written = await writeStep(tx, refusal.step);
   // A task that already ended keeps its state. One that is still at work stops here.
   await tx.query(
     `update task set state = 'stopped', lease_until = null
@@ -578,8 +579,9 @@ export async function refuse(
     typeof round === "string"
       ? await tx.query<{ id: string }>(
           `select id::text from queue_item
-            where kind = 'spend' and state = 'open' and payload->>'round' = $1 limit 1`,
-          [round],
+            where brain_id = $2 and kind = 'spend' and state = 'open'
+              and payload->>'round' = $1 limit 1`,
+          [round, written.brain_id],
         )
       : [];
   const items =

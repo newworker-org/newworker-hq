@@ -577,6 +577,49 @@ export function roundTests() {
         );
         expect(items2).toHaveLength(1);
       });
+      it("several calls of one task meet the round's cap at once: every refused call answers cap, no lock error, the task ends stopped, one spend item", async () => {
+        const { id: brain } = await newBrain();
+        const root = await newRound(brain, { budget: "0.0025" });
+        await owner("update task set state = 'running' where id = $1", [root]);
+        // The calls come from one task below the root, so the round's cap (not its own) refuses.
+        const callee = await child(brain, root, "fetcher");
+        fake.waitsMs = 40;
+        const m = createModel({
+          data,
+          provider: fake,
+          cards: fakeCards({}),
+          clock,
+          log: (l) => logs.push(l),
+        });
+        const call = () =>
+          m.ask({
+            job: CARD_JOB,
+            task: { id: callee, brainId: brain, worker: "fetcher" },
+            target: "ornek:call",
+            messages: [{ role: "user", content: "Örnek." }],
+            maxTokens: 1000,
+          });
+        const out = await Promise.all(Array.from({ length: 8 }, call));
+        const refused = out.filter((o) => !o.ok);
+        expect(refused.length).toBeGreaterThan(0);
+        for (const r of refused) {
+          // A refusal, never a thrown lock error: a stopped task answers with a plain reason too.
+          expect(r).toMatchObject({ ok: false });
+        }
+        expect(refused.some((r) => !r.ok && r.why === "cap")).toBe(true);
+        expect(refused.every((r) => !r.ok && (r.why === "cap" || r.why === "task_not_running"))).toBe(
+          true,
+        );
+        expect(Number(await data.roundSpend(root))).toBeLessThanOrEqual(0.0025);
+        const state = await owner<{ state: string }>("select state from task where id = $1", [callee]);
+        expect(state[0]?.state).toBe("stopped");
+        const items = await owner(
+          `select 1 from queue_item where brain_id = $1 and kind = 'spend' and payload->>'round' = $2`,
+          [brain, `research:${root}`],
+        );
+        expect(items).toHaveLength(1);
+        expect(logs.join("\n")).not.toMatch(/deadlock|lock_not_available/);
+      });
     });
 
     // ---------- search inside the loop ----------
