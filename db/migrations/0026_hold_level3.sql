@@ -5,6 +5,8 @@ set local hq.all_brains = 'on';
 --    the record service and a share link read the table `brain` by a list of columns (0002) and get nothing new.
 -- 2. The reason code `held_back` joins REASON_CODES. The database checks that list on three columns, so each check is
 --    dropped and made again with the new list.
+-- Making a check again scans the whole table under a lock: writes to run_step, upload and record_part wait until the
+-- migration ends. On a large Brain, run it at a quiet hour.
 -- A step skipped for this reason sends nothing and moves no money (events.md, "Personal data and the model").
 
 alter table brain add column hold_level3 boolean not null default false;

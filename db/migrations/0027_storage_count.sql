@@ -9,6 +9,8 @@ set local hq.all_brains = 'on';
 -- What changes: a new helper, the three record triggers (copied from 0021 and 0022, with one more branch for the
 -- Brain-scope rows, `batch_id` empty) and tally_counts (copied from 0022, with the same branch). It ends with the recount
 -- of every Brain, as 0021 did, so a Brain that already holds files starts with its true count.
+-- The recount runs in the same transaction: writes to the counts wait until the migration ends. On a large Brain, run it
+-- at a quiet hour.
 
 -- A file with a stored copy counts its bytes in the Brain. A file with no stored copy, or none to count, counts nothing.
 create function tally_record_brain_keys(r_storage_key text, r_bytes bigint)
