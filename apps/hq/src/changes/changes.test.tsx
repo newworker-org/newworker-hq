@@ -22,8 +22,9 @@ import { makeQueryClient } from "../api/queries.js";
 import { FactSheet } from "../sheets/FactSheet.js";
 import { SourceSheet } from "../sheets/SourceSheet.js";
 import { PanelProvider } from "../shell/panel.js";
+import { uploads } from "../upload/queue.js";
 import { brain } from "../test/fixtures.js";
-import { answerWith, open, type Replies, signedIn } from "../test/open.js";
+import { answerWith, hang, open, type Replies, signedIn } from "../test/open.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
 import { ChangeCard } from "./ChangeCard.js";
 import { ChangeLines } from "./ChangeLines.js";
@@ -111,6 +112,7 @@ const withBrain = (replies: Replies = {}): Replies => ({
 const view = vi.hoisted(() => ({ allow: (_el: Element): boolean => true }));
 beforeEach(() => {
   HOLD.ms = 0;
+  uploads.reset();
   sessionStorage.clear();
   view.allow = () => true;
   class Watch {
@@ -785,6 +787,43 @@ describe("the file actions", () => {
     expect(((started?.body ?? {}) as { replaces?: string }).replaces).toBe(FILE);
     expect(calls.filter((c) => c.call.startsWith("PUT")).length).toBe(2);
     expect(calls.filter((c) => c.call === `POST ${base}/files`)).toHaveLength(0);
+  });
+
+  it("Vazgeç on a send in parts aborts the upload, and no set is written", async () => {
+    const UP = uuid(431);
+    const { user, calls } = show(target, {
+      [`POST ${base}/uploads`]: [
+        201,
+        {
+          upload: {
+            id: UP,
+            batch_id: uuid(432),
+            name: "Örnek büyük.pdf",
+            bytes: 60 * 1024 * 1024,
+            state: "sending",
+            reason: null,
+            part_bytes: 32 * 1024 * 1024,
+            parts: 2,
+            done: [],
+            record_id: null,
+          },
+        },
+      ],
+      [`PUT ${base}/uploads/${UP}/parts/1`]: hang,
+      [`PUT ${base}/uploads/${UP}/parts/2`]: hang,
+      [`POST ${base}/uploads/${UP}/abort`]: [200, { upload: { id: UP, state: "aborted" } }],
+    });
+    const big = new File(["Örnek"], "Örnek büyük.pdf");
+    Object.defineProperty(big, "size", { value: 60 * 1024 * 1024 });
+    await choose(user, big);
+    await user.click(screen.getByRole("button", { name: /^Gönder/ }));
+    await waitFor(() => expect(calls.some((c) => c.call.startsWith("PUT"))).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Vazgeç" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.call === `POST ${base}/uploads/${UP}/abort`)).toHaveLength(1),
+    );
+    expect(calls.filter((c) => c.call.endsWith("/finish"))).toHaveLength(0);
+    expect(screen.queryByText("Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer.")).toBeNull();
   });
 
   it("after a lost reply it looks for the set before saying anything, and a retry that finds the file says it is being read", async () => {

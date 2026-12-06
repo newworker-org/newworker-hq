@@ -4,13 +4,13 @@
 
 import { MAX_FILE_BYTES, MAX_UPLOAD_BYTES } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { refreshAfterChange } from "./after.js";
-import { type Parts, replaceInParts } from "./bigUpload.js";
+import { useUploadStore } from "../upload/useUpload.js";
 import { FILE, W } from "./words.js";
 
 type Mode = "resort" | "replace" | "remove" | null;
@@ -36,7 +36,12 @@ export function FileActions({
   const [area, setArea] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [parts, setParts] = useState<string | null>(null);
+  // A file over 50 MB goes through the queue of the Ekle panel (parts four at a time, each retried, resumed).
+  const store = useUploadStore();
+  const queued = useSyncExternalStore(store.subscribe, store.snapshot);
+  const [bigKey, setBigKey] = useState<string | null>(null);
+  const bigItem = queued.items.find((i) => i.key === bigKey);
+  const parts = bigItem?.parts ? `${bigItem.parts.done} / ${bigItem.parts.total}` : null;
   const [done, setDone] = useState<{ text: string; change?: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const sent = useRef(false);
@@ -48,6 +53,11 @@ export function FileActions({
   }, [done]);
 
   const letGo = () => {
+    // Vazgeç on a send in parts stops it (the upload is aborted) or, when it failed, drops what was sent.
+    if (bigKey !== null) {
+      store.discard(bigKey);
+      setBigKey(null);
+    }
     if (mode !== null) setMode(null);
     else setListed(false);
     setProblem(null);
@@ -112,10 +122,23 @@ export function FileActions({
     const chosen = file;
     const pressed = Date.now();
     void run(async () => {
-      let reply: Parts | Awaited<ReturnType<typeof api.upload>>;
+      let key = bigKey;
+      let reply: { skipped: "seen" } | { id: string };
       try {
         if (chosen.size > MAX_UPLOAD_BYTES) {
-          reply = await replaceInParts(slug, recordId, chosen, (n, of) => setParts(`${n} / ${of}`));
+          // Pressed again after a failure with the same file: its parts go on, only the missing ones are sent.
+          const old = queued.items.find((i) => i.key === bigKey);
+          if (key !== null && old?.phase === "failed" && old.file === chosen) store.retry(key);
+          else {
+            if (key !== null) store.discard(key);
+            key = store.replaceFile(slug, recordId, chosen);
+            setBigKey(key);
+          }
+          const out = await store.outcome(key);
+          setBigKey(null);
+          // Vazgeç came: nothing is said, nothing is kept.
+          if (out.phase === "halted") return;
+          reply = out.phase === "seen" ? { skipped: "seen" } : { id: out.id };
         } else {
           const form = new FormData();
           form.set("file", chosen, chosen.name);
@@ -129,7 +152,7 @@ export function FileActions({
         if (failureCode(error) === "bad_request") {
           sent.current = false;
           setBusy(false);
-          setParts(null);
+          setBigKey(null);
           return setProblem(FILE.cannot);
         }
         // A lost reply: the file may be kept and its set written. Look before offering another try.
@@ -141,16 +164,15 @@ export function FileActions({
             found = false;
           }
           if (found) {
-            setParts(null);
+            if (key !== null) store.discard(key);
+            setBigKey(null);
             setMode(null);
             setFile(null);
             return setDone({ text: FILE.reading });
           }
         }
-        setParts(null);
         throw error;
       }
-      setParts(null);
       setMode(null);
       setFile(null);
       if ("skipped" in reply) {
