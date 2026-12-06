@@ -17,7 +17,7 @@ import {
   type queueLine,
   sortItemPayload,
 } from "@hq/contracts";
-import type { z } from "zod";
+import { z } from "zod";
 import { ChangeRefusal, decideSet } from "./changes.js";
 import { decideMatch } from "./match.js";
 import { inBrain, type Tx } from "./tx.js";
@@ -45,7 +45,7 @@ type QueueLine = z.infer<typeof queueLine>;
 const ISO = `to_char(q.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 /** The columns of a QueueLine. `points_at` is worked out from the row in this order (api.md C7). */
 const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as created_at, q.group_id::text as group_id,
-       b.slug as brain_slug, b.name as brain_name,
+       q.brain_id::text as brain_id, b.slug as brain_slug, b.name as brain_name,
        case when q.payload->>'change_set_id' is not null then 'change_set'
             when q.claim_id is not null then 'claim'
             when q.kind = 'proposal' and q.payload->>'brain_type_key' is not null then 'brain_type'
@@ -68,6 +68,7 @@ type LineRow = {
   state: "open" | "done" | "dismissed";
   created_at: string;
   group_id: string | null;
+  brain_id: string | null;
   brain_slug: string | null;
   brain_name: string | null;
   at_type: NonNullable<QueueLine["points_at"]>["type"] | null;
@@ -75,16 +76,48 @@ type LineRow = {
   other_ids: unknown;
 };
 
-function lineOf(r: LineRow): QueueLine {
-  // The contract's array stops at 5; the payload may hold more, so each id is read alone and the first 5 kept.
-  const oneId = sortItemPayload.shape.other_claim_ids.element;
-  const otherIds: string[] = [];
-  if (Array.isArray(r.other_ids)) {
-    for (const v of r.other_ids) {
-      const one = oneId.safeParse(v);
-      if (one.success && otherIds.length < 5) otherIds.push(one.data);
-    }
+/**
+ * The older ids of a line, as the payload holds them: all or nothing (one bad id leaves the whole field out, so the
+ * first id stays the one the clash group is keyed on), each id once. Brain and level are checked in `ownIds`.
+ */
+function olderIds(raw: unknown): string[] {
+  const all = z.array(sortItemPayload.shape.other_claim_ids.element).safeParse(raw);
+  return all.success ? [...new Set(all.data)] : [];
+}
+
+/** Only ids of facts of the line's own Brain stay, read in that Brain (the payload is not sealed and not trusted). */
+async function ownIds(tx: Tx, rows: LineRow[]): Promise<Map<string, Set<string>>> {
+  const wanted = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.brain_id === null) continue;
+    const set = wanted.get(r.brain_id) ?? new Set<string>();
+    for (const id of olderIds(r.other_ids)) set.add(id);
+    wanted.set(r.brain_id, set);
   }
+  const found = new Map<string, Set<string>>();
+  for (const [brainId, set] of wanted) {
+    if (set.size === 0) continue;
+    const ids = await inBrain(tx, brainId, async () =>
+      tx.query<{ id: string }>(
+        "select id::text as id from claim where brain_id = $1::uuid and id = any($2::uuid[])",
+        [brainId, [...set]],
+      ),
+    );
+    found.set(brainId, new Set(ids.map((i) => i.id)));
+  }
+  return found;
+}
+
+async function linesOf(tx: Tx, rows: LineRow[]): Promise<QueueLine[]> {
+  const own = await ownIds(tx, rows);
+  return rows.map((r) => lineOf(r, own));
+}
+
+function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {
+  const mine = own.get(r.brain_id ?? "");
+  const otherIds = olderIds(r.other_ids)
+    .filter((id) => mine?.has(id) === true)
+    .slice(0, 5);
   return {
     id: r.id,
     kind: r.kind,
@@ -182,7 +215,7 @@ export async function queueList(
   const last = page[page.length - 1];
   const more = rows.length > filter.limit && last !== undefined;
   return {
-    items: page.map(lineOf),
+    items: await linesOf(tx, page),
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
     total: await openTotal(tx, brainId, filter.kind),
@@ -398,7 +431,7 @@ async function lineById(tx: Tx, id: string): Promise<QueueLine> {
   const rows = await tx.query<LineRow>(`${LINE} where q.id = $1::uuid`, [id]);
   const row = rows[0];
   if (!row) throw new QueueRefusal("not_found");
-  return lineOf(row);
+  return (await linesOf(tx, [row]))[0] as QueueLine;
 }
 
 /**
@@ -545,7 +578,7 @@ export async function clashGroup(
       order by q.created_at, q.id limit $3::int`,
     [id, brain.id, CLASH_GROUP_ITEMS_SHOWN],
   );
-  return { group, items: rows.map(lineOf) };
+  return { group, items: await linesOf(tx, rows) };
 }
 
 const CURSOR = /^(\d{1,17})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
@@ -580,7 +613,7 @@ export async function clashItems(
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: page.map(lineOf),
+    items: await linesOf(tx, page),
     next: rows.length > limit && last ? `${last.micros}.${last.id}` : null,
   };
 }

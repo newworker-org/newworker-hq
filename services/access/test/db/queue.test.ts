@@ -1192,8 +1192,9 @@ describe("older facts and the true total", () => {
   it("a clash or approve line carries its older ids (the first 5); other lines and a missing key leave the field out", async () => {
     const b = await brain();
     const src = await record(b.id);
-    const two = ids().slice(0, 2);
-    const seven = ids();
+    const seven: string[] = [];
+    for (let i = 0; i < 7; i++) seven.push(await claim(b.id, src));
+    const two = seven.slice(0, 2);
     const a = await item(b.id, {
       kind: "clash",
       claim: await claim(b.id, src),
@@ -1220,6 +1221,54 @@ describe("older facts and the true total", () => {
     expect("other_claim_ids" in (by(e) ?? {})).toBe(false);
     expect("other_claim_ids" in (by(f) ?? {})).toBe(false);
   });
+
+  it("only ids of the line's own Brain stay; a bad id leaves the field out; a repeated id counts once", async () => {
+    const b = await brain();
+    const other = await brain();
+    const src = await record(b.id);
+    const otherSrc = await record(other.id);
+    const mine = await claim(b.id, src);
+    const mine2 = await claim(b.id, src);
+    const foreign = await claim(other.id, otherSrc);
+    const mixed = await item(b.id, {
+      kind: "clash",
+      claim: await claim(b.id, src),
+      payload: { other_claim_ids: [foreign, mine, randomUUID(), mine, mine2] },
+    });
+    const bad = await item(b.id, {
+      kind: "clash",
+      claim: await claim(b.id, src),
+      payload: { other_claim_ids: ["not-an-id", mine, mine2] },
+    });
+    const none = await item(b.id, {
+      kind: "approve",
+      claim: await claim(b.id, src),
+      payload: { other_claim_ids: [foreign] },
+    });
+    const r = await read(`?brain=${b.slug}&limit=50`);
+    const by = (id: string) => r.items.find((i) => i.id === id);
+    expect(by(mixed)?.other_claim_ids).toEqual([mine, mine2]);
+    expect("other_claim_ids" in (by(bad) ?? {})).toBe(false);
+    expect(by(bad)).toBeDefined();
+    expect("other_claim_ids" in (by(none) ?? {})).toBe(false);
+    expect(by(none)).toBeDefined();
+  });
+
+  // Other test files write at the same time, so the answer is compared with a recount from the rows taken
+  // either side of it; a write that lands between the two makes it try again.
+  const same = async (kind: string | null) => {
+    for (let tries = 0; tries < 8; tries++) {
+      const recount = () =>
+        row<{ n: number }>(
+          "select count(*)::int as n from queue_item where state = 'open' and ($1::text is null or kind = $1::text)",
+          [kind],
+        );
+      const was = (await recount()).n;
+      const total = (await read(`?limit=1${kind === null ? "" : `&kind=${kind}`}`)).total;
+      if (was === (await recount()).n && total === was) return true;
+    }
+    return false;
+  };
 
   it("total follows the open items of a Brain, by kind, over pages, and falls after a decision", async () => {
     const b = await brain();
@@ -1254,21 +1303,6 @@ describe("older facts and the true total", () => {
     await item(b2.id, { kind: "promise" });
     await item(b1.id, { kind: "clash", brainless: true });
     await item(b1.id, { kind: "promise", brainless: true });
-    // Other test files write at the same time, so the answer is compared with a recount from the rows taken
-    // either side of it; a write that lands between the two makes it try again.
-    const same = async (kind: string | null) => {
-      for (let tries = 0; tries < 8; tries++) {
-        const recount = () =>
-          row<{ n: number }>(
-            "select count(*)::int as n from queue_item where state = 'open' and ($1::text is null or kind = $1::text)",
-            [kind],
-          );
-        const was = (await recount()).n;
-        const total = (await read(`?limit=1${kind === null ? "" : `&kind=${kind}`}`)).total;
-        if (was === (await recount()).n && total === was) return true;
-      }
-      return false;
-    };
     expect(await same(null)).toBe(true);
     expect(await same("clash")).toBe(true);
   });
@@ -1287,7 +1321,10 @@ describe("older facts and the true total", () => {
     );
     await asOwner("analyze queue_item", [], true);
     expect((await read(`?brain=${b.slug}&limit=1`)).total).toBe(5000);
-    expect((await read("?limit=1")).total).toBeGreaterThanOrEqual(5200);
+    // The total is exact for its own planted Brain (5,000), and the whole total (every Brain and the
+    // items with none) equals a recount from the rows, taken either side; other files write at once.
+    expect(await same(null)).toBe(true);
+    expect((await read(`?brain=${b.slug}&limit=1`)).total).toBe(5000);
     const plan = JSON.stringify(
       await asOwner(
         "explain (format json) select count(*)::text as n from queue_item where state = 'open' and brain_id is null and ($1::text is null or kind = $1::text)",
@@ -1296,6 +1333,8 @@ describe("older facts and the true total", () => {
       ),
     );
     expect(plan).toContain("queue_open_unbrained");
+    // The 200 items with no Brain are taken away again; the 5,000 of this test's own Brain stay open
+    // (harmless: no other test reads this Brain, and the sealed counts of other files are not touched).
     await asOwner("delete from queue_item where brain_id is null and title = 'Örnek'", [], true);
   }, 120_000);
 });
