@@ -2,7 +2,6 @@
 // one rest ball stands for all the others (design rule 7: count first, top things, the rest as a
 // count). Pure, no chance. It runs in the client on the reply as it is, so the contract is the same.
 
-import type { MapReply as ServerMap } from "@hq/contracts";
 import type { MapReply, MapThing } from "./types.js";
 
 /** The most things one area draws. (call) */
@@ -10,12 +9,6 @@ export const HUBS_PER_AREA = 50;
 
 export type SummedThing = MapThing & { rest?: number };
 export type SummedMap = Omit<MapReply, "things"> & { things: SummedThing[] };
-/** The reply as the service sends it: the local shape, and what the server sums (contract PR 3). */
-type Reply = Omit<MapReply, "sections"> &
-  Partial<Pick<ServerMap, "rest_ties">> & {
-    sections: (MapReply["sections"][number] & { rest?: { things: number; claims: number } })[];
-  };
-
 const order = (a: MapThing, b: MapThing) =>
   b.claims - a.claims ||
   (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
@@ -25,7 +18,7 @@ const order = (a: MapThing, b: MapThing) =>
 export const restId = (code: string) => `rest:${code}`;
 
 /** A reply that carries the server's rest: the rest balls and ties are built from it, nothing is summed again. */
-function fromServer(map: Reply): SummedMap {
+function fromServer(map: MapReply): SummedMap {
   const known = new Set(map.sections.map((s) => s.code));
   const things: SummedThing[] = [];
   const listed = new Map<string, MapThing[]>();
@@ -70,7 +63,7 @@ function fromServer(map: Reply): SummedMap {
 }
 
 export function summarise(input: MapReply): SummedMap {
-  const map = input as Reply;
+  const map = input;
   if (map.rest_ties !== undefined || map.sections.some((s) => s.rest !== undefined)) {
     return fromServer(map);
   }

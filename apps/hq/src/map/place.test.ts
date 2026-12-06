@@ -17,7 +17,8 @@ import {
 } from "./place.js";
 import { sampleMap } from "./sample.js";
 import { summarise } from "./summarise.js";
-import { type MapReply, mapReply } from "./types.js";
+import { mapReply } from "@hq/contracts";
+import type { MapReply } from "./types.js";
 
 const len = (v: Vec) => Math.hypot(v[0], v[1], v[2]);
 const angle = (a: Vec, b: Vec) =>
