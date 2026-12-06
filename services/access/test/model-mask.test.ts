@@ -124,6 +124,34 @@ describe("maskRequest: every place a provider reads as text", () => {
     ]);
   });
 
+  it("gives one value seen whole and wrapped one placeholder, keeping the first text met", () => {
+    const WRAPPED = "TR14 0000 0001 2345\n6789 0123 45";
+    const { request, back } = maskRequest(
+      base({
+        messages: [
+          { role: "user", content: `Hesap ${IBAN}.` },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Hesap TR14 0000 0001 2345" },
+              { type: "text", text: "6789 0123 45 Örnek Ali." },
+              { type: "text", text: `Yine ${WRAPPED} ve ${PHONE} ile 05281234567.` },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(request.messages[0]?.content).toBe("Hesap [[iban-1]].");
+    expect(request.messages[1]?.content).toEqual([
+      { type: "text", text: "Hesap [[iban-1]]" },
+      { type: "text", text: " Örnek Ali." },
+      { type: "text", text: "Yine [[iban-1]] ve [[phone-1]] ile [[phone-1]]." },
+    ]);
+    expect([...back.keys()].sort()).toEqual(["[[iban-1]]", "[[phone-1]]"]);
+    expect(back.get("[[iban-1]]")).toBe(IBAN);
+    expect(back.get("[[phone-1]]")).toBe(PHONE);
+  });
+
   it("skips a number a literal placeholder already holds, and never puts that literal back", () => {
     const { request, back } = maskRequest(
       base({ messages: [{ role: "user", content: `Yazı [[email-1]] ve ${EMAIL}` }] }),
@@ -446,7 +474,7 @@ describe("maskRequest: an assistant turn with citations sent back", () => {
                     type: "search_result_location",
                     source: "passage:pid-1",
                     title: `Ödeme ${EMAIL}`,
-                    cited_text: `Ödeme yapılan banka hesabı ${IBAN} Örnek Ali adına.`,
+                    cited_text: `Ödeme yapılan banka hesabı TR14 0000 0001 2345\n6789 0123 45 Örnek Ali adına.`,
                     search_result_index: 0,
                     start_block_index: 0,
                     end_block_index: 1,

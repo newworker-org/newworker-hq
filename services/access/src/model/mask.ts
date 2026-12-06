@@ -197,7 +197,7 @@ export function maskRequest(request: ModelRequest): {
   });
 
   const back = new Map<string, string>();
-  const placeholderOf = new Map<string, string>(); // `${kind}\u0000${value}` -> placeholder
+  const placeholderOf = new Map<string, string>(); // `${kind}\u0000${compact value}` -> placeholder
   const last = new Map<PiiKind, number>();
   const next = (kind: PiiKind): number => {
     let n = (last.get(kind) ?? 0) + 1;
@@ -209,7 +209,9 @@ export function maskRequest(request: ModelRequest): {
   };
 
   const placeholderFor = (kind: PiiKind, value: string): string => {
-    const key = `${kind}\u0000${value}`;
+    // One value seen whole in one place and wrapped in another is one value: the key leaves out
+    // white space, and `back` keeps the first text met.
+    const key = `${kind}\u0000${compactOf(value)}`;
     let placeholder = placeholderOf.get(key);
     if (placeholder === undefined) {
       placeholder = piiPlaceholder(kind, next(kind));
