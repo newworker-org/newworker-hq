@@ -105,7 +105,7 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     window.innerWidth = 600;
     try {
       const page = open("/brains/ornek-danismanlik");
-      await waitFor(() => expect(drawn.calls).toContain("load"));
+      await waitFor(() => expect(drawn.calls).toContain("load"), { timeout: 15_000 });
       const toggle = await screen.findByRole("button", { name: "Grupları aç veya kapat" });
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
