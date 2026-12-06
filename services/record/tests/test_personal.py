@@ -1,0 +1,291 @@
+"""The finders for personal data: each kind in each written form, what they refuse, and that
+they agree with the checks of the P0 archive. Every value is made here from reserved space (bank
+code 00000, area codes 528 and 299, .example domains, Q/W/X plates, T.C. bases from 100000001)."""
+
+import json
+import random
+import time
+from collections.abc import Callable
+
+import pytest
+from ornek_archive import pii as p0
+
+from record_service.reader import personal
+from record_service.reader.personal import Span, as_json, find, mask
+
+KINDS = {"tc_kimlik", "iban", "phone", "email", "plate"}
+
+
+def tc(base: int = 100000001) -> str:
+    d = [int(c) for c in str(base)]
+    d10 = (7 * (d[0] + d[2] + d[4] + d[6] + d[8]) - (d[1] + d[3] + d[5] + d[7])) % 10
+    return f"{base}{d10}{(sum(d) + d10) % 10}"
+
+
+def iban(country: str, bban: str) -> str:
+    moved = bban + "".join(str(int(c, 36)) for c in country) + "00"
+    return f"{country}{98 - int(moved) % 97:02d}{bban}"
+
+
+TR_IBAN = iban("TR", "00000" + "0" + "0123456789012345")  # 26 characters
+DE_IBAN = iban("DE", "0" * 18)  # 22 characters
+
+
+def grouped(value: str) -> str:
+    return " ".join(value[i : i + 4] for i in range(0, len(value), 4))
+
+
+def texts(body: str) -> list[tuple[str, str]]:
+    return [(s.kind, body[s.start : s.end]) for s in find(body)]
+
+
+def only(value: str, kind: str, before: str = "Örnek Ali: ", after: str = " tamam.") -> None:
+    body = before + value + after
+    assert texts(body) == [(kind, value)]
+    (span,) = find(body)
+    assert (span.start, span.end) == (len(before), len(before) + len(value))
+
+
+@pytest.mark.parametrize("value", [TR_IBAN, grouped(TR_IBAN), DE_IBAN, grouped(DE_IBAN)])
+def test_an_iban_is_found_compact_or_in_groups_in_any_country(value: str) -> None:
+    only(value, "iban")
+
+
+def test_a_following_capital_word_does_not_join_an_iban() -> None:
+    value = grouped(TR_IBAN)
+    only(value, "iban", after=" ÖRNEK")
+    assert texts(f"{value} ABCD EFGH") == [("iban", value)]
+
+
+def test_an_iban_with_wrong_check_digits_or_a_wrong_turkish_length_is_refused() -> None:
+    broken = p0.break_iban(TR_IBAN)
+    assert texts(f"Örnek {broken} {grouped(broken)}") == []
+    assert len(TR_IBAN) == 26
+    # 25 and 27 characters, each with right check digits for its own length
+    assert texts(iban("TR", "0" * 21)) == []
+    assert texts(iban("TR", "0" * 23)) == []
+    assert texts(iban("TR", "0" * 22)) == [("iban", iban("TR", "0" * 22))]
+
+
+def test_an_iban_inside_a_longer_run_is_not_found() -> None:
+    assert texts(f"x{TR_IBAN}") == []
+    assert texts(f"{TR_IBAN}7") == []
+
+
+@pytest.mark.parametrize("form", [lambda v: v, p0.tckn_spaced])
+def test_a_tc_kimlik_is_found_compact_or_spaced(form: Callable[[str], str]) -> None:
+    only(form(tc()), "tc_kimlik")
+
+
+def test_a_tc_kimlik_with_a_wrong_check_digit_is_refused() -> None:
+    good = tc()
+    wrong = good[:10] + str((int(good[10]) + 1) % 10)
+    assert texts(f"Örnek {wrong} {p0.tckn_spaced(wrong)}") == []
+
+
+def test_a_tc_kimlik_in_a_longer_run_or_inside_an_iban_is_not_its_own_span() -> None:
+    good = tc()
+    assert texts(f"1{good}") == []
+    assert texts(f"{good}5") == []
+    assert texts(f"+{good}") == []
+    assert texts(f"A{good}") == []
+    # An IBAN whose digits hold a valid T.C. shape gives the iban span only.
+    inside = iban("TR", "00000" + "0" + good + "00000")
+    assert len(inside) == 26
+    assert good in inside
+    assert texts(grouped(inside)) == [("iban", grouped(inside))]
+    assert texts(inside) == [("iban", inside)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "0528 123 45 67",
+        "+90 528 123 45 67",
+        "(0528) 123 45 67",
+        "0 (299) 123 45 67",
+        "05281234567",
+        "0090 528 123 45 67",
+        "0528-123-45-67",
+        "0528.123.45.67",
+        "+90 (528) 123 45 67",
+        "0299 1234567",
+    ],
+)
+def test_a_phone_number_is_found_in_each_written_form(value: str) -> None:
+    only(value, "phone")
+
+
+def test_phone_lookalikes_are_refused() -> None:
+    assert texts("Örnek 0111 234 56 78") == []  # an area code starting with 1
+    assert texts("Örnek sipariş 528 123 45 67") == []  # no trunk
+    assert texts("Örnek 5281234567") == []
+    assert texts("Örnek 052812345678") == []  # a digit after
+    assert texts("Örnek 10528 123 45 67") == []  # a digit before
+    assert texts("Örnek 10 TL 500") == []
+
+
+def test_an_email_is_found_with_unicode_domains_and_loses_a_trailing_dot_or_comma() -> None:
+    only("ali.veli@örnek.example", "email")
+    only("ali+iş@örnek-gıda.example", "email")
+    only("a_b%c@mail.örnek.example", "email")
+    assert texts("Yaz: ali.veli@ornek.example.") == [("email", "ali.veli@ornek.example")]
+    assert texts("ali@ornek.example, veli@ornek.example;") == [
+        ("email", "ali@ornek.example"),
+        ("email", "veli@ornek.example"),
+    ]
+
+
+def test_a_badly_dotted_email_is_refused() -> None:
+    assert texts("a..b@ornek.example") == []
+    assert texts(".ab@ornek.example") == []
+    assert texts("ab.@ornek.example") == []
+    assert texts("ab@ornek..example") == []
+    assert texts("ab@ornek") == []
+    assert texts("ab@ornek.e") == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["34 QX1234", "34 QX 1234", "06 W 1234", "06 W12345", "81 AQX 99", "01 XAB 999", "45 AB 123"],
+)
+def test_a_plate_is_found_with_or_without_a_space_before_the_digits(value: str) -> None:
+    only(value, "plate")
+
+
+def test_plate_lookalikes_are_refused() -> None:
+    for text in ["10 TL 500", "10 TL500", "34 KG 100", "34 KM 120", "12 EUR 50", "5 AB 123"]:
+        assert texts(text) == [], text
+    assert texts("00 AB 123") == []
+    assert texts("82 AB 123") == []
+    assert texts("34 AB 12345") == []  # five digits do not fit two letters
+    assert texts("134 AB 123") == []
+    assert texts("34 AB 1234x") == []
+    assert texts("34 ab 123") == []
+
+
+def test_overlapping_finds_are_dropped_and_the_result_is_sorted() -> None:
+    body = f"{p0.tckn_spaced(tc())} Örnek 34 QX1234 ali@ornek.example {TR_IBAN} 0528 123 45 67"
+    spans = find(body)
+    assert [s.kind for s in spans] == ["tc_kimlik", "plate", "email", "iban", "phone"]
+    assert all(a.end <= b.start for a, b in zip(spans, spans[1:], strict=False))
+
+
+def test_as_json_has_the_pii_span_shape_and_none_for_no_span() -> None:
+    body = f"Örnek {tc()} ve ali@ornek.example"
+    spans = find(body)
+    assert as_json([]) is None
+    raw = as_json(spans)
+    assert raw is not None
+    got = json.loads(raw)
+    assert [g["kind"] for g in got] == ["tc_kimlik", "email"]
+    for g in got:
+        assert set(g) == {"kind", "start", "end"}
+        assert g["kind"] in KINDS
+        assert 0 <= g["start"] < g["end"] <= len(body)
+
+
+def test_at_most_500_spans_are_kept() -> None:
+    body = " ".join(f"ali{n}@ornek.example" for n in range(700))
+    spans = find(body)
+    assert len(spans) == 500
+    assert spans == sorted(spans, key=lambda s: s.start)
+
+
+def test_mask_keeps_the_length_and_everything_outside_the_spans() -> None:
+    body = f"Örnek {tc()} ve ali@ornek.example sonu"
+    spans = find(body)
+    masked = mask(body, spans)
+    assert len(masked) == len(body)
+    inside = {i for s in spans for i in range(s.start, s.end)}
+    for i, (a, b) in enumerate(zip(body, masked, strict=True)):
+        assert b == "•" if i in inside else a == b
+    assert mask("abc", []) == "abc"
+    assert mask("abc", [Span("email", 1, 2)]) == "a•c"
+
+
+def test_find_is_fast_on_two_megabytes_of_digits_spaces_and_words() -> None:
+    rng = random.Random(7)
+    pieces = ["Örnek", "rapor", "2025", "10", "34", "0", "528", "123", "TR", "AB", "@", "."]
+    out: list[str] = []
+    size = 0
+    while size < 2_000_000:
+        piece = rng.choice(pieces) if rng.random() < 0.8 else str(rng.randrange(10**11))
+        out.append(piece)
+        size += len(piece) + 1
+    body = " ".join(out)
+    started = time.perf_counter()
+    find(body)
+    took = time.perf_counter() - started
+    print(f"find on {len(body)} characters took {took:.2f} s")
+    assert took < 2
+
+
+def test_find_is_fast_on_hostile_runs() -> None:
+    for body in ("a" * 1_000_000, "1" * 1_000_000, "TR33" + "A1" * 500_000, "a." * 500_000):
+        started = time.perf_counter()
+        find(body)
+        assert time.perf_counter() - started < 2
+
+
+def test_the_finders_agree_with_the_checks_of_the_archive() -> None:
+    rng = random.Random(1)
+    assert personal  # the module under test, never the archive, holds the finders
+    for value in p0.TCKN_POOL:
+        assert p0.tckn_ok(value)
+        only(value, "tc_kimlik")
+        only(p0.tckn_spaced(value), "tc_kimlik")
+    for _ in range(200):
+        value = p0.make_iban(rng)
+        assert p0.iban_ok(value)
+        only(value, "iban")
+        only(p0.iban_spaced(value), "iban")
+        only(p0.make_plate(rng), "plate")
+    for n in range(200):
+        for made in (p0.make_mobile(rng), p0.make_landline(rng)):
+            written = p0.phone_forms(made, n)
+            assert p0.phone_valid(written)
+            only(written, "phone")
+    for _ in range(200):
+        for decoy in (p0.decoy_order_number(rng), p0.break_iban(p0.make_iban(rng))):
+            assert texts(f"Örnek {decoy} bitti") == [], decoy
+        decoy_phone = p0.decoy_phone(rng)
+        assert not p0.phone_valid(decoy_phone)
+        assert texts(f"Örnek {decoy_phone} bitti") == [], decoy_phone
+
+
+def test_an_iban_after_a_shape_like_token_or_after_another_iban_is_found() -> None:
+    value = grouped(TR_IBAN)
+    assert texts("Ref AB12 " + value) == [("iban", value)]
+    assert texts("Ref KT01 " + TR_IBAN) == [("iban", TR_IBAN)]
+    es, pl = grouped(iban("ES", "0" * 20)), grouped(iban("PL", "0" * 24))
+    assert texts(f"{es} {pl}") == [("iban", es), ("iban", pl)]
+
+
+def test_an_iban_needs_a_real_country_code_and_its_length() -> None:
+    assert texts(iban("AB", "0" * 20)) == []  # not a country
+    assert texts(iban("DE", "0" * 19)) == []  # wrong length for DE
+    assert texts(iban("GB", "0" * 18)) == [("iban", iban("GB", "0" * 18))]
+    rng = random.Random(7)
+    codes = [f"AB{rng.randrange(10)}2026{rng.randrange(10**9):09d}" for _ in range(5000)]
+    assert sum(len(find(c)) for c in codes) == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["20 KDV 200", "12 AY 1200", "16 GB 512", "50 TRY 500", "40 FT 2023", "%20 KDV 200,00 TL"],
+)
+def test_invoice_and_unit_words_are_not_plates(text: str) -> None:
+    assert [k for k, _ in texts(text) if k == "plate"] == []
+
+
+def test_a_line_break_does_not_join_a_number_to_a_plate_or_a_phone_trunk() -> None:
+    assert texts("Sayfa 12\nAB 123") == []
+    assert texts("Adet: 0\n528 123 45 67") == []
+    assert texts("100\n000\n001\n46") == []
+
+
+def test_a_phone_or_an_iban_wrapped_between_its_groups_is_found() -> None:
+    assert texts("Tel 0528 123\n45 67 tamam") == [("phone", "0528 123\n45 67")]
+    wrapped = grouped(TR_IBAN).replace(" ", "\n", 2)
+    assert texts(wrapped) == [("iban", wrapped)]

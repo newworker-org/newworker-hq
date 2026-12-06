@@ -45,6 +45,8 @@ class FakeR2:
     """How long each request waits before it is answered."""
     trickle_seconds: float = 0.0
     """With a value, a GET sends its body one byte at a time, this far apart."""
+    claims: dict[str, str] = field(default_factory=dict)
+    """Object key -> the SHA-256 its custom metadata `sha256` claims, answered as a header."""
     stall: bool = False
     """Never answer: read the request and wait."""
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -134,10 +136,19 @@ def _handler(fake: FakeR2) -> type[BaseHTTPRequestHandler]:
                 body = fake.objects.get(key)
             if body is None:
                 return self._answer(404, b"<Error><Code>NoSuchKey</Code></Error>")
+            claim = fake.claims.get(key)
             if not fake.trickle_seconds:
-                return self._answer(200, body)
+                self.send_response(200)
+                self.send_header("content-length", str(len(body)))
+                if claim is not None:
+                    self.send_header("x-amz-meta-sha256", claim)
+                self.end_headers()
+                self.wfile.write(body)
+                return
             self.send_response(200)
             self.send_header("content-length", str(len(body)))
+            if claim is not None:
+                self.send_header("x-amz-meta-sha256", claim)
             self.end_headers()
             for byte in body:
                 self.wfile.write(bytes([byte]))

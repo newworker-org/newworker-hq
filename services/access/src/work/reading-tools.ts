@@ -26,6 +26,8 @@ export type ReadingTools = {
     /** Other kinds the thing may stand under already. */
     alsoKinds?: string[];
   }): Promise<string | null>;
+  /** The group the Reader guessed for a thing it found no type for, in its sealed place. A dry run writes nothing. */
+  groupHint(input: { thingId: string; label: string; plural: string | null }): Promise<void>;
 };
 
 export function readingTools(args: {
@@ -66,6 +68,13 @@ export function readingTools(args: {
         ]);
       return track(
         data.findOrMakeThing(args.brainId(), { taskId: own.id, attempts: own.attempts }, input),
+      );
+    },
+    async groupHint(input) {
+      await ready();
+      if (dryRun) return;
+      await track(
+        data.writeGroupHint(args.brainId(), { taskId: own.id, attempts: own.attempts }, input),
       );
     },
   };

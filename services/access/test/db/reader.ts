@@ -1008,7 +1008,7 @@ export function readerTests() {
 
       const ON = { ...PLAIN_SEARCH, groupProposals: true };
 
-      it("writes a group hint for a thing with no type, only when the switch is on, and none in a dry run", async () => {
+      it("writes a group hint to its sealed table for a thing with no type, only when the switch is on, none in a dry run, and no step carries it", async () => {
         const b = await brainId();
         const saved = brain;
         brain = b;
@@ -1021,15 +1021,19 @@ export function readerTests() {
         const off = await run(await newRecord([{ body: text }]), model);
         brain = saved;
         const hints = (id: string) =>
-          asOwner<{ message: { label: string }; error: string | null }>(
-            "select message, error from run_step where task_id = $1 and verb = 'group_hint'",
+          asOwner<{ label: string; label_key: string; plural: string | null }>(
+            "select label, label_key, plural from group_hint where task_id = $1",
             [id],
+            true,
           );
+        const steps = (id: string) =>
+          asOwner("select 1 from run_step where task_id = $1 and verb = 'group_hint'", [id]);
         expect(await hints(dry.id)).toEqual([]);
         expect(await hints(off.id)).toEqual([]);
-        const written = await hints(real.id);
-        expect(written.map((h) => h.message.label)).toEqual(["Fon"]);
-        expect(written[0]?.error).toBeNull(); // no word of the Brain in the line every screen reads
+        expect(await hints(real.id)).toEqual([
+          { label: "Fon", label_key: "fon", plural: "Fonlar" },
+        ]);
+        for (const t of [dry, off, real]) expect(await steps(t.id)).toEqual([]);
       });
 
       it("a person stays a person when the model gives a type of another base", async () => {

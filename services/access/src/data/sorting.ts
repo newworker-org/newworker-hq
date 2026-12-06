@@ -10,6 +10,7 @@
 // queue_item holds a fact's text, a quote, a thing's name or a file name. Titles are fixed
 // texts and payloads hold ids and fixed codes only.
 
+import { type ClaimChangeKind, THING_KINDS_PERSON } from "@hq/contracts";
 import { holdTask } from "./loop.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -22,6 +23,8 @@ export type SortFact = {
   mergedKind: string | null;
   /** The thing, what it is merged into, and what is merged into either (one hop). Empty with no thing. */
   family: string[];
+  /** Any thing of the family is a person kind (the thing, what it is merged into, or what is merged into either). */
+  familyPerson: boolean;
   section: string;
   body: string;
   quote: string | null;
@@ -77,6 +80,7 @@ type FactRow = {
   thing_kind: string | null;
   merged_kind: string | null;
   family: string[];
+  family_person: boolean;
   section_code: string;
   body: string;
   quote: string | null;
@@ -124,6 +128,14 @@ export async function sortPage(
                   union select x.id from thing x
                          where x.brain_id = c.brain_id and x.merged_into in (c.about_id, t.merged_into)
                 ) q where y is not null) end as family,
+              case when c.about_id is null then false else exists (
+                select 1 from thing x
+                 where x.brain_id = c.brain_id and x.kind = any($6::text[])
+                   and x.id in (
+                     select c.about_id union select t.merged_into
+                     union select z.id from thing z
+                            where z.brain_id = c.brain_id and z.merged_into in (c.about_id, t.merged_into))
+              ) end as family_person,
               c.section_code, c.body, c.quote, c.true_from::text, c.true_to::text, c.trust,
               c.check_verdict, c.date_basis, c.question_code
          from claim c
@@ -135,7 +147,14 @@ export async function sortPage(
           and ($4::uuid is null or c.id > $4)
         order by c.id
         limit $5`,
-      [brainId, input.recordId, input.parentTaskId, input.after, input.page + 1],
+      [
+        brainId,
+        input.recordId,
+        input.parentTaskId,
+        input.after,
+        input.page + 1,
+        [...THING_KINDS_PERSON],
+      ],
     );
     const more = rows.length > input.page;
     const page = rows.slice(0, input.page);
@@ -151,6 +170,7 @@ export async function sortPage(
         thingKind: r.thing_kind,
         mergedKind: r.merged_kind,
         family: r.family,
+        familyPerson: r.family_person,
         section: r.section_code,
         body: r.body,
         quote: r.quote,
@@ -325,8 +345,8 @@ export type WaitingWrite = {
   area: string;
   /** The older facts this one clashes with: one `clashes` tie each. */
   clashesWith: string[];
-  /** The kind of change, for G5's column (see writeSort). Never written until the column lands. */
-  changeKind: string;
+  /** The kind of change the batch made of this fact (written once by writeSort). */
+  changeKind: ClaimChangeKind;
 };
 
 export type PageWrite = {
@@ -334,7 +354,7 @@ export type PageWrite = {
   batchId: string | null;
   waiting: WaitingWrite[];
   /** The facts that stay live as onaysız, with their area: the spot checks are picked from these. */
-  live: { id: string; area: string; changeKind: string }[];
+  live: { id: string; area: string; changeKind: ClaimChangeKind }[];
 };
 
 export type SpotExisting = { claimId: string; recordId: string | null; area: string | null };
@@ -349,6 +369,8 @@ export type Written = {
   ties: number;
   items: number;
   spots: number;
+  /** The live facts that got their change_kind in this write. */
+  kindIds: string[];
 };
 
 /**
@@ -372,17 +394,16 @@ export async function writeSort(
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `sorter:record:${page.recordId}`,
     ]);
-    const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0 };
+    const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0, kindIds: [] };
     if (page.waiting.length > 0) {
-      // G5 change 21: this is the one place the column `change_kind` is written. Set it in this same
-      // statement for the waiting facts (page.waiting[].changeKind), and for the live ones
-      // (page.live[].changeKind) in a second `update ... from unnest($ids, $kinds)` right after it,
-      // inside this piece of work. Until the column lands nothing writes it.
       const moved = await tx.query<{ id: string }>(
-        `update claim set state = 'proposed'
-          where brain_id = $1 and id = any($2::uuid[]) and state = 'live' and trust <> 'confirmed'
-          returning id::text`,
-        [brainId, page.waiting.map((w) => w.claimId)],
+        // change_kind is written once, first answer wins (the column's trigger refuses a different
+        // value): a fact a rerun moves to proposed keeps the kind the first run gave it.
+        `update claim c set state = 'proposed', change_kind = coalesce(c.change_kind, x.kind)
+           from unnest($2::uuid[], $3::text[]) as x(id, kind)
+          where c.brain_id = $1 and c.id = x.id and c.state = 'live' and c.trust <> 'confirmed'
+          returning c.id::text`,
+        [brainId, page.waiting.map((w) => w.claimId), page.waiting.map((w) => w.changeKind)],
       );
       const movedIds = new Set(moved.map((m) => m.id));
       out.moved = movedIds.size;
@@ -448,6 +469,17 @@ export async function writeSort(
         );
         out.items = items.length;
       }
+    }
+    if (page.live.length > 0) {
+      // The live facts' kind, in the same piece of work. Only a fact with none yet: a rerun writes nothing.
+      const kinds = await tx.query<{ id: string }>(
+        `update claim c set change_kind = x.kind
+           from unnest($2::uuid[], $3::text[]) as x(id, kind)
+          where c.brain_id = $1 and c.id = x.id and c.change_kind is null
+          returning c.id`,
+        [brainId, page.live.map((l) => l.id), page.live.map((l) => l.changeKind)],
+      );
+      out.kindIds = kinds.map((k) => k.id);
     }
     if (page.batchId !== null && page.live.length > 0) {
       // One batch's picks are made one record at a time, never two at once.

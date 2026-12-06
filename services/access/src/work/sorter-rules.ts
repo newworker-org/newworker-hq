@@ -8,7 +8,7 @@
 // answer never goes live by silence: that fact waits as low confidence.
 
 import { createHash } from "node:crypto";
-import { THING_KINDS_PERSON } from "@hq/contracts";
+import { type ClaimChangeKind, THING_KINDS_PERSON } from "@hq/contracts";
 import type { OlderFact, OlderRow, SortFact, SpotExisting } from "../data/sorting.js";
 import { wordOverlap } from "../replace/candidates.js";
 import { periodsOf } from "../replace/decide.js";
@@ -38,24 +38,6 @@ export const NOT_COMPARED = "not_compared";
 
 export const SPOT_TITLE = "Kontrol örneği";
 
-/**
- * The kinds of change a fact can be, for the review screen "Bu yükleme Beyne ne kattı". G5 (contract
- * change 21) moves this list into packages/contracts under its own names and adds the column; until
- * then it lives here and is only counted. "repeat" and "unread" are file-level kinds: never given here.
- */
-export const CHANGE_KINDS = [
-  "clash",
-  "touches_confirmed",
-  "risky_area",
-  "low_confidence",
-  "updated",
-  "confirms",
-  "closes_gap",
-  "new_thing",
-  "new_fact",
-] as const;
-export type ChangeKind = (typeof CHANGE_KINDS)[number];
-
 export type Relation = "same" | "clash" | "newer" | "different";
 const RELATIONS: readonly string[] = ["same", "clash", "newer", "different"];
 
@@ -73,7 +55,7 @@ export type Decision = {
   others: string[];
   /** The older facts it clashes with: one tie each. */
   clashesWith: string[];
-  changeKind: ChangeKind;
+  changeKind: ClaimChangeKind;
 };
 
 const isPerson = (kind: string | null): boolean =>
@@ -81,10 +63,11 @@ const isPerson = (kind: string | null): boolean =>
 
 /**
  * Rule 3 reads the area and the thing's kind, never the fact's level (every upload is level 3
- * until a file is labelled). A thing merged into a person counts too.
+ * until a file is labelled). A person merged into the thing, or the thing merged into a person, counts too (familyPerson).
  */
-export const aboutAPerson = (f: Pick<SortFact, "thingKind" | "mergedKind">): boolean =>
-  isPerson(f.thingKind) || isPerson(f.mergedKind);
+export const aboutAPerson = (
+  f: Pick<SortFact, "thingKind" | "mergedKind" | "familyPerson">,
+): boolean => isPerson(f.thingKind) || isPerson(f.mergedKind) || f.familyPerson;
 
 /** The kind a fact's change is, by the first reason (waiting) or by what the model said (live). */
 export function changeKindOf(d: {
@@ -92,7 +75,7 @@ export function changeKindOf(d: {
   judged: readonly Pick<Judged, "relation">[];
   closesGap: boolean;
   newThing: boolean;
-}): ChangeKind {
+}): ClaimChangeKind {
   const first = d.reasons[0];
   if (first === "clash") return "clash";
   if (first === "touches_confirmed") return "touches_confirmed";
