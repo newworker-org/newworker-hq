@@ -3,6 +3,7 @@
 
 import { mapReply } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
+import { cpuMs } from "../test/cpu.js";
 import { bigBrain } from "./bigbrain.js";
 import {
   BALL_GAP,
@@ -352,10 +353,9 @@ describe("at scale", () => {
     // process.cpuUsage(): that also counts the engine's compiler and garbage collector threads,
     // which do more while other test files run beside this one, and it measured 470 ms then.
     const once = () => {
-      const t0 = process.threadCpuUsage();
+      const t0 = cpuMs().usage;
       const placed = place(summed);
-      const t = process.threadCpuUsage(t0);
-      return { placed, ms: (t.user + t.system) / 1000 };
+      return { placed, ms: cpuMs(t0).ms };
     };
     once();
     const runs = Array.from({ length: 5 }, once);
