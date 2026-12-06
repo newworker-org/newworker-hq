@@ -2605,6 +2605,24 @@ select pg_temp.same('p400 the indexes of 0022 exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes
     where schemaname = 'public' and indexname in ('batch_brain', 'upload_batch', 'upload_open', 'passage_part', 'claim_passage', 'task_one_part', 'task_one_follow_up')),
   'batch_brain, claim_passage, passage_part, task_one_follow_up, task_one_part, upload_batch, upload_open');
+-- a part task that dies (6 Dec review): after its tries it ends failed, its part ends failed with the reason in the same
+-- piece of work, and the last part to rest joins as written for failed parts, so the record never stays received
+savepoint probe_g5j;
+set local role hq_ingest;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update task set state = 'failed', attempts = 3 where id = '00000000-0000-0000-0000-000000000531';
+update record_part set state = 'failed', reason = 'timeout', task_id = '00000000-0000-0000-0000-000000000531' where record_id = '00000000-0000-0000-0000-0000000000a2' and n = 1;
+update record_part set state = 'parsed', chars = 1000, text_key = 'k' where record_id = '00000000-0000-0000-0000-0000000000a2' and n = 0;
+update record set state = 'parsed', meta = meta || '{"reason": "timeout"}'::jsonb where id = '00000000-0000-0000-0000-0000000000a2';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p457 a part task that ended failed leaves its part failed with a reason, and the record joined as parsed with the first failing part''s reason',
+  (select t.state from task t where t.id = '00000000-0000-0000-0000-000000000531') || ' ' ||
+  (select string_agg(rp.n || ':' || rp.state || ':' || coalesce(rp.reason, '-'), ' ' order by rp.n) from record_part rp where rp.record_id = '00000000-0000-0000-0000-0000000000a2' and rp.n in (0, 1)) || ' ' ||
+  (select r.state || ':' || (r.meta ->> 'reason') from record r where r.id = '00000000-0000-0000-0000-0000000000a2'),
+  'failed 0:parsed:- 1:failed:timeout parsed:timeout');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_g5j;
 rollback to savepoint probe_g5d;
 
 -- 6h-6. part 6 (0023): grades, gold cases, change sets, a removed file
