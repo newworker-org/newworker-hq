@@ -178,6 +178,7 @@ import {
   writeReplaceMarks,
 } from "./replace.js";
 import { listRounds, startRound } from "./research.js";
+import * as review from "./review.js";
 import {
   type PlannedQueries,
   roundCandidates,
@@ -466,8 +467,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => up.ensureBatch(tx, brainId, batchId, madeBy)),
     listBatches: (brainId: string, before: Date | null, limit: number) =>
       work(pool, (tx) => up.listBatches(tx, brainId, before, limit)),
-    readBatch: (brainId: string, batchId: string) =>
-      work(pool, (tx) => up.readBatch(tx, brainId, batchId)),
+    readBatch: (brainId: string, batchId: string, view: AskerView | null = null) =>
+      work(pool, (tx) => up.readBatch(tx, brainId, batchId, view)),
     seenHashes: (brainId: string, hashes: string[]) =>
       work(pool, (tx) => up.seenHashes(tx, brainId, hashes)),
     recordWithHash: (brainId: string, sha256: string) =>
@@ -683,6 +684,29 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** A fresh task for a set left `applying` or `undoing`. Null: it is neither. */
       resume: (brainId: string, setId: string) =>
         workAgain(pool, (tx) => changeSets.resumeChange(tx, brainId, setId)),
+    },
+
+    // ---------- the upload review (src/data/review.ts; job B2b) ----------
+    review: {
+      roundBatches: (brainId: string, since: Date, limit: number) =>
+        work(pool, (tx) => review.roundBatches(tx, brainId, since, limit)),
+      counts: (brainId: string, batchId: string) =>
+        work(pool, (tx) => review.batchCounts(tx, brainId, batchId)),
+      tasksOpen: (brainId: string, batchId: string) =>
+        work(pool, (tx) => review.tasksOpen(tx, brainId, batchId)),
+      queue: (brainId: string, batchId: string, dedupe: string) =>
+        work(pool, (tx) => review.queueReview(tx, brainId, batchId, dedupe)),
+      taskState: (brainId: string, batchId: string, taskId: string) =>
+        work(pool, (tx) => review.taskState(tx, brainId, batchId, taskId)),
+      sampleFiles: (brainId: string, batchId: string, start: string, limit: number) =>
+        work(pool, (tx) => review.sampleFiles(tx, brainId, batchId, start, limit)),
+      factsOfFiles: (brainId: string, fileIds: string[], perFile: number) =>
+        work(pool, (tx) => review.factsOfFiles(tx, brainId, fileIds, perFile)),
+      topUpdates: (brainId: string, batchId: string, limit: number, perFile: number) =>
+        work(pool, (tx) => review.topUpdates(tx, brainId, batchId, limit, perFile)),
+      /** One edition, all or none, under the drop's lock. */
+      write: (brainId: string, edition: Parameters<typeof review.writeEdition>[2]) =>
+        work(pool, (tx) => review.writeEdition(tx, brainId, edition)),
     },
 
     // ---------- the month's money, for the top bar ----------
