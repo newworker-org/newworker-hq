@@ -5,6 +5,7 @@
 import type { Data } from "../data/index.js";
 import { answerer } from "./answerer.js";
 import { reporterHandler } from "./batch-report.js";
+import { changeApplyHandler } from "./change-apply.js";
 import { checker } from "./checker.js";
 import { graderHandler, type Release } from "./grader.js";
 import { type GraderConfig, readGraderConfig } from "./grader-config.js";
@@ -36,6 +37,7 @@ export function createHandlers(
     sorter: sorterHandler(data, sorter),
     "research-plan": researchPlan(research),
     grader: graderHandler(data, grader, release),
+    "change-apply": changeApplyHandler(data),
     reporter: reporterHandler(data, review),
   };
 }

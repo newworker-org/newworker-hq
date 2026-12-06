@@ -148,3 +148,16 @@ export const batchesQuery = (slug: string, limit = 5) =>
     queryKey: ["brains", slug, "batches", limit],
     queryFn: () => api.batches(slug, limit),
   });
+
+/** The change sets of a Brain, newest first (B10). */
+export const changesQuery = (
+  slug: string,
+  want: { state?: string; before?: string; limit?: number } = {},
+) =>
+  queryOptions({
+    queryKey: ["changes", slug, want],
+    queryFn: () => api.changes(slug, want),
+  });
+/** One change set: its counts by action and its first ten lines. */
+export const changeQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["changes", slug, "set", id], queryFn: () => api.change(slug, id) });

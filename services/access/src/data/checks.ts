@@ -33,7 +33,7 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
   return inBrain(tx, brainId, async () => {
     const record = await tx.query<{ title: string; date: string | null }>(
       `select title, coalesce(doc_date, (file_date at time zone 'UTC')::date)::text as date from record
-        where brain_id = $1 and id = $2`,
+        where brain_id = $1 and id = $2 and removed_at is null`,
       [brainId, recordId],
     );
     const passages = await tx.query<{
@@ -43,7 +43,8 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
       context: string | null;
     }>(
       `select id::text, page, body, context from passage
-        where brain_id = $1 and record_id = $2 order by page nulls first, start_char nulls first, id`,
+        where brain_id = $1 and record_id = $2 and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
+        order by page nulls first, start_char nulls first, id`,
       [brainId, recordId],
     );
     const drafts = await tx.query<DraftRow>(
@@ -51,6 +52,7 @@ export async function draftsOf(tx: Tx, brainId: string, recordId: string): Promi
               c.true_from::text, t.name as thing
          from claim c left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
         where c.brain_id = $1 and c.record_id = $2 and c.origin = 'worker'
+          and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
           and c.trust = 'draft' and c.check_verdict is null
           and c.state in ('live', 'proposed')
           and c.quote is not null and c.passage_id is not null

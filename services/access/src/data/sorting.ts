@@ -143,6 +143,7 @@ export async function sortPage(
          left join thing m on m.brain_id = c.brain_id and m.id = t.merged_into
         where c.brain_id = $1 and c.record_id = $2 and c.origin = 'worker'
           and c.passage_id is not null and c.state = 'live' and c.trust <> 'confirmed'
+          and not exists (select 1 from record rr where rr.brain_id = $1 and rr.id = $2 and rr.removed_at is not null)
           and ($3::uuid is null or c.checked_task_id = $3 or c.check_verdict is null)
           and ($4::uuid is null or c.id > $4)
         order by c.id
@@ -395,6 +396,22 @@ export async function writeSort(
       `sorter:record:${page.recordId}`,
     ]);
     const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0, kindIds: [] };
+    // The one order of the data module (data/changes.ts): queue items (by id), then facts (by id). A change-set page
+    // takes its locks in that order, so a page and this write never wait for each other the other way round.
+    const touched = [
+      ...new Set([...page.waiting.map((w) => w.claimId), ...page.live.map((l) => l.id)]),
+    ];
+    if (touched.length > 0) {
+      await tx.query(
+        `select id from queue_item
+          where brain_id = $1 and state = 'open' and claim_id = any($2::uuid[]) order by id for update`,
+        [brainId, touched],
+      );
+      await tx.query(
+        `select id from claim where brain_id = $1 and id = any($2::uuid[]) order by id for no key update`,
+        [brainId, touched],
+      );
+    }
     if (page.waiting.length > 0) {
       const moved = await tx.query<{ id: string }>(
         // change_kind is written once, first answer wins (the column's trigger refuses a different

@@ -18,6 +18,7 @@ import {
   sortItemPayload,
 } from "@hq/contracts";
 import type { z } from "zod";
+import { ChangeRefusal, decideSet } from "./changes.js";
 import { decideMatch } from "./match.js";
 import { inBrain, type Tx } from "./tx.js";
 
@@ -169,9 +170,31 @@ const idList = (value: unknown): string[] => {
   return parsed.success ? parsed.data : [];
 };
 
-/** The change-set item (B10 fills this in). Until then it is refused, with the sentence the screen shows. */
-export function decideChangeSet(): never {
-  throw new QueueRefusal("bad_request", "change sets come with B10");
+/**
+ * The change-set item: approve or dismiss does what the two change calls do (data/changes.ts, decideSet). The item is
+ * already locked by decideItem, so the order holds: item, then set. A refusal of the set becomes a QueueRefusal.
+ */
+export async function decideChangeSet(
+  tx: Tx,
+  brainId: string,
+  setId: string,
+  personId: string,
+  decision: "approve" | "dismiss",
+): Promise<void> {
+  try {
+    await decideSet(tx, brainId, setId, personId, decision);
+  } catch (cause) {
+    if (cause instanceof ChangeRefusal) {
+      throw new QueueRefusal(
+        cause.code === "not_found"
+          ? "not_found"
+          : cause.code === "brain_archived"
+            ? "brain_archived"
+            : "already_decided",
+      );
+    }
+    throw cause;
+  }
 }
 
 /** Keeps a rejection as a test of the worker that made it. A fact with no worker or no card version gets none. */
@@ -364,10 +387,18 @@ export async function decideItem(
   if (!checked.success) {
     throw new QueueRefusal("bad_request", checked.error.issues.map((i) => i.message).join("; "));
   }
-  if (item.kind === "approve" && changeSet) decideChangeSet();
 
   let gone: string[] = [];
-  if (item.brain_id !== null) {
+  if (item.kind === "approve" && changeSet) {
+    if (item.brain_id === null) throw new QueueRefusal("not_found");
+    await decideChangeSet(
+      tx,
+      item.brain_id,
+      String(item.payload.change_set_id),
+      personId,
+      body.decision === "approve" ? "approve" : "dismiss",
+    );
+  } else if (item.brain_id !== null) {
     const brainId = item.brain_id;
     gone = await inBrain(tx, brainId, () => applyDecision(tx, brainId, item, fact, personId, body));
   }

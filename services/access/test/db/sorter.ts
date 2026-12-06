@@ -1396,8 +1396,8 @@ export function sorterTests() {
         `sorter scale: 2000 facts in ${seconds.toFixed(2)} s, 4 pages, ${expectedCalls} model calls, ` +
           `${mine.length} sorter statements (${perPage} a page), small record ${smallPer} in 1 page`,
       );
-      expect(perPage).toBeLessThanOrEqual(23); // was 21: the clash group is its own statement (data.md), two more a page at most
-      expect(smallPer).toBeLessThanOrEqual(23);
+      expect(perPage).toBeLessThanOrEqual(25); // was 21: the clash group is its own statement (data.md), two more a page at most; 23 until B10A, then two more: the write locks its items, then its facts
+      expect(smallPer).toBeLessThanOrEqual(25);
       expect(Math.abs(perPage - smallPer)).toBeLessThanOrEqual(6); // was 4: a page with clashes sends the group statement
 
       // A second run writes 0 rows.

@@ -82,11 +82,13 @@ export type PacketPassage = {
  * the asker's; the passage's own level is still checked here. The same rule as the statement it replaces (kept in
  * test/db/passages-same-lists.test.ts and services/access/src/data/seen-drift.ts as the reference), without reading
  * every fact of the Brain for each search (0.89 s at 109,000 passages, task B2).
- * Takes $1 brain, $2 level, $3 areas. Yields "id" for each passage the asker may see.
+ * Takes $1 brain, $2 level, $3 areas. Yields "id" for each passage the asker may see. A removed file (record.removed_at)
+ * is seen by nobody: its passages stay in the table and no search door reaches them (B10).
  */
 const SEEN_IDS = `select p.id from passage p
       join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
-     where p.brain_id = $1 and p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]`;
+     where p.brain_id = $1 and p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]
+       and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)`;
 
 /** The statements share one list of parameters; this names $2 and $3 so the database knows their types. */
 const ASKER_PARAMS = "$2::int is not null and $3::text[] is not null";
