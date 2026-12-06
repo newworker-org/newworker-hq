@@ -15,7 +15,7 @@ import type { Picked } from "./collect.js";
 import { type Item, moving, type UploadStore, uploads } from "./queue.js";
 
 export type { Item, Phase, PlanState, Why } from "./queue.js";
-export { atRest, IDLE_MS, POLL_MS } from "./queue.js";
+export { atRest, IDLE_MS, POLL_MS, stoppable } from "./queue.js";
 export const AT_ONCE = 4;
 
 const Context = createContext<UploadStore>(uploads);
@@ -75,6 +75,8 @@ export function useUpload(slug: string) {
     /** Why the last start sent nothing (no drop was made), or null. */
     nothing: all.nothing[slug] ?? null,
     retry: store.retry,
+    /** Durdur: the whole drop, or one file by its key. */
+    stop: useCallback((key?: string) => store.stop(slug, key), [store, slug]),
     retryAll: useCallback(() => store.retryAll(slug), [store, slug]),
     refresh: store.refresh,
     clear: useCallback(() => store.clear(slug), [store, slug]),

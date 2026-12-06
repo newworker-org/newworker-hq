@@ -267,3 +267,22 @@ describe("Compare with the older facts' ids", () => {
     expect(await screen.findByText("+2 eski bilgi daha")).toBeTruthy();
   });
 });
+
+describe("a clash line that carries its older facts", () => {
+  it("shows the first older fact's words and how many more there are", async () => {
+    const one = line(1, { other_claim_ids: [guid(6001), guid(6002), guid(6003)] });
+    const { user } = open(
+      "/today",
+      queue([one], {
+        [`${base}/claims/${guid(5001)}`]: [200, claim(1)],
+        [`${base}/claims/${guid(6001)}`]: [
+          200,
+          claim(0, OLD, { id: guid(6001), body: "Örnek eski söz." }),
+        ],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    expect(await screen.findByText("Örnek eski söz.")).toBeTruthy();
+    expect(screen.getByText("+2 eski bilgi daha")).toBeTruthy();
+  });
+});

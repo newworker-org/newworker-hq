@@ -239,9 +239,9 @@ export async function changeLines(
 
 // ---------- tasks ----------
 
-type ApplyDo = "apply" | "undo";
+export type ApplyDo = "apply" | "undo" | "fill";
 
-async function queueApplier(
+export async function queueApplier(
   tx: Tx,
   brainId: string,
   setId: string,
@@ -632,25 +632,25 @@ async function moveFacts(tx: Tx, brainId: string, moves: Wanted[]): Promise<void
   if (rows.length !== moves.length) throw new Error("a fact of the page moved under its lock");
 }
 
-type FactNow = { state: string; reason: string | null; removed: boolean };
+type FactNow = { state: string; reason: string | null; removedBy: string | null };
 
-/** The facts locked in id order. `removed`: the fact's file has `removed_at` (read in the same statement). */
+/** The facts locked in id order. `removedBy`: the set that removed the fact's file, or null (read in the same statement). */
 async function lockFacts(tx: Tx, brainId: string, ids: string[]): Promise<Map<string, FactNow>> {
   const rows = await tx.query<{
     id: string;
     state: string;
     retired_reason: string | null;
-    removed: boolean;
+    removed_by: string | null;
   }>(
     `select c.id::text, c.state, c.retired_reason,
-            exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
-                       and r.removed_at is not null) as removed
+            (select r.removed_by::text from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                and r.removed_at is not null) as removed_by
        from claim c
       where c.brain_id = $1 and c.id = any($2::uuid[]) order by c.id for no key update of c`,
     [brainId, ids],
   );
   return new Map(
-    rows.map((r) => [r.id, { state: r.state, reason: r.retired_reason, removed: r.removed }]),
+    rows.map((r) => [r.id, { state: r.state, reason: r.retired_reason, removedBy: r.removed_by }]),
   );
 }
 
@@ -708,6 +708,7 @@ export async function applyPage(
     const moves = new Map<string, Wanted>();
     const gone: string[] = [];
     const pairs: TiePair[] = [];
+    const carried: TiePair[] = [];
     const before: string[] = [];
     let skipped = 0;
     for (const l of lines) {
@@ -719,6 +720,16 @@ export async function applyPage(
         // The new fact is no longer proposed (its file was removed, a later set retired it): taking the old fact away
         // would leave nothing in its place, and an undo could not bring it back. The line does nothing.
         skipped += 1;
+      } else if (
+        LIVE.has(was) &&
+        l.action === "replace" &&
+        set.kind === "resort_file" &&
+        was === "proposed"
+      ) {
+        // A moved fact nobody has reviewed stays proposed: its open items follow it (below), the old one steps aside.
+        moves.set(l.claim_id, { id: l.claim_id, state: "superseded", reason: "change_set", was });
+        carried.push({ old: l.claim_id, new: l.new_claim_id ?? "" });
+        pairs.push({ old: l.claim_id, new: l.new_claim_id ?? "" });
       } else if (LIVE.has(was)) {
         gone.push(l.claim_id);
         if (l.action === "retire") {
@@ -746,6 +757,25 @@ export async function applyPage(
       }
     }
     await moveFacts(tx, brainId, [...moves.values()]);
+    if (carried.length > 0) {
+      // The open items of a moved proposed fact follow it (ids only in the payload); a clash item keeps its ties.
+      await tx.query(
+        `with p as (select * from unnest($3::uuid[], $4::uuid[]) as p(old_id, new_id)),
+              ties as (
+                insert into claim_tie (brain_id, from_id, to_id, tie)
+                select $1, p.new_id, t.to_id, 'clashes'
+                  from p join claim_tie t on t.from_id = p.old_id and t.tie = 'clashes'
+                 where t.to_id <> p.new_id
+                on conflict do nothing
+                returning 1)
+         update queue_item q
+            set claim_id = p.new_id,
+                payload = q.payload || jsonb_build_object('moved_by_set', $2::text, 'moved_from', p.old_id::text)
+           from p
+          where q.brain_id = $1 and q.state = 'open' and q.claim_id = p.old_id`,
+        [brainId, setId, carried.map((p) => p.old), carried.map((p) => p.new)],
+      );
+    }
     await tx.query(
       `update change_set_line l set state = 'applied', before_state = x.before_state
          from unnest($3::int[], $4::text[]) as x(n, before_state)
@@ -777,7 +807,7 @@ async function finishApply(
   recordId: string | null,
   by?: PageBy,
 ): Promise<PageResult> {
-  if (kind === "remove_file" && recordId) {
+  if ((kind === "remove_file" || kind === "replace_file") && recordId) {
     // A fact written while the file was being removed: a line for it, and the next page moves it.
     const added = await tx.query<{ n: number }>(
       `with top as (select coalesce(max(n), 0) as m from change_set_line where brain_id = $1 and set_id = $2::uuid),
@@ -801,6 +831,14 @@ async function finishApply(
       if (by) await writeStep(tx, pageStep(by, "swept", n, { added: n }));
       return { done: false, applied: 0, skipped: 0, lines: 0 };
     }
+  }
+  if (kind === "replace_file" && recordId) {
+    // A new version took the old file's place: the old file is read by no search and no worker from now on.
+    await tx.query(
+      `update record set removed_at = now(), removed_by = $3::uuid
+        where brain_id = $1 and id = $2::uuid and removed_at is null`,
+      [brainId, recordId, setId],
+    );
   }
   await tx.query(
     `update change_set
@@ -852,7 +890,7 @@ export async function undoPage(
       [brainId, setId, CHANGE_SET_PAGE_LINES],
     );
     if (lines.length === 0) {
-      if (set.kind === "remove_file") {
+      if (set.kind === "remove_file" || set.kind === "replace_file") {
         await tx.query(
           `update record set removed_at = null, removed_by = null
             where brain_id = $1 and removed_by = $2::uuid`,
@@ -880,11 +918,13 @@ export async function undoPage(
     const now = facts.length > 0 ? await lockFacts(tx, brainId, facts) : new Map<string, FactNow>();
     const moves = new Map<string, Wanted>();
     const back: TiePair[] = [];
+    const movedBack: TiePair[] = [];
     const restored: string[] = [];
     let left = 0;
     // A fact whose file was removed since stays as it is: putting it back would show a removed file in every read.
-    // (A Kaldır's own lines are its file's facts: its file is removed until its last page, and they are the point.)
-    const gone = (f: FactNow | undefined) => set.kind !== "remove_file" && f?.removed === true;
+    // (The lines of a Kaldır or of a Yeni sürüm are the facts of the file this very set removed: they are the point.)
+    const gone = (f: FactNow | undefined) =>
+      f?.removedBy !== null && f?.removedBy !== undefined && f.removedBy !== setId;
     for (const l of real) {
       const old = now.get(l.claim_id);
       if (gone(old) || (l.new_claim_id && gone(now.get(l.new_claim_id)))) left += 1;
@@ -900,9 +940,10 @@ export async function undoPage(
         } else left += 1;
       } else {
         const nw = l.new_claim_id ? now.get(l.new_claim_id) : undefined;
+        const movedProposed = set.kind === "resort_file" && l.before_state === "proposed";
         if (
           l.new_claim_id &&
-          nw?.state === "live" &&
+          nw?.state === (movedProposed ? "proposed" : "live") &&
           old?.state === "superseded" &&
           old.reason === "change_set"
         ) {
@@ -916,14 +957,27 @@ export async function undoPage(
             id: l.new_claim_id,
             state: "rejected",
             reason: "undone",
-            was: "live",
+            was: movedProposed ? "proposed" : "live",
           });
+          if (movedProposed) movedBack.push({ old: l.claim_id, new: l.new_claim_id });
           back.push({ old: l.claim_id, new: l.new_claim_id });
           restored.push(l.claim_id);
         } else left += 1;
       }
     }
     await moveFacts(tx, brainId, [...moves.values()]);
+    if (movedBack.length > 0) {
+      // The items that followed a moved proposed fact go back with it (before the rest are closed below).
+      await tx.query(
+        `with p as (select * from unnest($3::uuid[], $4::uuid[]) as p(old_id, new_id))
+         update queue_item q
+            set claim_id = p.old_id, payload = q.payload - 'moved_by_set' - 'moved_from'
+           from p
+          where q.brain_id = $1 and q.state = 'open' and q.claim_id = p.new_id
+            and q.payload->>'moved_by_set' = $2 and q.payload->>'moved_from' = p.old_id::text`,
+        [brainId, setId, movedBack.map((p) => p.old), movedBack.map((p) => p.new)],
+      );
+    }
     // An item that waits on a new fact this undo rejected is closed (a spot check, a clash that waited on it), with
     // the mark the apply uses. Its time is after the apply, so no undo opens it again.
     const rejectedNew = [...moves.values()].filter((m) => m.state === "rejected").map((m) => m.id);

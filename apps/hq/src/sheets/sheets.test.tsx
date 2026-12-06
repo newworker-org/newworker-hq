@@ -737,9 +737,10 @@ describe("who wrote the bilgi, what it replaced, and personal data", () => {
     await within(side()).findByText("Eski metin.");
     await page.user.click(within(side()).getByRole("button", { name: /^Geri/ }));
     await within(side()).findByText(BODY);
-    await page.user.click(
-      within(side()).getByRole("button", { name: "Bu bilgi düzeltildi. Yeni hâli" }),
-    );
+    // The statement is plain text; only "Yeni hâli" is the link, like "Önceki hâli".
+    expect(within(side()).getByText(/^Bu bilgi düzeltildi\./)).toBeTruthy();
+    expect(within(side()).queryByRole("button", { name: /Bu bilgi düzeltildi/ })).toBeNull();
+    await page.user.click(within(side()).getByRole("button", { name: "Yeni hâli" }));
     await within(side()).findByText("Daha yeni metin.");
   });
 

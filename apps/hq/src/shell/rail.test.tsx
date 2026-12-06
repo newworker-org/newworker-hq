@@ -92,9 +92,10 @@ describe("the rail", () => {
     await headingIs("Örnek Şirket");
     await user.click(screen.getByRole("button", { name: "Genişlet" }));
     expect(rail().dataset.rail).toBe("wide");
-    expect(await screen.findByText("2 çalışıyor · 1 bekliyor")).toBeTruthy();
+    expect(await screen.findByText("2 açık iş · 1 bekliyor")).toBeTruthy();
     expect(screen.getByText("Boşta")).toBeTruthy();
-    expect(rail().querySelector("[data-working]")).toBeTruthy();
+    // Open tasks are not a worker at work: with nothing running the corner stays dark.
+    expect(rail().querySelector("[data-working]")).toBeNull();
   });
 
   it("a team's link says what the team holds, and no link of a team is the current place", async () => {
@@ -126,7 +127,7 @@ describe("the rail", () => {
     });
     await headingIs("Ekipler");
     expect(
-      await screen.findByRole("link", { name: "Araştırma, 2 çalışıyor, 1 bekliyor" }),
+      await screen.findByRole("link", { name: "Araştırma, 2 açık iş, 1 bekliyor" }),
     ).toBeTruthy();
     expect(list().getByRole("link", { name: "Toplantı, boşta" })).toBeTruthy();
     // Before the numbers are known, or for a team the answer leaves out, only the name.

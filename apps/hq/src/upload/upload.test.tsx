@@ -2,7 +2,7 @@
 // stops. A scripted access service answers fetch; the file names start with "Örnek".
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeZip } from "../test/zip.js";
@@ -48,9 +48,21 @@ const server = {
   /** Parts the Brain holds, by upload id (what GET uploads/:id says). */
   held: new Map<string, number[]>(),
   finished: [] as string[],
+  /** Uploads the Brain was told to abort (POST uploads/:id/abort), in order. */
+  aborted: [] as string[],
+  /** How long a part takes to arrive, in ms. */
+  partDelay: 1,
   /** Uploads the Brain has closed since the page went away: what GET uploads/:id says. */
   closed: new Map<string, { state: "kept" | "seen"; record_id: string }>(),
   finishGaps: [] as number[][],
+  /** Holds the answer to POST uploads (an upload being opened), and the calls waiting. */
+  holdStart: false,
+  startWaiting: [] as (() => void)[],
+  /** Holds the answer to the finish call, and how many finishes have come. */
+  holdFinish: false,
+  finishCalls: 0,
+  /** How many of the next abort calls fail with 503 (the line is down). */
+  abortFails: 0,
   /** How long GET batches/:id takes, and how many of them are open at once (the peak). */
   batchDelay: 0,
   batchOpen: new Map<string, number>(),
@@ -96,7 +108,14 @@ beforeEach(() => {
     batchOpen: new Map(),
     batchPeak: new Map(),
     finished: [],
+    aborted: [],
+    partDelay: 1,
     finishGaps: [],
+    holdStart: false,
+    startWaiting: [],
+    holdFinish: false,
+    finishCalls: 0,
+    abortFails: 0,
   });
   server.answer = () => [201, null];
   n = 0;
@@ -160,6 +179,7 @@ beforeEach(() => {
         server.started.push(body);
         const id = uuid(500 + server.started.length);
         server.held.set(id, []);
+        if (server.holdStart) await new Promise<void>((go) => server.startWaiting.push(go));
         return json(201, view(id, body.bytes, []));
       }
       const part = /^\/uploads\/([^/]+)\/parts\/(\d+)$/.exec(tail);
@@ -168,7 +188,7 @@ beforeEach(() => {
         const k = Number(part[2]);
         server.active += 1;
         server.peak = Math.max(server.peak, server.active);
-        await new Promise((r) => setTimeout(r, 1));
+        await new Promise((r) => setTimeout(r, server.partDelay));
         server.active -= 1;
         const left = server.partFails.get(k) ?? 0;
         if (left > 0) {
@@ -180,6 +200,15 @@ beforeEach(() => {
         server.held.set(id, [...new Set([...(server.held.get(id) ?? []), k])]);
         return json(200, { n: k, bytes: body.size });
       }
+      const abort = /^\/uploads\/([^/]+)\/abort$/.exec(tail);
+      if (method === "POST" && abort) {
+        if (server.abortFails > 0) {
+          server.abortFails -= 1;
+          return json(503, { error: "server_error" });
+        }
+        server.aborted.push(abort[1] as string);
+        return json(200, view(abort[1] as string, 20 * MIB, [], { state: "aborted" }));
+      }
       const one = /^\/uploads\/([^/]+)(\/finish)?$/.exec(tail);
       if (method === "GET" && one) {
         const id = one[1] as string;
@@ -190,6 +219,8 @@ beforeEach(() => {
       }
       if (method === "POST" && one?.[2]) {
         const id = one[1] as string;
+        server.finishCalls += 1;
+        while (server.holdFinish) await new Promise((r) => setTimeout(r, 5));
         const gap = server.finishGaps.shift();
         if (gap) {
           server.held.set(
@@ -636,6 +667,173 @@ describe("a drop of many files, and a big file in parts", () => {
     );
   }, 30_000);
 
+  it("Durdur right after the start drops the files still waiting, lets the calls in flight finish, and sends nothing more", async () => {
+    server.hold = true;
+    const user = userEvent.setup();
+    mount();
+    const six = [1, 2, 3, 4, 5, 6].map((k) => file(`Örnek ${k}.pdf`));
+    await user.upload(screen.getByLabelText("Dosya seç"), six);
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    act(() => {
+      go.click();
+      store.stop(SLUG);
+    });
+    await waitFor(() => expect(server.active).toBe(4));
+    server.hold = false;
+    for (const release of server.release.splice(0)) release();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(server.uploads).toHaveLength(4);
+    expect(server.started).toHaveLength(0);
+    expect(server.aborted).toHaveLength(0);
+    expect(screen.getAllByText("Durduruldu.")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Durdur/ })).toBeNull();
+  });
+
+  it("Durdur on a file with an open parts upload aborts it once, forgets it, and a second press adds nothing", async () => {
+    server.partDelay = 400;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", big("Örnek uzun.dat", 20 * MIB));
+    await waitFor(() => expect(server.started).toHaveLength(1), { timeout: 20_000 });
+    const id = uuid(501);
+    const stop = await screen.findByRole("button", { name: "Durdur: Örnek uzun.dat" });
+    expect(localStorage.getItem("hq.uploads.v1")).toContain(id);
+    await user.click(stop);
+    act(() => {
+      store.stop(SLUG);
+      store.stop(SLUG, "f1");
+    });
+    await waitFor(() => expect(server.aborted).toEqual([id]));
+    await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"));
+    expect(screen.getByText("Durduruldu.")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 800));
+    expect(server.aborted).toEqual([id]);
+    expect(server.finished).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^Durdur/ })).toBeNull();
+  }, 30_000);
+
+  it("Durdur on one file leaves the others going", async () => {
+    server.partDelay = 150;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", [big("Örnek a.dat", 20 * MIB), big("Örnek b.dat", 20 * MIB)]);
+    await waitFor(() => expect(server.started).toHaveLength(2), { timeout: 20_000 });
+    await user.click(await screen.findByRole("button", { name: "Durdur: Örnek a.dat" }));
+    await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
+    expect(server.aborted).toHaveLength(1);
+    const stoppedId = server.aborted[0] as string;
+    expect(server.finished).not.toContain(stoppedId);
+    expect(screen.getByText("Durduruldu.")).toBeTruthy();
+  }, 30_000);
+
+  it("Durdur on a big file whose upload is still being opened aborts it when the open answers, and sends no part", async () => {
+    server.holdStart = true;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", big("Örnek açılıyor.dat", 20 * MIB));
+    await waitFor(() => expect(server.startWaiting).toHaveLength(1), { timeout: 20_000 });
+    // The drop's Durdur reaches it although it has no part yet.
+    await user.click(screen.getByRole("button", { name: "Durdur" }));
+    expect(screen.getByText("Durduruldu.")).toBeTruthy();
+    server.holdStart = false;
+    for (const go of server.startWaiting.splice(0)) go();
+    await waitFor(() => expect(server.aborted).toEqual([uuid(501)]));
+    await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(server.parts).toHaveLength(0);
+    expect(server.finished).toHaveLength(0);
+    expect(server.aborted).toEqual([uuid(501)]);
+  }, 30_000);
+
+  it("an abort lost on the way is kept, marked, and sent again when the line returns", async () => {
+    server.partDelay = 400;
+    server.abortFails = 1000;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", big("Örnek kopuk.dat", 20 * MIB));
+    await waitFor(() => expect(server.started).toHaveLength(1), { timeout: 20_000 });
+    await user.click(await screen.findByRole("button", { name: "Durdur: Örnek kopuk.dat" }));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server.aborted).toHaveLength(0);
+    // Not forgotten: the entry waits, marked, and is never offered for a resume.
+    expect(localStorage.getItem("hq.uploads.v1")).toContain(uuid(501));
+    expect(localStorage.getItem("hq.uploads.v1")).toContain('"halted":true');
+    server.abortFails = 0;
+    await waitFor(() => expect(server.aborted).toEqual([uuid(501)]));
+    await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"));
+  }, 30_000);
+
+  it("a halted entry left by a closed page is aborted on the next visit, not offered for a resume", async () => {
+    const id = uuid(570);
+    localStorage.setItem(
+      "hq.uploads.v1",
+      JSON.stringify([
+        {
+          slug: SLUG,
+          uploadId: id,
+          batch: uuid(905),
+          name: "Örnek yarım.dat",
+          path: "",
+          size: 20 * MIB,
+          lastModified: Date.UTC(2026, 10, 4),
+          sha256: "ef".repeat(32),
+          at: Date.now(),
+          halted: true,
+        },
+      ]),
+    );
+    mount();
+    await waitFor(() => expect(server.aborted).toEqual([id]));
+    await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"));
+    expect(screen.queryByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeNull();
+    expect(screen.queryByText("Örnek yarım.dat")).toBeNull();
+  });
+
+  it("while a file is being finished no Durdur is drawn, since there is nothing left to stop", async () => {
+    server.holdFinish = true;
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Dosya seç", big("Örnek bitiyor.dat", 20 * MIB));
+    await waitFor(() => expect(server.finishCalls).toBe(1), { timeout: 20_000 });
+    expect(screen.queryByRole("button", { name: /^Durdur/ })).toBeNull();
+    server.holdFinish = false;
+    await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
+  }, 30_000);
+
+  it("Durdur during a hash that was tried again sends nothing and leaves the file dropped", async () => {
+    const user = userEvent.setup();
+    mount();
+    const flaky = file("Örnek tutuk.pdf");
+    const real = flaky.slice.bind(flaky);
+    let calls = 0;
+    let letGo: () => void = () => {};
+    const held = new Promise<void>((go) => {
+      letGo = go;
+    });
+    Object.defineProperty(flaky, "slice", {
+      value: (from?: number, to?: number) => {
+        calls += 1;
+        if (calls === 1) throw new Error("unreadable");
+        const piece = real(from, to);
+        return { arrayBuffer: async () => (await held, piece.arrayBuffer()) };
+      },
+    });
+    await pick(user, "Dosya seç", [flaky, file("Örnek iyi.pdf")]);
+    await user.click(await screen.findByRole("button", { name: /TEKRAR DENE/ }));
+    await waitFor(() => expect(calls).toBe(2));
+    expect(screen.getByText("Hazırlanıyor.")).toBeTruthy();
+    await user.click(screen.getAllByRole("button", { name: /^Durdur/ })[0] as HTMLElement);
+    letGo();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(server.seenCalls.flat()).not.toContain(await shaOf("Örnek tutuk.pdf"));
+    expect(server.uploads.map((u) => u.name)).not.toContain("Örnek tutuk.pdf");
+    expect(server.started).toHaveLength(0);
+    expect(screen.getAllByText("Durduruldu.")).toHaveLength(1);
+  }, 30_000);
+
   it("after parts_missing the missing parts go, then the file is finished again", async () => {
     server.finishGaps.push([3]);
     const user = userEvent.setup();
@@ -670,13 +868,53 @@ describe("a drop of many files, and a big file in parts", () => {
     const user = userEvent.setup();
     mount();
     expect(await screen.findByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeTruthy();
+    server.holdFinish = true;
     await user.upload(screen.getByLabelText("Dosya seç"), f);
+    // The panel says it goes on, never that nothing was sent.
+    expect(await screen.findByText("Devam ediyor: 1 dosya.")).toBeTruthy();
+    expect(screen.queryByText(/Hiçbir dosya gönderilmedi/)).toBeNull();
+    expect(screen.queryByText(/Yeni bir yükleme yapılmadı/)).toBeNull();
+    server.holdFinish = false;
     await waitFor(() => expect(server.finished).toEqual([id]), { timeout: 20_000 });
     expect(server.parts).toEqual([{ id, n: 3, length: 4 * MIB }]);
     expect(server.started).toHaveLength(0);
     expect(server.seenCalls).toHaveLength(0);
     expect(localStorage.getItem("hq.uploads.v1")).toBe("[]");
     expect(screen.queryByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeNull();
+    // Once the file is kept the line is gone: it never stays over a finished file.
+    await waitFor(() => expect(screen.queryByText(/Devam ediyor/)).toBeNull());
+  }, 30_000);
+
+  it("a pick that resumes a file and sends a new one does not say 'Devam ediyor' over the new one", async () => {
+    const modified = Date.UTC(2026, 10, 4);
+    const id = uuid(556);
+    server.held.set(id, [1, 2]);
+    localStorage.setItem(
+      "hq.uploads.v1",
+      JSON.stringify([
+        {
+          slug: SLUG,
+          uploadId: id,
+          batch: uuid(902),
+          name: "Örnek devam.dat",
+          path: "",
+          size: 20 * MIB,
+          lastModified: modified,
+          sha256: "cd".repeat(32),
+          at: Date.now(),
+        },
+      ]),
+    );
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText("Durdu: devam etmek için dosyayı yeniden seç.");
+    await pick(user, "Dosya seç", [
+      big("Örnek devam.dat", 20 * MIB, modified),
+      file("Örnek yeni.pdf"),
+    ]);
+    await waitFor(() => expect(server.finished).toEqual([id]), { timeout: 20_000 });
+    expect(screen.queryByText(/Devam ediyor/)).toBeNull();
+    expect(server.uploads.map((u) => u.name)).toEqual(["Örnek yeni.pdf"]);
   }, 30_000);
 
   it.each(["kept", "seen"] as const)(

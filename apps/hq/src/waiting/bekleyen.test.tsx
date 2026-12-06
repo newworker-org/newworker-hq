@@ -48,8 +48,12 @@ function line(n: number, rest: Rest = {}) {
     ...rest,
   });
 }
-const page = (items: unknown[], next: string | null = null, next_id: string | null = null) =>
-  queueReply.parse({ items, next, next_id });
+const page = (
+  items: unknown[],
+  next: string | null = null,
+  next_id: string | null = null,
+  total?: number,
+) => queueReply.parse({ items, next, next_id, ...(total === undefined ? {} : { total }) });
 
 const FIRST = "GET /api/queue?state=open&limit=50";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -164,6 +168,15 @@ describe("the list", () => {
     await headingIs("50+ iş sizi bekliyor.");
   });
 
+  it("shows the service's exact total, with no plus, when the reply has it", async () => {
+    const items = Array.from({ length: 50 }, (_, i) => line(i));
+    open(
+      "/today",
+      withQueue({ [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id, 1234)] }),
+    );
+    await headingIs("1.234 iş sizi bekliyor.");
+  });
+
   it("pages with before and before_id, and a line that comes twice is shown once", async () => {
     const one = Array.from({ length: 50 }, (_, i) => line(i));
     const two = Array.from({ length: 50 }, (_, i) => line(49 + i));
@@ -223,16 +236,110 @@ describe("the list", () => {
   }, 60_000);
 });
 
+describe("the heading is the service's number", () => {
+  const decideCall = (id: string) => `POST /api/queue/${id}/decide`;
+  const ok = (n: number) => () =>
+    json(200, decideReply.parse({ item: { ...line(n), state: "done" } }));
+  const three = [line(1), line(2), line(3)];
+
+  it("falls after a decision: the number read again, not a tally of this visit", async () => {
+    let decided = false;
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: () =>
+          json(200, decided ? page(three.slice(1), null, null, 11) : page(three, null, null, 12)),
+        [decideCall(guid(1001))]: () => {
+          decided = true;
+          return ok(1)();
+        },
+      }),
+    );
+    await headingIs("12 iş sizi bekliyor.");
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await headingIs("11 iş sizi bekliyor.");
+    // Read again (a reconnect, a retry): the number is the service's, nothing is taken off twice.
+    await waitFor(() => expect(document.querySelector(`[data-item="${guid(1001)}"]`)).toBeNull());
+    await headingIs("11 iş sizi bekliyor.");
+  });
+
+  it("is right after another chip is chosen: a decision made under Tümü is not taken off a clash total", async () => {
+    let decided = false;
+    const CLASH = "GET /api/queue?state=open&kind=clash&limit=50";
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: () =>
+          json(200, decided ? page(three.slice(1), null, null, 4) : page(three, null, null, 5)),
+        [CLASH]: [200, page([line(9, { kind: "clash" })], null, null, 12)],
+        [decideCall(guid(1001))]: () => {
+          decided = true;
+          return ok(1)();
+        },
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await headingIs("4 iş sizi bekliyor.");
+    await user.click(screen.getByRole("button", { name: "Çelişki" }));
+    await headingIs("12 iş sizi bekliyor.");
+  });
+
+  it("is right after a group decision: the group's full size goes, not its loaded lines", async () => {
+    const G = guid(900);
+    const lines = Array.from({ length: 3 }, (_, i) =>
+      line(i, { kind: "clash", group_id: G, title: `Örnek çelişki ${i}` }),
+    );
+    const group = (open: number, state: "open" | "decided") =>
+      clashGroupReply.parse({
+        group: {
+          id: G,
+          records: [
+            { id: guid(801), title: "Örnek Fiyat Listesi A" },
+            { id: guid(802), title: "Örnek Fiyat Listesi B" },
+          ],
+          state,
+          decision: state === "open" ? null : "take_new",
+          open,
+          created_at: at(0).replace(/\.\d+Z$/, "Z"),
+        },
+        items: state === "open" ? lines : [],
+      });
+    let done = false;
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: () =>
+          json(
+            200,
+            done ? page([line(60)], null, null, 1) : page([...lines, line(60)], null, null, 3001),
+          ),
+        [`GET /api/brains/ornek-lojistik/clash-groups/${G}`]: () =>
+          json(200, done ? group(0, "decided") : group(3000, "open")),
+        [`POST /api/brains/ornek-lojistik/clash-groups/${G}/decide`]: () => {
+          done = true;
+          return json(200, { group: group(0, "decided").group, closed: 3000 });
+        },
+      }),
+    );
+    await headingIs("3.001 iş sizi bekliyor.");
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    const panel = within(document.getElementById(`group-${G}`) as HTMLElement);
+    await user.click(
+      within(panel.getByRole("group", { name: "Grup kararı" })).getByRole("button", {
+        name: "Yenisi geçsin",
+      }),
+    );
+    await headingIs("1 iş sizi bekliyor.");
+  });
+});
+
 describe("the count in the bar", () => {
   it("the word bekliyor opens Bugün", async () => {
-    const teams = {
-      teams: [
-        { key: "a", mark: "AR", name: "Araştırma", working: 0, waiting_for_person: 2, stopped: 0 },
-      ],
-    };
     const { user, router } = open("/", {
       ...withQueue({ [FIRST]: [200, page([])] }),
-      "GET /api/teams": [200, teams],
+      "GET /api/queue?state=open": [200, page([line(1), line(2)])],
     });
     await user.click(await screen.findByRole("link", { name: "bekliyor" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/today"));

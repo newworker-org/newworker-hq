@@ -68,13 +68,16 @@ export function FactSheet({
           </button>
         )}
         {claim.replaced_by != null && (
-          <button
-            type="button"
-            onClick={() => panel.open("fact", { slug, id: claim.replaced_by as string })}
-            className="cursor-pointer underline hover:text-paper"
-          >
-            {WORDS.replacedBy}
-          </button>
+          <span>
+            {WORDS.replaced}{" "}
+            <button
+              type="button"
+              onClick={() => panel.open("fact", { slug, id: claim.replaced_by as string })}
+              className="cursor-pointer underline hover:text-paper"
+            >
+              {WORDS.newer}
+            </button>
+          </span>
         )}
         {claim.about != null && (
           <button

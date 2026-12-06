@@ -103,13 +103,18 @@ export const cutTitle = (title: string, max = 40): string =>
         .join("")}…`
     : title;
 
-/** "N iş sizi bekliyor." with N the loaded count, and a plus while more wait on the next page. */
-export const heading = (n: number, more: boolean): string =>
-  n === 0
-    ? more
-      ? W.moreLoading
-      : W.empty
-    : `${n.toLocaleString("tr-TR")}${more ? "+" : ""} iş sizi bekliyor.`;
+/**
+ * "N iş sizi bekliyor." With the service's `total` N is that exact number. Without it N is the loaded count,
+ * and a plus while more wait on the next page.
+ */
+export const heading = (n: number, more: boolean, total?: number): string =>
+  total !== undefined && total > 0
+    ? `${total.toLocaleString("tr-TR")} iş sizi bekliyor.`
+    : n === 0
+      ? more
+        ? W.moreLoading
+        : W.empty
+      : `${n.toLocaleString("tr-TR")}${more ? "+" : ""} iş sizi bekliyor.`;
 
 /** The sentence of each refusal. Null: this code has none of its own. */
 export function refusal(code: FailureCode): string {
