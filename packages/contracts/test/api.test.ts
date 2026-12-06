@@ -3,6 +3,10 @@ import {
   ANALYSIS_WEEKS_MAX,
   analysisReply,
   apiError,
+  batchBody,
+  batchesQuery,
+  batchRead,
+  batchReply,
   brainCard,
   brainsReply,
   cardReply,
@@ -16,6 +20,9 @@ import {
   DECISIONS_OF,
   decideBody,
   decideBodyFor,
+  fileLine,
+  filesQuery,
+  filesReply,
   groupsReply,
   groupThingsQuery,
   groupThingsReply,
@@ -23,6 +30,7 @@ import {
   linkReply,
   liveReply,
   liveStep,
+  MAX_FILE_BYTES,
   mapReply,
   markBody,
   meetingBody,
@@ -31,9 +39,14 @@ import {
   moveBody,
   moveReply,
   newBrain,
+  PARTS_MISSING_LISTED,
+  partParams,
+  partReply,
+  partsMissing,
   phaseReply,
   pickBody,
   pickReply,
+  piiSpans,
   type QueueItemKind,
   queueLine,
   queueQuery,
@@ -42,6 +55,9 @@ import {
   reportsReply,
   researchBody,
   researchInput,
+  SEEN_MAX_HASHES,
+  seenBody,
+  seenReply,
   sharedCard,
   signOutReply,
   slug,
@@ -52,9 +68,14 @@ import {
   teamMessageReply,
   tickBody,
   traceStep,
+  UPLOAD_PART_BYTES,
   unlockBody,
   uploadFields,
+  uploadFinishReply,
   uploadReply,
+  uploadStartBody,
+  uploadStartReply,
+  uploadView,
 } from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -737,5 +758,170 @@ describe("decisions, groups and clash groups (contract PR 2, part 3)", () => {
         closed: 12,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("drops and uploads (migration 0022)", () => {
+  const sha = "a".repeat(64);
+  const start = {
+    batch_id: id(1),
+    name: "örnek.pdf",
+    path: "Teklifler",
+    bytes: 1000,
+    last_modified: 1764000000000,
+    sha256: sha,
+  };
+  it("a drop has a hint of 200 characters at most and estimates that are counts", () => {
+    expect(batchBody.safeParse({ batch_id: id(1) }).success).toBe(true);
+    expect(
+      batchBody.safeParse({ batch_id: id(1), hint: "x".repeat(200), files: 3, bytes: 5, pages: 9 })
+        .success,
+    ).toBe(true);
+    expect(batchBody.safeParse({ batch_id: id(1), hint: "x".repeat(201) }).success).toBe(false);
+    expect(batchBody.safeParse({ batch_id: id(1), files: -1 }).success).toBe(false);
+    expect(batchBody.safeParse({ hint: "x" }).success).toBe(false);
+    const view = {
+      id: id(1),
+      hint: null,
+      files: null,
+      bytes: null,
+      pages: null,
+      made_at: "2026-12-06T10:00:00Z",
+    };
+    expect(batchReply.safeParse({ batch: view }).success).toBe(true);
+    expect(batchesQuery.parse({}).limit).toBe(20);
+    expect(batchesQuery.safeParse({ limit: "50" }).success).toBe(true);
+    expect(batchesQuery.safeParse({ limit: "51" }).success).toBe(false);
+    expect(batchesQuery.safeParse({ limit: "0" }).success).toBe(false);
+  });
+  it("a drop is read with its counts, never its rows, and with a summary or none", () => {
+    const view = {
+      id: id(1),
+      hint: "Örnek",
+      files: 2,
+      bytes: 5,
+      pages: 9,
+      made_at: "2026-12-06T10:00:00Z",
+    };
+    const read = {
+      batch: view,
+      settled: false,
+      counts: { files: 2, "file:read": 1, "upload:refused:never_load": 1 },
+      summary: null,
+    };
+    expect(batchRead.safeParse(read).success).toBe(true);
+    expect(batchRead.safeParse({ ...read, counts: { "Not A Key": 1 } }).success).toBe(false);
+    expect(batchRead.safeParse({ ...read, counts: { files: -1 } }).success).toBe(false);
+  });
+  it("the lines of a drop are bounded: 500 at most, a filter, a cursor", () => {
+    expect(filesQuery.parse({ batch: id(1) })).toMatchObject({ limit: 500, filter: "all" });
+    expect(filesQuery.safeParse({ batch: id(1), limit: "500", filter: "problems" }).success).toBe(
+      true,
+    );
+    expect(filesQuery.safeParse({ batch: id(1), limit: "501" }).success).toBe(false);
+    expect(filesQuery.safeParse({ batch: id(1), filter: "everything" }).success).toBe(false);
+    expect(filesQuery.safeParse({ batch: id(1), after: "a b" }).success).toBe(false);
+  });
+  it("a line without the new fields still parses, and a line with them does too", () => {
+    const old = {
+      id: id(2),
+      name: "a.pdf",
+      state: "received",
+      doc_kind: null,
+      claims: 0,
+      needs_you: false,
+    };
+    expect(fileLine.safeParse(old).success).toBe(true);
+    expect(filesReply.safeParse({ files: [old] }).success).toBe(true);
+    const more = {
+      ...old,
+      upload_id: id(3),
+      reason: "never_load",
+      summary: "Örnek özet",
+      bytes: 10,
+      pages: 2,
+    };
+    expect(fileLine.safeParse(more).success).toBe(true);
+    expect(fileLine.safeParse({ ...more, reason: "nope" }).success).toBe(false);
+    expect(fileLine.safeParse({ ...more, summary: "x".repeat(241) }).success).toBe(false);
+    expect(filesReply.safeParse({ files: [more], next: "abc" }).success).toBe(true);
+  });
+  it("which files the Brain has: 1 to 1,000 hashes, at their edges", () => {
+    const many = (n: number) => Array.from({ length: n }, () => sha);
+    expect(seenBody.safeParse({ sha256: many(1) }).success).toBe(true);
+    expect(seenBody.safeParse({ sha256: many(SEEN_MAX_HASHES) }).success).toBe(true);
+    expect(seenBody.safeParse({ sha256: many(SEEN_MAX_HASHES + 1) }).success).toBe(false);
+    expect(seenBody.safeParse({ sha256: [] }).success).toBe(false);
+    expect(seenBody.safeParse({ sha256: ["A".repeat(64)] }).success).toBe(false);
+    expect(seenReply.safeParse({ seen: [{ sha256: sha, record_id: id(4) }] }).success).toBe(true);
+  });
+  it("a file starts with a name, a path, its size up to 2 GiB and its hash", () => {
+    expect(uploadStartBody.safeParse(start).success).toBe(true);
+    expect(uploadStartBody.safeParse({ ...start, bytes: 0 }).success).toBe(true);
+    expect(uploadStartBody.safeParse({ ...start, bytes: MAX_FILE_BYTES }).success).toBe(true);
+    expect(uploadStartBody.safeParse({ ...start, bytes: MAX_FILE_BYTES + 1 }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, name: "" }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, name: "x".repeat(256) }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, name: "a\nb.pdf" }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, path: "x".repeat(1001) }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, sha256: "x" }).success).toBe(false);
+    expect(uploadStartBody.safeParse({ ...start, doc_kind: "transcript" }).success).toBe(true);
+  });
+  it("the parts of a 2 GiB file are 256, and a part number is 1 to 10,000", () => {
+    expect(Math.ceil(MAX_FILE_BYTES / UPLOAD_PART_BYTES)).toBe(256);
+    expect(partParams.safeParse({ n: "1" }).success).toBe(true);
+    expect(partParams.safeParse({ n: "256" }).success).toBe(true);
+    expect(partParams.safeParse({ n: "10000" }).success).toBe(true);
+    expect(partParams.safeParse({ n: "0" }).success).toBe(false);
+    expect(partParams.safeParse({ n: "10001" }).success).toBe(false);
+    expect(partReply.safeParse({ n: 1, bytes: UPLOAD_PART_BYTES }).success).toBe(true);
+    expect(partReply.safeParse({ n: 1, bytes: UPLOAD_PART_BYTES + 1 }).success).toBe(false);
+  });
+  it("an upload is read with the parts kept, and answered with a skip when the Brain has the file", () => {
+    const view = {
+      id: id(5),
+      batch_id: id(1),
+      name: "a.pdf",
+      bytes: 20000000,
+      state: "sending",
+      reason: null,
+      part_bytes: UPLOAD_PART_BYTES,
+      parts: 3,
+      done: [1, 2],
+      record_id: null,
+    };
+    expect(uploadView.safeParse(view).success).toBe(true);
+    expect(uploadView.safeParse({ ...view, done: [0] }).success).toBe(false);
+    expect(uploadView.safeParse({ ...view, state: "lost" }).success).toBe(false);
+    expect(uploadStartReply.safeParse({ upload: view }).success).toBe(true);
+    expect(uploadStartReply.safeParse({ skipped: "seen", record_id: id(6) }).success).toBe(true);
+    expect(uploadFinishReply.safeParse({ id: id(6), state: "received" }).success).toBe(true);
+    expect(uploadFinishReply.safeParse({ skipped: "seen", record_id: id(6) }).success).toBe(true);
+  });
+  it("a missing part answers with the numbers, at most 100", () => {
+    const list = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+    expect(
+      partsMissing.safeParse({ error: "parts_missing", missing: list(PARTS_MISSING_LISTED) })
+        .success,
+    ).toBe(true);
+    expect(
+      partsMissing.safeParse({ error: "parts_missing", missing: list(PARTS_MISSING_LISTED + 1) })
+        .success,
+    ).toBe(false);
+    for (const code of ["never_load", "upload_closed", "parts_missing"]) {
+      expect(apiError.safeParse({ error: code }).success).toBe(true);
+    }
+  });
+  it("the spans of personal data have a kind and offsets", () => {
+    expect(
+      piiSpans.safeParse([
+        { kind: "phone", start: 0, end: 10 },
+        { kind: "iban", start: 12, end: 38 },
+      ]).success,
+    ).toBe(true);
+    expect(piiSpans.safeParse([]).success).toBe(true);
+    expect(piiSpans.safeParse([{ kind: "name", start: 0, end: 4 }]).success).toBe(false);
+    expect(piiSpans.safeParse([{ kind: "phone", start: 5, end: 5 }]).success).toBe(false);
+    expect(piiSpans.safeParse([{ kind: "phone", start: -1, end: 5 }]).success).toBe(false);
   });
 });

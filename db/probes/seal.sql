@@ -2177,7 +2177,6 @@ select pg_temp.same('p335 the indexes of 0020 exist',
 rollback to savepoint probe_g5b;
 
 -- 6h-4. part 4 (0021): the counts kept by the database. Every write of this part is the sample's own, as the owner.
-savepoint probe_g5c;
 create function pg_temp.tally_str(of_brain text, of_batch text) returns text language sql as $$
   select pg_temp.peek('hq_app', of_brain,
     'select coalesce(string_agg(key || ''='' || n, '' '' order by key collate "C"), '''') from tally where n > 0 and batch_id '
@@ -2198,6 +2197,7 @@ begin
   perform set_config('hq.all_brains', 'off', true);
   return r;
 end $$;
+savepoint probe_g5c;
 select set_config('hq.all_brains', 'on', true) as _;
 insert into record (id, brain_id, kind, origin, title, sensitivity, batch_id, state, bytes, pages) values
   ('00000000-0000-0000-0000-000000000401', '00000000-0000-0000-0000-00000000000a', 'file', 'upload', 'Örnek file 1', 3, '00000000-0000-0000-0000-0000000000b1', 'read', 1000, 2),
@@ -2303,6 +2303,186 @@ select pg_temp.same('p357 the indexes and the key of 0021 exist',
   'tally_key');
 rollback to savepoint probe_g5c;
 
+-- 6h-5. part 5 (0022): drops, uploads, parts of an upload, page ranges, personal data, the batch summary
+savepoint probe_g5d;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into batch (id, brain_id, hint) values
+  ('00000000-0000-0000-0000-000000000501', '00000000-0000-0000-0000-00000000000a', 'Örnek ipucu'),
+  ('00000000-0000-0000-0000-000000000502', '00000000-0000-0000-0000-00000000000b', null);
+insert into upload (id, brain_id, batch_id, name, path, bytes, sha256, how, storage_key, r2_upload_id, part_bytes, parts, state) values
+  ('00000000-0000-0000-0000-000000000511', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000501', 'örnek-büyük.pdf', 'Teklifler', 20000000, repeat('a', 64), 'parts', 'brains/x/up/511', 'r2-ornek', 8388608, 3, 'sending');
+insert into upload (id, brain_id, batch_id, name, bytes, how, state, reason, record_id, ended_at) values
+  ('00000000-0000-0000-0000-000000000512', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000501', 'örnek-küçük.txt', 10, 'one_call', 'refused', 'never_load', null, now()),
+  ('00000000-0000-0000-0000-000000000513', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000501', 'örnek-bir.txt', 10, 'one_call', 'seen', null, '00000000-0000-0000-0000-0000000000a2', now()),
+  ('00000000-0000-0000-0000-000000000514', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000502', 'örnek-b.txt', 10, 'one_call', 'failed', 'timeout', null, now());
+insert into upload_part (brain_id, upload_id, n, bytes, etag) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000511', 1, 8388608, 'etag-1'),
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000511', 2, 8388608, 'etag-2'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000514', 1, 10, 'etag-b');
+insert into record_part (brain_id, record_id, n, page_from, page_to) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a2', 0, 1, 50),
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a2', 1, 51, 100),
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', 0, 1, 50),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1', 0, 1, 50);
+insert into task (id, brain_id, worker, kind, trigger, input) values
+  ('00000000-0000-0000-0000-000000000521', '00000000-0000-0000-0000-00000000000a', 'parser', 'intake', 'event', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}'),
+  ('00000000-0000-0000-0000-000000000522', '00000000-0000-0000-0000-00000000000a', 'parser', 'intake', 'event', '{"record_id": "00000000-0000-0000-0000-0000000000a1"}'),
+  ('00000000-0000-0000-0000-000000000523', '00000000-0000-0000-0000-00000000000b', 'parser', 'intake', 'event', '{"record_id": "00000000-0000-0000-0000-0000000000b1"}');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p358 a Brain reads its own drops, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('batch'), '1 1 0');
+select pg_temp.same('p359 a Brain reads its own files of a drop and their parts, never another Brain''s',
+  pg_temp.own_rows('upload') || ' ' || pg_temp.own_rows('upload_part') || ' ' || pg_temp.own_rows('record_part'),
+  '1 3 0 1 2 0 1 3 0');
+select pg_temp.same('p360 the record service and a share link read no drop, no file of a drop and no part of an upload',
+  pg_temp.no_access('x', 'batch') || ' ' || pg_temp.no_access('x', 'upload') || ' ' || pg_temp.no_access('x', 'upload_part'),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p361 the erase right reads and deletes drops, files of a drop, parts of an upload and page ranges',
+  pg_temp.maint_works('x', 'upload_part', 3) || ' ' || pg_temp.maint_works('x', 'record_part', 4) || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '', 'delete from upload_part; delete from upload; delete from batch', 2) || ' ' ||
+  pg_temp.peek('hq_maint', '', 'select count(*)::text from upload') || ' ' || pg_temp.peek('hq_maint', '', 'select count(*)::text from batch'),
+  'x: ok x: ok x: ok 4 2');
+select pg_temp.all_fail('p362 nothing is written into another Brain, by the access service or the record service', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into batch (id, brain_id) values (gen_random_uuid(), '00000000-0000-0000-0000-00000000000b')$q$,
+        $q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000514', 2, 10, 'x')$q$]);
+select pg_temp.must_fail('p363 the record service writes no page range of another Brain', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into record_part (brain_id, record_id, n, page_from, page_to) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1', 1, 51, 100)$q$);
+select pg_temp.all_fail('p364 a file points only at a drop and a record of its own Brain', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000502', 'Örnek', 1, 'one_call')$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, state, record_id, ended_at) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 1, 'one_call', 'seen', '00000000-0000-0000-0000-0000000000b1', now())$q$,
+        $q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values (current_brain(), '00000000-0000-0000-0000-000000000514', 3, 10, 'x')$q$]);
+select pg_temp.all_fail('p365 a parts upload names its stored file, its R2 upload, the one part size and the right count of parts', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into upload (brain_id, batch_id, name, bytes, how, r2_upload_id, part_bytes, parts) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 20000000, 'parts', 'r2', 8388608, 3)$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, storage_key, r2_upload_id, part_bytes, parts) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 20000000, 'parts', 'k', 'r2', 5242880, 4)$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, storage_key, r2_upload_id, part_bytes, parts) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 20000000, 'parts', 'k', 'r2', 8388608, 2)$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, part_bytes) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 20, 'one_call', 8388608)$q$]);
+select pg_temp.all_fail('p366 a kept file has its record, a refused or failed one its reason, a finished one its end', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into upload (brain_id, batch_id, name, bytes, how, state, ended_at) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 1, 'one_call', 'kept', now())$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, state, ended_at) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 1, 'one_call', 'refused', now())$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, state, reason) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 1, 'one_call', 'failed', 'timeout')$q$]);
+select pg_temp.all_fail('p367 a file of 2 GiB and one byte, a name with a control character, a name of 256 characters or a hash that is not 64 small hex letters is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 2147483649, 'one_call')$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Ör' || chr(10) || 'nek', 1, 'one_call')$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000501', repeat('x', 256), 1, 'one_call')$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, sha256) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 1, 'one_call', repeat('A', 64))$q$,
+        $q$insert into upload (brain_id, batch_id, name, bytes, how, reason, state, ended_at) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 1, 'one_call', 'because', 'failed', now())$q$]);
+select pg_temp.must_work('p368 a file of exactly 2 GiB is taken', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload (brain_id, batch_id, name, bytes, how, storage_key, r2_upload_id, part_bytes, parts) values (current_brain(), '00000000-0000-0000-0000-000000000501', 'Örnek', 2147483648, 'parts', 'k', 'r2', 8388608, 256)$q$);
+select pg_temp.all_fail('p369 a part number of 0 or 10,001, or a part of no bytes, is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values (current_brain(), '00000000-0000-0000-0000-000000000511', 0, 10, 'x')$q$,
+        $q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values (current_brain(), '00000000-0000-0000-0000-000000000511', 10001, 10, 'x')$q$,
+        $q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values (current_brain(), '00000000-0000-0000-0000-000000000511', 3, 0, 'x')$q$]);
+select pg_temp.must_fail('p370 a part sent again replaces its row, it is not a second one', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values (current_brain(), '00000000-0000-0000-0000-000000000511', 1, 8388608, 'again')$q$);
+select pg_temp.must_work('p371 and with "on conflict do update" it is replaced', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload_part (brain_id, upload_id, n, bytes, etag) values (current_brain(), '00000000-0000-0000-0000-000000000511', 1, 8388608, 'again')
+     on conflict (upload_id, n) do update set bytes = excluded.bytes, etag = excluded.etag, at = now()$q$);
+select pg_temp.all_fail('p372 the access service changes a drop''s hint and nothing else of it', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update batch set files = 5$q$, $q$update batch set made_at = now()$q$, 'delete from batch']);
+select pg_temp.must_work('p373 and may change the hint', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update batch set hint = 'Örnek yeni ipucu'$q$);
+select pg_temp.must_fail('p374 a hint over 200 characters is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update batch set hint = repeat('x', 201)$q$);
+select pg_temp.all_fail('p375 a page range of 50 pages or more, or from page 0, is refused', '23514', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into record_part (brain_id, record_id, n, page_from, page_to) values (current_brain(), '00000000-0000-0000-0000-0000000000a2', 5, 1, 51)$q$,
+        $q$insert into record_part (brain_id, record_id, n, page_from, page_to) values (current_brain(), '00000000-0000-0000-0000-0000000000a2', 5, 0, 10)$q$,
+        $q$insert into record_part (brain_id, record_id, n, page_from, page_to) values (current_brain(), '00000000-0000-0000-0000-0000000000a2', -1, 1, 10)$q$]);
+select pg_temp.must_work('p376 the record service reads and writes the page ranges of the Brain it named', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$update record_part set state = 'parsed', chars = 1000, text_key = 'k' where record_id = '00000000-0000-0000-0000-0000000000a2' and n = 0$q$);
+select pg_temp.must_work('p377 and adds one', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into record_part (brain_id, record_id, n, page_from, page_to) values (current_brain(), '00000000-0000-0000-0000-0000000000a2', 2, 101, 150)$q$);
+select pg_temp.same('p378 and never sees another Brain''s',
+  pg_temp.peek('hq_ingest', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from record_part where record_id = ' || quote_literal('00000000-0000-0000-0000-0000000000a2')), '0');
+select pg_temp.must_work('p379 a page-range task: a parser task for one part of a file, under the first parser task of that file, queued, with no money', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521')$q$);
+select pg_temp.all_fail('p380 it is refused (42501) for another worker, a part with no row, a parent that is a part, a parent of another file, another Brain, a task of its own kind of state, any money or a lease', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array[
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 9}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000522')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0, "x": 1}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": "0"}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values ('00000000-0000-0000-0000-00000000000b', 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000b1", "part": 0}', '00000000-0000-0000-0000-000000000523')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', null)$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, budget_usd) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521', 1)$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'running', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, lease_until) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521', now())$q$]);
+select pg_temp.all_fail('p381 a part task twice for the same parent and part, also in one statement, is refused', '23505', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521'); insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521')$q$,
+        $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) select current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521' from generate_series(1, 2)$q$]);
+select pg_temp.must_work('p382 a second part task for the same part is skipped with "on conflict do nothing"', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521');
+     insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521') on conflict do nothing$q$, 0);
+-- the follow-up of the first parser task stays one (p104 holds): a part task is not one
+select pg_temp.must_work('p383 a part task does not use up the one follow-up of its parent: the Reader is still started once', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000521')$q$);
+select set_config('hq.all_brains', 'on', true) as _;
+create function pg_temp.level_of_c1() returns text language sql as $$
+  select (select sensitivity from passage where id = '00000000-0000-0000-0000-0000000000a3')::text || ' '
+      || (select sensitivity from claim where id = '00000000-0000-0000-0000-0000000000c1')::text || ' '
+      || (select sensitivity from record where id = '00000000-0000-0000-0000-0000000000a1')::text
+$$;
+select set_config('probe.lv0', pg_temp.level_of_c1(), true) as _;
+update passage set pii = '[{"kind": "phone", "start": 0, "end": 4}]' where id = '00000000-0000-0000-0000-0000000000a3';
+select set_config('probe.lv1', pg_temp.level_of_c1(), true) as _;
+update passage set pii = '[]' where id = '00000000-0000-0000-0000-0000000000a3';
+select set_config('probe.lv2', pg_temp.level_of_c1(), true) as _;
+update passage set pii = '[{"kind": "email", "start": 2, "end": 9}]' where id = '00000000-0000-0000-0000-0000000000a3';
+update passage set pii = null where id = '00000000-0000-0000-0000-0000000000a3';
+select set_config('probe.lv3', pg_temp.level_of_c1(), true) as _;
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p384 a passage with a span of personal data is level 3 while its record is level 1, and the fact on it is level 3',
+  current_setting('probe.lv0') || ' | ' || current_setting('probe.lv1'), '1 1 1 | 3 3 1');
+select pg_temp.same('p385 clearing the spans, or removing them, brings the passage and its fact back to the record''s level',
+  current_setting('probe.lv2') || ' | ' || current_setting('probe.lv3'), '1 1 1 | 1 1 1');
+select pg_temp.must_fail('p386 the spans are a list', '23514', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$update passage set pii = '{"kind": "phone"}' where id = '00000000-0000-0000-0000-0000000000a3'$q$);
+select pg_temp.all_fail('p387 a passage that ends on an earlier page than it starts, or starts before its page, is refused', '23514', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update passage set page = 5, page_last = 4 where id = '00000000-0000-0000-0000-0000000000a3'$q$,
+        $q$update passage set page_char = -1 where id = '00000000-0000-0000-0000-0000000000a3'$q$]);
+select pg_temp.must_work('p388 the record service writes where a passage stands: page, last page, place in the page and its page range', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$update passage set page = 5, page_last = 6, page_char = 120, part = 0 where id = '00000000-0000-0000-0000-0000000000a3'$q$);
+select pg_temp.all_fail('p389 a passage names only a page range of its own file', '23503', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update passage set part = 7 where id = '00000000-0000-0000-0000-0000000000a3'$q$]);
+select pg_temp.all_fail('p390 a share link reads none of: the spans, the last page, the place in the page, the page range of a passage, the one line of a file', '42501', 'hq_share', '',
+  array['select pii from passage', 'select page_last from passage', 'select page_char from passage', 'select part from passage', 'select summary from record'], 'good-token');
+select pg_temp.all_fail('p391 the record service neither reads nor writes the one line of a file', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array['select summary from record', $q$update record set summary = 'Örnek' where id = '00000000-0000-0000-0000-0000000000a1'$q$]);
+select pg_temp.must_work('p392 the access service writes the one line of a file', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update record set summary = 'Örnek bir satır' where id = '00000000-0000-0000-0000-0000000000a1'$q$);
+select pg_temp.must_fail('p393 and it is 240 characters at most', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update record set summary = repeat('x', 241) where id = '00000000-0000-0000-0000-0000000000a1'$q$);
+select pg_temp.must_work('p394 the summary of a drop is a report of scope batch, its key the drop''s id', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by) values (current_brain(), 'batch', '00000000-0000-0000-0000-000000000501', 1, '{}', 1, 'reporter')$q$);
+select pg_temp.all_fail('p395 a batch report with a key that is not an id, or no key, or in the room, is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by) values (current_brain(), 'batch', 'not-an-id', 1, '{}', 1, 'reporter')$q$,
+        $q$insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by) values (current_brain(), 'batch', '', 1, '{}', 1, 'reporter')$q$,
+        $q$insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by) values (current_brain(), 'batch', '00000000-0000-0000-0000-000000000501', 1, true, '{"people": []}', 1, 'reporter')$q$]);
+select pg_temp.same('p396 the counts of a drop: files sent, refused by reason, seen, still on the way',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000501'),
+  'upload:refused:never_load=1 upload:seen=1 upload:sending=1 upload:sent=3');
+select set_config('hq.all_brains', 'on', true) as _;
+update upload set state = 'aborted', ended_at = now() where id = '00000000-0000-0000-0000-000000000511';
+insert into record (id, brain_id, kind, origin, title, sensitivity, batch_id, state) values
+  ('00000000-0000-0000-0000-000000000531', '00000000-0000-0000-0000-00000000000a', 'file', 'upload', 'Örnek pii', 3, '00000000-0000-0000-0000-000000000501', 'read');
+insert into passage (id, record_id, body, pii) values
+  ('00000000-0000-0000-0000-000000000532', '00000000-0000-0000-0000-000000000531', 'Örnek 0555 000 00 00', '[{"kind": "phone", "start": 6, "end": 20}]'),
+  ('00000000-0000-0000-0000-000000000533', '00000000-0000-0000-0000-000000000531', 'Örnek metin', null);
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p397 a file that is aborted moves its count, and a passage with personal data is counted in its drop',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000501'),
+  'file:read=1 files=1 pii=1 upload:aborted=1 upload:refused:never_load=1 upload:seen=1 upload:sent=3');
+select set_config('hq.all_brains', 'on', true) as _;
+update passage set pii = null where id = '00000000-0000-0000-0000-000000000532';
+delete from passage where id = '00000000-0000-0000-0000-000000000533';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p398 clearing the spans or erasing the passage takes the count down', pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000501'),
+  'file:read=1 files=1 upload:aborted=1 upload:refused:never_load=1 upload:seen=1 upload:sent=3');
+select pg_temp.same('p399 every count still equals a recount', pg_temp.tally_drift(), '0');
+select pg_temp.same('p400 the indexes of 0022 exist',
+  (select string_agg(indexname, ', ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('batch_brain', 'upload_batch', 'upload_open', 'passage_part', 'claim_passage', 'task_one_part', 'task_one_follow_up')),
+  'batch_brain, claim_passage, passage_part, task_one_follow_up, task_one_part, upload_batch, upload_open');
+rollback to savepoint probe_g5d;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -2319,7 +2499,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_seen, report, report_claim, section_summary, tally, team_message, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, batch, brain_type, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -2348,16 +2528,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, '
-  || 'ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, '
-  || 'claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
-  || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, '
-  || 'exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, '
-  || 'mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, '
-  || 'output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, '
-  || 'passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, '
-  || 'report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, '
-  || 'thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

@@ -18,18 +18,29 @@ import {
   examQuestion,
   FILE_CHANGE_KINDS,
   isNormalKey,
+  MAX_FILE_BYTES,
+  MAX_UPLOAD_BYTES,
+  PAGE_RANGE_PAGES,
+  PII_KINDS,
   QUEUE_ITEM_KINDS,
+  R2_PART_MIN_BYTES,
+  R2_PARTS_MAX,
   REASON_CODES,
   REJECT_REASONS,
+  REPORT_SCOPES,
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
+  SEEN_MAX_HASHES,
   SORT_REASONS,
   TASK_KINDS,
   THING_KINDS,
   task,
   thingMatch,
   thingMatchProblems,
+  UPLOAD_ABORT_DAYS,
+  UPLOAD_PART_BYTES,
+  UPLOAD_PARTS_AT_ONCE,
 } from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -496,5 +507,19 @@ describe("the lists of 0020", () => {
     expect(new Set(SORT_REASONS).size).toBe(6);
     expect(BRAIN_TYPE_STATES).toContain("dismissed");
     expect(CLAIM_TIES).toContain("settled");
+  });
+
+  it("keeps the limits of big files inside what R2 takes (Multipart objects, read 6 Dec 2026)", () => {
+    expect(UPLOAD_PART_BYTES).toBeGreaterThanOrEqual(R2_PART_MIN_BYTES);
+    expect(MAX_FILE_BYTES / UPLOAD_PART_BYTES).toBeLessThanOrEqual(R2_PARTS_MAX);
+    expect(Number.isInteger(MAX_FILE_BYTES / UPLOAD_PART_BYTES)).toBe(true);
+    expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024);
+    expect(MAX_UPLOAD_BYTES).toBeLessThan(MAX_FILE_BYTES);
+    expect(UPLOAD_PARTS_AT_ONCE).toBe(4);
+    expect(UPLOAD_ABORT_DAYS).toBe(7);
+    expect(SEEN_MAX_HASHES).toBe(1000);
+    expect(PAGE_RANGE_PAGES).toBe(50);
+    expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate"]);
+    expect(REPORT_SCOPES).toContain("batch");
   });
 });

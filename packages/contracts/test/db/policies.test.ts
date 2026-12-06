@@ -166,6 +166,7 @@ describe("what the row rules say, against values.ts", () => {
       "task_ingest",
       "task_ingest_follow_up",
       "task_ingest_lease",
+      "task_ingest_part",
       "worker_beat_ingest",
       "worker_card_ingest",
       "worker_switch_ingest",
@@ -175,7 +176,9 @@ describe("what the row rules say, against values.ts", () => {
     // "t.worker = ..." for the task a step belongs to. Every such list must be the two workers.
     const workerLists = (text: string) =>
       [...text.matchAll(/worker = ANY \(ARRAY\[([^\]]*)\]\)/g)].map((m) => quoted(m[1] ?? ""));
-    for (const rule of ingest.filter((r) => r.policyname !== "task_ingest_follow_up")) {
+    for (const rule of ingest.filter(
+      (r) => r.policyname !== "task_ingest_follow_up" && r.policyname !== "task_ingest_part",
+    )) {
       for (const text of [rule.qual, rule.with_check]) {
         if (!text) continue;
         expect(workerLists(text).length, rule.policyname).toBeGreaterThan(0);
@@ -217,6 +220,33 @@ describe("what the row rules say, against values.ts", () => {
     expect([...events.matchAll(/'([\w.]+)'/g)].map((m) => m[1]).sort()).toEqual(
       [...RECORD_SERVICE_EVENTS].sort(),
     );
+  });
+
+  it("a page-range task from the record service is a queued parser task for one part of one file, with no money (0022)", () => {
+    const check = rules.find((r) => r.policyname === "task_ingest_part")?.with_check ?? "";
+    for (const part of [
+      "(brain_id = ( SELECT current_brain() AS current_brain))",
+      "(worker = 'parser'::text)",
+      "(kind = 'intake'::text)",
+      "(trigger = 'event'::text)",
+      "(state = 'queued'::text)",
+      "(((input - 'record_id'::text) - 'part'::text) = '{}'::jsonb)",
+      "(parent_id IS NOT NULL)",
+      "(dedupe IS NULL)",
+      "(budget_usd = (0)::numeric)",
+      "(spent_usd = (0)::numeric)",
+      "(held_usd = (0)::numeric)",
+      "(asked_by IS NULL)",
+      "(NOT dry_run)",
+      "(attempts = 0)",
+      "(lease_until IS NULL)",
+      "(handover IS NULL)",
+      "record_part rp",
+    ]) {
+      expect(check, part).toContain(part);
+    }
+    // Only the parser reads a range: no other worker is named.
+    expect(check).not.toContain("fetcher");
   });
 
   it("the kinds of thing that are a person are THING_KINDS_PERSON", async () => {

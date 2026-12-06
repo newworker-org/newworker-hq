@@ -46,12 +46,14 @@ import {
   PERSON_ROLES,
   PHASE_EVENT_KINDS,
   PHASES,
+  PII_KINDS,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
   REASON_CODES,
   RECORD_KINDS,
   RECORD_ORIGINS,
   RECORD_ORIGINS_FROM_OUTSIDE,
+  RECORD_PART_STATES,
   RECORD_SORTED_BY,
   RECORD_STATES,
   REJECT_REASONS,
@@ -65,6 +67,8 @@ import {
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
+  UPLOAD_HOWS,
+  UPLOAD_STATES,
   WORKER_BEAT_STATES,
   WORKER_CARD_STATUSES,
 } from "./values.js";
@@ -206,7 +210,15 @@ export const record = z.object({
   // The file's own modification time, given at the Keep step. A document with no date of its
   // own takes it (doc_date_basis "file"). Never the date of the copy on disk.
   file_date: timestamp.nullable(),
+  // 0022. One line on what the file holds, written by the access service after the file is read. Its level is the record's.
+  // The record service has no grant on it and a share link does not read it.
+  summary: text.max(240).nullable(),
 });
+
+/** One span of personal data in a passage's `body`: the kind and the offsets (start included, end not). */
+export const piiSpan = z
+  .object({ kind: z.enum(PII_KINDS), start: int.min(0), end: int.min(1) })
+  .refine((s) => s.end > s.start, { message: "end is not after start" });
 
 export const passage = z.object({
   id: uuid,
@@ -229,6 +241,15 @@ export const passage = z.object({
   // 0014. The build of the line of context that made `meaning` (such as "line-1"), or null: made without
   // the line, or no meaning. The database clears it when `meaning` is cleared.
   meaning_line: text.nullable(),
+  // 0022. Which page range of a long file the passage came from, until the parts are joined (null after), and where the passage
+  // stands in the original file: `page_last` when it runs onto later pages, `page_char` where it starts in its page's text.
+  // A share link reads none of these three.
+  part: int.nullable(),
+  page_last: int.nullable(),
+  page_char: int.min(0).nullable(),
+  // 0022. The spans of personal data the finders marked, `[{ kind, start, end }]` with offsets into `body`, or null. A passage with
+  // a span is level 3 or more. A share link does not read it.
+  pii: z.array(z.unknown()).nullable(), // each item is a `piiSpan` (piiSpans in api.ts checks the shape)
 });
 
 // 0011. One row for each stored word of a passage: from `words` (weight 1) and from `words_plain` (weight 0.5).
@@ -542,6 +563,81 @@ export const recordSeen = z.object({
   record_id: uuid,
   level,
   areas: z.array(text).min(1),
+});
+
+/**
+ * 0022. One drop of files. Made by the screen (its id is the `batch_id` of the files). `hint` ("Bu yükleme ne?") is a hint for the
+ * Sorter, never an instruction, and the only column that changes after the row is made. `files`, `bytes` and `pages` are the
+ * preflight's estimate. Sealed.
+ */
+export const batch = z.object({
+  id: uuid,
+  brain_id: uuid,
+  hint: text.max(200).nullable(),
+  files: int.nullable(),
+  bytes: bigint.nullable(),
+  pages: int.nullable(),
+  made_by: uuid.nullable(),
+  made_at: timestamp,
+});
+
+/**
+ * 0022. One file of a drop, whatever happens to it. A file that arrives in one call or in parts, is kept, was seen already,
+ * is refused, is aborted or fails. Kept and seen files point at their record; refused and failed ones say why (`reason` is a
+ * REASON_CODES code). A parts upload names its R2 upload and its stored file. Sealed.
+ */
+export const upload = z.object({
+  id: uuid,
+  brain_id: uuid,
+  batch_id: uuid,
+  name: text.min(1).max(255),
+  path: text.max(1000),
+  bytes: bigint,
+  last_modified: timestamp.nullable(),
+  sha256: text.nullable(), // 64 small hex letters (a check)
+  doc_kind: z.literal("transcript").nullable(),
+  how: z.enum(UPLOAD_HOWS),
+  storage_key: text.nullable(),
+  r2_upload_id: text.nullable(),
+  part_bytes: int.nullable(),
+  parts: int.nullable(),
+  state: z.enum(UPLOAD_STATES),
+  reason: z.enum(REASON_CODES).nullable(),
+  record_id: uuid.nullable(),
+  made_by: uuid.nullable(),
+  made_at: timestamp,
+  ended_at: timestamp.nullable(),
+});
+
+/**
+ * 0022. One part of a parts upload that R2 has taken. R2's Worker binding cannot list the parts of an upload, so the
+ * etags are kept here for the "complete" call. A part sent again replaces its row. Sealed.
+ */
+export const uploadPart = z.object({
+  brain_id: uuid,
+  upload_id: uuid,
+  n: int.min(1).max(10000),
+  bytes: int.min(1),
+  etag: text,
+  at: timestamp,
+});
+
+/**
+ * 0022. One page range of a long file, read by its own task and joined into the record's one text. `page_to - page_from` is
+ * under PAGE_RANGE_PAGES. The record service reads and writes it in its Brain. Sealed.
+ */
+export const recordPart = z.object({
+  brain_id: uuid,
+  record_id: uuid,
+  n: int.min(0),
+  page_from: int.min(1),
+  page_to: int.min(1),
+  state: z.enum(RECORD_PART_STATES),
+  text_key: text.nullable(),
+  chars: int.nullable(),
+  reason: z.enum(REASON_CODES).nullable(),
+  task_id: uuid.nullable(),
+  updated_at: timestamp,
 });
 
 /**
@@ -1058,6 +1154,10 @@ export const tables = {
   answer_fact: answerFact,
   record_seen: recordSeen,
   tally,
+  batch,
+  upload,
+  upload_part: uploadPart,
+  record_part: recordPart,
   conversation,
   mark,
   mark_undo: markUndo,
@@ -1109,6 +1209,11 @@ export type Answer = z.infer<typeof answer>;
 export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
 export type Tally = z.infer<typeof tally>;
+export type Batch = z.infer<typeof batch>;
+export type Upload = z.infer<typeof upload>;
+export type UploadPart = z.infer<typeof uploadPart>;
+export type RecordPart = z.infer<typeof recordPart>;
+export type PiiSpan = z.infer<typeof piiSpan>;
 export type Conversation = z.infer<typeof conversation>;
 export type Mark = z.infer<typeof mark>;
 export type MarkUndo = z.infer<typeof markUndo>;

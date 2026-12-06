@@ -2,7 +2,7 @@
 // The page that explains them is docs/contracts/api.md. Change both together.
 
 import { z } from "zod";
-import { brain, person, reportBody, runStep, section } from "./tables.js";
+import { brain, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
   CLAIM_KINDS,
@@ -11,25 +11,31 @@ import {
   CLASH_DECISIONS,
   CLASH_GROUP_STATES,
   DECISIONS_OF,
+  FILE_FILTERS,
   FLAG_REASONS,
   MARK_KINDS,
+  MAX_FILE_BYTES,
   OUTPUT_STATES,
   PHASE_GATE_ITEMS,
   PHASE_NOTE_MAX,
   PHASES,
   QUEUE_ITEM_KINDS,
   type QueueItemKind,
+  R2_PARTS_MAX,
   REASON_CODES,
   RECORD_KINDS,
   RECORD_STATES,
   REJECT_REASONS,
   REPORT_SCOPES,
+  SEEN_MAX_HASHES,
   SORT_REASONS,
   TALLY_KEY,
   TALLY_ROWS_MAX,
   TASK_KINDS,
   TASK_STATES,
   THING_KINDS,
+  UPLOAD_PART_BYTES,
+  UPLOAD_STATES,
   WORKER_CARD_STATUSES,
 } from "./values.js";
 
@@ -55,6 +61,10 @@ export const API_ERROR_CODES = [
   "locked",
   "already_decided",
   "brain_archived",
+  // Phase 5 (contract PR 2, migrations 0019 to 0023)
+  "never_load",
+  "upload_closed",
+  "parts_missing",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -463,8 +473,18 @@ export const fileLine = z.object({
   doc_kind: z.string().nullable(),
   claims: count,
   needs_you: z.boolean(),
+  // Contract PR 2 (0022). Optional: a reply of PR 135 still parses.
+  /** The upload of this file, when it has one (a drop made before F1 has none). */
+  upload_id: id.optional(),
+  /** A REASON_CODES code: the upload's when it was refused, else the record's `meta.reason`. */
+  reason: z.enum(REASON_CODES).optional(),
+  /** One line on what the file holds, written after it is read. */
+  summary: z.string().max(240).optional(),
+  bytes: z.number().int().min(0).optional(),
+  pages: z.number().int().min(0).optional(),
 });
-export const filesReply = z.object({ files: z.array(fileLine) });
+/** `next` is the cursor of the next page of lines, or left out on the last page. */
+export const filesReply = z.object({ files: z.array(fileLine), next: z.string().optional() });
 
 // C3. The sheets behind a dot.
 const claimRef = z.object({
@@ -538,6 +558,8 @@ export const claimSheet = z.object({
       .object({
         id,
         page: z.number().int().nullable(),
+        /** Contract PR 2 (0022): the last page a passage that runs onto later pages reaches. */
+        page_last: z.number().int().nullable().optional(),
         body: z.string(),
         context: z.string().nullable(),
       })
@@ -557,7 +579,14 @@ export const recordSheet = z.object({
     path: z.string().nullable(),
     doc_date: day.nullable(),
     claims: z.array(claimRef),
-    pages: z.array(z.object({ page: z.number().int().nullable(), text: z.string() })),
+    pages: z.array(
+      z.object({
+        page: z.number().int().nullable(),
+        /** Contract PR 2 (0022): the last page of a passage that runs onto later pages. */
+        page_last: z.number().int().nullable().optional(),
+        text: z.string(),
+      }),
+    ),
   }),
 });
 /** POST claims/:id/replace. */
@@ -993,4 +1022,115 @@ export const clashDecideReply = z.object({
   group: clashGroupView,
   /** The items this call decided. */
   closed: count,
+});
+
+// Drops and uploads (contract PR 2, part 5; migration 0022). docs/contracts/api.md, "Drops and uploads".
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+/** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
+export const piiSpans = z.array(piiSpan).max(500);
+
+/** A drop. The screen makes `id` (it is the `batch_id` of the files). */
+export const batchView = z.object({
+  id,
+  hint: z.string().nullable(),
+  files: count.nullable(),
+  bytes: count.nullable(),
+  pages: count.nullable(),
+  made_at: moment,
+});
+/** POST batches. `hint` ("Bu yükleme ne?") is a hint for the Sorter, never an instruction. The estimates come from the preflight. */
+export const batchBody = z.object({
+  batch_id: id,
+  hint: z.string().trim().max(200).optional(),
+  files: count.optional(),
+  bytes: count.optional(),
+  pages: count.optional(),
+});
+/** `201`, or `200` when the batch exists. */
+export const batchReply = z.object({ batch: batchView });
+/** GET batches: the Brain's drops, newest first. */
+export const batchesQuery = z.object({ before: moment.optional(), limit: pageSize(50, 20) });
+export const batchesReply = z.object({ batches: z.array(batchView) });
+/**
+ * GET batches/:id. `counts` is the batch's `tally` rows, never a count of the batch's rows; there are at most TALLY_ROWS_MAX of
+ * them. `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
+ */
+export const batchRead = z.object({
+  batch: batchView,
+  settled: z.boolean(),
+  counts: z.record(tallyKey, count),
+  summary: reportView.nullable(),
+});
+
+/** GET files?batch=&after=&limit=&filter=: the lines of a drop, bounded. */
+export const FILES_LIMIT_MAX = 500;
+export const filesQuery = z.object({
+  batch: id,
+  after: cursor.optional(),
+  limit: pageSize(FILES_LIMIT_MAX),
+  filter: z.enum(FILE_FILTERS).default("all"),
+});
+
+/** POST files/seen: which of these files the Brain already has. */
+export const seenBody = z.object({ sha256: z.array(sha256Hex).min(1).max(SEEN_MAX_HASHES) });
+export const seenReply = z.object({
+  seen: z.array(z.object({ sha256: sha256Hex, record_id: id })),
+});
+
+/** One file of a drop that is sent in parts. `done` lists the parts R2 has taken, for a resume. */
+export const uploadView = z.object({
+  id,
+  batch_id: id,
+  name: z.string(),
+  bytes: count,
+  state: z.enum(UPLOAD_STATES),
+  reason: z.enum(REASON_CODES).nullable(),
+  part_bytes: count.nullable(),
+  parts: count.nullable(),
+  done: z.array(z.number().int().min(1).max(R2_PARTS_MAX)),
+  record_id: id.nullable(),
+});
+export type UploadView = z.infer<typeof uploadView>;
+/**
+ * POST uploads. A file over MAX_FILE_BYTES is answered `413 too_large` before this shape is read; the shape holds the same limit.
+ * A name has no control characters. `last_modified` is milliseconds since 1970.
+ */
+export const uploadStartBody = z.object({
+  batch_id: id,
+  name: z
+    .string()
+    .min(1)
+    .max(255)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: a name with a control character is refused
+    .regex(/^[^\u0001-\u001f\u007f]+$/),
+  path: z.string().max(1000),
+  bytes: z.number().int().min(0).max(MAX_FILE_BYTES),
+  last_modified: z.number().int().nonnegative(),
+  sha256: sha256Hex,
+  doc_kind: z.literal("transcript").optional(),
+});
+export const uploadStartReply = z.union([
+  z.object({ upload: uploadView }),
+  z.object({ skipped: z.literal("seen"), record_id: id }),
+]);
+/** PUT uploads/:id/parts/:n: the number of the part. The body is the raw bytes, of exactly UPLOAD_PART_BYTES except the last. */
+export const partParams = z.object({
+  n: z.coerce.number().int().min(1).max(R2_PARTS_MAX),
+});
+export const partReply = z.object({
+  n: z.number().int().min(1).max(R2_PARTS_MAX),
+  bytes: z.number().int().min(1).max(UPLOAD_PART_BYTES),
+});
+export const uploadGetReply = z.object({ upload: uploadView });
+/** POST uploads/:id/finish: `201` when the record is kept, `200` when the same file arrived meanwhile. */
+export const uploadFinishReply = z.union([
+  z.object({ id, state: z.enum(RECORD_STATES) }),
+  z.object({ skipped: z.literal("seen"), record_id: id }),
+]);
+/** 409 parts_missing: the numbers of the parts R2 has not taken, at most 100 listed. */
+export const PARTS_MISSING_LISTED = 100;
+export const partsMissing = z.object({
+  error: z.literal("parts_missing"),
+  message: z.string().optional(),
+  missing: z.array(z.number().int().min(1).max(R2_PARTS_MAX)).max(PARTS_MISSING_LISTED),
 });

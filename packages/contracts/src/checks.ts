@@ -58,7 +58,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK ((edition >= 1))",
     "CHECK ((jsonb_typeof(body) = 'object'::text))",
-    "CHECK (((scope = 'brain'::text) = (scope_key = ''::text)))",
+    "CHECK ((((scope = 'brain'::text) = (scope_key = ''::text)) AND ((scope <> 'batch'::text) OR (scope_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))))",
     "CHECK (((NOT room) OR (scope = 'brain'::text)))",
     "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
     "CHECK ((written_by <> ''::text))",
@@ -99,6 +99,25 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0021. mirrored by tally in tables.ts: a key in one written form (TALLY_KEY), a count never below zero
   tally: ["CHECK ((key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'::text))", "CHECK ((n >= 0))"],
+  // 0022. mirrored by batch, upload, uploadPart, recordPart, passage and record in tables.ts
+  batch: ["CHECK ((char_length(hint) <= 200))"],
+  upload: [
+    "CHECK (((bytes >= 0) AND (bytes <= '2147483648'::bigint)))",
+    "CHECK ((doc_kind = 'transcript'::text))",
+    "CHECK (((state = 'sending'::text) OR (ended_at IS NOT NULL)))",
+    "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 255)) AND (name !~ '[\\x01-\\x1f\\x7f]'::text)))",
+    "CHECK ((((how = 'parts'::text) AND (storage_key IS NOT NULL) AND (r2_upload_id IS NOT NULL) AND (part_bytes = 8388608) AND (parts = (ceil(((bytes)::numeric / (8388608)::numeric)))::integer) AND (parts >= 1)) OR ((how = 'one_call'::text) AND (r2_upload_id IS NULL) AND (part_bytes IS NULL) AND (parts IS NULL))))",
+    "CHECK ((char_length(path) <= 1000))",
+    "CHECK (((state <> ALL (ARRAY['refused'::text, 'failed'::text])) OR (reason IS NOT NULL)))",
+    "CHECK (((state <> ALL (ARRAY['kept'::text, 'seen'::text])) OR (record_id IS NOT NULL)))",
+    "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
+  ],
+  upload_part: ["CHECK ((bytes > 0))", "CHECK (((n >= 1) AND (n <= 10000)))"],
+  record_part: [
+    "CHECK ((n >= 0))",
+    "CHECK ((page_from >= 1))",
+    "CHECK (((page_to >= page_from) AND ((page_to - page_from) < 50)))",
+  ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",
@@ -154,9 +173,17 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((origin <> ALL (ARRAY['upload'::text, 'share_link'::text, 'import'::text])) OR (sorted_by IS NOT NULL) OR (sensitivity >= 3)))",
     // mirrored by record.sensitivity: level 1 to 4
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    // 0022. mirrored by record.summary: one line of 240 characters at most
+    "CHECK ((char_length(summary) <= 240))",
   ],
-  // mirrored by the "level" type in tables.ts: 1 to 4
-  passage: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
+  // mirrored by the "level" type in tables.ts: 1 to 4. 0022: page_last is not before page, page_char is not below zero,
+  // pii is a list
+  passage: [
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    "CHECK ((page_last >= page))",
+    "CHECK ((page_char >= 0))",
+    "CHECK (((pii IS NULL) OR (jsonb_typeof(pii) = 'array'::text)))",
+  ],
   // 0011. mirrored by passageWord.weight: a word of the exact list (1) or of the plain-letter list (0.5)
   passage_word: [
     "CHECK (((weight = (1)::double precision) OR (weight = (0.5)::double precision)))",

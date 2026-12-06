@@ -25,11 +25,11 @@ A file seen before (same `sha256` in the same Brain) is skipped and said so. A f
 
 ## Upload from the screen, one file per call (v1, C2)
 
-The screen sends **one file per call**: `POST /api/brains/:slug/files` (`api.md`, "Upload from the screen"), multipart, with the file, a `batch_id` the screen made, the folder path and the file's own `lastModified`. One file per call keeps each request small for the Worker in front of the access service. A drop of 500 files is 500 calls with one `batch_id`; the files of one drop share that `batch_id` (`record.batch_id`) and keep their paths. The Keep step is the same as above, once per call:
+The screen sends **one file per call**: `POST /api/brains/:slug/files` (`api.md`, "Upload from the screen"), multipart, with the file, a `batch_id` the screen made, the folder path and the file's own `lastModified`. One file per call keeps each request small for the Worker in front of the access service. A drop has no limit on its files: they are queued on the screen and sent in the background, with one `batch_id`; the files of one drop share that `batch_id` (`record.batch_id`) and keep their paths. A file over 50 MiB does not go in this call: it goes in parts (below). Nothing is ever held whole in memory: a file streams through the Worker into R2, a part at a time. The Keep step is the same as above, once per call:
 
 - `lastModified` (milliseconds since 1970, as the browser gives it) becomes `record.file_date`, under the rules of "The file's own date" above. A value the Keep step does not believe leaves `file_date` empty.
 - A file with the same `sha256` as one already in the Brain answers `200 { skipped: "seen" }`: no new record, no new task.
-- A file over 50 MB answers `413 too_large` and is not read.
+- A file over 50 MiB answers `413 too_large` here and is not read: the screen sends it in parts. A path or a name on the never-load list answers `400 never_load` (contract PR 2; before it was `400 bad_request`).
 - `GET /api/brains/:slug/files?batch=<id>` lists the batch with one line per file (Geldi, Okundu, Ayrıldı, Anlaşıldı) and says which files wait for a person (`needs_you`).
 - The Sorter (`workers/sorter.yaml`, job `sort`) only labels a file dropped on a Brain. One it is unsure of waits as `needs_you` with a `sort` item in Bekleyen.
 
@@ -42,12 +42,32 @@ The database keeps a key, never a full path: `record.storage_key` for the raw co
 | Key | What it holds | Written by |
 |---|---|---|
 | `brains/<brain id>/raw/<sha256>` | the file exactly as it arrived. One copy per file and Brain: the same file dropped twice in one Brain is one copy. A key always sits under its own record's Brain, never under another Brain's folder, so erasing a Brain can remove its folder whole | the access service, at Keep, and when it moves a file from Home |
+| `brains/<brain id>/up/<upload id>` | a file sent in parts, exactly as it arrived (contract PR 2). Not `raw/<sha256>`: the hash the screen sends is not trusted to name a stored file. `record.storage_key` names it. The record service checks the SHA-256 while it streams the file to read it, and a mismatch fails the record with the reason `hash_mismatch`. The key builders of both services learn this form in task F1, with the test that pins them | the access service, at the end of a parts upload |
 | `brains/<brain id>/text/<record id>/<text sha256>.txt` | the reader's text, UTF-8. `<text sha256>` is the hash of the text itself, so a text once written never changes under its key: a second read writes a new key, and `record.text_key` points at the one that counts. A passage's `start_char` and `end_char` count characters (Unicode code points) of this text, not bytes and not UTF-16 units | the record service, at Read |
 
 - `<brain id>` and `<record id>` are uuids, `<sha256>` is 64 small hex letters.
 - A key is parts of letters, digits, `.`, `_` and `-`, joined by `/`. No part is `.` or `..`, and no key starts with `/`. Both sides refuse any other key, and a key that leads out of the store through a link.
 - On a laptop the store is the folder `STORAGE_DIR` (by default `.storage/` in the repository's root). In production it is R2 (the bucket `hq-files`, in the EU), with the same keys.
 - A file is written whole or not at all: first to a temporary name in the same folder, then moved into place.
+
+## Big files: a drop, and a file sent in parts (contract PR 2, F1)
+
+A drop is a row of its own, `batch` (`data.md`), made by the screen before its first file. Every file of a drop has one `upload` row, whatever happens to it: kept, already in the Brain (`seen`), refused (with a reason), aborted or failed. A file up to 50 MiB may still go in one call (`POST files`). A larger file, up to 2 GiB (`MAX_FILE_BYTES`; the screen says 2 GB), goes in parts:
+
+1. `POST uploads` starts it: the access service starts an R2 multipart upload and keeps the `upload` row (`how = parts`).
+2. `PUT uploads/:id/parts/:n` sends the parts, up to four at once (`UPLOAD_PARTS_AT_ONCE`). Every part but the last is exactly 8 MiB (`UPLOAD_PART_BYTES`: R2 needs at least 5 MiB and one size for every part but the last). Each part streams through the Worker into R2; its `etag` is kept in `upload_part`, because R2's Worker binding cannot list the parts of an upload. A part sent again replaces the first.
+3. `POST uploads/:id/finish` completes the R2 upload with the kept etags, keeps the record (`storage_key` is `brains/<brain id>/up/<upload id>`) and queues the parser task as in "Upload from the screen".
+4. A lost connection is resumed with `GET uploads/:id`, whose `done` lists the parts kept. An upload still `sending` after 7 days (`UPLOAD_ABORT_DAYS`) is aborted by the access service, as R2 drops its parts then.
+
+The screen asks `POST files/seen` with the hashes of a whole drop first, so a file the Brain already has is not sent at all ("zaten Beyinde").
+
+## A long document, read in page ranges (contract PR 2, F2)
+
+The first `parser` task opens the file. Above `PAGE_RANGE_PAGES` (50) pages it writes one `record_part` row for each 50 pages and one task for each, and reads none itself. Up to three readers take the parts side by side. Each part writes its text under its own key and its passages with `part` set and their offsets into the part's text. The part that finishes last (it takes the record's row `for update` and finds every part at rest) joins the parts' texts in page order into the record's one text under the usual key, moves each part's passages by that part's start (one statement for each part), sets the record `parsed` and starts the Reader once, with the first parser task as the follow-up's parent (the unique index makes it once). After the join every offset points into the record's one text, as for any record, so the Reader, the sheets and Ask change nothing. A part that cannot be read (`needs_ocr`, `failed`) leaves the others as they are and the record says why. A page-range task is the one task the record service may queue for itself under `parser`: its parent is the first parser task of the file, never a part, so the chain cannot grow, and a part has one task (`data.md`, "Who writes what").
+
+**Where a passage stands.** A passage keeps the page it starts on (`page`, from 1), the last page when it runs onto later ones (`page_last`) and where it starts in its page's text (`page_char`). A citation opens the file on `page` and finds the quote there.
+
+**Personal data (F3).** When it cuts passages, the record service marks the spans it finds (`tc_kimlik`, `iban`, `phone`, `email`, `plate`) in `passage.pii`, with offsets into the passage's `body`. A passage with a span is level 3 or more, so a share link and a room edition never get it (`data.md`, "Levels"). Where a person below level 3 is shown such a passage, the screen masks the spans. The count of passages with spans in a drop is the `pii` count of its batch.
 
 ## Sorting
 
@@ -95,7 +115,7 @@ Every dropped file is kept, read and made searchable. That is tier 1 and costs n
 
 ## Limits for the start
 
-- 50 MB per file, 500 files per drop.
+- 50 MiB per file in one call, 2 GiB in parts (`MAX_UPLOAD_BYTES`, `MAX_FILE_BYTES`). No limit on the files of a drop. Storage allowance per package: to be set (esad has not given the number; there is no limit and no error code for it).
 - Text, PDF, Word, PowerPoint, Excel, CSV, Markdown, HTML, images with text.
 - Scans and pictures wait as `needs_ocr` until text recognition is built. Audio and video are out of scope.
 - A file that came from outside is `sensitivity` 3 or more until it is sorted. That covers a dropped file (`origin = upload`), a loaded sheet (`import`) and, once it is built, a file a guest sends through a share link (`share_link`). Today a share link only reads: see `data.md`, "What a share link reads". "Sorted" means `sorted_by` is filled in. The database refuses a lower level before that, whatever state the file is in. There is no default level. Level 3 and 4 never leave the Brain and never appear on a share link.

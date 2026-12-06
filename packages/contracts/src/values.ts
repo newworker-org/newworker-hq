@@ -108,7 +108,11 @@ export const RECORD_STATES = [
 export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired", "dismissed"] as const;
 
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
-export const REPORT_SCOPES = ["brain", "group", "thing"] as const;
+/** How a file came: in one call, or in parts. */
+export const UPLOAD_HOWS = ["one_call", "parts"] as const;
+export const UPLOAD_STATES = ["sending", "kept", "seen", "refused", "aborted", "failed"] as const;
+export const RECORD_PART_STATES = ["queued", "parsed", "needs_ocr", "failed"] as const;
+export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
 /** 0017. A deck is a draft, approved in the Queue by a person, then sent. */
@@ -511,6 +515,11 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
   "report.scope": REPORT_SCOPES,
+  "upload.how": UPLOAD_HOWS,
+  "upload.state": UPLOAD_STATES,
+  "upload.reason": REASON_CODES,
+  "record_part.state": RECORD_PART_STATES,
+  "record_part.reason": REASON_CODES,
   "output.state": OUTPUT_STATES,
   "thing_type.base": THING_KINDS,
   "brain_type.base": THING_KINDS,
@@ -592,6 +601,42 @@ export const TALLY_KEYS = [
   { scope: "batch", key: "spot:area:<code>", counts: "spot checks of the batch by area" },
   { scope: "batch", key: "spot:right", counts: "spot checks of the batch decided right" },
   { scope: "batch", key: "spot:wrong", counts: "spot checks of the batch decided wrong" },
+  { scope: "batch", key: "upload:sent", counts: "files started in the batch, in any state" },
+  { scope: "batch", key: "upload:sending", counts: "files still on the way" },
+  { scope: "batch", key: "upload:kept", counts: "files kept as records" },
+  { scope: "batch", key: "upload:seen", counts: "files the Brain already had" },
+  { scope: "batch", key: "upload:refused:<reason>", counts: "files refused, by reason" },
+  { scope: "batch", key: "upload:aborted", counts: "files whose upload was stopped" },
+  { scope: "batch", key: "upload:failed", counts: "files that failed on the way" },
+  { scope: "batch", key: "pii", counts: "passages of the batch's files that hold personal data" },
 ] as const;
 /** The most rows one summary read returns: the keys above, each with the codes of one Brain's areas, types and kinds. */
 export const TALLY_ROWS_MAX = 60;
+
+// ---------- 0022. Big files (contract PR 2, part 5) ----------
+// The limits come from Cloudflare's R2 page "Multipart objects" (read 6 Dec 2026): a part is at least 5 MiB except the last, every
+// part but the last is of one size, a part number is 1 to 10,000, and an unfinished upload is dropped after 7 days.
+/** The size of every part but the last of a parts upload: 8 MiB (R2 needs at least 5 MiB). */
+export const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
+/** The least R2 takes for a part that is not the last. */
+export const R2_PART_MIN_BYTES = 5 * 1024 * 1024;
+/** The most parts R2 takes in one upload. */
+export const R2_PARTS_MAX = 10000;
+/** The largest one file: 2 GiB, which the screen calls 2 GB. At 8 MiB a part that is 256 parts. */
+export const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+/** How many parts the screen sends at once. */
+export const UPLOAD_PARTS_AT_ONCE = 4;
+/** An upload still sending after this many days is aborted by the access service, as R2 drops its parts then. */
+export const UPLOAD_ABORT_DAYS = 7;
+/** The most hashes one "which files does the Brain already have" call takes. */
+export const SEEN_MAX_HASHES = 1000;
+/** The most pages one page-range task reads. A longer file is cut into ranges of this many pages. */
+export const PAGE_RANGE_PAGES = 50;
+/** The most readers on the parts of one file at the same time. */
+export const PAGE_RANGE_READERS = 3;
+/** The kinds of personal data the record service marks in a passage (spans in `passage.pii`). */
+export const PII_KINDS = ["tc_kimlik", "iban", "phone", "email", "plate"] as const;
+export type UploadState = (typeof UPLOAD_STATES)[number];
+export type PiiKind = (typeof PII_KINDS)[number];
+/** How a screen filters the lines of a drop. */
+export const FILE_FILTERS = ["all", "waiting", "problems"] as const;
