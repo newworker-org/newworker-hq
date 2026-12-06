@@ -48,8 +48,12 @@ function line(n: number, rest: Rest = {}) {
     ...rest,
   });
 }
-const page = (items: unknown[], next: string | null = null, next_id: string | null = null) =>
-  queueReply.parse({ items, next, next_id });
+const page = (
+  items: unknown[],
+  next: string | null = null,
+  next_id: string | null = null,
+  total?: number,
+) => queueReply.parse({ items, next, next_id, ...(total === undefined ? {} : { total }) });
 
 const FIRST = "GET /api/queue?state=open&limit=50";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -162,6 +166,15 @@ describe("the list", () => {
       withQueue({ [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id)] }),
     );
     await headingIs("50+ iş sizi bekliyor.");
+  });
+
+  it("shows the service's exact total, with no plus, when the reply has it", async () => {
+    const items = Array.from({ length: 50 }, (_, i) => line(i));
+    open(
+      "/today",
+      withQueue({ [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id, 1234)] }),
+    );
+    await headingIs("1.234 iş sizi bekliyor.");
   });
 
   it("pages with before and before_id, and a line that comes twice is shown once", async () => {

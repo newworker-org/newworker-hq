@@ -327,6 +327,9 @@ export function Bekleyen({ brain }: { brain?: string }) {
     0,
   );
   const more = list.hasNextPage;
+  // The service's own number from the first page, less the lines decided in this visit.
+  const firstTotal = list.data?.pages[0]?.total;
+  const total = firstTotal === undefined ? undefined : Math.max(0, firstTotal - gone.size);
   const opened = pinned ?? hot;
   const wanted = search.is;
   const rowIdsNow = rows.map((r) => (r.type === "line" ? r.line.id : r.id)).join(",");
@@ -403,7 +406,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
     <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
       <div className="grid gap-2">
         <H1 className="text-title leading-[1.1] font-medium tracking-[-0.01em]">
-          {list.data ? heading(shown, more) : "Bugün"}
+          {list.data ? heading(shown, more, total) : "Bugün"}
         </H1>
         {notice !== null && (
           <p role="status" className="leading-normal text-grey-6">

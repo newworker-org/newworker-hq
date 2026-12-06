@@ -13,12 +13,8 @@ import { W } from "./words.js";
 
 export type FileRef = { id: string; title: string };
 
-/**
- * The older facts a clash line stands against, as ids. Contract need 1: the field is not in the contract's
- * parse yet, so today this is always []. When it lands the compare view fills with no other change.
- */
-export const olderIdsOf = (line: QueueLine): string[] =>
-  (line as QueueLine & { other_claim_ids?: string[] }).other_claim_ids ?? [];
+/** The older facts a clash line stands against, as ids. */
+export const olderIdsOf = (line: QueueLine): string[] => line.other_claim_ids ?? [];
 
 const claimIdOf = (line: QueueLine): string =>
   line.points_at?.type === "claim" ? line.points_at.id : "";

@@ -57,7 +57,8 @@ const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as creat
             when q.kind = 'proposal' and q.payload->>'brain_type_key' is not null then q.payload->>'brain_type_key'
             when q.kind = 'match' and q.payload->>'match_id' is not null then q.payload->>'match_id'
             when q.record_id is not null then q.record_id::text
-            when q.task_id is not null then q.task_id::text end as at_id
+            when q.task_id is not null then q.task_id::text end as at_id,
+       case when q.kind in ('clash', 'approve') then q.payload->'other_claim_ids' end as other_ids
   from queue_item q left join brain b on b.id = q.brain_id`;
 
 type LineRow = {
@@ -71,9 +72,19 @@ type LineRow = {
   brain_name: string | null;
   at_type: NonNullable<QueueLine["points_at"]>["type"] | null;
   at_id: string | null;
+  other_ids: unknown;
 };
 
 function lineOf(r: LineRow): QueueLine {
+  // The contract's array stops at 5; the payload may hold more, so each id is read alone and the first 5 kept.
+  const oneId = sortItemPayload.shape.other_claim_ids.element;
+  const otherIds: string[] = [];
+  if (Array.isArray(r.other_ids)) {
+    for (const v of r.other_ids) {
+      const one = oneId.safeParse(v);
+      if (one.success && otherIds.length < 5) otherIds.push(one.data);
+    }
+  }
   return {
     id: r.id,
     kind: r.kind,
@@ -83,7 +94,37 @@ function lineOf(r: LineRow): QueueLine {
     brain: r.brain_slug === null ? null : { slug: r.brain_slug, name: r.brain_name ?? "" },
     points_at: r.at_type === null || r.at_id === null ? null : { type: r.at_type, id: r.at_id },
     ...(r.group_id === null ? {} : { group_id: r.group_id }),
+    ...(otherIds.length === 0 ? {} : { other_claim_ids: otherIds }),
   };
+}
+
+/** The open count of one Brain, from the kept counts (never a scan of its items). */
+async function brainOpen(tx: Tx, brainId: string, kind: string | null): Promise<number> {
+  const key = kind === null ? "queue:open" : `queue:open:${kind}`;
+  return inBrain(tx, brainId, async () => {
+    const r = await tx.query<{ n: string }>(
+      "select coalesce(sum(n), 0)::text as n from tally_sum where brain_id = $1 and batch_id is null and key = $2",
+      [brainId, key],
+    );
+    return Number(r[0]?.n ?? 0);
+  });
+}
+
+/** The number of open items the list pages through: one Brain, or every Brain and the items with none. */
+export async function openTotal(
+  tx: Tx,
+  brainId: string | null,
+  kind: string | null,
+): Promise<number> {
+  if (brainId !== null) return brainOpen(tx, brainId, kind);
+  const brains = await tx.query<{ id: string }>("select id::text as id from brain");
+  let sum = 0;
+  for (const b of brains) sum += await brainOpen(tx, b.id, kind);
+  const loose = await tx.query<{ n: string }>(
+    "select count(*)::text as n from queue_item where state = 'open' and brain_id is null and ($1::text is null or kind = $1::text)",
+    [kind],
+  );
+  return sum + Number(loose[0]?.n ?? 0);
 }
 
 // ---------- the list ----------
@@ -102,7 +143,12 @@ export type QueueFilter = {
 export async function queueList(
   tx: Tx,
   filter: QueueFilter,
-): Promise<{ items: QueueLine[]; next: string | null; next_id: string | null } | null> {
+): Promise<{
+  items: QueueLine[];
+  next: string | null;
+  next_id: string | null;
+  total: number;
+} | null> {
   let brainId: string | null = null;
   if (filter.brainSlug !== null) {
     const b = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
@@ -139,6 +185,7 @@ export async function queueList(
     items: page.map(lineOf),
     next: more ? last.created_at : null,
     next_id: more ? last.id : null,
+    total: await openTotal(tx, brainId, filter.kind),
   };
 }
 
