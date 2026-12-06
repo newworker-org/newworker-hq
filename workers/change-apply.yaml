@@ -1,6 +1,7 @@
 # The applier of change sets (job B10A). Code only, it calls no model. It moves a set's lines in pages of 500, each
 # page one piece of work: approve puts the new facts live, undo puts the old ones back. Handler:
-# services/access/src/work/change-apply.ts. Its task holds ids and a code only.
+# services/access/src/work/change-apply.ts. Its task holds ids and a code only. B10C: a task with `do: fill` waits until a
+# new version's file is read, then writes the lines and the one item of that Yeni sürüm (data/file-actions.ts).
 worker: change-apply
 team: brain
 name: Change applier

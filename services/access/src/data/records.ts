@@ -2,6 +2,7 @@
 // are written in one transaction, in the Brain the file was dropped on.
 
 import type { BrainKind, BrainState } from "@hq/contracts";
+import { startReplace } from "./file-actions.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type DropBrain = {
@@ -44,6 +45,12 @@ export type KeptFile = {
    * `kept` with the record, or `seen` with the record that was there. The drop's row must exist.
    */
   upload?: { lastModified: Date | null };
+  /**
+   * A new version of this record (B10C): the upload row keeps it and, in this same piece of work, a `replace_file` set
+   * is written. When the old file cannot be replaced (not in this Brain, removed, under a busy set) the piece of work
+   * ends with `ChangeRefusal('busy')` and nothing is kept.
+   */
+  replaces?: string;
 };
 
 const EARLIEST = Date.UTC(1980, 0, 1);
@@ -70,11 +77,12 @@ async function oneCallRow(
   state: "kept" | "seen",
   recordId: string,
   lastModified: Date | null,
+  replaces: string | null = null,
 ): Promise<void> {
   await tx.query(
     `insert into upload (brain_id, batch_id, name, path, bytes, last_modified, sha256, doc_kind, how,
-                         state, record_id, made_by, ended_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, 'one_call', $9, $10, $11, now())`,
+                         state, record_id, made_by, ended_at, replaces)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 'one_call', $9, $10, $11, now(), $12)`,
     [
       file.brainId,
       file.batchId,
@@ -87,6 +95,7 @@ async function oneCallRow(
       state,
       recordId,
       file.createdBy ?? null,
+      replaces,
     ],
   );
 }
@@ -154,7 +163,11 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
     );
     const taskId = tasks[0]?.id;
     if (!taskId) throw new Error("The parser's task was not written.");
-    if (file.upload) await oneCallRow(tx, file, "kept", recordId, file.upload.lastModified);
+    if (file.upload)
+      await oneCallRow(tx, file, "kept", recordId, file.upload.lastModified, file.replaces ?? null);
+    // Last, still in this piece of work: the set of a new version (it never names the Brain again).
+    if (file.replaces)
+      await startReplace(tx, file.brainId, file.replaces, recordId, file.createdBy ?? null);
     return { kept: true, recordId, taskId };
   });
 }
