@@ -8,15 +8,22 @@ import {
   askBody,
   askReply,
   type BrainState,
+  batchBody,
+  batchesQuery,
+  batchesReply,
+  batchRead,
+  batchReply,
   brainReply,
   brainsReply,
   cardReply,
   companyCard,
   conversationsReply,
   countsReply,
+  filesQuery,
   filesReply,
   LIVE_CURSOR,
   liveReply,
+  MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
   mapReply,
   markBody,
@@ -27,11 +34,18 @@ import {
   moveReply,
   newBrain,
   newBrainReply,
+  PARTS_MISSING_LISTED,
+  partParams,
+  partReply,
+  partsMissing,
   phaseReply,
   pickBody,
   pickReply,
+  REASON_CODES,
   researchBody,
   researchReply,
+  seenBody,
+  seenReply,
   signOutReply,
   slug as slugShape,
   startersReply,
@@ -43,10 +57,16 @@ import {
   tickReply,
   todayReply,
   turnsReply,
+  UPLOAD_ABORT_DAYS,
+  UPLOAD_PART_BYTES,
   uploadFields,
+  uploadFinishReply,
+  uploadGetReply,
   uploadReply,
+  uploadStartBody,
+  uploadStartReply,
 } from "@hq/contracts";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { seesMoney } from "../auth/money-role.js";
@@ -55,13 +75,14 @@ import type { Data, LiveRow } from "../data/index.js";
 import { trustedDate } from "../data/records.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
 import { withTurnRetry } from "../data/turn-retry.js";
+import { settledOf, viewOf } from "../data/uploads.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import { usdToAtto } from "../model/price.js";
 import { underNeverLoadNames } from "../never-load.js";
-import type { Platform } from "../platform/types.js";
+import { type Platform, WrongLength } from "../platform/types.js";
 import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
-import { rawKey } from "../storage-keys.js";
+import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
@@ -331,7 +352,15 @@ export function apiRoutes(platform: Platform, data: Data) {
     onError: (c) => c.json({ error: "too_large" }, 413),
   });
 
-  api.post("/brains/:slug/files", bigUpload, async (c) => {
+  // A call whose body is a file must say how long it is (api.md: 411 length_required).
+  const needLength: MiddlewareHandler = async (c, next) => {
+    if (c.req.header("content-length") === undefined) {
+      return c.json({ error: "length_required" }, 411);
+    }
+    return next();
+  };
+
+  api.post("/brains/:slug/files", needLength, bigUpload, async (c) => {
     const slug = slugOf(c);
     const brain = slug === null ? null : await data.brainBySlug(slug);
     if (brain === null) return notFound(c);
@@ -368,21 +397,40 @@ export function apiRoutes(platform: Platform, data: Data) {
     // never loaded, also under a dropped folder (E6).
     const parts = path === "" ? [] : path.split("/");
     if (parts.some((part) => part === "" || part === "." || part === "..")) return badRequest(c);
+    // The drop's row first: every file of a drop has an upload line, also a refused one. A batch id
+    // that belongs to another Brain is refused here, before a byte is kept.
+    const madeBy = c.get("person").id;
+    if (!(await data.ensureBatch(brain.id, fields.data.batch_id, madeBy))) return badRequest(c);
+    const lastModified = trustedDate(new Date(fields.data.last_modified), platform.clock.now());
+    const ledger = {
+      batchId: fields.data.batch_id,
+      name,
+      path,
+      bytes: file.size,
+      lastModified,
+      sha256: null,
+      docKind: fields.data.doc_kind ?? null,
+      madeBy,
+      how: "one_call" as const,
+    };
     const listed = underNeverLoadNames([...parts, name], platform.neverLoad);
     if (listed !== null) {
+      await data.endedUpload(brain.id, ledger, { state: "refused", reason: "never_load" });
       return c.json(
-        { error: "bad_request", message: `"${listed}" is never loaded into a Brain` },
+        { error: "never_load", message: `"${listed}" is never loaded into a Brain` },
         400,
       );
     }
     // The file is read twice as a stream, never copied whole again: once to hash, once into storage.
     const sha256 = await platform.crypto.sha256Stream(file.stream());
-    if ((await data.seenBefore(brain.id, sha256)) !== null) {
+    const before = await data.recordWithHash(brain.id, sha256);
+    if (before !== null) {
+      await data.endedUpload(brain.id, { ...ledger, sha256 }, { state: "seen", recordId: before });
       return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     }
     const storageKey = rawKey(brain.id, sha256);
     await platform.files.put(storageKey, file.stream(), file.size);
-    const fileDate = trustedDate(new Date(fields.data.last_modified), platform.clock.now());
+    const fileDate = lastModified;
     if (!fileDate)
       platform.log(`upload: no usable date for "${name}" in Brain ${brain.slug}, left empty`);
     const kept = await data.keepFile({
@@ -395,19 +443,372 @@ export function apiRoutes(platform: Platform, data: Data) {
       batchId: fields.data.batch_id,
       fileDate,
       docKind: fields.data.doc_kind,
-      createdBy: c.get("person").id,
+      createdBy: madeBy,
+      upload: { lastModified },
     });
     if (!kept.kept) return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     return c.json(uploadReply.parse({ id: kept.recordId, state: "received" }), 201);
   });
 
-  api.get("/brains/:slug/files", async (c) => {
+  // ---------- Drops and uploads (api.md, "Drops and uploads"; task F1) ----------
+  const control = (text: string) =>
+    Array.from(text).some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
+  /** A dropped folder path as one clean relative path, or null when it cannot be kept. */
+  const cleanPath = (raw: string): string | null => {
+    if (control(raw)) return null;
+    const path = raw.replace(/^[\\/]+|[\\/]+$/g, "").replace(/\\/g, "/");
+    if (path !== "" && path.split("/").some((p) => p === "" || p === "." || p === "..")) {
+      return null;
+    }
+    return path;
+  };
+  const brainOf = async (c: Context) => {
     const slug = slugOf(c);
-    const brain = slug === null ? null : await data.brainBySlug(slug);
+    return slug === null ? null : await data.brainBySlug(slug);
+  };
+
+  api.post("/brains/:slug/batches", small, async (c) => {
+    const brain = await brainOf(c);
     if (brain === null) return notFound(c);
-    const batch = one(c, "batch");
-    if (typeof batch !== "string" || !ID.safeParse(batch).success) return badRequest(c);
-    return c.json(filesReply.parse({ files: await data.batchFiles(brain.id, batch) }));
+    const asked = batchBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    const made = await data.makeBatch(
+      brain.id,
+      {
+        id: asked.data.batch_id,
+        hint: asked.data.hint,
+        files: asked.data.files,
+        bytes: asked.data.bytes,
+        pages: asked.data.pages,
+      },
+      c.get("person").id,
+    );
+    // An id that belongs to another Brain is not this person's to use.
+    if (made === null) return badRequest(c);
+    return c.json(batchReply.parse({ batch: made.batch }), made.created ? 201 : 200);
+  });
+
+  api.get("/brains/:slug/batches", async (c) => {
+    const brain = await brainOf(c);
+    if (brain === null) return notFound(c);
+    const query = queryOf(c);
+    const asked = query === null ? null : batchesQuery.safeParse(query);
+    if (asked === null || !asked.success) return badRequest(c);
+    const before = asked.data.before === undefined ? null : new Date(asked.data.before);
+    const batches = await data.listBatches(brain.id, before, asked.data.limit);
+    return c.json(batchesReply.parse({ batches }));
+  });
+
+  api.get("/brains/:slug/batches/:id", async (c) => {
+    const brain = await brainOf(c);
+    const id = c.req.param("id");
+    if (brain === null || !ID.safeParse(id).success) return notFound(c);
+    const read = await data.readBatch(brain.id, id);
+    if (read === null) return notFound(c);
+    const summary = read.summary;
+    return c.json(
+      batchRead.parse({
+        batch: read.batch,
+        settled: settledOf(read.counts),
+        counts: read.counts,
+        summary,
+      }),
+    );
+  });
+
+  api.post("/brains/:slug/files/seen", small, async (c) => {
+    const brain = await brainOf(c);
+    if (brain === null) return notFound(c);
+    const asked = seenBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const seen = await data.seenHashes(brain.id, asked.data.sha256);
+    return c.json(seenReply.parse({ seen }));
+  });
+
+  api.post("/brains/:slug/uploads", small, async (c) => {
+    const brain = await brainOf(c);
+    if (brain === null) return notFound(c);
+    const raw: unknown = await c.req.json().catch(() => undefined);
+    // The number is checked first: a file over the limit is 413, whatever else its body says.
+    const claimed = (raw as { bytes?: unknown } | undefined)?.bytes;
+    if (typeof claimed === "number" && claimed > MAX_FILE_BYTES) {
+      return c.json({ error: "too_large" }, 413);
+    }
+    const asked = uploadStartBody.safeParse(raw);
+    if (!asked.success || asked.data.bytes < 1) return badRequest(c);
+    const body = asked.data;
+    // The contract's name rule lets NUL through, and a name is one segment: a slash would hide a
+    // listed folder from the never-load check.
+    if (control(body.name) || /[\\/]/.test(body.name)) return badRequest(c);
+    const path = cleanPath(body.path);
+    if (path === null) return badRequest(c);
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    const madeBy = c.get("person").id;
+    if (!(await data.ensureBatch(brain.id, body.batch_id, madeBy))) return badRequest(c);
+    const fields = {
+      batchId: body.batch_id,
+      name: body.name,
+      path,
+      bytes: body.bytes,
+      lastModified: trustedDate(new Date(body.last_modified), platform.clock.now()),
+      sha256: body.sha256,
+      docKind: body.doc_kind ?? null,
+      madeBy,
+      // A line that ends here has no R2 upload, and the table keeps "parts" for one that has.
+      how: "one_call" as const,
+    };
+    const listed = underNeverLoadNames(
+      [...(path === "" ? [] : path.split("/")), body.name],
+      platform.neverLoad,
+    );
+    if (listed !== null) {
+      await data.endedUpload(brain.id, fields, { state: "refused", reason: "never_load" });
+      return c.json(
+        { error: "never_load", message: `"${listed}" is never loaded into a Brain` },
+        400,
+      );
+    }
+    const before = await data.recordWithHash(brain.id, body.sha256);
+    if (before !== null) {
+      await data.endedUpload(brain.id, fields, { state: "seen", recordId: before });
+      return c.json(uploadStartReply.parse({ skipped: "seen", record_id: before }), 200);
+    }
+    const id = crypto.randomUUID();
+    const storageKey = upKey(brain.id, id);
+    const { uploadId } = await platform.files.startParts(storageKey, body.sha256);
+    try {
+      const row = await data.startedUpload(brain.id, id, fields, {
+        storageKey,
+        r2UploadId: uploadId,
+      });
+      return c.json(uploadStartReply.parse({ upload: viewOf(row, []) }), 201);
+    } catch (cause) {
+      await platform.files.abortParts(storageKey, uploadId).catch(() => {});
+      throw cause;
+    }
+  });
+
+  /** An upload of this Brain by the id in the address, or null (404). */
+  const uploadOf = async (c: Context) => {
+    const brain = await brainOf(c);
+    const id = c.req.param("id") ?? "";
+    if (brain === null || !ID.safeParse(id).success) return null;
+    const read = await data.readUpload(brain.id, id);
+    return read === null ? null : { brain, ...read };
+  };
+
+  api.get("/brains/:slug/uploads/:id", async (c) => {
+    const found = await uploadOf(c);
+    if (found === null) return notFound(c);
+    return c.json(
+      uploadGetReply.parse({
+        upload: viewOf(
+          found.upload,
+          found.parts.map((p) => p.n),
+        ),
+      }),
+    );
+  });
+
+  // The bytes of a part stream from the request into storage: never held whole, and no
+  // transaction is open while they come.
+  api.put("/brains/:slug/uploads/:id/parts/:n", async (c) => {
+    const brain = await brainOf(c);
+    const id = c.req.param("id") ?? "";
+    if (brain === null || !ID.safeParse(id).success) return notFound(c);
+    const params = partParams.safeParse({ n: c.req.param("n") });
+    const header = c.req.header("content-length");
+    if (header === undefined) return c.json({ error: "length_required" }, 411);
+    const found = await data.readUpload(brain.id, id);
+    if (found === null) return notFound(c);
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    const { upload } = found;
+    if (upload.state !== "sending") return c.json({ error: "upload_closed" }, 409);
+    if (!params.success || !/^\d+$/.test(header)) return badRequest(c);
+    const n = params.data.n;
+    const parts = upload.parts ?? 0;
+    if (n > parts || upload.storage_key === null || upload.r2_upload_id === null) {
+      return badRequest(c);
+    }
+    const length = Number(header);
+    const expected = n < parts ? UPLOAD_PART_BYTES : upload.bytes - (parts - 1) * UPLOAD_PART_BYTES;
+    if (length > expected) return c.json({ error: "too_large" }, 413);
+    if (length < expected) return badRequest(c);
+    const body = c.req.raw.body;
+    if (body === null) return badRequest(c);
+    let etag: string;
+    try {
+      ({ etag } = await platform.files.putPart(
+        upload.storage_key,
+        upload.r2_upload_id,
+        n,
+        body,
+        length,
+      ));
+    } catch (cause) {
+      // A body that ends short or long: nothing was kept and no row is written. Anything else is
+      // the store's own trouble, a 500 the screen sends again.
+      if (cause instanceof WrongLength) return badRequest(c);
+      throw cause;
+    }
+    await data.keepPart(brain.id, id, n, length, etag);
+    return c.json(partReply.parse({ n, bytes: length }));
+  });
+
+  api.post("/brains/:slug/uploads/:id/finish", async (c) => {
+    const found = await uploadOf(c);
+    if (found === null) return notFound(c);
+    const { brain, upload } = found;
+    if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    const again = async (recordId: string | null) => {
+      const state = recordId === null ? null : await data.recordState(brain.id, recordId);
+      if (recordId === null || state === null) return c.json({ error: "upload_closed" }, 409);
+      return c.json(uploadFinishReply.parse({ id: recordId, state }), 201);
+    };
+    // A finish asked again after the record was kept answers as the first did.
+    if (upload.state === "kept") return again(upload.record_id);
+    if (upload.state === "seen" && upload.record_id !== null) {
+      return c.json(uploadFinishReply.parse({ skipped: "seen", record_id: upload.record_id }), 200);
+    }
+    if (upload.state !== "sending") return c.json({ error: "upload_closed" }, 409);
+    const have = new Set(found.parts.map((p) => p.n));
+    const missing: number[] = [];
+    for (let n = 1; n <= (upload.parts ?? 0); n++) if (!have.has(n)) missing.push(n);
+    if (missing.length > 0) {
+      return c.json(
+        partsMissing.parse({
+          error: "parts_missing",
+          missing: missing.slice(0, PARTS_MISSING_LISTED),
+        }),
+        409,
+      );
+    }
+    if (upload.storage_key === null || upload.r2_upload_id === null || upload.sha256 === null) {
+      return c.json({ error: "upload_closed" }, 409);
+    }
+    const claim = upload.sha256;
+    const same = await data.recordWithHash(brain.id, claim);
+    if (same !== null) {
+      await platform.files.abortParts(upload.storage_key, upload.r2_upload_id);
+      await data.seenAtFinish(brain.id, upload.id, same);
+      return c.json(uploadFinishReply.parse({ skipped: "seen", record_id: same }), 200);
+    }
+    try {
+      await platform.files.finishParts(
+        upload.storage_key,
+        upload.r2_upload_id,
+        found.parts.map((p) => ({ n: p.n, etag: p.etag })),
+      );
+    } catch (cause) {
+      // An earlier finish may have completed the object and then been cut off: then go on.
+      if ((await platform.files.size(upload.storage_key)) !== upload.bytes) throw cause;
+    }
+    const fileDate = trustedDate(
+      upload.last_modified ?? new Date(Number.NaN),
+      platform.clock.now(),
+    );
+    const kept = await data.keepFinished(brain.id, upload.id, fileDate);
+    if (kept.kept) {
+      return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);
+    }
+    // Two finishes at once: the other one won.
+    const now = await data.readUpload(brain.id, upload.id);
+    return now?.upload.state === "kept"
+      ? again(now.upload.record_id)
+      : c.json({ error: "upload_closed" }, 409);
+  });
+
+  api.post("/brains/:slug/uploads/:id/abort", async (c) => {
+    const found = await uploadOf(c);
+    if (found === null) return notFound(c);
+    const { brain, upload } = found;
+    if (upload.state === "sending") {
+      if (upload.storage_key !== null && upload.r2_upload_id !== null) {
+        await platform.files.abortParts(upload.storage_key, upload.r2_upload_id);
+      }
+      await data.abortUpload(brain.id, upload.id);
+    } else if (upload.state !== "aborted") {
+      return c.json({ error: "upload_closed" }, 409);
+    }
+    const now = await data.readUpload(brain.id, upload.id);
+    if (now === null) return notFound(c);
+    return c.json(
+      uploadGetReply.parse({
+        upload: viewOf(
+          now.upload,
+          now.parts.map((p) => p.n),
+        ),
+      }),
+    );
+  });
+
+  // The lines of a drop: from its uploads when it has any, else from its records (a drop made
+  // before uploads were written). The cursor is the last line's key, as base64url text.
+  /** The query as one value for each name; a name given twice makes the whole query wrong (null). */
+  const queryOf = (c: Context): Record<string, string> | null => {
+    const out: Record<string, string> = {};
+    for (const [name, values] of Object.entries(c.req.queries())) {
+      if (values.length !== 1) return null;
+      out[name] = values[0] ?? "";
+    }
+    return out;
+  };
+  const REASONS: readonly string[] = REASON_CODES;
+  const cursorOf = (key: [string, string]) =>
+    Buffer.from(JSON.stringify(key)).toString("base64url");
+  const keyOf = (text: string): [string, string] | null => {
+    try {
+      const key: unknown = JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
+      return Array.isArray(key) &&
+        key.length === 2 &&
+        typeof key[0] === "string" &&
+        typeof key[1] === "string" &&
+        ID.safeParse(key[1]).success &&
+        !Number.isNaN(Date.parse(key[0]))
+        ? [key[0], key[1]]
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
+  api.get("/brains/:slug/files", async (c) => {
+    const brain = await brainOf(c);
+    if (brain === null) return notFound(c);
+    const query = queryOf(c);
+    const asked = query === null ? null : filesQuery.safeParse(query);
+    if (asked === null || !asked.success) return badRequest(c);
+    const after = asked.data.after === undefined ? null : keyOf(asked.data.after);
+    if (asked.data.after !== undefined && after === null) return badRequest(c);
+    const page = await data.dropLines(
+      brain.id,
+      asked.data.batch,
+      asked.data.filter,
+      after,
+      asked.data.limit,
+    );
+    const files = page.lines.map((l) => ({
+      id: l.id,
+      name: l.name,
+      state: l.state,
+      doc_kind: l.doc_kind,
+      claims: l.claims,
+      needs_you: l.needs_you,
+      ...(l.upload_id === null ? {} : { upload_id: l.upload_id }),
+      // A reason that is not a code (an older row, in words) is shown as "other".
+      ...(l.reason === null ? {} : { reason: REASONS.includes(l.reason) ? l.reason : "other" }),
+      ...(l.bytes === null ? {} : { bytes: l.bytes }),
+      ...(l.pages === null ? {} : { pages: l.pages }),
+      ...(l.summary === null ? {} : { summary: l.summary }),
+    }));
+    const last = page.lines.at(-1);
+    return c.json(
+      filesReply.parse({
+        files,
+        ...(page.more && last ? { next: cursorOf(last.key) } : {}),
+      }),
+    );
   });
 
   // ---------- asking (the engine side; brief w2b3b) ----------

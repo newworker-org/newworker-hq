@@ -7,6 +7,8 @@ import {
   apiError,
   type askBody,
   askReply,
+  batchRead,
+  batchReply,
   brainReply,
   brainsReply,
   cardReply,
@@ -23,8 +25,11 @@ import {
   moveReply,
   type newBrain,
   newBrainReply,
+  partReply,
+  partsMissing,
   phaseReply,
   pickReply,
+  seenReply,
   signOutReply,
   slug as slugShape,
   startersReply,
@@ -33,7 +38,10 @@ import {
   type tickBody,
   tickReply,
   turnsReply,
+  uploadFinishReply,
+  uploadGetReply,
   uploadReply,
+  uploadStartReply,
 } from "@hq/contracts";
 import type { z } from "zod";
 import { mapReply } from "../map/types.js";
@@ -50,6 +58,8 @@ export class ApiFailure extends Error {
   constructor(
     readonly code: FailureCode,
     readonly status: number | null,
+    /** On 409 parts_missing: the parts the Brain has not taken (at most 100 listed). */
+    readonly missing?: number[],
   ) {
     super(code);
     this.name = "ApiFailure";
@@ -70,7 +80,14 @@ export const UPLOAD_TIME_LIMIT_MS = 120_000;
 async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
-  send?: { method: "POST"; body?: unknown; form?: FormData; limitMs?: number },
+  send?: {
+    method: "POST" | "PUT";
+    body?: unknown;
+    form?: FormData;
+    /** The raw bytes of a part: fetch sets the Content-Length from the blob. */
+    raw?: Blob;
+    limitMs?: number;
+  },
 ): Promise<T> {
   let reply: Response;
   let data: unknown;
@@ -88,7 +105,10 @@ async function ask<T>(
         // A form sets its own content type, with the boundary.
         ...(send?.body === undefined ? {} : { "content-type": "application/json" }),
       },
-      body: send?.form ?? (send?.body === undefined ? undefined : JSON.stringify(send.body)),
+      body:
+        send?.raw ??
+        send?.form ??
+        (send?.body === undefined ? undefined : JSON.stringify(send.body)),
     });
     data = await reply.json().catch(() => undefined);
   } catch {
@@ -102,7 +122,12 @@ async function ask<T>(
   }
   if (!reply.ok) {
     const refusal = apiError.safeParse(data);
-    throw new ApiFailure(refusal.success ? refusal.data.error : "no_answer", reply.status);
+    const gaps = reply.status === 409 ? partsMissing.safeParse(data) : null;
+    throw new ApiFailure(
+      refusal.success ? refusal.data.error : "no_answer",
+      reply.status,
+      gaps?.success ? gaps.data.missing : undefined,
+    );
   }
   const parsed = shape.safeParse(data);
   if (!parsed.success) throw new ApiFailure("bad_reply", reply.status);
@@ -207,9 +232,63 @@ export const api = {
       limitMs: UPLOAD_TIME_LIMIT_MS,
     });
   },
-  files: async (slug: string, batch: string) => {
+  files: async (slug: string, batch: string, after?: string) => {
     brainSlug(slug);
-    return ask(filesReply, `/brains/${slug}/files?batch=${anId(batch)}`);
+    const next = after === undefined ? "" : `&after=${encodeURIComponent(after)}`;
+    return ask(filesReply, `/brains/${slug}/files?batch=${anId(batch)}&limit=500${next}`);
+  },
+  // Drops and uploads (F1): a drop's row, its counts, the hashes the Brain has, and a file in parts.
+  makeBatch: async (slug: string, body: { batch_id: string; files?: number; bytes?: number }) => {
+    brainSlug(slug);
+    return ask(batchReply, `/brains/${slug}/batches`, { method: "POST", body });
+  },
+  batch: async (slug: string, batch: string) => {
+    brainSlug(slug);
+    return ask(batchRead, `/brains/${slug}/batches/${anId(batch)}`);
+  },
+  seen: async (slug: string, sha256: string[]) => {
+    brainSlug(slug);
+    return ask(seenReply, `/brains/${slug}/files/seen`, { method: "POST", body: { sha256 } });
+  },
+  startUpload: async (
+    slug: string,
+    body: {
+      batch_id: string;
+      name: string;
+      path: string;
+      bytes: number;
+      last_modified: number;
+      sha256: string;
+    },
+  ) => {
+    brainSlug(slug);
+    return ask(uploadStartReply, `/brains/${slug}/uploads`, { method: "POST", body });
+  },
+  sendPart: async (slug: string, upload: string, n: number, bytes: Blob) => {
+    brainSlug(slug);
+    if (!Number.isInteger(n) || n < 1) throw new ApiFailure("bad_request", null);
+    return ask(partReply, `/brains/${slug}/uploads/${anId(upload)}/parts/${n}`, {
+      method: "PUT",
+      raw: bytes,
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  getUpload: async (slug: string, upload: string) => {
+    brainSlug(slug);
+    return ask(uploadGetReply, `/brains/${slug}/uploads/${anId(upload)}`);
+  },
+  finishUpload: async (slug: string, upload: string) => {
+    brainSlug(slug);
+    return ask(uploadFinishReply, `/brains/${slug}/uploads/${anId(upload)}/finish`, {
+      method: "POST",
+      limitMs: UPLOAD_TIME_LIMIT_MS,
+    });
+  },
+  abortUpload: async (slug: string, upload: string) => {
+    brainSlug(slug);
+    return ask(uploadGetReply, `/brains/${slug}/uploads/${anId(upload)}/abort`, {
+      method: "POST",
+    });
   },
   mark: async (slug: string, body: z.input<typeof markBody>) => {
     brainSlug(slug);

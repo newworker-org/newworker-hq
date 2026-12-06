@@ -58,7 +58,14 @@ const PRODUCTION: WorkerEnv = {
   CF_ACCESS_AUD: AUD,
   HYPERDRIVE: { connectionString: "postgres://hq_access:x@hyperdrive.local:5432/hq" },
   ASSETS: assets,
-  FILES: { put: async () => ({}) },
+  FILES: {
+    put: async () => ({}),
+    createMultipartUpload: async () => ({ uploadId: "x" }),
+    resumeMultipartUpload: () => {
+      throw new Error("no");
+    },
+    head: async () => null,
+  },
 };
 
 function worker(login: Login | Error) {

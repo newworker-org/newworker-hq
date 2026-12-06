@@ -1,8 +1,7 @@
 // What a drop or a pick holds: files, each with the folder path it sat in. Hidden files and
 // folders (a name that starts with ".") are left out and counted, as "pnpm file:keep" leaves them.
 
-export const MAX_FILES = 500;
-export const MAX_BYTES = 50 * 1024 * 1024;
+// A drop has no limit on its files. Only a file over MAX_FILE_BYTES is refused here (queue.ts).
 
 export type Picked = { file: File; path: string };
 export type Collected = { picked: Picked[]; hidden: number };

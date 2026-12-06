@@ -1,10 +1,10 @@
 // The platform on Node: a laptop, a test, or a container later.
 
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { CORE_SCHEMA, load } from "js-yaml";
@@ -15,7 +15,16 @@ import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
 import type { Team } from "../teams.js";
 import { remoteAccessKeys } from "./access-keys.js";
-import type { Assets, Cards, Clock, Crypto, DbPool, FileStore, Platform } from "./types.js";
+import {
+  type Assets,
+  type Cards,
+  type Clock,
+  type Crypto,
+  type DbPool,
+  type FileStore,
+  type Platform,
+  WrongLength,
+} from "./types.js";
 
 export const nodeClock: Clock = { now: () => new Date() };
 
@@ -148,43 +157,139 @@ export function storageDir(env: NodeJS.ProcessEnv): string {
   return isAbsolute(given) ? given : resolve(REPO, given);
 }
 
+const UPLOAD_ID = /^[0-9a-f]{32}$/;
+const ETAG = /^[0-9a-f]{64}$/;
+
 export function folderStore(folder: string): FileStore {
   const root = resolve(folder);
+
+  /** The folder a key's file goes in (made, checked to be inside the store) and the file's name. */
+  async function placeOf(key: string): Promise<{ dir: string; name: string }> {
+    const full = resolve(root, key);
+    if (!isPlainKey(key) || !full.startsWith(root + sep)) {
+      throw new Error("This storage key is not a plain relative path.");
+    }
+    // Before any folder is made: the nearest folder that is there must be inside the store.
+    // A link inside the store would otherwise get folders made where it points.
+    await mkdir(root, { recursive: true });
+    const realRoot = await realpath(root);
+    let nearest = dirname(full);
+    while (nearest !== root && !(await isThere(nearest))) nearest = dirname(nearest);
+    const realNearest = await realpath(nearest);
+    if (realNearest !== realRoot && !realNearest.startsWith(realRoot + sep)) {
+      throw new Error("This storage key leads out of the store.");
+    }
+    await mkdir(dirname(full), { recursive: true });
+    const realDir = await realpath(dirname(full));
+    if (!realDir.startsWith(realRoot + sep)) {
+      throw new Error("This storage key leads out of the store.");
+    }
+    return { dir: realDir, name: key.split("/").at(-1) ?? "" };
+  }
+
+  /** Writes a stream to `dir/name` through a temp name, whole or not at all. Returns its SHA-256 and size. */
+  async function writeWhole(
+    dir: string,
+    name: string,
+    body: ReadableStream<Uint8Array>,
+    bytes: number,
+  ): Promise<string> {
+    const temp = join(dir, `.part-${randomBytes(6).toString("hex")}`);
+    const hash = createHash("sha256");
+    try {
+      const counting = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          hash.update(chunk);
+          done(null, chunk);
+        },
+      });
+      await pipeline(
+        Readable.fromWeb(body as NodeReadableStream<Uint8Array>),
+        counting,
+        createWriteStream(temp, { flags: "wx", flush: true }),
+      );
+      const written = (await stat(temp)).size;
+      if (written !== bytes) {
+        throw new WrongLength(
+          `The file changed while it was kept: ${written} bytes, not ${bytes}.`,
+        );
+      }
+      await rename(temp, join(dir, name));
+      return hash.digest("hex");
+    } catch (cause) {
+      await rm(temp, { force: true });
+      throw cause;
+    }
+  }
+
+  const partsFolder = (uploadId: string) => {
+    if (!UPLOAD_ID.test(uploadId)) throw new Error("This is not an upload id.");
+    return join(root, ".parts", uploadId);
+  };
+
   return {
     async put(key, body, bytes) {
+      const { dir, name } = await placeOf(key);
+      await writeWhole(dir, name, body, bytes);
+    },
+    // A laptop keeps no metadata, so the claim is not kept: the record service trusts the hash
+    // it computes itself there.
+    async startParts(key, _claimSha256) {
+      if (!isPlainKey(key)) throw new Error("This storage key is not a plain relative path.");
+      const uploadId = randomBytes(16).toString("hex");
+      await mkdir(partsFolder(uploadId), { recursive: true });
+      return { uploadId };
+    },
+    async putPart(key, uploadId, n, body, bytes) {
+      if (!isPlainKey(key)) throw new Error("This storage key is not a plain relative path.");
+      if (!Number.isSafeInteger(n) || n < 1) throw new Error("A part number is 1 or more.");
+      const folder = partsFolder(uploadId);
+      if (!(await isThere(folder))) throw new Error("No such upload.");
+      const etag = await writeWhole(folder, String(n), body, bytes);
+      return { etag };
+    },
+    async finishParts(key, uploadId, parts) {
+      const folder = partsFolder(uploadId);
+      const { dir, name } = await placeOf(key);
+      const temp = join(dir, `.part-${randomBytes(6).toString("hex")}`);
+      try {
+        const out = createWriteStream(temp, { flags: "wx", flush: true });
+        const ordered = [...parts].sort((x, y) => x.n - y.n);
+        for (const p of ordered) {
+          if (!ETAG.test(p.etag)) throw new Error(`Part ${p.n} has no valid etag.`);
+        }
+        async function* all() {
+          for (const p of ordered) {
+            const file = join(folder, String(p.n));
+            const hash = createHash("sha256");
+            for await (const chunk of createReadStream(file)) {
+              hash.update(chunk as Buffer);
+              yield chunk;
+            }
+            if (hash.digest("hex") !== p.etag) throw new Error(`Part ${p.n} is not what was kept.`);
+          }
+        }
+        await pipeline(Readable.from(all()), out);
+        await rename(temp, join(dir, name));
+      } catch (cause) {
+        await rm(temp, { force: true });
+        throw cause;
+      }
+      await rm(folder, { recursive: true, force: true });
+    },
+    async abortParts(_key, uploadId) {
+      await rm(partsFolder(uploadId), { recursive: true, force: true });
+    },
+    async size(key) {
       const full = resolve(root, key);
       if (!isPlainKey(key) || !full.startsWith(root + sep)) {
         throw new Error("This storage key is not a plain relative path.");
       }
-      // Before any folder is made: the nearest folder that is there must be inside the store.
-      // A link inside the store would otherwise get folders made where it points.
-      await mkdir(root, { recursive: true });
-      const realRoot = await realpath(root);
-      let nearest = dirname(full);
-      while (nearest !== root && !(await isThere(nearest))) nearest = dirname(nearest);
-      const realNearest = await realpath(nearest);
-      if (realNearest !== realRoot && !realNearest.startsWith(realRoot + sep)) {
-        throw new Error("This storage key leads out of the store.");
-      }
-      await mkdir(dirname(full), { recursive: true });
-      const realDir = await realpath(dirname(full));
-      if (!realDir.startsWith(realRoot + sep)) {
-        throw new Error("This storage key leads out of the store.");
-      }
-      const temp = join(realDir, `.part-${randomBytes(6).toString("hex")}`);
       try {
-        await pipeline(
-          Readable.fromWeb(body as NodeReadableStream<Uint8Array>),
-          createWriteStream(temp, { flags: "wx", flush: true }),
-        );
-        const written = (await stat(temp)).size;
-        if (written !== bytes) {
-          throw new Error(`The file changed while it was kept: ${written} bytes, not ${bytes}.`);
-        }
-        await rename(temp, join(realDir, key.split("/").at(-1) ?? ""));
-      } catch (cause) {
-        await rm(temp, { force: true });
-        throw cause;
+        const info = await stat(full);
+        return info.isFile() ? info.size : null;
+      } catch {
+        return null;
       }
     },
   };
