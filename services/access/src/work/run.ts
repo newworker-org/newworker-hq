@@ -59,7 +59,7 @@ import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/i
 import type { SearchOptions } from "../search/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
-import { ownerRound, queueFollowUps } from "./loop.js";
+import { abortRound, compactAfterTask, ownerRound, queueFollowUps, tallyRound } from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { type RoundTools, roundTools } from "./round-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
@@ -235,6 +235,8 @@ export type LoopDeps = {
    * money wrapper. Left out: such a card fails its run with a plain reason.
    */
   web?: { config: WebSearchConfig; serperKey: string | null; files: FileStore };
+  /** Kept files, for the round that aborts uploads left sending. Left out: that round does nothing. */
+  files?: FileStore;
   /** Tests make these short. */
   settleMs?: number;
   lockWaitMs?: number;
@@ -393,6 +395,8 @@ export async function tick(
   if (options.rounds !== false) {
     await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
     await ownerRound(deps);
+    await tallyRound(deps);
+    await abortRound(deps);
     // A tapped question back gets its next turn (config/ask.yaml, off). Never on a tick that takes one named task:
     // that is the exam's way, and its path stays as it was.
     if (!only)
@@ -417,6 +421,15 @@ export async function tick(
 }
 
 async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
+  try {
+    return await runTakenInner(deps, taken);
+  } finally {
+    // Whatever the end, the Brain's counts are folded once: one cheap call (0 when another fold holds the lock).
+    await compactAfterTask({ data: deps.data, log: deps.log, brainId: taken.brainId });
+  }
+}
+
+async function runTakenInner(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
   const { data, clock, log } = deps;
   const { card: row, ...rest } = taken;
   // What the tools read is fixed here, once. The handler gets its own frozen copies, so nothing

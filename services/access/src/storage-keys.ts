@@ -2,6 +2,7 @@
 // copy, record.text_key for the reader's text), never a full path. The record service uses
 // the same layout (services/record/src/record_service/storage.py):
 //   brains/<brain id>/raw/<sha256>          the file exactly as it arrived
+//   brains/<brain id>/up/<upload id>       a file sent in parts (its SHA-256 is not known here)
 //   brains/<brain id>/text/<record id>/<text sha256>.txt  the reader's text, written by the
 //       record service. Passage offsets count Unicode code points of this text, not UTF-16
 //       units: slice it with Array.from(text), never with text.slice().
@@ -23,6 +24,14 @@ export function textKey(brainId: string, recordId: string, textSha256: string): 
     throw new Error("A text key needs a Brain id, a record id and the text's SHA-256.");
   }
   return `brains/${brainId}/text/${recordId}/${textSha256}.txt`;
+}
+
+/** A file sent in parts, kept under its upload's id until the record service reads it. */
+export function upKey(brainId: string, uploadId: string): string {
+  if (!UUID.test(brainId) || !UUID.test(uploadId)) {
+    throw new Error("An upload key needs a Brain id and an upload id.");
+  }
+  return `brains/${brainId}/up/${uploadId}`;
 }
 
 /** A key is parts of letters, digits, ".", "_" and "-", joined by "/". No part is "." or "..". */

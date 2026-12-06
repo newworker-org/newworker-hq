@@ -73,6 +73,8 @@ export async function workRun(
         serperKey: readSerperKey(env),
         files: folderStore(storageDir(env)),
       },
+      // Uploads left sending for 7 days are aborted by the loop.
+      files: folderStore(storageDir(env)),
     };
     let ticks = 0;
     let saidCap: string | null = null;
