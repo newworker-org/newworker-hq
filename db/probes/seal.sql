@@ -2176,6 +2176,133 @@ select pg_temp.same('p335 the indexes of 0020 exist',
   'clash_group_brain, clash_group_open, group_hint_key, queue_decided, queue_open_group, thing_type_name');
 rollback to savepoint probe_g5b;
 
+-- 6h-4. part 4 (0021): the counts kept by the database. Every write of this part is the sample's own, as the owner.
+savepoint probe_g5c;
+create function pg_temp.tally_str(of_brain text, of_batch text) returns text language sql as $$
+  select pg_temp.peek('hq_app', of_brain,
+    'select coalesce(string_agg(key || ''='' || n, '' '' order by key collate "C"), '''') from tally where n > 0 and batch_id '
+    || case when of_batch is null then 'is null' else '= ' || quote_literal(of_batch) || '::uuid' end)
+$$;
+-- How many rows differ between the table and a recount of every Brain (zero rows count as no row).
+create function pg_temp.tally_drift() returns text language plpgsql as $$
+declare
+  r text;
+begin
+  perform set_config('hq.all_brains', 'on', true);
+  select count(*)::text into r from (
+    (select brain_id, batch_id, key, n from tally where n > 0
+       except select c.brain_id, c.batch_id, c.key, c.n from brain b cross join lateral tally_counts(b.id) c)
+    union all
+    (select c.brain_id, c.batch_id, c.key, c.n from brain b cross join lateral tally_counts(b.id) c
+       except select brain_id, batch_id, key, n from tally where n > 0)) z;
+  perform set_config('hq.all_brains', 'off', true);
+  return r;
+end $$;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, batch_id, state, bytes, pages) values
+  ('00000000-0000-0000-0000-000000000401', '00000000-0000-0000-0000-00000000000a', 'file', 'upload', 'Örnek file 1', 3, '00000000-0000-0000-0000-0000000000b1', 'read', 1000, 2),
+  ('00000000-0000-0000-0000-000000000402', '00000000-0000-0000-0000-00000000000a', 'file', 'upload', 'Örnek file 2', 3, '00000000-0000-0000-0000-0000000000b1', 'read', 2000, 3),
+  ('00000000-0000-0000-0000-000000000403', '00000000-0000-0000-0000-00000000000a', 'file', 'upload', 'Örnek file 3', 3, '00000000-0000-0000-0000-0000000000b1', 'failed', null, null);
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, about_id, state) values
+  ('00000000-0000-0000-0000-000000000411', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek 1', 'x', 'hand', '00000000-0000-0000-0000-000000000401', '00000000-0000-0000-0000-0000000000e1', 'live'),
+  ('00000000-0000-0000-0000-000000000412', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek 2', 'x', 'hand', '00000000-0000-0000-0000-000000000401', '00000000-0000-0000-0000-0000000000e1', 'live'),
+  ('00000000-0000-0000-0000-000000000413', '00000000-0000-0000-0000-00000000000a', 'fact', 'B', 'Örnek 3', 'x', 'hand', '00000000-0000-0000-0000-000000000402', '00000000-0000-0000-0000-0000000000e1', 'live'),
+  ('00000000-0000-0000-0000-000000000414', '00000000-0000-0000-0000-00000000000a', 'gap',  'B', 'Örnek 4', 'x', 'hand', '00000000-0000-0000-0000-000000000402', null, 'live'),
+  ('00000000-0000-0000-0000-000000000415', '00000000-0000-0000-0000-00000000000a', 'fact', 'P', 'Örnek 5', 'x', 'hand', '00000000-0000-0000-0000-000000000402', null, 'proposed'),
+  ('00000000-0000-0000-0000-000000000416', '00000000-0000-0000-0000-00000000000a', 'fact', 'P', 'Örnek 6', 'x', 'hand', '00000000-0000-0000-0000-000000000402', null, 'proposed');
+-- some go back to waiting, some are checked, one is confirmed, all of one file get their kind of change, a thing is typed and retyped
+update claim set state = 'proposed' where id = '00000000-0000-0000-0000-000000000412';
+update claim set trust = 'checked', check_verdict = 'holds', checked_by_worker = 'Örnek checker', checked_at = now()
+ where id in ('00000000-0000-0000-0000-000000000411', '00000000-0000-0000-0000-000000000413');
+update claim set trust = 'confirmed', confirmed_by = '00000000-0000-0000-0000-000000000091', confirmed_at = now()
+ where id = '00000000-0000-0000-0000-000000000413';
+update claim set change_kind = 'new_fact' where record_id = '00000000-0000-0000-0000-000000000401';
+update thing set type_key = 'kurum' where id = '00000000-0000-0000-0000-0000000000e1';
+update thing set type_key = 'kisi' where id = '00000000-0000-0000-0000-0000000000e1';
+-- one spot check of the batch, decided right
+insert into queue_item (id, brain_id, kind, title, payload) values
+  ('00000000-0000-0000-0000-000000000421', '00000000-0000-0000-0000-00000000000a', 'score', 'Kontrol örneği',
+   '{"claim_id":"00000000-0000-0000-0000-000000000411","batch_id":"00000000-0000-0000-0000-0000000000b1","area":"B"}');
+update queue_item set state = 'done', decision = 'right' where id = '00000000-0000-0000-0000-000000000421';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.must_fail('p336 the access service cannot write, change or delete a count', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into tally (brain_id, key, n) values (current_brain(), 'facts:live', 99)$q$);
+select pg_temp.all_fail('p337 no account but the database''s own functions changes a count (the access service)', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update tally set n = 99$q$, 'delete from tally']);
+select pg_temp.same('p338 the record service and a share link read no counts', pg_temp.no_access('x', 'tally'), 'x: ok');
+select pg_temp.all_fail('p339 the erase right cannot add or change a count', '42501', 'hq_maint', '',
+  array[$q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:live', 99)$q$, $q$update tally set n = 99$q$]);
+select pg_temp.same('p340 the erase right reads and deletes the counts',
+  pg_temp.maint_works('x', 'tally', pg_temp.peek('hq_maint', '', 'select count(*)::text from tally')::int), 'x: ok');
+select pg_temp.same('p341 a Brain reads its own counts, never another Brain''s, and with no Brain named none',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from tally where batch_id = ' || quote_literal('00000000-0000-0000-0000-0000000000b1') || '::uuid') || ' ' ||
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from tally where batch_id = ' || quote_literal('00000000-0000-0000-0000-0000000000b1') || '::uuid') || ' ' ||
+  pg_temp.peek('hq_app', '', 'select count(*)::text from tally'), '0 13 0');
+select pg_temp.same('p342 the owner without hq.all_brains sees no count',
+  pg_temp.peek(current_user, '', 'select count(*)::text from tally'), '0');
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.all_fail('p343 a count has a plain key and is never below zero', '23514', current_user, '',
+  array[$q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'Not A Key', 1)$q$,
+        $q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:odd', -1)$q$]);
+select pg_temp.must_fail('p344 a Brain count of one key is one row (the empty batch counts as one place)', '23505', current_user, '',
+  $q$insert into tally (brain_id, key, n) values ('00000000-0000-0000-0000-00000000000a', 'facts:live', 1)$q$);
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p345 the access service cannot call the functions that read or write counts across Brains',
+  pg_temp.all_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    array[$q$select tally_counts('00000000-0000-0000-0000-00000000000b')$q$, $q$select tally_rebuild('00000000-0000-0000-0000-00000000000b')$q$,
+          $q$select tally_apply(array['00000000-0000-0000-0000-00000000000b']::uuid[], array[null]::uuid[], array['facts:live'], array[1]::bigint[])$q$]),
+  'x: ok');
+select pg_temp.same('p346 the record service and a share link cannot call them either',
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select tally_counts('00000000-0000-0000-0000-00000000000a')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select tally_counts('00000000-0000-0000-0000-00000000000a')$q$, 'good-token'),
+  'x: ok x: ok');
+select pg_temp.same('p347 the counts of a batch after files, facts, a change of state, trust and kind, and a spot check',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'),
+  'area:B=3 bytes=3000 change:new_fact=2 facts=6 facts:live=3 facts:proposed=3 file:failed=1 file:read=2 files=3 pages=5 spot=1 spot:area:B=1 spot:right=1');
+select pg_temp.same('p348 the counts of the Brain, with a thing retyped and the queue',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', null),
+  'area:B=14 area:D=1 area:F=1 area:P=2 facts:checked=12 facts:confirmed=1 facts:live=18 facts:proposed=4 gaps:live=1 group:kisi:facts=3 group:kisi:things=1 queue:open=1 queue:open:clash=1 spot:right=1');
+select pg_temp.same('p349 every count equals a recount from the rows', pg_temp.tally_drift(), '0');
+-- Brain B writes, with a batch of its own
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.tally_a', pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', null) || '|' || pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'), true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, batch_id, state, bytes, pages) values
+  ('00000000-0000-0000-0000-000000000431', '00000000-0000-0000-0000-00000000000b', 'file', 'upload', 'Örnek B file', 3, '00000000-0000-0000-0000-0000000000b2', 'read', 500, 1);
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, state) values
+  ('00000000-0000-0000-0000-000000000432', '00000000-0000-0000-0000-00000000000b', 'fact', 'B', 'Örnek B 1', 'x', 'hand', '00000000-0000-0000-0000-000000000431', 'proposed');
+update claim set state = 'live' where id = '00000000-0000-0000-0000-000000000432';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p350 writes in Brain B change no count of Brain A',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', null) || '|' || pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'), current_setting('probe.tally_a'));
+select pg_temp.same('p351 Brain B counts its own batch',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b2'), 'area:B=1 bytes=500 facts=1 facts:live=1 file:read=1 files=1 pages=1');
+-- a file moves to another batch, and its facts go with it
+select set_config('hq.all_brains', 'on', true) as _;
+update record set batch_id = '00000000-0000-0000-0000-0000000000b3' where id = '00000000-0000-0000-0000-000000000402';
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p352 a file that moves to another batch takes its counts and its facts',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1') || '|' || pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b3'),
+  'area:B=1 bytes=1000 change:new_fact=2 facts=2 facts:live=1 facts:proposed=1 file:failed=1 file:read=1 files=2 pages=2 spot=1 spot:area:B=1 spot:right=1|area:B=2 bytes=2000 facts=4 facts:live=2 facts:proposed=2 file:read=1 files=1 pages=3');
+select pg_temp.same('p353 the counts still equal a recount', pg_temp.tally_drift(), '0');
+-- erasing: the erase right deletes facts and files, and the counts go down with them
+set local role hq_maint;
+delete from claim where record_id in ('00000000-0000-0000-0000-000000000401', '00000000-0000-0000-0000-000000000402');
+delete from record where id = '00000000-0000-0000-0000-000000000403';
+reset role;
+select pg_temp.same('p354 after the erase right removed facts and a file the counts equal a recount', pg_temp.tally_drift(), '0');
+select pg_temp.same('p355 and the batch shows what is left',
+  pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'),
+  'bytes=1000 file:read=1 files=1 pages=2 spot=1 spot:area:B=1 spot:right=1');
+-- the owner's repair gives the same rows
+select set_config('hq.all_brains', 'on', true) as _;
+select tally_rebuild(id) from brain;
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p356 the owner''s rebuild leaves no difference', pg_temp.tally_drift(), '0');
+select pg_temp.same('p357 the indexes and the key of 0021 exist',
+  (select string_agg(indexname, ', ' order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'tally'),
+  'tally_key');
+rollback to savepoint probe_g5c;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -2192,7 +2319,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_seen, report, report_claim, section_summary, team_message, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_seen, report, report_claim, section_summary, tally, team_message, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

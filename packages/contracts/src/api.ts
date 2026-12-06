@@ -25,6 +25,8 @@ import {
   REJECT_REASONS,
   REPORT_SCOPES,
   SORT_REASONS,
+  TALLY_KEY,
+  TALLY_ROWS_MAX,
   TASK_KINDS,
   TASK_STATES,
   THING_KINDS,
@@ -792,6 +794,14 @@ export const spotCheckPayload = z.object({
   task_id: id,
   area: z.string().min(1).max(8),
 });
+
+/**
+ * Counts kept by the database (contract PR 2, part 4). A summary of a Brain or of a batch is its `tally` rows, read in one
+ * keyed statement: at most TALLY_ROWS_MAX rows, whatever the drop's size. A key not listed is zero.
+ */
+export const tallyKey = z.string().regex(TALLY_KEY).max(80);
+export const tallyRow = z.object({ key: tallyKey, n: z.number().int().min(0) });
+export const tallyRows = z.array(tallyRow).max(TALLY_ROWS_MAX);
 
 // C8. Toplantı.
 export const meetingBody = z.object({

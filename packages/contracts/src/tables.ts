@@ -58,6 +58,7 @@ import {
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
+  TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
   TASK_TRIGGERS,
@@ -541,6 +542,18 @@ export const recordSeen = z.object({
   record_id: uuid,
   level,
   areas: z.array(text).min(1),
+});
+
+/**
+ * 0021. One count of a Brain (`batch_id` null) or of a batch, kept by the database as work lands. A missing row is zero.
+ * Only the database's functions write it. The access service reads it in the Brain it named. The keys are TALLY_KEYS.
+ */
+export const tally = z.object({
+  brain_id: uuid,
+  batch_id: uuid.nullable(),
+  key: text.regex(TALLY_KEY),
+  n: bigint,
+  updated_at: timestamp,
 });
 
 /**
@@ -1044,6 +1057,7 @@ export const tables = {
   answer,
   answer_fact: answerFact,
   record_seen: recordSeen,
+  tally,
   conversation,
   mark,
   mark_undo: markUndo,
@@ -1094,6 +1108,7 @@ export type ThingMatch = z.infer<typeof thingMatch>;
 export type Answer = z.infer<typeof answer>;
 export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
+export type Tally = z.infer<typeof tally>;
 export type Conversation = z.infer<typeof conversation>;
 export type Mark = z.infer<typeof mark>;
 export type MarkUndo = z.infer<typeof markUndo>;

@@ -551,3 +551,47 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "mark.kind": MARK_KINDS,
   "mark.reason": FLAG_REASONS,
 };
+
+/**
+ * 0021. The keys of `tally`, the counts the database keeps. A key is lower-case words joined by colons (`TALLY_KEY`);
+ * the parts after the first are codes: an area, a record state, a type key, a kind. A pattern names a code as `<code>`.
+ * A missing row is zero. `scope` says whether the row belongs to the whole Brain (`batch_id` null) or to one batch.
+ */
+export const TALLY_KEY = /^[a-z_]+(:[A-Za-z0-9_-]+)*$/;
+export const TALLY_KEYS = [
+  { scope: "brain", key: "facts:live", counts: "live facts" },
+  {
+    scope: "brain",
+    key: "facts:checked",
+    counts: "live facts whose trust is checked or confirmed",
+  },
+  { scope: "brain", key: "facts:confirmed", counts: "live facts a person confirmed" },
+  { scope: "brain", key: "facts:proposed", counts: "facts that wait for a person" },
+  { scope: "brain", key: "gaps:live", counts: "live facts of kind gap" },
+  { scope: "brain", key: "area:<code>", counts: "live facts in an area" },
+  {
+    scope: "brain",
+    key: "group:<type key>:things",
+    counts: "things of a type that are not merged",
+  },
+  { scope: "brain", key: "group:<type key>:facts", counts: "live facts about things of that type" },
+  { scope: "brain", key: "queue:open", counts: "open queue items of the Brain" },
+  { scope: "brain", key: "queue:open:<kind>", counts: "open queue items of one kind" },
+  { scope: "brain", key: "spot:right", counts: "spot checks decided right" },
+  { scope: "brain", key: "spot:wrong", counts: "spot checks decided wrong" },
+  { scope: "batch", key: "files", counts: "files of the batch" },
+  { scope: "batch", key: "file:<record state>", counts: "files of the batch in one state" },
+  { scope: "batch", key: "bytes", counts: "bytes of the batch's files" },
+  { scope: "batch", key: "pages", counts: "pages of the batch's files" },
+  { scope: "batch", key: "facts", counts: "facts written from the batch's files, any state" },
+  { scope: "batch", key: "facts:live", counts: "those that are live" },
+  { scope: "batch", key: "facts:proposed", counts: "those that wait" },
+  { scope: "batch", key: "change:<kind>", counts: "facts of the batch by change_kind" },
+  { scope: "batch", key: "area:<code>", counts: "live facts of the batch by area" },
+  { scope: "batch", key: "spot", counts: "spot checks of the batch" },
+  { scope: "batch", key: "spot:area:<code>", counts: "spot checks of the batch by area" },
+  { scope: "batch", key: "spot:right", counts: "spot checks of the batch decided right" },
+  { scope: "batch", key: "spot:wrong", counts: "spot checks of the batch decided wrong" },
+] as const;
+/** The most rows one summary read returns: the keys above, each with the codes of one Brain's areas, types and kinds. */
+export const TALLY_ROWS_MAX = 60;

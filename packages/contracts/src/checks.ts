@@ -97,6 +97,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((char_length(note) <= 2000))",
     "CHECK ((record_a < record_b))",
   ],
+  // 0021. mirrored by tally in tables.ts: a key in one written form (TALLY_KEY), a count never below zero
+  tally: ["CHECK ((key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'::text))", "CHECK ((n >= 0))"],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",
