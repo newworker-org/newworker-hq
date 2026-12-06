@@ -403,6 +403,18 @@ describe("the bilgi sheet and the fix by hand", () => {
       await within(side()).findByText("Elle düzeltildi");
       expect(within(side()).queryByText("Onaysız")).toBeNull();
     });
+
+    it("the new bilgi says Elle düzeltildi whatever trust it comes back with", async () => {
+      const page = await viaThing(
+        replied({
+          [`${base}/claims/${FACT_NEW}`]: [200, claim({ id: FACT_NEW, trust: "checked" })],
+        }),
+      );
+      await page.user.click(within(side()).getByRole("button", { name: "Düzelt" }));
+      await page.user.type(within(side()).getByRole("textbox", { name: /^Bilgi/ }), " Ek.");
+      await page.user.click(within(side()).getByRole("button", { name: "Kaydet" }));
+      await within(side()).findByText("Elle düzeltildi");
+    });
   });
 
   it("Esc cancels the form and leaves the panel open", async () => {

@@ -41,8 +41,7 @@ export function FactSheet({
 
   // A bilgi a person has just written by a fix is theirs, not "Onaysız". A later read cannot know it
   // until contract need 2 (`origin` on the claim sheet); until then TRUST_WORD says it.
-  const trustWord =
-    replaces !== undefined && claim.trust === "draft" ? WORDS.edited : TRUST_WORD[claim.trust];
+  const trustWord = replaces !== undefined ? WORDS.edited : TRUST_WORD[claim.trust];
   const state = STATE_WORD[claim.state];
   const { passage, source } = claim;
   const canFix = claim.state === "live" && !archived;
