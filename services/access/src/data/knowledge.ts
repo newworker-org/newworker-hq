@@ -59,6 +59,19 @@ export async function writeClaims(
 ): Promise<string[]> {
   return inBrain(tx, brainId, async () => {
     const ids: string[] = [];
+    // The records are read `for share` first. Kaldır takes `for no key update` on its record, which conflicts with it:
+    // so either the remove waits for this write (and its closing sweep sees these facts) or this write waits for the
+    // remove and sees `removed_at`. A plain read would see the old row and leave a live fact on a removed file.
+    const records = [...new Set(claims.flatMap((c) => (c.recordId ? [c.recordId] : [])))];
+    if (records.length > 0) {
+      const read = await tx.query<{ removed: boolean }>(
+        `select removed_at is not null as removed from record
+          where brain_id = $1 and id = any($2::uuid[]) order by id for share`,
+        [brainId, records],
+      );
+      if (read.some((r) => r.removed))
+        throw new Error("the claim was not written: its file is removed");
+    }
     for (const c of claims) {
       const rows = await tx.query<{ id: string }>(
         `insert into claim (brain_id, kind, section_code, short, body, origin, record_id,

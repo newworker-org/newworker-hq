@@ -11,14 +11,16 @@ import {
   changesReply,
   removeReply,
 } from "@hq/contracts";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { changeLines, changeRead as readSet, removeFile } from "../../src/data/changes.js";
+import { writeClaims } from "../../src/data/knowledge.js";
 import { work, workAgain } from "../../src/data/tx.js";
 import { changeApplyHandler } from "../../src/work/change-apply.js";
 import { tick } from "../../src/work/run.js";
 import { FakeModel } from "../support/model.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
@@ -52,6 +54,69 @@ beforeAll(async () => {
 afterAll(() => h.end());
 
 const err = (json: unknown) => apiError.parse(json).error;
+
+// ---------- making two transactions really meet ----------
+/** An owner transaction that holds a row lock until `release`. */
+async function holdLock(sql: string, values: unknown[]) {
+  const client = new pg.Client({ connectionString: OWNER_URL });
+  await client.connect();
+  await client.query("begin");
+  await client.query("set local hq.all_brains = 'on'");
+  await client.query(sql, values);
+  let done = false;
+  return {
+    release: async () => {
+      if (done) return;
+      done = true;
+      try {
+        await client.query("commit");
+      } finally {
+        await client.end();
+      }
+    },
+  };
+}
+
+/** Waits until `n` backends of this database wait for a lock (a lock not granted in pg_locks), or fails after `ms`. */
+async function waitForLocks(n: number, ms = 8000) {
+  const until = Date.now() + ms;
+  let seen = 0;
+  while (Date.now() < until) {
+    seen = Number(
+      (
+        await asOwner<{ n: string }>(
+          `select count(distinct l.pid)::int as n from pg_locks l
+             join pg_stat_activity a on a.pid = l.pid
+            where not l.granted and a.datname = current_database() and l.pid <> pg_backend_pid()`,
+        )
+      )[0]?.n ?? 0,
+    );
+    if (seen >= n) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`only ${seen} of ${n} transactions were waiting for a lock after ${ms} ms`);
+}
+
+/**
+ * Starts the calls while an owner transaction holds `lockSql`, waits until every call is blocked on a lock, then lets
+ * the lock go: so the transactions are in flight together, whatever the timing. Answers the calls' results in order.
+ */
+async function meet<T extends (() => Promise<unknown>)[]>(
+  lockSql: string,
+  values: unknown[],
+  calls: T,
+): Promise<Awaited<ReturnType<T[number]>>[]> {
+  const held = await holdLock(lockSql, values);
+  const started = calls.map((f) => f());
+  try {
+    await waitForLocks(calls.length);
+  } finally {
+    await held.release();
+  }
+  return Promise.all(started) as Promise<Awaited<ReturnType<T[number]>>[]>;
+}
+const ITEM = "select id from queue_item where id = $1 for update";
+const FACT = "select id from claim where id = $1 for no key update";
 
 // ---------- planting, as the owner past the seal ----------
 const row = async <T>(sql: string, values: unknown[]) =>
@@ -607,7 +672,7 @@ describe("two acts at once, two real transactions", () => {
   it("approve against approve (the change call twice): one winner, one 409, one task", async () => {
     for (let round = 0; round < ROUNDS; round++) {
       const p = await plant([{ action: "replace" }, { action: "retire" }]);
-      const out = await Promise.all([approve(p), approve(p)]);
+      const out = await meet(ITEM, [p.it], [() => approve(p), () => approve(p)]);
       expect(out.map((r) => r.status).sort()).toEqual([202, 409]);
       expect(err(out.find((r) => r.status === 409)?.json)).toBe("already_decided");
       const tasks = await row<{ n: number }>(
@@ -625,7 +690,7 @@ describe("two acts at once, two real transactions", () => {
       const p = await plant([{ action: "replace" }]);
       const go = [() => approve(p), () => decideQueue(p.it, "approve")];
       if (round % 2) go.reverse();
-      const out = await Promise.all(go.map((f) => f()));
+      const out = await meet(ITEM, [p.it], go);
       expect(out.map((r) => r.status).filter((s) => s === 409)).toHaveLength(1);
       expect(out.filter((r) => r.status === 202 || r.status === 200)).toHaveLength(1);
       const tasks = await row<{ n: number }>(
@@ -643,7 +708,7 @@ describe("two acts at once, two real transactions", () => {
       const p = await plant([{ action: "replace" }, { action: "replace" }]);
       const go = [() => approve(p), () => dismiss(p)];
       if (round % 2) go.reverse();
-      const out = await Promise.all(go.map((f) => f()));
+      const out = await meet(ITEM, [p.it], go);
       expect(out.map((r) => r.status).filter((s) => s === 409)).toHaveLength(1);
       const s = (await setOf(p.set)).state;
       expect(["applying", "dismissed"]).toContain(s);
@@ -658,7 +723,11 @@ describe("two acts at once, two real transactions", () => {
       const p = await plant([{ action: "replace" }]);
       await approve(p);
       await run(p, "apply");
-      const out = await Promise.all([undo(p), undo(p)]);
+      const out = await meet(
+        "select id from change_set where id = $1 for no key update",
+        [p.set],
+        [() => undo(p), () => undo(p)],
+      );
       expect(out.map((r) => r.status).sort()).toEqual([202, 409]);
       await run(p, "undo");
       expect((await claimOf(p.olds[0] as string)).state).toBe("live");
@@ -697,7 +766,7 @@ describe("two acts at once, two real transactions", () => {
             round % 3 === 0 ? { reason: "misread" } : {},
           ),
       ] as const;
-      const out = await Promise.all(round % 2 ? [go[1](), go[0]()] : [go[0](), go[1]()]);
+      const out = await meet(ITEM, [waits], round % 2 ? [go[1], go[0]] : [go[0], go[1]]);
       for (const r of out) if ("status" in r) expect([200, 409]).toContain(r.status);
       await run(p, "apply");
       const i = await itemOf(waits);
@@ -723,15 +792,17 @@ describe("two acts at once, two real transactions", () => {
       )[0]?.id as string;
       // The older facts are the set's; the newer ones wait in the group.
       const waiting: string[] = [];
+      const clashItems: string[] = [];
       for (const old of p.olds) {
         const nw = await claim(p.b.id, other, "proposed", { trust: "draft" });
         waiting.push(nw);
-        await item(p.b.id, {
+        const ci = await item(p.b.id, {
           kind: "clash",
           claim: nw,
           group: g,
           payload: { other_claim_ids: [old] },
         });
+        clashItems.push(ci);
       }
       await approve(p);
       const decideGroup = () =>
@@ -740,7 +811,11 @@ describe("two acts at once, two real transactions", () => {
           body: { decision: round % 2 ? "keep_old" : "take_new" },
         });
       const page = () => h.data.changes.page(p.b.id, p.set, "apply");
-      const out = await Promise.all(round % 2 ? [decideGroup(), page()] : [page(), decideGroup()]);
+      const out = await meet(
+        ITEM,
+        [clashItems[0]],
+        round % 2 ? [decideGroup, page] : [page, decideGroup],
+      );
       for (const r of out) if ("status" in r) expect([200, 409]).toContain(r.status);
       await run(p, "apply");
       // The older facts of the set are retired whatever the group decided.
@@ -769,7 +844,7 @@ describe("two acts at once, two real transactions", () => {
           body: { body: "Örnek yeni cümle." },
         });
       const page = () => h.data.changes.page(p.b.id, p.set, "apply");
-      const out = await Promise.all(round % 2 ? [fix(), page()] : [page(), fix()]);
+      const out = await meet(FACT, [p.olds[0]], round % 2 ? [fix, page] : [page, fix]);
       for (const r of out) if ("status" in r) expect([201, 400]).toContain(r.status);
       await run(p, "apply");
       const old = await claimOf(p.olds[0] as string);
@@ -1069,7 +1144,11 @@ describe("Kaldır", () => {
   it("two removes of one file at once: one 202, one 409; a remove and a Sorter page of that record", async () => {
     for (let round = 0; round < 4; round++) {
       const f = await file(2);
-      const out = await Promise.all([remove(f), remove(f)]);
+      const out = await meet(
+        "select id from record where id = $1 for no key update",
+        [f.src.rec],
+        [() => remove(f), () => remove(f)],
+      );
       expect(out.map((r) => r.status).sort()).toEqual([202, 409]);
       const sets = await row<{ n: number }>(
         "select count(*)::int as n from change_set where record_id = $1",
@@ -1303,4 +1382,239 @@ describe("at scale", () => {
     expect((await setOf(set)).state).toBe("undone");
     await noDrift(b.id);
   }, 300_000);
+});
+
+// ---------- what the review of B10A asked for ----------
+const VIEW = { level: 4, sections: ["A", "B", "C", "D", "E", "F", "G", "H"] };
+const taskFor = async (b: string) =>
+  (
+    await asOwner<{ id: string }>(
+      "insert into task (brain_id, worker, kind, trigger, state, attempts) values ($1, 'sorter', 'intake', 'hand', 'running', 1) returning id::text",
+      [b],
+      true,
+    )
+  )[0]?.id as string;
+const removeOf = (b: { slug: string }, rec: string) =>
+  h.call(`/api/brains/${b.slug}/files/${rec}/remove`, { method: "POST" });
+
+describe("a replace line whose new fact is gone, and the busy check", () => {
+  it("leaves the old fact alone and counts the line as skipped; undo leaves it too", async () => {
+    const p = await plant([{ action: "replace" }, { action: "replace" }]);
+    // The first line's new fact was retired before the approval (a later set, or its file was removed).
+    await asOwner(
+      "update claim set state = 'rejected', retired_reason = 'change_set' where id = $1",
+      [p.news[0]],
+      true,
+    );
+    expect((await approve(p)).status).toBe(202);
+    const r = await run(p, "apply");
+    expect(r).toMatchObject({ applied: 1, skipped: 1 });
+    expect((await claimOf(p.olds[0] as string)).state).toBe("live");
+    expect(await claimOf(p.olds[1] as string)).toMatchObject({
+      state: "superseded",
+      retired_reason: "change_set",
+    });
+    expect((await claimOf(p.news[1] as string)).state).toBe("live");
+    expect((await linesOf(p.set))[0]).toMatchObject({ state: "applied", before_state: "live" });
+    expect((await undo(p)).status).toBe(202);
+    await run(p, "undo");
+    expect((await claimOf(p.olds[0] as string)).state).toBe("live");
+    expect((await claimOf(p.olds[1] as string)).state).toBe("live");
+    expect((await claimOf(p.news[0] as string)).state).toBe("rejected");
+    await agree(p.b.id);
+  }, 30_000);
+
+  it("Kaldır of a fix's own instruction note is busy while the fix is proposed", async () => {
+    const p = await plant([{ action: "replace" }]);
+    expect((await removeOf(p.b, p.note.rec)).status).toBe(409);
+    const gone = await row<{ removed_at: string | null }>(
+      "select removed_at::text from record where id = $1",
+      [p.note.rec],
+    );
+    expect(gone.removed_at).toBeNull();
+    // Dismissed: no longer busy.
+    expect((await dismiss(p)).status).toBe(200);
+    expect((await removeOf(p.b, p.note.rec)).status).toBe(202);
+  }, 30_000);
+});
+
+describe("undo and a file removed since", () => {
+  it("leaves a fact whose file was removed, and Ask's fact search never returns it", async () => {
+    const p = await plant([{ action: "retire" }, { action: "replace" }]);
+    const find = () => h.data.findFacts(p.b.id, VIEW, { names: [], words: ["cümle"] });
+    const ids = async () => (await find()).facts.map((f) => f.id);
+    // Control: both old facts are read before the fix.
+    expect(await ids()).toEqual(expect.arrayContaining([p.olds[0], p.olds[1]]));
+    expect((await approve(p)).status).toBe(202);
+    await run(p, "apply");
+    expect(await ids()).not.toContain(p.olds[0]);
+    // Their file is removed (the set has no line for a fact that is already retired), then the fix is undone.
+    const gone = removeReply.parse((await removeOf(p.b, p.src.rec)).json);
+    await run({ b: p.b, set: gone.change_set_id }, "apply");
+    expect((await undo(p)).status).toBe(202);
+    await run(p, "undo");
+    expect((await claimOf(p.olds[0] as string)).state).toBe("rejected");
+    expect(await claimOf(p.olds[1] as string)).toMatchObject({ state: "superseded" });
+    expect(await ids()).not.toContain(p.olds[0]);
+    expect(await ids()).not.toContain(p.olds[1]);
+    expect((await linesOf(p.set)).map((l) => l.state)).toEqual(["undone", "undone"]);
+    await agree(p.b.id);
+  }, 30_000);
+});
+
+describe("undo closes the items on the new facts it rejects", () => {
+  it("a spot check opened on a new fact after the apply is closed, marked, and never opened again", async () => {
+    const p = await plant([{ action: "replace" }]);
+    expect((await approve(p)).status).toBe(202);
+    await run(p, "apply");
+    const spot = await item(p.b.id, {
+      kind: "score",
+      claim: p.news[0] as string,
+      record: p.src.rec,
+    });
+    expect((await undo(p)).status).toBe(202);
+    await run(p, "undo");
+    expect((await claimOf(p.news[0] as string)).state).toBe("rejected");
+    const i = await itemOf(spot);
+    expect(i).toMatchObject({ state: "dismissed", decision: "superseded", decided_by: me });
+    expect(i.payload.closed_by_set).toBe(p.set);
+    await agree(p.b.id);
+  }, 30_000);
+});
+
+describe("the Reader's claim write against Kaldır, two real transactions", () => {
+  const claimFor = (src: { rec: string; passage: string }) => ({
+    kind: "fact" as const,
+    section: "B",
+    short: "Örnek",
+    body: "Örnek cümle.",
+    recordId: src.rec,
+    passageId: src.passage,
+    quote: "Örnek",
+  });
+  const gate = () => {
+    let open: () => void = () => {};
+    const wait = new Promise<void>((r) => {
+      open = r;
+    });
+    return { wait, open };
+  };
+
+  it("a remove that is not yet committed makes the write wait, then refuse", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    await claim(b.id, src);
+    const task = await taskFor(b.id);
+    const g = gate();
+    const ready = gate();
+    const remover = work(h.pool, async (tx) => {
+      const out = await removeFile(tx, b.slug, src.rec, me);
+      ready.open();
+      await g.wait;
+      return out;
+    });
+    await ready.wait;
+    const writer = work(h.pool, (tx) =>
+      writeClaims(tx, b.id, { taskId: task, worker: "ornek-reader", version: 1 }, [claimFor(src)]),
+    );
+    const settled = writer.then(
+      () => "written",
+      (e: Error) => e.message,
+    );
+    try {
+      await waitForLocks(1);
+    } finally {
+      g.open();
+    }
+    const out = await remover;
+    expect(await settled).toMatch(/file is removed/);
+    await run({ b, set: out.change_set_id }, "apply");
+    const live = await row<{ n: number }>(
+      "select count(*)::int as n from claim where record_id = $1 and state in ('live', 'proposed')",
+      [src.rec],
+    );
+    expect(live.n).toBe(0);
+    await agree(b.id);
+  }, 30_000);
+
+  it("a write that is not yet committed makes the remove wait, and the remove's lines hold its fact", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    await claim(b.id, src);
+    const task = await taskFor(b.id);
+    const g = gate();
+    const ready = gate();
+    const writer = work(h.pool, async (tx) => {
+      const ids = await writeClaims(
+        tx,
+        b.id,
+        { taskId: task, worker: "ornek-reader", version: 1 },
+        [claimFor(src)],
+      );
+      ready.open();
+      await g.wait;
+      return ids;
+    });
+    await ready.wait;
+    const remover = work(h.pool, (tx) => removeFile(tx, b.slug, src.rec, me));
+    try {
+      await waitForLocks(1);
+    } finally {
+      g.open();
+    }
+    const [written] = await writer;
+    const out = await remover;
+    const lines = await linesOf(out.change_set_id);
+    expect(lines.map((l) => l.claim_id)).toContain(written);
+    await run({ b, set: out.change_set_id }, "apply");
+    expect((await claimOf(written as string)).state).toBe("rejected");
+    await agree(b.id);
+  }, 30_000);
+});
+
+describe("Kaldır against the Sorter's write (its locks, not its read)", () => {
+  it("a page and a write of one fact meet in both orders and end in agreement, or run again", async () => {
+    for (let round = 0; round < 4; round++) {
+      const b = await brain();
+      const src = await record(b.id, "Örnek fiyat listesi");
+      const other = await record(b.id, "Örnek öteki");
+      const a = await claim(b.id, src, "live");
+      const bb = await claim(b.id, src, "live");
+      const old = await claim(b.id, other, "live");
+      const spot = await item(b.id, { kind: "score", claim: bb, record: src.rec });
+      const task = await taskFor(b.id);
+      const out = removeReply.parse((await removeOf(b, src.rec)).json);
+      const page = () => h.data.changes.page(b.id, out.change_set_id, "apply");
+      const write = () =>
+        h.data.sorting.write(
+          b.id,
+          { taskId: task, worker: "sorter", attempts: 1 },
+          {
+            recordId: src.rec,
+            batchId: null,
+            waiting: [
+              {
+                claimId: bb,
+                otherIds: [old],
+                kind: "clash" as const,
+                title: "Çelişki",
+                reasons: ["clash"],
+                area: "B",
+                clashesWith: [old],
+                changeKind: "clash" as const,
+              },
+            ],
+            live: [{ id: a, area: "B", changeKind: "clash" as const }],
+          },
+          () => [],
+          { perBatch: 10 },
+        );
+      await meet(ITEM, [spot], round % 2 ? [write, page] : [page, write]);
+      await run({ b, set: out.change_set_id }, "apply");
+      expect((await claimOf(a)).state).toBe("rejected");
+      expect((await claimOf(bb)).state).toBe("rejected");
+      expect((await setOf(out.change_set_id)).state).toBe("applied");
+      await agree(b.id);
+    }
+  }, 90_000);
 });

@@ -1161,14 +1161,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           );
           return { ...page, older: older.rows, groups: older.groups };
         }),
-      /** One page, all or none, under the record's lock (see writeSort). */
+      /** One page, all or none, under the record's lock (see writeSort). Run again when the database ends it for a deadlock. */
       write: (
         brainId: string,
         by: Parameters<typeof writeSort>[2],
         page: Parameters<typeof writeSort>[3],
         pick: Parameters<typeof writeSort>[4],
         limits: Parameters<typeof writeSort>[5],
-      ) => work(pool, (tx) => writeSort(tx, brainId, by, page, pick, limits)),
+      ) => workAgain(pool, (tx) => writeSort(tx, brainId, by, page, pick, limits)),
       /** A Sorter task that waits to be taken, for pnpm engine:sort. Answers its id. */
       queue: (brainId: string, recordId: string, budgetUsd: string) =>
         work(pool, (tx) => queueSort(tx, brainId, recordId, budgetUsd)),

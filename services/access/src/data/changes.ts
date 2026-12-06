@@ -448,6 +448,40 @@ export async function resumeChange(tx: Tx, brainId: string, setId: string): Prom
 }
 
 // ---------- Kaldır ----------
+//
+// A removed file (`record.removed_at`) is read by no worker and no search. Every read of `record` and `passage` in
+// both services, as of B10A, and whether it leaves a removed file out:
+//
+// FILTERED (`removed_at is null`, or the passage's record is not in the removed list):
+//   passages.ts SEEN_IDS (word search, meaning search through visibleIds, tablePieces, passageNeighbours, the
+//     `visible` count) and the statements that take their passages from it; seen-drift.ts and the reference
+//     statements of test/db/passages-same-lists.test.ts (kept equal to it); knowledge.passagesOf and writeClaims
+//     (the Reader; the write also locks its record `for share`); checks.draftsOf (the Checker); sorting.sortPage
+//     (the Sorter's facts); uploads.dropLines (both statements of the drop's file list); sheets.claimSheet and
+//     recordSheet; ask.starterPicks ("newest_source"); links.linksSeenBy and links.extraPassages (Ask's links).
+//   undoPage here: a fact whose file was removed since is left as it is.
+//
+// NOT FILTERED, and why:
+//   Facts. Ask's fact search (answer.ts), the thing sheet, the Sorter's older facts (sorting.sortCandidates) and the
+//     Replacer read facts by state. A removed file's facts are retired by this set's own pages, so they are hidden
+//     once the applier task has run (until then, and while a failed task waits for `pnpm engine:change resume`, they
+//     can still be read: the brief's design). The joins to `record` in answer.ts, grades.ts, end-dates.ts,
+//     exam-samples.ts and measure.ts only fetch a fact's title and dates.
+//   Passages and titles of an answer already kept: answer.quotedPassages and ask.ts (the sources of a past answer
+//     are history).
+//   Reads by id for one record the caller already has: reading.recordInfo and sorting.ts:109 (title and date),
+//     replace.ts (passages of a record named by a live fact), uploads state read, grades.ts (a report's own
+//     record), loop.ts INPUT_IDS (an id exists in the Brain), queue.ts clash-group titles (two titles).
+//   Hand commands and the eval code, which never answer a person: meaning.ts (passagesForLine, passageTexts and the
+//     counts: embedding a removed file's passages costs money and gives search nothing until an undo), owner.ts
+//     (writes meta.owner), links-scan.ts and links-write.ts (the `engine:links` command can write a relation fact
+//     about a removed paper), title-facts.ts (a removed file with no facts can get a title fact from the hand
+//     command), file-sync.ts, exam*.ts, measure.ts, plant.ts, reading-check.ts, load-test.ts, rounds.ts and
+//     search.ts (the research counts and web lookups of a round).
+//   Hashes. records.seenBefore and keepFile, uploads.seenHashes and recordWithHash: a removed file still holds its
+//     hash, so the same file dropped again is skipped as seen (`unique (brain_id, sha256)`; see the report of B10A).
+//   The record service (services/record, db.py): it reads and writes only the record it was given (its state, meta
+//     and pages) and looks up another record of the same hash. It has no grant on `removed_at` and answers no one.
 
 /** POST files/:id/remove. One piece of work. Answers the set's id and the applier's task. */
 export async function removeFile(
@@ -474,8 +508,9 @@ export async function removeFile(
     if (rec.removed) throw new ChangeRefusal("busy");
     const busy = await tx.query(
       `select 1 from change_set
-        where brain_id = $1 and (record_id = $2::uuid or new_record_id = $2::uuid)
-          and state in ('proposed', 'approved', 'applying', 'undoing') limit 1`,
+        where brain_id = $1
+          and (record_id = $2::uuid or new_record_id = $2::uuid or instruction_record_id = $2::uuid)
+          and state in ('proposed', 'applying', 'undoing') limit 1`,
       [brain.id, recordId],
     );
     if (busy.length > 0) throw new ChangeRefusal("busy");
@@ -584,15 +619,26 @@ async function moveFacts(tx: Tx, brainId: string, moves: Wanted[]): Promise<void
   if (rows.length !== moves.length) throw new Error("a fact of the page moved under its lock");
 }
 
-type FactNow = { state: string; reason: string | null };
+type FactNow = { state: string; reason: string | null; removed: boolean };
 
+/** The facts locked in id order. `removed`: the fact's file has `removed_at` (read in the same statement). */
 async function lockFacts(tx: Tx, brainId: string, ids: string[]): Promise<Map<string, FactNow>> {
-  const rows = await tx.query<{ id: string; state: string; retired_reason: string | null }>(
-    `select id::text, state, retired_reason from claim
-      where brain_id = $1 and id = any($2::uuid[]) order by id for no key update`,
+  const rows = await tx.query<{
+    id: string;
+    state: string;
+    retired_reason: string | null;
+    removed: boolean;
+  }>(
+    `select c.id::text, c.state, c.retired_reason,
+            exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                       and r.removed_at is not null) as removed
+       from claim c
+      where c.brain_id = $1 and c.id = any($2::uuid[]) order by c.id for no key update of c`,
     [brainId, ids],
   );
-  return new Map(rows.map((r) => [r.id, { state: r.state, reason: r.retired_reason }]));
+  return new Map(
+    rows.map((r) => [r.id, { state: r.state, reason: r.retired_reason, removed: r.removed }]),
+  );
 }
 
 const LIVE = new Set(["live", "proposed"]);
@@ -641,8 +687,9 @@ export async function applyPage(
     const facts = [
       ...new Set([...olds, ...lines.flatMap((l) => (l.new_claim_id ? [l.new_claim_id] : []))]),
     ];
-    // Items before facts. The items on the old facts, and the clash items that name them.
-    const items = await lockOpenItems(tx, brainId, olds);
+    // Items before facts. The items on the old facts, and the clash items that name them. The close below reads the
+    // open items again once the facts are locked: one written by a run that committed while this page waited is closed too.
+    await lockOpenItems(tx, brainId, olds);
     const now = await lockFacts(tx, brainId, facts);
 
     const moves = new Map<string, Wanted>();
@@ -655,21 +702,23 @@ export async function applyPage(
       const was = old?.state ?? "rejected";
       before.push(was);
       const nw = l.new_claim_id ? now.get(l.new_claim_id) : undefined;
-      if (LIVE.has(was)) {
+      if (LIVE.has(was) && l.action === "replace" && nw?.state !== "proposed") {
+        // The new fact is no longer proposed (its file was removed, a later set retired it): taking the old fact away
+        // would leave nothing in its place, and an undo could not bring it back. The line does nothing.
+        skipped += 1;
+      } else if (LIVE.has(was)) {
         gone.push(l.claim_id);
         if (l.action === "retire") {
           moves.set(l.claim_id, { id: l.claim_id, state: "rejected", reason: "change_set", was });
-        } else {
+        } else if (l.new_claim_id) {
           moves.set(l.claim_id, { id: l.claim_id, state: "superseded", reason: "change_set", was });
-          if (l.new_claim_id && nw?.state === "proposed") {
-            moves.set(l.new_claim_id, {
-              id: l.new_claim_id,
-              state: "live",
-              reason: null,
-              was: "proposed",
-            });
-            pairs.push({ old: l.claim_id, new: l.new_claim_id });
-          }
+          moves.set(l.new_claim_id, {
+            id: l.new_claim_id,
+            state: "live",
+            reason: null,
+            was: "proposed",
+          });
+          pairs.push({ old: l.claim_id, new: l.new_claim_id });
         }
       } else {
         skipped += 1;
@@ -694,10 +743,10 @@ export async function applyPage(
     if (gone.length > 0) {
       await tx.query(
         `update queue_item
-            set state = 'dismissed', decision = 'superseded', decided_by = $4::uuid, decided_at = now(),
-                payload = payload || jsonb_build_object('closed_by_set', $3::text)
-          where brain_id = $1 and id = any($2::uuid[]) and state = 'open' and claim_id = any($5::uuid[])`,
-        [brainId, items.map((i) => i.id), setId, set.decided_by, gone],
+            set state = 'dismissed', decision = 'superseded', decided_by = $3::uuid, decided_at = now(),
+                payload = payload || jsonb_build_object('closed_by_set', $2::text)
+          where brain_id = $1 and state = 'open' and claim_id = any($4::uuid[])`,
+        [brainId, setId, set.decided_by, gone],
       );
     }
     await carryTies(tx, brainId, pairs);
@@ -769,8 +818,9 @@ export async function undoPage(
         state: string;
         decided_at: string | null;
         applied_at: string | null;
+        undone_by: string | null;
       }>(
-        `select kind, state, decided_at::text, applied_at::text from change_set
+        `select kind, state, decided_at::text, applied_at::text, undone_by::text from change_set
           where brain_id = $1 and id = $2::uuid for no key update`,
         [brainId, setId],
       )
@@ -811,21 +861,21 @@ export async function undoPage(
         ...real.flatMap((l) => (l.new_claim_id ? [l.new_claim_id] : [])),
       ]),
     ];
-    // Items first (the open clash items that name a new fact), then the facts.
-    await lockOpenItems(
-      tx,
-      brainId,
-      [],
-      real.flatMap((l) => (l.new_claim_id ? [l.new_claim_id] : [])),
-    );
+    // Items first (the open items on a new fact, and the open clash items that name one), then the facts.
+    const news = real.flatMap((l) => (l.new_claim_id ? [l.new_claim_id] : []));
+    await lockOpenItems(tx, brainId, news, news);
     const now = facts.length > 0 ? await lockFacts(tx, brainId, facts) : new Map<string, FactNow>();
     const moves = new Map<string, Wanted>();
     const back: TiePair[] = [];
     const restored: string[] = [];
     let left = 0;
+    // A fact whose file was removed since stays as it is: putting it back would show a removed file in every read.
+    // (A Kaldır's own lines are its file's facts: its file is removed until its last page, and they are the point.)
+    const gone = (f: FactNow | undefined) => set.kind !== "remove_file" && f?.removed === true;
     for (const l of real) {
       const old = now.get(l.claim_id);
-      if (l.action === "retire") {
+      if (gone(old) || (l.new_claim_id && gone(now.get(l.new_claim_id)))) left += 1;
+      else if (l.action === "retire") {
         if (old?.state === "rejected" && old.reason === "change_set") {
           moves.set(l.claim_id, {
             id: l.claim_id,
@@ -861,6 +911,18 @@ export async function undoPage(
       }
     }
     await moveFacts(tx, brainId, [...moves.values()]);
+    // An item that waits on a new fact this undo rejected is closed (a spot check, a clash that waited on it), with
+    // the mark the apply uses. Its time is after the apply, so no undo opens it again.
+    const rejectedNew = [...moves.values()].filter((m) => m.state === "rejected").map((m) => m.id);
+    if (rejectedNew.length > 0) {
+      await tx.query(
+        `update queue_item
+            set state = 'dismissed', decision = 'superseded', decided_by = $3::uuid, decided_at = now(),
+                payload = payload || jsonb_build_object('closed_by_set', $2::text)
+          where brain_id = $1 and state = 'open' and claim_id = any($4::uuid[])`,
+        [brainId, setId, set.undone_by, rejectedNew],
+      );
+    }
     await tx.query(
       `update change_set_line set state = 'undone'
         where brain_id = $1 and set_id = $2::uuid and n = any($3::int[]) and state = 'applied'`,

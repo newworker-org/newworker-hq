@@ -396,6 +396,22 @@ export async function writeSort(
       `sorter:record:${page.recordId}`,
     ]);
     const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0, kindIds: [] };
+    // The one order of the data module (data/changes.ts): queue items (by id), then facts (by id). A change-set page
+    // takes its locks in that order, so a page and this write never wait for each other the other way round.
+    const touched = [
+      ...new Set([...page.waiting.map((w) => w.claimId), ...page.live.map((l) => l.id)]),
+    ];
+    if (touched.length > 0) {
+      await tx.query(
+        `select id from queue_item
+          where brain_id = $1 and state = 'open' and claim_id = any($2::uuid[]) order by id for update`,
+        [brainId, touched],
+      );
+      await tx.query(
+        `select id from claim where brain_id = $1 and id = any($2::uuid[]) order by id for no key update`,
+        [brainId, touched],
+      );
+    }
     if (page.waiting.length > 0) {
       const moved = await tx.query<{ id: string }>(
         // change_kind is written once, first answer wins (the column's trigger refuses a different
