@@ -2,13 +2,15 @@
 // pnpm work:run --once         one tick
 // pnpm work:run --until-idle   ticks until nothing is due
 //
-// It needs the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY): a worker's model calls go through the money wrapper with the real
-// provider. It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the
+// With the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY) a worker's model calls go through the money wrapper with the real
+// provider. Without it the loop starts anyway, with the off provider (src/model/off.ts): only the workers that call no
+// model run (change-apply, matcher), and the tasks of the others wait, with a note that says why. It signs in as the access service's own login (ACCESS_DATABASE_URL), never as the
 // owner. Only workers with a handler in src/work/handlers.ts are run; every other task waits.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createData } from "../data/index.js";
+import { offProvider } from "../model/off.js";
 import { realProvider } from "../model/real.js";
 import { folderStore, nodeClock, nodePool, storageDir } from "../platform/node.js";
 import type { ModelProvider } from "../platform/types.js";
@@ -36,17 +38,23 @@ export async function workRun(
   const once = args.includes("--once");
   const untilIdle = args.includes("--until-idle");
   const settings = readModelSettings(env);
-  if (settings.anthropicApiKey === null) {
-    say(`${settings.missing} The loop did not start. Put your Claude API key in .env.`);
-    return 2;
-  }
   const url = env.ACCESS_DATABASE_URL?.trim();
   if (!url) {
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
     return 2;
   }
   const key = settings.anthropicApiKey;
-  const provider = options.provider ? options.provider(key) : realProvider(key);
+  const modelOff = key === null;
+  if (modelOff) {
+    say(
+      `No model key (${settings.missing}): only workers that call no model run (change-apply, matcher). The others' tasks wait, with a note.`,
+    );
+  }
+  const provider = modelOff
+    ? offProvider("model_down")
+    : options.provider
+      ? options.provider(key)
+      : realProvider(key);
   const pool = nodePool(url, say);
   let stop = false;
   const onSignal = () => {
@@ -61,6 +69,7 @@ export async function workRun(
     const deps = {
       data,
       provider,
+      ...(modelOff ? { modelOff: "model_down" as const } : {}),
       clock: nodeClock,
       log: say,
       handlers: options.handlers ?? createHandlers(data),

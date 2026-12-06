@@ -226,7 +226,7 @@ export type Call = {
 const cut = (s: string | null, n: number): string | null => (s === null ? null : s.slice(0, n));
 
 /** One JSON line; nothing in it can end the block: line breaks are escaped, and so are "<" and the unicode line marks. */
-const jsonLine = (value: unknown): string =>
+export const jsonLine = (value: unknown): string =>
   JSON.stringify(value)
     .replaceAll("<", "\\u003c")
     .replaceAll("\u2028", "\\u2028")
