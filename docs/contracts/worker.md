@@ -53,6 +53,7 @@ A `dry_run` task does all of this, but writes no claims and no verdicts and star
 - It never fetches the web itself. A worker asks for an address, the record service fetches it (read only, a task for its worker `fetcher`), keeps the page as a record and flags text that addresses an AI. The worker then reads the stored record. No tool takes a free address to send anything to.
 - It stops at the first of: its budget, three tool errors in a row, nothing new since its last run.
 - What it is unsure of becomes a gap or a queue item, never a confident claim.
+- Checked identifiers are masked before any model call and put back after (`events.md`, "Personal data and the model").
 
 ## The workers
 

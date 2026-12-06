@@ -670,6 +670,25 @@ export const PAGE_RANGE_READERS = 3;
 export const PII_KINDS = ["tc_kimlik", "iban", "phone", "email", "plate", "card"] as const;
 export type UploadState = (typeof UPLOAD_STATES)[number];
 export type PiiKind = (typeof PII_KINDS)[number];
+/** The most placeholders of one kind in one model call: `n` is 1 to 9999. */
+export const PII_PLACEHOLDER_MAX = 9999;
+/**
+ * Contract PR 3 (change 18). The model wrapper masks each checked identifier before a send as `[[<kind>-<n>]]` and puts it
+ * back in the reply. The pattern is global: take a copy (`new RegExp(PII_PLACEHOLDER)`) before using `exec` or `test`, because
+ * a global regular expression keeps its place between calls. `replace` and `matchAll` are safe.
+ */
+export const PII_PLACEHOLDER = new RegExp(
+  `\\[\\[(${PII_KINDS.join("|")})-([1-9][0-9]{0,3})\\]\\]`,
+  "g",
+);
+/** The placeholder for the n-th value of a kind in one call. `n` is a whole number from 1 to 9999. */
+export const piiPlaceholder = (kind: PiiKind, n: number): string => {
+  if (!(PII_KINDS as readonly string[]).includes(kind))
+    throw new RangeError(`not a kind of personal data: ${kind}`);
+  if (!Number.isInteger(n) || n < 1 || n > PII_PLACEHOLDER_MAX)
+    throw new RangeError(`a placeholder number is 1 to ${PII_PLACEHOLDER_MAX}: ${n}`);
+  return `[[${kind}-${n}]]`;
+};
 /** How a screen filters the lines of a drop. */
 export const FILE_FILTERS = ["all", "waiting", "problems"] as const;
 

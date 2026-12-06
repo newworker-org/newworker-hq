@@ -76,6 +76,16 @@ Nothing announces steps on a database channel. Every account that can connect to
 
 Written by task G6, on esad's yes of 6 Dec 2026, 3:57 PM Istanbul ("ok for storage, personal data and wordings"). Two rules guard what a model provider may read: checked identifiers are masked in every Brain, and a Brain may hold level 3 back whole.
 
+**Masking checked identifiers** (contract PR 3, change 18; the masking job builds it).
+1. **What is masked.** Every request to a model provider that carries Brain text (a passage, a fact, a title, a file's first page, a person's words) has its checked identifiers masked: each `PII_KINDS` value that a finder found and its check passed. In a passage these are its `passage.pii` spans. In any other text the access service runs the same finders at the send. Masking is always on, in every Brain. It is not a switch.
+2. **How.** The money wrapper (`services/access/src/model/`, the one door) replaces each value with a placeholder `[[<kind>-<n>]]` (`n` from 1 in each call; the same value in one call gets the same placeholder; `PII_PLACEHOLDER` and `piiPlaceholder` in `values.ts`). The card's own instructions are ours and are not masked.
+3. **Put back.** The wrapper puts every placeholder it sent back to its value in the reply, and in every tool call, before any code reads them. So a quote is checked against the passage with its real text. A placeholder the call did not send stays as written. A fact whose text still holds a placeholder after the put-back is refused and counted, like a fact without its quote.
+4. **Never stored.** The values and their placeholders live only in the memory of one call. A `run_step.message` (kept only with `keep_messages: true`) holds the masked request and the reply as it came, never the values.
+5. **Not masked:** the job `meaning`, which runs on our own machine and sends nothing to a provider.
+6. **A web search** whose query holds a checked identifier is not sent: its step is `skipped` with the reason `held_back`.
+
+The finders in the access service (a TypeScript copy of `reader/personal.py`, with one shared sample file that both must agree on) are the masking job's, not this contract's.
+
 **Hold back level 3** (`brain.hold_level3`, default off, set per Brain). While it is on, no text of level 3 or more of that Brain goes to a model provider: no passage, fact, thing name or file text whose level is 3 or more. Every model call states the highest level of the Brain text it carries, and the wrapper refuses a call whose level is 3 or more in such a Brain: its step is `skipped` with the reason `held_back`, nothing is sent and no money moves. The reads that build a request leave such text out first, so a run goes on with what it may send. The switch is read in the same piece of work that builds each request: turning it on stops the next send. It does not take back what was sent before. The job `meaning` is not held back (it never leaves our machine). The call that sets it is `POST privacy` (`api.md`, "Personal data and the model").
 
 **What it means in practice.** A file from outside is level 3 until it is sorted (`intake.md`). So in a held Brain the Sorter sends no file text: a file is labelled by the rules or by a person. A held passage stays tier 1: kept, found by words and by meaning, never read into facts. Facts about people (level 3) are not sent, so a report or an answer of a held Brain says nothing about people.
@@ -88,3 +98,4 @@ Written by task G6, on esad's yes of 6 Dec 2026, 3:57 PM Istanbul ("ok for stora
 - A call over a team's cap writes no provider request, as for the other three.
 - A round's tasks together never pass the round's cap.
 - With `hold_level3` on, no provider request holds text of level 3 or more of that Brain. (From the switch's job, contract PR 3.)
+- No identifier in a passage's `pii` reaches a provider request; the reply's placeholders are put back before a fact is checked. (From the masking job, contract PR 3.)

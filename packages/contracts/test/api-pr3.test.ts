@@ -5,6 +5,8 @@ import {
   claimSheet,
   countsReply,
   PII_KINDS,
+  PII_PLACEHOLDER,
+  piiPlaceholder,
   piiSpan,
   piiSpans,
   privacyBody,
@@ -226,5 +228,38 @@ describe("the switch that holds back level 3 (change 17)", () => {
     expect(brainCard.safeParse(card).success).toBe(true);
     expect(brainCard.safeParse({ ...card, hold_level3: true }).success).toBe(true);
     expect(brainCard.safeParse({ ...card, hold_level3: "no" }).success).toBe(false);
+  });
+});
+
+describe("masking identifiers before a send (change 18)", () => {
+  it("a placeholder of every kind reads back as the kind and the number it was made from", () => {
+    for (const kind of PII_KINDS) {
+      for (const n of [1, 9, 10, 99, 1234, 9999]) {
+        const text = `Örnek ${piiPlaceholder(kind, n)} sonu`;
+        const found = [...text.matchAll(PII_PLACEHOLDER)];
+        expect(found).toHaveLength(1);
+        expect(found[0]?.[1]).toBe(kind);
+        expect(found[0]?.[2]).toBe(String(n));
+      }
+    }
+  });
+  it("n 0 and n 10000 are refused, and so is a kind that does not exist", () => {
+    expect(() => piiPlaceholder("phone", 0)).toThrow();
+    expect(() => piiPlaceholder("phone", 10000)).toThrow();
+    expect(() => piiPlaceholder("phone", 1.5)).toThrow();
+    expect(() => piiPlaceholder("name" as never, 1)).toThrow();
+    expect("[[phone-0]] [[phone-10000]] [[phone-01]] [[name-1]]".match(PII_PLACEHOLDER)).toBeNull();
+  });
+  it("finds many in one text, and a placeholder that was not sent is still plain text", () => {
+    const text = "[[iban-1]] ve [[iban-2]], [[card-1]] ile [[phone-1]]";
+    expect(text.match(PII_PLACEHOLDER)).toEqual([
+      "[[iban-1]]",
+      "[[iban-2]]",
+      "[[card-1]]",
+      "[[phone-1]]",
+    ]);
+    expect(text.replace(PII_PLACEHOLDER, (_all, kind, n) => `<${kind}:${n}>`)).toBe(
+      "<iban:1> ve <iban:2>, <card:1> ile <phone:1>",
+    );
   });
 });
