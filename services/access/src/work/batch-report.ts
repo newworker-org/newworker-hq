@@ -23,6 +23,7 @@ import {
   linksOf,
   type MapCall,
   mapCalls,
+  pruneEdition,
   readKey,
   readSentences,
   reduceRequest,
@@ -67,6 +68,13 @@ async function askOnce(
   return null;
 }
 
+const REASON = {
+  frozen: "the drop is frozen",
+  again: "an earlier take wrote it",
+  newer: "a newer edition was written meanwhile",
+  changed: "the sample changed while the calls ran; the next edition takes it",
+} as const;
+
 export function reporterHandler(data: Data, config: ReviewConfig): Handler {
   return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a reporter task needs a Brain");
@@ -86,6 +94,10 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
 
     const key = readKey(state.dedupe);
     const final = key?.final ?? false;
+    // A running edition that a newer edition or a last one has overtaken is not asked for: it would repeat it.
+    if (!final && (state.newer || state.finalMade)) {
+      return { handover: "a newer or the last edition exists; nothing written" };
+    }
     const start = startPoint(batchId, key?.tag ?? "hand");
 
     // The sample: files by key, then their facts. Nothing of level 3 or more, nothing proposed, no removed file.
@@ -98,7 +110,12 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
       areaName: r.area_name,
       text: r.body,
     }));
-    if (facts.length === 0) throw new Error("the drop has no facts to write a summary from yet");
+    if (facts.length === 0) {
+      // The Sorter has not given the facts a change kind yet (or the files were removed). A running edition
+      // has nothing to say and ends well; the last edition is a real failure.
+      if (!final) return { handover: "no sorted fact yet; nothing written" };
+      throw new Error("the drop has no facts to write a summary from yet");
+    }
     const updates = config.listsInBody
       ? await data.review.topUpdates(brainId, batchId, config.updates, config.updatesPerFile)
       : [];
@@ -177,10 +194,11 @@ export function reporterHandler(data: Data, config: ReviewConfig): Handler {
       final,
       body,
       links: linksOf(seen, body),
+      rebuild: (live) => pruneEdition(body, linksOf(seen, body), live, config.sentences.min),
     });
     if (written.kind === "skipped") {
       return {
-        handover: `nothing written: ${written.why === "frozen" ? "the drop is frozen" : "an earlier take wrote it"}`,
+        handover: `nothing written: ${REASON[written.why]}`,
       };
     }
     await tools.step({

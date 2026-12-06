@@ -5,12 +5,11 @@
 
 import { UPLOAD_ABORT_DAYS } from "@hq/contracts";
 import type { Data, FundRound } from "../data/index.js";
-import { settledOf } from "../data/uploads.js";
 import { findOwner, HEAD_CHARS, TAIL_CHARS } from "../load/owner.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
 import { type ReviewConfig, readReviewConfig } from "./review-config.js";
-import { finalKey, stepKey, stepOf } from "./review-rules.js";
+import { finalKey, readKey, stepKey, stepOf } from "./review-rules.js";
 
 /**
  * One round before step 1: waiting follow-up tasks get their card's budget, inside the month's
@@ -209,32 +208,42 @@ export async function reviewRound(deps: {
   try {
     const since = new Date(now - config.lookBackDays * DAY_MS);
     for (const b of await deps.data.brainsForDrift()) {
-      for (const batchId of await deps.data.review.dueBatches(b.id, since, REVIEW_BATCHES)) {
+      for (const drop of await deps.data.review.roundBatches(b.id, since, REVIEW_BATCHES)) {
+        const batchId = drop.id;
         try {
-          const counts = await deps.data.review.counts(b.id, batchId);
-          // Nothing live yet: nothing to say. Every edition is written from live facts.
-          if ((counts.facts ?? 0) === 0 || (counts["facts:live"] ?? 0) === 0) continue;
-          const step = stepOf(counts["facts:live"] ?? 0, config.stepFactor);
-          if (
-            step > 0 &&
-            (await deps.data.review.queue(b.id, batchId, stepKey(batchId, step))) === "queued"
-          ) {
-            queued += 1;
-            deps.log(`review: an edition of drop ${batchId} queued at ${step} live facts`);
+          const made = new Set(drop.tasks.map((t) => t.dedupe));
+          const finals = drop.tasks.filter((t) => readKey(t.dedupe)?.final);
+          // The last edition, when it is due, is the only one queued: a running edition beside it repeats it.
+          if (drop.settled) {
+            const open = finals.some((t) => ["queued", "running", "waiting"].includes(t.state));
+            const last = finals.reduce((m, t) => Math.max(m, t.lastMs), 0);
+            const waits =
+              open ||
+              finals.length >= config.finalTries ||
+              (finals.length > 0 && now - last < REVIEW_RETRY_MS);
+            if (!waits && !(await deps.data.review.tasksOpen(b.id, batchId))) {
+              if (
+                (await deps.data.review.queue(
+                  b.id,
+                  batchId,
+                  finalKey(batchId, finals.length + 1),
+                )) === "queued"
+              ) {
+                queued += 1;
+                deps.log(`review: the last edition of drop ${batchId} queued`);
+              }
+              continue;
+            }
           }
-          if (!settledOf(counts)) continue;
-          const tries = await deps.data.review.finalTasks(b.id, batchId);
-          const open = tries.some((t) => ["queued", "running", "waiting"].includes(t.state));
-          const last = tries.reduce((m, t) => Math.max(m, t.lastMs), 0);
-          if (open || tries.length >= config.finalTries) continue;
-          if (tries.length > 0 && now - last < REVIEW_RETRY_MS) continue;
-          if (await deps.data.review.tasksOpen(b.id, batchId)) continue;
-          if (
-            (await deps.data.review.queue(b.id, batchId, finalKey(batchId, tries.length + 1))) ===
-            "queued"
-          ) {
-            queued += 1;
-            deps.log(`review: the last edition of drop ${batchId} queued`);
+          // A running edition, once for each step; none once a last edition has been asked for.
+          const step = stepOf(drop.live, config.stepFactor);
+          if (step > 0 && finals.length === 0 && !made.has(stepKey(batchId, step))) {
+            if (
+              (await deps.data.review.queue(b.id, batchId, stepKey(batchId, step))) === "queued"
+            ) {
+              queued += 1;
+              deps.log(`review: an edition of drop ${batchId} queued at ${step} live facts`);
+            }
           }
         } catch (cause) {
           deps.log(

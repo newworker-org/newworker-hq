@@ -272,3 +272,28 @@ export function linksOf(
   }
   return out;
 }
+
+/**
+ * The body and links again without the facts that are no longer usable (`live` holds the ones that are). A line
+ * left with no fact is dropped; null when fewer than `min` sentences remain. Used inside the write, under the lock.
+ */
+export function pruneEdition(
+  body: Body,
+  links: { id: string; used: boolean }[],
+  live: ReadonlySet<string>,
+  min: number,
+): { body: Body; links: { id: string; used: boolean }[] } | null {
+  const keep = (l: Line): Line => ({ ...l, claims: l.claims.filter((c) => live.has(c)) });
+  const lines = [body.lead, ...body.notable].map(keep).filter((l) => l.claims.length > 0);
+  const [lead, ...notable] = lines;
+  if (lead === undefined || lines.length < min) return null;
+  const changed = body.changed.map(keep).filter((l) => l.claims.length > 0);
+  const next: Body = { ...body, lead, notable, changed };
+  return {
+    body: next,
+    links: linksOf(
+      links.map((l) => l.id).filter((id) => live.has(id)),
+      next,
+    ),
+  };
+}

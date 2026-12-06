@@ -182,6 +182,14 @@ async function counts(brain: string, batch: string) {
   return Object.fromEntries(rows.map((r) => [r.key, Number(r.n)]));
 }
 
+/** A Sorter task that names a record of the drop, open: the drop is not at rest for the last edition. */
+const openSorter = (brain: string, rec: string, state = "queued") =>
+  owner<{ id: string }>(
+    `insert into task (brain_id, worker, kind, trigger, input, state)
+     values ($1, 'sorter', 'intake', 'hand', $2::jsonb, $3) returning id::text`,
+    [brain, JSON.stringify({ record_id: rec }), state],
+  );
+
 const reportsOf = (brain: string, batch: string) =>
   owner<{
     id: string;
@@ -594,31 +602,21 @@ describe("when an edition is written", () => {
     const b = await newBrain();
     const batch = await newBatch(b.id);
     const rec = await newFile(b.id, batch);
+    await openSorter(b.id, rec); // the drop is not at rest, so only running editions are due
     await newFact(b.id, rec);
     await round();
     await round();
-    // The drop is at rest, so its last edition is queued too: one task each, however many rounds.
-    expect((await tasksOf(b.id, batch)).map((t) => t.dedupe)).toEqual([
-      `review:${batch}:1`,
-      `review:${batch}:final`,
-    ]);
+    expect((await tasksOf(b.id, batch)).map((t) => t.dedupe)).toEqual([`review:${batch}:1`]);
     await newFact(b.id, rec);
     await newFact(b.id, rec);
     await round();
-    expect((await tasksOf(b.id, batch)).map((t) => t.dedupe)).toEqual([
-      `review:${batch}:1`,
-      `review:${batch}:final`,
-    ]);
+    expect((await tasksOf(b.id, batch)).map((t) => t.dedupe)).toEqual([`review:${batch}:1`]);
     await newFact(b.id, rec);
     expect((await counts(b.id, batch))["facts:live"]).toBe(4);
     await round();
     await round();
     const tasks = await tasksOf(b.id, batch);
-    expect(tasks.map((t) => t.dedupe)).toEqual([
-      `review:${batch}:1`,
-      `review:${batch}:final`,
-      `review:${batch}:4`,
-    ]);
+    expect(tasks.map((t) => t.dedupe)).toEqual([`review:${batch}:1`, `review:${batch}:4`]);
     // The task: the reporter, a summary, by hand, ids only, the card's budget.
     const row = (
       await owner<{ kind: string; trigger: string; budget_usd: string; worker: string }>(
@@ -628,6 +626,126 @@ describe("when an edition is written", () => {
     )[0];
     expect(row).toMatchObject({ kind: "summary", trigger: "hand", worker: "reporter" });
     expect(Number(row?.budget_usd)).toBe(1.5);
+  });
+
+  it("queues only the last edition for a drop already at rest, and no stale step calls the model", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    for (let i = 0; i < 5; i++) await newFact(b.id, rec);
+    await round();
+    await round();
+    expect((await tasksOf(b.id, batch)).map((t) => t.dedupe)).toEqual([`review:${batch}:final`]);
+    // A backlog: steps 1 and 4 were queued earlier, while the drop was still running.
+    const one = await queued(b.id, batch, `review:${batch}:1`);
+    const four = await queued(b.id, batch, `review:${batch}:4`);
+    const asked = fake.sent.length;
+    expect((await run(one)).state).toBe("done");
+    expect((await run(four)).state).toBe("done");
+    expect(fake.sent.length).toBe(asked);
+    expect(await reportsOf(b.id, batch)).toEqual([]);
+    expect((await tasksOf(b.id, batch)).filter((t) => t.state === "done")).toHaveLength(2);
+    // The last edition still writes and freezes.
+    const final = (await tasksOf(b.id, batch)).find((t) => t.dedupe.endsWith(":final"));
+    expect((await run(final?.id as string)).state).toBe("done");
+    expect((await reportsOf(b.id, batch)).map((r) => [r.edition, r.frozen])).toEqual([[1, true]]);
+  });
+
+  it("ends a running edition done, with no call, once a newer edition stands", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    await openSorter(b.id, rec);
+    for (let i = 0; i < 4; i++) await newFact(b.id, rec);
+    const old = await queued(b.id, batch, `review:${batch}:1`);
+    const next = await queued(b.id, batch, `review:${batch}:4`);
+    expect((await run(next)).state).toBe("done"); // the newer step is taken first
+    const asked = fake.sent.length;
+    expect((await run(old)).state).toBe("done");
+    expect(fake.sent.length).toBe(asked);
+    expect((await reportsOf(b.id, batch)).map((r) => r.edition)).toEqual([1]);
+  });
+
+  it("ends a running edition done and writes nothing when its sample is empty, and it never shows as failed", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const rec = await newFile(b.id, batch);
+    await openSorter(b.id, rec);
+    await newFact(b.id, rec, { kind: null }); // live, and the Sorter has not sorted it yet
+    await round();
+    const [task] = await tasksOf(b.id, batch);
+    expect(task?.dedupe).toBe(`review:${batch}:1`);
+    const asked = fake.sent.length;
+    expect((await run(task?.id as string)).state).toBe("done");
+    expect(fake.sent.length).toBe(asked);
+    expect(await reportsOf(b.id, batch)).toEqual([]);
+    expect((await tasksOf(b.id, batch))[0]?.handover).toMatch(/nothing written/);
+    const failed = await owner(
+      "select 1 from task where brain_id = $1 and state in ('failed', 'stopped')",
+      [b.id],
+    );
+    expect(failed).toEqual([]);
+  });
+
+  it("does not let 20 empty newer drops push an old real drop out of the round", async () => {
+    const b = await newBrain();
+    const real = await newBatch(b.id);
+    const rec = await newFile(b.id, real);
+    await newFact(b.id, rec);
+    // Twenty newer drops with no live fact (files only, one with a proposed fact).
+    for (let i = 0; i < 20; i++) {
+      const empty = await newBatch(b.id);
+      const f = await newFile(b.id, empty);
+      if (i === 0) await newFact(b.id, f, { state: "proposed" });
+    }
+    const since = new Date(Date.now() - 86_400_000);
+    const list = await data.review.roundBatches(b.id, since, 20);
+    expect(list.map((x) => x.id)).toEqual([real]);
+    await round();
+    expect((await tasksOf(b.id, real)).map((t) => t.dedupe)).toEqual([`review:${real}:final`]);
+  });
+
+  it("counts the round's statements for a Brain: one read, one look at open tasks for a drop that looks done, one insert for a task made", async () => {
+    const b = await newBrain();
+    const sorterOpen: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const batch = await newBatch(b.id);
+      const rec = await newFile(b.id, batch);
+      await newFact(b.id, rec);
+      if (i < 3) sorterOpen.push(rec); // three drops wait on their Sorter, two are at rest
+    }
+    for (const rec of sorterOpen) await openSorter(b.id, rec);
+    const list: string[] = [];
+    const active = { active: 0 };
+    const cd = createData(counting(pool, list, active));
+    const spy: Pick<Data, "brainsForDrift" | "review"> = {
+      brainsForDrift: async () => [{ id: b.id }] as Awaited<ReturnType<Data["brainsForDrift"]>>,
+      review: Object.fromEntries(
+        Object.entries(cd.review).map(([name, fn]) => [
+          name,
+          async (...args: unknown[]) => {
+            active.active += 1;
+            try {
+              return await (fn as (...a: unknown[]) => Promise<unknown>)(...args);
+            } finally {
+              active.active -= 1;
+            }
+          },
+        ]),
+      ) as Data["review"],
+    };
+    // First round: 1 read, 3 look-ups of open tasks (the drops that look done: all five have one fact and no
+    // upload running, so all five look at rest), 5 inserts: a step for the three that wait, the last for the two.
+    list.length = 0;
+    expect(await round([], spy)).toBe(5);
+    const first = list.length;
+    // Second round: everything is queued already. The read, and one look at open tasks for each of the three
+    // drops that look done and still wait on their Sorter; no insert for a step that has its task.
+    list.length = 0;
+    expect(await round([], spy)).toBe(0);
+    console.log(`round statements for one Brain: first ${first}, steady ${list.length}`);
+    expect(list.length).toBe(1 + 3);
+    expect(first).toBe(1 + 5 + 5);
   });
 
   it("queues no last edition while a Sorter task names a record of the drop, and one when none does; then freezes once", async () => {
@@ -651,35 +769,31 @@ describe("when an edition is written", () => {
     await round();
     const tasks = await tasksOf(b.id, batch);
     expect(tasks.map((t) => t.dedupe)).toEqual([`review:${batch}:1`, `review:${batch}:final`]);
-    // Run the running edition, then the last one: it is frozen, with the tick of the phase.
-    expect((await run(tasks[0]?.id as string)).state).toBe("done");
-    expect((await reportsOf(b.id, batch)).map((r) => [r.edition, r.frozen])).toEqual([[1, false]]);
+    // The last edition was queued alone: the running edition beside it would repeat it. It freezes, with the tick.
+    expect(tasks.map((t) => t.dedupe)).toEqual([`review:${batch}:1`, `review:${batch}:final`]);
+    expect((await run(tasks[0]?.id as string)).state).toBe("done"); // overtaken: nothing written
+    expect(await reportsOf(b.id, batch)).toEqual([]);
     expect((await run(tasks[1]?.id as string)).state).toBe("done");
-    expect((await reportsOf(b.id, batch)).map((r) => [r.edition, r.frozen])).toEqual([
-      [1, false],
-      [2, true],
-    ]);
+    expect((await reportsOf(b.id, batch)).map((r) => [r.edition, r.frozen])).toEqual([[1, true]]);
     // A later round reads the drop no more.
     const read: string[] = [];
     const spy: Pick<Data, "brainsForDrift" | "review"> = {
       brainsForDrift: data.brainsForDrift,
       review: {
         ...data.review,
-        counts: (brain: string, id: string) => {
-          read.push(id);
-          return data.review.counts(brain, id);
+        roundBatches: async (brain: string, since: Date, limit: number) => {
+          const got = await data.review.roundBatches(brain, since, limit);
+          read.push(...got.map((x) => x.id));
+          return got;
         },
       },
     };
     await round([], spy);
     expect(read).not.toContain(batch);
-    expect(await data.review.dueBatches(b.id, new Date(Date.now() - 86_400_000), 20)).not.toContain(
-      batch,
-    );
     // The frozen edition cannot be written over: a late task writes nothing and ends done.
     const late = await queued(b.id, batch, `review:${batch}:256`);
     expect((await run(late)).state).toBe("done");
-    expect((await reportsOf(b.id, batch)).map((r) => r.edition)).toEqual([1, 2]);
+    expect((await reportsOf(b.id, batch)).map((r) => r.edition)).toEqual([1]);
   });
 
   it("queues a last edition that failed again after an hour, three times at most", async () => {
@@ -690,7 +804,7 @@ describe("when an edition is written", () => {
     const dedupes = async () =>
       (await tasksOf(b.id, batch)).map((t) => t.dedupe.replace(`review:${batch}:`, "")).sort();
     await round();
-    expect(await dedupes()).toEqual(["1", "final"]);
+    expect(await dedupes()).toEqual(["final"]);
     // The failure is planted on the test's clock, as the loop's clock would have made it.
     const fail = (dedupe: string, state = "failed") =>
       owner("update task set state = $2, created_at = $3 where dedupe = $1", [
@@ -700,20 +814,20 @@ describe("when an edition is written", () => {
       ]);
     await fail("final");
     await round(); // moved 61 s: not an hour yet
-    expect(await dedupes()).toEqual(["1", "final"]);
+    expect(await dedupes()).toEqual(["final"]);
     clock.move(61 * 60_000);
     await round();
-    expect(await dedupes()).toEqual(["1", "final", "final:2"]);
+    expect(await dedupes()).toEqual(["final", "final:2"]);
     await fail("final:2", "stopped");
     await round();
-    expect(await dedupes()).toEqual(["1", "final", "final:2"]);
+    expect(await dedupes()).toEqual(["final", "final:2"]);
     clock.move(61 * 60_000);
     await round();
-    expect(await dedupes()).toEqual(["1", "final", "final:2", "final:3"]);
+    expect(await dedupes()).toEqual(["final", "final:2", "final:3"]);
     await fail("final:3");
     clock.move(3 * 61 * 60_000);
     await round();
-    expect(await dedupes()).toEqual(["1", "final", "final:2", "final:3"]);
+    expect(await dedupes()).toEqual(["final", "final:2", "final:3"]);
   });
 });
 
@@ -740,13 +854,76 @@ describe("twice, safely", () => {
     const batch = await newBatch(b.id);
     const rec = await newFile(b.id, batch);
     for (let i = 0; i < 4; i++) await newFact(b.id, rec);
-    const one = await queued(b.id, batch, `review:${batch}:1`);
-    const two = await queued(b.id, batch, `review:${batch}:4`);
+    // Two last editions of a drop that is not at rest (a Sorter task is open): both are written, unfrozen.
+    await openSorter(b.id, rec, "running");
+    const one = await queued(b.id, batch, `review:${batch}:final`);
+    const two = await queued(b.id, batch, `review:${batch}:final:2`);
     const [x, y] = await Promise.all([run(one), run(two)]);
     expect([x.state, y.state]).toEqual(["done", "done"]);
     const editions = await reportsOf(b.id, batch);
-    expect(editions.map((r) => r.edition)).toEqual([1, 2]);
+    expect(editions.map((r) => [r.edition, r.frozen])).toEqual([
+      [1, false],
+      [2, false],
+    ]);
     for (const e of editions) expect((await linksOf(e.id)).length).toBeGreaterThan(0);
+  });
+
+  it("drops the facts of a file removed while the calls run, and writes nothing when too few sentences are left", async () => {
+    const b = await newBrain();
+    const batch = await newBatch(b.id);
+    const byBody = new Map<string, string>();
+    for (let i = 0; i < 5; i++) {
+      const rec = await newFile(b.id, batch);
+      if (i === 0) await openSorter(b.id, rec, "running"); // not at rest: no edition freezes here
+      const body = `Örnek özgün bilgi ${unique("x")}`;
+      byBody.set(body, rec);
+      await newFact(b.id, rec, { body });
+    }
+    // Which file holds F2 is read from the map call's own request; it is removed when the reduce's reply comes.
+    const run1 = async (final: string, reduce: number, which: "F1" | "F2") => {
+      mode.reduce = reduce;
+      const id = await queued(b.id, batch, final);
+      const original = fake.create.bind(fake);
+      let area = "";
+      fake.create = async (request: ModelRequest) => {
+        const reply = await original(request);
+        const { text, body } = dataOf(request);
+        if (text.startsWith("STEP area")) {
+          area = body.split("\n").find((l) => l.startsWith(`${which} `)) ?? "";
+        } else {
+          const file = [...byBody].find(([text2]) => area.includes(text2))?.[1];
+          if (file) await removeFile(b.id, file);
+        }
+        return reply;
+      };
+      try {
+        return { id, result: await run(id) };
+      } finally {
+        fake.create = original;
+      }
+    };
+    // Five sentences cite F1, F2, F1, F2, F1: without F2's file three are left, and they are written.
+    const first = await run1(`review:${batch}:final:2`, 5, "F2");
+    expect(first.result.state).toBe("done");
+    const [edition] = await reportsOf(b.id, batch);
+    expect(edition?.body.notable).toHaveLength(2);
+    const links = await linksOf(edition?.id as string);
+    const gone = await owner<{ id: string }>(
+      "select c.id::text from claim c join record r on r.id = c.record_id where r.brain_id = $1 and r.removed_at is not null",
+      [b.id],
+    );
+    expect(gone).toHaveLength(1);
+    expect(links.map((l) => l.claim_id)).not.toContain(gone[0]?.id);
+    for (const l of [edition?.body.lead, ...(edition?.body.notable ?? [])])
+      expect(l?.claims).not.toContain(gone[0]?.id);
+    // Now F1's file goes too while the next edition's calls run: two sentences are left, so nothing is written.
+    const before = (await reportsOf(b.id, batch)).length;
+    const second = await run1(`review:${batch}:final:3`, 5, "F1");
+    expect(second.result.state).toBe("done");
+    expect(await reportsOf(b.id, batch)).toHaveLength(before);
+    expect((await tasksOf(b.id, batch)).find((t) => t.id === second.id)?.handover).toMatch(
+      /sample changed/,
+    );
   });
 });
 

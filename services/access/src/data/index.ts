@@ -650,14 +650,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- the upload review (src/data/review.ts; job B2b) ----------
     review: {
-      dueBatches: (brainId: string, since: Date, limit: number) =>
-        work(pool, (tx) => review.dueBatches(tx, brainId, since, limit)),
+      roundBatches: (brainId: string, since: Date, limit: number) =>
+        work(pool, (tx) => review.roundBatches(tx, brainId, since, limit)),
       counts: (brainId: string, batchId: string) =>
         work(pool, (tx) => review.batchCounts(tx, brainId, batchId)),
       tasksOpen: (brainId: string, batchId: string) =>
         work(pool, (tx) => review.tasksOpen(tx, brainId, batchId)),
-      finalTasks: (brainId: string, batchId: string) =>
-        work(pool, (tx) => review.finalTasks(tx, brainId, batchId)),
       queue: (brainId: string, batchId: string, dedupe: string) =>
         work(pool, (tx) => review.queueReview(tx, brainId, batchId, dedupe)),
       taskState: (brainId: string, batchId: string, taskId: string) =>

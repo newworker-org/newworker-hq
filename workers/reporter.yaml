@@ -2,8 +2,8 @@
 # a company's Brain learned from one upload, written as a map then a reduce. B6 adds the other three scopes (brain, group,
 # thing) to this card and to the handler.
 # Handler: services/access/src/work/batch-report.ts. Queued by code (reviewRound in work/loop.ts), never by an event.
-# Numbers in config/review.yaml. Budget sized from the prices in config/models.yaml (the job "report", claude-sonnet-5-5,
-# $2 in and $10 out for a million tokens, from the page of 26 Nov 2026): at most 13 calls an edition (12 map, 1 reduce).
+# Numbers in config/review.yaml. Budget sized from the prices in config/models.yaml (the model of the job "report",
+# $2 in and $10 out for a million tokens, from the price page of 26 Nov 2026): at most 13 calls an edition (12 map, 1 reduce).
 # A map call at its limits is 150 facts of 400 characters, about 22k tokens in, 3,000 tokens out: about $0.08 held, 12 of
 # them $0.93; the reduce is about 6k tokens in and 4,000 out, $0.06. About $0.99 at the worst, so 1.5 USD covers it.
 # 12 map calls at about 30 s to read and 3,000 tokens at 60 a second, and the reduce, are about 1,060 s: 1,200 s cover that.
