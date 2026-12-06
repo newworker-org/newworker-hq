@@ -8,6 +8,8 @@ import type { Data, FundRound } from "../data/index.js";
 import { findOwner, HEAD_CHARS, TAIL_CHARS } from "../load/owner.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
+import { type ReviewConfig, readReviewConfig } from "./review-config.js";
+import { finalKey, readKey, stepKey, stepOf } from "./review-rules.js";
 
 /**
  * One round before step 1: waiting follow-up tasks get their card's budget, inside the month's
@@ -175,4 +177,85 @@ export async function abortRound(deps: {
     );
   }
   return done;
+}
+
+const reviewLast = new WeakMap<object, number>();
+/** A last edition that failed or was stopped is queued again after this long. */
+export const REVIEW_RETRY_MS = 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** At most this many drops are looked at for each Brain in one round. */
+export const REVIEW_BATCHES = 20;
+
+/**
+ * The upload review's round (job B2b; config/review.yaml): for each Brain, the drops made in the last
+ * `look_back_days` that have no frozen edition, newest first. A running edition is queued at the steps 1, 4, 16,
+ * 64 ... of the drop's live facts, once for each step (the task's dedupe). The last edition is queued when the
+ * drop is at rest and no task of the pipeline that names one of its records is open; one that failed or was
+ * stopped is queued again after an hour, at most `final_tries` times. A failure is logged and never stops the tick.
+ */
+export async function reviewRound(deps: {
+  data: Pick<Data, "brainsForDrift" | "review">;
+  clock: Clock;
+  log: (line: string) => void;
+  config?: ReviewConfig;
+}): Promise<number> {
+  const config = deps.config ?? readReviewConfig();
+  const now = deps.clock.now().getTime();
+  if (now - (reviewLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < config.roundSeconds * 1000)
+    return 0;
+  reviewLast.set(deps.data, now);
+  let queued = 0;
+  try {
+    const since = new Date(now - config.lookBackDays * DAY_MS);
+    for (const b of await deps.data.brainsForDrift()) {
+      for (const drop of await deps.data.review.roundBatches(b.id, since, REVIEW_BATCHES)) {
+        const batchId = drop.id;
+        try {
+          const made = new Set(drop.tasks.map((t) => t.dedupe));
+          const finals = drop.tasks.filter((t) => readKey(t.dedupe)?.final);
+          // The last edition, when it is due, is the only one queued: a running edition beside it repeats it.
+          if (drop.settled) {
+            const open = finals.some((t) => ["queued", "running", "waiting"].includes(t.state));
+            const last = finals.reduce((m, t) => Math.max(m, t.lastMs), 0);
+            const waits =
+              open ||
+              finals.length >= config.finalTries ||
+              (finals.length > 0 && now - last < REVIEW_RETRY_MS);
+            if (!waits && !(await deps.data.review.tasksOpen(b.id, batchId))) {
+              if (
+                (await deps.data.review.queue(
+                  b.id,
+                  batchId,
+                  finalKey(batchId, finals.length + 1),
+                )) === "queued"
+              ) {
+                queued += 1;
+                deps.log(`review: the last edition of drop ${batchId} queued`);
+              }
+              continue;
+            }
+          }
+          // A running edition, once for each step; none once a last edition has been asked for.
+          const step = stepOf(drop.live, config.stepFactor);
+          if (step > 0 && finals.length === 0 && !made.has(stepKey(batchId, step))) {
+            if (
+              (await deps.data.review.queue(b.id, batchId, stepKey(batchId, step))) === "queued"
+            ) {
+              queued += 1;
+              deps.log(`review: an edition of drop ${batchId} queued at ${step} live facts`);
+            }
+          }
+        } catch (cause) {
+          deps.log(
+            `review of drop ${batchId} failed, the next round tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+          );
+        }
+      }
+    }
+  } catch (cause) {
+    deps.log(
+      `review round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+  return queued;
 }

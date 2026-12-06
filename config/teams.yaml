@@ -32,7 +32,7 @@ teams:
         next: {to: report, when: report_asked}
         loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}
         branch: {team: sunum, when: deck_ticked}
-      - {id: report, worker: reporter, planned: true}
+      - {id: report, worker: reporter}
       - {id: grade, worker: grader}
 
   - key: toplanti
