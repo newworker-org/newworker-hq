@@ -10,7 +10,9 @@ them into one text and cuts passages out of it. The rules:
 - every letter of the text belongs to exactly one passage
 """
 
+import dataclasses
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -173,10 +175,39 @@ def _pack(units: Sequence[_Unit], page: int, text: str, limits: Limits) -> list[
     return passages
 
 
+def stand(passage: Passage, pages: Sequence[Page]) -> Passage:
+    """Where the passage stands in the pages: the page it starts on (kept as it is), the last
+    page when it runs onto a later one (`page_last`), and where it starts in its page's text
+    (`page_char`). `pages` are in text order, each `text[start_char:end_char]`."""
+    if passage.page is None:
+        return passage
+    page = next((p for p in pages if p.number == passage.page), None)
+    if page is None:
+        return passage
+    starts = [p.start_char for p in pages]
+    # The last character's page. Of pages that start at one place (an empty page has no
+    # width), the last one holds it.
+    at = bisect_right(starts, passage.end_char - 1) - 1
+    last = pages[at].number if at >= 0 else passage.page
+    return Passage(
+        passage.page,
+        passage.start_char,
+        passage.end_char,
+        passage.body,
+        passage.context,
+        last if last > passage.page else None,
+        passage.start_char - page.start_char,
+    )
+
+
 def assemble(
-    drafts: Sequence[PageDraft], root: str, limits: Limits, clock: Clock
+    drafts: Sequence[PageDraft], root: str, limits: Limits, clock: Clock, *, paged: bool = True
 ) -> tuple[str, tuple[Page, ...], tuple[Passage, ...]]:
-    """Write the blocks into one text and cut it into passages. `root` opens every context."""
+    """Write the blocks into one text and cut it into passages. `root` opens every context.
+
+    `paged` is False for a file with no pages (text, a web page, a Word file): its passages
+    name no page. Otherwise each names the page it starts on, the last page when it runs
+    onto a later one, and its place in its page's text."""
     parts: list[str] = []
     position = 0
     spans: list[tuple[int, int, int]] = []  # page number, start, end
@@ -246,4 +277,6 @@ def assemble(
     for number, units in plan:
         clock.check()
         passages.extend(_pack(units, number, text, limits))
-    return text, tuple(pages), tuple(passages)
+    if not paged:
+        return text, tuple(pages), tuple(dataclasses.replace(p, page=None) for p in passages)
+    return text, tuple(pages), tuple(stand(p, pages) for p in passages)

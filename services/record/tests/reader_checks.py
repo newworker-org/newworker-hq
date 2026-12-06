@@ -20,7 +20,7 @@ def check_result(found: ReadResult, limits: Limits | None = None) -> None:
     for passage in found.passages:
         assert text[passage.start_char : passage.end_char] == passage.body
         assert passage.body == passage.body.strip() != ""
-        page_start, page_end = spans[passage.page]
+        page_start, page_end = spans[passage.page or 1]
         assert page_start <= passage.start_char < passage.end_char <= page_end
         assert len(passage.body) <= limits.cap_chars
         assert passage.context

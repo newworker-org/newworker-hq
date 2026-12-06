@@ -147,6 +147,25 @@ async def test_a_pdf_keeps_its_page_numbers_dates_and_the_pages_still_to_recogni
     assert (row["doc_date"], row["doc_date_basis"]) == (date(2025, 3, 12), "stated")
     assert json.loads(row["meta"])["ocr_pages"] == [2]
     assert {p["page"] for p in await passages_of(record)} == {1, 3}
+    # Each passage keeps where it starts in its page's text (page_last stays empty: none crosses).
+    where = await owner(
+        "select page, page_last, page_char, start_char from passage where record_id = $1", record
+    )
+    assert all(w["page_last"] is None and w["page_char"] is not None for w in where)
+    first_of_page_three = min((w for w in where if w["page"] == 3), key=lambda w: w["start_char"])
+    assert first_of_page_three["page_char"] == 0
+
+
+@in_db
+async def test_a_text_file_has_passages_with_no_page(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek-rapor.txt", NOTE.encode())
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    rows = await owner(
+        "select page, page_last, page_char from passage where record_id = $1", record
+    )
+    assert rows and {tuple(r) for r in rows} == {(None, None, None)}
 
 
 @in_db

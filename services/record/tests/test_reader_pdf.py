@@ -77,6 +77,49 @@ def test_a_passage_never_crosses_a_page(tmp_path: Path) -> None:
     assert [(p.page, p.body) for p in found.passages] == [(1, line), (2, "ediyor. Yeni cümle.")]
 
 
+def test_every_passage_says_where_it_stands_on_its_page(tmp_path: Path) -> None:
+    found = read(tmp_path, build_pdf(REPORT))
+    starts = {page.number: page.start_char for page in found.pages}
+    assert len(found.passages) == 3
+    for passage in found.passages:
+        # The page it starts on, and its place in that page's text, in characters.
+        assert passage.page_char == passage.start_char - starts[passage.page or 0]
+        assert (
+            found.pages[(passage.page or 1) - 1]
+            .text[passage.page_char or 0 :]
+            .startswith(passage.body)
+        )
+        assert passage.page_last is None  # a passage never crosses a page (see above)
+    assert [p.page for p in found.passages] == [1, 2, 3]
+
+
+def test_a_passage_that_runs_onto_the_next_page_names_its_last_page() -> None:
+    from record_service.reader.passages import stand
+    from record_service.reader.result import Page, Passage
+
+    # Three pages joined by a blank line: "aaaa", "bbbb", "cccc".
+    text = "aaaa\n\nbbbb\n\ncccc"
+    pages = (Page(1, "aaaa", 0, 4), Page(2, "bbbb", 6, 10), Page(3, "cccc", 12, 16))
+    runs = stand(Passage(1, 2, 8, text[2:8], "x"), pages)  # from page 1 into page 2
+    assert (runs.page, runs.page_last, runs.page_char) == (1, 2, 2)
+    last = stand(Passage(2, 8, 14, text[8:14], "x"), pages)  # from page 2 into page 3
+    assert (last.page, last.page_last, last.page_char) == (2, 3, 2)
+    whole = stand(Passage(2, 6, 10, text[6:10], "x"), pages)  # inside page 2
+    assert (whole.page, whole.page_last, whole.page_char) == (2, None, 0)
+    # An empty page between has no width: the passage ends on the page that holds its last letter.
+    gap = (Page(1, "aaaa", 0, 4), Page(2, "", 6, 6), Page(3, "cccc", 6, 10))
+    over = stand(Passage(1, 2, 9, "x" * 7, "x"), gap)
+    assert (over.page_last, over.page_char) == (3, 2)
+
+
+def test_a_file_with_no_pages_names_no_page(tmp_path: Path) -> None:
+    path = tmp_path / "örnek.txt"
+    path.write_text("Örnek cümle bir. Örnek cümle iki.\n", encoding="utf-8")
+    found = read_file(path)
+    assert found.passages
+    assert {(p.page, p.page_last, p.page_char) for p in found.passages} == {(None, None, None)}
+
+
 def test_a_page_with_only_a_picture_is_listed_for_text_recognition(tmp_path: Path) -> None:
     found = read(tmp_path, build_pdf([[Line("Örnek metin sayfası. " * 3)], [Picture()], []]))
     assert found.state == "parsed"  # what could be read is read

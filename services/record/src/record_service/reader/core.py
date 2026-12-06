@@ -184,7 +184,9 @@ def read_file(
             draft = read_text(path.read_bytes(), limits)
         slow, count = draft.slow_pages, len(draft.pages)
         title = _title(draft, shown_name)
-        built = assemble(draft.pages, title, limits, clock)
+        # Only a PDF, a slide deck and a workbook have pages (a page, a slide, a sheet).
+        paged = kind in (kinds.PDF, kinds.PPTX, kinds.XLSX)
+        built = assemble(draft.pages, title, limits, clock, paged=paged)
         if web:
             ai[:] = merge(ai, scan(built[0]))
 

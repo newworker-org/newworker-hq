@@ -26,11 +26,18 @@ class Page:
 class Passage:
     """A stretch of text a claim can point at. `text[start_char:end_char] == body`, always."""
 
-    page: int
+    page: int | None
+    """The page the passage starts on, from 1 (a PDF's page, a slide's number, a sheet's
+    place). None for a file with no pages: a text file, a web page, a Word file."""
     start_char: int
     end_char: int
     body: str
     context: str
+    page_last: int | None = None
+    """The page the passage's last character is on, only when it is a later page than `page`."""
+    page_char: int | None = None
+    """Where the passage starts in its page's text, in characters (code points) from 0. None
+    when `page` is None."""
 
 
 @dataclass(frozen=True, slots=True)

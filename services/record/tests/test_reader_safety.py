@@ -236,7 +236,7 @@ def test_the_command_for_people_prints_facts_and_passages(
     assert "Kind       text/markdown, read as utf-8\n" in printed
     assert "Title      Örnek Rapor\n" in printed
     assert "Pages      1\n" in printed
-    assert "Passage 1: page 1, characters 0 to" in printed
+    assert "Passage 1: no page, characters 0 to" in printed
     assert "  where: Örnek Rapor > Bulgular\n" in printed
     assert "\x1b" not in printed and "\x07" not in printed  # nothing from a file steers the screen
 

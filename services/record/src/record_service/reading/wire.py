@@ -27,10 +27,12 @@ class BadAnswer(Exception):
 
 @dataclass(frozen=True, slots=True)
 class WirePassage:
-    page: int
+    page: int | None
     start_char: int
     end_char: int
     context: str
+    page_last: int | None = None
+    page_char: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +67,10 @@ def to_wire(result: Any) -> dict[str, Any]:
         "state": result.state,
         "reason": result.reason,
         "text": result.text,
-        "passages": [[p.page, p.start_char, p.end_char, p.context] for p in result.passages],
+        "passages": [
+            [p.page, p.start_char, p.end_char, p.context, p.page_last, p.page_char]
+            for p in result.passages
+        ],
         "slow_pages": list(result.slow_pages),
         "title": result.title,
         "author": result.author,
@@ -143,15 +148,23 @@ def from_wire(raw: object) -> Reading:
         raise BadAnswer("the passages are not a list")
     passages: list[WirePassage] = []
     for item in raw_passages:
-        if not isinstance(item, list) or len(item) != 4:
-            raise BadAnswer("a passage is not four values")
-        page = _int(item[0], "a passage's page", 1)
+        if not isinstance(item, list) or len(item) != 6:
+            raise BadAnswer("a passage is not six values")
+        page = None if item[0] is None else _int(item[0], "a passage's page", 1)
         start = _int(item[1], "a passage's start")
         end = _int(item[2], "a passage's end")
         if not start < end <= len(text):
             raise BadAnswer("a passage's offsets fall outside the text")
         context = _text(item[3], "a context line", empty_ok=True)
-        passages.append(WirePassage(page, start, end, context))
+        page_last = None if item[4] is None else _int(item[4], "a passage's last page", 1)
+        page_char = None if item[5] is None else _int(item[5], "a passage's place on its page")
+        if page is None and (page_last is not None or page_char is not None):
+            raise BadAnswer("a passage with no page has a last page or a place on its page")
+        if page_last is not None and page is not None and page_last <= page:
+            raise BadAnswer("a passage's last page is not after its first")
+        if page is not None and page_char is None:
+            raise BadAnswer("a passage on a page has no place on its page")
+        passages.append(WirePassage(page, start, end, context, page_last, page_char))
 
     raw_slow = data.get("slow_pages")
     raw_cut = data.get("cut")

@@ -457,12 +457,18 @@ class Data:
                     chunk = reading.passages[at : at + _CHUNK]
                     await conn.execute(
                         """insert into public.passage
-                             (record_id, page, start_char, end_char, body, context)
-                           select $1, page, start_char, end_char, body, context
-                             from unnest($2::int[], $3::int[], $4::int[], $5::text[], $6::text[])
-                                  as p (page, start_char, end_char, body, context)""",
+                             (record_id, page, page_last, page_char, start_char, end_char, body,
+                              context)
+                           select $1, page, page_last, page_char, start_char, end_char, body,
+                                  context
+                             from unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[],
+                                         $7::text[], $8::text[])
+                                  as p (page, page_last, page_char, start_char, end_char, body,
+                                        context)""",
                         record_id,
                         [p.page for p in chunk],
+                        [p.page_last for p in chunk],
+                        [p.page_char for p in chunk],
                         [p.start_char for p in chunk],
                         [p.end_char for p in chunk],
                         [reading.body(p) for p in chunk],
