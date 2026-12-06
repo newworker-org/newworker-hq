@@ -2,7 +2,7 @@
 // company window, and Sor as one bar at the bottom right.
 
 import type { BrainCard } from "@hq/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
@@ -137,14 +137,14 @@ describe("the tabs follow the scope", () => {
     await headingIs("Örnek Tekstil");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
-    expect(bar().querySelector("[data-phase]")?.textContent).toBe("Yükleniyor");
+    expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
     expect(tabs()).toEqual(["Bugün", "Beyin"]);
     // Only newworker's own people see phases: in Onlar there is none, and the name is a plain name.
     expect(bar().querySelector("[data-phase]")).toBeNull();
     expect(screen.getByRole("banner").textContent).not.toMatch(
-      /P[0-5]|Yükleniyor|Görüşüldü|Bulundu/,
+      /P[0-5]|Veri yükleniyor|Görüşüldü|Aday/,
     );
     expect(screen.queryByRole("button", { name: /Beyin seç/ })).toBeNull();
     expect(banner().getByText("Örnek Tekstil")).toBeTruthy();
@@ -159,6 +159,21 @@ describe("the tabs follow the scope", () => {
     await user.click(banner().getByRole("button", { name: "Biz" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/brains/ornek-tekstil"));
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
+  });
+
+  it("the phase word of P3 does not read as a loading message, and P0 is Aday", async () => {
+    open("/brains/ornek-tekstil", replies);
+    await headingIs("Örnek Tekstil");
+    expect(bar().querySelector("[data-phase]")?.textContent).toBe("Veri yükleniyor");
+    expect(within(bar()).queryByText("Yükleniyor")).toBeNull();
+    cleanup();
+    const p0 = { ...pub, phase: "P0" } as BrainCard;
+    open("/brains/ornek-kimya", {
+      ...replies,
+      "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: p0 }],
+    });
+    await headingIs("Örnek Kimya");
+    expect(bar().querySelector("[data-phase]")?.textContent).toBe("Aday");
   });
 
   it("a public Brain: Bugün, Beyinler and Harita, the phase, the chip with its time left, no copy, no Biz / Onlar, no money", async () => {
@@ -238,7 +253,7 @@ describe("the picker", () => {
     );
     expect(list.slice(-2)).toEqual(["Tüm Beyinler", "Yeni Beyin"]);
     // The groups are named by phase.
-    expect(screen.getByText("Yükleniyor")).toBeTruthy();
+    expect(screen.getByText("Veri yükleniyor")).toBeTruthy();
     expect(screen.getByText("Görüşüldü")).toBeTruthy();
   });
 

@@ -3,7 +3,7 @@
 // a hold keeps running when the person moves to another page of the app. Leaving the page sends every
 // held decision at once (pagehide, keepalive). See docs/contracts/api.md, C7, and the brief A2.
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { type FailureCode, failureCode } from "../api/client.js";
 import { clearDraft, type Draft, readDraft, writeDraft } from "./draft.js";
 
@@ -57,6 +57,21 @@ export function useHold(key: string): Hold | null {
     () => holds.get(key)?.state ?? null,
     () => null,
   );
+}
+
+/** The keys of the decisions that are held or sending now (a failed hold does not count). */
+export function useHeldKeys(): ReadonlySet<string> {
+  const names = useSyncExternalStore(
+    subscribe,
+    () =>
+      [...holds]
+        .filter(([, e]) => e.state.phase === "held" || e.state.phase === "sending")
+        .map(([k]) => k)
+        .sort()
+        .join("\n"),
+    () => "",
+  );
+  return useMemo(() => new Set(names === "" ? [] : names.split("\n")), [names]);
 }
 
 /** True while any of these keys is held or sending (a failed hold does not count). */

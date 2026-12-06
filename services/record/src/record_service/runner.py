@@ -29,6 +29,7 @@ import contextlib
 import dataclasses
 import hashlib
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -504,7 +505,8 @@ class Runner:
             return
         # A record with no SHA-256 and a stored copy is a file sent in parts (F1): its hash is
         # computed while the child reads it and checked after (`_write`), against the claim
-        # the stored object carries and against the Brain's other records. With no hash to
+        # (`_claim_of`: the record's `meta.sha256_claim`, else the stored object's header)
+        # and against the Brain's other records. With no hash to
         # check the copy by, its key must at least lie under its own Brain.
         if not record.sha256 and not record.storage_key.startswith(f"brains/{record.brain_id}/"):
             await self._fail(task, record.id, "the stored copy is not under this Brain")
@@ -570,8 +572,9 @@ class Runner:
     async def _first_read(
         self, task: Task, record: RecordToRead, target: str
     ) -> tuple[Reading | Failure | Counted, str | None]:
-        """The child's first look at the stored copy, and the SHA-256 the stored object claims
-        for itself (None when it claims none, as on a laptop).
+        """The child's first look at the stored copy, and the SHA-256 the browser claimed for it
+        (the record's `meta.sha256_claim`, else the stored object's own header; None when
+        there is none, as on a laptop).
 
         A PDF (and any file with no hash yet) is counted first: its hash, its kind and the
         pages it states, and no text. A PDF of more than PAGE_RANGE_PAGES pages is not read
@@ -591,7 +594,7 @@ class Runner:
                     command=self.child_command,
                 )
                 if isinstance(counted, Failure):
-                    return counted, copy.claim
+                    return counted, _claim_of(record, copy)
                 # Only a parser task splits: policy task_ingest_part takes a parser task as the
                 # parts' parent. A fetched file (the fetcher's own task goes on into here) is
                 # read whole, as before the ranges; fetch.yaml caps its size.
@@ -601,7 +604,7 @@ class Runner:
                     and counted.pages_count > PAGE_RANGE_PAGES
                 ):
                     keep = True
-                    return counted, copy.claim
+                    return counted, _claim_of(record, copy)
             read = await read_in_child(
                 copy.path,
                 mime=record.mime,
@@ -613,7 +616,7 @@ class Runner:
                 limits=self.settings.read,
                 command=self.child_command,
             )
-            return read, copy.claim
+            return read, _claim_of(record, copy)
         except StorageError as error:
             return Failure(str(error)), None
         finally:
@@ -972,7 +975,8 @@ class Runner:
         claim: str | None = None,
     ) -> None:
         # A file sent in parts has no hash yet: the one the reader computed is checked against
-        # the object's claim, and against the Brain's other records, and then written.
+        # the claim (`_claim_of`: the record's `meta.sha256_claim`, else the stored object's
+        # header), and against the Brain's other records, and then written.
         computed: str | None = None
         if record.sha256 is None and isinstance(outcome, Reading):
             computed = outcome.sha256
@@ -1237,6 +1241,18 @@ def _open(storage: Storage, key: str, size: int | None) -> AbstractContextManage
     if opener is not None:
         return opener(key, size)  # type: ignore[no-any-return]
     return _without_claim(storage.local_copy(key))
+
+
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _claim_of(record: RecordToRead, copy: Copy) -> str | None:
+    """The hash the browser claimed: `meta.sha256_claim` when it is 64 small hex letters,
+    else the stored object's own header (records made before the key have only that)."""
+    claim = record.meta.get("sha256_claim")
+    if isinstance(claim, str) and _HEX64.fullmatch(claim):
+        return claim
+    return copy.claim
 
 
 @contextlib.contextmanager

@@ -27,6 +27,7 @@ import {
   liveReply,
   MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
+  mapQuery,
   mapReply,
   markBody,
   markReply,
@@ -73,6 +74,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { seesMoney } from "../auth/money-role.js";
 import { type SignedIn, signIn, signOut } from "../auth/sign-in.js";
+import { ChangeRefusal } from "../data/changes.js";
 import type { Data, LiveRow } from "../data/index.js";
 import { trustedDate } from "../data/records.js";
 import { TASK_FILTERS, taskLines } from "../data/teams.js";
@@ -301,7 +303,9 @@ export function apiRoutes(platform: Platform, data: Data) {
   // ---------- Phase 3: the Map and the frame (api.md; migration 0015) ----------
   api.get("/brains/:slug/map", async (c) => {
     const slug = slugOf(c);
-    const map = slug === null ? null : await data.brainMap(slug);
+    const query = mapQuery.safeParse(c.req.query());
+    if (!query.success) return c.json({ error: "bad_request" }, 400);
+    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area);
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });
@@ -393,6 +397,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       path: form.get("path") ?? "",
       last_modified: Number(rawModified),
       doc_kind: form.get("doc_kind") ?? undefined,
+      replaces: form.get("replaces") ?? undefined,
     });
     if (!fields.success) return badRequest(c);
     const name = file.name.split(/[\\/]/).pop() ?? "";
@@ -412,6 +417,11 @@ export function apiRoutes(platform: Platform, data: Data) {
     const madeBy = c.get("person").id;
     if (!(await data.ensureBatch(brain.id, fields.data.batch_id, madeBy))) return badRequest(c);
     const lastModified = trustedDate(new Date(fields.data.last_modified), platform.clock.now());
+    // A new version (B10C): its old file must be in this Brain, not removed, and not under a busy set. Asked before a
+    // byte is stored, and again in the piece of work that keeps the record.
+    const replaces = fields.data.replaces;
+    if (replaces !== undefined && !(await data.changes.replacesOk(brain.id, replaces)))
+      return badRequest(c);
     const ledger = {
       batchId: fields.data.batch_id,
       name,
@@ -443,19 +453,27 @@ export function apiRoutes(platform: Platform, data: Data) {
     const fileDate = lastModified;
     if (!fileDate)
       platform.log(`upload: no usable date for "${name}" in Brain ${brain.slug}, left empty`);
-    const kept = await data.keepFile({
-      brainId: brain.id,
-      name,
-      path: path === "" ? null : path,
-      bytes: file.size,
-      sha256,
-      storageKey,
-      batchId: fields.data.batch_id,
-      fileDate,
-      docKind: fields.data.doc_kind,
-      createdBy: madeBy,
-      upload: { lastModified },
-    });
+    const kept = await data
+      .keepFile({
+        brainId: brain.id,
+        name,
+        path: path === "" ? null : path,
+        bytes: file.size,
+        sha256,
+        storageKey,
+        batchId: fields.data.batch_id,
+        fileDate,
+        docKind: fields.data.doc_kind,
+        createdBy: madeBy,
+        upload: { lastModified },
+        ...(replaces === undefined ? {} : { replaces }),
+      })
+      .catch((cause: unknown) => {
+        // The old file stopped being replaceable between the check and the keep: nothing was kept.
+        if (cause instanceof ChangeRefusal) return null;
+        throw cause;
+      });
+    if (kept === null) return badRequest(c);
     if (!kept.kept) return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     return c.json(uploadReply.parse({ id: kept.recordId, state: "received" }), 201);
   });
@@ -555,6 +573,9 @@ export function apiRoutes(platform: Platform, data: Data) {
     const path = cleanPath(body.path);
     if (path === null) return badRequest(c);
     if (brain.state === "archived") return c.json({ error: "brain_archived" }, 409);
+    // A new version (B10C): the upload row keeps `replaces` to its finish, where the set is written.
+    if (body.replaces !== undefined && !(await data.changes.replacesOk(brain.id, body.replaces)))
+      return badRequest(c);
     const madeBy = c.get("person").id;
     if (!(await data.ensureBatch(brain.id, body.batch_id, madeBy))) return badRequest(c);
     const fields = {
@@ -566,6 +587,7 @@ export function apiRoutes(platform: Platform, data: Data) {
       sha256: body.sha256,
       docKind: body.doc_kind ?? null,
       madeBy,
+      replaces: body.replaces ?? null,
       // A line that ends here has no R2 upload, and the table keeps "parts" for one that has.
       how: "one_call" as const,
     };

@@ -7,6 +7,7 @@ import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contr
 import { UPLOAD_PART_BYTES } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
+import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type BatchRow = {
@@ -188,12 +189,13 @@ type UploadRow = {
   reason: string | null;
   record_id: string | null;
   made_by: string | null;
+  replaces: string | null;
 };
 
 export type Upload = Omit<UploadRow, "bytes"> & { bytes: number };
 
 const UPLOAD_COLUMNS = `id, batch_id, name, path, bytes::text as bytes, last_modified, sha256, doc_kind, how,
-  storage_key, r2_upload_id, part_bytes, parts, state, reason, record_id, made_by`;
+  storage_key, r2_upload_id, part_bytes, parts, state, reason, record_id, made_by, replaces`;
 
 const uploadOf = (r: UploadRow): Upload => ({ ...r, bytes: Number(r.bytes) });
 
@@ -242,6 +244,8 @@ type StartedFields = {
   sha256: string | null;
   docKind: "transcript" | null;
   madeBy: string | null;
+  /** B10C: this file is a new version of that record (a parts upload keeps it to its finish). */
+  replaces?: string | null;
 };
 
 /** The id of a record of this Brain that has this hash as the server computed it, or null. */
@@ -303,9 +307,9 @@ export async function startedUpload(
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<UploadRow>(
       `insert into upload (id, brain_id, batch_id, name, path, bytes, last_modified, sha256, doc_kind, how,
-                           storage_key, r2_upload_id, part_bytes, parts, made_by)
+                           storage_key, r2_upload_id, part_bytes, parts, made_by, replaces)
        values ($1, $2, $3, $4, $5, $6::bigint, $7, $8, $9, 'parts', $10, $11, $12::int,
-               greatest(1, ceil($6::bigint::numeric / $12::int)::int), $13)
+               greatest(1, ceil($6::bigint::numeric / $12::int)::int), $13, $14)
        returning ${UPLOAD_COLUMNS}`,
       [
         id,
@@ -321,6 +325,7 @@ export async function startedUpload(
         where.r2UploadId,
         UPLOAD_PART_BYTES,
         f.madeBy,
+        f.replaces ?? null,
       ],
     );
     const row = rows[0];
@@ -388,7 +393,12 @@ export async function keepFinished(
     const u = locked[0];
     if (!u || u.state !== "sending" || u.storage_key === null)
       return { kept: false, why: "closed" };
-    const meta = { file_name: u.name };
+    // The hash the browser sent is kept as a claim for the record service to check, never as
+    // the record's own sha256.
+    const meta =
+      u.sha256 !== null && /^[0-9a-f]{64}$/.test(u.sha256)
+        ? { file_name: u.name, sha256_claim: u.sha256 }
+        : { file_name: u.name };
     const rows = await tx.query<{ id: string }>(
       `insert into record (brain_id, kind, origin, title, path, bytes, sha256, storage_key,
                            sensitivity, state, batch_id, meta, file_date, doc_kind, sorted_by,
@@ -420,6 +430,10 @@ export async function keepFinished(
       "update upload set state = 'kept', record_id = $3, ended_at = now() where brain_id = $1 and id = $2",
       [brainId, uploadId, recordId],
     );
+    // A new version (B10C): its set is written in this piece of work. If the old file cannot be replaced any more
+    // (removed, or a set is busy on it since the upload began), the file is kept as an ordinary file.
+    if (u.replaces !== null && (await replacesOk(tx, brainId, u.replaces)))
+      await startReplaceOrKeep(tx, brainId, u.replaces, recordId, u.made_by);
     return { kept: true, recordId, state: "received" };
   });
 }
@@ -526,7 +540,8 @@ export async function dropLines(
         )
       ).length > 0;
     // A seen line is this drop's own file: it takes the earlier record's state, and nothing else
-    // of it (not its id, reason, claims or waiting), so two seen lines never share an id.
+    // of it (not its id, claims or waiting), so two seen lines never share an id. It carries the
+    // reason `seen`.
     const problems = `(u.state in ('refused', 'failed', 'aborted')
                       or (u.state <> 'seen' and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
     const recordProblems = `(r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
@@ -539,7 +554,7 @@ export async function dropLines(
                   coalesce(r.doc_kind, u.doc_kind) as doc_kind,
                   case when r.id is null or u.state = 'seen' then 0 else ${CLAIMS} end as claims,
                   case when r.id is null or u.state = 'seen' then false else ${NEEDS_YOU} end as needs_you,
-                  case when u.state = 'seen' then null else coalesce(u.reason, r.meta ->> 'reason') end as reason,
+                  case when u.state = 'seen' then 'seen' else coalesce(u.reason, r.meta ->> 'reason') end as reason,
                   coalesce(r.bytes, u.bytes)::text as bytes, r.pages, r.summary,
                   u.made_at::text as made_key, u.id::text as sort_id
              from upload u

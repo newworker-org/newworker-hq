@@ -685,6 +685,13 @@ export function forView(map: MapReply, view: "our" | "their"): MapReply {
   const things = map.things.filter((t) => !hidden.has(t.section_code));
   const kept = new Set(things.map((t) => t.id));
   const ties = map.ties.filter((t) => kept.has(t.a) && kept.has(t.b));
+  // A tie that reaches a left-out thing stays when both its ends lie in areas they see: a listed
+  // end by its thing, a rest ball (`rest:<code>`) by its code, the other end by `section_code`.
+  const restTies = map.rest_ties?.filter(
+    (t) =>
+      !hidden.has(t.section_code) &&
+      (t.a.startsWith("rest:") ? !hidden.has(t.a.slice(5)) : kept.has(t.a)),
+  );
   const holes = map.holes.filter((h) => !hidden.has(h.section_code));
   const sections = map.sections.filter((s) => !hidden.has(s.code));
   return {
@@ -692,10 +699,12 @@ export function forView(map: MapReply, view: "our" | "their"): MapReply {
     sections,
     things,
     ties,
+    ...(restTies ? { rest_ties: restTies } : {}),
     holes,
     total: {
       claims: sections.reduce((s, x) => s + x.claims, 0),
-      ties: ties.length,
+      // As the service counts: every relation claim between two things they see, listed or not.
+      ties: [...ties, ...(restTies ?? [])].reduce((n, t) => n + t.n, 0),
       holes: holes.length,
     },
   };
