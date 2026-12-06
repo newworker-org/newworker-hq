@@ -67,7 +67,7 @@ The first `parser` task opens the file. Above `PAGE_RANGE_PAGES` (50) pages it w
 
 **Where a passage stands.** A passage keeps the page it starts on (`page`, from 1), the last page when it runs onto later ones (`page_last`) and where it starts in its page's text (`page_char`). A citation opens the file on `page` and finds the quote there.
 
-**Personal data (F3).** When it cuts passages, the record service marks the spans it finds (`tc_kimlik`, `iban`, `phone`, `email`, `plate`) in `passage.pii`, with offsets into the passage's `body`. A passage with a span is level 3 or more, so a share link and a room edition never get it (`data.md`, "Levels"). Where a person below level 3 is shown such a passage, the screen masks the spans. The count of passages with spans in a drop is the `pii` count of its batch.
+**Personal data (F3).** When it cuts passages, the record service marks the spans it finds (`tc_kimlik`, `iban`, `phone`, `email`, `plate`) in `passage.pii`, with offsets into the passage's `body`. A passage with a span is level 3 or more, so a share link and a room edition never get it (`data.md`, "Levels"). A passage with a span is level 3 or more, so a person below level 3 never gets it, and a share link and a room edition never do. A person at level 3 or more sees it whole, with its spans marked: the sheets send `pii` with the text (contract PR 3). A screen line about personal data says who may see it ("yalnızca 3. düzey ve üstü görür"), never that it is hidden. The count of passages with spans in a drop is the `pii` count of its batch.
 
 ## Sorting
 

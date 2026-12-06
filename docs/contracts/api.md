@@ -151,8 +151,8 @@ The v1 contracts, C2 to C12, approved by esad on 5 Dec 2026. The shapes are in `
 | Call | Success | Refusals |
 |---|---|---|
 | `GET things/:id` | `200 { thing: ThingSheet }`: the thing (name, `type_key`, the type's label, area, kind), its live bilgi by kind, its ties (the other end, the relation), the open questions of its area, and its latest report (`ReportView` or `null`) | `404` (not in this Brain). A person thing is read only at the asker's level: below level 3 the call answers `404` |
-| `GET claims/:id` | `200 { claim: ClaimSheet }`: the bilgi, its trust, when it was true, its passage (with `page`, and since contract PR 2 `page_last`) and the text around it, its source (id, title, kind), the Checker's verdict, and the marks on it | `404` |
-| `GET records/:id` | `200 { record: RecordSheet }`: title, address or path, date, kind, state, the bilgi that rest on it, and its text in pages (each page may carry `page_last` since contract PR 2). The text is read at the asker's level (`record_seen`, `data.md`) | `404` |
+| `GET claims/:id` | `200 { claim: ClaimSheet }`: the bilgi, its trust, when it was true, its passage (with `page`, and since contract PR 2 `page_last`, and since contract PR 3 `pii`: the spans of personal data, offsets into the passage's `body`) and the text around it, its source (id, title, kind), the Checker's verdict, and the marks on it. Since contract PR 3, all optional, sent by the job that next touches the sheets: `origin` (`hand` is a person's fix, shown as Elle düzeltildi, so the mark survives a reload), `replaces` (the fact this one stands in for, or null), `replaced_by` (the newest fact whose `replaces` is this one, read through `claim_replaced_by`, or null) and `about` (`{ id, name }` of the thing it is about, or null) | `404` |
+| `GET records/:id` | `200 { record: RecordSheet }`: title, address or path, date, kind, state, the bilgi that rest on it, and its text in pages (each page may carry `page_last` since contract PR 2, and `pii` since contract PR 3: the spans of personal data, offsets into that page's `text`). The text is read at the asker's level (`record_seen`, `data.md`) | `404` |
 | `POST claims/:id/replace` with `{ body, short?, true_from?, true_to? }` | `201 { claim }`: a new claim with `origin = hand` that `replaces` the old one, which becomes `superseded` (rule 2: nothing is deleted). The new claim keeps the old one's kind, area, thing and source | `400 bad_request` (empty `body`, `short` over 48 characters, `true_to` before `true_from`). `404`. A claim that is not `live` cannot be replaced: `400 bad_request`. `409 brain_archived` |
 
 ### Reports (C4)
@@ -352,6 +352,21 @@ Every shape is in `api.ts`. New error code: `409 too_late` (an undo after its 30
 - A set is applied and undone in pages of 500 lines, each page one piece of work. A fix has at most 2,000 lines.
 - A `fix` proposal is approved in Bekleyen, not on a page of its own: it is a `queue_item` of kind `approve` with `payload { change_set_id }` and `points_at.type = 'change_set'`. `POST /api/queue/:id/decide` with `approve` does what `POST changes/:id/approve` does (and `dismiss`, what `POST changes/:id/dismiss` does), in one piece of work with closing the item. A `remove_file` is applied at once by the person's own action and has no item.
 - A set is approved once and undone once. An undo is taken for 30 days after it was applied (`undo_until`); after that, `409 too_late`.
+
+## Phase 6: contract PR 3 (migrations 0024 to 0027)
+
+Contract PR 3, written by task G6. The owner's written yes: esad, 6 Dec 2026, 3:57 PM Istanbul, "ok for storage, personal data and wordings". The shapes are in `packages/contracts/src/api.ts`. Where a call belongs to a job that is not built yet, the call is fixed here so that job builds to it and needs no contract change of its own.
+
+**Rules.** The same as Phase 5.
+- Each path starts with `/api/brains/:slug/` unless it says otherwise. A Brain you may not see answers `404 not_found`. Every call can answer `401`, every write `403 cross_site` and, in an archived Brain, `409 brain_archived`. The table of each section lists only what is more.
+- Every list read is bounded and keyed, and names its index. A bad cursor or limit is `400 bad_request`.
+- Counts come from `tally_sum` (`data.md`, "Counts kept as work lands"), never from counting rows on load.
+- Fields added to a reply that already exists are optional, so a screen or a service built before this contract still parses it. Every such field names the job that sends it.
+- **New error codes** in this phase: `409 too_many_fixes` (`POST changes`, above) and, from change 20, `409 storage_full`.
+
+### Sheets and personal data (change 5)
+
+The fact sheet says who wrote it and what it replaced, and the sheets carry the spans of personal data. The new fields of `GET claims/:id` and `GET records/:id` are named in their rows (Phase 4, C3). A passage with a span is level 3 or more: a person below level 3 never gets it, and a person at level 3 or more sees it whole with its spans marked (`data.md`, "Contract PR 3").
 
 ## Later phases
 

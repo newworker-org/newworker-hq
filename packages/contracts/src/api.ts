@@ -13,6 +13,7 @@ import {
   CHANGE_SET_PAGE_LINES,
   CHANGE_SET_STATES,
   CLAIM_KINDS,
+  CLAIM_ORIGINS,
   CLAIM_STATES,
   CLAIM_TRUST,
   CLASH_DECISIONS,
@@ -507,6 +508,8 @@ export const fileLine = z.object({
 export const filesReply = z.object({ files: z.array(fileLine), next: z.string().optional() });
 
 // C3. The sheets behind a dot.
+/** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
+export const piiSpans = z.array(piiSpan).max(500);
 const claimRef = z.object({
   id,
   kind: z.enum(CLAIM_KINDS),
@@ -570,6 +573,15 @@ export const claimSheet = z.object({
     body: z.string(),
     state: z.enum(CLAIM_STATES),
     trust: z.enum(CLAIM_TRUST),
+    // Contract PR 3, change 5 (and A2): all optional, sent by the job that next touches sheets.ts.
+    /** Where the fact came from; `hand` is a person's fix, shown as "Elle düzeltildi". */
+    origin: z.enum(CLAIM_ORIGINS).optional(),
+    /** The fact this one stands in for, or null. */
+    replaces: id.nullable().optional(),
+    /** The newest fact whose `replaces` is this one (read through `claim_replaced_by`, change 6), or null. */
+    replaced_by: id.nullable().optional(),
+    /** The thing it is about, or null. */
+    about: z.object({ id, name: z.string() }).nullable().optional(),
     section_code: z.string(),
     true_from: day.nullable(),
     true_to: day.nullable(),
@@ -582,6 +594,8 @@ export const claimSheet = z.object({
         page_last: z.number().int().nullable().optional(),
         body: z.string(),
         context: z.string().nullable(),
+        /** Contract PR 3, change 5: spans of personal data, offsets into `body`. A passage with a span is level 3 or more. */
+        pii: piiSpans.optional(),
       })
       .nullable(),
     source: sourceRef.nullable(),
@@ -605,6 +619,8 @@ export const recordSheet = z.object({
         /** Contract PR 2 (0022): the last page of a passage that runs onto later pages. */
         page_last: z.number().int().nullable().optional(),
         text: z.string(),
+        /** Contract PR 3, change 5: spans of personal data, offsets into this page's `text`. */
+        pii: piiSpans.optional(),
       }),
     ),
   }),
@@ -1080,9 +1096,6 @@ export const clashDecideReply = z.object({
 
 // Drops and uploads (contract PR 2, part 5; migration 0022). docs/contracts/api.md, "Drops and uploads".
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-/** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
-export const piiSpans = z.array(piiSpan).max(500);
-
 /** A drop. The screen makes `id` (it is the `batch_id` of the files). */
 export const batchView = z.object({
   id,
