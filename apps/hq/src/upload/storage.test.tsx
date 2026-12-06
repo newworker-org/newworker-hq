@@ -205,4 +205,22 @@ describe("a Brain that is full", () => {
     expect(server.filePosts).toBe(0);
     expect(server.batchPosts).toBe(0);
   });
+
+  it("sends two files that each fit the room even when together they do not: the server decides", async () => {
+    server.used = STORAGE_ALLOWANCE_BYTES - 15;
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(server.storageCalls).toBe(1));
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    await user.upload(screen.getByLabelText("Dosya seç"), [
+      new File(["Örnek bir"], "Örnek bir.txt", { lastModified: Date.UTC(2026, 10, 3) }),
+      new File(["Örnek iki"], "Örnek iki.txt", { lastModified: Date.UTC(2026, 10, 3) }),
+    ]);
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await user.click(go);
+    await waitFor(() => expect(server.filePosts).toBe(2), { timeout: 20_000 });
+  });
 });

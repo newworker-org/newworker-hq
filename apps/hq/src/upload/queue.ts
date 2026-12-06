@@ -591,7 +591,7 @@ export function createUploadStore(options: Options = {}) {
     hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + current.hidden };
     const fresh: Item[] = [];
     let pagesSum = 0;
-    let roomLeft = room.get(slug) ?? Number.POSITIVE_INFINITY;
+    const roomNow = room.get(slug) ?? Number.POSITIVE_INFINITY;
     for (const f of current.files) {
       const rt = planRuntime.get(f.key);
       planRuntime.delete(f.key);
@@ -618,14 +618,13 @@ export function createUploadStore(options: Options = {}) {
         fresh.push({ ...base, phase: "refused", why, ...(f.detail ? { detail: f.detail } : {}) });
         continue;
       }
-      // The Brain is full (or this file does not fit in what is left): refused here, before any byte is sent.
+      // The Brain is full (or this file alone does not fit in the room as read): refused here, before any byte
+      // is sent. The room is not shared out among the files of the drop: some of them may turn out `seen` (a copy
+      // in the same drop), so a file that would fit is never refused here, and the server decides ties.
       // A file a reload stopped has begun already, so the Brain decides on it.
-      if (!rt.resume) {
-        if (f.bytes > roomLeft) {
-          fresh.push({ ...base, phase: "refused", why: "full" });
-          continue;
-        }
-        roomLeft -= f.bytes;
+      if (!rt.resume && f.bytes > roomNow) {
+        fresh.push({ ...base, phase: "refused", why: "full" });
+        continue;
       }
       const run: Runtime = {
         source: rt.source,
