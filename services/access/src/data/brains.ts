@@ -208,7 +208,12 @@ export async function brainMap(
        from ranked group by section_code`,
     [brainId, codes, perArea],
   );
-  const tied = await tx.query<{ a: string; b: string | null; section_code: string | null; n: number }>(
+  const tied = await tx.query<{
+    a: string;
+    b: string | null;
+    section_code: string | null;
+    n: number;
+  }>(
     `with ${ranked},
      pairs as (
        select x.rk <= $3 as lx, y.rk <= $3 as ly,
@@ -270,11 +275,7 @@ export async function brainMap(
 }
 
 /** The Map of the Brain with this slug, or null when there is none. */
-export async function brainMapOf(
-  tx: Tx,
-  slug: string,
-  perArea: number,
-): Promise<MapReply | null> {
+export async function brainMapOf(tx: Tx, slug: string, perArea: number): Promise<MapReply | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
   ]);
