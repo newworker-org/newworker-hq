@@ -5,12 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from archive_helpers import member_bytes
+from archive_helpers import read_all
 from ornek_archive import pii
-from ornek_archive.manifest import Manifest
-
-from record_service.reader.core import read_file
-from record_service.reader.result import ReadResult
 
 # Reader gaps found while building the key: none so far. List one here with its reason.
 KNOWN_GAPS: dict[str, str] = {}
@@ -20,28 +16,13 @@ def _even(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _reads(out: Path, manifest: Manifest, tmp: Path) -> dict[str, ReadResult]:
-    """Every file, and every ZIP member as "zip path::member"."""
-    results: dict[str, ReadResult] = {}
-    for entry in manifest.files:
-        results[entry.path] = read_file(out / entry.path, name=Path(entry.path).name)
-        for member in entry.members:
-            if member.kind == "zip":
-                continue
-            target = tmp / f"member-{len(results)}" / Path(member.path).name
-            target.parent.mkdir(parents=True)
-            target.write_bytes(member_bytes(out / entry.path, member.path))
-            results[f"{entry.path}::{member.path}"] = read_file(target, name=target.name)
-    return results
-
-
 def _reason_ok(wanted: str | None, got: str | None) -> bool:
     return got is None if wanted is None else bool(got and got.startswith(wanted))
 
 
 def test_every_file_ends_as_the_key_says(ornek_ci_archive: Any, tmp_path: Path) -> None:
     out, manifest = ornek_ci_archive
-    results = _reads(out, manifest, tmp_path)
+    results = read_all(out, manifest, tmp_path)
     wrong: list[str] = []
     for entry in manifest.files:
         wanted = entry.expect.now
@@ -75,7 +56,7 @@ def test_duplicates_share_bytes_and_the_later_path_is_seen(ornek_ci_archive: Any
 
 def test_facts_are_where_the_key_says(ornek_ci_archive: Any, tmp_path: Path) -> None:
     out, manifest = ornek_ci_archive
-    results = _reads(out, manifest, tmp_path)
+    results = read_all(out, manifest, tmp_path)
     kinds = {e.path: e.kind for e in manifest.files}
     missing: list[str] = []
     checked = 0
@@ -133,7 +114,7 @@ def test_personal_values_are_found_in_their_own_files_and_nowhere_else(
     ornek_ci_archive: Any, tmp_path: Path
 ) -> None:
     out, manifest = ornek_ci_archive
-    results = _reads(out, manifest, tmp_path)
+    results = read_all(out, manifest, tmp_path)
     listed: dict[str, set[str]] = {}
     forms: dict[str, set[str]] = {}
     for p in manifest.pii:

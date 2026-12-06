@@ -52,6 +52,7 @@ from .db import (
 from .fetching.client import Fetched, Fetcher
 from .fetching.guard import Refused
 from .r2 import R2Storage
+from .reader import personal
 from .reader.tidy import one_line
 from .reading.confine import (
     RUNNER_CAPABILITIES,
@@ -98,7 +99,7 @@ def _pages(numbers: Sequence[int]) -> str:
     return shown + (f" and {len(numbers) - 10} more" if len(numbers) > 10 else "")
 
 
-def handover_for(reading: Reading) -> str:
+def handover_for(reading: Reading, found: int = 0) -> str:
     """A short note on how the task ended, for the next worker and for the screen."""
     if reading.state == "parsed":
         pages = "1 page" if reading.pages_count == 1 else f"{reading.pages_count} pages"
@@ -108,6 +109,8 @@ def handover_for(reading: Reading) -> str:
             note += f" Pages still to recognise (OCR): {_pages(reading.slow_pages)}."
         if reading.cut:
             note += " Some of it was left out: see the record."
+        if found:
+            note += f" {found} with personal data."
         return note
     if reading.state == "needs_ocr":
         return f"No text to read yet: {reading.reason}. It waits for text recognition."
@@ -574,12 +577,19 @@ class Runner:
             await keep_text(self.storage, key, outcome.text)
         # A file kept with "passages only" (record.meta) is read into passages and starts no Reader.
         passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
+        spans = (
+            [personal.find(outcome.body(p)) for p in outcome.passages]
+            if outcome.state == "parsed"
+            else []
+        )
+        with_personal = sum(1 for found in spans if found)
         written, started = await self.data.write_reading(
             task,
             record.id,
             outcome,
             text_key=key,
-            handover=handover_for(outcome),
+            handover=handover_for(outcome, with_personal),
+            pii=spans,
             follow_ups=() if passages_only else self.follow_ups,
             extra_meta=extra,
             title=title,
@@ -594,7 +604,7 @@ class Runner:
                 ms=ms,
                 error=outcome.reason,
             )
-            self.log(f"task {task.id}: {outcome.state}. {handover_for(outcome)}")
+            self.log(f"task {task.id}: {outcome.state}. {handover_for(outcome, with_personal)}")
             for worker in started:
                 await self.data.add_step(
                     task, kind="action", verb="queued", target=worker, state="ok"
