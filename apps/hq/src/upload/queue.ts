@@ -22,6 +22,7 @@ import { ApiFailure, api, type FailureCode, failureCode } from "../api/client.js
 import type { Picked } from "./collect.js";
 import { hashSource } from "./hashing.js";
 import { type Source, sliceOf } from "./source.js";
+import { check, readZip, type ZipMember } from "./zip.js";
 
 type FileLine = z.infer<typeof fileLine>;
 
@@ -244,7 +245,7 @@ export function createUploadStore(options: Options = {}) {
     changedAt = Date.now();
     stalled = false;
     hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + hiddenNow };
-    const entries = await expand(picked.map(toEntry));
+    const entries = await expand(slug, picked.map(toEntry));
     const stopped = saved();
     const fresh: Item[] = [];
     const forgotten = new Set<string>();
@@ -333,9 +334,72 @@ export function createUploadStore(options: Options = {}) {
     pump();
   }
 
-  /** Placeholder for the ZIP step: a drop's entries as they are. */
-  async function expand(entries: Entry[]): Promise<Entry[]> {
-    return entries;
+  /**
+   * A dropped ZIP is opened in the browser: each member becomes a file of the drop, its path the ZIP's own
+   * path, the ZIP's name and the member's folder. A member that cannot be opened is listed, with its reason.
+   * A ZIP that cannot be read at all goes as the file it is.
+   */
+  async function expand(slug: string, entries: Entry[]): Promise<Entry[]> {
+    const out: Entry[] = [];
+    for (const e of entries) {
+      if (e.refused || !/\.zip$/i.test(e.name) || !e.file) {
+        out.push(e);
+        continue;
+      }
+      let members: ZipMember[];
+      try {
+        members = await readZip(e.file);
+      } catch {
+        out.push(e);
+        continue;
+      }
+      const zip = e.file;
+      for (const m of members) {
+        const clean = m.name.replace(/\\/g, "/");
+        if (clean.endsWith("/")) continue; // a folder
+        const parts = clean.split("/").filter((p) => p !== "" && p !== ".");
+        const leaf = parts.at(-1) ?? clean;
+        const why = check(m);
+        // A hidden name is left out, as it is for any dropped folder (an unsafe path is listed, below).
+        if (why === null && parts.some((p) => p.startsWith("."))) {
+          hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + 1 };
+          continue;
+        }
+        const folder = [e.path, e.name, ...parts.slice(0, -1)].filter((p) => p !== "").join("/");
+        const base = {
+          name: leaf,
+          path: folder,
+          size: m.size,
+          lastModified: m.modified,
+          file: null,
+        };
+        if (why !== null) {
+          out.push({
+            ...base,
+            source: { kind: "blob", blob: new Blob([]) },
+            refused: { why: "not_opened", detail: why },
+          });
+        } else if (m.method === 0) {
+          out.push({
+            ...base,
+            source: { kind: "blob", blob: zip.slice(m.start, m.start + m.size) },
+          });
+        } else {
+          out.push({
+            ...base,
+            source: {
+              kind: "deflate",
+              zip,
+              start: m.start,
+              compressed: m.compressed,
+              size: m.size,
+              crc: m.crc,
+            },
+          });
+        }
+      }
+    }
+    return out;
   }
 
   // ---------- hashing, and asking which files the Brain has ----------
