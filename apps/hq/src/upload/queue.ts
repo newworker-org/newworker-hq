@@ -84,6 +84,10 @@ export type Item = {
   line?: FileLine;
   /** A file in parts: how many parts the Brain holds, of how many. */
   parts?: { done: number; total: number };
+  /** The file goes in parts and its upload is being opened or is open: Durdur can reach it from the start. */
+  inParts?: boolean;
+  /** The finish call is out: Durdur has nothing left to stop. */
+  finishing?: boolean;
 };
 
 /** A file the Brain has taken and no longer moves: it is read, or it waits for a person or is left out. */
@@ -102,13 +106,16 @@ export const moving = (item: Item): boolean =>
   (item.phase === "kept" && !atRest(item.line));
 
 /**
- * A file Durdur can stop: still hashing or waiting, or in parts. A one-call send in flight, a finish in
- * flight and a file the Brain already holds are let go on (Kaldır is how a kept file leaves).
+ * A file Durdur can stop: still hashing or waiting, or in parts (its upload still being opened too). A
+ * one-call send in flight, a finish in flight and a file the Brain already holds are let go on (Kaldır is
+ * how a kept file leaves).
  */
 export const stoppable = (item: Item): boolean =>
   item.phase === "hashing" ||
   item.phase === "waiting" ||
-  (item.phase === "sending" && item.parts !== undefined);
+  (item.phase === "sending" &&
+    item.finishing !== true &&
+    (item.parts !== undefined || item.inParts === true));
 
 /** A file date the Brain will not believe (the same rule as the access service: 1980 to a day from now). */
 const doubted = (at: number): boolean =>
@@ -125,6 +132,8 @@ type Saved = {
   lastModified: number;
   sha256: string;
   at: number;
+  /** Durdur was pressed and the abort has not been answered yet: it is sent again, never resumed. */
+  halted?: true;
 };
 const STORE_KEY = "hq.uploads.v1";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -229,6 +238,8 @@ export function createUploadStore(options: Options = {}) {
   let plans: Record<string, PlanState> = {};
   let made: Record<string, string> = {};
   let nothing: Record<string, string> = {};
+  /** The files a reload stopped that a pick carries on, by slug: they give the line "Devam ediyor". */
+  const resumedKeys = new Map<string, string[]>();
   /** Picks of a Brain whose ZIPs are still being opened: the plan is not ready while there is one. */
   const opening = new Map<string, number>();
   const isOpening = (slug: string) => (opening.get(slug) ?? 0) > 0;
@@ -253,8 +264,30 @@ export function createUploadStore(options: Options = {}) {
   const oneCall_ = () => opt.oneCallBytes ?? MAX_UPLOAD_BYTES;
 
   const anyMoving = () => !stalled && items.some(moving);
+  /** `nothing`, with "Devam ediyor: N dosya." for each Brain whose resumed files are still being sent. */
+  const said = (): Record<string, string> => {
+    const out = { ...nothing };
+    for (const [slug, keys] of resumedKeys) {
+      const going = keys.filter((k) => {
+        const p = itemOf(k)?.phase;
+        return p === "hashing" || p === "waiting" || p === "sending";
+      }).length;
+      if (going > 0) out[slug] = `Devam ediyor: ${going.toLocaleString("tr-TR")} dosya.`;
+      else resumedKeys.delete(slug);
+    }
+    return out;
+  };
   const emit = () => {
-    snapshot = { items, hidden, stalled, anyMoving: anyMoving(), counts, plans, made, nothing };
+    snapshot = {
+      items,
+      hidden,
+      stalled,
+      anyMoving: anyMoving(),
+      counts,
+      plans,
+      made,
+      nothing: said(),
+    };
     for (const l of listeners) l();
     startPolling();
   };
@@ -273,8 +306,32 @@ export function createUploadStore(options: Options = {}) {
     if (uploadId !== undefined) writeSaved(saved().filter((x) => x.uploadId !== uploadId));
   };
 
-  // After a reload the open uploads are listed as stopped, to be picked again.
+  /**
+   * Closes an open upload on the Brain. The saved entry stays, marked halted, until the Brain answers (200,
+   * 404 or 409), so an abort lost to a dropped line, a reload or a closed tab is sent again when the line
+   * returns or on the next visit.
+   */
+  function abortOpen(slug: string, uploadId: string) {
+    writeSaved(saved().map((x) => (x.uploadId === uploadId ? { ...x, halted: true as const } : x)));
+    void (async () => {
+      try {
+        await retrying(() => api.abortUpload(slug, uploadId, { keepalive: true }));
+        forget(uploadId);
+      } catch (cause) {
+        if (cause instanceof ApiFailure && (cause.status === 404 || cause.status === 409)) {
+          forget(uploadId);
+        }
+      }
+    })();
+  }
+
+  // After a reload the open uploads are listed as stopped, to be picked again. One whose abort was never
+  // answered is aborted again instead: it is never offered for a resume.
   for (const s of saved()) {
+    if (s.halted) {
+      queueMicrotask(() => abortOpen(s.slug, s.uploadId));
+      continue;
+    }
     items.push({
       key: `s${++counter}`,
       slug: s.slug,
@@ -348,7 +405,7 @@ export function createUploadStore(options: Options = {}) {
     }
     const current = plans[slug];
     if (!current) return; // the person said "Vazgeç" while the ZIPs were opened
-    const stopped = saved();
+    const stopped = saved().filter((x) => !x.halted);
     const taken = new Set<string>();
     for (const e of entries) {
       const key = `p${++counter}`;
@@ -627,8 +684,14 @@ export function createUploadStore(options: Options = {}) {
         ),
       );
     }
-    if (resumed > 0) {
-      nothing = { ...nothing, [slug]: `Devam ediyor: ${resumed.toLocaleString("tr-TR")} dosya.` };
+    // Files a reload stopped say "Devam ediyor" while they go (see `said`), and only when no new file goes
+    // with them; the line leaves when the last one is sent.
+    const goingOn = fresh.filter((i) => runtime.has(i.key) && i.batch !== batch).map((i) => i.key);
+    if (resumed > 0 && toSend.length === 0) resumedKeys.set(slug, goingOn);
+    else resumedKeys.delete(slug);
+    if (resumed > 0 && toSend.length === 0) {
+      const { [slug]: _gone, ...left } = nothing;
+      nothing = left;
     } else if (toSend.length === 0) {
       nothing = { ...nothing, [slug]: nothingWords(current.files) };
     } else if (nothing[slug] !== undefined) {
@@ -752,6 +815,8 @@ export function createUploadStore(options: Options = {}) {
         const rt = runtime.get(item.key) as Runtime;
         try {
           const sha256 = await hashSource(rt.source);
+          // Durdur came while it was being hashed: the hash is not used, and the Brain is not asked.
+          if (itemOf(item.key)?.phase !== "hashing") continue;
           rt.sha256 = sha256;
           const list = pendingSeen.get(item.slug) ?? [];
           list.push({ key: item.key, sha256 });
@@ -820,7 +885,7 @@ export function createUploadStore(options: Options = {}) {
     else {
       // The file stays in the queue, so TEKRAR DENE can send it again (its parts go on from where they are).
       if (rt) rt.stage = "idle";
-      patch(key, { phase: "failed", code });
+      patch(key, { phase: "failed", code, finishing: false });
     }
   }
 
@@ -838,7 +903,7 @@ export function createUploadStore(options: Options = {}) {
         // every other file go in one call.
         const big = rt.resume || item.bytes > oneCall_();
         rt.stage = big ? "starting" : "idle";
-        patch(item.key, { phase: "sending" });
+        patch(item.key, big ? { phase: "sending", inParts: true } : { phase: "sending" });
         return { key: item.key, run: () => (big ? startParts(item.key) : oneCall(item.key)) };
       }
       if (item.phase === "sending" && rt.stage === "parts") {
@@ -849,6 +914,7 @@ export function createUploadStore(options: Options = {}) {
         }
         if (rt.out === 0) {
           rt.stage = "finishing";
+          patch(item.key, { finishing: true });
           return { key: item.key, run: () => finish(item.key) };
         }
       }
@@ -897,6 +963,8 @@ export function createUploadStore(options: Options = {}) {
     const rt = runtime.get(key);
     if (!item || !rt) return;
     if (!(await ready(item.batch))) return;
+    // Durdur came while the drop's row was being made.
+    if (runtime.get(key) !== rt) return;
     if (rt.resume && rt.uploadId) {
       // After a reload: what does the Brain still hold of it?
       try {
@@ -944,9 +1012,23 @@ export function createUploadStore(options: Options = {}) {
       }),
     );
     if (runtime.get(key) !== rt) {
-      // Durdur came while the upload was being opened: close it again.
-      if (!("skipped" in started))
-        void api.abortUpload(item.slug, started.upload.id).catch(() => {});
+      // Durdur came while the upload was being opened: close it again. It is kept, marked halted, until the
+      // Brain has answered, so a lost abort is sent again.
+      if (!("skipped" in started)) {
+        save({
+          slug: item.slug,
+          uploadId: started.upload.id,
+          batch: item.batch,
+          name: item.name,
+          path: item.path,
+          size: item.bytes,
+          lastModified: rt.lastModified,
+          sha256: rt.sha256 as string,
+          at: Date.now(),
+          halted: true,
+        });
+        abortOpen(item.slug, started.upload.id);
+      }
       return;
     }
     if ("skipped" in started) {
@@ -1013,7 +1095,7 @@ export function createUploadStore(options: Options = {}) {
         rt.queue = cause.missing ?? [];
         for (const n of rt.queue) rt.done.delete(n);
         rt.stage = "parts";
-        patch(key, { parts: { done: rt.done.size, total: rt.total ?? 1 } });
+        patch(key, { finishing: false, parts: { done: rt.done.size, total: rt.total ?? 1 } });
         return;
       }
       throw cause;
@@ -1031,6 +1113,7 @@ export function createUploadStore(options: Options = {}) {
     patch(key, {
       phase: rt.sha256 === undefined && !rt.resume ? "hashing" : "waiting",
       code: undefined,
+      finishing: false,
     });
     void hashLoop();
     pump();
@@ -1054,11 +1137,9 @@ export function createUploadStore(options: Options = {}) {
       // A finish call in flight is let go on.
       if (rt?.stage === "finishing") continue;
       runtime.delete(i.key);
-      if (rt?.uploadId !== undefined) {
-        forget(rt.uploadId);
-        void api.abortUpload(slug, rt.uploadId).catch(() => {});
-      }
-      patch(i.key, { phase: "halted", parts: undefined });
+      // The abort is kept until the Brain answers, so one lost on the way is sent again.
+      if (rt?.uploadId !== undefined) abortOpen(slug, rt.uploadId);
+      patch(i.key, { phase: "halted", parts: undefined, inParts: false });
     }
     pump();
   }
@@ -1077,7 +1158,7 @@ export function createUploadStore(options: Options = {}) {
       // A line that stood for a stopped upload is let go: its parts are thrown away.
       const s =
         i.phase === "stopped"
-          ? saved().find((x) => x.slug === slug && x.name === i.name && x.size === i.bytes)
+          ? saved().find((x) => !x.halted && x.slug === slug && x.name === i.name && x.size === i.bytes)
           : undefined;
       const uploadId = s?.uploadId ?? (i.phase === "failed" ? rt?.uploadId : undefined);
       if (uploadId) {
@@ -1200,6 +1281,7 @@ export function createUploadStore(options: Options = {}) {
       plans = {};
       made = {};
       nothing = {};
+      resumedKeys.clear();
       opening.clear();
       planRuntime.clear();
       stalled = false;
