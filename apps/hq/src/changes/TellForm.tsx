@@ -170,11 +170,7 @@ export function TellForm({
 
   if (waiting) {
     return (
-      <section
-        ref={root}
-        aria-label={TELL.title}
-        className="grid gap-3 border border-grey-3 p-3"
-      >
+      <section ref={root} aria-label={TELL.title} className="grid gap-3 border border-grey-3 p-3">
         {ready && mineId !== null ? (
           <ChangeCard slug={slug} id={mineId} />
         ) : (

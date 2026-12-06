@@ -165,7 +165,7 @@ export const FILE = {
   pickFile: "Yeni dosya",
   send: "Gönder",
   sending: "Gönderiliyor",
-  tooBig: "50 MB'den büyük dosyada Yeni sürüm henüz yok.",
+  tooBig: "2 GB'den büyük dosya gönderilemez.",
   reading: "Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer.",
   seen: "Bu dosya Beyinde zaten var; yeni sürüm olarak eklenmedi.",
   ordinary:

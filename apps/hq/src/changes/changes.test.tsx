@@ -691,21 +691,92 @@ describe("the file actions", () => {
     fireEvent.change(screen.getByLabelText("Yeni dosya"), { target: { files: [file] } });
   };
 
-  it("Yeni sürüm refuses a file over 50 MB before any call", async () => {
+  it("Yeni sürüm refuses a file over 2 GB before any call", async () => {
     const { user, calls } = show(target, {});
     const big = new File(["x"], "Örnek büyük.pdf");
-    Object.defineProperty(big, "size", { value: 50 * 1024 * 1024 + 1 });
+    Object.defineProperty(big, "size", { value: 2 * 1024 * 1024 * 1024 + 1 });
     await choose(user, big);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "50 MB'den büyük dosyada Yeni sürüm henüz yok.",
+      "2 GB'den büyük dosya gönderilemez.",
     );
     await user.click(screen.getByRole("button", { name: "Gönder" }));
     expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
   });
 
+  it("Yeni sürüm sends a file over 50 MB in parts with `replaces`, then finishes", async () => {
+    const NEW = uuid(410);
+    const UP = uuid(411);
+    const view = (state: string, done: number[]) => ({
+      upload: {
+        id: UP,
+        batch_id: uuid(412),
+        name: "Örnek büyük.pdf",
+        bytes: 60 * 1024 * 1024,
+        state,
+        reason: null,
+        part_bytes: 32 * 1024 * 1024,
+        parts: 2,
+        done,
+        record_id: null,
+      },
+    });
+    const { user, calls } = show(target, {
+      [`POST ${base}/uploads`]: [201, view("sending", [])],
+      [`PUT ${base}/uploads/${UP}/parts/1`]: [200, { n: 1, bytes: 1 }],
+      [`PUT ${base}/uploads/${UP}/parts/2`]: [200, { n: 2, bytes: 1 }],
+      [`POST ${base}/uploads/${UP}/finish`]: [201, { id: NEW, state: "received" }],
+      [`GET ${base}/changes?limit=50`]: [
+        200,
+        changesReply.parse({
+          sets: [set({ kind: "replace_file", record_id: FILE, new_record_id: NEW, lines: 0 })],
+        }),
+      ],
+    });
+    const big = new File(["Örnek"], "Örnek büyük.pdf");
+    Object.defineProperty(big, "size", { value: 60 * 1024 * 1024 });
+    await choose(user, big);
+    await user.click(screen.getByRole("button", { name: /^Gönder/ }));
+    expect(
+      await screen.findByText("Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer."),
+    ).toBeTruthy();
+    expect(
+      (calls.find((c) => c.call === `POST ${base}/uploads`)?.body as { replaces?: string })
+        .replaces,
+    ).toBe(FILE);
+    expect(calls.filter((c) => c.call.startsWith("PUT")).length).toBe(2);
+    expect(calls.filter((c) => c.call === `POST ${base}/files`)).toHaveLength(0);
+  });
+
+  it("after a lost reply it looks for the set before saying anything, and a retry that finds the file says it is being read", async () => {
+    const lost = `POST ${base}/files`;
+    const mine = set({ kind: "replace_file", record_id: FILE, new_record_id: uuid(420), lines: 0 });
+    mine.made_at = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    const lostReply = show(target, {
+      [lost]: () => {
+        throw new TypeError("network");
+      },
+      [`GET ${base}/changes?limit=50`]: [200, changesReply.parse({ sets: [mine] })],
+    });
+    await choose(lostReply.user, new File(["Örnek"], "Örnek yeni.pdf"));
+    await lostReply.user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(
+      await screen.findByText("Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer."),
+    ).toBeTruthy();
+    document.body.replaceChildren();
+    const seen = show(target, {
+      [lost]: [200, { skipped: "seen", record_id: uuid(420) }],
+      [`GET ${base}/changes?limit=50`]: [200, changesReply.parse({ sets: [mine] })],
+    });
+    await choose(seen.user, new File(["Örnek"], "Örnek yeni.pdf"));
+    await seen.user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(
+      await screen.findByText("Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer."),
+    ).toBeTruthy();
+  });
+
   it("Yeni sürüm sends the file with `replaces` and says it is being read", async () => {
     const NEW = uuid(401);
-    const sets = `GET ${base}/changes?limit=10`;
+    const sets = `GET ${base}/changes?limit=50`;
     const { user, calls } = show(target, {
       [`POST ${base}/files`]: [201, { id: NEW, state: "received" }],
       [sets]: [
@@ -735,7 +806,7 @@ describe("the file actions", () => {
   it("says in plain words when the new file was kept as an ordinary file (no set names it)", async () => {
     const { user } = show(target, {
       [`POST ${base}/files`]: [201, { id: uuid(402), state: "received" }],
-      [`GET ${base}/changes?limit=10`]: [200, { sets: [] }],
+      [`GET ${base}/changes?limit=50`]: [200, { sets: [] }],
     });
     await choose(user, new File(["Örnek"], "Örnek yeni.pdf"));
     await user.click(screen.getByRole("button", { name: "Gönder" }));

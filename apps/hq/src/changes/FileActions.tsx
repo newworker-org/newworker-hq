@@ -2,7 +2,7 @@
 // Yeniden ayır, Yeni sürüm, Kaldır, and the Brain's Değişiklikler. A verb opens its own small form under the line.
 // Esc lets go of the form first, then of the list. Props `{ slug, recordId, title }`; B2b mounts it too.
 
-import { MAX_UPLOAD_BYTES } from "@hq/contracts";
+import { MAX_FILE_BYTES, MAX_UPLOAD_BYTES } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
@@ -10,6 +10,7 @@ import { brainQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { refreshAfterChange } from "./after.js";
+import { type Parts, replaceInParts } from "./bigUpload.js";
 import { FILE, W } from "./words.js";
 
 type Mode = "resort" | "replace" | "remove" | null;
@@ -35,6 +36,7 @@ export function FileActions({
   const [area, setArea] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [parts, setParts] = useState<string | null>(null);
   const [done, setDone] = useState<{ text: string; change?: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const sent = useRef(false);
@@ -87,39 +89,80 @@ export function FileActions({
       setMode(null);
       setDone({ text: FILE.removed, change: reply.change_set_id });
     });
+  /** The replace_file set of this file that was made since the press (a minute of grace for the clocks). */
+  const madeSince = async (pressed: number, newId?: string) => {
+    const list = await api.changes(slug, { limit: 50 });
+    return list.sets.some((s) =>
+      newId !== undefined
+        ? s.kind === "replace_file" && s.new_record_id === newId
+        : s.kind === "replace_file" &&
+          s.record_id === recordId &&
+          Date.parse(s.made_at) >= pressed - 60_000,
+    );
+  };
   const replace = () => {
     if (file === null) return setProblem(FILE.noFile);
-    // Over 50 MB the one-call upload cannot take it: said before any call.
-    if (file.size > MAX_UPLOAD_BYTES) return setProblem(FILE.tooBig);
+    // Over the limit of one file: said before any call.
+    if (file.size > MAX_FILE_BYTES) return setProblem(FILE.tooBig);
     const chosen = file;
+    const pressed = Date.now();
     void run(async () => {
-      const form = new FormData();
-      form.set("file", chosen, chosen.name);
-      form.set("batch_id", crypto.randomUUID());
-      form.set("path", "");
-      form.set("last_modified", String(chosen.lastModified));
-      form.set("replaces", recordId);
-      let reply: Awaited<ReturnType<typeof api.upload>>;
+      let reply: Parts | Awaited<ReturnType<typeof api.upload>>;
       try {
-        reply = await api.upload(slug, form);
+        if (chosen.size > MAX_UPLOAD_BYTES) {
+          reply = await replaceInParts(slug, recordId, chosen, (n, of) => setParts(`${n} / ${of}`));
+        } else {
+          const form = new FormData();
+          form.set("file", chosen, chosen.name);
+          form.set("batch_id", crypto.randomUUID());
+          form.set("path", "");
+          form.set("last_modified", String(chosen.lastModified));
+          form.set("replaces", recordId);
+          reply = await api.upload(slug, form);
+        }
       } catch (error) {
         if (failureCode(error) === "bad_request") {
           sent.current = false;
           setBusy(false);
+          setParts(null);
           return setProblem(FILE.cannot);
         }
+        // A lost reply: the file may be kept and its set written. Look before offering another try.
+        if (failureCode(error) === "no_answer") {
+          let found = false;
+          try {
+            found = await madeSince(pressed);
+          } catch {
+            found = false;
+          }
+          if (found) {
+            setParts(null);
+            setMode(null);
+            setFile(null);
+            return setDone({ text: FILE.reading });
+          }
+        }
+        setParts(null);
         throw error;
       }
+      setParts(null);
       setMode(null);
       setFile(null);
-      if ("skipped" in reply) return setDone({ text: FILE.seen });
+      if ("skipped" in reply) {
+        // The Brain had this file: was it kept as the new version meanwhile (a first try whose reply was lost)?
+        let found = false;
+        try {
+          found = await madeSince(pressed);
+        } catch {
+          found = false;
+        }
+        return setDone({ text: found ? FILE.reading : FILE.seen });
+      }
       // The reply does not say whether the set was made: a file whose old one could not be replaced any more is
       // kept as an ordinary file. The list tells: the set that names the new file is there, or it is not.
-      const newId = reply.id;
       let kept: boolean | null = null;
       try {
-        const sets = await api.changes(slug, { limit: 10 });
-        kept = sets.sets.some((s) => s.kind === "replace_file" && s.new_record_id === newId);
+        kept = await madeSince(pressed, reply.id);
       } catch {
         kept = null;
       }
@@ -235,12 +278,16 @@ export function FileActions({
               onChange={(e) => {
                 const next = e.target.files?.[0] ?? null;
                 setFile(next);
-                setProblem(next !== null && next.size > MAX_UPLOAD_BYTES ? FILE.tooBig : null);
+                setProblem(next !== null && next.size > MAX_FILE_BYTES ? FILE.tooBig : null);
               }}
               className={field}
             />
           </label>
-          <Buttons go={busy ? FILE.sending : FILE.send} busy={busy} onCancel={letGo} />
+          <Buttons
+            go={busy ? (parts === null ? FILE.sending : `${FILE.sending} ${parts}`) : FILE.send}
+            busy={busy}
+            onCancel={letGo}
+          />
         </form>
       )}
       {mode === "remove" && (
