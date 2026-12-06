@@ -143,4 +143,39 @@ describe("the preflight's frame", () => {
       expect(el.className, el.tagName).toContain("min-w-0");
     }
   });
+
+  it("keeps only the status sentence in the head: the notes and estimates scroll with the list", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 200 })),
+    );
+    const held: PlanFile[] = [
+      { ...files[0], key: "n1", name: "Örnek gizli.pdf", verdict: "never" } as PlanFile,
+      { ...files[1], key: "o1", out: true } as PlanFile,
+      ...files.slice(2),
+    ];
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Preflight
+          plan={{ ...plan, files: held, hidden: 3 }}
+          rates={rates}
+          onStart={() => {}}
+          onCancel={() => {}}
+          onTakeOut={() => {}}
+          onTakeOutFolder={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    const root = container.querySelector("[data-preflight]") as HTMLElement;
+    const head = root.querySelector('[data-part="head"]') as HTMLElement;
+    const list = root.querySelector('[data-part="list"]') as HTMLElement;
+    expect(head.querySelectorAll("p")).toHaveLength(1);
+    expect(head.getAttribute("class")).toContain("flex-none");
+    expect(await screen.findByText(/Tahmini süre/)).toBeTruthy();
+    for (const text of [/Tahmini süre/, /dosya çıkarıldı\./, /gizli dosya atlandı\./]) {
+      const line = screen.getByText(text);
+      expect(list.contains(line)).toBe(true);
+      expect(head.contains(line)).toBe(false);
+    }
+  });
 });

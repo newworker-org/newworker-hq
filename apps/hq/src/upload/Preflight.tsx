@@ -138,15 +138,15 @@ export function Preflight({
             Hazırlanıyor: {num(plan.done)} / {num(plan.of)} dosya
           </p>
         )}
-        {ready && heldBack(t) !== null && <p className="leading-normal">{heldBack(t)}</p>}
-        {ready && <Estimates pages={t.pages} rates={rates} />}
-        {t.out > 0 && <p className="text-grey-5">{num(t.out)} dosya çıkarıldı.</p>}
-        {plan.hidden > 0 && <p className="text-grey-5">{num(plan.hidden)} gizli dosya atlandı.</p>}
       </div>
       <div
         data-part="list"
         className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto px-3 py-3"
       >
+        {ready && heldBack(t) !== null && <p className="leading-normal">{heldBack(t)}</p>}
+        {ready && <Estimates pages={t.pages} rates={rates} />}
+        {t.out > 0 && <p className="text-grey-5">{num(t.out)} dosya çıkarıldı.</p>}
+        {plan.hidden > 0 && <p className="text-grey-5">{num(plan.hidden)} gizli dosya atlandı.</p>}
         {top.length > 0 && (
           <ul aria-label="Klasörler" className="min-w-0 border-t border-grey-2">
             {top.slice(0, 5).map((f) => (
