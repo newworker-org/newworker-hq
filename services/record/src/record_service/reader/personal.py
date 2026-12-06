@@ -6,6 +6,10 @@ structure of the numbering plan). No finder holds a list of real banks, operator
 provinces or domains. Pure code: no database, no network. Offsets are character offsets into
 the text given (start included, end not), which is how `passage.pii` stores them.
 
+Separators: a line break may sit inside an IBAN's groups or between a phone number's digit
+groups (a wrapped line in a PDF), never inside a T.C. number or a plate, never after a phone's
+trunk 0 and never between a number and the letters after it.
+
 Every pattern runs in linear time: only bounded repeats, no nested quantifiers.
 """
 
@@ -30,14 +34,29 @@ class Span:
 
 # --- IBAN: two letters, two digits, 11 to 30 more, compact or in groups of 4 ----------------
 
-_IBAN = re.compile(r"(?<![0-9A-Za-z])[A-Z]{2}[0-9]{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?")
-_TR_IBAN_LENGTH = 26  # the IBAN registry's length for Turkey: a format, not a bank
+_IBAN = re.compile(r"(?<![^\W_])[A-Z]{2}[0-9]{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?")
+
+# IBAN length by country code, from the SWIFT IBAN Registry (the "IBAN Registry" release current
+# in 2024, as read on 6 Dec 2026). A public standard of formats: no banks, no bank codes.
+_IBAN_LENGTH = dict(
+    (code, int(n))
+    for code, n in (
+        item.split(":")
+        for item in (
+            "AD:24 AE:23 AL:28 AT:20 AZ:28 BA:20 BE:16 BG:22 BH:22 BI:27 BR:29 BY:28 CH:21 CR:22 "
+            "CY:28 CZ:24 DE:22 DJ:27 DK:18 DO:28 EE:20 EG:29 ES:24 FI:18 FK:18 FO:18 FR:27 GB:22 "
+            "GE:22 GI:23 GL:18 GR:27 GT:28 HR:21 HU:28 IE:22 IL:23 IQ:23 IS:26 IT:27 JO:30 KW:30 "
+            "KZ:20 LB:28 LC:32 LI:21 LT:20 LU:20 LV:21 LY:25 MC:27 MD:24 ME:22 MK:19 MN:20 MR:27 "
+            "MT:31 MU:30 NI:28 NL:18 NO:15 OM:23 PK:24 PL:28 PS:29 PT:25 QA:29 RO:24 RS:22 RU:33 "
+            "SA:24 SC:31 SD:18 SE:24 SI:19 SK:24 SM:27 SO:23 ST:25 SV:28 TL:23 TN:24 TR:26 UA:29 "
+            "VA:22 VG:24 XK:20 YE:30"
+        ).split()
+    )
+)
 
 
 def _iban_ok(compact: str) -> bool:
-    if not 15 <= len(compact) <= 34:
-        return False
-    if compact.startswith("TR") and len(compact) != _TR_IBAN_LENGTH:
+    if _IBAN_LENGTH.get(compact[:2]) != len(compact):
         return False
     moved = compact[4:] + compact[:4]
     return int("".join(str(int(c, 36)) for c in moved)) % 97 == 1
@@ -45,23 +64,21 @@ def _iban_ok(compact: str) -> bool:
 
 def _iban_spans(body: str) -> list[Span]:
     found: list[Span] = []
-    at = 0
-    for m in _IBAN.finditer(body):
-        if m.start() < at:
-            continue
+    pos = 0
+    while m := _IBAN.search(body, pos):
         text = m.group()
         # A following capital word can join the match: try it shorter, by whole trailing
         # groups, down to 15 characters.
         ends = [i for i in range(len(text) - 1, 0, -1) if text[i].isspace()]
+        pos = m.start() + 1  # on failure, every later start is tried too
         for cut in [len(text), *ends]:
-            candidate = text[:cut]
-            compact = "".join(candidate.split())
+            compact = "".join(text[:cut].split())
             if len(compact) < 15:
                 break
             after = body[m.start() + cut : m.start() + cut + 1]
             if (after == "" or not after.isalnum()) and _iban_ok(compact):
                 found.append(Span("iban", m.start(), m.start() + cut))
-                at = m.start() + cut
+                pos = m.start() + cut
                 break
     return found
 
@@ -69,7 +86,7 @@ def _iban_spans(body: str) -> list[Span]:
 # --- T.C. kimlik no: 11 digits, two check digits ---------------------------------------------
 
 _TC = re.compile(
-    r"(?<![0-9A-Za-z+])(?:[1-9][0-9]{10}|[1-9][0-9]{2}\s[0-9]{3}\s[0-9]{3}\s[0-9]{2})(?![0-9])"
+    r"(?<![^\W_]|\+)(?:[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2})(?![0-9])"
 )
 
 
@@ -90,9 +107,9 @@ def _tc_spans(body: str) -> list[Span]:
 # --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------
 
 _PHONE = re.compile(
-    r"(?<![0-9A-Za-z+])"
+    r"(?<![^\W_]|\+)"
     r"(?:\(0(?P<a1>[2-5][0-9]{2})\)"
-    r"|(?:\+90|0090|0)[\s.-]?(?:\((?P<a2>[2-5][0-9]{2})\)|(?P<a3>[2-5][0-9]{2})))"
+    r"|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?(?:\((?P<a2>[2-5][0-9]{2})\)|(?P<a3>[2-5][0-9]{2})))"
     r"[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])"
 )
 
@@ -139,12 +156,15 @@ def _email_spans(body: str) -> list[Span]:
 # --- Plate: province 01 to 81, then one of the six legal letter-and-digit shapes ---------------
 
 _PLATE = re.compile(
-    r"(?<!\w)(?:0[1-9]|[1-7][0-9]|8[01])\s"
-    r"(?:(?P<l1>[A-Z])\s?[0-9]{4,5}|(?P<l2>[A-Z]{2})\s?[0-9]{3,4}|(?P<l3>[A-Z]{3})\s?[0-9]{2,3})"
+    r"(?<!\w)(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n]"
+    r"(?:(?P<l1>[A-Z])[^\S\r\n]?[0-9]{4,5}|(?P<l2>[A-Z]{2})[^\S\r\n]?[0-9]{3,4}|(?P<l3>[A-Z]{3})[^\S\r\n]?[0-9]{2,3})"
     r"(?!\w)"
 )
 # Words that are never on a plate: units and currencies. Not a list of plates or provinces.
-_NOT_A_PLATE = frozenset({"TL", "KG", "KM", "CM", "MM", "LT", "GR", "USD", "EUR", "ADT"})
+_NOT_A_PLATE = frozenset(
+    "TL TRY YTL USD EUR GBP KDV ADT AY GB MB TB KB KG KM CM MM LT GR KW KWH HP FT ML MT TON PCS "
+    "SET ADET".split()
+)
 
 
 def _plate_spans(body: str) -> list[Span]:

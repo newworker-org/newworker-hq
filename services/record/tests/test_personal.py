@@ -252,3 +252,40 @@ def test_the_finders_agree_with_the_checks_of_the_archive() -> None:
         decoy_phone = p0.decoy_phone(rng)
         assert not p0.phone_valid(decoy_phone)
         assert texts(f"Örnek {decoy_phone} bitti") == [], decoy_phone
+
+
+def test_an_iban_after_a_shape_like_token_or_after_another_iban_is_found() -> None:
+    value = grouped(TR_IBAN)
+    assert texts("Ref AB12 " + value) == [("iban", value)]
+    assert texts("Ref KT01 " + TR_IBAN) == [("iban", TR_IBAN)]
+    es, pl = grouped(iban("ES", "0" * 20)), grouped(iban("PL", "0" * 24))
+    assert texts(f"{es} {pl}") == [("iban", es), ("iban", pl)]
+
+
+def test_an_iban_needs_a_real_country_code_and_its_length() -> None:
+    assert texts(iban("AB", "0" * 20)) == []  # not a country
+    assert texts(iban("DE", "0" * 19)) == []  # wrong length for DE
+    assert texts(iban("GB", "0" * 18)) == [("iban", iban("GB", "0" * 18))]
+    rng = random.Random(7)
+    codes = [f"AB{rng.randrange(10)}2026{rng.randrange(10**9):09d}" for _ in range(5000)]
+    assert sum(len(find(c)) for c in codes) == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["20 KDV 200", "12 AY 1200", "16 GB 512", "50 TRY 500", "40 FT 2023", "%20 KDV 200,00 TL"],
+)
+def test_invoice_and_unit_words_are_not_plates(text: str) -> None:
+    assert [k for k, _ in texts(text) if k == "plate"] == []
+
+
+def test_a_line_break_does_not_join_a_number_to_a_plate_or_a_phone_trunk() -> None:
+    assert texts("Sayfa 12\nAB 123") == []
+    assert texts("Adet: 0\n528 123 45 67") == []
+    assert texts("100\n000\n001\n46") == []
+
+
+def test_a_phone_or_an_iban_wrapped_between_its_groups_is_found() -> None:
+    assert texts("Tel 0528 123\n45 67 tamam") == [("phone", "0528 123\n45 67")]
+    wrapped = grouped(TR_IBAN).replace(" ", "\n", 2)
+    assert texts(wrapped) == [("iban", wrapped)]
