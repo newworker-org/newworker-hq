@@ -207,6 +207,14 @@ describe("the slot in a page", () => {
     expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
   });
 
+  it("a thing is titled with its own name, here and on the back line", async () => {
+    const get = await harness();
+    act(() => get().open("thing", { slug: "ornek-sirket", id: "T-1", name: "Örnek Proje" }));
+    expect(within(side()).getByRole("heading", { name: "Örnek Proje" })).toBeTruthy();
+    act(() => get().open("details", { about: "x" }));
+    expect(screen.getByRole("button", { name: /geri/ }).textContent).toContain("← Örnek Proje");
+  });
+
   it("closing keeps what it showed and the scroll place; reopening restores both", async () => {
     const get = await harness();
     act(() => get().open("fact", { slug: "ornek-sirket", id: "F-1" }));

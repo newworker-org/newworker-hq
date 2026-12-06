@@ -18,7 +18,11 @@ export type PanelPayloads = {
   /** A fact (bilgi), by its Brain and its id (C3: GET claims/:id). */
   fact: { slug: string; id: string };
   /** A thing, as a dot on the Map opens it (GET things/:id). */
-  thing: { slug: string; id: string };
+  thing: {
+    slug: string;
+    id: string /** The thing's own name: the panel's title. */;
+    name?: string;
+  };
   /** A source record (GET records/:id). */
   source: { slug: string; id: string };
   /** "Ayrıntılar" of an answer, by the answer's id. */

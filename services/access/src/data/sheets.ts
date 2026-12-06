@@ -91,34 +91,28 @@ export async function thingSheet(
       [brain.id, id, v.level, v.sections],
     );
 
-    // A tie is a live relation claim that starts at this thing; the other end is a thing the asker
-    // may see and that was not merged away. (to_id has no index: ties that only end here are not read.)
-    const tieRows = await tx.query<{
+    // A tie is a live relation claim that starts or ends at this thing, read both ways as the Map reads
+    // them. The other end is a thing the asker may see (area, level, person things from level 3) and
+    // that was not merged away; a tie to itself is left out. The area check comes before the limit.
+    // (to_id has no index: this is a contract need, claim (brain_id, to_id) where kind = 'relation'.)
+    const ties = await tx.query<{
       claim_id: string;
       relation: string;
-      id: string;
-      name: string;
-      sensitivity: number;
-      section_code: string;
-      kind: string;
+      other: { id: string; name: string };
     }>(
-      `select c.id::text as claim_id, c.relation, o.id::text, o.name, o.sensitivity::int,
-              o.section_code, o.kind
+      `select c.id::text as claim_id, c.relation, jsonb_build_object('id', o.id::text, 'name', o.name) as other
          from claim c
-         join thing o on o.brain_id = c.brain_id and o.id = c.to_id and o.merged_into is null
-        where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and c.kind = 'relation'
+         join thing o on o.brain_id = c.brain_id and o.merged_into is null
+                     and o.id = case when c.about_id = $2 then c.to_id else c.about_id end
+        where c.brain_id = $1 and (c.about_id = $2 or c.to_id = $2) and c.about_id <> c.to_id
+          and c.state = 'live' and c.kind = 'relation'
           and ${CLAIM_SEEN("$3", "$4")}
+          and o.sensitivity <= $3 and o.section_code = any($4::text[])
+          and ($3 >= 3 or o.kind <> all($5::text[]))
         order by c.created_at desc, c.id desc
         limit ${THING_SHEET_TIES}`,
-      [brain.id, id, v.level, v.sections],
+      [brain.id, id, v.level, v.sections, [...THING_KINDS_PERSON]],
     );
-    const ties = tieRows
-      .filter((r) => thingSeen(r, v))
-      .map((r) => ({
-        claim_id: r.claim_id,
-        relation: r.relation,
-        other: { id: r.id, name: r.name },
-      }));
 
     const open_questions = await tx.query<{ question_code: string; label: string }>(
       `select q.code as question_code, q.label
@@ -219,8 +213,8 @@ export async function claimSheet(
       ? ((
           await tx.query<{ id: string; title: string; kind: string }>(
             `select id::text, title, kind from record
-              where brain_id = $1 and id = $2 and removed_at is null`,
-            [brain.id, c.record_id],
+              where brain_id = $1 and id = $2 and removed_at is null and sensitivity <= $3`,
+            [brain.id, c.record_id, v.level],
           )
         )[0] ?? null)
       : null;
@@ -271,8 +265,8 @@ export async function recordSheet(tx: Tx, slug: string, id: string, view: AskerV
       doc_date: string | null;
     }>(
       `select id::text, title, kind, state, url, path, to_char(doc_date, 'YYYY-MM-DD') as doc_date
-         from record where brain_id = $1 and id = $2 and removed_at is null`,
-      [brain.id, id],
+         from record where brain_id = $1 and id = $2 and removed_at is null and sensitivity <= $3`,
+      [brain.id, id, v.level],
     );
     const record = rows[0];
     if (!record) return null;

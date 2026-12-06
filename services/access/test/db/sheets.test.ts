@@ -45,12 +45,13 @@ async function made(state?: string) {
 async function thing(
   brainId: string,
   name: string,
-  o: { section?: string; kind?: string; merged?: string } = {},
+  o: { section?: string; kind?: string; merged?: string; level?: number } = {},
 ) {
   const rows = await asOwner<{ id: string }>(
-    `insert into thing (brain_id, name, section_code, kind, merged_into) values ($1, $2, $3, $4, $5)
+    `insert into thing (brain_id, name, section_code, kind, merged_into, sensitivity)
+     values ($1, $2, $3, $4, $5, coalesce($6::int, 1))
      returning id::text`,
-    [brainId, name, o.section ?? "B", o.kind ?? "other", o.merged ?? null],
+    [brainId, name, o.section ?? "B", o.kind ?? "other", o.merged ?? null, o.level ?? null],
     true,
   );
   return rows[0]?.id ?? "";
@@ -107,19 +108,19 @@ async function claim(brainId: string, c: C = {}) {
   return rows[0]?.id ?? "";
 }
 
-async function record(brainId: string, o: { removed?: boolean } = {}) {
+async function record(brainId: string, o: { removed?: boolean; level?: number } = {}) {
   const cs = randomUUID();
   const rows = await asOwner<{ id: string }>(
     `with r as (
        insert into record (brain_id, kind, origin, title, sensitivity, state, path, removed_at, removed_by)
-       values ($1, 'file', 'typed', 'Örnek Belge', 1, 'read', 'Örnek/belge.pdf',
+       values ($1, 'file', 'typed', 'Örnek Belge', $4::int, 'read', 'Örnek/belge.pdf',
                case when $2::boolean then now() end, case when $2::boolean then $3::uuid end)
        returning id),
      c as (
        insert into change_set (id, brain_id, kind, record_id, state)
        select $3::uuid, $1, 'remove_file', id, 'applied' from r where $2::boolean)
      select id::text from r`,
-    [brainId, o.removed ?? false, cs],
+    [brainId, o.removed ?? false, cs, o.level ?? 1],
     true,
   );
   return rows[0]?.id ?? "";
@@ -477,6 +478,49 @@ describe("POST claims/:id/replace", () => {
     expect((await claimRow(old)).state).toBe("live");
   });
 
+  it("a fix above the asker's level is null, and keeps the claim live", async () => {
+    const { brain, old } = await fixture({ level: 4 });
+    const input = { body: "Örnek." };
+    expect(
+      await h.data.sheets.replace(brain.slug, old, personId, input, { level: 3, sections: ["B"] }),
+    ).toBeNull();
+    expect((await claimRow(old)).state).toBe("live");
+  });
+
+  it("dismisses only the open items; a done one keeps its decision", async () => {
+    const { brain, old } = await fixture();
+    const item = (state: string) =>
+      asOwner<{ id: string }>(
+        `insert into queue_item (brain_id, kind, title, claim_id, state, decision, decided_by, decided_at)
+         values ($1, 'score', 'Örnek', $2, $3, case when $3 = 'done' then 'ok' end,
+                 case when $3 = 'done' then $4::uuid end, case when $3 = 'done' then now() end)
+         returning id::text`,
+        [brain.id, old, state, personId],
+        true,
+      ).then((r) => r[0]?.id ?? "");
+    const open = await item("open");
+    const done = await item("done");
+    expect((await replace(brain.slug, old, { body: "Örnek." })).status).toBe(201);
+    const rows = await asOwner<{ id: string; state: string; decision: string | null }>(
+      "select id::text, state, decision from queue_item where brain_id = $1",
+      [brain.id],
+      true,
+    );
+    expect(rows.find((r) => r.id === open)).toMatchObject({
+      state: "dismissed",
+      decision: "superseded",
+    });
+    expect(rows.find((r) => r.id === done)).toMatchObject({ state: "done", decision: "ok" });
+  });
+
+  it("refuses a rejected and a superseded claim with 400", async () => {
+    const { brain } = await fixture();
+    for (const state of ["rejected", "superseded"]) {
+      const c = await claim(brain.id, { state });
+      expect((await replace(brain.slug, c, { body: "Örnek." })).status).toBe(400);
+    }
+  });
+
   it("two fixes at once give one 201 and one 400", async () => {
     const { brain, old } = await fixture();
     const two = await Promise.all([
@@ -490,6 +534,73 @@ describe("POST claims/:id/replace", () => {
       true,
     );
     expect(live[0]?.n).toBe(1);
+  });
+});
+
+describe("the access rules of the sheets", () => {
+  const view = (level: number, sections = ["B", "P", "I"]) => ({ level, sections });
+
+  it("a record above the asker's level is null, and a claim's source with it", async () => {
+    const brain = await made();
+    const rec = await record(brain.id, { level: 3 });
+    expect(await h.data.sheets.record(brain.slug, rec, view(2))).toBeNull();
+    expect(await h.data.sheets.record(brain.slug, rec, view(3))).not.toBeNull();
+    const c = await claim(brain.id, { record: rec });
+    // A claim takes its record's level, so the claim itself is hidden below it.
+    expect(await h.data.sheets.claim(brain.slug, c, view(2))).toBeNull();
+    expect((await h.data.sheets.claim(brain.slug, c, view(3)))?.claim.source?.id).toBe(rec);
+  });
+
+  it("ties are read both ways, without self-ties, and the area check comes before the limit", async () => {
+    const brain = await made();
+    const a = await thing(brain.id, "Örnek A");
+    const b = await thing(brain.id, "Örnek B");
+    const hidden = await thing(brain.id, "Örnek Gizli Alan", { section: "I" });
+    const high = await thing(brain.id, "Örnek Yüksek", { kind: "role" }); // a role is level 3
+    const out = await claim(brain.id, { about: a, to: b });
+    const inn = await claim(brain.id, { about: b, to: a });
+    await claim(brain.id, { about: a, to: a });
+    await claim(brain.id, { about: hidden, to: a });
+    await claim(brain.id, { about: a, to: high });
+    await claim(brain.id, { about: a, to: b, level: 4 });
+    const sheet = await h.data.sheets.thing(brain.slug, a, view(2, ["B", "P"]));
+    const got = sheet?.ties.map((t) => `${t.claim_id}:${t.other.id}`).sort();
+    expect(got).toEqual([`${out}:${b}`, `${inn}:${b}`].sort());
+    // Many ties the asker cannot see do not push the visible ones out of the bounded list.
+    for (let i = 0; i < 3; i++) await claim(brain.id, { about: hidden, to: a });
+    expect((await h.data.sheets.thing(brain.slug, a, view(2, ["B", "P"])))?.ties).toHaveLength(2);
+  });
+
+  it("a thing's report above the asker's level is null", async () => {
+    const brain = await made();
+    const t = await thing(brain.id, "Örnek Rapor");
+    await asOwner(
+      `insert into report (brain_id, scope, scope_key, edition, body, sensitivity, written_by)
+       values ($1, 'thing', $2, 1, $3, 1, 'reporter')`,
+      [
+        brain.id,
+        t,
+        JSON.stringify({
+          lead: { text: "Örnek.", claims: [] },
+          notable: [],
+          people: [],
+          changed: [],
+          gaps: [],
+          next: [],
+        }),
+      ],
+      true,
+    );
+    // A report takes the level of the facts it names.
+    const secret = await claim(brain.id, { about: t, level: 3 });
+    await asOwner(
+      `insert into report_claim (report_id, brain_id, claim_id, used)
+       select id, brain_id, $2, true from report where brain_id = $1 and scope_key = $3`,
+      [brain.id, secret, t],
+      true,
+    );
+    expect((await h.data.sheets.thing(brain.slug, t, view(2)))?.report).toBeNull();
+    expect((await h.data.sheets.thing(brain.slug, t, view(3)))?.report).not.toBeNull();
   });
 });
 
