@@ -8,7 +8,7 @@ Drag files or folders onto a Brain, or onto Home. The Brain keeps them, reads th
 |---|---|---|---|
 | 1. Keep | access service takes the upload, stores the raw copy, writes the `record` with `origin = upload`, `sensitivity` 3, `path`, `sha256`, `batch_id`, `storage_key`, `file_date`, and a task for `parser` | no | `received` |
 | 2. Read | record service (a task for its worker `parser`) turns it into text with page numbers and stores it under `text_key` | no | `parsed` |
-| 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf`. Whoever sorts writes `sorted_by`: `rule`, `model` or `hand` | cheap model, one call | `sorted` or `needs_you` |
+| 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf`. Whoever sorts writes `sorted_by`: `rule`, `model` or `hand`. The Sorter's model call on a file is not built yet (contract PR 3). Since B3 the `sorter` card sorts facts after the Checker (`worker.md`). Until its file job is built, a file is labelled by the rules, or waits for a person with a `sort` item | cheap model, one call | `sorted` or `needs_you` |
 | 4. Understand | the worker that fits the kind writes claims with passages | yes | `read` |
 
 **The parser's task.** The Keep step writes the record and its task in one piece of work. The task has `worker = parser`, `kind = intake`, `trigger = event`, the record's Brain in `brain_id`, and `dedupe = parse:<record id>`, so a record gets one parser task. Its `input` holds the id only (data.md, rule 8):
@@ -76,7 +76,7 @@ Rules run first and cost nothing:
 - the folder path ("Offers/2026/…" is an offer)
 - names of Brains and things we already know, found in the title or first page
 
-Then the Sorter gets the first page, the path and the list of Brains, and answers with a kind, a Brain, a section and a sensitivity. One call on the cheap model.
+Then the Sorter gets the first page, the path and the list of Brains, and answers with a kind, a Brain, a section and a sensitivity. One call on the cheap model. That call on a file is not built yet (contract PR 3): until it is, a file is labelled by the rules, or waits for a person with a `sort` item. Since B3 the `sorter` card sorts facts after the Checker (`worker.md`).
 
 Below `sort_conf` 0.7, or when the file could belong to two Brains, the file waits: state `needs_you` and a `sort` item in the Queue ("Which Brain is this for?"). A person's answer is kept as a rule for next time.
 
