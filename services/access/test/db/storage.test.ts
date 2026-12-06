@@ -405,7 +405,11 @@ describe("two keeps at the same moment (the check is made again under the Brain'
     }
     expect(removed).toContain(key);
     expect(kept.has(key ?? "")).toBe(false);
-    const state = await asOwner<{ state: string }>("select state from upload where id = $1", [id], true);
+    const state = await asOwner<{ state: string }>(
+      "select state from upload where id = $1",
+      [id],
+      true,
+    );
     expect(state[0]?.state).toBe("aborted");
   });
 
@@ -426,7 +430,11 @@ describe("two keeps at the same moment (the check is made again under the Brain'
       store.finishParts = real;
       removeFails = false;
     }
-    const state = await asOwner<{ state: string }>("select state from upload where id = $1", [id], true);
+    const state = await asOwner<{ state: string }>(
+      "select state from upload where id = $1",
+      [id],
+      true,
+    );
     expect(state[0]?.state).toBe("sending");
   });
 });

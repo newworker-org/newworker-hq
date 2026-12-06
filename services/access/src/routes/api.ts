@@ -772,7 +772,8 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.abortUpload(brain.id, upload.id);
       return c.json({ error: "storage_full" }, 409);
     };
-    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES) return full(false);
+    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES)
+      return full(false);
     try {
       await platform.files.finishParts(
         upload.storage_key,
