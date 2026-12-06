@@ -12,6 +12,7 @@ import { searchCompare } from "../../src/cli/search-compare.js";
 import { createData, type Data } from "../../src/data/index.js";
 import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
+import type { FileStore } from "../../src/platform/types.js";
 import {
   readWebSearchConfig,
   toolPricesOf,
@@ -19,7 +20,7 @@ import {
 } from "../../src/search/config.js";
 import { createSearcher } from "../../src/search/index.js";
 import { FakeModel, fakeCards, providerError, reply } from "../support/model.js";
-import { TestClock } from "../support/platform.js";
+import { noFiles, TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
 
 const MODEL = "ornek-model-search";
@@ -103,7 +104,8 @@ export function searchTests() {
       });
     /** Where the text of a lookup is kept: in memory, key and text. */
     let stored: { key: string; text: string }[];
-    const memoryFiles = {
+    const memoryFiles: FileStore = {
+      ...noFiles,
       put: async (key: string, body: ReadableStream<Uint8Array>) => {
         stored.push({ key, text: await new Response(body).text() });
       },

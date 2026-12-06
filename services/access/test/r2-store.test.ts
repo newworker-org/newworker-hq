@@ -38,6 +38,11 @@ function memoryBucket() {
   const objects = new Map<string, string>();
   const calls: { key: string; sha256?: string }[] = [];
   const bucket: R2BucketBinding = {
+    createMultipartUpload: () => Promise.reject(new Error("not here")),
+    resumeMultipartUpload: () => {
+      throw new Error("not here");
+    },
+    head: async () => null,
     async put(key, value, options) {
       calls.push({ key, ...(options?.sha256 ? { sha256: options.sha256 } : {}) });
       const text = await new Response(value).text();
@@ -113,6 +118,48 @@ describe("r2Store, on the local R2 that wrangler runs", () => {
   afterAll(async () => {
     await worker?.dispose();
   });
+
+  const MIB5 = 5 * 1024 * 1024;
+  async function parts(key: string, plan: string, extra: Record<string, string> = {}) {
+    const query = new URLSearchParams({ key, claim: SHA, plan, ...extra });
+    const answer = await worker.fetch(`http://local/parts?${query}`, { method: "POST" });
+    return (await answer.json()) as {
+      failed: string[];
+      size: number | null;
+      meta: Record<string, string> | null;
+      runs?: number[][];
+    };
+  }
+
+  it("joins two parts sent out of order, and keeps the claim with the object", async () => {
+    const key = `brains/${BRAIN}/up/00000000-0000-4000-8000-0000000000c1`;
+    const got = await parts(key, `3:7,1:${MIB5},2:${MIB5}`);
+    expect(got.failed).toEqual([]);
+    expect(got.size).toBe(2 * MIB5 + 7);
+    expect(got.meta).toEqual({ sha256: SHA });
+    // finish joins in part order, whatever order they came in
+    expect(got.runs).toEqual([
+      [1, MIB5],
+      [2, MIB5],
+      [3, 7],
+    ]);
+  }, 60_000);
+
+  it("keeps nothing of a part whose body is not the length said", async () => {
+    const key = `brains/${BRAIN}/up/00000000-0000-4000-8000-0000000000c2`;
+    const got = await parts(key, `1:${MIB5}!`, { abort: "1" });
+    expect(got.failed).toHaveLength(1);
+    expect(got.failed[0]).toMatch(/FixedLengthStream/);
+    expect(got.size).toBeNull();
+  }, 60_000);
+
+  it("leaves nothing after an abort, also when it is asked twice", async () => {
+    const key = `brains/${BRAIN}/up/00000000-0000-4000-8000-0000000000c3`;
+    const got = await parts(key, `1:${MIB5}`, { abort: "1" });
+    expect(got.failed).toEqual([]);
+    expect(got.size).toBeNull();
+    expect(got.meta).toBeNull();
+  }, 60_000);
 
   async function put(key: string, body: string, bytes: number) {
     const query = new URLSearchParams({ key, bytes: String(bytes) });

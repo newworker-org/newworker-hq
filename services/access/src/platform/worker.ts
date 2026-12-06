@@ -30,6 +30,22 @@ export type R2BucketBinding = {
     value: ReadableStream<Uint8Array>,
     options?: { sha256?: string },
   ): Promise<unknown>;
+  createMultipartUpload(
+    key: string,
+    options?: { customMetadata?: Record<string, string> },
+  ): Promise<{ uploadId: string }>;
+  resumeMultipartUpload(key: string, uploadId: string): R2MultipartBinding;
+  head(key: string): Promise<{ size: number } | null>;
+};
+
+/** One open multipart upload of the R2 binding. */
+export type R2MultipartBinding = {
+  uploadPart(
+    partNumber: number,
+    value: ReadableStream<Uint8Array>,
+  ): Promise<{ partNumber: number; etag: string }>;
+  complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>;
+  abort(): Promise<void>;
 };
 
 /** A stream that lets exactly `bytes` bytes through: the Worker's own FixedLengthStream. */
@@ -44,6 +60,10 @@ const workerFixedLength: FixedLength = (bytes) => {
   if (!Fixed) throw new Error("FixedLengthStream is missing: this is not a Worker.");
   return new Fixed(bytes);
 };
+
+function plain(key: string): void {
+  if (!isPlainKey(key)) throw new Error("This storage key is not a plain relative path.");
+}
 
 const RAW_KEY = /^brains\/[0-9a-f-]{36}\/raw\/([0-9a-f]{64})$/;
 
@@ -65,6 +85,44 @@ export function r2Store(
       }
       const sha256 = RAW_KEY.exec(key)?.[1];
       await bucket.put(key, body.pipeThrough(fixedLength(bytes)), sha256 ? { sha256 } : {});
+    },
+    async startParts(key, claimSha256) {
+      plain(key);
+      const upload = await bucket.createMultipartUpload(key, {
+        customMetadata: { sha256: claimSha256 },
+      });
+      return { uploadId: upload.uploadId };
+    },
+    async putPart(key, uploadId, n, body, bytes) {
+      plain(key);
+      if (!Number.isSafeInteger(bytes) || bytes < 0) {
+        throw new Error("The length of a kept file must be a whole number of bytes.");
+      }
+      const part = await bucket
+        .resumeMultipartUpload(key, uploadId)
+        .uploadPart(n, body.pipeThrough(fixedLength(bytes)));
+      return { etag: part.etag };
+    },
+    async finishParts(key, uploadId, parts) {
+      plain(key);
+      await bucket
+        .resumeMultipartUpload(key, uploadId)
+        .complete(
+          [...parts].sort((x, y) => x.n - y.n).map((p) => ({ partNumber: p.n, etag: p.etag })),
+        );
+    },
+    async abortParts(key, uploadId) {
+      plain(key);
+      try {
+        await bucket.resumeMultipartUpload(key, uploadId).abort();
+      } catch (cause) {
+        // An upload that is already gone (completed, aborted, or older than R2 keeps it) is fine.
+        if (!/no such upload|NoSuchUpload|does not exist/i.test(String(cause))) throw cause;
+      }
+    },
+    async size(key) {
+      plain(key);
+      return (await bucket.head(key))?.size ?? null;
     },
   };
 }

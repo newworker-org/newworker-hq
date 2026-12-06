@@ -13,6 +13,13 @@ import { readSettings } from "../../src/settings.js";
 import { devSettings, ORIGIN } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
+const noBucket = {
+  createMultipartUpload: () => Promise.reject(new Error("no parts here")),
+  resumeMultipartUpload: () => {
+    throw new Error("no parts here");
+  },
+  head: async () => null,
+};
 const kept = new Map<string, number>();
 const store: FileStore = {
   put: async (key, body, bytes) => {
@@ -20,6 +27,11 @@ const store: FileStore = {
     if (read !== bytes) throw new Error("length differs");
     kept.set(key, bytes);
   },
+  startParts: () => Promise.reject(new Error("no parts here")),
+  putPart: () => Promise.reject(new Error("no parts here")),
+  finishParts: () => Promise.reject(new Error("no parts here")),
+  abortParts: () => Promise.reject(new Error("no parts here")),
+  size: async (key) => kept.get(key) ?? null,
 };
 
 let me: ReturnType<typeof harness>;
@@ -195,6 +207,7 @@ describe("POST /api/brains/:slug/files", () => {
       hyperdrive: { connectionString: "postgres://unused" },
       assets: { fetch: async () => new Response("", { status: 404 }) },
       files: {
+        ...noBucket,
         put: async (key, value, options) => {
           puts.push({
             key,
@@ -211,6 +224,7 @@ describe("POST /api/brains/:slug/files", () => {
       ...base,
       files: r2Store(
         {
+          ...noBucket,
           put: async (key, value, options) =>
             void puts.push({
               key,

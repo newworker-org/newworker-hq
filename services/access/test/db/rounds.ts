@@ -15,14 +15,14 @@ import { knownAddresses, queueFetches } from "../../src/data/search.js";
 import { type Tx, work } from "../../src/data/tx.js";
 import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
-import type { ModelRequest } from "../../src/platform/types.js";
+import type { FileStore, ModelRequest } from "../../src/platform/types.js";
 import { readWebSearchConfig, type WebSearchConfig } from "../../src/search/config.js";
 import { reader } from "../../src/work/reader.js";
 import { type ResearchConfig, readResearchConfig } from "../../src/work/research-config.js";
 import { researchPlan } from "../../src/work/research-plan.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, fakeCards, reply } from "../support/model.js";
-import { devSettings, TestClock } from "../support/platform.js";
+import { devSettings, noFiles, TestClock } from "../support/platform.js";
 import { addPerson, asOwner, harness, unique } from "./support.js";
 
 const MODEL = "ornek-model-round";
@@ -72,7 +72,8 @@ export function roundTests() {
     let behave: Behave;
     const urlsOfQuery = new Map<string, number>();
     const stored: { key: string; text: string }[] = [];
-    const memoryFiles = {
+    const memoryFiles: FileStore = {
+      ...noFiles,
       put: async (key: string, body: ReadableStream<Uint8Array>) => {
         stored.push({ key, text: await new Response(body).text() });
       },
