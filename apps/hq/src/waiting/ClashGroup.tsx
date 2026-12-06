@@ -12,7 +12,7 @@ import { button } from "../ui/bits.js";
 import { Compare, FileDate, olderIdsOf, useExampleFiles } from "./Compare.js";
 import { clearDraft, readDraft, writeDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
-import { startHold, takeRefocus } from "./hold.js";
+import { cancelHold, startHold, takeRefocus } from "./hold.js";
 import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome } from "./Item.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
@@ -46,7 +46,9 @@ function GroupLine({
   onGone: (id: string, notice?: string) => void;
 }) {
   // A line taken out is decided on its own: when its held call has gone through, it leaves.
-  useDecisionOutcome(`item:${line.id}`, { done: (notice) => onGone(line.id, notice) });
+  const own = useDecisionOutcome(`item:${line.id}`, { done: (notice) => onGone(line.id, notice) });
+  // Once its own decision is on its way (sending) the line cannot be put back; while held it can, and that cancels the hold.
+  const sending = own?.phase === "sending";
   const [peek, setPeek] = useState(false);
   const [showFact, setShowFact] = useState(false);
   const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
@@ -62,7 +64,12 @@ function GroupLine({
         <span className="min-w-0 flex-1 truncate">{tells}</span>
         <span className="num text-grey-5">{age(line.created_at)}</span>
         {isApart ? (
-          <button type="button" disabled={locked} className={button()} onClick={onBack}>
+          <button
+            type="button"
+            disabled={locked || sending}
+            className={button()}
+            onClick={onBack}
+          >
             {W.back}
           </button>
         ) : (
@@ -268,6 +275,8 @@ export function ClashGroup({
   };
   const putBack = (line: QueueLine) => {
     setMessage(null);
+    // The line's own decision, if it is still held, is taken back with it: it is decided with the group now.
+    cancelHold(`item:${line.id}`);
     const next = apart.filter((l) => l.id !== line.id);
     setApart(next);
     writeDraft(holdKey, { except: next });

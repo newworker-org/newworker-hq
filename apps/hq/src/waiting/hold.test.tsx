@@ -268,4 +268,17 @@ describe("a clash group decision is held the same way", () => {
     await waitFor(() => expect(posts(calls).length).toBe(1));
     expect(posts(calls)[0]?.body).toEqual({ decision: "take_new", except: [lines[0]?.id] });
   });
+  it("a line whose own decision is held goes back to the group with that hold taken back: nothing of it is sent", async () => {
+    const { user, calls } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    const own = within(screen.getByRole("group", { name: "Karar" }));
+    await user.click(own.getAllByRole("button")[0] as HTMLElement);
+    expect(document.querySelector(`[data-hold="item:${lines[0]?.id}"]`)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Gruba geri koy" }));
+    expect(document.querySelector(`[data-hold="item:${lines[0]?.id}"]`)).toBeNull();
+    await wait(10_500);
+    expect(posts(calls).length).toBe(0);
+    expect(screen.queryByRole("button", { name: "Gruba geri koy" })).toBeNull();
+  });
 });
