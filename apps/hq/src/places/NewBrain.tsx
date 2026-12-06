@@ -78,7 +78,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
     nameLine !== null || code === null || code === "not_signed_in"
       ? null
       : made
-        ? "Beyin oluşturuldu, ama HQ'nun cevabı okunamadı."
+        ? "Beyin oluşturuldu, ama HQ'nun yanıtı okunamadı."
         : code === "bad_request"
           ? "HQ bunu kabul etmedi. Adı ve sektörü kontrol edin."
           : code === "offline"

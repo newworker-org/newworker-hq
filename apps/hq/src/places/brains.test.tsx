@@ -288,7 +288,7 @@ describe("New Brain", () => {
     const dialog = await fill(user);
     await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     expect((await dialog.findByRole("alert")).textContent).toBe(
-      "Beyin oluşturuldu, ama HQ'nun cevabı okunamadı.",
+      "Beyin oluşturuldu, ama HQ'nun yanıtı okunamadı.",
     );
     expect(dialog.queryByRole("button", { name: "Oluştur" })).toBeNull();
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
