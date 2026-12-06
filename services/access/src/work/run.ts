@@ -16,7 +16,12 @@
 // Not built (call, by order of the brief): steps 3 and 5, a model that calls tools in a loop.
 // The seam is the handler: today it builds its own request and calls tools.ask itself.
 
-import { CLAIM_KINDS_WITHOUT_PASSAGE, claimProblems, type RoutingJob } from "@hq/contracts";
+import {
+  CLAIM_KINDS_WITHOUT_PASSAGE,
+  claimProblems,
+  PII_PLACEHOLDER,
+  type RoutingJob,
+} from "@hq/contracts";
 import type {
   AnswerPacket,
   AnswerWrite,
@@ -772,6 +777,10 @@ async function runTakenInner(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> 
           if (!writes.includes(c.kind)) problems.unshift(`the card does not write a ${c.kind}`);
           if (!free.includes(c.kind) && !c.passageId) problems.push("no passage");
           if (c.passageId && !c.quote) problems.push("no exact quote");
+          // A placeholder still in a fact after the put-back was never ours to send: refused.
+          if ([c.body, c.short, c.quote].some((t) => t && new RegExp(PII_PLACEHOLDER).test(t))) {
+            problems.push("placeholder");
+          }
           if (problems.length > 0) refused.push({ index, why: problems.join(" ") });
           else passing.push(c);
         });

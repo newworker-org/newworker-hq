@@ -49,6 +49,7 @@ import { followUpTests } from "./follow-ups.js";
 import { graderTests } from "./grader.js";
 import { loopTests } from "./loop.js";
 import { measureTests } from "./measure.js";
+import { maskTests } from "./model-mask.js";
 import { namedRunTests } from "./named-run.js";
 import { readerTests } from "./reader.js";
 import { roundTests } from "./rounds.js";
@@ -2014,3 +2015,5 @@ searchTests();
 roundTests();
 graderTests();
 duzelticiTests();
+// Task H1b. It routes its own model for the "coordinate" job, so it runs after the others.
+maskTests();

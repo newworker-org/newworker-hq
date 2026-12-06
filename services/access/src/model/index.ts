@@ -48,6 +48,16 @@
 // neither does this wrapper: a failed call is a "failed" step, and the caller decides whether to
 // ask again. Asking again is a new call, with its own caps check and its own step.
 //
+// Masking (events.md, "Masking checked identifiers"): every request that carries Brain text has
+// its checked identifiers (the finders of src/model/finders.ts: T.C. kimlik, IBAN, phone, e-mail,
+// plate, card) replaced by `[[<kind>-<n>]]` by src/model/mask.ts, always, in every Brain, in the
+// system prompt too. Both the token count and the send see only the masked request. The values
+// live in the memory of this one call; the step's message holds the masked request and the reply
+// as it came. The caller gets the reply with each placeholder the call sent put back to its value,
+// in text and in tool input. More than 9999 values of one kind in one call: nothing is sent and
+// nothing is held; one step "skipped" with the reason held_back, and the answer "held_back".
+// heldBack() writes the same step for a web search whose query holds an identifier.
+//
 // Each call that is sent has an id of its own (crypto.randomUUID), and its step carries it. A
 // task has one step per call id, so when a step's COMMIT went through and its answer was lost,
 // the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
@@ -68,6 +78,7 @@ import {
 } from "../data/index.js";
 import type { RoundRoot } from "../data/rounds.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
+import { MaskFull, maskRequest, unmaskReply } from "./mask.js";
 import {
   attoToUsd,
   type BilledTokens,
@@ -97,6 +108,8 @@ export const COUNT_MARGIN_PERCENT = 10;
 /** The counted tokens with the margin, in whole numbers only (110 percent of 100 is 110, not 111). */
 export const withMargin = (counted: number) =>
   counted + Math.ceil((counted * COUNT_MARGIN_PERCENT) / 100);
+/** The error of a call held back because it holds too many values of one kind to mask. */
+const HELD_BACK_MODEL = "held back: too many personal values in one call";
 /** Texts in a step (target, error) are cut to this many characters. */
 const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
@@ -172,6 +185,8 @@ export type Answer =
       step: WrittenStep;
       unbilled?: boolean;
     }
+  // "held_back": the call holds more personal values of one kind than a call can mask. Nothing was sent or held.
+  | { ok: false; why: "held_back"; reason: string; step: WrittenStep }
   // Busy writes its skipped step when it can, and none when the task's row or the pool was busy.
   | { ok: false; why: "busy"; reason: string; step: WrittenStep | null }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
@@ -711,16 +726,28 @@ export function createModel(deps: ModelDeps) {
       );
     }
 
-    const request: ModelRequest = {
-      model: plan.model ?? "",
-      max_tokens: input.maxTokens,
-      messages: input.messages,
-      ...(input.system === undefined ? {} : { system: input.system }),
-      ...(input.tools === undefined && input.serverTools === undefined
-        ? {}
-        : { tools: [...(input.tools ?? []), ...(input.serverTools ?? [])] }),
-      ...(input.effort === undefined ? {} : { output_config: { effort: input.effort } }),
-    };
+    let back: Map<string, string>;
+    let request: ModelRequest;
+    try {
+      const masked = maskRequest({
+        model: plan.model ?? "",
+        max_tokens: input.maxTokens,
+        messages: input.messages,
+        ...(input.system === undefined ? {} : { system: input.system }),
+        ...(input.tools === undefined && input.serverTools === undefined
+          ? {}
+          : { tools: [...(input.tools ?? []), ...(input.serverTools ?? [])] }),
+        ...(input.effort === undefined ? {} : { output_config: { effort: input.effort } }),
+      });
+      request = masked.request;
+      back = masked.back;
+    } catch (cause) {
+      if (!(cause instanceof MaskFull)) throw cause;
+      const reason = HELD_BACK_MODEL;
+      log(`model call for task ${task.id} held back: ${reason}`);
+      const step = await writeHeldBack(input.task, input.target ?? null, reason);
+      return { ok: false, why: "held_back", reason, step };
+    }
 
     // From here the request has been sent once, to be counted. Counting costs nothing, but the
     // provider has seen the request. A call refused below, at the worst case, was counted first:
@@ -1025,11 +1052,58 @@ export function createModel(deps: ModelDeps) {
         hold,
         `${said}, $${costUsd}`,
       );
-      return { ok: true, message: reply, costUsd, step };
+      // After the step is written, from a copy: what was written is never changed.
+      return { ok: true, message: unmaskReply(reply, back), costUsd, step };
     }
   }
 
-  return { ask, callPriced };
+  /** One step "skipped", reason held_back, cost 0, no message: a call or a search that was not sent. */
+  async function writeHeldBack(
+    task: { id: string; brainId: string | null; worker: string },
+    target: string | null,
+    error: string,
+  ): Promise<WrittenStep> {
+    const card = await cards.get(task.worker);
+    return data.writeStep({
+      taskId: task.id,
+      worker: task.worker,
+      workerVersion: card?.version ?? null,
+      kind: "note",
+      verb: "skipped",
+      state: "skipped",
+      target: cut(target),
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      tokensCacheRead: null,
+      tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
+      costUsd: "0",
+      ms: null,
+      error: cut(error),
+      message: null,
+      reason: "held_back",
+      at: clock.now(),
+    });
+  }
+
+  /**
+   * A call that holds a checked identifier and is not sent (a web search, src/search/index.ts).
+   * Writes the step and returns it. `target` is never the text that held the value.
+   */
+  function heldBack(input: {
+    task: { id: string; brainId: string | null; worker: string };
+    target: string;
+    what: string;
+  }): Promise<WrittenStep> {
+    return writeHeldBack(
+      input.task,
+      input.target,
+      `${input.what} was held back: it holds a personal identifier`,
+    );
+  }
+
+  return { ask, callPriced, heldBack };
 }
 
 export type Model = ReturnType<typeof createModel>;
