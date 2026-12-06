@@ -142,11 +142,11 @@ export const clashGroupQuery = (slug: string, id: string) =>
 /** The change sets of a Brain, newest first (B10). */
 export const changesQuery = (
   slug: string,
-  filter: { state?: string; before?: string; limit?: number } = {},
+  want: { state?: string; before?: string; limit?: number } = {},
 ) =>
   queryOptions({
-    queryKey: ["changes", slug, filter],
-    queryFn: () => api.changes(slug, filter),
+    queryKey: ["changes", slug, want],
+    queryFn: () => api.changes(slug, want),
   });
 /** One change set: its counts by action and its first ten lines. */
 export const changeQuery = (slug: string, id: string) =>

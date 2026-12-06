@@ -1,0 +1,862 @@
+// Bekleyen: the waiting list on Bugün. fetch answers with invented replies (Örnek names), each parsed
+// through the contract's own shapes before it is sent.
+
+import {
+  clashGroupReply,
+  DECISIONS_OF,
+  decideBodyFor,
+  decideReply,
+  QUEUE_ITEM_KINDS,
+  type QueueItemKind,
+  queueLine,
+  queueReply,
+} from "@hq/contracts";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import * as sample from "../test/fixtures.js";
+import { headingIs, later, open, type Replies, signedIn } from "../test/open.js";
+import { DecideForm } from "./DecideForm.js";
+import { DECISION_WORD } from "./words.js";
+
+const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
+const at = (n: number) => new Date(Date.UTC(2026, 11, 6, 12, 0, 0) - n * 60_000).toISOString();
+
+type Rest = Partial<ReturnType<typeof queueLine.parse>>;
+function line(n: number, rest: Rest = {}) {
+  return queueLine.parse({
+    id: guid(1000 + n),
+    kind: "approve",
+    title: `Örnek iş ${n}`,
+    state: "open",
+    created_at: at(n).replace(/\.\d+Z$/, "Z"),
+    brain: LOJ,
+    points_at: { type: "claim", id: guid(5000 + n) },
+    ...rest,
+  });
+}
+const page = (items: unknown[], next: string | null = null, next_id: string | null = null) =>
+  queueReply.parse({ items, next, next_id });
+
+const FIRST = "GET /api/queue?state=open&limit=50";
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const withQueue = (replies: Replies = {}): Replies => ({ ...signedIn, ...replies });
+const row = (id: string) => document.querySelector(`[data-item="${id}"]`) as HTMLElement;
+const lineTitles = () =>
+  Array.from(
+    document.querySelectorAll("[data-item]"),
+    (e) => e.querySelector("button")?.textContent,
+  );
+
+describe("the one fixed form", () => {
+  const wordsOf = (kind: QueueItemKind) => DECISIONS_OF[kind].map((d) => DECISION_WORD[d]);
+
+  it.each(QUEUE_ITEM_KINDS)("a %s item shows exactly its decisions", (kind) => {
+    const { unmount } = render(
+      <DecideForm
+        kind={kind}
+        fact={kind === "approve"}
+        busy={false}
+        message={null}
+        onSend={() => {}}
+      />,
+    );
+    const group = within(screen.getByRole("group", { name: "Karar" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(wordsOf(kind));
+    unmount();
+  });
+
+  it("Onayla sends no reason and no fix; Gönder waits for a reason on Reddet", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    render(
+      <DecideForm kind="approve" fact busy={false} message={null} onSend={(b) => sent.push(b)} />,
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+    // Reddet shows the five reasons and Gönder, off.
+    await user.click(screen.getByRole("button", { name: "Reddet" }));
+    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "Yanlış okundu",
+      "Eski",
+      "Yanlış şeye bağlı",
+      "Gizli kalmalı",
+      "Gereksiz",
+    ]);
+    const go = screen.getByRole("button", { name: "Gönder" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    await user.click(screen.getByRole("radio", { name: "Eski" }));
+    expect(go.disabled).toBe(false);
+    await user.type(screen.getByLabelText("Doğrusu ne?"), "Örnek doğru söz");
+    await user.type(screen.getByLabelText("Kısa hâli"), "Örnek kısa");
+    await user.click(go);
+    expect(sent).toEqual([
+      {
+        decision: "dismiss",
+        reason: "outdated",
+        fix: { body: "Örnek doğru söz", short: "Örnek kısa" },
+      },
+    ]);
+    expect(decideBodyFor("approve", true).safeParse(sent[0]).success).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    expect(sent[1]).toEqual({ decision: "approve" });
+    expect(decideBodyFor("approve", true).safeParse(sent[1]).success).toBe(true);
+  });
+
+  it("Yanlış of a spot check needs a reason, Doğru does not, and an approve item that is no fact needs none", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const { unmount } = render(
+      <DecideForm
+        kind="score"
+        fact={false}
+        busy={false}
+        message={null}
+        onSend={(b) => sent.push(b)}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Yanlış" }));
+    expect((screen.getByRole("button", { name: "Gönder" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await user.click(screen.getByRole("radio", { name: "Gereksiz" }));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(sent).toEqual([{ decision: "wrong", reason: "not_needed" }]);
+    unmount();
+    render(
+      <DecideForm
+        kind="approve"
+        fact={false}
+        busy={false}
+        message={null}
+        onSend={(b) => sent.push(b)}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Reddet" }));
+    expect(sent[1]).toEqual({ decision: "dismiss" });
+  });
+});
+
+describe("the list", () => {
+  it("says there is nothing when it is empty", async () => {
+    open("/today", withQueue({ [FIRST]: [200, page([])] }));
+    await headingIs("Sizi bekleyen iş yok.");
+  });
+
+  it("counts what is loaded and adds a plus while more wait", async () => {
+    const items = Array.from({ length: 50 }, (_, i) => line(i));
+    open(
+      "/today",
+      withQueue({ [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id)] }),
+    );
+    await headingIs("50+ iş sizi bekliyor.");
+  });
+
+  it("pages with before and before_id, and a line that comes twice is shown once", async () => {
+    const one = Array.from({ length: 50 }, (_, i) => line(i));
+    const two = Array.from({ length: 50 }, (_, i) => line(49 + i));
+    const key = `${FIRST}&before=${encodeURIComponent(one[49]?.created_at ?? "")}&before_id=${one[49]?.id}`;
+    const call = key
+      .replace("state=open&limit=50&before", "state=open&before")
+      .replace(/&limit=50&/, "&");
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(one, one[49]?.created_at, one[49]?.id)],
+        [`GET /api/queue?state=open&before=${encodeURIComponent(one[49]?.created_at ?? "")}&before_id=${one[49]?.id}&limit=50`]:
+          [200, page(two)],
+      }),
+    );
+    void call;
+    await headingIs("50+ iş sizi bekliyor.");
+    await user.click(screen.getByRole("button", { name: "Daha fazla" }));
+    await headingIs("99 iş sizi bekliyor.");
+    expect(new Set(lineTitles()).size).toBe(99);
+    expect(screen.queryByRole("button", { name: "Daha fazla" })).toBeNull();
+    expect(calls.filter((c) => c.call.includes("before_id=")).length).toBe(1);
+  });
+
+  it("1,000 items load in 20 pages with no line twice", async () => {
+    const all = Array.from({ length: 1000 }, (_, i) => line(i));
+    const replies: Replies = {};
+    for (let p = 0; p < 20; p++) {
+      const items = all.slice(p * 50, p * 50 + 50);
+      const last = items[49];
+      const prev = all[p * 50 - 1];
+      const key =
+        p === 0
+          ? FIRST
+          : `GET /api/queue?state=open&before=${encodeURIComponent(prev?.created_at ?? "")}&before_id=${prev?.id}&limit=50`;
+      replies[key] = [
+        200,
+        page(items, p < 19 ? (last?.created_at ?? null) : null, p < 19 ? (last?.id ?? null) : null),
+      ];
+    }
+    const { user } = open("/today", withQueue(replies));
+    await headingIs("50+ iş sizi bekliyor.");
+    for (let p = 1; p < 20; p++) {
+      const more = await screen.findByRole("button", { name: "Daha fazla" });
+      await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false));
+      await user.click(more);
+      await waitFor(() =>
+        expect(document.querySelectorAll("[data-item]").length).toBe((p + 1) * 50),
+      );
+    }
+    await headingIs("1.000 iş sizi bekliyor.");
+    expect(
+      new Set(
+        Array.from(document.querySelectorAll("[data-item]"), (e) => e.getAttribute("data-item")),
+      ).size,
+    ).toBe(1000);
+  }, 60_000);
+});
+
+describe("the count in the bar", () => {
+  it("the word bekliyor opens Bugün", async () => {
+    const teams = {
+      teams: [
+        { key: "a", mark: "AR", name: "Araştırma", working: 0, waiting_for_person: 2, stopped: 0 },
+      ],
+    };
+    const { user, router } = open("/", {
+      ...withQueue({ [FIRST]: [200, page([])] }),
+      "GET /api/teams": [200, teams],
+    });
+    await user.click(await screen.findByRole("link", { name: "bekliyor" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/today"));
+  });
+});
+
+describe("the address", () => {
+  it("keeps tur and beyin: the call carries kind and brain, and a chip changes the address", async () => {
+    const { calls, user, router } = open(
+      "/today?tur=clash&beyin=ornek-lojistik",
+      withQueue({
+        "GET /api/queue?state=open&brain=ornek-lojistik&kind=clash&limit=50": [200, page([])],
+        "GET /api/queue?state=open&brain=ornek-lojistik&kind=score&limit=50": [200, page([])],
+      }),
+    );
+    await headingIs("Sizi bekleyen iş yok.");
+    expect(
+      calls.some(
+        (c) => c.call === "GET /api/queue?state=open&brain=ornek-lojistik&kind=clash&limit=50",
+      ),
+    ).toBe(true);
+    expect(screen.getByRole("button", { name: "Çelişki" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Kontrol örneği" }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ tur: "score", beyin: "ornek-lojistik" }),
+    );
+  });
+
+  it("the Onlar tab Bugün of a Brain asks with brain=<slug>", async () => {
+    const { calls } = open(
+      "/brains/ornek-lojistik/today",
+      withQueue({
+        "GET /api/brains/ornek-lojistik": [200, { ...sample.brain, brain: sample.brains[4] }],
+        "GET /api/queue?state=open&brain=ornek-lojistik&limit=50": [200, page([line(1)])],
+      }),
+    );
+    expect(await screen.findByText("Örnek iş 1")).toBeTruthy();
+    expect(
+      calls.some((c) => c.call === "GET /api/queue?state=open&brain=ornek-lojistik&limit=50"),
+    ).toBe(true);
+    // Inside a Brain the Brain's own list has no Brain chip.
+    expect(screen.queryByRole("button", { name: /Tüm Beyinler/ })).toBeNull();
+  });
+
+  it("Diğer leaves out the kinds that have a chip and reads on to fill a page", async () => {
+    const mixed = [
+      line(1, { kind: "clash" }),
+      line(2, { kind: "match", points_at: { type: "thing_match", id: guid(9) } }),
+    ];
+    open("/today?tur=other", withQueue({ [FIRST]: [200, page(mixed)] }));
+    expect(await screen.findByText("Örnek iş 2")).toBeTruthy();
+    expect(screen.queryByText("Örnek iş 1")).toBeNull();
+  });
+});
+
+describe("deciding in place", () => {
+  const decideCall = (id: string) => `POST /api/queue/${id}/decide`;
+  const two = [line(1), line(2)];
+
+  it("point opens, a click pins, Esc lets go", async () => {
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page(two)] }));
+    await screen.findByText("Örnek iş 1");
+    const head = within(row(guid(1001))).getByRole("button", { name: /Örnek iş 1/ });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    await user.hover(head);
+    await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("true"));
+    await user.unhover(head);
+    await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("false"));
+    await user.click(head);
+    await user.unhover(head);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    // The line beside it goes quiet; it does not move.
+    expect(within(row(guid(1002))).getByRole("button", { name: /Örnek iş 2/ }).className).toContain(
+      "text-grey-5",
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("false"));
+  });
+
+  it("Tab reaches each line and each button of the open one", async () => {
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page(two)] }));
+    await screen.findByText("Örnek iş 1");
+    await user.tab();
+    await user.tab();
+    const first = within(row(guid(1001))).getByRole("button", { name: /Örnek iş 1/ });
+    // The mark and the filters come first; walk on until the first line has the focus.
+    for (let i = 0; i < 60 && document.activeElement !== first; i++) await user.tab();
+    expect(document.activeElement).toBe(first);
+    expect(first.getAttribute("aria-expanded")).toBe("true");
+    const second = within(row(guid(1002))).getByRole("button", { name: /Örnek iş 2/ });
+    const names: string[] = [];
+    for (let i = 0; i < 8 && document.activeElement !== second; i++) {
+      await user.tab();
+      names.push((document.activeElement as HTMLElement).textContent ?? "");
+    }
+    expect(names.slice(0, 2)).toEqual(["Onayla", "Reddet"]);
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("an approval leaves the line, sends a body with no reason, and refreshes the Brain", async () => {
+    const claim = {
+      id: guid(5001),
+      kind: "fact",
+      short: "Örnek",
+      body: "Örnek Lojistik'in depo sayısı üçtür.",
+      state: "proposed",
+      trust: "draft",
+      section_code: "B",
+      true_from: "2026-01-02",
+      true_to: null,
+      quote: "Örnek alıntı",
+      passage: { id: guid(7), page: 4, body: "x", context: null },
+      source: { id: guid(8), title: "Örnek Sözleşme", kind: "file" },
+      check_verdict: null,
+      marks: 0,
+    };
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(two)],
+        [`GET /api/brains/ornek-lojistik/claims/${guid(5001)}`]: [200, { claim }],
+        [decideCall(guid(1001))]: [200, decideReply.parse({ item: { ...two[0], state: "done" } })],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    expect(await screen.findByText("Örnek Lojistik'in depo sayısı üçtür.")).toBeTruthy();
+    expect(screen.getByText(/Örnek Sözleşme, s\. 4/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bilgiyi aç" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Kaynağı aç" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await waitFor(() => expect(document.querySelector(`[data-item="${guid(1001)}"]`)).toBeNull());
+    expect(calls.find((c) => c.call === decideCall(guid(1001)))?.body).toEqual({
+      decision: "approve",
+    });
+    expect(screen.getByText("Örnek iş 2")).toBeTruthy();
+    await headingIs("1 iş sizi bekliyor.");
+  });
+
+  it("409 already_decided removes the line and says why; 403 keeps the line and says why", async () => {
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(two)],
+        [decideCall(guid(1001))]: [409, { error: "already_decided" }],
+        [decideCall(guid(1002))]: [403, { error: "not_allowed" }],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    expect(await screen.findByText("Bu iş zaten karara bağlandı.")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(`[data-item="${guid(1001)}"]`)).toBeNull());
+    await user.click(screen.getByRole("button", { name: /Örnek iş 2/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    expect(await screen.findByText("Kendi yazdığınızı onaylayamazsınız.")).toBeTruthy();
+    expect(document.querySelector(`[data-item="${guid(1002)}"]`)).not.toBeNull();
+  });
+
+  it("an archived Brain keeps the line with its sentence, and a change set has no buttons", async () => {
+    const cs = line(3, { points_at: { type: "change_set", id: guid(77) } });
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([line(1), cs])],
+        [decideCall(guid(1001))]: [409, { error: "brain_archived" }],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    expect(await screen.findByText("Bu Beyin arşivde.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Örnek iş 3/ }));
+    expect(screen.getByText("Bu değişiklik daha sonra onaylanabilecek.")).toBeTruthy();
+    expect(within(row(guid(1003))).queryByRole("button", { name: "Onayla" })).toBeNull();
+  });
+});
+
+describe("a clash group", () => {
+  const G = guid(900);
+  const clashLines = (n: number, from = 0) =>
+    Array.from({ length: n }, (_, i) =>
+      line(from + i, { kind: "clash", group_id: G, title: `Örnek çelişki ${from + i}` }),
+    );
+  const group = (openCount: number, items: unknown[]) =>
+    clashGroupReply.parse({
+      group: {
+        id: G,
+        records: [
+          { id: guid(801), title: "Örnek Fiyat Listesi A" },
+          { id: guid(802), title: "Örnek Fiyat Listesi B" },
+        ],
+        state: "open",
+        decision: null,
+        open: openCount,
+        created_at: at(0).replace(/\.\d+Z$/, "Z"),
+      },
+      items,
+    });
+  const GROUP_CALL = `GET /api/brains/ornek-lojistik/clash-groups/${G}`;
+
+  it("300 items fold into one line with 300; the decision sends except for the lines taken out", async () => {
+    const lines = clashLines(50);
+    const decided = group(2, []).group;
+    let done = false;
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([...lines, line(60)])],
+        [GROUP_CALL]: () =>
+          json(
+            200,
+            done
+              ? {
+                  ...group(2, lines.slice(0, 2)),
+                  group: { ...decided, state: "decided", decision: "take_new" },
+                }
+              : group(300, lines.slice(0, 10)),
+          ),
+        [`POST /api/brains/ornek-lojistik/clash-groups/${G}/decide`]: () => {
+          done = true;
+          return json(200, {
+            group: { ...decided, state: "decided", decision: "take_new" },
+            closed: 298,
+          });
+        },
+      }),
+    );
+    const head = await screen.findByRole("button", {
+      name: /Çelişki: Örnek Fiyat Listesi A ve Örnek Fiyat Listesi B/,
+    });
+    expect(head.textContent).toContain("300 iş");
+    // One line for the group, one for the other item.
+    expect(document.querySelectorAll("[data-item],[data-group]").length).toBe(2);
+    await user.click(head);
+    const panel = within(document.getElementById(`group-${G}`) as HTMLElement);
+    expect(panel.getAllByRole("button", { name: "Ayrı karar ver" }).length).toBe(10);
+    await user.click(panel.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    await user.click(panel.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    expect(panel.getByText(/298 işe uygulanır, 2 işe ayrı karar verilecek/)).toBeTruthy();
+    await user.click(
+      within(panel.getByRole("group", { name: "Grup kararı" })).getByRole("button", {
+        name: "Yenisi geçsin",
+      }),
+    );
+    expect(
+      calls.find((c) => c.call.endsWith("/decide") && c.call.includes("clash-groups"))?.body,
+    ).toEqual({
+      decision: "take_new",
+      except: [lines[0]?.id, lines[1]?.id],
+    });
+    // The group stays one line, decided, with the two taken out still open inside it.
+    await waitFor(() =>
+      expect(document.querySelector(`[data-group="${G}"]`)?.textContent).toContain(
+        "karara bağlandı · 2 iş",
+      ),
+    );
+    expect(document.querySelectorAll("[data-item]").length).toBe(1);
+    await user.click(screen.getByRole("button", { name: /Çelişki: / }));
+    const after = within(document.getElementById(`group-${G}`) as HTMLElement);
+    expect(after.getByText(/Açık kalan 2 iş tek tek/)).toBeTruthy();
+    expect(after.queryByRole("group", { name: "Grup kararı" })).toBeNull();
+    expect(after.getAllByRole("group", { name: "Karar" }).length).toBe(2);
+  });
+
+  it("refuses the 101st line taken out", async () => {
+    const lines = clashLines(50);
+    const more = clashLines(120);
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(lines)],
+        [GROUP_CALL]: [200, group(120, more.slice(0, 10))],
+        [`GET /api/brains/ornek-lojistik/clash-groups/${G}/items`]: [
+          200,
+          { items: more, next: null },
+        ],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: "Tümünü göster" }));
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Ayrı karar ver" }).length).toBe(120),
+    );
+    for (let i = 0; i < 100; i++) {
+      fireEvent.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    }
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Ayrı karar ver" }).length).toBe(20),
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    expect(await screen.findByText("En fazla 100 iş ayrı bırakılabilir.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Ayrı karar ver" }).length).toBe(20);
+  }, 30_000);
+});
+
+const claimOf = (n: number, short = `Örnek bilgi ${n}`) => ({
+  claim: {
+    id: guid(5000 + n),
+    kind: "fact",
+    short,
+    body: `${short} sözü.`,
+    state: "proposed",
+    trust: "draft",
+    section_code: "B",
+    true_from: null,
+    true_to: null,
+    quote: null,
+    passage: null,
+    source: null,
+    check_verdict: null,
+    marks: 0,
+  },
+});
+
+describe("one decision, one call; nothing stays pinned; focus moves on", () => {
+  const decideCall = (id: string) => `POST /api/queue/${id}/decide`;
+  const two = [line(1), line(2)];
+  const okay = (n: number) => () =>
+    json(200, decideReply.parse({ item: { ...two[n], state: "done" } }));
+
+  it("a double click and a held Enter send one POST", async () => {
+    const { user, calls } = open(
+      "/today",
+      withQueue({ [FIRST]: [200, page(two)], [decideCall(guid(1001))]: okay(0) }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    const go = screen.getByRole("button", { name: "Onayla" });
+    fireEvent.click(go);
+    fireEvent.click(go);
+    fireEvent.keyDown(go, { key: "Enter", repeat: true });
+    fireEvent.click(go);
+    await waitFor(() => expect(document.querySelector(`[data-item="${guid(1001)}"]`)).toBeNull());
+    expect(calls.filter((c) => c.call === decideCall(guid(1001))).length).toBe(1);
+    expect(screen.queryByText("Bu iş zaten karara bağlandı.")).toBeNull();
+  });
+
+  it("after a decision nothing is pinned or greyed, and focus goes to the next line, then the heading", async () => {
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(two)],
+        [decideCall(guid(1001))]: okay(0),
+        [decideCall(guid(1002))]: okay(1),
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await waitFor(() => expect(document.querySelector(`[data-item="${guid(1001)}"]`)).toBeNull());
+    const next = within(row(guid(1002))).getByRole("button", { name: /Örnek iş 2/ });
+    await waitFor(() => expect(document.activeElement).toBe(next));
+    expect(next.getAttribute("aria-expanded")).toBe("false");
+    expect(next.className).not.toContain("text-grey-5");
+    // Pointing still opens a line.
+    await user.hover(next);
+    await waitFor(() => expect(next.getAttribute("aria-expanded")).toBe("true"));
+    await user.click(next);
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await waitFor(() => expect(document.querySelector("[data-item]")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })),
+    );
+  });
+
+  it("Esc returns the focus to the line that was open", async () => {
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page(two)] }));
+    const head = await screen.findByRole("button", { name: /Örnek iş 1/ });
+    await user.click(head);
+    (screen.getByRole("button", { name: "Onayla" }) as HTMLElement).focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(head.getAttribute("aria-expanded")).toBe("false"));
+    expect(document.activeElement).toBe(head);
+  });
+
+  it("the list is read again quietly: a line that came back closed goes, the others do not move", async () => {
+    let reads = 0;
+    const three = [line(1), line(2), line(3)];
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: () => json(200, page(++reads === 1 ? three : [three[0], three[2], line(0)])),
+        [decideCall(guid(1001))]: okay(0),
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Örnek iş 1/ }));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    // Line 2 closed elsewhere: it goes. Line 0 is new: it is not added.
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll("[data-item]"), (e) => e.getAttribute("data-item")),
+      ).toEqual([guid(1003)]),
+    );
+  });
+});
+
+describe("clash groups, the second round", () => {
+  const G = guid(900);
+  const lines = (n: number, from = 0) =>
+    Array.from({ length: n }, (_, i) =>
+      line(from + i, { kind: "clash", group_id: G, title: `Örnek çelişki ${from + i}` }),
+    );
+  const view = (open: number, state: "open" | "decided" = "open") => ({
+    id: G,
+    records: [
+      { id: guid(801), title: "Örnek Fiyat Listesi A" },
+      { id: guid(802), title: "Örnek Fiyat Listesi B" },
+    ],
+    state,
+    decision: state === "decided" ? "take_new" : null,
+    open,
+    created_at: at(0).replace(/\.\d+Z$/, "Z"),
+  });
+  const GROUP = `GET /api/brains/ornek-lojistik/clash-groups/${G}`;
+  const DECIDE = `POST /api/brains/ornek-lojistik/clash-groups/${G}/decide`;
+
+  it("a group someone else decided stays one line and says so; its closed lines never unfold", async () => {
+    const all = lines(50);
+    open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([...all, line(60)])],
+        [GROUP]: [
+          200,
+          clashGroupReply.parse({ group: view(3, "decided"), items: all.slice(0, 3) }),
+        ],
+      }),
+    );
+    const head = await screen.findByRole("button", { name: /Çelişki: / });
+    expect(head.textContent).toContain("karara bağlandı · 3 iş");
+    expect(document.querySelectorAll("[data-item]").length).toBe(1);
+    expect(document.querySelectorAll("[data-group]").length).toBe(1);
+    // The heading counts what is open: 3 in the group and 1 line.
+    await headingIs("4 iş sizi bekliyor.");
+  });
+
+  it("the heading counts a folded group by its open count, not by what is loaded", async () => {
+    const all = lines(50);
+    open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([...all, line(60)], at(60), guid(1060))],
+        [GROUP]: [200, clashGroupReply.parse({ group: view(300), items: all.slice(0, 10) })],
+      }),
+    );
+    await headingIs("301+ iş sizi bekliyor.");
+  });
+
+  it("a 409 on the group shows what is still open, and says it was decided", async () => {
+    const all = lines(3);
+    let decided = false;
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(all)],
+        [GROUP]: () =>
+          json(
+            200,
+            decided
+              ? { group: view(2, "decided"), items: all.slice(0, 2) }
+              : { group: view(3), items: all },
+          ),
+        [DECIDE]: () => {
+          decided = true;
+          return json(409, { error: "already_decided" });
+        },
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getByRole("button", { name: "Eskisi kalsın" }));
+    expect(await screen.findByText("Bu iş zaten karara bağlandı.")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.querySelector(`[data-group="${G}"]`)?.textContent).toContain(
+        "karara bağlandı · 2 iş",
+      ),
+    );
+  });
+
+  it("lines the service left open (the person's own facts) stay, with a plain line", async () => {
+    const all = lines(5);
+    let decided = false;
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(all)],
+        [GROUP]: () =>
+          json(
+            200,
+            decided
+              ? { group: view(3, "decided"), items: all.slice(0, 3) }
+              : { group: view(5), items: all },
+          ),
+        [DECIDE]: () => {
+          decided = true;
+          return json(200, { group: view(3, "decided"), closed: 2 });
+        },
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getByRole("button", { name: "Yenisi geçsin" }));
+    expect(await screen.findByText("3 işi siz yazdınız; başka biri onaylamalı.")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.querySelector(`[data-group="${G}"]`)?.textContent).toContain("3 iş"),
+    );
+  });
+
+  it("while the group decision is on its way nothing is taken out or put back", async () => {
+    const all = lines(3);
+    const slow = later();
+    let decided = false;
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(all)],
+        [GROUP]: () =>
+          json(
+            200,
+            decided ? { group: view(0, "decided"), items: [] } : { group: view(3), items: all },
+          ),
+        [DECIDE]: slow.reply,
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getByRole("button", { name: "Yenisi geçsin" }));
+    for (const b of screen.getAllByRole("button", { name: "Ayrı karar ver" })) {
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(
+      (screen.getByRole("button", { name: "Eskisi kalsın" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    decided = true;
+    slow.answer(200, { group: view(0, "decided"), closed: 3 });
+    await waitFor(() => expect(document.querySelector(`[data-group="${G}"]`)).toBeNull());
+    expect(calls.filter((c) => c.call === DECIDE).length).toBe(1);
+  });
+
+  it("a line pointed at shows its fact's short line; a line taken out reads its fact only when asked", async () => {
+    const all = lines(3);
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(all)],
+        [GROUP]: [200, { group: view(3), items: all }],
+        ...Object.fromEntries(
+          [0, 1, 2].map((n) => [
+            `GET /api/brains/ornek-lojistik/claims/${guid(5000 + n)}`,
+            [200, claimOf(n)] as const,
+          ]),
+        ),
+      }),
+    );
+    const claimCalls = () => calls.filter((c) => c.call.includes("/claims/")).length;
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    expect(claimCalls()).toBe(0);
+    await user.hover(screen.getAllByRole("button", { name: "Ayrı karar ver" })[1] as HTMLElement);
+    expect(await screen.findByText("Örnek bilgi 1")).toBeTruthy();
+    expect(claimCalls()).toBe(1);
+    // Take all three out: their forms stand, and no fact is read until one is asked for.
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    }
+    expect(screen.getAllByRole("group", { name: "Karar" }).length).toBe(3);
+    expect(claimCalls()).toBe(1);
+    await user.click(screen.getAllByRole("button", { name: "Bilgiyi göster" })[2] as HTMLElement);
+    expect(await screen.findByText("Örnek bilgi 2 sözü.")).toBeTruthy();
+    expect(claimCalls()).toBe(2);
+  });
+});
+
+describe("Daha fazla reads on until something new shows", () => {
+  const G = guid(900);
+  const grouped = (from: number) =>
+    Array.from({ length: 50 }, (_, i) =>
+      line(from + i, { kind: "clash", group_id: G, title: `Örnek çelişki ${from + i}` }),
+    );
+  const pages = (all: ReturnType<typeof grouped>[], last: ReturnType<typeof line>[] = []) => {
+    const replies: Replies = {};
+    const chunks = [...all, last];
+    chunks.forEach((items, p) => {
+      const prev = chunks[p - 1]?.at(-1);
+      const key =
+        p === 0
+          ? FIRST
+          : `GET /api/queue?state=open&before=${encodeURIComponent(prev?.created_at ?? "")}&before_id=${prev?.id}&limit=50`;
+      const tail = items.at(-1);
+      replies[key] = [
+        200,
+        page(
+          items,
+          p < chunks.length - 1 ? (tail?.created_at ?? null) : null,
+          p < chunks.length - 1 ? (tail?.id ?? null) : null,
+        ),
+      ];
+    });
+    return replies;
+  };
+  const GROUP = `GET /api/brains/ornek-lojistik/clash-groups/${G}`;
+  const view = {
+    id: G,
+    records: [
+      { id: guid(801), title: "Örnek Fiyat Listesi A" },
+      { id: guid(802), title: "Örnek Fiyat Listesi B" },
+    ],
+    state: "open",
+    decision: null,
+    open: 400,
+    created_at: at(0).replace(/\.\d+Z$/, "Z"),
+  };
+
+  it("one press reads past pages of the same group to the next new line", async () => {
+    const a = grouped(0);
+    const b = grouped(50);
+    const c = grouped(100);
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        ...pages([a, b, c], [line(500)]),
+        [GROUP]: [200, { group: view, items: a.slice(0, 10) }],
+      }),
+    );
+    await headingIs("400+ iş sizi bekliyor.");
+    await user.click(await screen.findByRole("button", { name: "Daha fazla" }));
+    expect(await screen.findByText("Örnek iş 500")).toBeTruthy();
+    expect(calls.filter((c) => c.call.includes("before_id=")).length).toBe(3);
+  });
+
+  it("when six reads find nothing new it says so plainly", async () => {
+    const all = Array.from({ length: 9 }, (_, i) => grouped(i * 50));
+    const { user } = open(
+      "/today",
+      withQueue({
+        ...pages(all, [line(900)]),
+        [GROUP]: [200, { group: view, items: all[0]?.slice(0, 10) }],
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Daha fazla" }));
+    expect(await screen.findByText(/Yeni iş çıkmadı/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Daha fazla" })).toBeTruthy();
+  });
+});
