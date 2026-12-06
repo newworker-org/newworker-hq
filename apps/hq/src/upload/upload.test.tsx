@@ -201,6 +201,9 @@ beforeEach(() => {
         server.finished.push(id);
         return json(201, { id: uuid(700 + server.finished.length), state: "received" });
       }
+      if (method === "GET" && tail.startsWith("/batches") && !tail.startsWith("/batches/")) {
+        return json(200, { batches: [] });
+      }
       if (method === "GET" && tail.startsWith("/batches/")) {
         // Only a slow test counts, and only the drop it made (older tests' stores may still ask).
         const slow = server.batchDelay > 0;
@@ -239,7 +242,7 @@ let store: UploadStore;
 function Harness({ onUpload }: { onUpload?: (u: Upload) => void }) {
   const upload = useUpload(SLUG);
   onUpload?.(upload);
-  return <EklePanel upload={upload} name="Örnek Danışmanlık" onClose={() => {}} />;
+  return <EklePanel upload={upload} name="Örnek Danışmanlık" slug={SLUG} onClose={() => {}} />;
 }
 
 function Page({ show }: { show: boolean }) {
@@ -259,6 +262,16 @@ function mount() {
       </UploadProvider>
     </QueryClientProvider>,
   );
+}
+
+/** Picks files, waits for the preflight to be ready and presses "Yüklemeyi başlat" (nothing is sent before). */
+async function pick(user: ReturnType<typeof userEvent.setup>, label: string, files: File | File[]) {
+  await user.upload(screen.getByLabelText(label), files);
+  const go = (await screen.findByRole("button", {
+    name: "Yüklemeyi başlat",
+  })) as HTMLButtonElement;
+  await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+  await user.click(go);
 }
 
 const file = (name: string, text = name) =>
@@ -282,7 +295,7 @@ describe("the Ekle panel", () => {
   it("takes a file and moves it through Geldi, Okundu, Ayrıldı, Anlaşıldı, then stops asking", async () => {
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek rapor.pdf"));
+    await pick(user, "Dosya seç", file("Örnek rapor.pdf"));
     await waitFor(() => expect(server.uploads).toHaveLength(1));
     const { batch, modified } = server.uploads[0] as (typeof server.uploads)[number];
     expect(modified).toBe(String(Date.UTC(2026, 10, 3)));
@@ -320,7 +333,7 @@ describe("the Ekle panel", () => {
   it("says 'seni bekliyor' for a file the Sorter is unsure of, and stops asking", async () => {
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek belirsiz.docx"));
+    await pick(user, "Dosya seç", file("Örnek belirsiz.docx"));
     await waitFor(() => expect(server.uploads).toHaveLength(1));
     server.lines.set(server.uploads[0]?.batch ?? "", [
       {
@@ -347,10 +360,7 @@ describe("the Ekle panel", () => {
       name === "Örnek yasak.txt" ? [400, { error: "bad_request" }] : [201, null];
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), [
-      file("Örnek eski.txt"),
-      file("Örnek yasak.txt"),
-    ]);
+    await pick(user, "Dosya seç", [file("Örnek eski.txt"), file("Örnek yasak.txt")]);
     expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
     expect(await screen.findByText("Bu dosya Beyne alınmadı.")).toBeTruthy();
     // the file the Brain had is not sent
@@ -360,9 +370,9 @@ describe("the Ekle panel", () => {
   it("refuses a file over 2 GB before hashing or sending it, and says never_load in words", async () => {
     const user = userEvent.setup();
     mount();
-    const big = file("Örnek dev.bin");
+    const big = file("Örnek dev.dat");
     Object.defineProperty(big, "size", { value: 2 * 1024 * MIB + 1 });
-    await user.upload(screen.getByLabelText("Dosya seç"), big);
+    await pick(user, "Dosya seç", big);
     expect(await screen.findByText("2 GB'tan büyük, alınmadı.")).toBeTruthy();
     expect(server.uploads).toHaveLength(0);
     expect(server.seenCalls).toHaveLength(0);
@@ -380,7 +390,7 @@ describe("the Ekle panel", () => {
     };
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek tekrar.txt"));
+    await pick(user, "Dosya seç", file("Örnek tekrar.txt"));
     expect(await screen.findByText("Dosya gitmedi.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "TEKRAR DENE" }));
     await waitFor(() =>
@@ -397,7 +407,7 @@ describe("the Ekle panel", () => {
     const files = Array.from({ length: 6 }, (_, i) => file(`Örnek ${i + 1}.txt`));
     for (const f of files)
       Object.defineProperty(f, "webkitRelativePath", { value: `Örnek klasör/alt/${f.name}` });
-    await user.upload(screen.getByLabelText("Klasör seç"), files);
+    await pick(user, "Klasör seç", files);
     await waitFor(() => expect(server.active).toBe(4));
     expect(server.uploads).toHaveLength(4);
     server.hold = false;
@@ -411,7 +421,7 @@ describe("the Ekle panel", () => {
   it("leaves hidden files out and says how many", async () => {
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), [file(".gizli"), file("Örnek açık.txt")]);
+    await pick(user, "Dosya seç", [file(".gizli"), file("Örnek açık.txt")]);
     await waitFor(() => expect(server.uploads.map((u) => u.name)).toEqual(["Örnek açık.txt"]));
     expect(screen.getByRole("status").textContent).toContain("1 gizli dosya atlandı");
   });
@@ -423,7 +433,7 @@ describe("a long list and a drop that outlives its page", () => {
     mount();
     server.answer = (name) => (/ 5[5-9]\.txt$/.test(name) ? [401, {}] : [201, null]);
     const files = Array.from({ length: 60 }, (_, i) => file(`Örnek ${i + 1}.txt`));
-    await user.upload(screen.getByLabelText("Dosya seç"), files);
+    await pick(user, "Dosya seç", files);
     await waitFor(() => expect(server.uploads).toHaveLength(60));
     const first = within(screen.getByRole("list", { name: "Dosyalar" })).getAllByRole(
       "listitem",
@@ -448,7 +458,7 @@ describe("a long list and a drop that outlives its page", () => {
         </UploadProvider>
       </QueryClientProvider>,
     );
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek süren.txt"));
+    await pick(user, "Dosya seç", file("Örnek süren.txt"));
     await waitFor(() => expect(server.active).toBe(1));
     view.rerender(
       <QueryClientProvider client={client}>
@@ -500,6 +510,14 @@ describe("a drop on the Map", () => {
     const dropped = file("Örnek bırakılan.txt");
     fireEvent.drop(area, { dataTransfer: { types: ["Files"], files: [dropped], items: [] } });
     expect(await screen.findByRole("region", { name: "Ekle" })).toBeTruthy();
+    // Nothing is sent before the person starts.
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false));
+    expect(calls.some((c) => c.call === "POST /api/brains/ornek-danismanlik/files")).toBe(false);
+    expect(calls.some((c) => c.call === "POST /api/brains/ornek-danismanlik/batches")).toBe(false);
+    fireEvent.click(go);
     await waitFor(() =>
       expect(calls.some((c) => c.call === "POST /api/brains/ornek-danismanlik/files")).toBe(true),
     );
@@ -566,7 +584,7 @@ describe("a drop of many files, and a big file in parts", () => {
     const files = Array.from({ length: 1000 }, (_, i) =>
       file(`Örnek toplu ${i}.txt`, `Örnek içerik ${i}`),
     );
-    await user.upload(screen.getByLabelText("Dosya seç"), files);
+    await pick(user, "Dosya seç", files);
     await waitFor(() => expect(server.active).toBe(4), { timeout: 20_000 });
     server.hold = false;
     const release = setInterval(() => {
@@ -589,7 +607,7 @@ describe("a drop of many files, and a big file in parts", () => {
     server.batchDelay = 120; // eight ticks of 15 ms fit in one answer
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek yavaş.pdf"));
+    await pick(user, "Dosya seç", file("Örnek yavaş.pdf"));
     await waitFor(() => expect(server.uploads).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 500));
     const mine = (server.uploads[0] as (typeof server.uploads)[number]).batch;
@@ -600,10 +618,10 @@ describe("a drop of many files, and a big file in parts", () => {
     server.partFails.set(2, 2);
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), big("Örnek büyük.bin", 20 * MIB));
+    await pick(user, "Dosya seç", big("Örnek büyük.dat", 20 * MIB));
     await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
     expect(server.started).toHaveLength(1);
-    expect(server.started[0]).toMatchObject({ name: "Örnek büyük.bin", bytes: 20 * MIB });
+    expect(server.started[0]).toMatchObject({ name: "Örnek büyük.dat", bytes: 20 * MIB });
     expect(server.started[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(server.uploads).toHaveLength(0); // not in one call
     const sent = [...server.parts].sort((a, b) => a.n - b.n);
@@ -614,7 +632,7 @@ describe("a drop of many files, and a big file in parts", () => {
     ]);
     expect(server.peak).toBeLessThanOrEqual(4);
     await waitFor(() =>
-      expect(stepsOf("Örnek büyük.bin")).toEqual(["done", "now", "next", "next"]),
+      expect(stepsOf("Örnek büyük.dat")).toEqual(["done", "now", "next", "next"]),
     );
   }, 30_000);
 
@@ -622,14 +640,14 @@ describe("a drop of many files, and a big file in parts", () => {
     server.finishGaps.push([3]);
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), big("Örnek eksik.bin", 20 * MIB));
+    await pick(user, "Dosya seç", big("Örnek eksik.dat", 20 * MIB));
     await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
     expect(server.parts.filter((p) => p.n === 3)).toHaveLength(2);
   }, 30_000);
 
   it("a reload keeps the open upload; picking the same file sends only the parts the Brain lacks", async () => {
     const modified = Date.UTC(2026, 10, 4);
-    const f = big("Örnek devam.bin", 20 * MIB, modified);
+    const f = big("Örnek devam.dat", 20 * MIB, modified);
     // what the first run left: an upload with two of three parts held
     const id = uuid(555);
     server.held.set(id, [1, 2]);
@@ -640,7 +658,7 @@ describe("a drop of many files, and a big file in parts", () => {
           slug: SLUG,
           uploadId: id,
           batch: uuid(901),
-          name: "Örnek devam.bin",
+          name: "Örnek devam.dat",
           path: "",
           size: 20 * MIB,
           lastModified: modified,
@@ -674,7 +692,7 @@ describe("a drop of many files, and a big file in parts", () => {
             slug: SLUG,
             uploadId: id,
             batch: uuid(904),
-            name: "Örnek bitti.bin",
+            name: "Örnek bitti.dat",
             path: "",
             size: 20 * MIB,
             lastModified: modified,
@@ -688,7 +706,7 @@ describe("a drop of many files, and a big file in parts", () => {
       expect(await screen.findByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeTruthy();
       await user.upload(
         screen.getByLabelText("Dosya seç"),
-        big("Örnek bitti.bin", 20 * MIB, modified),
+        big("Örnek bitti.dat", 20 * MIB, modified),
       );
       await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"), {
         timeout: 20_000,
@@ -697,7 +715,7 @@ describe("a drop of many files, and a big file in parts", () => {
       expect(server.parts).toHaveLength(0);
       expect(server.finished).toHaveLength(0);
       if (state === "seen") expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
-      else await waitFor(() => expect(stepsOf("Örnek bitti.bin")[0]).toBe("done"));
+      else await waitFor(() => expect(stepsOf("Örnek bitti.dat")[0]).toBe("done"));
     },
     30_000,
   );
@@ -711,7 +729,7 @@ describe("a drop of many files, and a big file in parts", () => {
           slug: SLUG,
           uploadId: uuid(556),
           batch: uuid(902),
-          name: "Örnek eski.bin",
+          name: "Örnek eski.dat",
           path: "",
           size: 20 * MIB,
           lastModified: modified,
@@ -722,7 +740,7 @@ describe("a drop of many files, and a big file in parts", () => {
           slug: SLUG,
           uploadId: uuid(557),
           batch: uuid(903),
-          name: "Örnek çok eski.bin",
+          name: "Örnek çok eski.dat",
           path: "",
           size: 1,
           lastModified: modified,
@@ -734,11 +752,11 @@ describe("a drop of many files, and a big file in parts", () => {
     const user = userEvent.setup();
     mount();
     // the one older than 7 days is not listed
-    expect(await screen.findByText("Örnek eski.bin")).toBeTruthy();
-    expect(screen.queryByText("Örnek çok eski.bin")).toBeNull();
+    expect(await screen.findByText("Örnek eski.dat")).toBeTruthy();
+    expect(screen.queryByText("Örnek çok eski.dat")).toBeNull();
     await user.upload(
       screen.getByLabelText("Dosya seç"),
-      big("Örnek eski.bin", 20 * MIB, modified),
+      big("Örnek eski.dat", 20 * MIB, modified),
     );
     await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
     expect(server.started).toHaveLength(1);
@@ -758,7 +776,7 @@ describe("a drop of many files, and a big file in parts", () => {
       </QueryClientProvider>
     );
     const view = render(tree(true));
-    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek kapalı.txt"));
+    await pick(user, "Dosya seç", file("Örnek kapalı.txt"));
     await waitFor(() => expect(server.active).toBe(1));
     view.rerender(tree(false));
     expect(screen.queryByText("Örnek kapalı.txt")).toBeNull();
@@ -786,7 +804,7 @@ describe("a ZIP dropped on the panel", () => {
     ]);
     const user = userEvent.setup();
     mount();
-    await user.upload(screen.getByLabelText("Dosya seç"), zip);
+    await pick(user, "Dosya seç", zip);
     await waitFor(() => expect(server.uploads).toHaveLength(2), { timeout: 10_000 });
     const sent = [...server.uploads].sort((a, b) => a.name.localeCompare(b.name));
     expect(sent.map((u) => [u.name, u.path, u.size])).toEqual([
@@ -801,4 +819,164 @@ describe("a ZIP dropped on the panel", () => {
     expect(screen.getByRole("status").textContent).toContain("1 gizli dosya atlandı");
     expect(screen.getByText("bir.txt")).toBeTruthy();
   }, 20_000);
+});
+
+describe("the preflight", () => {
+  const inFolder = (f: File, path: string) =>
+    Object.defineProperty(f, "webkitRelativePath", { value: `${path}/${f.name}` });
+
+  it("1,240 files: nothing is sent before start; the sentence; Çıkar on a folder; start sends the estimate and the hint", async () => {
+    const files: File[] = [];
+    for (let i = 0; i < 1179; i++) files.push(inFolder(file(`Örnek ${i}.txt`), "Örnek A"));
+    for (let i = 0; i < 52; i++) {
+      const f = inFolder(file(`Örnek eski ${i}.txt`), "Örnek A");
+      server.has.add(await shaOf(f.name));
+      files.push(f);
+    }
+    for (let i = 0; i < 6; i++) files.push(inFolder(file(`Örnek belge ${i}.doc`), "Örnek B"));
+    for (let i = 0; i < 2; i++) files.push(inFolder(file(`Örnek soru ${i}.txt`), "Örnek A/exam"));
+    const big = inFolder(file("Örnek dev.txt"), "Örnek C");
+    Object.defineProperty(big, "size", { value: 2 * 1024 * MIB + 1 });
+    files.push(big);
+    expect(files).toHaveLength(1240);
+
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Klasör seç"), files);
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 40_000 });
+    expect(screen.getByRole("status").textContent).toMatch(
+      /^1\.240 dosya, 2 GB: 1\.179 okunacak \(yaklaşık 1\.179 sayfa\), 52 zaten Beyinde, 6 desteklenmeyen olabilir, 2 yasak klasörde, 1 çok büyük\.$/,
+    );
+    // The screen only asked which files the Brain has: no batch, no file.
+    expect(server.batches).toHaveLength(0);
+    expect(server.uploads).toHaveLength(0);
+    expect(server.seenCalls.length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Tahmini/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Çıkar: Örnek B" }));
+    expect(screen.getByRole("status").textContent).toMatch(
+      /^1\.234 dosya, .*1\.179 okunacak.*52 zaten Beyinde, 2 yasak klasörde, 1 çok büyük\.$/,
+    );
+    expect(screen.getByText("6 dosya çıkarıldı.")).toBeTruthy();
+
+    await user.type(screen.getByLabelText("Bu yükleme ne?"), "Örnek fiyat listeleri");
+    await user.click(screen.getByRole("button", { name: "Yüklemeyi başlat" }));
+    await waitFor(() => expect(server.batches).toHaveLength(1));
+    expect(server.batches[0]).toMatchObject({
+      files: 1179,
+      pages: 1179,
+      hint: "Örnek fiyat listeleri",
+    });
+    expect((server.batches[0] as { bytes: number }).bytes).toBeGreaterThan(0);
+    await waitFor(() => expect(server.uploads.length).toBeGreaterThan(0), { timeout: 20_000 });
+    expect(screen.getByText("Bu yükleme Beyne ne kattı")).toBeTruthy();
+  }, 90_000);
+
+  it("Vazgeç drops the plan: no batch was made, nothing was sent", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek vazgeç.txt"));
+    await screen.findByRole("button", { name: "Yüklemeyi başlat" });
+    await user.click(screen.getByRole("button", { name: "Vazgeç" }));
+    expect(screen.queryByRole("button", { name: "Yüklemeyi başlat" })).toBeNull();
+    expect(server.batches).toHaveLength(0);
+    expect(server.uploads).toHaveLength(0);
+  });
+
+  it("the whole list opens 50 a page, each file with Çıkar", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.upload(
+      screen.getByLabelText("Dosya seç"),
+      Array.from({ length: 120 }, (_, i) => file(`Örnek ${i}.txt`)),
+    );
+    await user.click(await screen.findByRole("button", { name: "Tümü (120)" }));
+    const list = screen.getByRole("list", { name: "Dosya listesi" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+    await user.click(within(list).getAllByRole("button", { name: /^Çıkar:/ })[0] as HTMLElement);
+    await waitFor(() => expect(screen.getByText("1 dosya çıkarıldı.")).toBeTruthy());
+    // The list is paged: 50 lines at a time, never more, however many presses.
+    const next = screen.getByRole("button", { name: /^Sonraki 50/ });
+    await user.click(next);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+    expect(screen.getByText(/51–100 \/ 120/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Sonraki 50/ }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+    expect(
+      (screen.getByRole("button", { name: /^Sonraki 50/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await user.click(screen.getByRole("button", { name: /^Önceki 50/ }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+  });
+
+  it("a kind the screen doubts is still sent (the service decides); a forbidden folder is held back and said so", async () => {
+    const inFolder = (f: File, path: string) =>
+      Object.defineProperty(f, "webkitRelativePath", { value: `${path}/${f.name}` });
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Klasör seç"), [
+      inFolder(file("Örnek çizim.ai"), "Örnek A"),
+      inFolder(file("Örnek not.txt"), "Örnek A"),
+      inFolder(file("Örnek soru.txt"), "Örnek A/exam"),
+    ]);
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    expect(
+      screen.getByText(
+        /1 dosya gönderilmeyecek ve incelemede görünmeyecek\. Desteklenmeyen olabilir/,
+      ),
+    ).toBeTruthy();
+    await user.click(go);
+    await waitFor(() => expect(server.uploads).toHaveLength(2), { timeout: 10_000 });
+    expect(server.uploads.map((u) => u.name).sort()).toEqual(["Örnek not.txt", "Örnek çizim.ai"]);
+    expect(server.batches[0]).toMatchObject({ files: 2 });
+  });
+
+  it("nothing sent means no drop and no review link, and the panel says why", async () => {
+    server.has.add(await shaOf("Örnek eski.txt"));
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek eski.txt"));
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await user.click(go);
+    expect(await screen.findByText(/Hiçbir dosya gönderilmedi: hepsi zaten Beyinde/)).toBeTruthy();
+    expect(server.batches).toHaveLength(0);
+    expect(screen.queryByText("Bu yükleme Beyne ne kattı")).toBeNull();
+  });
+
+  it("a second pick still opening keeps the start refused until every pick is in the plan", async () => {
+    const store2 = createUploadStore(fast);
+    const zip = makeZip([
+      { name: "a.txt", data: new TextEncoder().encode("Örnek ikinci a") },
+      { name: "b.txt", data: new TextEncoder().encode("Örnek ikinci b") },
+    ]);
+    const first = Array.from({ length: 30 }, (_, i) => ({
+      file: file(`Örnek ilk ${i}.txt`),
+      path: "",
+    }));
+    const one = store2.plan(SLUG, first);
+    const two = store2.plan(SLUG, [{ file: zip, path: "" }]);
+    // The second pick is opening: the start does nothing, the plan stays.
+    expect(store2.snapshot().plans[SLUG]?.step).toBe("opening");
+    store2.start(SLUG);
+    expect(store2.snapshot().plans[SLUG]).toBeTruthy();
+    await Promise.all([one, two]);
+    await waitFor(() => expect(store2.snapshot().plans[SLUG]?.step).toBe("ready"), {
+      timeout: 20_000,
+    });
+    // No file of either pick was dropped.
+    expect(store2.snapshot().plans[SLUG]?.files).toHaveLength(32);
+    expect(server.batches).toHaveLength(0);
+    store2.start(SLUG);
+    expect(store2.snapshot().items).toHaveLength(32);
+    expect(store2.snapshot().plans[SLUG]).toBeUndefined();
+  }, 30_000);
 });

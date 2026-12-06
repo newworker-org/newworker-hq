@@ -1,14 +1,15 @@
 // Hashes a file without holding it: in a Web Worker when the page has them, on the page when it has
 // not, or when the worker cannot load or dies. One job at a time (the queue asks for them in order).
 
-import { hashHere } from "./hash-core.js";
+import { type Hashed, hashAndCount } from "./hash-core.js";
 import type { Source } from "./source.js";
 
-type Reply = { id: number; sha256?: string; done?: number; error?: string };
+type Reply = { id: number; sha256?: string; pages?: number | null; done?: number; error?: string };
 type Open = {
   source: Source;
+  pdf: boolean;
   progress: ((done: number) => void) | undefined;
-  done: (sha256: string) => void;
+  done: (hashed: Hashed) => void;
   fail: (cause: Error) => void;
 };
 
@@ -24,7 +25,7 @@ function lost() {
   worker = null;
   const jobs = [...open.values()];
   open.clear();
-  for (const job of jobs) hashHere(job.source, job.progress).then(job.done, job.fail);
+  for (const job of jobs) hashAndCount(job.source, job.pdf, job.progress).then(job.done, job.fail);
 }
 
 function theWorker(): Worker | null {
@@ -44,7 +45,7 @@ function theWorker(): Worker | null {
         job.fail(new Error(event.data.error));
       } else if (event.data.sha256 !== undefined) {
         open.delete(event.data.id);
-        job.done(event.data.sha256);
+        job.done({ sha256: event.data.sha256, pages: event.data.pages ?? null });
       } else if (event.data.done !== undefined) job.progress?.(event.data.done);
     });
     worker.addEventListener("error", lost);
@@ -53,16 +54,28 @@ function theWorker(): Worker | null {
   return worker;
 }
 
-export function hashSource(source: Source, progress?: (done: number) => void): Promise<string> {
+/** The hash of a file, and for a PDF (`pdf`) its page count read in the same pass. */
+export function hashAndPages(
+  source: Source,
+  pdf: boolean,
+  progress?: (done: number) => void,
+): Promise<Hashed> {
   const w = theWorker();
-  if (w === null) return hashHere(source, progress);
+  if (w === null) return hashAndCount(source, pdf, progress);
   const id = ++next;
-  return new Promise<string>((done, fail) => {
-    open.set(id, { source, progress, done, fail });
+  return new Promise<Hashed>((done, fail) => {
+    open.set(id, { source, pdf, progress, done, fail });
     try {
-      w.postMessage({ id, source });
+      w.postMessage({ id, source, pdf });
     } catch {
       lost();
     }
   });
+}
+
+export async function hashSource(
+  source: Source,
+  progress?: (done: number) => void,
+): Promise<string> {
+  return (await hashAndPages(source, false, progress)).sha256;
 }
