@@ -18,13 +18,20 @@ const noProvider: ModelProvider = {
 } as unknown as ModelProvider;
 
 let pool: ReturnType<typeof nodePool>;
-const brain = async () =>
-  (
+// The Brains this file made. The suite shares one database, and a tick folds every Brain it is given: run late,
+// after other files left thousands of deltas behind, a fold of them all passed 60 s in CI. So the loop here is
+// shown only this file's Brains; what a tick does with them is unchanged.
+const mine = new Set<string>();
+const brain = async () => {
+  const id = (
     await asOwner<{ id: string }>(
       "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Yük A.Ş.', 'customer') returning id::text",
       [unique("ornek-yuk")],
     )
   )[0]?.id as string;
+  mine.add(id);
+  return id;
+};
 
 const deltas = async (brainId: string) =>
   Number(
@@ -48,9 +55,16 @@ beforeAll(() => {
 });
 afterAll(() => pool.end());
 
+function onlyMine(data: ReturnType<typeof createData>): ReturnType<typeof createData> {
+  return {
+    ...data,
+    brainsForDrift: async () => (await data.brainsForDrift()).filter((b) => mine.has(b.id)),
+  };
+}
+
 function loopDeps(clock: TestClock, files?: ReturnType<typeof folderStore>): LoopDeps {
   return {
-    data: createData(pool),
+    data: onlyMine(createData(pool)),
     provider: noProvider,
     clock,
     log: () => {},
