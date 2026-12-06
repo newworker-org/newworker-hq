@@ -385,16 +385,23 @@ describe("Düzelt: söyle", () => {
     const old = set({ id: uuid(299), state: "applied", applied_at: day(-5), undo_until: day(25) });
     const mine = set({ id: uuid(305), state: "proposed", lines: 0 });
     let n = 0;
+    let reads = 0;
     const done = set({ id: uuid(305), state: "proposed", lines: 3 });
     const { calls, user } = show(<TellForm slug={SLUG} area="F" />, {
       [changes]: () => {
         n++;
-        // The first read is the list before the call; then the new set is being prepared; then it is ready.
-        const sets = n === 1 ? [old] : n === 2 ? [mine, old] : [done, old];
+        // The first read is the list before the call; the second already holds its own set.
+        const sets = n === 1 ? [old] : [mine, old];
         return new Response(JSON.stringify(changesReply.parse({ sets })), { status: 200 });
       },
       [post]: [202, { task_id: uuid(900) }],
-      [`GET ${base}/changes/${uuid(305)}`]: [200, read(done, 1)],
+      [`GET ${base}/tasks/${uuid(900)}/steps?after=0`]: [200, { state: "running", steps: [] }],
+      [`GET ${base}/changes/${uuid(305)}`]: () => {
+        reads++;
+        return new Response(JSON.stringify(read(reads < 2 ? mine : done, reads < 2 ? 0 : 1)), {
+          status: 200,
+        });
+      },
       ...claimReplies(),
     });
     await user.type(
@@ -409,8 +416,34 @@ describe("Düzelt: söyle", () => {
       instruction: "Örnek Kimya'nın yenileme günü 30 Mart, 31 Mart değil.",
       area: "F",
     });
-    // Read every 2 seconds until its own set leaves Hazırlanıyor.
+    // Its own set is read every 2 seconds until it leaves Hazırlanıyor; the list is read only twice.
     expect(await screen.findByText("Onay bekliyor", {}, { timeout: 7000 })).toBeTruthy();
+    expect(calls.filter((c) => c.call === changes)).toHaveLength(2);
+  }, 15_000);
+
+  it("keeps its own set: a second, newer fix set of another person never takes the form over", async () => {
+    const mine = set({ id: uuid(305), state: "proposed", lines: 0 });
+    const theirs = set({ id: uuid(310), state: "proposed", lines: 5 });
+    const done = set({ id: uuid(305), state: "proposed", lines: 3 });
+    let n = 0;
+    const { calls, user } = show(<TellForm slug={SLUG} />, {
+      [changes]: () => {
+        n++;
+        const sets = n === 1 ? [] : n === 2 ? [mine] : [theirs, mine];
+        return new Response(JSON.stringify(changesReply.parse({ sets })), { status: 200 });
+      },
+      [post]: [202, { task_id: uuid(900) }],
+      [`GET ${base}/tasks/${uuid(900)}/steps?after=0`]: [200, { state: "running", steps: [] }],
+      [`GET ${base}/changes/${uuid(305)}`]: [200, read(done, 1)],
+      [`GET ${base}/changes/${uuid(310)}`]: [200, read(theirs, 1)],
+      ...claimReplies(),
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(await screen.findByText("Onay bekliyor", {}, { timeout: 5000 })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 2300));
+    expect(calls.filter((c) => c.call === changes)).toHaveLength(2);
+    expect(calls.some((c) => c.call.endsWith(uuid(310)))).toBe(false);
   }, 15_000);
 
   it("counts the characters of the 4,000 and keeps what was typed through each refusal", async () => {

@@ -7,7 +7,7 @@ import { changesBody } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
-import { brainQuery, changesQuery } from "../api/queries.js";
+import { brainQuery, changeQuery, changesQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
 import { refreshAfterChange } from "./after.js";
 import { ChangeCard, Mark } from "./ChangeCard.js";
@@ -41,6 +41,11 @@ export function TellForm({
   const [tried, setTried] = useState(false);
   const [known, setKnown] = useState<ReadonlySet<string>>(new Set());
   const [since, setSince] = useState(0);
+  // The set is found once and kept: from then on nobody else's fix can take the form over.
+  const [mineId, setMineId] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [late, setLate] = useState(false);
+  const root = useRef<HTMLElement>(null);
   const sent = useRef(false);
   const message = useRef<HTMLParagraphElement>(null);
 
@@ -71,6 +76,9 @@ export function TellForm({
       });
       await api.proposeChange(slug, { instruction: trimmed, ...(area === "" ? {} : { area }) });
       setKnown(new Set(before.sets.map((s) => s.id)));
+      setMineId(null);
+      setReady(false);
+      setLate(false);
       setSince(Date.now());
       setPhase("waiting");
       refreshAfterChange(queries, slug);
@@ -83,29 +91,55 @@ export function TellForm({
   };
 
   const waiting = phase === "waiting";
-  const list = useQuery({
-    ...changesQuery(slug, { limit: 50 }),
-    enabled: waiting,
-    refetchInterval: POLL_MS,
-    staleTime: 0,
-  });
-  const mine = list.data?.sets.find((s) => s.kind === "fix" && !known.has(s.id));
-  const ready = mine !== undefined && !(mine.state === "proposed" && mine.lines === 0);
-  const [late, setLate] = useState(false);
+  // One loop: find the set once (the first read after the 202 already holds it), then read that one set until it
+  // leaves "Hazırlanıyor". It stops when the set is ready, at the time limit, when the form goes away, and it
+  // reads nothing while the panel is shut (the panel stays drawn but `inert`).
   useEffect(() => {
-    if (!waiting || ready) return;
-    const timer = setTimeout(() => setLate(true), Math.max(0, since + GIVE_UP_MS - Date.now()));
-    return () => clearTimeout(timer);
-  }, [waiting, ready, since]);
+    if (!waiting || ready || late) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let id = mineId;
+    const tick = async () => {
+      if (stopped) return;
+      if (Date.now() - since >= GIVE_UP_MS) return setLate(true);
+      if (!root.current?.closest("[inert]")) {
+        try {
+          if (id === null) {
+            const list = await queries.fetchQuery({
+              ...changesQuery(slug, { limit: 50 }),
+              staleTime: 0,
+            });
+            if (stopped) return;
+            id = list.sets.find((s) => s.kind === "fix" && !known.has(s.id))?.id ?? null;
+            if (id !== null) setMineId(id);
+          }
+          if (id !== null) {
+            const read = await queries.fetchQuery({ ...changeQuery(slug, id), staleTime: 0 });
+            if (stopped) return;
+            if (!(read.set.state === "proposed" && read.set.lines === 0)) return setReady(true);
+          }
+        } catch {
+          // The next turn reads again.
+        }
+      }
+      timer = setTimeout(() => void tick(), POLL_MS);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [waiting, ready, late, slug, since, known, mineId, queries]);
 
   if (waiting) {
     return (
-      <section aria-label={TELL.title} className="grid gap-3 border border-grey-3 p-3">
-        {ready ? (
-          <>
-            <ChangeCard slug={slug} id={mine.id} />
-            {mine.state === "proposed" && <p className="text-num text-grey-5">{TELL.onTheWay}</p>}
-          </>
+      <section
+        ref={root}
+        aria-label={TELL.title}
+        className="grid gap-3 border border-grey-3 p-3"
+      >
+        {ready && mineId !== null ? (
+          <ChangeCard slug={slug} id={mineId} />
         ) : (
           <p role="status" className="flex items-center gap-2 text-name">
             <Mark />
@@ -120,6 +154,8 @@ export function TellForm({
               onClick={() => {
                 sent.current = false;
                 setPhase("form");
+                setMineId(null);
+                setReady(false);
                 setLate(false);
               }}
             >
