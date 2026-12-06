@@ -644,7 +644,9 @@ describe("the bounds, at scale", () => {
     const text = plan.map((r) => r["QUERY PLAN"]).join("\n");
     // Either index keyed on (brain_id, about_id) serves it: claim_about, or claim_sorter when a section filter
     // is in play (CI picked claim_sorter). What must never happen is a scan of the whole table.
-    expect(text).toMatch(/Index Scan on (claim_about|claim_sorter)|Index Scan using (claim_about|claim_sorter)/);
+    expect(text).toMatch(
+      /Index Scan on (claim_about|claim_sorter)|Index Scan using (claim_about|claim_sorter)/,
+    );
     expect(text).not.toMatch(/Seq Scan on claim/);
   });
 
