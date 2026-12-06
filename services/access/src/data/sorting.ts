@@ -436,14 +436,36 @@ export async function writeSort(
         out.ties = ties.length;
       }
       if (mine.length > 0) {
+        // A clash item belongs to the open group of its pair of files: this record and the record of the first
+        // older fact it clashes with. The groups are found or made in this same statement (so a page costs no
+        // statement more), whatever the page's size. Two facts of one file clash inside it: no group.
         const items = await tx.query(
-          `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker)
-           select $1, x.kind, x.title, x.payload, x.claim_id, $3::uuid, $4::uuid, $5
-             from jsonb_to_recordset($2::jsonb)
+          `with x as (
+             select * from jsonb_to_recordset($2::jsonb)
                as x(kind text, title text, payload jsonb, claim_id uuid)
-            where not exists (select 1 from queue_item q
-                               where q.claim_id = x.claim_id and q.state = 'open'
-                                 and q.kind <> 'score')
+              where not exists (select 1 from queue_item q
+                                 where q.claim_id = x.claim_id and q.state = 'open'
+                                   and q.kind <> 'score')),
+           pairs as (
+             select distinct x.claim_id, o.record_id as other_record,
+                    least($3::uuid, o.record_id) as a, greatest($3::uuid, o.record_id) as b
+               from x join claim o on o.brain_id = $1 and o.id = (x.payload->'other_claim_ids'->>0)::uuid
+              where x.kind = 'clash' and o.record_id is not null and o.record_id <> $3::uuid),
+           made as (
+             insert into clash_group (brain_id, record_a, record_b)
+             select distinct $1::uuid, a, b from pairs
+             on conflict do nothing returning id, record_a, record_b),
+           groups as (
+             select id, record_a, record_b from made
+             union all
+             select g.id, g.record_a, g.record_b from clash_group g
+               join (select distinct a, b from pairs) p on p.a = g.record_a and p.b = g.record_b
+              where g.brain_id = $1 and g.state = 'open')
+           insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker, group_id)
+           select $1, x.kind, x.title, x.payload, x.claim_id, $3::uuid, $4::uuid, $5,
+                  (select g.id from pairs p join groups g on g.record_a = p.a and g.record_b = p.b
+                    where p.claim_id = x.claim_id limit 1)
+             from x
            returning id`,
           [
             brainId,

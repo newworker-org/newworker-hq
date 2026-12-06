@@ -137,6 +137,14 @@ import {
   switchOffPerson,
 } from "./people.js";
 import {
+  clashGroup,
+  clashItems,
+  decideGroup,
+  decideItem,
+  QueueRefusal,
+  queueList,
+} from "./queue.js";
+import {
   findOrMakeThing,
   findThing,
   keptOfRecord,
@@ -186,7 +194,7 @@ import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
+import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
 import { allowedTypes, proposeGroups } from "./types.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
 
@@ -270,6 +278,18 @@ async function inBrainOf<T>(
   const rows = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [slug]);
   const id = rows[0]?.id;
   return id === undefined ? null : inBrain(tx, id, () => run(id));
+}
+
+/** A decision's refusal as a value (the work already rolled back); anything else passes on. */
+async function refused<T>(
+  run: Promise<T>,
+): Promise<{ ok: T } | { refused: QueueRefusal["code"]; message?: string }> {
+  try {
+    return { ok: await run };
+  } catch (cause) {
+    if (cause instanceof QueueRefusal) return { refused: cause.code, message: cause.detail };
+    throw cause;
+  }
 }
 
 /**
@@ -509,6 +529,28 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET /api/teams/:team/tasks: one page of a team's tasks, newest first. */
     teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
       work(pool, (tx) => teamTasks(tx, workers, page)),
+
+    // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
+    queue: {
+      /** GET /api/queue. Null: no Brain with this slug. */
+      list: (filter: Parameters<typeof queueList>[1]) => work(pool, (tx) => queueList(tx, filter)),
+      /** POST /api/queue/:id/decide. A refusal comes back as { refused }, and nothing was written. */
+      decide: (id: string, personId: string, body: Parameters<typeof decideItem>[3]) =>
+        refused(workAgain(pool, (tx) => decideItem(tx, id, personId, body))),
+      group: (slug: string, id: string) => work(pool, (tx) => clashGroup(tx, slug, id)),
+      groupItems: (
+        slug: string,
+        id: string,
+        after: Parameters<typeof clashItems>[3],
+        limit: number,
+      ) => work(pool, (tx) => clashItems(tx, slug, id, after, limit)),
+      decideGroup: (
+        slug: string,
+        id: string,
+        personId: string,
+        body: Parameters<typeof decideGroup>[4],
+      ) => refused(workAgain(pool, (tx) => decideGroup(tx, slug, id, personId, body))),
+    },
 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */

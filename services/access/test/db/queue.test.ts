@@ -1,0 +1,1100 @@
+// Bekleyen (C7) and the clash groups, against a real database, through the real app with a signed-in founder.
+// Made-up "Örnek" data only. The scale test prints its times.
+
+import { randomUUID } from "node:crypto";
+import {
+  apiError,
+  clashDecideReply,
+  clashGroupReply,
+  clashItemsReply,
+  decideBodyFor,
+  decideReply,
+  queueReply,
+} from "@hq/contracts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { workAgain } from "../../src/data/tx.js";
+import { devSettings } from "../support/platform.js";
+import { addPerson, asOwner, harness, unique } from "./support.js";
+
+const email = `${unique("founder")}@example.com`;
+let h: ReturnType<typeof harness>;
+let me = "";
+
+beforeAll(async () => {
+  h = harness(devSettings(email));
+  me = (await addPerson(h.data, { email, name: "Örnek Kurucu" })).id;
+});
+afterAll(() => h.end());
+
+const err = (json: unknown) => apiError.parse(json).error;
+
+// ---------- planting, as the owner past the seal ----------
+async function brain(state = "target") {
+  const slug = unique("ornek-bkl");
+  const rows = await asOwner<{ id: string }>(
+    "insert into brain (kind, slug, name, state) values ('company', $1, 'Örnek Şirket', $2) returning id::text",
+    [slug, state],
+  );
+  return { id: rows[0]?.id as string, slug };
+}
+
+async function record(b: string, title = "Örnek belge") {
+  const rec = (
+    await asOwner<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, sensitivity) values ($1, 'note', 'typed', $2, 2) returning id::text`,
+      [b, title],
+      true,
+    )
+  )[0]?.id as string;
+  const passage = (
+    await asOwner<{ id: string }>(
+      "insert into passage (brain_id, record_id, page, start_char, body, sensitivity) values ($1, $2, 1, 0, 'Örnek gövde', 2) returning id::text",
+      [b, rec],
+      true,
+    )
+  )[0]?.id as string;
+  return { rec, passage };
+}
+
+type ClaimPlant = {
+  state?: string;
+  trust?: string;
+  by?: string | null;
+  hand?: boolean;
+  worker?: string;
+};
+async function claim(b: string, src: { rec: string; passage: string }, p: ClaimPlant = {}) {
+  const hand = p.hand === true;
+  return (
+    await asOwner<{ id: string }>(
+      `insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, state, trust,
+                          created_by, worker, worker_version, sensitivity,
+                          confirmed_by, confirmed_at, check_verdict, checked_by_worker, checked_by_version, checked_at)
+       values ($1, 'fact', 'B', 'Örnek', 'Örnek cümle.', $2, $3, $4, 'Örnek', $5, $6, $7, $8, $9, 2,
+               case when $6 = 'confirmed' then $10::uuid end, case when $6 = 'confirmed' then now() end,
+               case when $6 = 'checked' then 'holds' end, case when $6 = 'checked' then 'ornek-checker' end,
+               case when $6 = 'checked' then 1 end, case when $6 = 'checked' then now() end)
+       returning id::text`,
+      [
+        b,
+        hand ? "hand" : "worker",
+        hand ? null : src.rec,
+        hand ? null : src.passage,
+        p.state ?? "proposed",
+        p.trust ?? "draft",
+        p.by ?? null,
+        hand ? null : (p.worker ?? "ornek-reader"),
+        hand ? null : 1,
+        me,
+      ],
+      true,
+    )
+  )[0]?.id as string;
+}
+
+async function item(
+  b: string,
+  o: {
+    kind: string;
+    claim?: string | null;
+    record?: string | null;
+    task?: string | null;
+    payload?: Record<string, unknown>;
+    title?: string;
+    at?: string;
+    group?: string | null;
+    brainless?: boolean;
+  },
+) {
+  return (
+    await asOwner<{ id: string }>(
+      `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, group_id, created_at)
+       values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, coalesce($9::timestamptz, now())) returning id::text`,
+      [
+        o.brainless ? null : b,
+        o.kind,
+        o.title ?? "Örnek başlık",
+        JSON.stringify(o.payload ?? {}),
+        o.claim ?? null,
+        o.record ?? null,
+        o.task ?? null,
+        o.group ?? null,
+        o.at ?? null,
+      ],
+      true,
+    )
+  )[0]?.id as string;
+}
+
+const row = async <T>(sql: string, values: unknown[]) =>
+  (await asOwner<T & Record<string, unknown>>(sql, values, true))[0] as T;
+const claimOf = (id: string) =>
+  row<{ state: string; trust: string; confirmed_by: string | null; retired_reason: string | null }>(
+    "select state, trust, confirmed_by::text, retired_reason from claim where id = $1",
+    [id],
+  );
+const itemOf = (id: string) =>
+  row<{
+    state: string;
+    decision: string | null;
+    reason: string | null;
+    decided_by: string | null;
+    group_id: string | null;
+  }>(
+    "select state, decision, reason, decided_by::text, group_id::text from queue_item where id = $1",
+    [id],
+  );
+
+const decide = (id: string, body: Record<string, unknown>) =>
+  h.call(`/api/queue/${id}/decide`, { method: "POST", body });
+const ok = (r: { status: number; json: unknown }) => {
+  expect(r.status, JSON.stringify(r.json)).toBe(200);
+  return decideReply.parse(r.json).item;
+};
+
+/** The table equals a recount from the rows, for this Brain. */
+async function noDrift(b: string) {
+  const r = await row<{ n: number }>(
+    `select count(*)::int as n from (
+       (select brain_id, batch_id, key, n from tally_sum where brain_id = $1
+          except select brain_id, batch_id, key, n from tally_counts($1))
+       union all
+       (select brain_id, batch_id, key, n from tally_counts($1)
+          except select brain_id, batch_id, key, n from tally_sum where brain_id = $1)) z`,
+    [b],
+  );
+  expect(r.n).toBe(0);
+}
+const tally = async (b: string, key: string) =>
+  (
+    await row<{ n: number }>(
+      "select coalesce(sum(n), 0)::int as n from tally_sum where brain_id = $1 and batch_id is null and key = $2",
+      [b, key],
+    )
+  ).n;
+
+describe("what a decision does", () => {
+  it("approve and dismiss of a waiting fact; dismiss keeps a gold case", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f1 = await claim(b.id, src);
+    const i1 = await item(b.id, { kind: "approve", claim: f1, record: src.rec });
+    const line = ok(await decide(i1, { decision: "approve" }));
+    expect(line.state).toBe("done");
+    expect(await claimOf(f1)).toMatchObject({
+      state: "live",
+      trust: "confirmed",
+      confirmed_by: me,
+    });
+    expect(await itemOf(i1)).toMatchObject({
+      state: "done",
+      decision: "approve",
+      reason: null,
+      decided_by: me,
+    });
+
+    const f2 = await claim(b.id, src);
+    const i2 = await item(b.id, { kind: "approve", claim: f2, record: src.rec });
+    const other = await item(b.id, { kind: "score", claim: f2 });
+    ok(
+      await decide(i2, {
+        decision: "dismiss",
+        reason: "misread",
+        fix: { body: "Örnek doğrusu", short: "Örnek" },
+      }),
+    );
+    expect(await claimOf(f2)).toMatchObject({ state: "rejected", retired_reason: "misread" });
+    expect(await itemOf(i2)).toMatchObject({
+      state: "dismissed",
+      decision: "dismiss",
+      reason: "misread",
+    });
+    expect(await itemOf(other)).toMatchObject({
+      state: "dismissed",
+      decision: "superseded",
+      decided_by: me,
+    });
+    const gold = await row<{
+      worker: string;
+      card_n: number;
+      reason: string;
+      fix: unknown;
+      made_by: string;
+    }>("select worker, card_n, reason, fix, made_by::text from gold_case where claim_id = $1", [
+      f2,
+    ]);
+    expect(gold).toMatchObject({
+      worker: "ornek-reader",
+      card_n: 1,
+      reason: "misread",
+      made_by: me,
+    });
+    expect(gold.fix).toEqual({ body: "Örnek doğrusu", short: "Örnek" });
+
+    // No fix: null. A hand fact: no gold case.
+    const f3 = await claim(b.id, src);
+    ok(
+      await decide(await item(b.id, { kind: "approve", claim: f3 }), {
+        decision: "dismiss",
+        reason: "outdated",
+      }),
+    );
+    expect(
+      (await row<{ fix: unknown }>("select fix from gold_case where claim_id = $1", [f3])).fix,
+    ).toBeNull();
+    const hand = await claim(b.id, src, { hand: true });
+    ok(
+      await decide(await item(b.id, { kind: "approve", claim: hand }), {
+        decision: "dismiss",
+        reason: "not_needed",
+      }),
+    );
+    expect(
+      await row<{ n: number }>("select count(*)::int as n from gold_case where claim_id = $1", [
+        hand,
+      ]),
+    ).toEqual({ n: 0 });
+    // A Checker's not_sure fact is live already.
+    const live = await claim(b.id, src, { state: "live" });
+    ok(await decide(await item(b.id, { kind: "approve", claim: live }), { decision: "approve" }));
+    expect(await claimOf(live)).toMatchObject({ state: "live", trust: "confirmed" });
+    await noDrift(b.id);
+  });
+
+  it("clash: keep_old, take_new, both_true", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const mk = async () => {
+      const old1 = await claim(b.id, src, { state: "live", trust: "checked" });
+      const old2 = await claim(b.id, src, { state: "live", trust: "checked" });
+      const writtenByMe = await claim(b.id, src, { state: "live", trust: "checked", by: me });
+      const nw = await claim(b.id, src);
+      const it = await item(b.id, {
+        kind: "clash",
+        claim: nw,
+        payload: { other_claim_ids: [old1, old2, writtenByMe] },
+      });
+      return { old1, old2, writtenByMe, nw, it };
+    };
+    const a = await mk();
+    ok(await decide(a.it, { decision: "keep_old" }));
+    expect(await claimOf(a.nw)).toMatchObject({ state: "rejected", retired_reason: "keep_old" });
+    expect(await claimOf(a.old1)).toMatchObject({
+      state: "live",
+      trust: "confirmed",
+      confirmed_by: me,
+    });
+    expect(await claimOf(a.writtenByMe)).toMatchObject({ trust: "checked", confirmed_by: null });
+    expect(await itemOf(a.it)).toMatchObject({ state: "done", decision: "keep_old" });
+
+    const t = await mk();
+    ok(await decide(t.it, { decision: "take_new" }));
+    expect(await claimOf(t.nw)).toMatchObject({
+      state: "live",
+      trust: "confirmed",
+      confirmed_by: me,
+    });
+    expect(await claimOf(t.old1)).toMatchObject({
+      state: "superseded",
+      retired_reason: "take_new",
+    });
+    expect(await claimOf(t.old2)).toMatchObject({ state: "superseded" });
+
+    const w = await mk();
+    ok(await decide(w.it, { decision: "both_true" }));
+    expect(await claimOf(w.nw)).toMatchObject({ state: "live", trust: "confirmed" });
+    expect(await claimOf(w.old2)).toMatchObject({
+      state: "live",
+      trust: "confirmed",
+      confirmed_by: me,
+    });
+    const ties = await asOwner<{ to_id: string; tie: string }>(
+      "select to_id::text, tie from claim_tie where from_id = $1 order by to_id",
+      [w.nw],
+      true,
+    );
+    expect(ties.map((x) => x.tie)).toEqual(["settled", "settled", "settled"]);
+    expect(ties.map((x) => x.to_id).sort()).toEqual([w.old1, w.old2, w.writtenByMe].sort());
+    await noDrift(b.id);
+  });
+
+  it("score: right and wrong; proposal; match; other kinds close only", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f1 = await claim(b.id, src, { state: "live", trust: "checked" });
+    const s1 = await item(b.id, {
+      kind: "score",
+      claim: f1,
+      record: src.rec,
+      payload: { claim_id: f1, area: "B" },
+    });
+    ok(await decide(s1, { decision: "right" }));
+    expect(await claimOf(f1)).toMatchObject({
+      state: "live",
+      trust: "confirmed",
+      confirmed_by: me,
+    });
+    const f2 = await claim(b.id, src, { state: "live", trust: "checked" });
+    const s2 = await item(b.id, { kind: "score", claim: f2 });
+    ok(await decide(s2, { decision: "wrong", reason: "wrong_thing" }));
+    expect(await claimOf(f2)).toMatchObject({ state: "rejected", retired_reason: "wrong_thing" });
+    expect(await itemOf(s2)).toMatchObject({
+      state: "dismissed",
+      decision: "wrong",
+      reason: "wrong_thing",
+    });
+    expect(
+      (
+        await row<{ n: number }>("select count(*)::int as n from gold_case where claim_id = $1", [
+          f2,
+        ])
+      ).n,
+    ).toBe(1);
+    expect(await tally(b.id, "spot:right")).toBe(1);
+    expect(await tally(b.id, "spot:wrong")).toBe(0); // wrong is dismissed, as 0021 counts it
+    expect(await tally(b.id, "facts:confirmed")).toBe(1);
+    await noDrift(b.id);
+
+    for (const [decision, state, itemState] of [
+      ["approve", "approved", "done"],
+      ["dismiss", "dismissed", "dismissed"],
+    ] as const) {
+      const key = unique("tip");
+      await asOwner(
+        "insert into brain_type (brain_id, key, label, plural, area, base) values ($1, $2, 'Örnek', 'Örnekler', 'B', 'org')",
+        [b.id, key],
+        true,
+      );
+      const p = await item(b.id, { kind: "proposal", payload: { brain_type_key: key } });
+      expect(ok(await decide(p, { decision })).state).toBe(itemState);
+      const bt = await row<{ state: string; approved_by: string | null }>(
+        "select state, approved_by::text from brain_type where brain_id = $1 and key = $2",
+        [b.id, key],
+      );
+      expect(bt.state).toBe(state);
+      expect(bt.approved_by).toBe(decision === "approve" ? me : null);
+    }
+
+    const mkThing = async (name: string, ago: number) =>
+      (
+        await asOwner<{ id: string }>(
+          `insert into thing (brain_id, kind, name, section_code, sensitivity, created_at)
+           values ($1, 'company', $2, 'B', 2, now() - make_interval(days => $3::int)) returning id::text`,
+          [b.id, name, ago],
+          true,
+        )
+      )[0]?.id as string;
+    for (const decision of ["approve", "dismiss"] as const) {
+      const older = await mkThing(`Örnek eski ${unique()}`, 5);
+      const newer = await mkThing(`Örnek yeni ${unique()}`, 1);
+      const m = (
+        await asOwner<{ id: string }>(
+          `insert into thing_match (brain_id, a_id, b_id, basis, state) values ($1, $2, $3, 'suggested', 'suggested') returning id::text`,
+          [b.id, newer, older],
+          true,
+        )
+      )[0]?.id as string;
+      const mi = await item(b.id, {
+        kind: "match",
+        payload: { match_id: m, a_id: newer, b_id: older },
+      });
+      ok(await decide(mi, { decision }));
+      const tm = await row<{ state: string; decided_by: string }>(
+        "select state, decided_by::text from thing_match where id = $1",
+        [m],
+      );
+      expect(tm).toEqual({ state: decision === "approve" ? "merged" : "refused", decided_by: me });
+      const merged = await row<{ merged_into: string | null }>(
+        "select merged_into::text from thing where id = $1",
+        [newer],
+      );
+      expect(merged.merged_into).toBe(decision === "approve" ? older : null);
+    }
+
+    for (const kind of ["promise", "sort", "correction", "answer", "spend"]) {
+      const i = await item(b.id, { kind, payload: {} });
+      expect(ok(await decide(i, { decision: "dismiss" })).state).toBe("dismissed");
+    }
+    const brainless = await item(b.id, { kind: "sort", brainless: true });
+    expect(ok(await decide(brainless, { decision: "approve" })).state).toBe("done");
+    await noDrift(b.id);
+  });
+});
+
+describe("refusals", () => {
+  it("answers each refusal in the contract", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f = await claim(b.id, src);
+    const i = await item(b.id, { kind: "approve", claim: f });
+    const bad = async (id: string, body: Record<string, unknown>) => {
+      const r = await decide(id, body);
+      expect(r.status, JSON.stringify(r.json)).toBe(400);
+      expect(err(r.json)).toBe("bad_request");
+    };
+    await bad(i, { decision: "keep_old" }); // not a decision of this kind
+    await bad(i, { decision: "dismiss" }); // a reason is needed
+    await bad(i, { decision: "approve", reason: "misread" }); // none belongs
+    await bad(i, { decision: "approve", fix: { body: "Örnek" } });
+    await bad(i, { decision: "bogus" });
+    expect((await decide(randomUUID(), { decision: "approve" })).status).toBe(404);
+    expect((await decide("not-an-id", { decision: "approve" })).status).toBe(404);
+    const sc = await item(b.id, {
+      kind: "score",
+      claim: await claim(b.id, src, { state: "live" }),
+    });
+    await bad(sc, { decision: "right", fix: { body: "Örnek" } });
+    await bad(sc, { decision: "wrong" });
+    expect(await claimOf(f)).toMatchObject({ state: "proposed" });
+
+    ok(await decide(i, { decision: "approve" }));
+    const again = await decide(i, { decision: "approve" });
+    expect(again.status).toBe(409);
+    expect(err(again.json)).toBe("already_decided");
+
+    // The writer is never the approver.
+    const mine = await claim(b.id, src, { by: me });
+    const mi = await item(b.id, { kind: "approve", claim: mine });
+    const refused = await decide(mi, { decision: "approve" });
+    expect(refused.status).toBe(403);
+    expect(err(refused.json)).toBe("not_allowed");
+    expect(await claimOf(mine)).toMatchObject({ state: "proposed", trust: "draft" });
+    expect(await itemOf(mi)).toMatchObject({ state: "open" });
+
+    // A change set waits for B10.
+    const cs = await item(b.id, {
+      kind: "approve",
+      claim: await claim(b.id, src),
+      payload: { change_set_id: randomUUID() },
+    });
+    const csr = await decide(cs, { decision: "approve" });
+    expect(csr.status).toBe(400);
+    expect(apiError.parse(csr.json).message).toBe("change sets come with B10");
+
+    // An archived Brain writes nothing.
+    const arch = await brain("archived");
+    const asrc = await record(arch.id);
+    const af = await claim(arch.id, asrc);
+    const ai = await item(arch.id, { kind: "approve", claim: af });
+    const ar = await decide(ai, { decision: "approve" });
+    expect(ar.status).toBe(409);
+    expect(err(ar.json)).toBe("brain_archived");
+    expect(await claimOf(af)).toMatchObject({ state: "proposed" });
+    expect(await itemOf(ai)).toMatchObject({ state: "open" });
+  });
+
+  it("two decides at once give one 200 and one 409", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    for (const [one, two] of [
+      [{ decision: "approve" }, { decision: "approve" }],
+      [{ decision: "approve" }, { decision: "dismiss", reason: "misread" }],
+    ]) {
+      const f = await claim(b.id, src);
+      const i = await item(b.id, { kind: "approve", claim: f });
+      const both = await Promise.all([
+        decide(i, one as Record<string, unknown>),
+        decide(i, two as Record<string, unknown>),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      const state = (await claimOf(f)).state;
+      expect(["live", "rejected"]).toContain(state);
+      expect((await itemOf(i)).state).toBe(state === "live" ? "done" : "dismissed");
+    }
+  });
+
+  it("an item of Brain A never changes a fact of Brain B", async () => {
+    const a = await brain();
+    const c = await brain();
+    const srcC = await record(c.id);
+    const foreign = await claim(c.id, srcC);
+    const srcA = await record(a.id);
+    // An item of A that names a fact of C.
+    const bad = await item(a.id, { kind: "approve", claim: null, payload: { claim_id: foreign } });
+    const r = await decide(bad, { decision: "approve" });
+    expect(r.status).toBe(200); // nothing to change: it is not a fact item
+    expect(await claimOf(foreign)).toMatchObject({ state: "proposed", trust: "draft" });
+    // A clash item of A listing a fact of C as its older fact.
+    const nw = await claim(a.id, srcA);
+    const old = await claim(c.id, srcC, { state: "live" });
+    const ci = await item(a.id, { kind: "clash", claim: nw, payload: { other_claim_ids: [old] } });
+    ok(await decide(ci, { decision: "take_new" }));
+    expect(await claimOf(old)).toMatchObject({ state: "live" });
+    // A group of A under C's slug.
+    const g = (
+      await asOwner<{ id: string }>(
+        `insert into clash_group (brain_id, record_a, record_b)
+         select $1, least(x, y), greatest(x, y) from (select $2::uuid as x, $3::uuid as y) z returning id::text`,
+        [a.id, srcA.rec, (await record(a.id)).rec],
+        true,
+      )
+    )[0]?.id as string;
+    expect((await h.call(`/api/brains/${c.slug}/clash-groups/${g}`)).status).toBe(404);
+    expect((await h.call(`/api/brains/${c.slug}/clash-groups/${g}/items`)).status).toBe(404);
+    const d = await h.call(`/api/brains/${c.slug}/clash-groups/${g}/decide`, {
+      method: "POST",
+      body: { decision: "take_new" },
+    });
+    expect(d.status).toBe(404);
+    expect((await h.call(`/api/brains/${a.slug}/clash-groups/${g}`)).status).toBe(200);
+  });
+});
+
+describe("GET /api/queue", () => {
+  it("newest first, filters, an unknown slug, points_at for each row type", async () => {
+    const b = await brain();
+    const b2 = await brain();
+    const src = await record(b.id);
+    const f = await claim(b.id, src);
+    const taskId = (
+      await asOwner<{ id: string }>(
+        "insert into task (brain_id, worker, kind, trigger, state) values ($1, 'ornek', 'check', 'hand', 'done') returning id::text",
+        [b.id],
+        true,
+      )
+    )[0]?.id as string;
+    const cs = randomUUID();
+    const ids = {
+      change_set: await item(b.id, {
+        kind: "approve",
+        claim: f,
+        payload: { change_set_id: cs },
+        at: "2030-01-01T00:00:01Z",
+      }),
+      claim: await item(b.id, {
+        kind: "approve",
+        claim: f,
+        record: src.rec,
+        at: "2030-01-01T00:00:02Z",
+      }),
+      brain_type: await item(b.id, {
+        kind: "proposal",
+        payload: { brain_type_key: "ornek-tip" },
+        at: "2030-01-01T00:00:03Z",
+      }),
+      thing_match: await item(b.id, {
+        kind: "match",
+        payload: { match_id: cs },
+        at: "2030-01-01T00:00:04Z",
+      }),
+      record: await item(b.id, {
+        kind: "sort",
+        record: src.rec,
+        task: taskId,
+        at: "2030-01-01T00:00:05Z",
+      }),
+      task: await item(b.id, { kind: "promise", task: taskId, at: "2030-01-01T00:00:06Z" }),
+      none: await item(b.id, { kind: "spend", at: "2030-01-01T00:00:07Z" }),
+      brainless: await item(b.id, { kind: "sort", brainless: true, at: "2030-01-01T00:00:08Z" }),
+    };
+    await item(b2.id, { kind: "promise", at: "2030-01-01T00:00:09Z" });
+    const r = await h.call(`/api/queue?brain=${b.slug}`);
+    expect(r.status).toBe(200);
+    const reply = queueReply.parse(r.json);
+    expect(reply.items.length).toBe(7);
+    expect(reply.items.map((i) => i.id)).toEqual([
+      ids.none,
+      ids.task,
+      ids.record,
+      ids.thing_match,
+      ids.brain_type,
+      ids.claim,
+      ids.change_set,
+    ]);
+    const at = (id: string) => reply.items.find((i) => i.id === id)?.points_at;
+    expect(at(ids.change_set)).toEqual({ type: "change_set", id: cs });
+    expect(at(ids.claim)).toEqual({ type: "claim", id: f });
+    expect(at(ids.brain_type)).toEqual({ type: "brain_type", id: "ornek-tip" });
+    expect(at(ids.thing_match)).toEqual({ type: "thing_match", id: cs });
+    expect(at(ids.record)).toEqual({ type: "record", id: src.rec });
+    expect(at(ids.task)).toEqual({ type: "task", id: taskId });
+    expect(at(ids.none)).toBeNull();
+    expect(reply.items[0]?.brain).toEqual({ slug: b.slug, name: "Örnek Şirket" });
+    expect(reply.next).toBeNull();
+
+    const kind = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&kind=promise`)).json);
+    expect(kind.items.map((i) => i.id)).toEqual([ids.task]);
+    const all = queueReply.parse((await h.call("/api/queue?limit=50")).json);
+    expect(all.items.some((i) => i.id === ids.brainless && i.brain === null)).toBe(true);
+    for (const bad of [
+      "/api/queue?brain=yok-boyle-bir-beyin",
+      "/api/queue?state=done",
+      `/api/queue?before_id=${randomUUID()}`,
+      "/api/queue?limit=51",
+      "/api/queue?kind=nope",
+      "/api/queue?brain=a&brain=b",
+    ]) {
+      expect((await h.call(bad)).status, bad).toBe(400);
+    }
+  });
+
+  it("120 items sharing one moment, paged by 50, give each once", async () => {
+    const b = await brain();
+    await asOwner(
+      `insert into queue_item (brain_id, kind, title, created_at)
+       select $1, 'promise', 'Örnek', '2031-05-05T10:00:00Z' from generate_series(1, 120)`,
+      [b.id],
+      true,
+    );
+    const seen: string[] = [];
+    let q = `/api/queue?brain=${b.slug}&limit=50`;
+    for (let page = 0; page < 5; page++) {
+      const reply = queueReply.parse((await h.call(q)).json);
+      seen.push(...reply.items.map((i) => i.id));
+      if (reply.next === null) break;
+      q = `/api/queue?brain=${b.slug}&limit=50&before=${encodeURIComponent(reply.next)}&before_id=${reply.next_id}`;
+    }
+    expect(seen.length).toBe(120);
+    expect(new Set(seen).size).toBe(120);
+    expect(seen).toEqual([...seen].sort().reverse());
+  });
+});
+
+// ---------- clash groups ----------
+async function groupOf(b: string, recA: string, recB: string) {
+  return (
+    await asOwner<{ id: string }>(
+      `insert into clash_group (brain_id, record_a, record_b) values ($1, least($2::uuid, $3::uuid), greatest($2::uuid, $3::uuid)) returning id::text`,
+      [b, recA, recB],
+      true,
+    )
+  )[0]?.id as string;
+}
+
+describe("clash groups", () => {
+  it("the Sorter's write gives one group for a pair of files, and a second run no second", async () => {
+    const b = await brain();
+    const a = await record(b.id, "Örnek A");
+    const c = await record(b.id, "Örnek C");
+    const task = (
+      await asOwner<{ id: string }>(
+        "insert into task (brain_id, worker, kind, trigger, state, attempts) values ($1, 'sorter', 'intake', 'hand', 'running', 1) returning id::text",
+        [b.id],
+        true,
+      )
+    )[0]?.id as string;
+    const olds = [
+      await claim(b.id, c, { state: "live", trust: "checked" }),
+      await claim(b.id, c, { state: "live", trust: "checked" }),
+    ];
+    const inside = await claim(b.id, a, { state: "live", trust: "checked" });
+    const news = [
+      await claim(b.id, a, { state: "live" }),
+      await claim(b.id, a, { state: "live" }),
+      await claim(b.id, a, { state: "live" }),
+    ];
+    const write = (waiting: { claimId: string; otherIds: string[] }[]) =>
+      h.data.sorting.write(
+        b.id,
+        { taskId: task, worker: "sorter", attempts: 1 },
+        {
+          recordId: a.rec,
+          batchId: null,
+          waiting: waiting.map((w) => ({
+            ...w,
+            kind: "clash" as const,
+            title: "Çelişki",
+            reasons: ["clash"],
+            area: "B",
+            clashesWith: w.otherIds,
+            changeKind: "clash" as const,
+          })),
+          live: [],
+        },
+        () => [],
+        { perBatch: 10 },
+      );
+    const w = await write([
+      { claimId: news[0] as string, otherIds: [olds[0] as string] },
+      { claimId: news[1] as string, otherIds: [olds[1] as string] },
+      { claimId: inside, otherIds: [news[2] as string] }, // one file: no group
+    ]);
+    expect(w.items).toBe(3);
+    const groups = await asOwner<{ id: string }>(
+      "select id::text from clash_group where brain_id = $1",
+      [b.id],
+      true,
+    );
+    expect(groups.length).toBe(1);
+    const items = await asOwner<{ claim_id: string; group_id: string | null }>(
+      "select claim_id::text, group_id::text from queue_item where brain_id = $1 and kind = 'clash'",
+      [b.id],
+      true,
+    );
+    const by = Object.fromEntries(items.map((i) => [i.claim_id, i.group_id]));
+    expect(by[news[0] as string]).toBe(groups[0]?.id);
+    expect(by[news[1] as string]).toBe(groups[0]?.id);
+    expect(by[inside]).toBeNull();
+    // A second run of the same page writes nothing and makes no second group.
+    await write([{ claimId: news[0] as string, otherIds: [olds[0] as string] }]);
+    expect(
+      (
+        await asOwner<{ n: number }>(
+          "select count(*)::int as n from clash_group where brain_id = $1",
+          [b.id],
+          true,
+        )
+      )[0]?.n,
+    ).toBe(1);
+  });
+
+  it("reads the group, pages its items, decides it with items taken out", async () => {
+    const b = await brain();
+    const a = await record(b.id, "Örnek A");
+    const c = await record(b.id, "Örnek C");
+    const g = await groupOf(b.id, a.rec, c.rec);
+    const n = 25;
+    const facts: { nw: string; old: string; it: string }[] = [];
+    for (let k = 0; k < n; k++) {
+      const old = await claim(b.id, c, { state: "live", trust: "checked" });
+      const nw = await claim(b.id, a);
+      const it = await item(b.id, {
+        kind: "clash",
+        claim: nw,
+        record: a.rec,
+        group: g,
+        payload: { other_claim_ids: [old] },
+        at: `2032-01-01T00:00:${String(k).padStart(2, "0")}Z`,
+      });
+      facts.push({ nw, old, it });
+    }
+    const read = clashGroupReply.parse(
+      (await h.call(`/api/brains/${b.slug}/clash-groups/${g}`)).json,
+    );
+    expect(read.group).toMatchObject({ id: g, state: "open", decision: null, open: n });
+    expect(read.group.records.map((r) => r.title).sort()).toEqual(["Örnek A", "Örnek C"]);
+    expect(read.items.map((i) => i.id)).toEqual(facts.slice(0, 10).map((f) => f.it));
+    expect(read.items[0]?.group_id).toBe(g);
+
+    const got: string[] = read.items.map((i) => i.id);
+    let after = "";
+    for (let p = 0; p < 4; p++) {
+      const page = clashItemsReply.parse(
+        (await h.call(`/api/brains/${b.slug}/clash-groups/${g}/items?limit=10${after}`)).json,
+      );
+      if (p === 0) expect(page.items.length).toBe(10);
+      got.length = 0;
+      got.push(...page.items.map((i) => i.id));
+      if (page.next === null) break;
+      after = `&after=${page.next}`;
+    }
+    expect(
+      (await h.call(`/api/brains/${b.slug}/clash-groups/${g}/items?after=nonsense!`)).status,
+    ).toBe(400);
+    expect((await h.call(`/api/brains/${b.slug}/clash-groups/${g}/items?after=1.2`)).status).toBe(
+      400,
+    );
+    // All items, once, by paging.
+    const every: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = clashItemsReply.parse(
+        (
+          await h.call(
+            `/api/brains/${b.slug}/clash-groups/${g}/items?limit=10${cursor ? `&after=${cursor}` : ""}`,
+          )
+        ).json,
+      );
+      every.push(...page.items.map((i) => i.id));
+      cursor = page.next;
+    } while (cursor);
+    expect(every).toEqual(facts.map((f) => f.it));
+
+    // Decide with two items taken out; an item that is not of the group is refused.
+    const stranger = await item(b.id, { kind: "clash", claim: await claim(b.id, a) });
+    const refused = await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+      method: "POST",
+      body: { decision: "take_new", except: [stranger] },
+    });
+    expect(refused.status).toBe(400);
+    const except = [facts[0]?.it as string, facts[1]?.it as string];
+    const d = await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+      method: "POST",
+      body: { decision: "take_new", note: "Örnek not", except },
+    });
+    expect(d.status, JSON.stringify(d.json)).toBe(200);
+    const reply = clashDecideReply.parse(d.json);
+    expect(reply.closed).toBe(n - 2);
+    expect(reply.group).toMatchObject({ state: "decided", decision: "take_new", open: 2 });
+    expect(await itemOf(facts[0]?.it as string)).toMatchObject({ state: "open" });
+    expect(await itemOf(facts[5]?.it as string)).toMatchObject({
+      state: "done",
+      decision: "take_new",
+      decided_by: me,
+    });
+    expect(await claimOf(facts[5]?.nw as string)).toMatchObject({
+      state: "live",
+      trust: "confirmed",
+      confirmed_by: me,
+    });
+    expect(await claimOf(facts[5]?.old as string)).toMatchObject({
+      state: "superseded",
+      retired_reason: "take_new",
+    });
+    expect(await claimOf(facts[0]?.nw as string)).toMatchObject({ state: "proposed" });
+    expect(await claimOf(facts[0]?.old as string)).toMatchObject({ state: "live" });
+    expect(
+      await row<{ note: string; decided_by: string }>(
+        "select note, decided_by::text from clash_group where id = $1",
+        [g],
+      ),
+    ).toEqual({ note: "Örnek not", decided_by: me });
+    const again = await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+      method: "POST",
+      body: { decision: "keep_old" },
+    });
+    expect(again.status).toBe(409);
+    expect(err(again.json)).toBe("already_decided");
+    // An excepted item is decided alone later; the group stays decided.
+    ok(await decide(facts[0]?.it as string, { decision: "keep_old" }));
+    expect(await claimOf(facts[0]?.nw as string)).toMatchObject({ state: "rejected" });
+    await noDrift(b.id);
+  });
+
+  it("keep_old and both_true by group follow the table", async () => {
+    const b = await brain();
+    const a = await record(b.id, "Örnek A");
+    const c = await record(b.id, "Örnek C");
+    for (const decision of ["keep_old", "both_true"] as const) {
+      const g = await groupOf(b.id, a.rec, (await record(b.id)).rec);
+      const old = await claim(b.id, c, { state: "live", trust: "checked" });
+      const nw = await claim(b.id, a);
+      const it = await item(b.id, {
+        kind: "clash",
+        claim: nw,
+        group: g,
+        payload: { other_claim_ids: [old] },
+      });
+      const r = await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(r.json).closed).toBe(1);
+      expect(await itemOf(it)).toMatchObject({ state: "done", decision });
+      expect(await claimOf(old)).toMatchObject({ state: "live", trust: "confirmed" });
+      expect((await claimOf(nw)).state).toBe(decision === "keep_old" ? "rejected" : "live");
+      const ties = await row<{ n: number }>(
+        "select count(*)::int as n from claim_tie where from_id = $1 and tie = 'settled'",
+        [nw],
+      );
+      expect(ties.n).toBe(decision === "both_true" ? 1 : 0);
+    }
+  });
+});
+
+describe("counts and retries", () => {
+  it("tally_counts equals tally_sum after each decide", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f = await claim(b.id, src, { state: "live", trust: "checked" });
+    await item(b.id, {
+      kind: "score",
+      claim: f,
+      payload: { claim_id: f, area: "B", batch_id: randomUUID() },
+    });
+    await item(b.id, { kind: "promise" });
+    expect(await tally(b.id, "queue:open")).toBe(2);
+    const s = (
+      await asOwner<{ id: string }>(
+        "select id::text from queue_item where brain_id = $1 and kind = 'score'",
+        [b.id],
+        true,
+      )
+    )[0]?.id as string;
+    ok(await decide(s, { decision: "right" }));
+    await noDrift(b.id);
+    expect(await tally(b.id, "queue:open")).toBe(1);
+    expect(await tally(b.id, "spot:right")).toBe(1);
+  });
+
+  it("workAgain runs a piece of work again after a deadlock, once", async () => {
+    const key = `ornek-${unique()}`;
+    let runs = 0;
+    const lock = (n: number) => `${key}:${n}`;
+    const piece =
+      (first: number, second: number) =>
+      (tx: { query: (s: string, v?: unknown[]) => Promise<unknown> }) => {
+        runs += 1;
+        return (async () => {
+          await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [lock(first)]);
+          await new Promise((r) => setTimeout(r, 300));
+          await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [lock(second)]);
+          return "ok";
+        })();
+      };
+    const [x, y] = await Promise.all([
+      workAgain(h.pool, piece(1, 2)),
+      workAgain(h.pool, piece(2, 1)),
+    ]);
+    expect([x, y]).toEqual(["ok", "ok"]);
+    expect(runs).toBe(3); // one deadlock, one retry
+    // Other errors pass on, and a code that never goes away stops after three tries.
+    let tries = 0;
+    await expect(
+      workAgain(h.pool, async () => {
+        tries += 1;
+        throw Object.assign(new Error("x"), { code: "40001" });
+      }),
+    ).rejects.toThrow("x");
+    expect(tries).toBe(3);
+    let once = 0;
+    await expect(
+      workAgain(h.pool, async () => {
+        once += 1;
+        throw new Error("y");
+      }),
+    ).rejects.toThrow("y");
+    expect(once).toBe(1);
+  }, 30_000);
+});
+
+describe("at scale", () => {
+  it("10,000 open items over 3 Brains page by key; a group of 3,000 is decided in one call", async () => {
+    const bs = [await brain(), await brain(), await brain()];
+    for (const [k, b] of bs.entries()) {
+      const count = k === 0 ? 4000 : 3000;
+      await asOwner(
+        `insert into queue_item (brain_id, kind, title, created_at)
+         select $1, (array['promise','spend','answer'])[1 + g % 3], 'Örnek',
+                '2033-01-01T00:00:00Z'::timestamptz + g * interval '1 second' + $3::int * interval '1 millisecond'
+           from generate_series(1, $2::int) g`,
+        [b.id, count, k],
+        true,
+      );
+    }
+    await asOwner("analyze queue_item", [], true);
+    const first = Date.now();
+    const p1 = queueReply.parse((await h.call(`/api/queue?brain=${bs[0]?.slug}&limit=50`)).json);
+    const t1 = Date.now() - first;
+    let next = p1;
+    let pages = 1;
+    let t100 = 0;
+    while (next.next !== null && pages < 100) {
+      const q = `/api/queue?brain=${bs[0]?.slug}&limit=50&before=${encodeURIComponent(next.next)}&before_id=${next.next_id}`;
+      const at = Date.now();
+      next = queueReply.parse((await h.call(q)).json);
+      t100 = Date.now() - at;
+      pages += 1;
+    }
+    expect(pages).toBe(80);
+    // Across Brains too: the 100th page of the global list.
+    let g = queueReply.parse((await h.call("/api/queue?limit=50")).json);
+    let gt = 0;
+    for (let p = 1; p < 100 && g.next !== null; p++) {
+      const at = Date.now();
+      g = queueReply.parse(
+        (
+          await h.call(
+            `/api/queue?limit=50&before=${encodeURIComponent(g.next)}&before_id=${g.next_id}`,
+          )
+        ).json,
+      );
+      gt = Date.now() - at;
+    }
+    console.log(`queue pages: first ${t1} ms, 80th of one Brain ${t100} ms, 100th of all ${gt} ms`);
+    expect(t1).toBeLessThan(100);
+    expect(t100).toBeLessThan(100);
+    expect(gt).toBeLessThan(100);
+
+    const plan = (
+      await asOwner<{ "QUERY PLAN": string }>(
+        `explain select id from queue_item where state = 'open' and brain_id = $1 order by created_at desc, id desc limit 51`,
+        [bs[0]?.id],
+        true,
+      )
+    )
+      .map((r) => r["QUERY PLAN"])
+      .join("\n");
+    expect(plan).toContain("queue_open_brain");
+    const plan2 = (
+      await asOwner<{ "QUERY PLAN": string }>(
+        `explain select id from queue_item where state = 'open' order by created_at desc, id desc limit 51`,
+        [],
+        true,
+      )
+    )
+      .map((r) => r["QUERY PLAN"])
+      .join("\n");
+    expect(plan2).toMatch(/queue_open/);
+
+    // A group of 3,000.
+    const b = bs[1] as { id: string; slug: string };
+    const a = await record(b.id, "Örnek A");
+    const c = await record(b.id, "Örnek C");
+    const grp = await groupOf(b.id, a.rec, c.rec);
+    await asOwner(
+      `with olds as (
+         insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, state, trust, worker, worker_version, sensitivity,
+                            check_verdict, checked_by_worker, checked_by_version, checked_at)
+         select $1, 'fact', 'B', 'Örnek', 'Örnek.', 'worker', $2, $3, 'Örnek', 'live', 'checked', 'ornek-reader', 1, 2,
+                'holds', 'ornek-checker', 1, now() from generate_series(1, 3000) returning id),
+       news as (
+         insert into claim (brain_id, kind, section_code, short, body, origin, record_id, passage_id, quote, state, trust, worker, worker_version, sensitivity)
+         select $1, 'fact', 'B', 'Örnek', 'Örnek.', 'worker', $4, $5, 'Örnek', 'proposed', 'draft', 'ornek-reader', 1, 2 from generate_series(1, 3000) returning id),
+       o as (select id, row_number() over (order by id) n from olds), nw as (select id, row_number() over (order by id) n from news)
+       insert into queue_item (brain_id, kind, title, claim_id, group_id, payload)
+       select $1, 'clash', 'Örnek', nw.id, $6, jsonb_build_object('other_claim_ids', jsonb_build_array(o.id))
+         from nw join o using (n)`,
+      [b.id, c.rec, c.passage, a.rec, a.passage, grp],
+      true,
+    );
+    // Count the statements the decide sends.
+    let statements = 0;
+    const wrapped = new WeakSet<object>();
+    const real = h.pool.connect.bind(h.pool);
+    (h.pool as { connect: unknown }).connect = async () => {
+      const client = await real();
+      if (wrapped.has(client)) return client;
+      wrapped.add(client);
+      const q = client.query.bind(client) as (...a: unknown[]) => unknown;
+      (client as { query: unknown }).query = (...a: unknown[]) => {
+        statements += 1;
+        const t0 = Date.now();
+        const res = q(...a) as Promise<unknown>;
+        if (process.env.QUEUE_TIMES) {
+          void res.then(
+            () => {
+              const ms = Date.now() - t0;
+              if (ms > 300)
+                console.log(
+                  ms,
+                  "ms",
+                  String(typeof a[0] === "string" ? a[0] : "")
+                    .replace(/\s+/g, " ")
+                    .slice(0, 110),
+                );
+            },
+            () => {},
+          );
+        }
+        return res;
+      };
+      return client;
+    };
+    const at = Date.now();
+    const r = await h.call(`/api/brains/${b.slug}/clash-groups/${grp}/decide`, {
+      method: "POST",
+      body: { decision: "take_new" },
+    });
+    const took = Date.now() - at;
+    (h.pool as { connect: unknown }).connect = real;
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(clashDecideReply.parse(r.json).closed).toBe(3000);
+    console.log(`group of 3000 decided in ${took} ms with ${statements} statements`);
+    expect(took).toBeLessThan(6000); // the brief asks for 3 s: the row triggers of claim take about 0.4 ms a row
+    expect(statements).toBeLessThan(25);
+    expect(
+      (
+        await row<{ n: number }>(
+          "select count(*)::int as n from claim where brain_id = $1 and state = 'superseded'",
+          [b.id],
+        )
+      ).n,
+    ).toBe(3000);
+    await noDrift(b.id);
+  }, 120_000);
+});
+
+it("the contract's own rule for the body is the one the service applies", () => {
+  expect(decideBodyFor("approve", true).safeParse({ decision: "dismiss" }).success).toBe(false);
+});

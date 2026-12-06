@@ -232,6 +232,55 @@ export async function undoMerge(
   });
 }
 
+/**
+ * A person decides a suggested match (Bekleyen). Approve merges the pair as the Matcher merges one: the older thing
+ * stays, the newer goes into it, and the row says so (a_id stays, b_id went in). Dismiss marks the pair refused, so it
+ * is never merged or suggested again. Answers false when the row is no longer a suggestion: the caller closes the item only.
+ */
+export async function decideMatch(
+  tx: Tx,
+  brainId: string,
+  matchId: string,
+  personId: string,
+  approve: boolean,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    if (!approve) {
+      const out = await tx.query(
+        `update thing_match set state = 'refused', decided_by = $3, decided_at = now()
+          where brain_id = $1 and id = $2 and state = 'suggested' returning id`,
+        [brainId, matchId, personId],
+      );
+      return out.length === 1;
+    }
+    const rows = await tx.query<{ older: string; newer: string }>(
+      `with m as (
+         select m.id, a.id as a_id, b.id as b_id,
+                (a.created_at, a.id) <= (b.created_at, b.id) as a_older
+           from thing_match m
+           join thing a on a.brain_id = m.brain_id and a.id = m.a_id
+           join thing b on b.brain_id = m.brain_id and b.id = m.b_id
+          where m.brain_id = $1 and m.id = $2 and m.state = 'suggested')
+       update thing_match t
+          set state = 'merged', decided_by = $3, decided_at = now(),
+              a_id = case when m.a_older then m.a_id else m.b_id end,
+              b_id = case when m.a_older then m.b_id else m.a_id end
+         from m where t.id = m.id and t.brain_id = $1 and t.state = 'suggested'
+       returning t.a_id::text as older, t.b_id::text as newer`,
+      [brainId, matchId, personId],
+    );
+    const pair = rows[0];
+    if (!pair) return false;
+    const moved = await tx.query(
+      `update thing set merged_into = $2 where brain_id = $1 and id = $3 and merged_into is null
+       returning id`,
+      [brainId, pair.older, pair.newer],
+    );
+    if (moved.length !== 1) throw new Error("the merge did not find its thing in this Brain");
+    return true;
+  });
+}
+
 /** A task for the Matcher that waits to be taken: no money, a hand-started run (pnpm engine:match). */
 export async function queueMatchTask(tx: Tx, brainId: string): Promise<string> {
   const rows = await tx.query<{ id: string }>(

@@ -1,0 +1,630 @@
+// Bekleyen, the Queue (api.md C7), and the clash groups (api.md, "Clash groups"): what a person's decision does.
+//
+// `queue_item` is not a knowledge table, so the list reads it across Brains. The facts an item points at are sealed:
+// every read or write of a fact, a thing, a type or a group goes through `inBrain` with the item's own brain_id.
+// SQL takes parameters only. Facts first, then the queue items (the order of every data module); a guarded update
+// that finds no row throws, and the piece of work rolls back (see `QueueRefusal`).
+//
+// Brain words: nothing a person typed is written to queue_item, run_step or audit. A note on one item is accepted and
+// not kept (the table has no column for it); a note on a group is kept in clash_group.note, which is sealed.
+
+import {
+  type CLASH_DECISIONS,
+  CLASH_GROUP_ITEMS_SHOWN,
+  type decideBody,
+  decideBodyFor,
+  type QueueItemKind,
+  type queueLine,
+  sortItemPayload,
+} from "@hq/contracts";
+import type { z } from "zod";
+import { decideMatch } from "./match.js";
+import { inBrain, type Tx } from "./tx.js";
+
+/** A refusal the route answers. Thrown, so a piece of work that wrote something rolls back. */
+export class QueueRefusal extends Error {
+  constructor(
+    readonly code:
+      | "not_found"
+      | "already_decided"
+      | "brain_archived"
+      | "not_allowed"
+      | "bad_request",
+    readonly detail?: string,
+  ) {
+    super(detail ?? code);
+  }
+}
+
+type ClashDecision = (typeof CLASH_DECISIONS)[number];
+type DecideBody = z.infer<typeof decideBody>;
+type QueueLine = z.infer<typeof queueLine>;
+
+// ---------- the line of an item ----------
+const ISO = `to_char(q.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+/** The columns of a QueueLine. `points_at` is worked out from the row in this order (api.md C7). */
+const LINE = `select q.id::text as id, q.kind, q.title, q.state, ${ISO} as created_at, q.group_id::text as group_id,
+       b.slug as brain_slug, b.name as brain_name,
+       case when q.payload->>'change_set_id' is not null then 'change_set'
+            when q.claim_id is not null then 'claim'
+            when q.kind = 'proposal' and q.payload->>'brain_type_key' is not null then 'brain_type'
+            when q.kind = 'match' and q.payload->>'match_id' is not null then 'thing_match'
+            when q.record_id is not null then 'record'
+            when q.task_id is not null then 'task' end as at_type,
+       case when q.payload->>'change_set_id' is not null then q.payload->>'change_set_id'
+            when q.claim_id is not null then q.claim_id::text
+            when q.kind = 'proposal' and q.payload->>'brain_type_key' is not null then q.payload->>'brain_type_key'
+            when q.kind = 'match' and q.payload->>'match_id' is not null then q.payload->>'match_id'
+            when q.record_id is not null then q.record_id::text
+            when q.task_id is not null then q.task_id::text end as at_id
+  from queue_item q left join brain b on b.id = q.brain_id`;
+
+type LineRow = {
+  id: string;
+  kind: QueueItemKind;
+  title: string;
+  state: "open" | "done" | "dismissed";
+  created_at: string;
+  group_id: string | null;
+  brain_slug: string | null;
+  brain_name: string | null;
+  at_type: NonNullable<QueueLine["points_at"]>["type"] | null;
+  at_id: string | null;
+};
+
+function lineOf(r: LineRow): QueueLine {
+  return {
+    id: r.id,
+    kind: r.kind,
+    title: r.title,
+    state: r.state,
+    created_at: r.created_at,
+    brain: r.brain_slug === null ? null : { slug: r.brain_slug, name: r.brain_name ?? "" },
+    points_at: r.at_type === null || r.at_id === null ? null : { type: r.at_type, id: r.at_id },
+    ...(r.group_id === null ? {} : { group_id: r.group_id }),
+  };
+}
+
+// ---------- the list ----------
+export type QueueFilter = {
+  brainSlug: string | null;
+  kind: QueueItemKind | null;
+  before: string | null;
+  beforeId: string | null;
+  limit: number;
+};
+
+/**
+ * The open items, newest first by (created_at, id), keyed: `before` is the last item's moment (to the microsecond) and
+ * `beforeId` its id. One more row than the page is read, to know whether `next` is set. Null: no Brain with this slug.
+ */
+export async function queueList(
+  tx: Tx,
+  filter: QueueFilter,
+): Promise<{ items: QueueLine[]; next: string | null; next_id: string | null } | null> {
+  let brainId: string | null = null;
+  if (filter.brainSlug !== null) {
+    const b = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
+      filter.brainSlug,
+    ]);
+    brainId = b[0]?.id ?? null;
+    if (brainId === null) return null;
+  }
+  const after =
+    filter.before === null
+      ? ""
+      : filter.beforeId === null
+        ? "and q.created_at < $3::timestamptz"
+        : "and (q.created_at, q.id) < ($3::timestamptz, $4::uuid)";
+  const values: unknown[] = [brainId, filter.kind, filter.limit + 1];
+  if (filter.before !== null) {
+    values.splice(2, 0, filter.before);
+    if (filter.beforeId !== null) values.splice(3, 0, filter.beforeId);
+  }
+  // $3 (and $4) are the key; the limit comes last. The fixed text above names the same numbers.
+  const limitAt = values.length;
+  const rows = await tx.query<LineRow>(
+    `${LINE}
+      where q.state = 'open' and ($1::uuid is null or q.brain_id = $1::uuid)
+        and ($2::text is null or q.kind = $2::text) ${after}
+      order by q.created_at desc, q.id desc
+      limit $${limitAt}::int`,
+    values,
+  );
+  const page = rows.slice(0, filter.limit);
+  const last = page[page.length - 1];
+  const more = rows.length > filter.limit && last !== undefined;
+  return {
+    items: page.map(lineOf),
+    next: more ? last.created_at : null,
+    next_id: more ? last.id : null,
+  };
+}
+
+// ---------- one decision ----------
+type ItemRow = {
+  id: string;
+  brain_id: string | null;
+  kind: QueueItemKind;
+  claim_id: string | null;
+  payload: Record<string, unknown>;
+  state: string;
+  brain_state: string | null;
+};
+
+type ClaimRow = {
+  created_by: string | null;
+  worker: string | null;
+  worker_version: number | null;
+};
+
+/** The decisions that confirm the item's own fact: its writer never gives them (`claim_confirmer_not_writer`). */
+const CONFIRMS = new Set(["approve", "take_new", "both_true", "right"]);
+/** The decisions that close an item as done; the rest dismiss it. */
+const DONE = new Set(["approve", "keep_old", "take_new", "both_true", "right"]);
+
+const idList = (value: unknown): string[] => {
+  const parsed = sortItemPayload.shape.other_claim_ids.safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
+};
+
+/** The change-set item (B10 fills this in). Until then it is refused, with the sentence the screen shows. */
+export function decideChangeSet(): never {
+  throw new QueueRefusal("bad_request", "change sets come with B10");
+}
+
+/** Keeps a rejection as a test of the worker that made it. A fact with no worker or no card version gets none. */
+async function goldCase(
+  tx: Tx,
+  brainId: string,
+  claimId: string,
+  itemId: string,
+  personId: string,
+  body: DecideBody,
+): Promise<void> {
+  await tx.query(
+    `insert into gold_case (brain_id, worker, card_n, queue_item_id, claim_id, record_id, passage_id, reason, fix, made_by)
+     select c.brain_id, c.worker, c.worker_version, $3::uuid, c.id, c.record_id, c.passage_id, $4, $5::jsonb, $6::uuid
+       from claim c
+      where c.brain_id = $1 and c.id = $2 and c.worker is not null and c.worker_version is not null
+     on conflict (claim_id) do nothing`,
+    [
+      brainId,
+      claimId,
+      itemId,
+      body.reason,
+      body.fix === undefined ? null : JSON.stringify(body.fix),
+      personId,
+    ],
+  );
+}
+
+/** A fact that waits (or is live and not sure) becomes live and confirmed. */
+async function confirmNew(tx: Tx, brainId: string, claimId: string, personId: string) {
+  const rows = await tx.query(
+    `update claim set state = 'live', trust = 'confirmed',
+                      confirmed_by = coalesce(confirmed_by, $3::uuid), confirmed_at = coalesce(confirmed_at, now())
+      where brain_id = $1 and id = $2 and state in ('proposed', 'live') returning id`,
+    [brainId, claimId, personId],
+  );
+  if (rows.length !== 1) throw new QueueRefusal("already_decided");
+}
+
+async function rejectFact(tx: Tx, brainId: string, claimId: string, reason: string) {
+  const rows = await tx.query(
+    `update claim set state = 'rejected', retired_reason = $3
+      where brain_id = $1 and id = $2 and state in ('proposed', 'live') returning id`,
+    [brainId, claimId, reason],
+  );
+  if (rows.length !== 1) throw new QueueRefusal("already_decided");
+}
+
+/** What the decision does to the facts and the other things of the item's Brain. Answers the facts that left `live`. */
+async function applyDecision(
+  tx: Tx,
+  brainId: string,
+  item: ItemRow,
+  fact: boolean,
+  personId: string,
+  body: DecideBody,
+): Promise<string[]> {
+  const gone: string[] = [];
+  const claimId = item.claim_id;
+  const factKind = fact || item.kind === "clash" || item.kind === "score";
+  if (factKind && claimId !== null) {
+    const found = await tx.query<ClaimRow>(
+      "select created_by::text, worker, worker_version from claim where brain_id = $1 and id = $2",
+      [brainId, claimId],
+    );
+    const own = found[0];
+    if (!own) throw new QueueRefusal("not_found");
+    if (CONFIRMS.has(body.decision) && own.created_by === personId) {
+      throw new QueueRefusal("not_allowed");
+    }
+    switch (body.decision) {
+      case "approve":
+      case "take_new":
+      case "both_true":
+        await confirmNew(tx, brainId, claimId, personId);
+        break;
+      case "right": {
+        const rows = await tx.query(
+          `update claim set trust = 'confirmed', confirmed_by = coalesce(confirmed_by, $3::uuid),
+                            confirmed_at = coalesce(confirmed_at, now())
+            where brain_id = $1 and id = $2 and state = 'live' returning id`,
+          [brainId, claimId, personId],
+        );
+        if (rows.length !== 1) throw new QueueRefusal("already_decided");
+        break;
+      }
+      case "dismiss":
+      case "wrong":
+        await rejectFact(tx, brainId, claimId, body.reason ?? "");
+        gone.push(claimId);
+        await goldCase(tx, brainId, claimId, item.id, personId, body);
+        break;
+      case "keep_old":
+        await rejectFact(tx, brainId, claimId, "keep_old");
+        gone.push(claimId);
+        break;
+    }
+    if (item.kind === "clash") {
+      const older = idList(item.payload.other_claim_ids);
+      if (body.decision === "keep_old" || body.decision === "both_true") {
+        // Each older fact that is live and not yet confirmed; one a person wrote is left as it is.
+        await tx.query(
+          `update claim set trust = 'confirmed', confirmed_by = $3::uuid, confirmed_at = now()
+            where brain_id = $1 and id = any($2::uuid[]) and state = 'live' and trust <> 'confirmed'
+              and created_by is distinct from $3::uuid`,
+          [brainId, older, personId],
+        );
+      }
+      if (body.decision === "take_new") {
+        const out = await tx.query<{ id: string }>(
+          `update claim set state = 'superseded', retired_reason = 'take_new'
+            where brain_id = $1 and id = any($2::uuid[]) and state = 'live' returning id::text`,
+          [brainId, older],
+        );
+        gone.push(...out.map((r) => r.id));
+      }
+      if (body.decision === "both_true") {
+        await tx.query(
+          `insert into claim_tie (brain_id, from_id, to_id, tie)
+           select $1, $2::uuid, c.id, 'settled' from claim c
+            where c.brain_id = $1 and c.id = any($3::uuid[]) and c.state = 'live'
+           on conflict do nothing`,
+          [brainId, claimId, older],
+        );
+      }
+    }
+    return gone;
+  }
+  if (item.kind === "proposal") {
+    const key = item.payload.brain_type_key;
+    if (typeof key === "string") {
+      await tx.query(
+        `update brain_type set state = $3, approved_by = $4::uuid
+          where brain_id = $1 and key = $2 and state = 'proposed'`,
+        [
+          brainId,
+          key,
+          body.decision === "approve" ? "approved" : "dismissed",
+          body.decision === "approve" ? personId : null,
+        ],
+      );
+    }
+  } else if (item.kind === "match") {
+    const matchId = item.payload.match_id;
+    if (typeof matchId === "string") {
+      await decideMatch(tx, brainId, matchId, personId, body.decision === "approve");
+    }
+  }
+  return gone;
+}
+
+/** The item after it is closed, as a line. */
+async function lineById(tx: Tx, id: string): Promise<QueueLine> {
+  const rows = await tx.query<LineRow>(`${LINE} where q.id = $1::uuid`, [id]);
+  const row = rows[0];
+  if (!row) throw new QueueRefusal("not_found");
+  return lineOf(row);
+}
+
+/**
+ * Decides one item. Refusals are thrown (QueueRefusal), so what was written rolls back. Run it through `workAgain`.
+ * `body.note` is accepted and not kept: queue_item has no place for a person's words.
+ */
+export async function decideItem(
+  tx: Tx,
+  id: string,
+  personId: string,
+  body: DecideBody,
+): Promise<QueueLine> {
+  const rows = await tx.query<ItemRow>(
+    `select q.id::text, q.brain_id::text, q.kind, q.claim_id::text, q.payload, q.state, b.state as brain_state
+       from queue_item q left join brain b on b.id = q.brain_id where q.id = $1::uuid`,
+    [id],
+  );
+  const item = rows[0];
+  if (!item) throw new QueueRefusal("not_found");
+  if (item.state !== "open") throw new QueueRefusal("already_decided");
+  if (item.brain_state === "archived") throw new QueueRefusal("brain_archived");
+  const changeSet = typeof item.payload.change_set_id === "string";
+  const fact = item.kind === "approve" && item.claim_id !== null && !changeSet;
+  const checked = decideBodyFor(item.kind, fact).safeParse(body);
+  if (!checked.success) {
+    throw new QueueRefusal("bad_request", checked.error.issues.map((i) => i.message).join("; "));
+  }
+  if (item.kind === "approve" && changeSet) decideChangeSet();
+
+  let gone: string[] = [];
+  if (item.brain_id !== null) {
+    const brainId = item.brain_id;
+    gone = await inBrain(tx, brainId, () => applyDecision(tx, brainId, item, fact, personId, body));
+  }
+  // A fact that left live closes every other open item on it.
+  if (gone.length > 0) {
+    await tx.query(
+      `update queue_item set state = 'dismissed', decision = 'superseded', decided_by = $3::uuid, decided_at = now()
+        where brain_id = $1 and claim_id = any($2::uuid[]) and state = 'open' and id <> $4::uuid`,
+      [item.brain_id, gone, personId, item.id],
+    );
+  }
+  const closed = await tx.query(
+    `update queue_item set state = $2, decision = $3, reason = $4, decided_by = $5::uuid, decided_at = now()
+      where id = $1::uuid and state = 'open' returning id`,
+    [
+      item.id,
+      DONE.has(body.decision) ? "done" : "dismissed",
+      body.decision,
+      body.reason ?? null,
+      personId,
+    ],
+  );
+  if (closed.length !== 1) throw new QueueRefusal("already_decided");
+  return lineById(tx, item.id);
+}
+
+// ---------- clash groups ----------
+export type ClashGroupView = {
+  id: string;
+  records: [{ id: string; title: string }, { id: string; title: string }];
+  state: "open" | "decided";
+  decision: ClashDecision | null;
+  open: number;
+  created_at: string;
+};
+
+type GroupRow = {
+  id: string;
+  state: "open" | "decided";
+  decision: ClashDecision | null;
+  created_at: string;
+  a_id: string;
+  a_title: string;
+  b_id: string;
+  b_title: string;
+  open: number;
+};
+
+async function groupView(tx: Tx, brainId: string, id: string): Promise<ClashGroupView | null> {
+  const rows = await tx.query<GroupRow>(
+    `select g.id::text, g.state, g.decision,
+            to_char(g.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at,
+            ra.id::text as a_id, ra.title as a_title, rb.id::text as b_id, rb.title as b_title,
+            (select count(*)::int from queue_item q
+              where q.group_id = g.id and q.state = 'open') as open
+       from clash_group g
+       join record ra on ra.brain_id = g.brain_id and ra.id = g.record_a
+       join record rb on rb.brain_id = g.brain_id and rb.id = g.record_b
+      where g.brain_id = $1 and g.id = $2::uuid`,
+    [brainId, id],
+  );
+  const g = rows[0];
+  if (!g) return null;
+  return {
+    id: g.id,
+    records: [
+      { id: g.a_id, title: g.a_title },
+      { id: g.b_id, title: g.b_title },
+    ],
+    state: g.state,
+    decision: g.decision,
+    open: g.open,
+    created_at: g.created_at,
+  };
+}
+
+async function brainOf(tx: Tx, slug: string): Promise<{ id: string; state: string } | null> {
+  const rows = await tx.query<{ id: string; state: string }>(
+    "select id::text, state from brain where slug = $1",
+    [slug],
+  );
+  return rows[0] ?? null;
+}
+
+/** GET clash-groups/:id: the group and its first 10 items (open or decided). Null: no such group in this Brain. */
+export async function clashGroup(
+  tx: Tx,
+  slug: string,
+  id: string,
+): Promise<{ group: ClashGroupView; items: QueueLine[] } | null> {
+  const brain = await brainOf(tx, slug);
+  if (!brain) return null;
+  const group = await inBrain(tx, brain.id, () => groupView(tx, brain.id, id));
+  if (!group) return null;
+  const rows = await tx.query<LineRow>(
+    `${LINE} where q.group_id = $1::uuid and q.brain_id = $2::uuid
+      order by q.created_at, q.id limit $3::int`,
+    [id, brain.id, CLASH_GROUP_ITEMS_SHOWN],
+  );
+  return { group, items: rows.map(lineOf) };
+}
+
+const CURSOR = /^(\d{1,17})\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+/** A cursor the service made: the item's moment in microseconds since 1970, a dot, its id. Null: not one of ours. */
+export function readCursor(text: string): { micros: string; id: string } | null {
+  const m = CURSOR.exec(text);
+  return m ? { micros: m[1] as string, id: m[2] as string } : null;
+}
+
+/** GET clash-groups/:id/items: keyed by (created_at, id) through queue_group_items. Null: no such group in this Brain. */
+export async function clashItems(
+  tx: Tx,
+  slug: string,
+  id: string,
+  after: { micros: string; id: string } | null,
+  limit: number,
+): Promise<{ items: QueueLine[]; next: string | null } | null> {
+  const brain = await brainOf(tx, slug);
+  if (!brain) return null;
+  const there = await inBrain(tx, brain.id, () => groupView(tx, brain.id, id));
+  if (!there) return null;
+  const rows = await tx.query<LineRow & { micros: string }>(
+    `select l.*, (extract(epoch from q.created_at) * 1000000)::bigint::text as micros
+       from (${LINE} where q.group_id = $1::uuid and q.brain_id = $2::uuid
+               and ($3::bigint is null or (q.created_at, q.id) >
+                    (timestamptz 'epoch' + $3::bigint * interval '1 microsecond', $4::uuid))
+             order by q.created_at, q.id limit $5::int) l
+       join queue_item q on q.id = l.id::uuid
+      order by q.created_at, q.id`,
+    [id, brain.id, after?.micros ?? null, after?.id ?? null, limit + 1],
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map(lineOf),
+    next: rows.length > limit && last ? `${last.micros}.${last.id}` : null,
+  };
+}
+
+/**
+ * The open items of a group, minus `except`, as a CTE named `items`. $1 is the Brain, $2 the group, $3 the items to leave.
+ * Every statement of a group decision starts from this, so each step is one statement whatever the group's size.
+ */
+const ITEMS = `with items as (
+  select q.id, q.claim_id, q.payload from queue_item q
+   where q.brain_id = $1::uuid and q.group_id = $2::uuid and q.state = 'open' and q.id <> all($3::uuid[]))`;
+/** The older facts of those items, from each payload's other_claim_ids (ids only, written by the Sorter). */
+const OLDER = `olds as (
+  select distinct o.value::uuid as id
+    from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) o)`;
+
+/**
+ * POST clash-groups/:id/decide. One piece of work, set-based: the open items of the group that are not in `except` are
+ * decided as a single item is, in one statement for each step (arrays, never one statement for an item). The group is
+ * then `decided`, with the person's note. Refusals are thrown (QueueRefusal). Run it through `workAgain`.
+ */
+export async function decideGroup(
+  tx: Tx,
+  slug: string,
+  id: string,
+  personId: string,
+  body: { decision: ClashDecision; note?: string; except?: string[] },
+): Promise<{ group: ClashGroupView; closed: number }> {
+  const brain = await brainOf(tx, slug);
+  if (!brain) throw new QueueRefusal("not_found");
+  const brainId = brain.id;
+  const except = [...new Set(body.except ?? [])];
+  return inBrain(tx, brainId, async () => {
+    // The group's own row is locked, so two decisions on one group take turns and the second finds it decided.
+    const locked = await tx.query<{ state: string }>(
+      "select state from clash_group where brain_id = $1 and id = $2::uuid for update",
+      [brainId, id],
+    );
+    if (!locked[0]) throw new QueueRefusal("not_found");
+    if (brain.state === "archived") throw new QueueRefusal("brain_archived");
+    if (locked[0].state !== "open") throw new QueueRefusal("already_decided");
+    if (except.length > 0) {
+      const own = await tx.query<{ n: number }>(
+        `select count(*)::int as n from queue_item
+          where brain_id = $1::uuid and group_id = $2::uuid and id = any($3::uuid[])`,
+        [brainId, id, except],
+      );
+      if (own[0]?.n !== except.length) {
+        throw new QueueRefusal("bad_request", "an item to leave open is not an item of this group");
+      }
+    }
+    const args = [brainId, id, except];
+    if (body.decision !== "keep_old") {
+      // Never confirm a fact the person wrote.
+      const mine = await tx.query<{ n: number }>(
+        `${ITEMS} select count(*)::int as n from items i join claim c on c.brain_id = $1::uuid and c.id = i.claim_id
+          where c.created_by = $4::uuid`,
+        [...args, personId],
+      );
+      if ((mine[0]?.n ?? 0) > 0) throw new QueueRefusal("not_allowed");
+    }
+    // Facts first.
+    let gone: string[] = [];
+    if (body.decision === "keep_old") {
+      const rejected = await tx.query<{ id: string }>(
+        `${ITEMS} update claim c set state = 'rejected', retired_reason = 'keep_old'
+           from items i where c.brain_id = $1::uuid and c.id = i.claim_id and c.state in ('proposed', 'live')
+           returning c.id::text`,
+        args,
+      );
+      gone = rejected.map((r) => r.id);
+    } else {
+      await tx.query(
+        `${ITEMS} update claim c set state = 'live', trust = 'confirmed',
+                         confirmed_by = coalesce(c.confirmed_by, $4::uuid), confirmed_at = coalesce(c.confirmed_at, now())
+           from items i where c.brain_id = $1::uuid and c.id = i.claim_id and c.state in ('proposed', 'live')`,
+        [...args, personId],
+      );
+    }
+    if (body.decision === "keep_old" || body.decision === "both_true") {
+      await tx.query(
+        `${ITEMS}, ${OLDER}
+         update claim c set trust = 'confirmed', confirmed_by = $4::uuid, confirmed_at = now()
+           from olds where c.brain_id = $1::uuid and c.id = olds.id and c.state = 'live' and c.trust <> 'confirmed'
+            and c.created_by is distinct from $4::uuid`,
+        [...args, personId],
+      );
+    }
+    if (body.decision === "take_new") {
+      const out = await tx.query<{ id: string }>(
+        `${ITEMS}, ${OLDER}
+         update claim c set state = 'superseded', retired_reason = 'take_new'
+           from olds where c.brain_id = $1::uuid and c.id = olds.id and c.state = 'live'
+           returning c.id::text`,
+        args,
+      );
+      gone = out.map((r) => r.id);
+    }
+    if (body.decision === "both_true") {
+      await tx.query(
+        `${ITEMS}
+         insert into claim_tie (brain_id, from_id, to_id, tie)
+         select distinct $1::uuid, i.claim_id, c.id, 'settled'
+           from items i, jsonb_array_elements_text(coalesce(i.payload->'other_claim_ids', '[]'::jsonb)) o
+           join claim c on c.brain_id = $1::uuid and c.id = o.value::uuid and c.state = 'live'
+          where i.claim_id is not null
+         on conflict do nothing`,
+        args,
+      );
+    }
+    // Then the items of the group, then every other open item on a fact that left live.
+    const closed = await tx.query(
+      `${ITEMS} update queue_item q set state = 'done', decision = $4, decided_by = $5::uuid, decided_at = now()
+         from items i where q.id = i.id and q.state = 'open' returning q.id`,
+      [...args, body.decision, personId],
+    );
+    if (gone.length > 0) {
+      await tx.query(
+        `update queue_item set state = 'dismissed', decision = 'superseded', decided_by = $3::uuid, decided_at = now()
+          where brain_id = $1::uuid and claim_id = any($2::uuid[]) and state = 'open'`,
+        [brainId, gone, personId],
+      );
+    }
+    const decided = await tx.query(
+      `update clash_group set state = 'decided', decision = $3, decided_by = $4::uuid, decided_at = now(), note = $5
+        where brain_id = $1 and id = $2::uuid and state = 'open' returning id`,
+      [brainId, id, body.decision, personId, body.note ?? null],
+    );
+    if (decided.length !== 1) throw new QueueRefusal("already_decided");
+    const group = await groupView(tx, brainId, id);
+    if (!group) throw new QueueRefusal("not_found");
+    return { group, closed: closed.length };
+  });
+}
