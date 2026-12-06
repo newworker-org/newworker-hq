@@ -893,4 +893,17 @@ describe("a Brain that does not exist", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Liste okunamadı.");
     expect(screen.getByRole("button", { name: /YENİDEN DENE/ })).toBeTruthy();
   });
+
+  it("while the Brain is still being read there is no retry, then the answer shows", async () => {
+    const slow = later();
+    open("/today?beyin=yok-boyle-beyin", {
+      ...gone,
+      "GET /api/brains/yok-boyle-beyin": slow.reply,
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.queryByRole("button", { name: /YENİDEN DENE/ })).toBeNull();
+    expect(screen.queryByText("Liste okunamadı.")).toBeNull();
+    slow.answer(404, { error: "not_found" });
+    expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
+  });
 });

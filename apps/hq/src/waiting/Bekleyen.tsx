@@ -371,9 +371,11 @@ export function Bekleyen({ brain }: { brain?: string }) {
   const failed = list.isError && !list.data;
   // The queue answers an unknown Brain with the same error as a bad page, so the Brain is read to tell
   // them apart: a retry cannot help a Brain that is not there.
-  const noBrain =
-    useAsked({ ...brainQuery(slug ?? "-"), enabled: failed && slug !== undefined }).code ===
-    "not_found";
+  const brainRead = useAsked({ ...brainQuery(slug ?? "-"), enabled: failed && slug !== undefined });
+  const noBrain = brainRead.code === "not_found";
+  // Until the Brain read answers, nothing says whether a retry could help: no retry is shown yet.
+  const tellingApart =
+    failed && slug !== undefined && brainRead.data === undefined && brainRead.asking;
 
   return (
     <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
@@ -418,6 +420,8 @@ export function Bekleyen({ brain }: { brain?: string }) {
             Tüm Beyinler
           </button>
         </div>
+      ) : tellingApart ? (
+        <Loading />
       ) : failed ? (
         <Failed
           what={failureCode(list.error) === "offline" ? "Bağlantı yok." : "Liste okunamadı."}
