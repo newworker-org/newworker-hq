@@ -17,8 +17,8 @@ export function changeApplyHandler(data: Data, clock: () => number = Date.now): 
     const setId = task.input.change_set_id;
     const what = task.input.do;
     if (typeof setId !== "string" || !UUID.test(setId)) throw new Error("the task names no set");
-    if (what !== "apply" && what !== "undo")
-      throw new Error("the task says neither apply nor undo");
+    if (what !== "apply" && what !== "undo" && what !== "fill")
+      throw new Error("the task says neither apply, undo nor fill");
     if (task.dryRun) return { handover: "Dry run: nothing moved." };
     const by = {
       taskId: task.id,
@@ -26,6 +26,28 @@ export function changeApplyHandler(data: Data, clock: () => number = Date.now): 
       worker: task.worker,
       workerVersion: card.version,
     };
+    if (what === "fill") {
+      // A Yeni sürüm waits until its new file is at rest, then writes its lines and its one item (data/file-actions.ts).
+      let filled: Awaited<ReturnType<Data["changes"]["fill"]>>;
+      try {
+        filled = await data.changes.fill(brainId, setId, by);
+      } catch {
+        return {
+          handover: "The look at the new file stopped; the run comes back.",
+          later: { seconds: LATER_SECONDS },
+        };
+      }
+      if (filled.state === "waiting")
+        return {
+          handover: "The new file is not read yet.",
+          later: { seconds: LATER_SECONDS },
+        };
+      return {
+        handover: filled.failed
+          ? "The new file gave no fact: the set failed."
+          : `Proposed: ${filled.lines} lines.`,
+      };
+    }
     const started = clock();
     let applied = 0;
     let skipped = 0;

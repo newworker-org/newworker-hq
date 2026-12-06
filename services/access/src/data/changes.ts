@@ -239,9 +239,9 @@ export async function changeLines(
 
 // ---------- tasks ----------
 
-type ApplyDo = "apply" | "undo";
+export type ApplyDo = "apply" | "undo" | "fill";
 
-async function queueApplier(
+export async function queueApplier(
   tx: Tx,
   brainId: string,
   setId: string,
@@ -632,25 +632,25 @@ async function moveFacts(tx: Tx, brainId: string, moves: Wanted[]): Promise<void
   if (rows.length !== moves.length) throw new Error("a fact of the page moved under its lock");
 }
 
-type FactNow = { state: string; reason: string | null; removed: boolean };
+type FactNow = { state: string; reason: string | null; removedBy: string | null };
 
-/** The facts locked in id order. `removed`: the fact's file has `removed_at` (read in the same statement). */
+/** The facts locked in id order. `removedBy`: the set that removed the fact's file, or null (read in the same statement). */
 async function lockFacts(tx: Tx, brainId: string, ids: string[]): Promise<Map<string, FactNow>> {
   const rows = await tx.query<{
     id: string;
     state: string;
     retired_reason: string | null;
-    removed: boolean;
+    removed_by: string | null;
   }>(
     `select c.id::text, c.state, c.retired_reason,
-            exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
-                       and r.removed_at is not null) as removed
+            (select r.removed_by::text from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                and r.removed_at is not null) as removed_by
        from claim c
       where c.brain_id = $1 and c.id = any($2::uuid[]) order by c.id for no key update of c`,
     [brainId, ids],
   );
   return new Map(
-    rows.map((r) => [r.id, { state: r.state, reason: r.retired_reason, removed: r.removed }]),
+    rows.map((r) => [r.id, { state: r.state, reason: r.retired_reason, removedBy: r.removed_by }]),
   );
 }
 
@@ -802,6 +802,14 @@ async function finishApply(
       return { done: false, applied: 0, skipped: 0, lines: 0 };
     }
   }
+  if (kind === "replace_file" && recordId) {
+    // A new version took the old file's place: the old file is read by no search and no worker from now on.
+    await tx.query(
+      `update record set removed_at = now(), removed_by = $3::uuid
+        where brain_id = $1 and id = $2::uuid and removed_at is null`,
+      [brainId, recordId, setId],
+    );
+  }
   await tx.query(
     `update change_set
         set state = 'applied', applied_at = now(), undo_until = now() + make_interval(days => $3::int)
@@ -852,7 +860,7 @@ export async function undoPage(
       [brainId, setId, CHANGE_SET_PAGE_LINES],
     );
     if (lines.length === 0) {
-      if (set.kind === "remove_file") {
+      if (set.kind === "remove_file" || set.kind === "replace_file") {
         await tx.query(
           `update record set removed_at = null, removed_by = null
             where brain_id = $1 and removed_by = $2::uuid`,
@@ -883,8 +891,9 @@ export async function undoPage(
     const restored: string[] = [];
     let left = 0;
     // A fact whose file was removed since stays as it is: putting it back would show a removed file in every read.
-    // (A Kaldır's own lines are its file's facts: its file is removed until its last page, and they are the point.)
-    const gone = (f: FactNow | undefined) => set.kind !== "remove_file" && f?.removed === true;
+    // (The lines of a Kaldır or of a Yeni sürüm are the facts of the file this very set removed: they are the point.)
+    const gone = (f: FactNow | undefined) =>
+      f?.removedBy !== null && f?.removedBy !== undefined && f.removedBy !== setId;
     for (const l of real) {
       const old = now.get(l.claim_id);
       if (gone(old) || (l.new_claim_id && gone(now.get(l.new_claim_id)))) left += 1;

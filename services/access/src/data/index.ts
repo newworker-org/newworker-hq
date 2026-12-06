@@ -31,6 +31,7 @@ import {
   addMark,
   addTappedTurn,
   answerOf,
+  askedAsOf,
   askSteps,
   brainCounts,
   conversations,
@@ -67,6 +68,7 @@ import {
   reasonCounts,
   undoEndDates,
 } from "./end-dates.js";
+import * as fileActions from "./file-actions.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import {
@@ -683,6 +685,28 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
             : changeSets.undoPage(tx, brainId, setId, by),
         ),
       brainOfSet: (setId: string) => work(pool, (tx) => changeSets.brainOfSet(tx, setId)),
+      // ---------- the file actions (B10C; src/data/file-actions.ts) ----------
+      /** Whether a record can be replaced by a new version (the upload asks before it stores a byte). */
+      replacesOk: (brainId: string, oldId: string) =>
+        work(pool, (tx) => inBrain(tx, brainId, () => fileActions.replacesOk(tx, brainId, oldId))),
+      /** A Yeni sürüm that waits for its file: one look, run again on a deadlock. */
+      fill: (brainId: string, setId: string, by?: fileActions.FillBy) =>
+        workAgain(pool, (tx) => fileActions.fillReplace(tx, brainId, setId, by)),
+      /** POST files/:id/resort. */
+      resort: (slug: string, recordId: string, personId: string, hint: string) =>
+        changeSets.refusedChange(
+          workAgain(pool, async (tx) => {
+            const brain = await tx.query<{ id: string; state: string }>(
+              "select id::text, state from brain where slug = $1",
+              [slug],
+            );
+            const b = brain[0];
+            if (!b) throw new changeSets.ChangeRefusal("not_found");
+            if (b.state === "archived") throw new changeSets.ChangeRefusal("brain_archived");
+            const view = await askedAsOf(tx, b.id);
+            return fileActions.resortFile(tx, b.id, recordId, personId, hint, view.level);
+          }),
+        ),
       // ---------- the Düzeltici (B10B) ----------
       /** POST changes: the person's words as a note, the set and the Düzeltici's task, in one piece of work. */
       start: (
