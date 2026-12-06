@@ -15,6 +15,7 @@
 -- Probes 195 to 212 came with migration 0013 and stand together in part 6f.
 -- Probes 213 to 285 came with migrations 0016 to 0018 (the v1 contract) and stand together in part 6g.
 -- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
+-- Probes 458 and up came with migrations 0024 to 0027 (contract PR 3) and stand together in part 6i, one sub-heading for each change.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -2763,6 +2764,107 @@ select pg_temp.same('p447 the erase right erases a removed file and its set in o
 select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_g5e;
 
+-- ---------- 6i. contract PR 3, since 0024 to 0027 ----------
+-- One sub-heading for each change that has a migration. Probes 458 and up.
+
+-- 6i-2. change 2 (0024): upload.replaces, and a file name without a slash
+savepoint probe_g6a;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into batch (id, brain_id) values
+  ('00000000-0000-0000-0000-000000000701', '00000000-0000-0000-0000-00000000000a');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.must_work('p458 an upload keeps the record it stands in for, in its own Brain', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload (brain_id, batch_id, name, bytes, how, replaces) values (current_brain(), '00000000-0000-0000-0000-000000000701', 'Örnek teklif.pdf', 1, 'one_call', '00000000-0000-0000-0000-0000000000a2')$q$);
+select pg_temp.must_fail('p459 an upload cannot stand in for another Brain''s record', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload (brain_id, batch_id, name, bytes, how, replaces) values (current_brain(), '00000000-0000-0000-0000-000000000701', 'Örnek teklif.pdf', 1, 'one_call', '00000000-0000-0000-0000-0000000000b1')$q$);
+select pg_temp.must_fail('p460 a file name with a slash is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000701', 'Örnek/teklif.pdf', 1, 'one_call')$q$);
+select pg_temp.must_fail('p461 a file name with a control character is still refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000701', E'Örnek\nteklif.pdf', 1, 'one_call')$q$);
+select set_config('hq.all_brains', 'on', true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, state) values
+  ('00000000-0000-0000-0000-000000000741', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek eski dosya', 1, 'read');
+insert into upload (id, brain_id, batch_id, name, bytes, how, replaces) values
+  ('00000000-0000-0000-0000-000000000742', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000701', 'Örnek yeni.pdf', 1, 'one_call', '00000000-0000-0000-0000-000000000741');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from record where id = '00000000-0000-0000-0000-000000000741';
+set constraints all immediate;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p475 the erase of a removed record that a newer upload names passes, and the upload stays with no replaces',
+  (select count(*)::text || ' ' || coalesce(replaces::text, 'null') from upload where id = '00000000-0000-0000-0000-000000000742' group by replaces),
+  '1 null');
+select pg_temp.same('p476 the key of replaces has its own index',
+  (select indexname from pg_indexes where schemaname = 'public' and indexname = 'upload_replaces'), 'upload_replaces');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_g6a;
+
+-- 6i-6. change 6 (0025): the keys of the bounded sheet and queue reads
+select pg_temp.same('p462 the five indexes of the sheet and queue reads stand, each on its table',
+  (select string_agg(tablename || '.' || indexname, ', ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('claim_to', 'claim_replaced_by', 'claim_about_live', 'passage_record_order', 'queue_open_unbrained')),
+  'claim.claim_about_live, claim.claim_replaced_by, claim.claim_to, passage.passage_record_order, queue_item.queue_open_unbrained');
+select pg_temp.same('p463 claim_to and claim_about_live are partial, on relations and on live facts',
+  (select string_agg(indexname || ':' || (regexp_replace(indexdef, '^.* WHERE ', '')), ' | ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('claim_to', 'claim_about_live')),
+  'claim_about_live:(state = ''live''::text) | claim_to:(kind = ''relation''::text)');
+
+-- 6i-17. change 17 (0026): the switch that holds back level 3 text, and the reason held_back
+select pg_temp.same('p464 a Brain starts with the switch off',
+  (select string_agg(slug || ':' || hold_level3::text, ' ' order by slug) from brain where slug in ('ornek-a', 'ornek-b', 'ornek-c')),
+  'ornek-a:false ornek-b:false ornek-c:false');
+select pg_temp.must_work('p465 the access service sets it', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update brain set hold_level3 = true where id = current_brain()$q$);
+select pg_temp.all_fail('p466 the record service cannot read or set it', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array['select hold_level3 from brain', $q$update brain set hold_level3 = true$q$]);
+select pg_temp.must_fail('p467 a share link cannot read it', '42501', 'hq_share', '', 'select hold_level3 from brain', 'good-token');
+select pg_temp.same('p468 a step takes the reason held_back, and still refuses a word that is not in the list',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values
+        ('00000000-0000-0000-0000-000000000071', 98, current_brain(), 'parser', 'note', 'skipped', 'skipped', 'held_back') returning reason)
+      select string_agg(reason, ',') from i$q$) || ' ' ||
+  pg_temp.must_fail('x', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values ('00000000-0000-0000-0000-000000000071', 99, current_brain(), 'parser', 'note', 'skipped', 'skipped', 'held')$q$),
+  'held_back x: ok');
+select pg_temp.same('p469 an upload and a part of a file take held_back too',
+  (select string_agg(tab || ':' || (pg_get_constraintdef(c.oid) like '%''held_back''%')::text, ' ' order by tab)
+     from (values ('record_part'), ('run_step'), ('upload')) v(tab)
+     join pg_constraint c on c.conrelid = v.tab::regclass and c.conname = v.tab || '_reason_check'),
+  'record_part:true run_step:true upload:true');
+
+-- 6i-20. change 20 (0027): the bytes a Brain keeps, counted as work lands
+savepoint probe_g6b;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.storage0', (select coalesce(sum(n), 0)::text from tally_sum
+  where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes'), true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, state, bytes, storage_key) values
+  ('00000000-0000-0000-0000-000000000731', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek saklı dosya', 1, 'read', 1000, 'brains/ornek/raw/ornek-731'),
+  ('00000000-0000-0000-0000-000000000732', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek kopyasız dosya', 1, 'read', 5000, null);
+select pg_temp.same('p470 a record with a stored copy of 1,000 bytes adds 1,000 to its Brain, and one with no copy adds nothing',
+  (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
+    where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '1000');
+select pg_temp.same('p471 the other Brain is not touched',
+  (select count(*)::text from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000b' and key = 'storage:bytes' and n = 1000), '0');
+update record set bytes = 1500 where id = '00000000-0000-0000-0000-000000000731';
+select pg_temp.same('p472 a file that grows moves the count',
+  (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
+    where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '1500');
+update record set storage_key = 'brains/ornek/raw/ornek-732' where id = '00000000-0000-0000-0000-000000000732';
+select pg_temp.same('p473 tally_counts and tally_sum agree on the key, in the Brain',
+  (select coalesce(sum(n), 0)::text from tally_counts('00000000-0000-0000-0000-00000000000a') where batch_id is null and key = 'storage:bytes'),
+  (select coalesce(sum(n), 0)::text from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes'));
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from record where id in ('00000000-0000-0000-0000-000000000731', '00000000-0000-0000-0000-000000000732');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p474 the erase right deleting them takes the bytes back',
+  (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
+    where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '0');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_g6b;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -2808,7 +2910,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain, upload_replaces_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

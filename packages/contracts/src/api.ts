@@ -13,6 +13,7 @@ import {
   CHANGE_SET_PAGE_LINES,
   CHANGE_SET_STATES,
   CLAIM_KINDS,
+  CLAIM_ORIGINS,
   CLAIM_STATES,
   CLAIM_TRUST,
   CLASH_DECISIONS,
@@ -34,6 +35,7 @@ import {
   R2_PARTS_MAX,
   REASON_CODES,
   RECORD_KINDS,
+  RECORD_SHEET_FIRST,
   RECORD_STATES,
   REJECT_REASONS,
   REPORT_SCOPES,
@@ -43,11 +45,13 @@ import {
   RUBRIC_WEIGHT_MAX,
   SEEN_MAX_HASHES,
   SORT_REASONS,
+  STORAGE_LEVELS,
   TALLY_KEY,
   TALLY_ROWS_MAX,
   TASK_KINDS,
   TASK_STATES,
   THING_KINDS,
+  THING_SHEET_CLAIMS,
   UPLOAD_PART_BYTES,
   UPLOAD_STATES,
   WORKER_CARD_STATUSES,
@@ -83,6 +87,9 @@ export const API_ERROR_CODES = [
   // Fixes after the review of 6 Dec: a part with no Content-Length (411); a stored company card that fails its schema (409).
   "length_required",
   "card_unreadable",
+  // Phase 6 (contract PR 3)
+  "too_many_fixes",
+  "storage_full",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -118,6 +125,10 @@ export const brainCard = brain
     claims: z.number().int().nonnegative(),
     gaps: z.number().int().nonnegative(),
     updated_at: moment,
+    // Contract PR 3, change 17: the Brain's switch that holds back level 3 text. Sent by the switch's job.
+    hold_level3: z.boolean().optional(),
+    // Contract PR 3 (A3): the number the Map's `total.holes` gives, worked out the same way. Sent by the job that builds the read.
+    holes: z.number().int().min(0).optional(),
   });
 export type BrainCard = z.infer<typeof brainCard>;
 
@@ -390,6 +401,9 @@ export const countsReply = z.object({
   checked: count,
   in_clash: count,
   latest_at: moment.nullable(),
+  // Contract PR 3, change 7: the Brain's spot checks decided right and wrong (`tally_sum` `spot:right`, `spot:wrong`). Sent by the job that next touches GET counts.
+  spot_right: count.optional(),
+  spot_wrong: count.optional(),
 });
 /** "bugün N satır": the day in Europe/Istanbul, and the steps written since it began. */
 export const todayReply = z.object({ day, lines: count });
@@ -408,9 +422,14 @@ export const mapReply = z.object({
     phase: phase.nullable(),
   }),
   sections: z.array(
-    section
-      .pick({ code: true, name: true, color: true, pos: true, us_only: true })
-      .extend({ claims: count, holes: count }),
+    section.pick({ code: true, name: true, color: true, pos: true, us_only: true }).extend({
+      claims: count,
+      holes: count,
+      // Contract PR 3 (A1, the Map at scale): every thing of the section that is not merged, listed or not, and what the
+      // `per_area` cap left out of `things`. Optional: sent by the job that builds the read.
+      things: count.optional(),
+      rest: z.object({ things: count, claims: count }).optional(),
+    }),
   ),
   things: z.array(
     z.object({
@@ -426,6 +445,17 @@ export const mapReply = z.object({
   holes: z.array(
     z.object({ section_code: z.string(), question_code: z.string(), label: z.string() }),
   ),
+  // Contract PR 3 (A1): ties with an end left out of `things`, summed. `a` is the listed end, or `rest:<code>` when both
+  // ends are left out; `section_code` is the left-out end's section. `total.ties` counts every tie, listed or not.
+  rest_ties: z
+    .array(
+      z.object({
+        a: z.union([id, z.string().regex(/^rest:[A-Za-z0-9_-]+$/)]),
+        section_code: z.string(),
+        n: count.min(1),
+      }),
+    )
+    .optional(),
   total: z.object({ claims: count, ties: count, holes: count }),
 });
 export type MapReply = z.infer<typeof mapReply>;
@@ -496,7 +526,7 @@ export const fileLine = z.object({
   // Contract PR 2 (0022). Optional: a reply of PR 135 still parses.
   /** The upload of this file, when it has one (a drop made before F1 has none). */
   upload_id: id.optional(),
-  /** A REASON_CODES code: the upload's when it was refused, else the record's `meta.reason`. */
+  /** A REASON_CODES code: the upload's when it was refused, `seen` (contract PR 3) for a file the Brain already had, else the record's `meta.reason`. */
   reason: z.enum(REASON_CODES).optional(),
   /** One line on what the file holds, written after it is read. */
   summary: z.string().max(240).optional(),
@@ -507,6 +537,11 @@ export const fileLine = z.object({
 export const filesReply = z.object({ files: z.array(fileLine), next: z.string().optional() });
 
 // C3. The sheets behind a dot.
+/** A cursor is text the screen only sends back and never reads. */
+export const OPAQUE_CURSOR = /^[A-Za-z0-9_.~-]{1,200}$/;
+const cursor = z.string().regex(OPAQUE_CURSOR);
+/** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
+export const piiSpans = z.array(piiSpan).max(500);
 const claimRef = z.object({
   id,
   kind: z.enum(CLAIM_KINDS),
@@ -555,7 +590,9 @@ export const thingSheet = z.object({
     section_code: z.string(),
     kind: z.enum(THING_KINDS),
   }),
-  claims: z.array(claimRef),
+  claims: z.array(claimRef).max(THING_SHEET_CLAIMS),
+  /** Contract PR 3, change 6: the cursor for `GET things/:id/claims`, or null when the first page held every live fact. Sent by the job that builds the paging. */
+  claims_next: cursor.nullable().optional(),
   ties: z.array(
     z.object({ claim_id: id, relation: z.string(), other: z.object({ id, name: z.string() }) }),
   ),
@@ -570,6 +607,15 @@ export const claimSheet = z.object({
     body: z.string(),
     state: z.enum(CLAIM_STATES),
     trust: z.enum(CLAIM_TRUST),
+    // Contract PR 3, change 5 (and A2): all optional, sent by the job that next touches sheets.ts.
+    /** Where the fact came from; `hand` is a person's fix, shown as "Elle düzeltildi". */
+    origin: z.enum(CLAIM_ORIGINS).optional(),
+    /** The fact this one stands in for, or null. */
+    replaces: id.nullable().optional(),
+    /** The newest fact whose `replaces` is this one (read through `claim_replaced_by`, change 6), or null. */
+    replaced_by: id.nullable().optional(),
+    /** The thing it is about, or null. */
+    about: z.object({ id, name: z.string() }).nullable().optional(),
     section_code: z.string(),
     true_from: day.nullable(),
     true_to: day.nullable(),
@@ -582,6 +628,8 @@ export const claimSheet = z.object({
         page_last: z.number().int().nullable().optional(),
         body: z.string(),
         context: z.string().nullable(),
+        /** Contract PR 3, change 5: spans of personal data, offsets into `body`. A passage with a span is level 3 or more. */
+        pii: piiSpans.optional(),
       })
       .nullable(),
     source: sourceRef.nullable(),
@@ -605,8 +653,12 @@ export const recordSheet = z.object({
         /** Contract PR 2 (0022): the last page of a passage that runs onto later pages. */
         page_last: z.number().int().nullable().optional(),
         text: z.string(),
+        /** Contract PR 3, change 5: spans of personal data, offsets into this page's `text`. */
+        pii: piiSpans.optional(),
       }),
     ),
+    /** Contract PR 3, change 6: the cursor for `GET records/:id/pages`, or null when the first page held every passage. Sent by the job that builds the paging. */
+    pages_next: cursor.nullable().optional(),
   }),
 });
 /** POST claims/:id/replace. */
@@ -667,6 +719,11 @@ export const teamLine = z.object({
   working: count,
   waiting_for_person: count,
   stopped: count,
+  // Contract PR 3 (A3): `working` keeps its meaning for old screens. `running`: tasks in the state `running` whose lease
+  // has not run out (a runner holds them). `queued`: tasks `queued` or `waiting` with no open item, not held.
+  // Then the rail says "N çalışıyor · M sırada". Optional: sent by the job that builds the read.
+  running: count.optional(),
+  queued: count.optional(),
 });
 export const teamsReply = z.object({ teams: z.array(teamLine) });
 export const taskLine = z.object({
@@ -787,10 +844,14 @@ export const queueLine = z.object({
     .nullable(),
   // Contract PR 2 (part 3): the clash group a clash item belongs to. Optional: B8 sends it.
   group_id: id.nullable().optional(),
+  // Contract PR 3, change 6 (and A2): a `clash` or `approve` item's older facts, copied from `payload.other_claim_ids` of the Sorter. Left out on other kinds.
+  other_claim_ids: z.array(id).max(5).optional(),
 });
 export const queueReply = z.object({
   items: z.array(queueLine),
   next: moment.nullable(),
+  /** Contract PR 3, change 6: the open items the same query pages through, `before` left aside (api.md, C7). Sent by the queue job. */
+  total: count.optional(),
   /** Contract PR 2: the id of the last item, so a page never skips items that share a millisecond. Send it back as `before_id`. */
   next_id: id.nullable().optional(),
 });
@@ -956,9 +1017,6 @@ export const archiveReply = z.object({ brain: brainCard });
 /** A page size: a whole number from 1 to `max`, as a query string gives it. */
 const pageSize = (max: number, standard = max) =>
   z.coerce.number().int().min(1).max(max).default(standard);
-/** A cursor is text the screen only sends back and never reads. */
-export const OPAQUE_CURSOR = /^[A-Za-z0-9_.~-]{1,200}$/;
-const cursor = z.string().regex(OPAQUE_CURSOR);
 
 // Bekleyen (C7) as the query: the open items, newest first by created_at then id.
 export const queueQuery = z.object({
@@ -1080,9 +1138,6 @@ export const clashDecideReply = z.object({
 
 // Drops and uploads (contract PR 2, part 5; migration 0022). docs/contracts/api.md, "Drops and uploads".
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-/** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
-export const piiSpans = z.array(piiSpan).max(500);
-
 /** A drop. The screen makes `id` (it is the `batch_id` of the files). */
 export const batchView = z.object({
   id,
@@ -1155,8 +1210,9 @@ export const uploadStartBody = z.object({
     .string()
     .min(1)
     .max(255)
+    // Contract PR 3 (change 2): no control character, NUL included, and no slash.
     // biome-ignore lint/suspicious/noControlCharactersInRegex: a name with a control character is refused
-    .regex(/^[^\u0001-\u001f\u007f]+$/),
+    .regex(/^[^\u0000-\u001f\u007f/]+$/),
   path: z.string().max(1000),
   bytes: z.number().int().min(0).max(MAX_FILE_BYTES),
   last_modified: z.number().int().nonnegative(),
@@ -1344,3 +1400,41 @@ export const CHANGE_LINES_MAX = CHANGE_SET_MAX_LINES;
 export const removeReply = z.object({ change_set_id: id, task_id: id });
 /** POST files/:id/resort: a hint (an area code or a doc kind) for the Sorter to read the file again. */
 export const resortBody = z.object({ hint: z.string().trim().min(1).max(60) });
+
+// ---------- Phase 6: contract PR 3 (migrations 0024 to 0027) ----------
+// docs/contracts/api.md, "Phase 6: contract PR 3". Every field added to a reply that exists is optional.
+
+/** GET things/:id/claims?after=<cursor>&limit=<1..200>: the live facts of a thing after the sheet's first page (`claim_about_live`). */
+export const thingClaimsQuery = z.object({
+  after: cursor.optional(),
+  limit: pageSize(THING_SHEET_CLAIMS),
+});
+export const thingClaimsReply = z.object({
+  claims: z.array(claimRef).max(THING_SHEET_CLAIMS),
+  next: cursor.nullable(),
+});
+/** GET records/:id/pages?after=<cursor>&limit=<1..500>: the source's text after the sheet's first page (`passage_record_order`). */
+export const recordPagesQuery = z.object({
+  after: cursor.optional(),
+  limit: pageSize(RECORD_SHEET_FIRST),
+});
+export const recordPagesReply = z.object({
+  pages: recordSheet.shape.record.shape.pages,
+  next: cursor.nullable(),
+});
+
+// Personal data and the model (change 17). POST privacy: sets the Brain's switch, one `audit` line `brain.hold_level3` with `{ on }` only.
+export const privacyBody = z.object({ hold_level3: z.boolean() });
+export const privacyReply = z.object({ hold_level3: z.boolean() });
+
+// Storage (change 20). GET storage: the bytes a Brain keeps, from `tally_sum` `storage:bytes`.
+export const storageReply = z.object({
+  used_bytes: z.number().int().min(0),
+  allowance_bytes: z.number().int().min(1),
+  level: z.enum(STORAGE_LEVELS),
+});
+
+// The Map at scale (A1). GET map?per_area=<1..200>: at most this many things of each section, most claims first.
+export const MAP_PER_AREA_MAX = 200;
+export const MAP_PER_AREA_DEFAULT = 100;
+export const mapQuery = z.object({ per_area: pageSize(MAP_PER_AREA_MAX, MAP_PER_AREA_DEFAULT) });

@@ -43,31 +43,31 @@ company:
 
 own:
   - code: M
-    name: Market
+    name: Pazar
     color: "#E8A562"
     us_only: false
   - code: R
-    name: Relationships
+    name: İlişkiler
     color: "#FFFFFF"
     us_only: false
     sensitivity_floor: 3
   - code: O
-    name: Offers
+    name: Teklifler
     color: "#C097E6"
     us_only: false
   - code: D
-    name: Delivery
+    name: Teslim
     color: "#6BA6F2"
     us_only: false
   - code: C
-    name: Catalogue
+    name: Katalog
     color: "#58C795"
     us_only: false
   - code: "Y" # in quotes: some YAML readers take a bare Y for "yes"
-    name: Money
+    name: Para
     color: "#E57C84"
     us_only: false
   - code: L
-    name: Lessons
+    name: Dersler
     color: "#46DCFA"
     us_only: false

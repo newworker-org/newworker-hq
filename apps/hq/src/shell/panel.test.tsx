@@ -198,13 +198,13 @@ describe("the slot in a page", () => {
     const user = userEvent.setup();
     const get = await harness();
     act(() => get().open("conversation", { text: "" }));
-    expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Geri/ })).toBeNull();
     act(() => get().open("fact", { slug: "ornek-sirket", id: "F-1" }));
-    const back = screen.getByRole("button", { name: /geri/ });
+    const back = screen.getByRole("button", { name: /Geri/ });
     expect(back.textContent).toContain("← Konuşma");
     await user.click(back);
     expect(within(side()).getByRole("textbox", { name: "Beyin'e sor" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /geri/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Geri/ })).toBeNull();
   });
 
   it("a thing is titled with its own name, here and on the back line", async () => {
@@ -212,7 +212,18 @@ describe("the slot in a page", () => {
     act(() => get().open("thing", { slug: "ornek-sirket", id: "T-1", name: "Örnek Proje" }));
     expect(within(side()).getByRole("heading", { name: "Örnek Proje" })).toBeTruthy();
     act(() => get().open("details", { about: "x" }));
-    expect(screen.getByRole("button", { name: /geri/ }).textContent).toContain("← Örnek Proje");
+    expect(screen.getByRole("button", { name: /Geri/ }).textContent).toContain("← Örnek Proje");
+  });
+
+  it("a back button whose two titles are the same says Geri, and names the page in its label", async () => {
+    const user = userEvent.setup();
+    const get = await harness();
+    act(() => get().open("thing", { slug: "ornek-sirket", id: "T-1", name: "Örnek Proje" }));
+    act(() => get().open("thing", { slug: "ornek-sirket", id: "T-2", name: "Örnek Proje" }));
+    const back = screen.getByRole("button", { name: "Geri: Örnek Proje" });
+    expect(back.textContent).toBe("← Geri");
+    await user.click(back);
+    expect(screen.queryByRole("button", { name: /Geri/ })).toBeNull();
   });
 
   it("closing keeps what it showed and the scroll place; reopening restores both", async () => {

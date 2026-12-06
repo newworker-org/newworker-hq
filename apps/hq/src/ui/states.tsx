@@ -50,7 +50,7 @@ export function Working({
       {onStop && (
         <button type="button" className={`${button()} group relative`} onClick={onStop}>
           DURDUR
-          <Tip name="Durdur" keys="." />
+          <Tip name="Durdur" />
         </button>
       )}
     </div>

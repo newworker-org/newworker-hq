@@ -8,7 +8,7 @@ Drag files or folders onto a Brain, or onto Home. The Brain keeps them, reads th
 |---|---|---|---|
 | 1. Keep | access service takes the upload, stores the raw copy, writes the `record` with `origin = upload`, `sensitivity` 3, `path`, `sha256`, `batch_id`, `storage_key`, `file_date`, and a task for `parser` | no | `received` |
 | 2. Read | record service (a task for its worker `parser`) turns it into text with page numbers and stores it under `text_key` | no | `parsed` |
-| 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf`. Whoever sorts writes `sorted_by`: `rule`, `model` or `hand` | cheap model, one call | `sorted` or `needs_you` |
+| 3. Sort | rules, then the Sorter worker: `doc_kind`, Brain, section, `sensitivity`, with `sort_conf`. Whoever sorts writes `sorted_by`: `rule`, `model` or `hand`. The Sorter's model call on a file is not built yet (contract PR 3). Since B3 the `sorter` card sorts facts after the Checker (`worker.md`). Until its file job is built, a file is labelled by the rules, or waits for a person with a `sort` item | cheap model, one call | `sorted` or `needs_you` |
 | 4. Understand | the worker that fits the kind writes claims with passages | yes | `read` |
 
 **The parser's task.** The Keep step writes the record and its task in one piece of work. The task has `worker = parser`, `kind = intake`, `trigger = event`, the record's Brain in `brain_id`, and `dedupe = parse:<record id>`, so a record gets one parser task. Its `input` holds the id only (data.md, rule 8):
@@ -42,7 +42,7 @@ The database keeps a key, never a full path: `record.storage_key` for the raw co
 | Key | What it holds | Written by |
 |---|---|---|
 | `brains/<brain id>/raw/<sha256>` | the file exactly as it arrived. One copy per file and Brain: the same file dropped twice in one Brain is one copy. A key always sits under its own record's Brain, never under another Brain's folder, so erasing a Brain can remove its folder whole | the access service, at Keep, and when it moves a file from Home |
-| `brains/<brain id>/up/<upload id>` | a file sent in parts, exactly as it arrived (contract PR 2). Not `raw/<sha256>`: the hash the screen sends is not trusted to name a stored file. `record.storage_key` names it. **The record keeps its `sha256` empty until the record service has checked it.** The hash the browser sent stays on the `upload` row as a claim, and is never written to `record.sha256`. The record service computes the SHA-256 while it streams the file to read it. When it equals the claim, it writes `record.sha256`. When it differs, the record fails with the reason `hash_mismatch` and `sha256` stays empty. When the computed hash is already the `sha256` of another record of the Brain (`record_brain_id_sha256_key` is unique), the record ends `skipped` with the reason `duplicate` and `meta.duplicate_of` the record id of the one already kept, and its `sha256` stays empty, so the unique key is never the thing that answers. So `POST files/seen`, `POST uploads` and `finish` read only hashes the server computed, and the claim of a browser never keeps the true file out. The key builders of both services learn this form in task F1, with the test that pins them | the access service, at the end of a parts upload |
+| `brains/<brain id>/up/<upload id>` | a file sent in parts, exactly as it arrived (contract PR 2). Not `raw/<sha256>`: the hash the screen sends is not trusted to name a stored file. `record.storage_key` names it. **The record keeps its `sha256` empty until the record service has checked it.** The hash the browser sent stays on the `upload` row as a claim, and the access service also writes it to `record.meta.sha256_claim` at `finish` (contract PR 3; `data.md`, "Keys in `record.meta`"); the record service reads the claim from that key, and from the R2 metadata only when the key is missing. It is never written to `record.sha256`. The record service computes the SHA-256 while it streams the file to read it. When it equals the claim, it writes `record.sha256`. When it differs, the record fails with the reason `hash_mismatch` and `sha256` stays empty. When the computed hash is already the `sha256` of another record of the Brain (`record_brain_id_sha256_key` is unique), the record ends `skipped` with the reason `duplicate` and `meta.duplicate_of` the record id of the one already kept, and its `sha256` stays empty, so the unique key is never the thing that answers. So `POST files/seen`, `POST uploads` and `finish` read only hashes the server computed, and the claim of a browser never keeps the true file out. The key builders of both services learn this form in task F1, with the test that pins them | the access service, at the end of a parts upload |
 | `brains/<brain id>/text/<record id>/<text sha256>.txt` | the reader's text, UTF-8. `<text sha256>` is the hash of the text itself, so a text once written never changes under its key: a second read writes a new key, and `record.text_key` points at the one that counts. A passage's `start_char` and `end_char` count characters (Unicode code points) of this text, not bytes and not UTF-16 units | the record service, at Read |
 
 - `<brain id>` and `<record id>` are uuids, `<sha256>` is 64 small hex letters.
@@ -67,7 +67,7 @@ The first `parser` task opens the file. Above `PAGE_RANGE_PAGES` (50) pages it w
 
 **Where a passage stands.** A passage keeps the page it starts on (`page`, from 1), the last page when it runs onto later ones (`page_last`) and where it starts in its page's text (`page_char`). A citation opens the file on `page` and finds the quote there.
 
-**Personal data (F3).** When it cuts passages, the record service marks the spans it finds (`tc_kimlik`, `iban`, `phone`, `email`, `plate`) in `passage.pii`, with offsets into the passage's `body`. A passage with a span is level 3 or more, so a share link and a room edition never get it (`data.md`, "Levels"). Where a person below level 3 is shown such a passage, the screen masks the spans. The count of passages with spans in a drop is the `pii` count of its batch.
+**Personal data (F3).** When it cuts passages, the record service marks the spans it finds (`tc_kimlik`, `iban`, `phone`, `email`, `plate` and, since contract PR 3, `card`: 13 to 19 digits, whole or in groups split by one space or dash, that pass the Luhn check) in `passage.pii`, with offsets into the passage's `body`. A passage with a span is level 3 or more, so a person below level 3 never gets it, and a share link and a room edition never do. A person at level 3 or more sees it whole, with its spans marked: the sheets send `pii` with the text (contract PR 3). A screen line about personal data says who may see it ("yalnızca 3. düzey ve üstü görür"), never that it is hidden. The count of passages with spans in a drop is the `pii` count of its batch.
 
 ## Sorting
 
@@ -76,7 +76,7 @@ Rules run first and cost nothing:
 - the folder path ("Offers/2026/…" is an offer)
 - names of Brains and things we already know, found in the title or first page
 
-Then the Sorter gets the first page, the path and the list of Brains, and answers with a kind, a Brain, a section and a sensitivity. One call on the cheap model.
+Then the Sorter gets the first page, the path and the list of Brains, and answers with a kind, a Brain, a section and a sensitivity. One call on the cheap model. That call on a file is not built yet (contract PR 3): until it is, a file is labelled by the rules, or waits for a person with a `sort` item. Since B3 the `sorter` card sorts facts after the Checker (`worker.md`).
 
 Below `sort_conf` 0.7, or when the file could belong to two Brains, the file waits: state `needs_you` and a `sort` item in the Queue ("Which Brain is this for?"). A person's answer is kept as a rule for next time.
 
@@ -111,11 +111,13 @@ The Report page is the way back out: it writes a readable document from a Brain'
 
 ## Two tiers
 
+A Brain may switch on `hold_level3` (contract PR 3; `events.md`, "Personal data and the model"): then no file text of level 3 or more goes to a model, so a held file stays in tier 1.
+
 Every dropped file is kept, read and made searchable. That is tier 1 and costs no model beyond the Sorter's one call. Tier 2, turning a file into claims, runs by itself only inside the drop's budget (set in Rules). Above it the drop waits with a `spend` item in the Queue that states the price.
 
 ## Limits for the start
 
-- 50 MiB per file in one call, 2 GiB in parts (`MAX_UPLOAD_BYTES`, `MAX_FILE_BYTES`). No limit on the files of a drop. Storage allowance per package: to be set (esad has not given the number; there is no limit and no error code for it).
+- 50 MiB per file in one call, 2 GiB in parts (`MAX_UPLOAD_BYTES`, `MAX_FILE_BYTES`). No limit on the files of a drop. Storage: 50 GB a Brain (`STORAGE_ALLOWANCE_BYTES`), a warning from 80%, new files refused when full (`409 storage_full`).
 - Text, PDF, Word, PowerPoint, Excel, CSV, Markdown, HTML, images with text.
 - Scans and pictures wait as `needs_ocr` until text recognition is built. Audio and video are out of scope.
 - A file that came from outside is `sensitivity` 3 or more until it is sorted. That covers a dropped file (`origin = upload`), a loaded sheet (`import`) and, once it is built, a file a guest sends through a share link (`share_link`). Today a share link only reads: see `data.md`, "What a share link reads". "Sorted" means `sorted_by` is filled in. The database refuses a lower level before that, whatever state the file is in. There is no default level. Level 3 and 4 never leave the Brain and never appear on a share link.

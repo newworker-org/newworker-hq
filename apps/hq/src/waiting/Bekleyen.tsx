@@ -7,8 +7,8 @@ import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
-import { clashGroupQuery } from "../api/queries.js";
-import { H1, middle, useTitle } from "../ui/bits.js";
+import { brainQuery, clashGroupQuery, useAsked } from "../api/queries.js";
+import { button, H1, middle, useTitle } from "../ui/bits.js";
 import { Failed, Loading } from "../ui/states.js";
 import { ClashGroup } from "./ClashGroup.js";
 import { Item, LEAVE_MS } from "./Item.js";
@@ -369,6 +369,13 @@ export function Bekleyen({ brain }: { brain?: string }) {
 
   const brainName = lines.find((l) => l.brain?.slug === slug)?.brain?.name ?? slug;
   const failed = list.isError && !list.data;
+  // The queue answers an unknown Brain with the same error as a bad page, so the Brain is read to tell
+  // them apart: a retry cannot help a Brain that is not there.
+  const brainRead = useAsked({ ...brainQuery(slug ?? "-"), enabled: failed && slug !== undefined });
+  const noBrain = brainRead.code === "not_found";
+  // Until the Brain read answers, nothing says whether a retry could help: no retry is shown yet.
+  const tellingApart =
+    failed && slug !== undefined && brainRead.data === undefined && brainRead.asking;
 
   return (
     <div data-middle="" className={`${middle} grid gap-gutter px-gutter pt-4 pb-12 desk:pt-gutter`}>
@@ -400,7 +407,22 @@ export function Bekleyen({ brain }: { brain?: string }) {
           </button>
         )}
       </fieldset>
-      {failed ? (
+      {failed && slug !== undefined && noBrain ? (
+        <div className="grid max-w-[560px] justify-items-start gap-3">
+          <p role="alert" className="font-medium">
+            Bu Beyin yok.
+          </p>
+          <button
+            type="button"
+            className={button()}
+            onClick={() => (brain ? void navigate({ to: "/brains" }) : clearBrain())}
+          >
+            Tüm Beyinler
+          </button>
+        </div>
+      ) : tellingApart ? (
+        <Loading />
+      ) : failed ? (
         <Failed
           what={failureCode(list.error) === "offline" ? "Bağlantı yok." : "Liste okunamadı."}
           onRetry={() => void list.refetch()}

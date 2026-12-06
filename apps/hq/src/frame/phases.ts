@@ -54,9 +54,8 @@ export const MOVE_NOTE: Partial<Record<Phase, string>> = {
 export type Tick = { by: "system" | "hand"; note: string };
 export type Ticks = Readonly<Record<string, Tick>>;
 
-/** "P2'ye", "P3'e": the dative of a phase's number, as it is said. */
-export const toPhase = (p: Phase) => `${p}'${p === "P2" ? "ye" : "e"}`;
-export const phaseName = (p: Phase) => `${p} ${PHASE_WORD[p]}`;
+/** A phase by its word ("Bulundu"); the number is never said on screen. */
+export const phaseName = (p: Phase) => PHASE_WORD[p];
 export const nextPhase = (p: Phase): Phase | null => PHASE_LIST[PHASE_LIST.indexOf(p) + 1] ?? null;
 
 /** The items of the phase's gate that have no tick. */
@@ -81,5 +80,5 @@ export function nextLine(phase: Phase, ticks: Ticks): string {
   const next = nextPhase(phase);
   if (next === null) return "Son faz";
   const first = missingOf(phase, ticks)[0];
-  return first ? `Sıradaki: ${first.text}` : `${toPhase(next)} hazır`;
+  return first ? `Sıradaki: ${first.text}` : "Sonraki faza hazır";
 }

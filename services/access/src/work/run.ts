@@ -66,6 +66,7 @@ import {
   queueFollowUps,
   reviewRound,
   tallyRound,
+  waitNotes,
 } from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { type RoundTools, roundTools } from "./round-tools.js";
@@ -231,6 +232,11 @@ export type LoopDeps = {
   clock: Clock;
   log: (line: string) => void;
   handlers: Record<string, Handler>;
+  /**
+   * There is no model key (pnpm work:run, src/model/off.ts): only the workers whose card calls no model are taken, and
+   * the others' tasks wait, with a note that says why (src/work/loop.ts, waitNotes).
+   */
+  modelOff?: "model_down";
   /** The meaning server, when search by meaning is on (config/search.yaml, HQ_MEANING_URL). Null or left out: words only. */
   meaning?: MeaningProvider | null;
   /** config/search.yaml: the mix and the rewrites. Left out: equal weights, no rewrites (PLAIN_SEARCH). */
@@ -399,8 +405,9 @@ export async function tick(
   only?: string,
   options: { rounds?: boolean } = {},
 ): Promise<TickResult> {
+  let round: Awaited<ReturnType<typeof queueFollowUps>> | null = null;
   if (options.rounds !== false) {
-    await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
+    round = await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
     await ownerRound(deps);
     await tallyRound(deps);
     await abortRound(deps);
@@ -415,17 +422,29 @@ export async function tick(
   }
   const reached = await runCapReached(deps.data);
   const all = Object.keys(deps.handlers);
-  const workers = reached === null ? all : await workersWithoutModel(deps.data, all);
+  const free = reached === null && !deps.modelOff ? all : await workersWithoutModel(deps.data, all);
   const taken =
-    workers.length === 0
+    free.length === 0
       ? null
       : await deps.data.takeTask({
-          workers,
+          workers: free,
           leaseSeconds: TAKE_LEASE_SECONDS,
           ...(only ? { only } : {}),
         });
-  if (!taken) return reached === null ? { kind: "idle" } : { kind: "idle", why: reached };
-  return { kind: "ran", ...(await runTaken(deps, taken)) };
+  const ran: TickResult | null = taken ? { kind: "ran", ...(await runTaken(deps, taken)) } : null;
+  // Work that waits says why: after an idle tick, or one that could take only the tasks that need no model.
+  if (!only && (!ran || free.length < all.length)) {
+    const modelWorkers = all.filter((w) => !free.includes(w));
+    const waiting = round?.kind === "done" ? round.waiting.map((w) => w.task) : [];
+    if (deps.modelOff) await waitNotes(deps, { reason: deps.modelOff, workers: modelWorkers });
+    if (reached !== null) await waitNotes(deps, { reason: "cap", workers: modelWorkers });
+    // With the model off the one true reason is model_down: follow-ups the month has no room for are only so
+    // because funding reserves room while nobody spends.
+    if (waiting.length > 0 && !deps.modelOff)
+      await waitNotes(deps, { reason: "no_room", workers: [], tasks: waiting });
+  }
+  if (ran) return ran;
+  return reached === null ? { kind: "idle" } : { kind: "idle", why: reached };
 }
 
 async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {

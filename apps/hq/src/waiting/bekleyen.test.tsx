@@ -860,3 +860,50 @@ describe("Daha fazla reads on until something new shows", () => {
     expect(screen.getByRole("button", { name: "Daha fazla" })).toBeTruthy();
   });
 });
+
+describe("a Brain that does not exist", () => {
+  const gone = {
+    ...signedIn,
+    "GET /api/queue?state=open&brain=yok-boyle-beyin&limit=50": [400, { error: "bad_request" }],
+    "GET /api/queue?state=open&limit=50": [200, { items: [], next: null }],
+    "GET /api/brains/yok-boyle-beyin": [404, { error: "not_found" }],
+  } as const;
+
+  it("on /today the filter says so and one button clears it", async () => {
+    const { user, router } = open("/today?beyin=yok-boyle-beyin", gone);
+    expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /YENİDEN DENE/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Tüm Beyinler" }));
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty("beyin"));
+    await headingIs("Sizi bekleyen iş yok.");
+  });
+
+  it("on a Brain's own Bugün the button goes to Beyinler", async () => {
+    const { user, router } = open("/brains/yok-boyle-beyin/today", gone);
+    expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Tüm Beyinler" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/brains"));
+  });
+
+  it("any other failure keeps its retry", async () => {
+    open("/today?beyin=yok-boyle-beyin", {
+      ...gone,
+      "GET /api/brains/yok-boyle-beyin": [200, { ...sample.brain, brain: sample.brains[4] }],
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe("Liste okunamadı.");
+    expect(screen.getByRole("button", { name: /YENİDEN DENE/ })).toBeTruthy();
+  });
+
+  it("while the Brain is still being read there is no retry, then the answer shows", async () => {
+    const slow = later();
+    open("/today?beyin=yok-boyle-beyin", {
+      ...gone,
+      "GET /api/brains/yok-boyle-beyin": slow.reply,
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.queryByRole("button", { name: /YENİDEN DENE/ })).toBeNull();
+    expect(screen.queryByText("Liste okunamadı.")).toBeNull();
+    slow.answer(404, { error: "not_found" });
+    expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
+  });
+});

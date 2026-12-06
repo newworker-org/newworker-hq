@@ -1,4 +1,5 @@
-// Brains: every Brain but our own, grouped by where the company stands with us.
+// Beyinler: our own Brain first, then the others grouped by where the company stands with us.
+// Archived Brains are not listed.
 
 import type { BrainCard } from "@hq/contracts";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -9,11 +10,14 @@ import { Empty, Unready } from "../ui/states.js";
 import { NewBrain } from "./NewBrain.js";
 
 const GROUPS = [
-  { state: "customer", label: "CUSTOMERS" },
-  { state: "prospect", label: "PROSPECTS" },
-  { state: "target", label: "TARGETS" },
-  { state: "sector", label: "SECTOR BRAINS" },
+  { state: "ours", label: "BİZİM BEYNİMİZ" },
+  { state: "customer", label: "MÜŞTERİLER" },
+  { state: "prospect", label: "ADAYLAR" },
+  { state: "target", label: "HEDEFLER" },
+  { state: "sector", label: "SEKTÖR BEYİNLERİ" },
 ] as const;
+
+const tr = (n: number) => n.toLocaleString("tr-TR");
 
 // On the phone a row is two lines: the name and sector, then the numbers with their words.
 // From the desk width up it is a table row.
@@ -32,13 +36,22 @@ function Row({ brain }: { brain: BrainCard }) {
       </td>
       <td className={`min-w-0 ${cell}`}>
         {/* The whole row opens the Brain. On the phone a long name wraps, it is never cut. */}
-        <Link
-          to="/brains/$slug"
-          params={{ slug: brain.slug }}
-          className="block font-medium outline-none after:absolute after:inset-0 max-desk:break-words desk:truncate"
-        >
-          {brain.name}
-        </Link>
+        {brain.kind === "own" ? (
+          <Link
+            to="/map"
+            className="block font-medium outline-none after:absolute after:inset-0 max-desk:break-words desk:truncate"
+          >
+            newworker
+          </Link>
+        ) : (
+          <Link
+            to="/brains/$slug"
+            params={{ slug: brain.slug }}
+            className="block font-medium outline-none after:absolute after:inset-0 max-desk:break-words desk:truncate"
+          >
+            {brain.name}
+          </Link>
+        )}
       </td>
       <td
         className={`truncate text-grey-6 max-desk:col-span-2 max-desk:max-w-[40vw] max-desk:justify-self-end ${cell}`}
@@ -46,12 +59,12 @@ function Row({ brain }: { brain: BrainCard }) {
         {brain.sector}
       </td>
       <td className={`max-desk:col-start-3 ${number}`}>
-        {brain.claims}
-        <span className="desk:hidden">{brain.claims === 1 ? " claim" : " claims"}</span>
+        {tr(brain.claims)}
+        <span className="desk:hidden"> bilgi</span>
       </td>
       <td className={`max-desk:col-start-4 ${number}`}>
-        {brain.gaps}
-        <span className="desk:hidden">{brain.gaps === 1 ? " gap" : " gaps"}</span>
+        {tr(brain.gaps)}
+        <span className="desk:hidden"> boşluk</span>
       </td>
       <td className={`truncate text-grey-6 max-desk:col-start-2 max-desk:row-start-2 ${cell}`}>
         {brain.next_meeting && shortDay(brain.next_meeting)}
@@ -75,7 +88,7 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
         <thead className="max-desk:sr-only">
           <tr>
             <td />
-            {["BRAIN", "SECTOR", "CLAIMS", "GAPS", "NEXT MEETING"].map((name) => (
+            {["BEYİN", "SEKTÖR", "BİLGİ", "BOŞLUK", "SONRAKİ GÖRÜŞME"].map((name) => (
               <th key={name} scope="col" className={head}>
                 {name}
               </th>
@@ -95,7 +108,9 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
                 >
                   {group.label}
                 </th>
-                <td className="num pr-pad text-right text-grey-5 max-desk:pt-2.5">{rows.length}</td>
+                <td className="num pr-pad text-right text-grey-5 max-desk:pt-2.5">
+                  {tr(rows.length)}
+                </td>
               </tr>
               {rows.map((brain) => (
                 <Row key={brain.id} brain={brain} />
@@ -112,12 +127,10 @@ const route = getRouteApi("/brains");
 
 export function Brains() {
   const asked = useAsked(brainsQuery);
-  // Our own Brain is Home. It is never a row here. A state without a group (archived) is not listed.
-  const others = asked.data?.brains.filter(
-    (b) => b.kind !== "own" && GROUPS.some((g) => g.state === b.state),
-  );
+  // Our own Brain is the first group. A state without a group (archived) is not listed.
+  const others = asked.data?.brains.filter((b) => GROUPS.some((g) => g.state === b.state));
   return (
-    <Page title="Brains" action={<NewBrain startOpen={route.useSearch().yeni === 1} />}>
+    <Page title="Beyinler" action={<NewBrain startOpen={route.useSearch().yeni === 1} />}>
       {others === undefined ? (
         <Unready asked={asked} />
       ) : others.length === 0 ? (

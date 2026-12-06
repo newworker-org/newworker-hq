@@ -113,10 +113,10 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
   return (
     <header ref={header} className="relative z-30 flex-none border-b border-grey-2 bg-night">
       <div className="flex h-bar items-center gap-3 pr-3 pl-3 max-rail:h-auto desk:gap-4 desk:pr-4 max-rail:flex-wrap max-rail:gap-y-0">
-        <div className="flex h-bar min-w-0 flex-none items-center gap-3 max-rail:flex-1">
+        <div className="flex h-bar min-w-0 shrink items-center gap-3 max-rail:flex-1">
           {lead}
           <Link
-            to="/"
+            to="/today"
             activeOptions={{ exact: true, includeSearch: false }}
             aria-label="HQ, ana sayfa"
             className="-mx-2 flex h-7 flex-none items-center px-2 hover:bg-grey-2"
@@ -133,7 +133,7 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
               <BrainBits brain={brain} their={view === "their"} pin={<PinButton brain={brain} />} />
             </div>
           )}
-          <div className="h-bar min-w-0 flex-1 max-rail:h-9">
+          <div className="h-bar min-w-0 flex-1 bar:flex-none bar:max-w-full max-rail:h-9">
             <Tabs tabs={tabs} active={active} />
           </div>
         </div>

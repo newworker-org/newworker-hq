@@ -111,6 +111,7 @@ describe("row schemas", () => {
       phase: "P0",
       card: null,
       pack: null,
+      hold_level3: false, // 0026, contract PR 3
     });
     expect(row.created_at).toBeInstanceOf(Date);
     expect(brainProblems({ kind: "own", phase: "P0" })).toHaveLength(1);
@@ -242,10 +243,11 @@ describe("claim dates and levels", () => {
 });
 
 describe("lists from the events contract", () => {
-  it("has the 19 verbs and the 13 routing jobs, each once", () => {
+  it("has the 19 verbs and the 14 routing jobs, each once", () => {
     expect(new Set(RUN_STEP_VERBS).size).toBe(19);
-    expect(new Set(ROUTING_JOBS).size).toBe(13);
+    expect(new Set(ROUTING_JOBS).size).toBe(14);
     expect(ROUTING_JOBS).toContain("search"); // contract PR 2: the search job
+    expect(ROUTING_JOBS).toContain("fix"); // contract PR 3, change 10: the Düzeltici's job
   });
 
   it("has the four jobs the engine uses, and no job for the Matcher, which calls no model", () => {
@@ -540,7 +542,7 @@ describe("the lists of 0020", () => {
     expect(UPLOAD_ABORT_DAYS).toBe(7);
     expect(SEEN_MAX_HASHES).toBe(1000);
     expect(PAGE_RANGE_PAGES).toBe(50);
-    expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate"]);
+    expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate", "card"]); // contract PR 3, change 16: card
     expect(REPORT_SCOPES).toContain("batch");
   });
 });
