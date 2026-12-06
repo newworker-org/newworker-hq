@@ -239,6 +239,9 @@ export const ROUTING_JOBS = [
   "meaning",
   // 0018 (v1): the reporter, who writes a report at three levels.
   "report",
+  // Contract PR 2: a web search through the money wrapper, with its own route. Its price per search stays in
+  // config/web-search.yaml (claude.usd_per_search, serper.usd_per_search).
+  "search",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */
@@ -264,6 +267,23 @@ export const QUEUE_ITEM_KINDS = [
   "match",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
+
+/**
+ * Contract PR 2 (B3). Why the Sorter held a fact for a person (data.md, "The Sorter's queue items"). One fact may have
+ * several. The first of them, in this order, gives the item's fixed title: Çelişki (clash), Onaylı bilgiye dokunuyor
+ * (touches_confirmed), Riskli alan: Para ve kurallar (area_money), Riskli alan: İnsanlar (area_people), Düşük güven
+ * (low_confidence). "not_compared" says the Sorter could not compare the fact with the Brain (no room, or the model was
+ * down) and so did not let it go live.
+ */
+export const SORT_REASONS = [
+  "clash",
+  "touches_confirmed",
+  "area_money",
+  "area_people",
+  "low_confidence",
+  "not_compared",
+] as const;
+export type SortReason = (typeof SORT_REASONS)[number];
 
 // ---------- the engine (migration 0006) ----------
 /** Why two things may be one: an exact hard key, or a suggestion with evidence. */

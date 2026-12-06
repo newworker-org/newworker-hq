@@ -26,6 +26,8 @@ import {
   sharedCard,
   signOutReply,
   slug,
+  sortItemPayload,
+  spotCheckPayload,
   teamMessageReply,
   unlockBody,
   uploadFields,
@@ -346,5 +348,42 @@ describe("the v1 calls (migrations 0016 to 0018)", () => {
     expect(analysisReply.safeParse({ weeks: [{ ...week, cost_usd: 1.5 }] }).success).toBe(true);
     expect(analysisReply.safeParse({ weeks: [{ ...week, cost_usd: -1 }] }).success).toBe(false);
     expect(ANALYSIS_WEEKS_MAX).toBe(52);
+  });
+});
+
+describe("the Sorter's queue items (contract PR 2, part 1)", () => {
+  const item = {
+    claim_id: id(1),
+    record_id: id(2),
+    task_id: id(3),
+    reasons: ["clash", "low_confidence"],
+    other_claim_ids: [id(4)],
+    area: "B",
+  };
+  it("a waiting fact holds ids, fixed reasons and an area", () => {
+    expect(sortItemPayload.safeParse(item).success).toBe(true);
+    expect(sortItemPayload.safeParse({ ...item, other_claim_ids: [] }).success).toBe(true);
+  });
+  it("refuses no reason, a reason twice, an unknown reason and more than 5 other facts", () => {
+    expect(sortItemPayload.safeParse({ ...item, reasons: [] }).success).toBe(false);
+    expect(sortItemPayload.safeParse({ ...item, reasons: ["clash", "clash"] }).success).toBe(false);
+    expect(sortItemPayload.safeParse({ ...item, reasons: ["boring"] }).success).toBe(false);
+    const six = [1, 2, 3, 4, 5, 6].map((n) => id(n));
+    expect(sortItemPayload.safeParse({ ...item, other_claim_ids: six }).success).toBe(false);
+    expect(sortItemPayload.safeParse({ ...item, other_claim_ids: six.slice(0, 5) }).success).toBe(
+      true,
+    );
+    expect(sortItemPayload.safeParse({ ...item, claim_id: "x" }).success).toBe(false);
+  });
+  it("a spot check names its batch and no reasons", () => {
+    const spot = {
+      claim_id: id(1),
+      record_id: id(2),
+      batch_id: id(5),
+      task_id: id(3),
+      area: "D",
+    };
+    expect(spotCheckPayload.safeParse(spot).success).toBe(true);
+    expect(spotCheckPayload.safeParse({ ...spot, batch_id: undefined }).success).toBe(false);
   });
 });

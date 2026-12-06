@@ -30,7 +30,7 @@ describe("config/web-search.yaml", () => {
     expect(c.neverHosts).toEqual(["linkedin.com", "instagram.com"]);
   });
   it("refuses a job that is not in the routing table, the newer tool, and an engine listed twice", () => {
-    expect(() => parseWebSearchConfig(FILE.replace("job: read", "job: serch"))).toThrow(/job/);
+    expect(() => parseWebSearchConfig(FILE.replace("job: search", "job: serch"))).toThrow(/job/);
     expect(() =>
       parseWebSearchConfig(FILE.replace("web_search_20250305", "web_search_20260318")),
     ).toThrow(/tool/);

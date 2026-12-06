@@ -17,7 +17,7 @@ Every single thing a worker does writes one `run_step` row: a model call, a tool
 | `cost_usd` | Tokens times `model_price` on the day of the call. Tools with a price (search) write their price |
 | `claims` | How many claims this step wrote |
 | `ms` | How long it took |
-| `message` | The request and reply, kept only when the worker's card says `keep_messages: true` |
+| `message` | The request and reply of a model step, kept only when the card says `keep_messages: true`. A `note` step may hold keys, ids and counts in `message` (a round's pass and its question keys, say), never knowledge text: `run_step` is not sealed and goes to every screen |
 | `call_id` | The id of the model call the step belongs to, made by the wrapper once per call. A task has at most one step per call id. Empty for every other step, and for steps written before migration 0005 |
 
 A `found` step that is a search carries the search's price in `cost_usd` (v1): search is a priced tool in the access service, so it is a step with a cost like a model call, and it counts in every cap. The query is its `target`; the result list is kept as a `record` (`worker.md`).
@@ -31,11 +31,11 @@ An event is a name in a card's `starts_on`. When a task ends, it may raise one, 
 | Event | Who sends it | When | Starts today |
 |---|---|---|---|
 | `claims.drafted` | The Reader | Once at the end of each run that read a source and kept at least one fact. A run that kept none raises nothing. Input `{ record_id }` | The Checker |
-| `claims.checked` | The Checker | Once at the end of each run, for the source whose drafts it checked, also when it checked none (no drafts left, or its model calls failed). Input `{ record_id }` | The Matcher |
+| `claims.checked` | The Checker | Once at the end of each run, for the source whose drafts it checked, also when it checked none (no drafts left, or its model calls failed). Input `{ record_id }` | The Matcher, the Sorter |
 
 A run that fails or is stopped, and a dry run, raise none.
 
-**Jobs.** `report` is a job since v1 (`ROUTING_JOBS`, G1): the `reporter` and the `deck` worker name it, and `config/models.yaml` routes it (`report: claude-sonnet-5-5`).
+**Jobs.** `report` is a job since v1 (`ROUTING_JOBS`, G1): the `reporter` and the `deck` worker name it, and `config/models.yaml` routes it (`report: claude-sonnet-5-5`). `search` is a job since contract PR 2: a web search goes through the money wrapper under it (`config/web-search.yaml`, `claude.job`), routed to the same small model as `read`. A search's own price stays in that file, per engine, with its date.
 
 ## Alive
 
@@ -57,7 +57,8 @@ Nothing announces steps on a database channel. Every account that can connect to
 
 1. **One door.** Every model call goes through one wrapper in `services/access/src/model/`. It picks the model from `model_route` by job, checks the caps, calls the provider, and writes the `run_step` with tokens and dollars before it returns. Code that calls a provider anywhere else fails review.
 2. **Prices are data.** `model_price` is filled from the provider's price page with a date. Never from memory.
-3. **Caps.** Before every call the wrapper checks four caps: the worker's own (`budget` in its card), the run's (`task.budget_usd`, and for a research round its named run `research:<task id>`, whose cap is the depth's budget `run:light`, `run:standard` or `run:deep`, so every task of the round counts against one cap), the team's (`budget` table, scope `team:<key>`, dollars a month, v1; a worker with no team cap is checked against the other three), and the month's (`budget` table, scope `month`). Over a cap, the step is written as `skipped` with the reason, the task stops, and a `spend` item goes to the Queue.
+3. **Caps.** Before every call the wrapper checks four caps: the worker's own (`budget` in its card), the run's (`task.budget_usd`, and for a research round the round's cap, below), the team's (`budget` table, scope `team:<key>`, dollars a month, v1; a worker with no team cap is checked against the other three), and the month's (`budget` table, scope `month`). Over a cap, the step is written as `skipped` with the reason, the task stops, and a `spend` item goes to the Queue.
+   - **A research round's cap (contract PR 2).** A round's cap is no longer a named run. A round is its root task (worker `research-plan`, kind `research`, no `parent_id`) and every task below it by `parent_id`. Its cap is the root's `budget_usd`, set from the budget row `run:<depth>` when the round starts, so it never changes under a running round. The wrapper counts spent plus held over the root and every task below it. Named runs stay for other uses (`config/runs.yaml`).
    - **A cheap check first.** Before anything is sent, the wrapper asks whether even the smallest possible bill (`max_tokens` at the cheaper output price, no input) would pass a cap. If so, it refuses at once and sends nothing.
    - **Then the count.** When the cheap check passes, the request is sent to the provider's token counter, which is free. So the provider sees the request even when the call is then refused at its worst case. A call refused after counting was still counted: that is the price of knowing its size.
    - **Holds.** When the worst case fits, it is held in `task.held_usd` from just before the call is sent until its step is written. The caps count money spent plus money held, so calls at the same moment cannot pass a cap together. Then the step's real cost goes into `task.spent_usd` and the hold goes.
@@ -65,7 +66,7 @@ Nothing announces steps on a database channel. Every account that can connect to
 4. **One attempt per call.** A step is written once per call: a retry of the same call writes nothing and moves no money. A call is sent once. Neither the provider's library nor the wrapper sends it again by itself, also not after a timeout. A failed call is a `failed` step, and whoever asked decides whether to ask again. Its cost depends on how it failed:
    - **Refused.** The provider itself answered with an error status (4xx or 5xx) and its own error body. An error page from a gateway in between (a 502, 504 or 524 with an HTML body, say) is not a refusal: the call may have reached the model. Cost 0, and the hold goes.
    - **Maybe billed.** Anything else: a timeout after the request was sent, a lost connection, or a reply cut after a 2xx status. The provider may have billed it, so the step costs the whole hold (the worst case), and its reason says "may have been billed". The hold moves into `spent_usd` like any cost, so the caps and the screens count it. Asking again is a new call, with its own caps check and its own step.
-5. **Routing.** A worker's card names a job (`read`, `check`, `plan`, `guess`, `argue`, `meet`, `score`, `sort`, `answer`, `coordinate`, and since V1 `meaning` and `report`), not a model. `model_route` maps job to model. Changing a row in Rules changes every worker with that job. The job `meaning` calls the meaning server on our own machine, not the provider: its price is 0, it holds no money, and its step has the verb `ran`. A full named run refuses it like any other call, and then the step is `skipped`.
+5. **Routing.** A worker's card names a job (`read`, `check`, `plan`, `guess`, `argue`, `meet`, `score`, `sort`, `answer`, `coordinate`, and since V1 `meaning` and `report`, and since contract PR 2 `search`), not a model. `model_route` maps job to model. Changing a row in Rules changes every worker with that job. The job `meaning` calls the meaning server on our own machine, not the provider: its price is 0, it holds no money, and its step has the verb `ran`. A full cap refuses it like any other call, and then the step is `skipped`.
 6. **Cheaper by design.** Long shared instructions are cached. Reading that can wait overnight goes through the batch door at half price. The cheap model reads, the strong model judges.
 7. **What the screens show (v1).** There is no running money in the top bar or the strip. Money shows in a task's trace (folded, `GET /api/tasks/:id`) and in Analiz (money per week, `GET /api/teams/:team/analysis`, and `GET /api/month`). Sums are over `run_step.cost_usd`, never `task.spent_usd` or `task.held_usd`. Money fields go only to the roles `founder` and `engineer`; any other role and every share link gets `null` (`api.md`, "Phase 4: v1"). A test holds it.
 
@@ -75,4 +76,4 @@ Nothing announces steps on a database channel. Every account that can connect to
 - Every provider reply has exactly one `run_step` with a cost above zero.
 - The month's figure in Analiz equals the sum of `run_step.cost_usd` for the month.
 - A call over a team's cap writes no provider request, as for the other three.
-- A round's tasks together never pass the round's named-run cap.
+- A round's tasks together never pass the round's cap.

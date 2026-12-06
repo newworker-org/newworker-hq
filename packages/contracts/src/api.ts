@@ -16,6 +16,7 @@ import {
   RECORD_KINDS,
   RECORD_STATES,
   REPORT_SCOPES,
+  SORT_REASONS,
   TASK_KINDS,
   TASK_STATES,
   THING_KINDS,
@@ -712,6 +713,33 @@ export const decideBody = z.object({
   note: z.string().trim().max(2000).optional(),
 });
 export const decideReply = z.object({ item: queueLine });
+
+/**
+ * Contract PR 2 (B3). What the Sorter keeps in `queue_item.payload` (data.md, "The Sorter's queue items"): ids and fixed
+ * codes only, never a fact's words. A waiting fact's item (kind `clash` when "clash" is among the reasons, else `approve`).
+ */
+export const sortItemPayload = z.object({
+  claim_id: id,
+  record_id: id,
+  task_id: id,
+  reasons: z
+    .array(z.enum(SORT_REASONS))
+    .min(1)
+    .max(SORT_REASONS.length)
+    .refine((r) => new Set(r).size === r.length, { message: "a reason once" }),
+  /** The older facts it clashes with, at most 5. */
+  other_claim_ids: z.array(id).max(5),
+  /** The area (section) code of the fact. */
+  area: z.string().min(1).max(8),
+});
+/** A spot check (kind `score`): a live fact a person looks at, picked by the Sorter. */
+export const spotCheckPayload = z.object({
+  claim_id: id,
+  record_id: id,
+  batch_id: id,
+  task_id: id,
+  area: z.string().min(1).max(8),
+});
 
 // C8. Toplantı.
 export const meetingBody = z.object({

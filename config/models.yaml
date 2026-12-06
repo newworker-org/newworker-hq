@@ -16,6 +16,9 @@ routes:
   # The reporter writes a report at three levels (docs/contracts/data.md, Reports).
   report: claude-sonnet-5-5
   argue: claude-fable-5-2
+  # A web search through the money wrapper (config/web-search.yaml). The same small model as "read" today, so nothing
+  # changes in cost. The price of the search itself is claude.usd_per_search in that file, with its date.
+  search: claude-haiku-5-5
   # Search by meaning. Runs on our own machine (infra/meaning/), not at the provider.
   meaning: bge-m3
 

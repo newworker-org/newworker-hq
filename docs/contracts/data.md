@@ -65,7 +65,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
 5. **Us or room.** `seen_by = 'room'` may appear on a shared screen or a share link. Guesses, ideas, objections, prices and every claim in a `us_only` section are `us`. The database refuses a guess, an idea or an objection marked for the room, and a share link never reads a `us_only` section. Prices are not a kind of claim, so that part is the writer's care.
 6. **People.** Roles and public statements only. No private details. A person is never merged on a name alone.
-7. **Proposed first.** Anything a worker's card marks "a person signs" is written with state `proposed` and a `queue_item`. It turns `live` only on a yes. The same will hold for anything a guest sends through a share link. That is not built yet: see "What a share link reads".
+7. **Proposed first.** Anything a worker's card marks "a person signs" is written with state `proposed` and a `queue_item`. It turns `live` only on a yes. A worker's fact that no person confirmed (`trust` is not `confirmed`) may go from `live` to `proposed` when the Sorter holds it for a person. Its `retired_at` is set then, and cleared when it is live again (0013). The same will hold for anything a guest sends through a share link. That is not built yet: see "What a share link reads".
 8. **Ids only in tasks.** `task.input` holds ids, never content.
 9. **Levels, and no default.** Every record, passage, thing, claim and summary has a level (`sensitivity`): 1 public, 2 internal, 3 personal data, 4 secret. The database refuses any other number. See "Levels" below for who sets what.
 10. **Share links are capped in the database.** A request that comes through a share link has its own account. Of our data it can reach only what "What a share link reads" below lists. An expired, revoked or made-up token reads nothing, and so does a link to an archived Brain. What that account can still do to the server itself is listed there too.
@@ -236,6 +236,14 @@ Screen limits (not contract): at most 8 groups per Brain, most bilgi first, the 
 
 **Per-team caps.** A `budget` row may now have the scope `team:<key>`: dollars a month for one team. The money wrapper checks it as a fourth cap, beside the worker's, the run's and the month's (`events.md`, Money rule 3). The table has no check on its scope, so no migration widened it. No team cap exists until esad sets one.
 
+## The Sorter's queue items (contract PR 2, task B3)
+
+After the Checker, the Sorter sorts each new fact of one source (`worker.md`). A fact goes live as onaysız (not yet confirmed by a person), or waits as `proposed` with one open `queue_item` for one of these reasons, held in `SORT_REASONS` (`values.ts`): `clash`, `touches_confirmed`, `area_money`, `area_people`, `low_confidence`, `not_compared`. A few live facts become spot checks. The index `queue_open_claim` serves "one open item per fact"; `queue_open_record` serves `needs_you` of a file; `queue_score_batch` serves the spot checks of a batch.
+
+- **`title`** is one fixed text, chosen by the first reason of the fact in the order above: Çelişki, Onaylı bilgiye dokunuyor, Riskli alan: Para ve kurallar, Riskli alan: İnsanlar, Düşük güven. A spot check is titled Kontrol örneği. A fact's words are never in a title.
+- **`payload`** holds ids and fixed codes only. A waiting fact's item (kind `clash` when `clash` is among its reasons, else `approve`): `{ claim_id, record_id, task_id, reasons: SORT_REASONS[], other_claim_ids: uuid[] (at most 5), area }`. A spot check (kind `score`): `{ claim_id, record_id, batch_id, task_id, area }`. The shapes are `sortItemPayload` and `spotCheckPayload` in `api.ts`.
+- **One open item per fact.** The item's `claim_id` is the fact, its `record_id` the source.
+
 ## Money in a task
 
 Three columns of `task` hold money, all in dollars:
@@ -347,7 +355,10 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | Key | Written by | Holds |
 |---|---|---|
 | `file_name`, `passages_only` | access service, at the Keep step | the file's name as sent; `"yes"` when the file is read into passages only |
-| `reason`, `ocr_pages`, `cut`, `author` | record service, when it reads the file, or fails to | why reading stopped or was partial; pages read by OCR; what was cut; the author the file names |
+| `reason`, `ocr_pages`, `cut`, `author` | record service, when it reads the file, or fails to | why reading stopped or was partial; pages read by OCR; what was cut; the author the file names. Since contract PR 2 `reason` is a code from `REASON_CODES` (`values.ts`). Until task F2 the reading part of the record service still writes plain words there, which a reader takes as `other` |
+| `http_status`, `final_url`, `content_type`, `duplicate_of`, `detail` | record service, when it fetches a page (since W2) | the status the site answered; the address after redirects (at most 2,000 characters); the page's content type; the id of the record already kept with the same text (reason `duplicate`); the reason in plain words, for a person, never read by code |
+| `ai_addressed`, `ai_lines`, `ai_hidden` | record service, when it reads a fetched page (since W2) | `true` when the page has text that addresses an AI; at most five short lines that do; `true` when such text was hidden on the page. The text itself is kept untouched, and it is data, never instructions |
+| `found_by_task` | access service, when it makes a placeholder record for an address (W4) | the id of the task whose search found the address |
 | `owner` | access service (task O1), by code after the file is read | whose paper it is, from the paper's own words: `{names, bodies, build, from}`. `from` is the file's SHA-256 when the owner was found; `build` is the version of the finder. The owner is found again when `build` changes. Own, another party or not known is decided at search time against the Brain's names, never stored |
 | `paper_thing` | access service (task P9), once | the id (uuid text) of the record's paper thing, which old-and-new links point at |
 | `file_date` | nobody now | rows kept before 0004 may hold it. Nothing reads it: the date is in `record.file_date` |
