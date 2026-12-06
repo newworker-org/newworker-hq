@@ -41,6 +41,11 @@ export const noAssets: Assets = { get: async () => null };
 /** A store that fails the test's call if anything keeps a file. */
 export const noFiles: FileStore = {
   put: () => Promise.reject(new Error("this test keeps no files")),
+  startParts: () => Promise.reject(new Error("this test keeps no files")),
+  putPart: () => Promise.reject(new Error("this test keeps no files")),
+  finishParts: () => Promise.reject(new Error("this test keeps no files")),
+  abortParts: () => Promise.reject(new Error("this test keeps no files")),
+  size: () => Promise.reject(new Error("this test keeps no files")),
 };
 
 export function testPlatform(parts: Partial<Platform> = {}): Platform {

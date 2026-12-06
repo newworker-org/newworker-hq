@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makeZip } from "../test/zip.js";
 import { EklePanel } from "./EklePanel.js";
+import { createUploadStore, type UploadStore, uploads } from "./queue.js";
 import { whereIs } from "./steps.js";
 import type { Item } from "./useUpload.js";
 import { type Upload, UploadProvider, useUpload } from "./useUpload.js";
@@ -19,9 +21,13 @@ type Line = {
   needs_you: boolean;
 };
 
-/** What the scripted service does: per file name, how the upload answers, and the lines it shows next. */
+const MIB = 1024 * 1024;
+const SLUG = "ornek-danismanlik";
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** What the scripted service does: per file name, how the one-call upload answers, and the lines it shows next. */
 const server = {
-  uploads: [] as { name: string; batch: string; path: string; modified: string }[],
+  uploads: [] as { name: string; batch: string; path: string; modified: string; size: number }[],
   active: 0,
   peak: 0,
   hold: false,
@@ -29,10 +35,45 @@ const server = {
   answer: (_name: string): [number, unknown] => [201, null],
   lines: new Map<string, Line[]>(),
   polls: 0,
+  // the drop's calls
+  batches: [] as { batch_id: string; files?: number; bytes?: number }[],
+  seenCalls: [] as string[][],
+  /** Hashes the Brain already has. */
+  has: new Set<string>(),
+  // a file in parts
+  started: [] as { name: string; path: string; bytes: number; sha256: string; batch_id: string }[],
+  parts: [] as { id: string; n: number; length: number }[],
+  /** Part numbers whose next sends fail with 503, and how many times. */
+  partFails: new Map<number, number>(),
+  /** Parts the Brain holds, by upload id (what GET uploads/:id says). */
+  held: new Map<string, number[]>(),
+  finished: [] as string[],
+  /** Uploads the Brain has closed since the page went away: what GET uploads/:id says. */
+  closed: new Map<string, { state: "kept" | "seen"; record_id: string }>(),
+  finishGaps: [] as number[][],
+  /** How long GET batches/:id takes, and how many of them are open at once (the peak). */
+  batchDelay: 0,
+  batchOpen: new Map<string, number>(),
+  batchPeak: new Map<string, number>(),
 };
 
 let n = 0;
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const view = (id: string, bytes: number, done: number[], extra: object = {}) => ({
+  upload: {
+    id,
+    batch_id: uuid(900),
+    name: "x",
+    bytes,
+    state: "sending",
+    reason: null,
+    part_bytes: 8 * MIB,
+    parts: Math.ceil(bytes / (8 * MIB)),
+    done,
+    record_id: null,
+    ...extra,
+  },
+});
 
 beforeEach(() => {
   Object.assign(server, {
@@ -43,20 +84,63 @@ beforeEach(() => {
     release: [],
     polls: 0,
     lines: new Map(),
+    batches: [],
+    seenCalls: [],
+    has: new Set(),
+    started: [],
+    parts: [],
+    partFails: new Map(),
+    held: new Map(),
+    closed: new Map(),
+    batchDelay: 0,
+    batchOpen: new Map(),
+    batchPeak: new Map(),
+    finished: [],
+    finishGaps: [],
   });
   server.answer = () => [201, null];
   n = 0;
+  uploads.reset();
+  localStorage.clear();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init?: RequestInit) => {
-      if (init?.method === "POST") {
-        const form = init.body as FormData;
+      const url = new URL(path, "http://x");
+      const method = init?.method ?? "GET";
+      const tail = url.pathname.replace(`/api/brains/${SLUG}`, "");
+      const text = typeof init?.body === "string" ? init.body : "";
+      if (method === "POST" && tail === "/batches") {
+        const body = JSON.parse(text);
+        server.batches.push(body);
+        return json(201, {
+          batch: {
+            id: body.batch_id,
+            hint: null,
+            files: null,
+            bytes: null,
+            pages: null,
+            made_at: "2026-12-06T09:00:00.000Z",
+          },
+        });
+      }
+      if (method === "POST" && tail === "/files/seen") {
+        const hashes = (JSON.parse(text) as { sha256: string[] }).sha256;
+        server.seenCalls.push(hashes);
+        return json(200, {
+          seen: hashes
+            .filter((h) => server.has.has(h))
+            .map((h) => ({ sha256: h, record_id: uuid(800) })),
+        });
+      }
+      if (method === "POST" && tail === "/files") {
+        const form = init?.body as FormData;
         const file = form.get("file") as File;
         server.uploads.push({
           name: file.name,
           batch: String(form.get("batch_id")),
           path: String(form.get("path")),
           modified: String(form.get("last_modified")),
+          size: file.size,
         });
         server.active += 1;
         server.peak = Math.max(server.peak, server.active);
@@ -64,12 +148,85 @@ beforeEach(() => {
         server.active -= 1;
         const [status, body] = server.answer(file.name);
         if (status === 201) {
-          const id = `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+          const id = uuid(++n);
           return json(201, { id, state: "received", ...(body as object | null) });
         }
         return json(status, body);
       }
-      const batch = new URL(path, "http://x").searchParams.get("batch") ?? "";
+      if (method === "POST" && tail === "/uploads") {
+        const body = JSON.parse(text);
+        if (server.has.has(body.sha256))
+          return json(200, { skipped: "seen", record_id: uuid(800) });
+        server.started.push(body);
+        const id = uuid(500 + server.started.length);
+        server.held.set(id, []);
+        return json(201, view(id, body.bytes, []));
+      }
+      const part = /^\/uploads\/([^/]+)\/parts\/(\d+)$/.exec(tail);
+      if (method === "PUT" && part) {
+        const id = part[1] as string;
+        const k = Number(part[2]);
+        server.active += 1;
+        server.peak = Math.max(server.peak, server.active);
+        await new Promise((r) => setTimeout(r, 1));
+        server.active -= 1;
+        const left = server.partFails.get(k) ?? 0;
+        if (left > 0) {
+          server.partFails.set(k, left - 1);
+          return json(503, { error: "server_error" });
+        }
+        const body = init?.body as Blob;
+        server.parts.push({ id, n: k, length: body.size });
+        server.held.set(id, [...new Set([...(server.held.get(id) ?? []), k])]);
+        return json(200, { n: k, bytes: body.size });
+      }
+      const one = /^\/uploads\/([^/]+)(\/finish)?$/.exec(tail);
+      if (method === "GET" && one) {
+        const id = one[1] as string;
+        const closed = server.closed.get(id);
+        if (closed) return json(200, view(id, 20 * MIB, [1, 2, 3], closed));
+        if (!server.held.has(id)) return json(404, { error: "not_found" });
+        return json(200, view(id, 20 * MIB, server.held.get(id) ?? []));
+      }
+      if (method === "POST" && one?.[2]) {
+        const id = one[1] as string;
+        const gap = server.finishGaps.shift();
+        if (gap) {
+          server.held.set(
+            id,
+            (server.held.get(id) ?? []).filter((x) => !gap.includes(x)),
+          );
+          return json(409, { error: "parts_missing", missing: gap });
+        }
+        server.finished.push(id);
+        return json(201, { id: uuid(700 + server.finished.length), state: "received" });
+      }
+      if (method === "GET" && tail.startsWith("/batches/")) {
+        // Only a slow test counts, and only the drop it made (older tests' stores may still ask).
+        const slow = server.batchDelay > 0;
+        if (slow) {
+          const id = tail.slice(9);
+          const open = (server.batchOpen.get(id) ?? 0) + 1;
+          server.batchOpen.set(id, open);
+          server.batchPeak.set(id, Math.max(server.batchPeak.get(id) ?? 0, open));
+          await new Promise((r) => setTimeout(r, server.batchDelay));
+          server.batchOpen.set(id, open - 1);
+        }
+        return json(200, {
+          batch: {
+            id: tail.slice(9),
+            hint: null,
+            files: null,
+            bytes: null,
+            pages: null,
+            made_at: "2026-12-06T09:00:00.000Z",
+          },
+          settled: false,
+          counts: {},
+          summary: null,
+        });
+      }
+      const batch = url.searchParams.get("batch") ?? "";
       server.polls += 1;
       const lines = server.lines.get(batch) ?? [];
       return json(200, { files: lines });
@@ -77,8 +234,10 @@ beforeEach(() => {
   );
 });
 
+let store: UploadStore;
+
 function Harness({ onUpload }: { onUpload?: (u: Upload) => void }) {
-  const upload = useUpload("ornek-danismanlik");
+  const upload = useUpload(SLUG);
   onUpload?.(upload);
   return <EklePanel upload={upload} name="Örnek Danışmanlık" onClose={() => {}} />;
 }
@@ -87,11 +246,15 @@ function Page({ show }: { show: boolean }) {
   return show ? <Harness /> : <p>başka yer</p>;
 }
 
+// A file of more than 10 MiB goes in parts here (50 MiB in the page), so a test needs no huge file.
+const fast = { pollMs: 15, backoffMs: [1, 1, 1, 1, 1], slowMs: 2, oneCallBytes: 10 * MIB };
+
 function mount() {
+  store = createUploadStore(fast);
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <UploadProvider pollMs={15}>
+      <UploadProvider pollMs={15} store={store}>
         <Harness />
       </UploadProvider>
     </QueryClientProvider>,
@@ -100,6 +263,12 @@ function mount() {
 
 const file = (name: string, text = name) =>
   new File([text], name, { lastModified: Date.UTC(2026, 10, 3) });
+
+const hex = (bytes: ArrayBuffer) =>
+  Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+/** The SHA-256 of a small file made by file(name). */
+const shaOf = async (name: string) =>
+  hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(name)));
 
 /** The state of each step of a file's line, in order: done, now or next. */
 const stepsOf = (name: string) => {
@@ -173,34 +342,31 @@ describe("the Ekle panel", () => {
   });
 
   it("says plainly when a file was seen before, and when one is refused", async () => {
+    server.has.add(await shaOf("Örnek eski.txt"));
     server.answer = (name) =>
-      name === "Örnek eski.txt"
-        ? [200, { skipped: "seen" }]
-        : name === "Örnek iri.bin"
-          ? [413, { error: "too_large" }]
-          : name === "Örnek yasak.txt"
-            ? [400, { error: "bad_request" }]
-            : [201, null];
+      name === "Örnek yasak.txt" ? [400, { error: "bad_request" }] : [201, null];
     const user = userEvent.setup();
     mount();
     await user.upload(screen.getByLabelText("Dosya seç"), [
       file("Örnek eski.txt"),
-      file("Örnek iri.bin"),
       file("Örnek yasak.txt"),
     ]);
     expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
-    expect(await screen.findByText("50 MB'tan büyük, alınmadı.")).toBeTruthy();
     expect(await screen.findByText("Bu dosya Beyne alınmadı.")).toBeTruthy();
+    // the file the Brain had is not sent
+    expect(server.uploads.map((u) => u.name)).toEqual(["Örnek yasak.txt"]);
   });
 
-  it("refuses a file over 50 MB before sending it", async () => {
+  it("refuses a file over 2 GB before hashing or sending it, and says never_load in words", async () => {
     const user = userEvent.setup();
     mount();
     const big = file("Örnek dev.bin");
-    Object.defineProperty(big, "size", { value: 50 * 1024 * 1024 + 1 });
+    Object.defineProperty(big, "size", { value: 2 * 1024 * MIB + 1 });
     await user.upload(screen.getByLabelText("Dosya seç"), big);
-    expect(await screen.findByText("50 MB'tan büyük, alınmadı.")).toBeTruthy();
+    expect(await screen.findByText("2 GB'tan büyük, alınmadı.")).toBeTruthy();
     expect(server.uploads).toHaveLength(0);
+    expect(server.seenCalls).toHaveLength(0);
+    expect(server.batches).toHaveLength(0);
   });
 
   it("retries a file whose call failed", async () => {
@@ -208,7 +374,7 @@ describe("the Ekle panel", () => {
     server.answer = () => {
       if (first) {
         first = false;
-        return [500, { error: "server_error" }];
+        return [401, {}];
       }
       return [201, null];
     };
@@ -255,8 +421,7 @@ describe("a long list and a drop that outlives its page", () => {
   it("lists failed files first, so line 60 is reachable, and retries them all", async () => {
     const user = userEvent.setup();
     mount();
-    server.answer = (name) =>
-      / 5[5-9]\.txt$/.test(name) ? [500, { error: "failed" }] : [201, null];
+    server.answer = (name) => (/ 5[5-9]\.txt$/.test(name) ? [401, {}] : [201, null]);
     const files = Array.from({ length: 60 }, (_, i) => file(`Örnek ${i + 1}.txt`));
     await user.upload(screen.getByLabelText("Dosya seç"), files);
     await waitFor(() => expect(server.uploads).toHaveLength(60));
@@ -274,10 +439,11 @@ describe("a long list and a drop that outlives its page", () => {
   it("keeps the drop when the page that started it goes away", async () => {
     const user = userEvent.setup();
     server.hold = true;
+    store = createUploadStore(fast);
     const client = new QueryClient();
     const view = render(
       <QueryClientProvider client={client}>
-        <UploadProvider pollMs={15}>
+        <UploadProvider pollMs={15} store={store}>
           <Page show />
         </UploadProvider>
       </QueryClientProvider>,
@@ -286,7 +452,7 @@ describe("a long list and a drop that outlives its page", () => {
     await waitFor(() => expect(server.active).toBe(1));
     view.rerender(
       <QueryClientProvider client={client}>
-        <UploadProvider pollMs={15}>
+        <UploadProvider pollMs={15} store={store}>
           <Page show={false} />
         </UploadProvider>
       </QueryClientProvider>,
@@ -295,7 +461,7 @@ describe("a long list and a drop that outlives its page", () => {
     for (const go of server.release.splice(0)) go();
     view.rerender(
       <QueryClientProvider client={client}>
-        <UploadProvider pollMs={15}>
+        <UploadProvider pollMs={15} store={store}>
           <Page show />
         </UploadProvider>
       </QueryClientProvider>,
@@ -309,6 +475,20 @@ describe("a drop on the Map", () => {
     const { open } = await import("../test/open.js");
     const { calls } = open("/brains/ornek-danismanlik", {
       ...(await import("../test/open.js")).signedIn,
+      "POST /api/brains/ornek-danismanlik/batches": [
+        201,
+        {
+          batch: {
+            id: uuid(1),
+            hint: null,
+            files: 1,
+            bytes: 1,
+            pages: null,
+            made_at: "2026-12-06T09:00:00.000Z",
+          },
+        },
+      ],
+      "POST /api/brains/ornek-danismanlik/files/seen": [200, { seen: [] }],
       "POST /api/brains/ornek-danismanlik/files": [
         201,
         { id: "00000000-0000-4000-8000-000000000009", state: "received" },
@@ -343,6 +523,7 @@ describe("steps", () => {
       path: "",
       file: file("Örnek.txt"),
       batch: "b",
+      bytes: 1,
       phase: "kept",
       line: { id: "i", name: "Örnek.txt", state, doc_kind: null, claims: 0, needs_you: false },
     }) as Item;
@@ -368,4 +549,256 @@ describe("steps", () => {
     const old = { ...item("read"), dateDoubted: true };
     expect(whereIs(old).note).toMatch(/tarihine güvenilmedi/);
   });
+});
+
+describe("a drop of many files, and a big file in parts", () => {
+  /** A file of `bytes` bytes whose parts differ, so a part sent in the wrong place would show. */
+  const big = (name: string, bytes: number, modified = Date.UTC(2026, 10, 3)) => {
+    const data = new Uint8Array(bytes);
+    for (let i = 0; i < bytes; i += 4096) data[i] = (i / 4096) % 251;
+    return new File([data], name, { lastModified: modified });
+  };
+
+  it("1,000 files: hashes them, asks the Brain once, never has more than four calls out, draws 50 lines", async () => {
+    const user = userEvent.setup();
+    mount();
+    server.hold = true;
+    const files = Array.from({ length: 1000 }, (_, i) =>
+      file(`Örnek toplu ${i}.txt`, `Örnek içerik ${i}`),
+    );
+    await user.upload(screen.getByLabelText("Dosya seç"), files);
+    await waitFor(() => expect(server.active).toBe(4), { timeout: 20_000 });
+    server.hold = false;
+    const release = setInterval(() => {
+      for (const go of server.release.splice(0)) go();
+    }, 2);
+    await waitFor(() => expect(server.uploads).toHaveLength(1000), { timeout: 30_000 });
+    clearInterval(release);
+    expect(server.seenCalls).toHaveLength(1);
+    expect(server.seenCalls[0]).toHaveLength(1000);
+    expect(server.batches).toHaveLength(1);
+    expect(server.batches[0]).toMatchObject({ files: 1000 });
+    expect(server.peak).toBeLessThanOrEqual(4);
+    expect(store.peak()).toBeLessThanOrEqual(4);
+    const list = screen.getByRole("list", { name: "Dosyalar" });
+    expect(list.querySelectorAll(":scope > li[data-file]")).toHaveLength(50);
+    expect(screen.getByText("…ve 950 dosya daha")).toBeTruthy();
+  }, 60_000);
+
+  it("a slow answer is never met by a second poll on top of it", async () => {
+    server.batchDelay = 120; // eight ticks of 15 ms fit in one answer
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek yavaş.pdf"));
+    await waitFor(() => expect(server.uploads).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 500));
+    const mine = (server.uploads[0] as (typeof server.uploads)[number]).batch;
+    expect(server.batchPeak.get(mine)).toBe(1);
+  });
+
+  it("20 MiB goes in three parts; a part that fails twice is sent again, and the file is finished once", async () => {
+    server.partFails.set(2, 2);
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), big("Örnek büyük.bin", 20 * MIB));
+    await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
+    expect(server.started).toHaveLength(1);
+    expect(server.started[0]).toMatchObject({ name: "Örnek büyük.bin", bytes: 20 * MIB });
+    expect(server.started[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(server.uploads).toHaveLength(0); // not in one call
+    const sent = [...server.parts].sort((a, b) => a.n - b.n);
+    expect(sent.map((p) => [p.n, p.length])).toEqual([
+      [1, 8 * MIB],
+      [2, 8 * MIB],
+      [3, 4 * MIB],
+    ]);
+    expect(server.peak).toBeLessThanOrEqual(4);
+    await waitFor(() =>
+      expect(stepsOf("Örnek büyük.bin")).toEqual(["done", "now", "next", "next"]),
+    );
+  }, 30_000);
+
+  it("after parts_missing the missing parts go, then the file is finished again", async () => {
+    server.finishGaps.push([3]);
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), big("Örnek eksik.bin", 20 * MIB));
+    await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
+    expect(server.parts.filter((p) => p.n === 3)).toHaveLength(2);
+  }, 30_000);
+
+  it("a reload keeps the open upload; picking the same file sends only the parts the Brain lacks", async () => {
+    const modified = Date.UTC(2026, 10, 4);
+    const f = big("Örnek devam.bin", 20 * MIB, modified);
+    // what the first run left: an upload with two of three parts held
+    const id = uuid(555);
+    server.held.set(id, [1, 2]);
+    localStorage.setItem(
+      "hq.uploads.v1",
+      JSON.stringify([
+        {
+          slug: SLUG,
+          uploadId: id,
+          batch: uuid(901),
+          name: "Örnek devam.bin",
+          path: "",
+          size: 20 * MIB,
+          lastModified: modified,
+          sha256: "ab".repeat(32),
+          at: Date.now(),
+        },
+      ]),
+    );
+    const user = userEvent.setup();
+    mount();
+    expect(await screen.findByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeTruthy();
+    await user.upload(screen.getByLabelText("Dosya seç"), f);
+    await waitFor(() => expect(server.finished).toEqual([id]), { timeout: 20_000 });
+    expect(server.parts).toEqual([{ id, n: 3, length: 4 * MIB }]);
+    expect(server.started).toHaveLength(0);
+    expect(server.seenCalls).toHaveLength(0);
+    expect(localStorage.getItem("hq.uploads.v1")).toBe("[]");
+    expect(screen.queryByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeNull();
+  }, 30_000);
+
+  it.each(["kept", "seen"] as const)(
+    "a reload after the Brain closed the upload (%s) sends nothing again",
+    async (state) => {
+      const modified = Date.UTC(2026, 10, 4);
+      const id = uuid(560);
+      server.closed.set(id, { state, record_id: uuid(801) });
+      localStorage.setItem(
+        "hq.uploads.v1",
+        JSON.stringify([
+          {
+            slug: SLUG,
+            uploadId: id,
+            batch: uuid(904),
+            name: "Örnek bitti.bin",
+            path: "",
+            size: 20 * MIB,
+            lastModified: modified,
+            sha256: "12".repeat(32),
+            at: Date.now(),
+          },
+        ]),
+      );
+      const user = userEvent.setup();
+      mount();
+      expect(await screen.findByText("Durdu: devam etmek için dosyayı yeniden seç.")).toBeTruthy();
+      await user.upload(
+        screen.getByLabelText("Dosya seç"),
+        big("Örnek bitti.bin", 20 * MIB, modified),
+      );
+      await waitFor(() => expect(localStorage.getItem("hq.uploads.v1")).toBe("[]"), {
+        timeout: 20_000,
+      });
+      expect(server.started).toHaveLength(0);
+      expect(server.parts).toHaveLength(0);
+      expect(server.finished).toHaveLength(0);
+      if (state === "seen") expect(await screen.findByText("Zaten Beyinde, atlandı.")).toBeTruthy();
+      else await waitFor(() => expect(stepsOf("Örnek bitti.bin")[0]).toBe("done"));
+    },
+    30_000,
+  );
+
+  it("an upload the Brain no longer knows is dropped, and the file starts again", async () => {
+    const modified = Date.UTC(2026, 10, 4);
+    localStorage.setItem(
+      "hq.uploads.v1",
+      JSON.stringify([
+        {
+          slug: SLUG,
+          uploadId: uuid(556),
+          batch: uuid(902),
+          name: "Örnek eski.bin",
+          path: "",
+          size: 20 * MIB,
+          lastModified: modified,
+          sha256: "cd".repeat(32),
+          at: Date.now(),
+        },
+        {
+          slug: SLUG,
+          uploadId: uuid(557),
+          batch: uuid(903),
+          name: "Örnek çok eski.bin",
+          path: "",
+          size: 1,
+          lastModified: modified,
+          sha256: "ef".repeat(32),
+          at: Date.now() - 8 * 24 * 60 * 60 * 1000,
+        },
+      ]),
+    );
+    const user = userEvent.setup();
+    mount();
+    // the one older than 7 days is not listed
+    expect(await screen.findByText("Örnek eski.bin")).toBeTruthy();
+    expect(screen.queryByText("Örnek çok eski.bin")).toBeNull();
+    await user.upload(
+      screen.getByLabelText("Dosya seç"),
+      big("Örnek eski.bin", 20 * MIB, modified),
+    );
+    await waitFor(() => expect(server.finished).toHaveLength(1), { timeout: 20_000 });
+    expect(server.started).toHaveLength(1);
+    expect(server.parts).toHaveLength(3);
+  }, 30_000);
+
+  it("the panel shut and opened again still shows the queue", async () => {
+    server.hold = true;
+    const user = userEvent.setup();
+    store = createUploadStore(fast);
+    const client = new QueryClient();
+    const tree = (show: boolean) => (
+      <QueryClientProvider client={client}>
+        <UploadProvider pollMs={15} store={store}>
+          <Page show={show} />
+        </UploadProvider>
+      </QueryClientProvider>
+    );
+    const view = render(tree(true));
+    await user.upload(screen.getByLabelText("Dosya seç"), file("Örnek kapalı.txt"));
+    await waitFor(() => expect(server.active).toBe(1));
+    view.rerender(tree(false));
+    expect(screen.queryByText("Örnek kapalı.txt")).toBeNull();
+    view.rerender(tree(true));
+    expect(await screen.findByText("Örnek kapalı.txt")).toBeTruthy();
+    server.hold = false;
+    for (const go of server.release.splice(0)) go();
+    await waitFor(() => expect(stepsOf("Örnek kapalı.txt")[0]).toBe("done"));
+  });
+});
+
+describe("a ZIP dropped on the panel", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it("lists its members as files with their paths, sends the ones it can open, and says why for the rest", async () => {
+    const stored = bytes("Örnek saklanan içerik.");
+    const deflated = bytes("Örnek sıkıştırılan içerik. ".repeat(100));
+    const zip = makeZip([
+      { name: "Teklifler/bir.txt", data: stored, method: 0 },
+      { name: "Teklifler/2026/iki.txt", data: deflated },
+      { name: "gizli.txt", data: stored, encrypted: true },
+      { name: "iç.zip", data: stored },
+      { name: "../kaçak.txt", data: stored },
+      { name: ".saklı.txt", data: stored },
+    ]);
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), zip);
+    await waitFor(() => expect(server.uploads).toHaveLength(2), { timeout: 10_000 });
+    const sent = [...server.uploads].sort((a, b) => a.name.localeCompare(b.name));
+    expect(sent.map((u) => [u.name, u.path, u.size])).toEqual([
+      ["bir.txt", "Örnek.zip/Teklifler", stored.length],
+      ["iki.txt", "Örnek.zip/Teklifler/2026", deflated.length],
+    ]);
+    // every member of one ZIP is in one drop
+    expect(new Set(server.uploads.map((u) => u.batch)).size).toBe(1);
+    expect(await screen.findByText("Parolalı, açılmadı.")).toBeTruthy();
+    expect(screen.getByText("ZIP içinde ZIP açılmaz.")).toBeTruthy();
+    expect(screen.getByText("Güvenli olmayan yol, açılmadı.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("1 gizli dosya atlandı");
+    expect(screen.getByText("bir.txt")).toBeTruthy();
+  }, 20_000);
 });

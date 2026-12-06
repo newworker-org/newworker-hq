@@ -1,0 +1,866 @@
+// The upload queue. It lives outside React, so a drop goes on while the panel is shut and while the
+// person moves around the HQ. A hook only watches it (useUpload.ts).
+//
+// What it does with a drop: make the drop's row, hash each file in a Web Worker (one at a time), ask the
+// Brain once for every 1,000 hashes which ones it has, and send the rest: a file of 50 MiB or less in one
+// call, a larger one in 8 MiB parts, never more than four requests at once for the whole queue. A part that
+// fails on the network or with a 5xx is sent again after a wait; a reload does not restart a file, because
+// the open uploads are kept in localStorage (no file bytes) and the Brain says which parts it has.
+
+import {
+  type fileLine,
+  MAX_FILE_BYTES,
+  MAX_UPLOAD_BYTES,
+  type ReasonCode,
+  SEEN_MAX_HASHES,
+  UPLOAD_ABORT_DAYS,
+  UPLOAD_PART_BYTES,
+  UPLOAD_PARTS_AT_ONCE,
+} from "@hq/contracts";
+import type { z } from "zod";
+import { ApiFailure, api, type FailureCode, failureCode } from "../api/client.js";
+import type { Picked } from "./collect.js";
+import { hashSource } from "./hashing.js";
+import { type Source, sliceOf } from "./source.js";
+import { check, readZip, type ZipMember } from "./zip.js";
+
+type FileLine = z.infer<typeof fileLine>;
+
+export const POLL_MS = 1500;
+/** Polling gives up when nothing has changed for this long (a file waiting on money, say). */
+export const IDLE_MS = 3 * 60 * 1000;
+/** Waits before a failed request is sent again, then SLOW_MS for as long as it takes. */
+export const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000];
+export const SLOW_MS = 30_000;
+
+/**
+ * hashing: the page reads it. waiting: hashed, to be sent. sending: a call is out. kept: the Brain has it.
+ * seen: it already had it. refused / failed: it will not go (failed can be tried again).
+ * stopped: a parts upload from before a reload: pick the file again to go on.
+ */
+export type Phase =
+  | "hashing"
+  | "waiting"
+  | "sending"
+  | "kept"
+  | "seen"
+  | "refused"
+  | "failed"
+  | "stopped";
+export type Why = "too_large" | "never" | "not_taken" | "archived" | "not_opened";
+
+export type Item = {
+  key: string;
+  /** The Brain it goes to: the state is kept above the pages, so a drop goes on while a person looks elsewhere. */
+  slug: string;
+  name: string;
+  path: string;
+  /** The file as dropped. Null for a line that stands for an upload kept from before a reload. */
+  file: File | null;
+  batch: string;
+  phase: Phase;
+  bytes: number;
+  /** The file's own date was not believed (before 1980, or in the future): the Brain leaves it empty. */
+  dateDoubted?: boolean;
+  id?: string;
+  /** Why it was refused, or the code of the failed call. */
+  why?: Why;
+  /** Words for a refusal that has its own reason (a ZIP's member that was not opened). */
+  detail?: string;
+  code?: FailureCode;
+  /** A REASON_CODES code the Brain gave for a line that did not go on. */
+  reason?: ReasonCode;
+  line?: FileLine;
+  /** A file in parts: how many parts the Brain holds, of how many. */
+  parts?: { done: number; total: number };
+};
+
+/** A file the Brain has taken and no longer moves: it is read, or it waits for a person or is left out. */
+export const atRest = (line: FileLine | undefined): boolean =>
+  line !== undefined &&
+  (line.state === "read" ||
+    line.state === "skipped" ||
+    line.state === "failed" ||
+    line.state === "needs_ocr" ||
+    line.state === "needs_you");
+
+export const moving = (item: Item): boolean =>
+  item.phase === "hashing" ||
+  item.phase === "waiting" ||
+  item.phase === "sending" ||
+  (item.phase === "kept" && !atRest(item.line));
+
+/** A file date the Brain will not believe (the same rule as the access service: 1980 to a day from now). */
+const doubted = (at: number): boolean =>
+  !(at >= Date.UTC(1980, 0, 1) && at <= Date.now() + 24 * 60 * 60 * 1000);
+
+/** What is kept in localStorage for an upload in parts: who it is, never its bytes. */
+type Saved = {
+  slug: string;
+  uploadId: string;
+  batch: string;
+  name: string;
+  path: string;
+  size: number;
+  lastModified: number;
+  sha256: string;
+  at: number;
+};
+const STORE_KEY = "hq.uploads.v1";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function readSaved(now: number): Saved[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]") as Saved[];
+    return all.filter((s) => now - s.at < UPLOAD_ABORT_DAYS * DAY_MS);
+  } catch {
+    return [];
+  }
+}
+function writeSaved(all: Saved[]): void {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(all));
+  } catch {
+    // A full or blocked store only costs the resume after a reload.
+  }
+}
+
+/** What the queue holds about a file apart from what the screen shows. */
+type Runtime = {
+  /** The pieces of the file's bytes. */
+  source: Source;
+  lastModified: number;
+  sha256?: string;
+  uploadId?: string;
+  total?: number;
+  stage: "idle" | "starting" | "parts" | "finishing";
+  /** Part numbers still to send, in order, and how many are out. */
+  queue: number[];
+  out: number;
+  done: Set<number>;
+  resume: boolean;
+  gaps: number;
+};
+
+export type Snapshot = {
+  items: Item[];
+  hidden: Record<string, number>;
+  stalled: boolean;
+  anyMoving: boolean;
+  /** The batch counts the Brain gave (file:read and so on), by batch id. */
+  counts: Record<string, Record<string, number>>;
+};
+
+export type Options = {
+  pollMs?: number;
+  backoffMs?: number[];
+  slowMs?: number;
+  /** A file larger than this goes in parts (default MAX_UPLOAD_BYTES, 50 MiB). Tests make it small. */
+  oneCallBytes?: number;
+  /** Tests make this small. */
+  partBytes?: number;
+};
+
+type Entry = {
+  name: string;
+  path: string;
+  size: number;
+  lastModified: number;
+  file: File | null;
+  source: Source;
+  refused?: { why: Why; detail?: string };
+};
+
+export function createUploadStore(options: Options = {}) {
+  let opt = { pollMs: POLL_MS, backoffMs: BACKOFF_MS, slowMs: SLOW_MS, ...options };
+  let items: Item[] = [];
+  let hidden: Record<string, number> = {};
+  let stalled = false;
+  let counts: Record<string, Record<string, number>> = {};
+  let changedAt = Date.now();
+  let counter = 0;
+  let inflight = 0;
+  let peak = 0;
+  const runtime = new Map<string, Runtime>();
+  const batches = new Map<string, Promise<boolean>>();
+  const listeners = new Set<() => void>();
+  let snapshot: Snapshot = { items, hidden, stalled, anyMoving: false, counts };
+  const partBytes = () => opt.partBytes ?? UPLOAD_PART_BYTES;
+  const oneCall_ = () => opt.oneCallBytes ?? MAX_UPLOAD_BYTES;
+
+  const anyMoving = () => !stalled && items.some(moving);
+  const emit = () => {
+    snapshot = { items, hidden, stalled, anyMoving: anyMoving(), counts };
+    for (const l of listeners) l();
+    startPolling();
+  };
+  const patch = (key: string, change: Partial<Item>) => {
+    changedAt = Date.now();
+    stalled = false;
+    items = items.map((i) => (i.key === key ? { ...i, ...change } : i));
+    emit();
+  };
+  const itemOf = (key: string) => items.find((i) => i.key === key);
+
+  // ---------- what is kept across a reload ----------
+  const saved = () => readSaved(Date.now());
+  const save = (s: Saved) => writeSaved([...saved().filter((x) => x.uploadId !== s.uploadId), s]);
+  const forget = (uploadId: string | undefined) => {
+    if (uploadId !== undefined) writeSaved(saved().filter((x) => x.uploadId !== uploadId));
+  };
+
+  // After a reload the open uploads are listed as stopped, to be picked again.
+  for (const s of saved()) {
+    items.push({
+      key: `s${++counter}`,
+      slug: s.slug,
+      name: s.name,
+      path: s.path,
+      file: null,
+      batch: s.batch,
+      phase: "stopped",
+      bytes: s.size,
+      id: undefined,
+    });
+  }
+  snapshot = { items, hidden, stalled, anyMoving: false, counts };
+
+  // ---------- adding a drop ----------
+  const toEntry = ({ file, path }: Picked): Entry => {
+    const base = {
+      name: file.name,
+      path,
+      size: file.size,
+      lastModified: file.lastModified,
+      file,
+      source: { kind: "blob", blob: file } as Source,
+    };
+    return file.size > MAX_FILE_BYTES ? { ...base, refused: { why: "too_large" } } : base;
+  };
+
+  /** One drop is one batch. A drop has no limit on its files. */
+  async function add(slug: string, picked: Picked[], hiddenNow = 0) {
+    if (picked.length === 0 && hiddenNow === 0) return;
+    const batch = crypto.randomUUID();
+    changedAt = Date.now();
+    stalled = false;
+    hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + hiddenNow };
+    const entries = await expand(slug, picked.map(toEntry));
+    const stopped = saved();
+    const fresh: Item[] = [];
+    const forgotten = new Set<string>();
+    for (const e of entries) {
+      const key = `f${++counter}`;
+      const item: Item = {
+        key,
+        slug,
+        name: e.name,
+        path: e.path,
+        file: e.file,
+        batch,
+        phase: e.refused ? "refused" : "hashing",
+        bytes: e.size,
+        dateDoubted: doubted(e.lastModified),
+        ...(e.refused ? { why: e.refused.why, detail: e.refused.detail } : {}),
+      };
+      const rt: Runtime = {
+        source: e.source,
+        lastModified: e.lastModified,
+        stage: "idle",
+        queue: [],
+        out: 0,
+        done: new Set(),
+        resume: false,
+        gaps: 0,
+      };
+      // The same file as an upload that a reload stopped: only its missing parts go.
+      const again = e.refused
+        ? undefined
+        : stopped.find(
+            (s) =>
+              s.slug === slug &&
+              s.name === e.name &&
+              s.size === e.size &&
+              s.lastModified === e.lastModified &&
+              !forgotten.has(s.uploadId),
+          );
+      if (again) {
+        forgotten.add(again.uploadId);
+        rt.uploadId = again.uploadId;
+        rt.sha256 = again.sha256;
+        rt.resume = true;
+        item.phase = "waiting";
+        item.batch = again.batch;
+      }
+      if (!e.refused || again) runtime.set(key, rt);
+      fresh.push(item);
+    }
+    // The stopped lines that were picked again give way to the new ones.
+    items = [
+      ...items.filter(
+        (i) =>
+          !(
+            i.phase === "stopped" &&
+            fresh.some((f) => f.slug === i.slug && f.name === i.name && f.bytes === i.bytes)
+          ),
+      ),
+      ...fresh,
+    ];
+    const toSend = fresh.filter((i) => !i.why && i.batch === batch);
+    if (toSend.length > 0) {
+      const total = toSend.reduce((n, i) => n + i.bytes, 0);
+      batches.set(
+        batch,
+        api.makeBatch(slug, { batch_id: batch, files: toSend.length, bytes: total }).then(
+          () => true,
+          (cause: unknown) => {
+            const archived = failureCode(cause) === "brain_archived";
+            for (const i of items.filter((x) => x.batch === batch && !x.why)) {
+              runtime.delete(i.key);
+              patch(
+                i.key,
+                archived
+                  ? { phase: "refused", why: "archived" }
+                  : { phase: "failed", code: failureCode(cause) },
+              );
+            }
+            return false;
+          },
+        ),
+      );
+    }
+    emit();
+    void hashLoop();
+    pump();
+  }
+
+  /**
+   * A dropped ZIP is opened in the browser: each member becomes a file of the drop, its path the ZIP's own
+   * path, the ZIP's name and the member's folder. A member that cannot be opened is listed, with its reason.
+   * A ZIP that cannot be read at all goes as the file it is.
+   */
+  async function expand(slug: string, entries: Entry[]): Promise<Entry[]> {
+    const out: Entry[] = [];
+    for (const e of entries) {
+      if (e.refused || !/\.zip$/i.test(e.name) || !e.file) {
+        out.push(e);
+        continue;
+      }
+      let members: ZipMember[];
+      try {
+        members = await readZip(e.file);
+      } catch {
+        out.push(e);
+        continue;
+      }
+      const zip = e.file;
+      for (const m of members) {
+        const clean = m.name.replace(/\\/g, "/");
+        if (clean.endsWith("/")) continue; // a folder
+        const parts = clean.split("/").filter((p) => p !== "" && p !== ".");
+        const leaf = parts.at(-1) ?? clean;
+        const why = check(m);
+        // A hidden name is left out, as it is for any dropped folder (an unsafe path is listed, below).
+        if (why === null && parts.some((p) => p.startsWith("."))) {
+          hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + 1 };
+          continue;
+        }
+        const folder = [e.path, e.name, ...parts.slice(0, -1)].filter((p) => p !== "").join("/");
+        const base = {
+          name: leaf,
+          path: folder,
+          size: m.size,
+          lastModified: m.modified,
+          file: null,
+        };
+        if (why !== null) {
+          out.push({
+            ...base,
+            source: { kind: "blob", blob: new Blob([]) },
+            refused: { why: "not_opened", detail: why },
+          });
+        } else if (m.method === 0) {
+          out.push({
+            ...base,
+            source: { kind: "blob", blob: zip.slice(m.start, m.start + m.size) },
+          });
+        } else {
+          out.push({
+            ...base,
+            source: {
+              kind: "deflate",
+              zip,
+              start: m.start,
+              compressed: m.compressed,
+              size: m.size,
+              crc: m.crc,
+            },
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  // ---------- hashing, and asking which files the Brain has ----------
+  let hashing = false;
+  /** A file that is waiting for its hash. */
+  const toHash = (i: Item) =>
+    i.phase === "hashing" && runtime.get(i.key)?.sha256 === undefined && runtime.has(i.key);
+  const pendingSeen = new Map<string, { key: string; sha256: string }[]>();
+
+  async function askSeen(slug: string) {
+    const list = pendingSeen.get(slug) ?? [];
+    pendingSeen.set(slug, []);
+    if (list.length === 0) return;
+    let have = new Map<string, string>();
+    try {
+      for (let at = 0; at < list.length; at += SEEN_MAX_HASHES) {
+        const hashes = [...new Set(list.slice(at, at + SEEN_MAX_HASHES).map((x) => x.sha256))];
+        const reply = await retrying(() => api.seen(slug, hashes));
+        have = new Map([...have, ...reply.seen.map((s) => [s.sha256, s.record_id] as const)]);
+      }
+    } catch {
+      // The Brain is asked again by the upload itself: it answers "seen" at its start.
+    }
+    for (const { key, sha256 } of list) {
+      const rt = runtime.get(key);
+      if (rt) rt.sha256 = sha256;
+      if (have.has(sha256)) {
+        runtime.delete(key);
+        patch(key, { phase: "seen" });
+      } else patch(key, { phase: "waiting" });
+    }
+    pump();
+  }
+
+  async function hashLoop() {
+    if (hashing) return;
+    hashing = true;
+    try {
+      for (;;) {
+        const item = items.find((i) => toHash(i));
+        if (!item) break;
+        const rt = runtime.get(item.key) as Runtime;
+        try {
+          const sha256 = await hashSource(rt.source);
+          rt.sha256 = sha256;
+          const list = pendingSeen.get(item.slug) ?? [];
+          list.push({ key: item.key, sha256 });
+          pendingSeen.set(item.slug, list);
+          // Ask at every 1,000 hashes, when a big file is ready to go (it should not wait on the rest),
+          // and when the hashing is done.
+          const more = items.some((i) => toHash(i));
+          if (list.length >= SEEN_MAX_HASHES || !more || item.bytes > oneCall_()) {
+            await askSeen(item.slug);
+          }
+        } catch {
+          patch(item.key, { phase: "failed", code: "no_answer" });
+        }
+      }
+      for (const slug of [...pendingSeen.keys()]) await askSeen(slug);
+    } finally {
+      hashing = false;
+    }
+    // A drop made while the last hash was finishing.
+    if (items.some((i) => toHash(i))) void hashLoop();
+  }
+
+  // ---------- sending ----------
+  const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
+  /** A call that failed on the network or with a 5xx is sent again after a wait. A 4xx never is. */
+  async function retrying<T>(call: () => Promise<T>): Promise<T> {
+    for (let tried = 0; ; tried++) {
+      try {
+        return await call();
+      } catch (cause) {
+        const retry = cause instanceof ApiFailure && (cause.status === null || cause.status >= 500);
+        if (!retry) throw cause;
+        const wait = opt.backoffMs[tried] ?? opt.slowMs;
+        if (offline()) {
+          // While there is no network, wait for it to come back (or the slow step), not the short ones.
+          await Promise.race([
+            new Promise<void>((done) =>
+              window.addEventListener("online", () => done(), { once: true }),
+            ),
+            sleep(opt.slowMs),
+          ]);
+        } else await sleep(wait);
+      }
+    }
+  }
+
+  /** A call the Brain refused for good, or one that failed in a way a person may try again. */
+  function refuse(key: string, cause: unknown) {
+    const code = failureCode(cause);
+    const rt = runtime.get(key);
+    const stop = (change: Partial<Item>) => {
+      forget(rt?.uploadId);
+      runtime.delete(key);
+      patch(key, change);
+    };
+    if (code === "too_large") stop({ phase: "refused", why: "too_large" });
+    else if (code === "never_load") stop({ phase: "refused", why: "never", reason: "never_load" });
+    else if (code === "brain_archived") stop({ phase: "refused", why: "archived" });
+    else if (code === "bad_request") stop({ phase: "refused", why: "not_taken" });
+    else {
+      // The file stays in the queue, so TEKRAR DENE can send it again (its parts go on from where they are).
+      if (rt) rt.stage = "idle";
+      patch(key, { phase: "failed", code });
+    }
+  }
+
+  /** The drop's row is made before the first file of it goes. A batch from before a reload has one already. */
+  const ready = async (batch: string) => (await batches.get(batch)) !== false;
+
+  type Job = { key: string; run: () => Promise<void> };
+
+  function nextJob(): Job | null {
+    for (const item of items) {
+      const rt = runtime.get(item.key);
+      if (!rt) continue;
+      if (item.phase === "waiting" && rt.stage === "idle") {
+        // A file over 50 MiB, or one that was started before a reload, goes in parts. An empty file and
+        // every other file go in one call.
+        const big = rt.resume || item.bytes > oneCall_();
+        rt.stage = big ? "starting" : "idle";
+        patch(item.key, { phase: "sending" });
+        return { key: item.key, run: () => (big ? startParts(item.key) : oneCall(item.key)) };
+      }
+      if (item.phase === "sending" && rt.stage === "parts") {
+        const n = rt.queue.shift();
+        if (n !== undefined) {
+          rt.out += 1;
+          return { key: item.key, run: () => onePart(item.key, n) };
+        }
+        if (rt.out === 0) {
+          rt.stage = "finishing";
+          return { key: item.key, run: () => finish(item.key) };
+        }
+      }
+    }
+    return null;
+  }
+
+  function pump() {
+    while (inflight < UPLOAD_PARTS_AT_ONCE) {
+      const job = nextJob();
+      if (!job) return;
+      inflight += 1;
+      peak = Math.max(peak, inflight);
+      void (async () => {
+        try {
+          await job.run();
+        } catch (cause) {
+          refuse(job.key, cause);
+        } finally {
+          inflight -= 1;
+          pump();
+        }
+      })();
+    }
+  }
+
+  async function oneCall(key: string) {
+    const item = itemOf(key);
+    const rt = runtime.get(key);
+    if (!item || !rt) return;
+    if (!(await ready(item.batch))) return;
+    const form = new FormData();
+    const blob = await sliceOf(rt.source, 0, item.bytes);
+    form.set("file", blob, item.name);
+    form.set("batch_id", item.batch);
+    form.set("path", item.path);
+    form.set("last_modified", String(rt.lastModified));
+    const reply = await retrying(() => api.upload(item.slug, form));
+    runtime.delete(key);
+    if ("skipped" in reply) patch(key, { phase: "seen" });
+    else patch(key, { phase: "kept", id: reply.id });
+  }
+
+  async function startParts(key: string) {
+    const item = itemOf(key);
+    const rt = runtime.get(key);
+    if (!item || !rt) return;
+    if (!(await ready(item.batch))) return;
+    if (rt.resume && rt.uploadId) {
+      // After a reload: what does the Brain still hold of it?
+      try {
+        const got = await retrying(() => api.getUpload(item.slug, rt.uploadId as string));
+        if (got.upload.state === "sending") {
+          rt.total = got.upload.parts ?? 1;
+          rt.done = new Set(got.upload.done);
+          return toParts(key);
+        }
+        // The Brain already holds it: the finish worked and the page went away before it knew.
+        // Nothing is sent again.
+        const held = got.upload;
+        if (held.state === "kept" && held.record_id !== null) {
+          forget(rt.uploadId);
+          runtime.delete(key);
+          return patch(key, { phase: "kept", id: held.record_id });
+        }
+        if (held.state === "seen") {
+          forget(rt.uploadId);
+          runtime.delete(key);
+          return patch(key, { phase: "seen" });
+        }
+      } catch (cause) {
+        if (
+          !(cause instanceof ApiFailure) ||
+          (cause.status !== 404 && cause.code !== "upload_closed")
+        ) {
+          throw cause;
+        }
+      }
+      // Gone or closed: the old entry is dropped and the file starts again.
+      forget(rt.uploadId);
+      rt.uploadId = undefined;
+      rt.resume = false;
+    }
+    const started = await retrying(() =>
+      api.startUpload(item.slug, {
+        batch_id: item.batch,
+        name: item.name,
+        path: item.path,
+        bytes: item.bytes,
+        last_modified: rt.lastModified,
+        sha256: rt.sha256 as string,
+      }),
+    );
+    if ("skipped" in started) {
+      runtime.delete(key);
+      patch(key, { phase: "seen" });
+      return;
+    }
+    rt.uploadId = started.upload.id;
+    rt.total = started.upload.parts ?? 1;
+    rt.done = new Set(started.upload.done);
+    save({
+      slug: item.slug,
+      uploadId: started.upload.id,
+      batch: item.batch,
+      name: item.name,
+      path: item.path,
+      size: item.bytes,
+      lastModified: rt.lastModified,
+      sha256: rt.sha256 as string,
+      at: Date.now(),
+    });
+    toParts(key);
+  }
+
+  function toParts(key: string) {
+    const rt = runtime.get(key);
+    if (!rt) return;
+    const total = rt.total ?? 1;
+    rt.queue = Array.from({ length: total }, (_, i) => i + 1).filter((n) => !rt.done.has(n));
+    rt.stage = "parts";
+    patch(key, { parts: { done: rt.done.size, total } });
+  }
+
+  async function onePart(key: string, n: number) {
+    const item = itemOf(key);
+    const rt = runtime.get(key);
+    if (!item || !rt || !rt.uploadId) return;
+    const size = partBytes();
+    const body = await sliceOf(rt.source, (n - 1) * size, Math.min(n * size, item.bytes));
+    try {
+      await retrying(() => api.sendPart(item.slug, rt.uploadId as string, n, body));
+    } finally {
+      rt.out -= 1;
+    }
+    rt.done.add(n);
+    patch(key, { parts: { done: rt.done.size, total: rt.total ?? 1 } });
+  }
+
+  async function finish(key: string) {
+    const item = itemOf(key);
+    const rt = runtime.get(key);
+    if (!item || !rt || !rt.uploadId) return;
+    try {
+      const reply = await retrying(() => api.finishUpload(item.slug, rt.uploadId as string));
+      forget(rt.uploadId);
+      runtime.delete(key);
+      if ("skipped" in reply) patch(key, { phase: "seen" });
+      else patch(key, { phase: "kept", id: reply.id });
+    } catch (cause) {
+      // Parts the Brain does not have: send those, then finish again (a few times at most).
+      if (cause instanceof ApiFailure && cause.code === "parts_missing" && rt.gaps < 3) {
+        rt.gaps += 1;
+        rt.queue = cause.missing ?? [];
+        for (const n of rt.queue) rt.done.delete(n);
+        rt.stage = "parts";
+        patch(key, { parts: { done: rt.done.size, total: rt.total ?? 1 } });
+        return;
+      }
+      throw cause;
+    }
+  }
+
+  // ---------- what the person does ----------
+  function retry(key: string) {
+    const rt = runtime.get(key);
+    const item = itemOf(key);
+    if (!rt || item?.phase !== "failed") return;
+    rt.stage = "idle";
+    rt.resume = rt.uploadId !== undefined;
+    // A file whose hash never came is hashed again first.
+    patch(key, {
+      phase: rt.sha256 === undefined && !rt.resume ? "hashing" : "waiting",
+      code: undefined,
+    });
+    void hashLoop();
+    pump();
+  }
+
+  function retryAll(slug: string) {
+    for (const i of items) if (i.slug === slug && i.phase === "failed") retry(i.key);
+  }
+
+  function refresh() {
+    changedAt = Date.now();
+    stalled = false;
+    emit();
+  }
+
+  function clear(slug: string) {
+    const gone = items.filter((i) => i.slug === slug && (stalled || !moving(i)));
+    for (const i of gone) {
+      const rt = runtime.get(i.key);
+      runtime.delete(i.key);
+      // A line that stood for a stopped upload is let go: its parts are thrown away.
+      const s =
+        i.phase === "stopped"
+          ? saved().find((x) => x.slug === slug && x.name === i.name && x.size === i.bytes)
+          : undefined;
+      const uploadId = s?.uploadId ?? (i.phase === "failed" ? rt?.uploadId : undefined);
+      if (uploadId) {
+        forget(uploadId);
+        void api.abortUpload(slug, uploadId).catch(() => {});
+      }
+    }
+    const goneKeys = new Set(gone.map((i) => i.key));
+    items = items.filter((i) => !goneKeys.has(i.key));
+    hidden = { ...hidden, [slug]: 0 };
+    emit();
+  }
+
+  // ---------- asking how far the Brain has read each drop ----------
+  let timer: ReturnType<typeof setInterval> | null = null;
+  function startPolling() {
+    const want = anyMoving();
+    if (want && timer === null) {
+      timer = setInterval(poll, opt.pollMs);
+    } else if (!want && timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  // One ask at a time: a slow answer never lets the next tick pile a second one on it.
+  let polling = false;
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      await pollOnce();
+    } finally {
+      polling = false;
+    }
+  }
+
+  async function pollOnce() {
+    if (Date.now() - changedAt > IDLE_MS) {
+      stalled = true;
+      emit();
+      return;
+    }
+    const asked = new Map<string, string>();
+    for (const i of items) if (i.phase === "kept" && !atRest(i.line)) asked.set(i.batch, i.slug);
+    for (const [batch, slug] of asked) {
+      try {
+        const [count, lines] = await Promise.all([api.batch(slug, batch), allLines(slug, batch)]);
+        const byId = new Map(lines.map((f) => [f.id, f]));
+        let changed = false;
+        items = items.map((i) => {
+          const line = i.id ? byId.get(i.id) : undefined;
+          if (!line || JSON.stringify(line) === JSON.stringify(i.line)) return i;
+          changed = true;
+          return { ...i, line };
+        });
+        if (JSON.stringify(counts[batch]) !== JSON.stringify(count.counts)) {
+          counts = { ...counts, [batch]: count.counts };
+          changed = true;
+        }
+        if (changed) {
+          changedAt = Date.now();
+          emit();
+        }
+      } catch {
+        // A failed ask is asked again at the next tick.
+      }
+    }
+  }
+
+  /** At most 20 pages of 500 lines: the lines past 10,000 of one drop are not followed. */
+  async function allLines(slug: string, batch: string): Promise<FileLine[]> {
+    const lines: FileLine[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const reply = await api.files(slug, batch, after);
+      lines.push(...reply.files);
+      after = reply.next;
+      if (after === undefined) break;
+    }
+    return lines;
+  }
+
+  // ---------- leaving the page ----------
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", (event) => {
+      if (
+        items.some((i) => i.phase === "hashing" || i.phase === "waiting" || i.phase === "sending")
+      ) {
+        event.preventDefault();
+      }
+    });
+  }
+
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    snapshot: () => snapshot,
+    configure(next: Options) {
+      opt = { ...opt, ...next };
+      startPolling();
+    },
+    add,
+    retry,
+    retryAll,
+    refresh,
+    clear,
+    /** Forgets everything (for tests, which share this page's queue). */
+    reset() {
+      items = [];
+      hidden = {};
+      counts = {};
+      stalled = false;
+      runtime.clear();
+      batches.clear();
+      pendingSeen.clear();
+      emit();
+    },
+    /** The most requests that were out at one moment (for tests). */
+    peak: () => peak,
+  };
+}
+
+export type UploadStore = ReturnType<typeof createUploadStore>;
+
+/** The queue of this page. */
+export const uploads: UploadStore = createUploadStore();
