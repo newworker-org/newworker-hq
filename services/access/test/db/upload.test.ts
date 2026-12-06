@@ -19,6 +19,7 @@ const noBucket = {
     throw new Error("no parts here");
   },
   head: async () => null,
+  delete: async () => {},
 };
 const kept = new Map<string, number>();
 const store: FileStore = {
