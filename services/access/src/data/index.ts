@@ -56,6 +56,7 @@ import {
   makeBrain,
 } from "./brains.js";
 import { currentCard, syncCards } from "./cards.js";
+import * as changeSets from "./changes.js";
 import { checkSummary, draftsOf, queueCheck, writeVerdicts } from "./checks.js";
 import {
   applyEndDates,
@@ -648,6 +649,43 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       ) => refused(workAgain(pool, (tx) => decideGroup(tx, slug, id, personId, body))),
     },
 
+    // ---------- change sets and Kaldır (B10A; src/data/changes.ts) ----------
+    changes: {
+      list: (slug: string, filter: Parameters<typeof changeSets.changeList>[2]) =>
+        work(pool, (tx) => changeSets.changeList(tx, slug, filter)),
+      read: (slug: string, id: string, examples: number) =>
+        work(pool, (tx) => changeSets.changeRead(tx, slug, id, examples)),
+      lines: (slug: string, id: string, after: number, limit: number) =>
+        work(pool, (tx) => changeSets.changeLines(tx, slug, id, after, limit)),
+      approve: (slug: string, id: string, personId: string) =>
+        changeSets.refusedChange(
+          workAgain(pool, (tx) => changeSets.approveChange(tx, slug, id, personId)),
+        ),
+      dismiss: (slug: string, id: string, personId: string) =>
+        changeSets.refusedChange(
+          workAgain(pool, (tx) => changeSets.dismissChange(tx, slug, id, personId)),
+        ),
+      undo: (slug: string, id: string, personId: string) =>
+        changeSets.refusedChange(
+          workAgain(pool, (tx) => changeSets.undoChange(tx, slug, id, personId)),
+        ),
+      remove: (slug: string, recordId: string, personId: string) =>
+        changeSets.refusedChange(
+          workAgain(pool, (tx) => changeSets.removeFile(tx, slug, recordId, personId)),
+        ),
+      /** One page of an apply or an undo: one piece of work, run again when the database ends it for a deadlock. */
+      page: (brainId: string, setId: string, what: "apply" | "undo", by?: changeSets.PageBy) =>
+        workAgain(pool, (tx) =>
+          what === "apply"
+            ? changeSets.applyPage(tx, brainId, setId, by)
+            : changeSets.undoPage(tx, brainId, setId, by),
+        ),
+      brainOfSet: (setId: string) => work(pool, (tx) => changeSets.brainOfSet(tx, setId)),
+      /** A fresh task for a set left `applying` or `undoing`. Null: it is neither. */
+      resume: (brainId: string, setId: string) =>
+        workAgain(pool, (tx) => changeSets.resumeChange(tx, brainId, setId)),
+    },
+
     // ---------- the upload review (src/data/review.ts; job B2b) ----------
     review: {
       roundBatches: (brainId: string, since: Date, limit: number) =>
@@ -1147,14 +1185,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           );
           return { ...page, older: older.rows, groups: older.groups };
         }),
-      /** One page, all or none, under the record's lock (see writeSort). */
+      /** One page, all or none, under the record's lock (see writeSort). Run again when the database ends it for a deadlock. */
       write: (
         brainId: string,
         by: Parameters<typeof writeSort>[2],
         page: Parameters<typeof writeSort>[3],
         pick: Parameters<typeof writeSort>[4],
         limits: Parameters<typeof writeSort>[5],
-      ) => work(pool, (tx) => writeSort(tx, brainId, by, page, pick, limits)),
+      ) => workAgain(pool, (tx) => writeSort(tx, brainId, by, page, pick, limits)),
       /** A Sorter task that waits to be taken, for pnpm engine:sort. Answers its id. */
       queue: (brainId: string, recordId: string, budgetUsd: string) =>
         work(pool, (tx) => queueSort(tx, brainId, recordId, budgetUsd)),

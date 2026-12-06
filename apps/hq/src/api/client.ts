@@ -12,6 +12,12 @@ import {
   brainReply,
   brainsReply,
   cardReply,
+  changeDismissReply,
+  changeLinesReply,
+  changeRead,
+  changeStarted,
+  type changesBody,
+  changesReply,
   claimSheet,
   type clashDecideBody,
   clashDecideReply,
@@ -39,8 +45,10 @@ import {
   type QueueItemKind,
   queueReply,
   recordSheet,
+  removeReply,
   type replaceBody,
   replaceReply,
+  type resortBody,
   seenReply,
   signOutReply,
   slug as slugShape,
@@ -371,6 +379,58 @@ export const api = {
       method: "POST",
       body,
     });
+  },
+  // Change sets and the file actions (B10): the Düzeltici's proposals, approve, dismiss, undo, Kaldır.
+  changes: async (
+    slug: string,
+    which: { state?: string; before?: string; limit?: number } = {},
+  ) => {
+    brainSlug(slug);
+    const q = new URLSearchParams();
+    if (which.state !== undefined) q.set("state", which.state);
+    if (which.before !== undefined) q.set("before", which.before);
+    if (which.limit !== undefined) q.set("limit", String(which.limit));
+    return ask(changesReply, `/brains/${slug}/changes?${q}`);
+  },
+  change: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(changeRead, `/brains/${slug}/changes/${anId(id)}`);
+  },
+  changeLines: async (slug: string, id: string, after = 0, limit = 200) => {
+    brainSlug(slug);
+    return ask(
+      changeLinesReply,
+      `/brains/${slug}/changes/${anId(id)}/lines?after=${Math.max(0, Math.trunc(after))}&limit=${Math.trunc(limit)}`,
+    );
+  },
+  approveChange: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(changeStarted, `/brains/${slug}/changes/${anId(id)}/approve`, { method: "POST" });
+  },
+  dismissChange: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(changeDismissReply, `/brains/${slug}/changes/${anId(id)}/dismiss`, {
+      method: "POST",
+    });
+  },
+  undoChange: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(changeStarted, `/brains/${slug}/changes/${anId(id)}/undo`, { method: "POST" });
+  },
+  removeFile: async (slug: string, recordId: string) => {
+    brainSlug(slug);
+    return ask(removeReply, `/brains/${slug}/files/${anId(recordId)}/remove`, { method: "POST" });
+  },
+  resortFile: async (slug: string, recordId: string, body: z.input<typeof resortBody>) => {
+    brainSlug(slug);
+    return ask(changeStarted, `/brains/${slug}/files/${anId(recordId)}/resort`, {
+      method: "POST",
+      body,
+    });
+  },
+  proposeChange: async (slug: string, body: z.input<typeof changesBody>) => {
+    brainSlug(slug);
+    return ask(changeStarted, `/brains/${slug}/changes`, { method: "POST", body });
   },
 };
 

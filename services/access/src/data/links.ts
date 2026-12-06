@@ -66,7 +66,8 @@ export async function linksSeenBy(
             and rn.meta->>'paper_thing' = c.to_id::text
             and (ro.id = any($3::uuid[]) or rn.id = any($3::uuid[]))
             and so.level <= $4 and so.areas <@ $5::text[] and sn.level <= $4 and sn.areas <@ $5::text[]
-            and ro.sensitivity <= $4 and rn.sensitivity <= $4`,
+            and ro.sensitivity <= $4 and rn.sensitivity <= $4
+            and ro.removed_at is null and rn.removed_at is null`,
         [brainId, RELATION, frontier, view.level, view.sections],
       );
       const next: string[] = [];
@@ -113,7 +114,7 @@ export async function extraPassages(
                  from passage p where p.brain_id = $1 and (p.id = any($4::uuid[]) or p.record_id = any($5::uuid[]))) p
          join record r on r.brain_id = p.brain_id and r.id = p.record_id
          join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
-        where p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[]
+        where p.sensitivity <= $2 and s.level <= $2 and s.areas <@ $3::text[] and r.removed_at is null
           and (p.id = any($4::uuid[]) or p.rn <= $6)`,
       [brainId, view.level, view.sections, ids, records, by.limitPerRecord ?? 40],
     ),

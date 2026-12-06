@@ -13,6 +13,7 @@ import { ACCESS_URL, asOwner, unique } from "./support.js";
 
 // ---- the reference: the statements as they were on main (2ec4a34) ----
 const OLD_SEEN = `p.brain_id = $1 and p.sensitivity <= $2
+     and p.record_id not in (select r.id from record r where r.brain_id = $1 and r.removed_at is not null)
      and exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id)
      and not exists (select 1 from claim c where c.brain_id = $1 and c.record_id = p.record_id
                         and not coalesce(c.sensitivity <= $2 and c.section_code = any($3::text[]), false))
