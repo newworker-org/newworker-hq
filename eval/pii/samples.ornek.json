@@ -1,539 +1,539 @@
 [
- {
-  "note": "Örnek Ali: IBAN compact",
-  "text": "Örnek Ali: TR140000000123456789012345 tamam.",
-  "spans": [
-   {
-    "kind": "iban",
-    "start": 11,
-    "end": 37
-   }
-  ]
- },
- {
-  "note": "Örnek Ali: IBAN in groups of four",
-  "text": "Hesap TR14 0000 0001 2345 6789 0123 45 Örnek Ali.",
-  "spans": [
-   {
-    "kind": "iban",
-    "start": 6,
-    "end": 38
-   }
-  ]
- },
- {
-  "note": "Örnek Veli: German IBAN compact",
-  "text": "DE36000000000000000000 Örnek Veli",
-  "spans": [
-   {
-    "kind": "iban",
-    "start": 0,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Örnek Veli: German IBAN in groups",
-  "text": "IBAN: DE36 0000 0000 0000 0000 00.",
-  "spans": [
-   {
-    "kind": "iban",
-    "start": 6,
-    "end": 33
-   }
-  ]
- },
- {
-  "note": "Örnek Ayşe: T.C. number whole",
-  "text": "T.C. 10000000146 Örnek Ayşe",
-  "spans": [
-   {
-    "kind": "tc_kimlik",
-    "start": 5,
-    "end": 16
-   }
-  ]
- },
- {
-  "note": "Örnek Ayşe: T.C. number in 3-3-3-2 groups",
-  "text": "T.C. 100 000 002 14 Örnek Ayşe",
-  "spans": [
-   {
-    "kind": "tc_kimlik",
-    "start": 5,
-    "end": 19
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '0528 123 45 67'",
-  "text": "Ara: 0528 123 45 67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 19
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '+90 528 123 45 67'",
-  "text": "Ara: +90 528 123 45 67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '(0528) 123 45 67'",
-  "text": "Ara: (0528) 123 45 67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 21
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '0 (299) 123 45 67'",
-  "text": "Ara: 0 (299) 123 45 67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '05281234567'",
-  "text": "Ara: 05281234567 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 16
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '0090 528 123 45 67'",
-  "text": "Ara: 0090 528 123 45 67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 23
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '0528-123-45-67'",
-  "text": "Ara: 0528-123-45-67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 19
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '0528.123.45.67'",
-  "text": "Ara: 0528.123.45.67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 19
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '+90 (528) 123 45 67'",
-  "text": "Ara: +90 (528) 123 45 67 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 24
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone written '0299 1234567'",
-  "text": "Ara: 0299 1234567 yarın.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 17
-   }
-  ]
- },
- {
-  "note": "Örnek Can: phone wrapped between its digit groups",
-  "text": "Tel 0528 123\n45 67 tamam",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 4,
-    "end": 18
-   }
-  ]
- },
- {
-  "note": "Örnek Can: e-mail",
-  "text": "Yaz: ali.veli@ornek.example lütfen",
-  "spans": [
-   {
-    "kind": "email",
-    "start": 5,
-    "end": 27
-   }
-  ]
- },
- {
-  "note": "Örnek Can: e-mail with a trailing dot kept out",
-  "text": "Yaz: ali.veli@ornek.example.",
-  "spans": [
-   {
-    "kind": "email",
-    "start": 5,
-    "end": 27
-   }
-  ]
- },
- {
-  "note": "Örnek Can: e-mail with unicode domain",
-  "text": "Yaz: ali@örnek.example lütfen",
-  "spans": [
-   {
-    "kind": "email",
-    "start": 5,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '34 QX1234'",
-  "text": "Araç 34 QX1234 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 14
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '34 QX 1234'",
-  "text": "Araç 34 QX 1234 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 15
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '06 W 1234'",
-  "text": "Araç 06 W 1234 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 14
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '06 W12345'",
-  "text": "Araç 06 W12345 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 14
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '81 AQX 99'",
-  "text": "Araç 81 AQX 99 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 14
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '01 XAB 999'",
-  "text": "Araç 01 XAB 999 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 15
-   }
-  ]
- },
- {
-  "note": "Örnek Cem: plate '45 AB 123'",
-  "text": "Araç 45 AB 123 park etti",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 5,
-    "end": 14
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: card compact, 16 digits",
-  "text": "Kart 4111111111111111 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 21
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: card in groups of four with spaces",
-  "text": "Kart 5500 0055 5555 5559 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 24
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: card with dashes",
-  "text": "Kart 4111-1111-1111-1111 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 24
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: 15-digit card in groups of 4-6-5",
-  "text": "Kart 3782 822463 10005 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: 15-digit card with dashes in 4-6-5",
-  "text": "Kart 3782-822463-10005 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: 13-digit card compact",
-  "text": "Kart 4222222222222 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 18
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: 19-digit card compact",
-  "text": "Kart 4111111111111111110 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 24
-   }
-  ]
- },
- {
-  "note": "Örnek Deniz: card in a line of its own",
-  "text": "Ödeme\n4111111111111111\nbitti",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 6,
-    "end": 22
-   }
-  ]
- },
- {
-  "note": "Refusal: a card that fails the Luhn check",
-  "text": "Kart 4111111111111112 5500 0055 5555 5550 son.",
-  "spans": []
- },
- {
-  "note": "Refusal: 12 digits that pass Luhn, compact and in groups",
-  "text": "Kod 411111111117 4111 1111 1117 son.",
-  "spans": []
- },
- {
-  "note": "Refusal: 20 digits that pass Luhn, compact and in groups",
-  "text": "Kod 41111111111111111115 41111 11111 11111 11115 son.",
-  "spans": []
- },
- {
-  "note": "Refusal: mixed separators",
-  "text": "Kart 4111 1111-1111 1111 son.",
-  "spans": []
- },
- {
-  "note": "Refusal: a line break inside the groups",
-  "text": "Kart 4111 1111\n1111 1111 son.",
-  "spans": []
- },
- {
-  "note": "Refusal: a digit run glued to letters",
-  "text": "Kod A4111111111111111 4111111111111111B x_4111111111111111 son.",
-  "spans": []
- },
- {
-  "note": "Refusal: a sign or dash before the run",
-  "text": "Kod +4111111111111111 -4111111111111111 son.",
-  "spans": []
- },
- {
-  "note": "Two kinds in one text: e-mail and card",
-  "text": "Örnek Efe efe@ornek.example kart 4111111111111111 son.",
-  "spans": [
-   {
-    "kind": "email",
-    "start": 10,
-    "end": 27
-   },
-   {
-    "kind": "card",
-    "start": 33,
-    "end": 49
-   }
-  ]
- },
- {
-  "note": "Three kinds in one text, sorted by place",
-  "text": "Ödeme 5500 0055 5555 5559 IBAN TR140000000123456789012345 tel 0528 123 45 67.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 6,
-    "end": 25
-   },
-   {
-    "kind": "iban",
-    "start": 31,
-    "end": 57
-   },
-   {
-    "kind": "phone",
-    "start": 62,
-    "end": 76
-   }
-  ]
- },
- {
-  "note": "Overlap: a T.C. number inside an IBAN, the IBAN wins and nothing else is marked",
-  "text": "Hesap TR950000000100000001460000 son.",
-  "spans": [
-   {
-    "kind": "iban",
-    "start": 6,
-    "end": 32
-   }
-  ]
- },
- {
-  "note": "A card and a T.C. number side by side",
-  "text": "Kart 4111111111111111 ve 10000000146 son.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 5,
-    "end": 21
-   },
-   {
-    "kind": "tc_kimlik",
-    "start": 25,
-    "end": 36
-   }
-  ]
- },
- {
-  "note": "Overlap: a spaced card whose first groups also read as a phone number, the earlier kind (phone) wins",
-  "text": "Kart 0528 123 45 67 12341 son.",
-  "spans": [
-   {
-    "kind": "phone",
-    "start": 5,
-    "end": 19
-   }
-  ]
- },
- {
-  "note": "Astral: emoji before an identifier (code points, not UTF-16 units)",
-  "text": "Örnek Fatma 😀💳 kart 4111111111111111 ve fatma@ornek.example 🚀 TR140000000123456789012345.",
-  "spans": [
-   {
-    "kind": "card",
-    "start": 20,
-    "end": 36
-   },
-   {
-    "kind": "email",
-    "start": 40,
-    "end": 59
-   },
-   {
-    "kind": "iban",
-    "start": 62,
-    "end": 88
-   }
-  ]
- },
- {
-  "note": "Astral: emoji directly before a plate and a T.C. number",
-  "text": "🚗 34 QX1234 🆔 10000000146.",
-  "spans": [
-   {
-    "kind": "plate",
-    "start": 2,
-    "end": 11
-   },
-   {
-    "kind": "tc_kimlik",
-    "start": 14,
-    "end": 25
-   }
-  ]
- },
- {
-  "note": "No identifiers at all",
-  "text": "Örnek rapor: 2025 yılında 10 kalem, 34 adet, 12 TL.",
-  "spans": []
- }
+  {
+    "note": "Örnek Ali: IBAN compact",
+    "text": "Örnek Ali: TR140000000123456789012345 tamam.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 11,
+        "end": 37
+      }
+    ]
+  },
+  {
+    "note": "Örnek Ali: IBAN in groups of four",
+    "text": "Hesap TR14 0000 0001 2345 6789 0123 45 Örnek Ali.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 6,
+        "end": 38
+      }
+    ]
+  },
+  {
+    "note": "Örnek Veli: German IBAN compact",
+    "text": "DE36000000000000000000 Örnek Veli",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 0,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Örnek Veli: German IBAN in groups",
+    "text": "IBAN: DE36 0000 0000 0000 0000 00.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 6,
+        "end": 33
+      }
+    ]
+  },
+  {
+    "note": "Örnek Ayşe: T.C. number whole",
+    "text": "T.C. 10000000146 Örnek Ayşe",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 5,
+        "end": 16
+      }
+    ]
+  },
+  {
+    "note": "Örnek Ayşe: T.C. number in 3-3-3-2 groups",
+    "text": "T.C. 100 000 002 14 Örnek Ayşe",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 5,
+        "end": 19
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '0528 123 45 67'",
+    "text": "Ara: 0528 123 45 67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 19
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '+90 528 123 45 67'",
+    "text": "Ara: +90 528 123 45 67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '(0528) 123 45 67'",
+    "text": "Ara: (0528) 123 45 67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 21
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '0 (299) 123 45 67'",
+    "text": "Ara: 0 (299) 123 45 67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '05281234567'",
+    "text": "Ara: 05281234567 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 16
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '0090 528 123 45 67'",
+    "text": "Ara: 0090 528 123 45 67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 23
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '0528-123-45-67'",
+    "text": "Ara: 0528-123-45-67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 19
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '0528.123.45.67'",
+    "text": "Ara: 0528.123.45.67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 19
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '+90 (528) 123 45 67'",
+    "text": "Ara: +90 (528) 123 45 67 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '0299 1234567'",
+    "text": "Ara: 0299 1234567 yarın.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 17
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone wrapped between its digit groups",
+    "text": "Tel 0528 123\n45 67 tamam",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 4,
+        "end": 18
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: e-mail",
+    "text": "Yaz: ali.veli@ornek.example lütfen",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 5,
+        "end": 27
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: e-mail with a trailing dot kept out",
+    "text": "Yaz: ali.veli@ornek.example.",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 5,
+        "end": 27
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: e-mail with unicode domain",
+    "text": "Yaz: ali@örnek.example lütfen",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 5,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '34 QX1234'",
+    "text": "Araç 34 QX1234 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 14
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '34 QX 1234'",
+    "text": "Araç 34 QX 1234 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 15
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '06 W 1234'",
+    "text": "Araç 06 W 1234 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 14
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '06 W12345'",
+    "text": "Araç 06 W12345 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 14
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '81 AQX 99'",
+    "text": "Araç 81 AQX 99 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 14
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '01 XAB 999'",
+    "text": "Araç 01 XAB 999 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 15
+      }
+    ]
+  },
+  {
+    "note": "Örnek Cem: plate '45 AB 123'",
+    "text": "Araç 45 AB 123 park etti",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 5,
+        "end": 14
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: card compact, 16 digits",
+    "text": "Kart 4111111111111111 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 21
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: card in groups of four with spaces",
+    "text": "Kart 5500 0055 5555 5559 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: card with dashes",
+    "text": "Kart 4111-1111-1111-1111 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: 15-digit card in groups of 4-6-5",
+    "text": "Kart 3782 822463 10005 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: 15-digit card with dashes in 4-6-5",
+    "text": "Kart 3782-822463-10005 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: 13-digit card compact",
+    "text": "Kart 4222222222222 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 18
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: 19-digit card compact",
+    "text": "Kart 4111111111111111110 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Örnek Deniz: card in a line of its own",
+    "text": "Ödeme\n4111111111111111\nbitti",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 6,
+        "end": 22
+      }
+    ]
+  },
+  {
+    "note": "Refusal: a card that fails the Luhn check",
+    "text": "Kart 4111111111111112 5500 0055 5555 5550 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: 12 digits that pass Luhn, compact and in groups",
+    "text": "Kod 411111111117 4111 1111 1117 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: 20 digits that pass Luhn, compact and in groups",
+    "text": "Kod 41111111111111111115 41111 11111 11111 11115 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: mixed separators",
+    "text": "Kart 4111 1111-1111 1111 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a line break inside the groups",
+    "text": "Kart 4111 1111\n1111 1111 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a digit run glued to letters",
+    "text": "Kod A4111111111111111 4111111111111111B x_4111111111111111 son.",
+    "spans": []
+  },
+  {
+    "note": "Refusal: a sign or dash before the run",
+    "text": "Kod +4111111111111111 -4111111111111111 son.",
+    "spans": []
+  },
+  {
+    "note": "Two kinds in one text: e-mail and card",
+    "text": "Örnek Efe efe@ornek.example kart 4111111111111111 son.",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 10,
+        "end": 27
+      },
+      {
+        "kind": "card",
+        "start": 33,
+        "end": 49
+      }
+    ]
+  },
+  {
+    "note": "Three kinds in one text, sorted by place",
+    "text": "Ödeme 5500 0055 5555 5559 IBAN TR140000000123456789012345 tel 0528 123 45 67.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 6,
+        "end": 25
+      },
+      {
+        "kind": "iban",
+        "start": 31,
+        "end": 57
+      },
+      {
+        "kind": "phone",
+        "start": 62,
+        "end": 76
+      }
+    ]
+  },
+  {
+    "note": "Overlap: a T.C. number inside an IBAN, the IBAN wins and nothing else is marked",
+    "text": "Hesap TR950000000100000001460000 son.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 6,
+        "end": 32
+      }
+    ]
+  },
+  {
+    "note": "A card and a T.C. number side by side",
+    "text": "Kart 4111111111111111 ve 10000000146 son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 21
+      },
+      {
+        "kind": "tc_kimlik",
+        "start": 25,
+        "end": 36
+      }
+    ]
+  },
+  {
+    "note": "Overlap: a spaced card whose first groups also read as a phone number, the earlier kind (phone) wins",
+    "text": "Kart 0528 123 45 67 12341 son.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 5,
+        "end": 19
+      }
+    ]
+  },
+  {
+    "note": "Astral: emoji before an identifier (code points, not UTF-16 units)",
+    "text": "Örnek Fatma 😀💳 kart 4111111111111111 ve fatma@ornek.example 🚀 TR140000000123456789012345.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 20,
+        "end": 36
+      },
+      {
+        "kind": "email",
+        "start": 40,
+        "end": 59
+      },
+      {
+        "kind": "iban",
+        "start": 62,
+        "end": 88
+      }
+    ]
+  },
+  {
+    "note": "Astral: emoji directly before a plate and a T.C. number",
+    "text": "🚗 34 QX1234 🆔 10000000146.",
+    "spans": [
+      {
+        "kind": "plate",
+        "start": 2,
+        "end": 11
+      },
+      {
+        "kind": "tc_kimlik",
+        "start": 14,
+        "end": 25
+      }
+    ]
+  },
+  {
+    "note": "No identifiers at all",
+    "text": "Örnek rapor: 2025 yılında 10 kalem, 34 adet, 12 TL.",
+    "spans": []
+  }
 ]
