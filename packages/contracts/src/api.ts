@@ -87,6 +87,9 @@ export const API_ERROR_CODES = [
   // Fixes after the review of 6 Dec: a part with no Content-Length (411); a stored company card that fails its schema (409).
   "length_required",
   "card_unreadable",
+  // Phase 6 (contract PR 3)
+  "too_many_fixes",
+  "storage_full",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),

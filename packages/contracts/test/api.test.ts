@@ -1160,5 +1160,8 @@ describe("rubrics, grades, gold cases and change sets (migration 0023)", () => {
     expect(uploadFields.safeParse({ ...fields, replaces: "x" }).success).toBe(false);
     expect(uploadFields.safeParse(fields).success).toBe(true);
     expect(apiError.safeParse({ error: "too_late" }).success).toBe(true);
+    for (const code of ["too_many_fixes", "storage_full"]) {
+      expect(apiError.safeParse({ error: code }).success).toBe(true);
+    }
   });
 });
