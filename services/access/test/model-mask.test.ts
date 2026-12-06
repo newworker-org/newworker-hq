@@ -1,0 +1,204 @@
+// The mask of the money wrapper (src/model/mask.ts), the pure parts. Örnek data only: every
+// value is from the reserved space of eval/pii/samples.ornek.json.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PII_PLACEHOLDER_MAX } from "@hq/contracts";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { describe, expect, it } from "vitest";
+import { findIdentifiers } from "../src/model/finders.js";
+import { MaskFull, maskRequest, unmaskReply } from "../src/model/mask.js";
+import type { ModelReply, ModelRequest } from "../src/model/provider.js";
+import { readLoopCard } from "../src/work/card.js";
+import { reply } from "./support/model.js";
+
+const IBAN = "TR140000000123456789012345";
+const TC = "10000000146";
+const EMAIL = "ali.veli@ornek.example";
+const CARD = "4111111111111111";
+const PHONE = "0528 123 45 67";
+const EMAIL_2 = "efe@ornek.example";
+
+const base = (more: Partial<ModelRequest>): ModelRequest => ({
+  model: "ornek-model",
+  max_tokens: 10,
+  messages: [{ role: "user", content: "Örnek." }],
+  ...more,
+});
+
+describe("maskRequest: every place a provider reads as text", () => {
+  it("masks a system string, a system block list and a message string", () => {
+    const a = maskRequest(
+      base({ system: `Sistem ${EMAIL}`, messages: [{ role: "user", content: `Kart ${CARD}` }] }),
+    );
+    expect(a.request.system).toBe("Sistem [[email-1]]");
+    expect(a.request.messages[0]?.content).toBe("Kart [[card-1]]");
+    const b = maskRequest(
+      base({
+        system: [{ type: "text", text: `T.C. ${TC}`, cache_control: { type: "ephemeral" } }],
+      }),
+    );
+    expect(b.request.system).toEqual([
+      { type: "text", text: "T.C. [[tc_kimlik-1]]", cache_control: { type: "ephemeral" } },
+    ]);
+  });
+
+  it("masks text blocks, tool_result strings and blocks, text documents and tool_use input", () => {
+    const request = base({
+      messages: [
+        { role: "user", content: [{ type: "text", text: `Ara ${PHONE}` }] },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "t1",
+              name: "oku",
+              input: { q: EMAIL, deep: { list: [IBAN, 3] } },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "t1", content: `Sonuç ${CARD}` },
+            {
+              type: "tool_result",
+              tool_use_id: "t2",
+              content: [{ type: "text", text: `Blok ${TC}` }],
+            },
+            {
+              type: "document",
+              source: { type: "text", media_type: "text/plain", data: `Belge ${EMAIL_2}` },
+            },
+            {
+              type: "document",
+              source: { type: "url", url: "https://ornek.example/a.pdf" },
+            },
+          ],
+        },
+      ],
+      tools: [{ name: "oku", description: `Araç ${EMAIL}`, input_schema: { type: "object" } }],
+    });
+    const { request: out, back } = maskRequest(request);
+    const json = JSON.stringify(out.messages);
+    for (const value of [PHONE, EMAIL, IBAN, CARD, TC, EMAIL_2]) expect(json).not.toContain(value);
+    expect(json).toContain("[[phone-1]]");
+    expect(json).toContain("[[iban-1]]");
+    expect(json).toContain('"deep":{"list":["[[iban-1]]",3]}');
+    expect(json).toContain("https://ornek.example/a.pdf");
+    // Our own tool definitions, the model and the numbers are left alone.
+    expect(out.tools).toEqual(request.tools);
+    expect(out.model).toBe("ornek-model");
+    expect(out.max_tokens).toBe(10);
+    expect(back.get("[[email-1]]")).toBe(EMAIL);
+    expect(back.get("[[email-2]]")).toBe(EMAIL_2);
+  });
+
+  it("gives one value one placeholder, and numbers each kind on its own", () => {
+    const { request, back } = maskRequest(
+      base({
+        messages: [
+          { role: "user", content: `${EMAIL} ve ${EMAIL_2} ve ${EMAIL} ile ${CARD}` },
+          { role: "user", content: [{ type: "text", text: `${EMAIL_2} ${TC}` }] },
+        ],
+      }),
+    );
+    expect(request.messages[0]?.content).toBe(
+      "[[email-1]] ve [[email-2]] ve [[email-1]] ile [[card-1]]",
+    );
+    expect(JSON.stringify(request.messages[1]?.content)).toContain("[[email-2]] [[tc_kimlik-1]]");
+    expect([...back.keys()].sort()).toEqual([
+      "[[card-1]]",
+      "[[email-1]]",
+      "[[email-2]]",
+      "[[tc_kimlik-1]]",
+    ]);
+  });
+
+  it("skips a number a literal placeholder already holds, and never puts that literal back", () => {
+    const { request, back } = maskRequest(
+      base({ messages: [{ role: "user", content: `Yazı [[email-1]] ve ${EMAIL}` }] }),
+    );
+    expect(request.messages[0]?.content).toBe("Yazı [[email-1]] ve [[email-2]]");
+    expect(back.has("[[email-1]]")).toBe(false);
+    expect(back.get("[[email-2]]")).toBe(EMAIL);
+    const put = unmaskReply(reply("m", {}, "[[email-1]] [[email-2]]"), back);
+    expect(put.content[0]).toMatchObject({ text: `[[email-1]] ${EMAIL}` });
+  });
+
+  it("does not change its input", () => {
+    const request = base({
+      system: `S ${EMAIL}`,
+      messages: [
+        { role: "user", content: [{ type: "text", text: CARD }] },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "t", name: "x", input: { a: IBAN } }],
+        },
+      ],
+    });
+    const copy = structuredClone(request);
+    maskRequest(request);
+    expect(request).toEqual(copy);
+  });
+
+  it("throws MaskFull past 9999 values of one kind, and not at 9999", () => {
+    const emails = (n: number) =>
+      Array.from({ length: n }, (_, i) => `a${i}@ornek.example`).join(" ");
+    const ok = maskRequest(
+      base({ messages: [{ role: "user", content: emails(PII_PLACEHOLDER_MAX) }] }),
+    );
+    expect(ok.back.size).toBe(PII_PLACEHOLDER_MAX);
+    expect(() =>
+      maskRequest(base({ messages: [{ role: "user", content: emails(PII_PLACEHOLDER_MAX + 1) }] })),
+    ).toThrow(MaskFull);
+  });
+});
+
+describe("unmaskReply", () => {
+  const answer = (): ModelReply => {
+    const made = reply("m", {}, "Mail [[email-1]], kart [[card-1]], bilinmeyen [[phone-7]].");
+    made.content.push({
+      type: "tool_use",
+      id: "u1",
+      name: "yaz",
+      input: { to: "[[email-1]]", more: ["[[card-1]]", { x: "[[email-9]]" }] },
+      caller: { type: "direct" },
+    } as never);
+    return made;
+  };
+
+  it("puts text and tool input back, leaves an unknown placeholder, and keeps the reply as it was", () => {
+    const back = new Map([
+      ["[[email-1]]", EMAIL],
+      ["[[card-1]]", CARD],
+    ]);
+    const input = answer();
+    const copy = structuredClone(input);
+    const out = unmaskReply(input, back);
+    expect(out.content[0]).toMatchObject({
+      text: `Mail ${EMAIL}, kart ${CARD}, bilinmeyen [[phone-7]].`,
+    });
+    expect(out.content[1]).toMatchObject({
+      input: { to: EMAIL, more: [CARD, { x: "[[email-9]]" }] },
+    });
+    expect(input).toEqual(copy);
+  });
+});
+
+describe("the cards' own instructions", () => {
+  it("hold no identifier, so they need no masking", () => {
+    const folder = resolve(dirname(fileURLToPath(import.meta.url)), "../../../workers");
+    const files = readdirSync(folder).filter((f) => f.endsWith(".yaml"));
+    expect(files.length).toBeGreaterThan(5);
+    for (const file of files) {
+      const worker = file.replace(/\.yaml$/, "");
+      const parsed = load(readFileSync(join(folder, file), "utf8"), { schema: CORE_SCHEMA });
+      const { instructions } = readLoopCard(worker, parsed);
+      expect(instructions.length, worker).toBeGreaterThan(0);
+      expect(findIdentifiers(instructions), worker).toEqual([]);
+    }
+  });
+});

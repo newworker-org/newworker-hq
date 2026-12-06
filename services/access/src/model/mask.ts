@@ -129,7 +129,7 @@ export function maskRequest(request: ModelRequest): {
   };
 
   const mask = (text: string): string => {
-    const found = findIdentifiers(text);
+    const found = findIdentifiers(text, Number.POSITIVE_INFINITY);
     if (found.length === 0) return text;
     let out = "";
     let at = 0;

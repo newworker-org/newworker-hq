@@ -274,9 +274,10 @@ const FINDERS = [ibanSpans, tcSpans, phoneSpans, emailSpans, plateSpans, cardSpa
 /**
  * Every personal identifier in `text`, sorted by start, never overlapping, at most 500. When two
  * finders mark the same place, the earlier kind wins (iban, tc_kimlik, phone, email, plate,
- * card). Offsets are UTF-16 indexes into `text`, start included, end not.
+ * card). Offsets are UTF-16 indexes into `text`, start included, end not. `limit` is the 500 of
+ * a passage's `pii`; the mask passes Infinity, because a value left unmasked leaves the machine.
  */
-export function findIdentifiers(text: string): Found[] {
+export function findIdentifiers(text: string, limit = MAX_SPANS): Found[] {
   const taken = new Uint8Array(text.length);
   const kept: Found[] = [];
   for (const finder of FINDERS) {
@@ -295,5 +296,5 @@ export function findIdentifiers(text: string): Found[] {
     }
   }
   kept.sort((a, b) => a.start - b.start);
-  return kept.slice(0, MAX_SPANS);
+  return kept.slice(0, limit);
 }
