@@ -378,3 +378,24 @@ def test_dry_run_writes_nothing(tmp_path: Path, capsys: Any) -> None:
     printed = capsys.readouterr().out
     assert "large" in printed and "long_pdf" in printed
     assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["make", "--size", "huge", "--out", "X"],
+        ["make", "--size", "ci"],
+        ["make", "--size", "ci", "--companies", "0", "--out", "X"],
+        ["make", "--size", "ci", "--companies", "5", "--out", "X", "--dry-run"],
+        ["make", "--size", "ci", "--companies", "0", "--out", "X", "--dry-run"],
+        ["make", "--size", "ci", "--jobs", "0", "--out", "X"],
+        ["frobnicate"],
+        ["make", "--size", "ci", "--seed", "abc", "--out", "X"],
+    ],
+)
+def test_every_refusal_is_one_line_and_exit_1(argv: list[str], tmp_path: Path, capsys: Any) -> None:
+    target = tmp_path / "never"
+    assert main([a if a != "X" else str(target) for a in argv]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and err.startswith("refused"), err
+    assert not target.exists()

@@ -71,11 +71,15 @@ def check_out(out: Path, plan: Plan | None, dry_run: bool) -> None:
             )
 
 
+def check_companies(companies: int | None) -> None:
+    if companies is not None and not 1 <= companies <= 3:
+        raise ArchiveError("refused: --companies is 1 to 3")
+
+
 def make(out: Path, size: str, seed: int, companies: int | None, jobs: int) -> Manifest:
     if size not in SIZES:
         raise ArchiveError(f"refused: unknown size '{size}' (ci, scale or large)")
-    if companies is not None and not 1 <= companies <= 3:
-        raise ArchiveError("refused: --companies is 1 to 3")
+    check_companies(companies)
     plan = build_plan(SIZES[size], seed, companies)
     check_out(out, plan, dry_run=False)
     out.mkdir(parents=True, exist_ok=True)

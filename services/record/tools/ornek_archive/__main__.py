@@ -6,13 +6,22 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
+from typing import NoReturn
 
-from . import ArchiveError, check_out, make, plan_bytes, verify
+from . import ArchiveError, check_companies, check_out, make, plan_bytes, verify
 from .plan import build_plan
 from .sizes import SIZES
 
 
+class _OneLine(argparse.ArgumentParser):
+    """A wrong argument is one plain line and exit 1, not a usage block and exit 2."""
+
+    def error(self, message: str) -> NoReturn:
+        raise ArchiveError(f"refused: {message}")
+
+
 def _dry_run(size: str, seed: int, companies: int | None, out: Path) -> None:
+    check_companies(companies)
     plan = build_plan(SIZES[size], seed, companies)
     check_out(out, plan, dry_run=True)
     kinds = Counter(s.kind for s in plan.specs)
@@ -42,8 +51,8 @@ def _dry_run(size: str, seed: int, companies: int | None, out: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="ornek_archive")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser = _OneLine(prog="ornek_archive")
+    sub = parser.add_subparsers(dest="command", required=True, parser_class=_OneLine)
     made = sub.add_parser("make", help="write an archive and its key")
     made.add_argument("--size", choices=sorted(SIZES), required=True)
     made.add_argument("--seed", type=int, default=1)
@@ -55,9 +64,11 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--out", type=Path, required=True)
     check.add_argument("--sample", type=int, default=100)
     check.add_argument("--seed", type=int, default=1)
-    args = parser.parse_args(argv)
     try:
+        args = parser.parse_args(argv)
         if args.command == "make":
+            if args.jobs is not None and args.jobs < 1:
+                raise ArchiveError("refused: --jobs is 1 or more")
             if args.dry_run:
                 _dry_run(args.size, args.seed, args.companies, args.out)
                 return 0
