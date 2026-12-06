@@ -46,6 +46,7 @@ export const SLOW_MS = 30_000;
  * hashing: the page reads it. waiting: hashed, to be sent. sending: a call is out. kept: the Brain has it.
  * seen: it already had it. refused / failed: it will not go (failed can be tried again).
  * stopped: a parts upload from before a reload: pick the file again to go on.
+ * halted: the person pressed Durdur: it is dropped from the queue, and its open upload was aborted.
  */
 export type Phase =
   | "hashing"
@@ -55,7 +56,8 @@ export type Phase =
   | "seen"
   | "refused"
   | "failed"
-  | "stopped";
+  | "stopped"
+  | "halted";
 export type Why = "too_large" | "never" | "not_taken" | "archived" | "not_opened" | "unsupported";
 
 export type Item = {
@@ -98,6 +100,15 @@ export const moving = (item: Item): boolean =>
   item.phase === "waiting" ||
   item.phase === "sending" ||
   (item.phase === "kept" && !atRest(item.line));
+
+/**
+ * A file Durdur can stop: still hashing or waiting, or in parts. A one-call send in flight, a finish in
+ * flight and a file the Brain already holds are let go on (Kaldır is how a kept file leaves).
+ */
+export const stoppable = (item: Item): boolean =>
+  item.phase === "hashing" ||
+  item.phase === "waiting" ||
+  (item.phase === "sending" && item.parts !== undefined);
 
 /** A file date the Brain will not believe (the same rule as the access service: 1980 to a day from now). */
 const doubted = (at: number): boolean =>
@@ -580,6 +591,8 @@ export function createUploadStore(options: Options = {}) {
       ...fresh,
     ];
     const toSend = fresh.filter((i) => runtime.has(i.key) && i.batch === batch);
+    // Files a reload stopped carry on in the batch they began in: they are sent, so nothing "was not sent".
+    const resumed = fresh.filter((i) => runtime.has(i.key) && i.batch !== batch).length;
     if (toSend.length > 0) {
       const body: { batch_id: string; hint?: string; files: number; bytes: number; pages: number } =
         {
@@ -614,7 +627,9 @@ export function createUploadStore(options: Options = {}) {
         ),
       );
     }
-    if (toSend.length === 0) {
+    if (resumed > 0) {
+      nothing = { ...nothing, [slug]: `Devam ediyor: ${resumed.toLocaleString("tr-TR")} dosya.` };
+    } else if (toSend.length === 0) {
       nothing = { ...nothing, [slug]: nothingWords(current.files) };
     } else if (nothing[slug] !== undefined) {
       const { [slug]: _gone, ...left } = nothing;
@@ -715,6 +730,8 @@ export function createUploadStore(options: Options = {}) {
       // The Brain is asked again by the upload itself: it answers "seen" at its start.
     }
     for (const { key, sha256 } of list) {
+      // Durdur pressed while it was being hashed: it stays dropped.
+      if (itemOf(key)?.phase !== "hashing") continue;
       const rt = runtime.get(key);
       if (rt) rt.sha256 = sha256;
       if (have.has(sha256)) {
@@ -746,7 +763,9 @@ export function createUploadStore(options: Options = {}) {
             await askSeen(item.slug);
           }
         } catch {
-          patch(item.key, { phase: "failed", code: "no_answer" });
+          if (itemOf(item.key)?.phase === "hashing") {
+            patch(item.key, { phase: "failed", code: "no_answer" });
+          }
         }
       }
       for (const slug of [...pendingSeen.keys()]) await askSeen(slug);
@@ -785,6 +804,8 @@ export function createUploadStore(options: Options = {}) {
 
   /** A call the Brain refused for good, or one that failed in a way a person may try again. */
   function refuse(key: string, cause: unknown) {
+    // A call that failed because Durdur aborted its upload is not a failure of the file.
+    if (itemOf(key)?.phase === "halted") return;
     const code = failureCode(cause);
     const rt = runtime.get(key);
     const stop = (change: Partial<Item>) => {
@@ -880,6 +901,7 @@ export function createUploadStore(options: Options = {}) {
       // After a reload: what does the Brain still hold of it?
       try {
         const got = await retrying(() => api.getUpload(item.slug, rt.uploadId as string));
+        if (runtime.get(key) !== rt) return;
         if (got.upload.state === "sending") {
           rt.total = got.upload.parts ?? 1;
           rt.done = new Set(got.upload.done);
@@ -921,6 +943,12 @@ export function createUploadStore(options: Options = {}) {
         sha256: rt.sha256 as string,
       }),
     );
+    if (runtime.get(key) !== rt) {
+      // Durdur came while the upload was being opened: close it again.
+      if (!("skipped" in started))
+        void api.abortUpload(item.slug, started.upload.id).catch(() => {});
+      return;
+    }
     if ("skipped" in started) {
       runtime.delete(key);
       patch(key, { phase: "seen" });
@@ -964,6 +992,7 @@ export function createUploadStore(options: Options = {}) {
       rt.out -= 1;
     }
     rt.done.add(n);
+    if (runtime.get(key) !== rt) return;
     patch(key, { parts: { done: rt.done.size, total: rt.total ?? 1 } });
   }
 
@@ -1009,6 +1038,29 @@ export function createUploadStore(options: Options = {}) {
 
   function retryAll(slug: string) {
     for (const i of items) if (i.slug === slug && i.phase === "failed") retry(i.key);
+  }
+
+  /**
+   * Durdur: for the drop (no key) or one file. Files still hashing or waiting are dropped and never sent; an
+   * open parts upload is aborted and its saved entry forgotten. A one-call send in flight is let finish.
+   */
+  function stop(slug: string, key?: string) {
+    const targets = items.filter(
+      (i) => i.slug === slug && (key === undefined || i.key === key) && stoppable(i),
+    );
+    if (targets.length === 0) return;
+    for (const i of targets) {
+      const rt = runtime.get(i.key);
+      // A finish call in flight is let go on.
+      if (rt?.stage === "finishing") continue;
+      runtime.delete(i.key);
+      if (rt?.uploadId !== undefined) {
+        forget(rt.uploadId);
+        void api.abortUpload(slug, rt.uploadId).catch(() => {});
+      }
+      patch(i.key, { phase: "halted", parts: undefined });
+    }
+    pump();
   }
 
   function refresh() {
@@ -1137,6 +1189,7 @@ export function createUploadStore(options: Options = {}) {
     takeOutFolder,
     retry,
     retryAll,
+    stop,
     refresh,
     clear,
     /** Forgets everything (for tests, which share this page's queue). */

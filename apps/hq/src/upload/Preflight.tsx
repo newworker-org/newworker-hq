@@ -48,12 +48,12 @@ function FileList({
   const start = Math.min(from, Math.max(0, Math.floor((files.length - 1) / PAGE) * PAGE));
   const end = Math.min(files.length, start + PAGE);
   return (
-    <div>
-      <ul aria-label="Dosya listesi" className="border-t border-grey-2">
+    <div className="min-w-0">
+      <ul aria-label="Dosya listesi" className="min-w-0 border-t border-grey-2">
         {files.slice(start, end).map((f) => (
           <li
             key={f.key}
-            className="flex items-baseline gap-2 border-b border-grey-2 py-1.5 first:border-t-0"
+            className="flex min-w-0 items-baseline gap-2 border-b border-grey-2 py-1.5 first:border-t-0"
           >
             <span
               className={`min-w-0 flex-1 truncate ${f.out ? "text-grey-5 line-through" : ""}`}
@@ -126,77 +126,92 @@ export function Preflight({
   return (
     <div
       data-preflight=""
-      className="grid min-h-0 gap-3 overflow-y-auto border-t border-grey-2 px-3 py-3 text-[13px]"
+      className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-grey-2 text-[13px]"
     >
-      {ready ? (
-        <p role="status" className="leading-normal">
-          {sentence(t)}
-        </p>
-      ) : (
-        <p role="status" className="leading-normal text-grey-6">
-          Hazırlanıyor: {num(plan.done)} / {num(plan.of)} dosya
-        </p>
-      )}
-      {ready && heldBack(t) !== null && <p className="leading-normal">{heldBack(t)}</p>}
-      {ready && <Estimates pages={t.pages} rates={rates} />}
-      {t.out > 0 && <p className="text-grey-5">{num(t.out)} dosya çıkarıldı.</p>}
-      {plan.hidden > 0 && <p className="text-grey-5">{num(plan.hidden)} gizli dosya atlandı.</p>}
-      {top.length > 0 && (
-        <ul aria-label="Klasörler" className="border-t border-grey-2">
-          {top.slice(0, 5).map((f) => (
-            <li key={f.name} className="flex items-baseline gap-2 border-b border-grey-2 py-1.5">
-              <span className="min-w-0 flex-1 truncate">
-                {f.name === "" ? "Klasörsüz dosyalar" : f.name}
-              </span>
-              <span className="num flex-none text-grey-5">{num(f.count)}</span>
-              <button
-                type="button"
-                className="flex-none cursor-pointer text-paper hover:text-grey-6"
-                aria-label={`${f.out === f.count ? "Geri koy" : "Çıkar"}: ${f.name === "" ? "Klasörsüz dosyalar" : f.name}`}
-                onClick={() => onTakeOutFolder(f.name, f.out !== f.count)}
-              >
-                {f.out === f.count ? "Geri koy" : "Çıkar"}
-              </button>
-            </li>
-          ))}
-          {top.length > 5 && (
-            <li className="py-1.5 text-grey-5">…ve {num(top.length - 5)} klasör daha</li>
-          )}
-        </ul>
-      )}
-      <div>
-        <button
-          type="button"
-          aria-expanded={all}
-          className="cursor-pointer text-paper hover:text-grey-6"
-          onClick={() => setAll(!all)}
-        >
-          Tümü ({num(plan.files.length)})
-        </button>
+      <div data-part="head" className="grid min-w-0 flex-none gap-3 px-3 pt-3">
+        {ready ? (
+          <p role="status" className="leading-normal">
+            {sentence(t)}
+          </p>
+        ) : (
+          <p role="status" className="leading-normal text-grey-6">
+            Hazırlanıyor: {num(plan.done)} / {num(plan.of)} dosya
+          </p>
+        )}
+        {ready && heldBack(t) !== null && <p className="leading-normal">{heldBack(t)}</p>}
+        {ready && <Estimates pages={t.pages} rates={rates} />}
+        {t.out > 0 && <p className="text-grey-5">{num(t.out)} dosya çıkarıldı.</p>}
+        {plan.hidden > 0 && <p className="text-grey-5">{num(plan.hidden)} gizli dosya atlandı.</p>}
       </div>
-      {all && <FileList files={plan.files} onTakeOut={onTakeOut} />}
-      <label className="grid gap-1">
-        <span className="text-grey-6">Bu yükleme ne?</span>
-        <input
-          type="text"
-          value={hint}
-          maxLength={200}
-          onChange={(e) => setHint(e.target.value)}
-          className="h-7 border border-grey-3 bg-night px-2 text-paper"
-        />
-      </label>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
-          disabled={!ready || t.total === 0}
-          onClick={() => onStart(hint)}
-        >
-          Yüklemeyi başlat
-        </button>
-        <button type="button" className={button()} onClick={onCancel}>
-          Vazgeç
-        </button>
+      <div
+        data-part="list"
+        className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-y-auto px-3 py-3"
+      >
+        {top.length > 0 && (
+          <ul aria-label="Klasörler" className="min-w-0 border-t border-grey-2">
+            {top.slice(0, 5).map((f) => (
+              <li
+                key={f.name}
+                className="flex min-w-0 items-baseline gap-2 border-b border-grey-2 py-1.5"
+              >
+                <span className="min-w-0 flex-1 truncate" title={f.name}>
+                  {f.name === "" ? "Klasörsüz dosyalar" : f.name}
+                </span>
+                <span className="num flex-none text-grey-5">{num(f.count)}</span>
+                <button
+                  type="button"
+                  className="flex-none cursor-pointer text-paper hover:text-grey-6"
+                  aria-label={`${f.out === f.count ? "Geri koy" : "Çıkar"}: ${f.name === "" ? "Klasörsüz dosyalar" : f.name}`}
+                  onClick={() => onTakeOutFolder(f.name, f.out !== f.count)}
+                >
+                  {f.out === f.count ? "Geri koy" : "Çıkar"}
+                </button>
+              </li>
+            ))}
+            {top.length > 5 && (
+              <li className="py-1.5 text-grey-5">…ve {num(top.length - 5)} klasör daha</li>
+            )}
+          </ul>
+        )}
+        <div className="min-w-0">
+          <button
+            type="button"
+            aria-expanded={all}
+            className="cursor-pointer text-paper hover:text-grey-6"
+            onClick={() => setAll(!all)}
+          >
+            Tümü ({num(plan.files.length)})
+          </button>
+        </div>
+        {all && <FileList files={plan.files} onTakeOut={onTakeOut} />}
+      </div>
+      <div
+        data-part="foot"
+        className="grid min-w-0 flex-none gap-3 border-t border-grey-2 px-3 py-3"
+      >
+        <label className="grid gap-1">
+          <span className="text-grey-6">Bu yükleme ne?</span>
+          <input
+            type="text"
+            value={hint}
+            maxLength={200}
+            onChange={(e) => setHint(e.target.value)}
+            className="h-7 border border-grey-3 bg-night px-2 text-paper"
+          />
+        </label>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
+            disabled={!ready || t.total === 0}
+            onClick={() => onStart(hint)}
+          >
+            Yüklemeyi başlat
+          </button>
+          <button type="button" className={button()} onClick={onCancel}>
+            Vazgeç
+          </button>
+        </div>
       </div>
     </div>
   );

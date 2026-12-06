@@ -3,6 +3,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Preflight } from "./Preflight.js";
 import type { PlanFile } from "./preflight.js";
@@ -96,5 +97,50 @@ describe("the estimate", () => {
     expect(await screen.findByText("Tahmini süre 38 saat.")).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Tahmini maliyet/)).toBeTruthy());
     expect(screen.queryByText(/Aylık sınır/)).toBeNull();
+  });
+});
+
+describe("the preflight's frame", () => {
+  it("keeps the action row outside the scrolling list, and cuts a very long name", async () => {
+    const long = `Örnek ${"uzun ".repeat(60)}.pdf`;
+    const many: PlanFile[] = [{ ...files[0], key: "long", name: long } as PlanFile, ...files];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 200 })),
+    );
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Preflight
+          plan={{ ...plan, files: many }}
+          onStart={() => {}}
+          onCancel={() => {}}
+          onTakeOut={() => {}}
+          onTakeOutFolder={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Tümü/ }));
+    const root = container.querySelector("[data-preflight]") as HTMLElement;
+    const scroller = root.querySelector('[data-part="list"]') as HTMLElement;
+    expect(scroller.className).toContain("overflow-y-auto");
+    expect(scroller.className).toContain("min-h-0");
+    for (const name of ["Yüklemeyi başlat", "Vazgeç"]) {
+      const b = screen.getByRole("button", { name });
+      expect(scroller.contains(b)).toBe(false);
+      expect(b.closest('[data-part="foot"]')?.className).toContain("flex-none");
+    }
+    expect(scroller.contains(screen.getByText("Bu yükleme ne?"))).toBe(false);
+    const name = screen.getByText(long);
+    expect(name.className).toContain("truncate");
+    expect(name.getAttribute("title")).toContain(long);
+    // Every ancestor up to the panel (the preflight's root) may shrink, so the name never widens it.
+    for (
+      let el: HTMLElement | null = name;
+      el && el !== root.parentElement;
+      el = el.parentElement
+    ) {
+      if (el === name) continue;
+      expect(el.className, el.tagName).toContain("min-w-0");
+    }
   });
 });
