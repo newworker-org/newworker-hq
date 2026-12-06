@@ -12,6 +12,7 @@
 // never executed or followed.
 
 import type { Data } from "../data/index.js";
+import type { RoundRoot } from "../data/rounds.js";
 import type { Model } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
 import { textKey } from "../storage-keys.js";
@@ -37,7 +38,13 @@ export type SearcherDeps = {
   fetch?: typeof fetch;
 };
 
-export type SearchTask = { id: string; brainId: string | null; worker: string };
+export type SearchTask = {
+  id: string;
+  brainId: string | null;
+  worker: string;
+  /** The task's round, found once by the loop and passed down to the money code. */
+  round?: RoundRoot | null;
+};
 
 export type SearchInput = {
   task: SearchTask;
@@ -75,6 +82,8 @@ export type SearchAnswer =
         | "no_price";
       reason: string;
       stepN: number | null;
+      /** For "cap": which cap refused (the wrapper's payload.cap: worker, run, named_run, round, month). */
+      cap?: string;
     };
 
 /** A query is cut to this many characters in a step and a record's title (a step cuts at 500). */
@@ -96,8 +105,10 @@ export type QueueAnswer = {
   queued: { url: string; recordId: string; taskId: string }[];
   skipped: {
     url: string;
-    reason: "known" | "duplicate" | "never_host" | "credentials" | "invalid";
+    reason: "known" | "duplicate" | "never_host" | "credentials" | "invalid" | "dry_run";
   }[];
+  /** The addresses skipped as "known", with the record the Brain has for each and the task that queued it. */
+  knownRecords: { url: string; recordId: string; foundBy: string | null }[];
 };
 
 export function createSearcher(deps: SearcherDeps) {
@@ -133,6 +144,7 @@ export function createSearcher(deps: SearcherDeps) {
             why: answer.why,
             reason: answer.reason,
             stepN: answer.step?.n ?? null,
+            ...("cap" in answer && answer.cap !== undefined ? { cap: answer.cap } : {}),
           },
         };
       }
@@ -195,6 +207,7 @@ export function createSearcher(deps: SearcherDeps) {
           why: answer.why,
           reason: withoutKey(answer.reason, key),
           stepN: answer.step?.n ?? null,
+          ...("cap" in answer && answer.cap !== undefined ? { cap: answer.cap } : {}),
         },
       };
     }
@@ -375,12 +388,15 @@ export function createSearcher(deps: SearcherDeps) {
    * Queues addresses to read: for each one the Brain does not have as a "web" record, a placeholder
    * record and a task for the fetcher, in one transaction a batch. Skips an address the Brain has
    * (by its normal form: scheme and host in small letters, no fragment, no trailing slash), one
-   * repeated in the batch, one on the never-list and one with a user name or a password.
+   * repeated in the batch, one on the never-list and one with a user name or a password. Under a
+   * round's root (rootId) each fetcher task is a child of it (src/data/search.ts, queueFetches).
    */
   async function queueAddresses(input: {
     brainId: string;
     /** The task that found them. */
     taskId: string;
+    /** The research round's root task: each fetcher task is queued under it and counts in its cap. */
+    rootId?: string | null;
     addresses: string[];
   }): Promise<QueueAnswer> {
     const skipped: QueueAnswer["skipped"] = [];
@@ -399,14 +415,15 @@ export function createSearcher(deps: SearcherDeps) {
       seen.add(checked.url);
       fresh.push({ url: checked.url });
     }
-    if (fresh.length === 0) return { queued: [], skipped };
+    if (fresh.length === 0) return { queued: [], skipped, knownRecords: [] };
     const done = await data.queueFetches({
       brainId: input.brainId,
       foundBy: input.taskId,
+      ...(input.rootId ? { rootId: input.rootId } : {}),
       addresses: fresh,
     });
     for (const url of done.known) skipped.push({ url, reason: "known" });
-    return { queued: done.queued, skipped };
+    return { queued: done.queued, skipped, knownRecords: done.knownRecords };
   }
 
   return { search, queueAddresses };

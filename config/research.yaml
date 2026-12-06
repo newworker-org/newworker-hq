@@ -1,0 +1,20 @@
+# Research rounds, task W4 (docs/contracts/api.md, "Research rounds (C5)"; worker.md, "The v1 workers").
+# Read by services/access/src/work/research-config.ts. A key that is not listed here is refused.
+#
+# The number of questions in a round comes from RESEARCH_QUESTIONS in packages/contracts (light 6,
+# standard 14, deep 24), never from this file. The caps are the budget rows run:light, run:standard
+# and run:deep (config/budgets.yaml).
+depths:
+  # passes: how many times a round plans, searches and reads (the first plan is pass 1).
+  # queries_per_question: how many searches one question may take in a pass.
+  # reads_per_question: how many pages one question may queue in a pass.
+  light:    { passes: 2, queries_per_question: 2, reads_per_question: 2 }
+  standard: { passes: 3, queries_per_question: 3, reads_per_question: 3 }
+  deep:     { passes: 4, queries_per_question: 3, reads_per_question: 4 }
+candidates_per_question: 2   # the plan sees up to questions x this candidates
+gap_max_level: 2             # gaps above this level never become questions (they would reach a search engine)
+settle_check_seconds: 90     # how long a round waits before it looks whether its pages are read (60 to 3600)
+settle_max_minutes: 20       # a pass is settled after this long, whatever is still queued
+stop_at_percent: 85          # stop planning once the round has spent or holds this share of its cap
+searches_at_once: 4
+note_max_chars: 4000

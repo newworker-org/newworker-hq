@@ -25,3 +25,17 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     monkeypatch.setattr(socket, "getaddrinfo", blocked("a host name was looked up"))
     yield tries
     assert tries == []
+
+
+@pytest.fixture(scope="session")
+def ornek_ci_archive(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The CI test archive (seed 1), made once for the whole run: (folder, manifest).
+
+    Later jobs read `manifest.files`, `manifest.facts` and `manifest.pii`; see
+    `tools/ornek_archive/manifest.py`.
+    """
+    from ornek_archive import make
+
+    out = tmp_path_factory.mktemp("ornek-ci") / "archive"
+    manifest = make(out, "ci", 1, None, 1)
+    return out, manifest

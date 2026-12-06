@@ -146,6 +146,31 @@ export async function endRun(
   return rows.length === 1;
 }
 
+/**
+ * Ends a run that comes back later (HandlerResult.later): queued again, waking in "seconds", no
+ * lease, with its handover. The take is given back when it was the only one, so a task that waits
+ * many times is never failed by MAX_TAKES for waiting: attempts goes from 1 to 0. A cycle with
+ * one take had only one runner, so no old runner can match the reset count. A cycle with a
+ * lapsed lease (attempts above 1) keeps its count, so MAX_TAKES still catches a run that keeps
+ * dying. Guarded like endRun: same id, same attempts, still running. A task the wrapper stopped
+ * is not queued again: false, and the caller ends it with endRun.
+ */
+export async function endLater(
+  tx: Tx,
+  task: { id: string; attempts: number },
+  seconds: number,
+  handover: string,
+): Promise<boolean> {
+  const rows = await tx.query(
+    `update task set state = 'queued', wake_at = now() + make_interval(secs => $3),
+                     lease_until = null, handover = $4,
+                     attempts = case when attempts = 1 then 0 else attempts end
+      where id = $1 and attempts = $2 and state = 'running' returning id`,
+    [task.id, task.attempts, seconds, handover.slice(0, 1000)],
+  );
+  return rows.length === 1;
+}
+
 /** The steps a task has already, oldest first: a run taken again sees what was done. */
 export async function stepsOfTask(tx: Tx, taskId: string) {
   return tx.query<{
@@ -155,8 +180,11 @@ export async function stepsOfTask(tx: Tx, taskId: string) {
     target: string | null;
     state: string;
     cost_usd: string;
+    /** What a handler wrote there: keys, ids and counts only (events.md). Null for most steps. */
+    message: unknown;
+    at: Date;
   }>(
-    "select n, kind, verb, target, state, cost_usd::text from run_step where task_id = $1 order by n",
+    "select n, kind, verb, target, state, cost_usd::text, message, at from run_step where task_id = $1 order by n",
     [taskId],
   );
 }
