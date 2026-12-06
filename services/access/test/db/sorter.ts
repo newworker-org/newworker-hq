@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CLAIM_CHANGE_KINDS } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
@@ -247,6 +248,26 @@ export function sorterTests() {
         true,
       );
 
+    const kindOf = async (id: string) =>
+      (
+        await asOwner<{ k: string | null }>(
+          "select change_kind as k from claim where id = $1",
+          [id],
+          true,
+        )
+      )[0]?.k;
+
+    const changeCounts = async (brain: string, batch: string) =>
+      Object.fromEntries(
+        (
+          await asOwner<{ key: string; n: string }>(
+            "select key, n::text from tally_sum where brain_id = $1 and batch_id = $2 and key like 'change:%'",
+            [brain, batch],
+            true,
+          )
+        ).map((r) => [r.key.slice("change:".length), Number(r.n)]),
+      );
+
     /** Everything the Sorter could write, for "nothing is written twice". */
     async function snapshot(brain: string) {
       const rows = await asOwner<{ claims: string; ties: string; items: string; spots: string }>(
@@ -295,10 +316,10 @@ export function sorterTests() {
      * One Brain, one old record, one new record, and a fact for each way to wait or to go live.
      * `word` is planted in every text a fact or a thing can hold, for the test of Brain words.
      */
-    async function scenario(word = "") {
+    async function scenario(word = "", batch: string | null = null) {
       const brain = await newBrain();
       const oldSrc = await newRecord(brain, { title: `Örnek eski belge ${word}` });
-      const src = await newRecord(brain, { title: `Örnek yeni belge ${word}` });
+      const src = await newRecord(brain, { title: `Örnek yeni belge ${word}`, batch });
       const parent = await newParent(brain);
       const yapi = await newThing(brain, `Örnek Yapı ${word}`);
       const kisi = await newThing(brain, `Örnek Kişi ${word}`, "role", "P");
@@ -490,6 +511,177 @@ export function sorterTests() {
         /^page 1: live 4, waiting 8 \(clash 1, touches_confirmed 1, area_money 1, area_people 3, low_confidence 2\)/,
       );
       expect(sorted[0]?.error).toMatch(/kinds: .*updated 1, confirms 1/);
+    });
+
+    it("every fact the run decides carries its change_kind, one of each of the nine, and the batch counts them", async () => {
+      const batch = randomUUID();
+      const s = await scenario("", batch);
+      // A thing with an older fact (so not new) whose pairs the model calls different.
+      const depo = await newThing(s.brain, "Örnek Depo");
+      await plant(s.brain, s.oldSrc, {
+        thing: depo,
+        section: "B",
+        body: "Örnek Depo çatı malzemesi sacdır.",
+      });
+      const extra = {
+        gap: await plant(s.brain, s.src, {
+          thing: depo,
+          section: "B",
+          checkedTask: s.parent,
+          question: "ornek_soru",
+          body: "Örnek Depo otopark kapasitesi altmış araçtır",
+        }),
+        fresh: await plant(s.brain, s.src, {
+          thing: depo,
+          section: "B",
+          checkedTask: s.parent,
+          body: "Örnek Depo asansör sayısı ikidir",
+        }),
+      };
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      const want: Record<string, string> = {
+        [s.facts.clash]: "clash",
+        [s.facts.confirmed]: "touches_confirmed",
+        [s.facts.money]: "risky_area",
+        [s.facts.peopleArea]: "risky_area",
+        [s.facts.role]: "risky_area",
+        [s.facts.mergedRole]: "risky_area",
+        [s.facts.notSure]: "low_confidence",
+        [s.facts.file]: "low_confidence",
+        [s.facts.same]: "confirms",
+        [s.facts.newer]: "updated",
+        [s.facts.plain]: "new_thing",
+        [s.facts.noVerdict]: "new_thing",
+        [extra.gap]: "closes_gap",
+        [extra.fresh]: "new_fact",
+      };
+      const counts: Record<string, number> = {};
+      for (const [id, kind] of Object.entries(want)) {
+        expect(await kindOf(id), kind).toBe(kind);
+        counts[kind] = (counts[kind] ?? 0) + 1;
+      }
+      expect(Object.keys(counts).sort()).toEqual([...CLAIM_CHANGE_KINDS].sort());
+      expect(await changeCounts(s.brain, batch)).toEqual(counts);
+    });
+
+    it("a rerun with another answer neither throws nor rewrites a kind, and the counts do not move", async () => {
+      const batch = randomUUID();
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain, { batch });
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const old = await plant(brain, oldSrc, {
+        thing: yapi,
+        section: "B",
+        body: "Örnek Yapı kira bedeli aylık elli bin liradır [same]",
+      });
+      const fact = await plant(brain, src, {
+        thing: yapi,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yapı kira bedeli aylık elli bin liradır",
+      });
+      const { name, handler } = await newSorter();
+      expect(
+        await tick(deps(name, handler), await newSort(name, brain, src.rec, { parent })),
+      ).toMatchObject({ state: "done" });
+      expect(await kindOf(fact)).toBe("confirms");
+      const before = await changeCounts(brain, batch);
+      expect(before).toEqual({ confirms: 1 });
+      // The model now says clash: the fact waits, and keeps what run 1 gave it.
+      await asOwner(
+        "update claim set body = 'Örnek Yapı kira bedeli aylık elli bin liradır [clash]' where id = $1",
+        [old],
+        true,
+      );
+      const second = await tick(deps(name, handler), await newSort(name, brain, src.rec));
+      expect(second).toMatchObject({ kind: "ran", state: "done" });
+      expect(await claim(fact)).toMatchObject({ state: "proposed" });
+      expect(await kindOf(fact)).toBe("confirms");
+      expect(await changeCounts(brain, batch)).toEqual(before);
+    });
+
+    it("a page with no waiting fact still writes the live facts' kinds", async () => {
+      const brain = await newBrain();
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const yeni = await newThing(brain, "Örnek Yeni");
+      const fact = await plant(brain, src, {
+        thing: yeni,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yeni depo sayısı üçtür.",
+      });
+      const { name, handler } = await newSorter();
+      expect(
+        await tick(deps(name, handler), await newSort(name, brain, src.rec, { parent })),
+      ).toMatchObject({ state: "done" });
+      expect(await claim(fact)).toMatchObject({ state: "live" });
+      expect(await kindOf(fact)).toBe("new_thing");
+    });
+
+    it("a rerun's step counts no kind that the write did not give, and the tally is read under the seal", async () => {
+      const batch = randomUUID();
+      const brain = await newBrain();
+      const src = await newRecord(brain, { batch });
+      const parent = await newParent(brain);
+      const yeni = await newThing(brain, "Örnek Yeni");
+      await plant(brain, src, {
+        thing: yeni,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yeni depo sayısı üçtür.",
+      });
+      const { name, handler } = await newSorter();
+      const first = await newSort(name, brain, src.rec, { parent });
+      await tick(deps(name, handler), first);
+      const second = await newSort(name, brain, src.rec);
+      await tick(deps(name, handler), second);
+      const text = async (t: string) => (await stepsOf(t)).map((x) => x.error ?? "").join("\n");
+      expect(await text(first)).toContain("new_thing 1");
+      expect(await text(second)).toContain("live 1");
+      expect(await text(second)).toContain("new_thing 0");
+      // the tally, read as the app does: its own role, the Brain named, in one transaction
+      const c = await pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local role hq_app");
+        await c.query("select set_config('hq.brain', $1, true)", [brain]);
+        const rows = await c.query(
+          "select key, n::text from tally_sum where batch_id = $1 and key like 'change:%'",
+          [batch],
+        );
+        expect(rows.rows.map((r) => [r.key, r.n])).toEqual([["change:new_thing", "1"]]);
+        await c.query("rollback");
+      } finally {
+        c.release();
+      }
+    });
+
+    it("a fact about a company thing that a person was merged into waits as area_people", async () => {
+      const brain = await newBrain();
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const sirket = await newThing(brain, "Örnek Şirket Bir", "company", "B");
+      const kisi = await newThing(brain, "Örnek Kişi Bir", "role", "P");
+      await asOwner("update thing set merged_into = $2 where id = $1", [kisi, sirket], true);
+      const fact = await plant(brain, src, {
+        thing: sirket,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Şirket Bir toplantı odasını kullanır.",
+      });
+      const { name, handler } = await newSorter();
+      expect(
+        await tick(deps(name, handler), await newSort(name, brain, src.rec, { parent })),
+      ).toMatchObject({ state: "done" });
+      expect(await claim(fact)).toMatchObject({ state: "proposed" });
+      const items = await itemsOf(fact);
+      expect(items[0]?.payload.reasons).toEqual(["area_people"]);
+      expect(await kindOf(fact)).toBe("risky_area");
     });
 
     it("run twice writes nothing twice: the same task again, and a hand task after an event task", async () => {
@@ -1204,8 +1396,8 @@ export function sorterTests() {
         `sorter scale: 2000 facts in ${seconds.toFixed(2)} s, 4 pages, ${expectedCalls} model calls, ` +
           `${mine.length} sorter statements (${perPage} a page), small record ${smallPer} in 1 page`,
       );
-      expect(perPage).toBeLessThanOrEqual(20);
-      expect(smallPer).toBeLessThanOrEqual(20);
+      expect(perPage).toBeLessThanOrEqual(21);
+      expect(smallPer).toBeLessThanOrEqual(21);
       expect(Math.abs(perPage - smallPer)).toBeLessThanOrEqual(4);
 
       // A second run writes 0 rows.

@@ -1,12 +1,13 @@
 // The Sorter's rules (job B3): pure code, no database, no model. Samples are made up ("Örnek").
 
+import { CLAIM_CHANGE_KINDS } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
 import type { OlderFact, OlderRow, SortFact } from "../src/data/sorting.js";
 import { readSorterConfig } from "../src/work/sorter-config.js";
 import {
+  aboutAPerson,
   buildCalls,
   type Call,
-  CHANGE_KINDS,
   changeKindOf,
   decideFact,
   drawOf,
@@ -37,6 +38,7 @@ function fact(over: Partial<SortFact> = {}): SortFact {
     thingKind: "company",
     mergedKind: null,
     family: [],
+    familyPerson: false,
     section: "B",
     body: "Örnek Yapı A.Ş. Ankara'da bir depo açtı.",
     quote: "Örnek Yapı A.Ş. Ankara'da bir depo açtı.",
@@ -265,11 +267,16 @@ describe("the kind of change", () => {
       changeKindOf({ ...base, newThing: true }),
       changeKindOf(base),
     ]);
-    expect([...seen].sort()).toEqual([...CHANGE_KINDS].sort());
+    expect([...seen].sort()).toEqual([...CLAIM_CHANGE_KINDS].sort());
+  });
+  it("a company with a person merged into it counts as people (familyPerson)", () => {
+    const base = { thingKind: "company", mergedKind: null };
+    expect(aboutAPerson({ ...base, familyPerson: true })).toBe(true);
+    expect(aboutAPerson({ ...base, familyPerson: false })).toBe(false);
   });
   it("never gives repeat or unread (file-level kinds)", () => {
-    expect(CHANGE_KINDS).not.toContain("repeat");
-    expect(CHANGE_KINDS).not.toContain("unread");
+    expect(CLAIM_CHANGE_KINDS).not.toContain("repeat");
+    expect(CLAIM_CHANGE_KINDS).not.toContain("unread");
   });
   it("the order among the live ones: updated, confirms, closes_gap, new_thing, new_fact", () => {
     const all = { reasons: [], closesGap: true, newThing: true };
