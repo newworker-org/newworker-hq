@@ -21,6 +21,14 @@ export const WAIT = { poll: 2000, giveUp: 20 * 60 * 1000 };
 const field =
   "w-full border border-grey-3 bg-night px-2.5 py-2 text-name text-paper outline-none focus:border-grey-6";
 
+/**
+ * The fix set this form made: of the sets new since the send (the list is newest first) the OLDEST, since the
+ * form's own call came before any read and a set another person made meanwhile came after it.
+ */
+function oldestNew<T extends { id: string; kind: string }>(sets: T[], known: Set<string>): T | undefined {
+  return sets.filter((s) => s.kind === "fix" && !known.has(s.id)).at(-1);
+}
+
 export function TellForm({
   slug,
   area: given,
@@ -108,7 +116,7 @@ export function TellForm({
             ...changesQuery(slug, { limit: 50 }),
             staleTime: 0,
           });
-          const found = list.sets.find((s) => s.kind === "fix" && !before.has(s.id));
+          const found = oldestNew(list.sets, before);
           if (found !== undefined) {
             sent.current = true;
             return wait(null, found.id);
@@ -146,7 +154,7 @@ export function TellForm({
               staleTime: 0,
             });
             if (stopped) return;
-            id = list.sets.find((s) => s.kind === "fix" && !known.has(s.id))?.id ?? null;
+            id = oldestNew(list.sets, known)?.id ?? null;
             if (id !== null) setMineId(id);
           }
           if (id !== null) {

@@ -472,6 +472,40 @@ describe("Düzelt: söyle", () => {
     expect(calls.some((c) => c.call.endsWith(uuid(310)))).toBe(false);
   }, 15_000);
 
+  it("with the panel shut for the first poll and two new sets after, it takes the OLDEST of them as its own", async () => {
+    const mine = set({ id: uuid(305), state: "proposed", lines: 0 });
+    const theirs = set({ id: uuid(310), state: "proposed", lines: 5 });
+    const done = set({ id: uuid(305), state: "proposed", lines: 3 });
+    let n = 0;
+    const { calls, user } = show(
+      <div id="shut">
+        <TellForm slug={SLUG} />
+      </div>,
+      {
+        [changes]: () => {
+          n++;
+          return new Response(
+            JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [theirs, mine] })),
+            { status: 200 },
+          );
+        },
+        [post]: [202, { task_id: uuid(900) }],
+        [`GET ${base}/tasks/${uuid(900)}/steps?after=0`]: [200, { state: "running", steps: [] }],
+        [`GET ${base}/changes/${uuid(305)}`]: [200, read(done, 1)],
+        [`GET ${base}/changes/${uuid(310)}`]: [200, read(theirs, 1)],
+        ...claimReplies(),
+      },
+    );
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    document.getElementById("shut")?.setAttribute("inert", "");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    await new Promise((r) => setTimeout(r, 100));
+    document.getElementById("shut")?.removeAttribute("inert");
+    expect(await screen.findByText("Onay bekliyor", {}, { timeout: 6000 })).toBeTruthy();
+    expect(calls.some((c) => c.call.endsWith(uuid(310)))).toBe(false);
+    expect(calls.some((c) => c.call.endsWith(uuid(305)))).toBe(true);
+  }, 15_000);
+
   it("counts the characters of the 4,000 and keeps what was typed through each refusal", async () => {
     const text = "Örnek yanlış bilgi.";
     const refusals: [number, unknown, string][] = [
