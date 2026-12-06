@@ -286,8 +286,8 @@
     ]
   },
   {
-    "note": "Örnek Cem: plate '45 AB 123'",
-    "text": "Araç 45 AB 123 park etti",
+    "note": "Örnek Cem: plate '45 QX 123'",
+    "text": "Araç 45 QX 123 park etti",
     "spans": [
       {
         "kind": "plate",
