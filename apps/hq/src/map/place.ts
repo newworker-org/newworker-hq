@@ -353,20 +353,20 @@ function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): number {
     if (stats) stats.pairs++;
     const i3 = i * 3;
     const j3 = j * 3;
-    const dx = xs[j3] - xs[i3];
-    const dy = xs[j3 + 1] - xs[i3 + 1];
-    const dz = xs[j3 + 2] - xs[i3 + 2];
+    const dx = (xs[j3] as number) - (xs[i3] as number);
+    const dy = (xs[j3 + 1] as number) - (xs[i3 + 1] as number);
+    const dz = (xs[j3 + 2] as number) - (xs[i3 + 2] as number);
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.01;
-    const need = rs[i] + rs[j] + BALL_GAP;
+    const need = (rs[i] as number) + (rs[j] as number) + BALL_GAP;
     if (d < need) {
       if (need - d > worst) worst = need - d;
       const q = ((need - d) / d) * 0.5;
-      xs[i3] -= dx * q;
-      xs[i3 + 1] -= dy * q;
-      xs[i3 + 2] -= dz * q;
-      xs[j3] += dx * q;
-      xs[j3 + 1] += dy * q;
-      xs[j3 + 2] += dz * q;
+      xs[i3] = (xs[i3] as number) - dx * q;
+      xs[i3 + 1] = (xs[i3 + 1] as number) - dy * q;
+      xs[i3 + 2] = (xs[i3 + 2] as number) - dz * q;
+      xs[j3] = (xs[j3] as number) + dx * q;
+      xs[j3 + 1] = (xs[j3 + 1] as number) + dy * q;
+      xs[j3 + 2] = (xs[j3 + 2] as number) + dz * q;
     }
   };
   for (let i = 0; i < n; i++) {

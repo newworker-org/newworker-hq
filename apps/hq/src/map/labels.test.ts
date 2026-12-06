@@ -101,6 +101,6 @@ describe("fitLabels", () => {
       const ny = Math.min(Math.max(dot.y, b.y), b.y + b.h);
       expect((nx - dot.x) ** 2 + (ny - dot.y) ** 2).toBeGreaterThanOrEqual((dot.r + 2) ** 2);
     }
-    expect(b === null || b.y !== 200 - 7).toBe(true);
+    expect(b === null || (b as Box).y !== 200 - 7).toBe(true);
   });
 });
