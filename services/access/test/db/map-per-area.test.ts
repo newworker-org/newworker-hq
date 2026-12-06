@@ -188,6 +188,39 @@ describe("GET map?per_area=", () => {
     expect(map.total.claims).toBe(10);
   });
 
+  it("lists the things and ties of a small Brain in the order and with the numbers it always had", async () => {
+    const brain = await made();
+    // Thing i has (i % 3) + 1 claims of its own: 2, 3, 1, 2, 3. A tie is a claim about its first end.
+    await plant(brain.id, "B", "k", 5, "(i % 3) + 1");
+    const [k1, k2, k3, k4, k5] = await Promise.all(
+      [1, 2, 3, 4, 5].map((i) => idOf(brain.id, nm("k", i))),
+    );
+    await tie(brain.id, k1 as string, k2 as string, 2);
+    await tie(brain.id, k3 as string, k5 as string, 1);
+    await tie(brain.id, k4 as string, k1 as string, 1);
+    const map = mapReply.parse((await get(brain.slug)).json);
+    // Claims desc, then name: k1 4 (2 + 2 ties), k2 3, k4 3 (2 + 1), k5 3, k3 2 (1 + 1).
+    expect(map.things.map((t) => [t.name, t.claims])).toEqual([
+      [nm("k", 1), 4],
+      [nm("k", 2), 3],
+      [nm("k", 4), 3],
+      [nm("k", 5), 3],
+      [nm("k", 3), 2],
+    ]);
+    const pair = (x: string, y: string, n: number) =>
+      x < y ? { a: x, b: y, n } : { a: y, b: x, n };
+    const want = [
+      pair(k1 as string, k2 as string, 2),
+      pair(k3 as string, k5 as string, 1),
+      pair(k4 as string, k1 as string, 1),
+    ];
+    want.sort((p, q) => (p.a < q.a ? -1 : p.a > q.a ? 1 : p.b < q.b ? -1 : 1));
+    expect(map.ties).toEqual(want);
+    expect(map.rest_ties).toEqual([]);
+    expect(map.total.ties).toBe(4);
+    expect(map.total.ties).toBe(map.ties.reduce((n, t) => n + t.n, 0));
+  });
+
   it.each(["0", "201", "1.5", "x"])("per_area=%s is bad_request", async (v) => {
     const brain = await made();
     const r = await get(brain.slug, `?per_area=${v}`);
