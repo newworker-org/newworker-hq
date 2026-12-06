@@ -117,7 +117,7 @@ Every dropped file is kept, read and made searchable. That is tier 1 and costs n
 
 ## Limits for the start
 
-- 50 MiB per file in one call, 2 GiB in parts (`MAX_UPLOAD_BYTES`, `MAX_FILE_BYTES`). No limit on the files of a drop.
+- 50 MiB per file in one call, 2 GiB in parts (`MAX_UPLOAD_BYTES`, `MAX_FILE_BYTES`). No limit on the files of a drop. Storage: 50 GB a Brain (`STORAGE_ALLOWANCE_BYTES`), a warning from 80%, new files refused when full (`409 storage_full`).
 - Text, PDF, Word, PowerPoint, Excel, CSV, Markdown, HTML, images with text.
 - Scans and pictures wait as `needs_ocr` until text recognition is built. Audio and video are out of scope.
 - A file that came from outside is `sensitivity` 3 or more until it is sorted. That covers a dropped file (`origin = upload`), a loaded sheet (`import`) and, once it is built, a file a guest sends through a share link (`share_link`). Today a share link only reads: see `data.md`, "What a share link reads". "Sorted" means `sorted_by` is filled in. The database refuses a lower level before that, whatever state the file is in. There is no default level. Level 3 and 4 never leave the Brain and never appear on a share link.

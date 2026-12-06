@@ -613,6 +613,12 @@ export const TALLY_KEYS = [
   { scope: "brain", key: "queue:open:<kind>", counts: "open queue items of one kind" },
   { scope: "brain", key: "spot:right", counts: "spot checks decided right" },
   { scope: "brain", key: "spot:wrong", counts: "spot checks decided wrong" },
+  // 0027 (contract PR 3, change 20)
+  {
+    scope: "brain",
+    key: "storage:bytes",
+    counts: "bytes of the Brain's stored files, removed files included",
+  },
   { scope: "batch", key: "files", counts: "files of the batch" },
   { scope: "batch", key: "file:<record state>", counts: "files of the batch in one state" },
   { scope: "batch", key: "bytes", counts: "bytes of the batch's files" },
@@ -716,3 +722,19 @@ export const GRADE_SCORES = [0, 1, 2] as const;
 export const THING_SHEET_CLAIMS = 200;
 /** The most passages the first page of a source sheet holds (since the job that builds the paging). The rest is read with `GET records/:id/pages`. */
 export const RECORD_SHEET_FIRST = 500;
+
+// ---------- 0027. Storage (contract PR 3, change 20; esad, 6 Dec 2026) ----------
+/** The most a Brain may keep: 50 GB as esad said it, in decimal bytes. A hard stop for new files (`409 storage_full`). */
+export const STORAGE_ALLOWANCE_BYTES = 50_000_000_000;
+/** The warning starts at this share of the allowance. */
+export const STORAGE_WARN_SHARE = 0.8;
+/** `ok` below the warning, `warn` from 80% of the allowance, `full` from 100%. */
+export const STORAGE_LEVELS = ["ok", "warn", "full"] as const;
+export type StorageLevel = (typeof STORAGE_LEVELS)[number];
+/** The level of a Brain that keeps `usedBytes`: the same rule for the server and the screen. */
+export const storageLevel = (usedBytes: number): StorageLevel =>
+  usedBytes >= STORAGE_ALLOWANCE_BYTES
+    ? "full"
+    : usedBytes >= STORAGE_ALLOWANCE_BYTES * STORAGE_WARN_SHARE
+      ? "warn"
+      : "ok";

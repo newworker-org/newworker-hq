@@ -45,6 +45,7 @@ import {
   RUBRIC_WEIGHT_MAX,
   SEEN_MAX_HASHES,
   SORT_REASONS,
+  STORAGE_LEVELS,
   TALLY_KEY,
   TALLY_ROWS_MAX,
   TASK_KINDS,
@@ -1399,3 +1400,10 @@ export const recordPagesReply = z.object({
 // Personal data and the model (change 17). POST privacy: sets the Brain's switch, one `audit` line `brain.hold_level3` with `{ on }` only.
 export const privacyBody = z.object({ hold_level3: z.boolean() });
 export const privacyReply = z.object({ hold_level3: z.boolean() });
+
+// Storage (change 20). GET storage: the bytes a Brain keeps, from `tally_sum` `storage:bytes`.
+export const storageReply = z.object({
+  used_bytes: z.number().int().min(0),
+  allowance_bytes: z.number().int().min(1),
+  level: z.enum(STORAGE_LEVELS),
+});

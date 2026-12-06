@@ -18,6 +18,12 @@ import {
   recordPagesQuery,
   recordPagesReply,
   recordSheet,
+  STORAGE_ALLOWANCE_BYTES,
+  STORAGE_LEVELS,
+  STORAGE_WARN_SHARE,
+  storageLevel,
+  storageReply,
+  TALLY_KEYS,
   THING_SHEET_CLAIMS,
   thingClaimsQuery,
   thingClaimsReply,
@@ -261,5 +267,29 @@ describe("masking identifiers before a send (change 18)", () => {
     expect(text.replace(PII_PLACEHOLDER, (_all, kind, n) => `<${kind}:${n}>`)).toBe(
       "<iban:1> ve <iban:2>, <card:1> ile <phone:1>",
     );
+  });
+});
+
+describe("storage (change 20)", () => {
+  it("the allowance is 50 GB, the warning 80%, and the key is counted in the Brain", () => {
+    expect(STORAGE_ALLOWANCE_BYTES).toBe(50_000_000_000);
+    expect(STORAGE_WARN_SHARE).toBe(0.8);
+    expect(STORAGE_LEVELS).toEqual(["ok", "warn", "full"]);
+    expect(TALLY_KEYS.find((k) => k.key === "storage:bytes")?.scope).toBe("brain");
+  });
+  it("the level is ok below 40 GB, warn from 40 GB, full from 50 GB", () => {
+    expect(storageLevel(0)).toBe("ok");
+    expect(storageLevel(39_999_999_999)).toBe("ok");
+    expect(storageLevel(40_000_000_000)).toBe("warn");
+    expect(storageLevel(49_999_999_999)).toBe("warn");
+    expect(storageLevel(50_000_000_000)).toBe("full");
+    expect(storageLevel(60_000_000_000)).toBe("full");
+  });
+  it("the reply holds the bytes, the allowance and the level", () => {
+    const ok = { used_bytes: 1000, allowance_bytes: STORAGE_ALLOWANCE_BYTES, level: "ok" };
+    expect(storageReply.safeParse(ok).success).toBe(true);
+    expect(storageReply.safeParse({ ...ok, level: "almost" }).success).toBe(false);
+    expect(storageReply.safeParse({ ...ok, used_bytes: -1 }).success).toBe(false);
+    expect(storageReply.safeParse({ used_bytes: 1 }).success).toBe(false);
   });
 });

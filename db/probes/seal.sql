@@ -2816,6 +2816,38 @@ select pg_temp.same('p469 an upload and a part of a file take held_back too',
      join pg_constraint c on c.conrelid = v.tab::regclass and c.conname = v.tab || '_reason_check'),
   'record_part:true run_step:true upload:true');
 
+-- 6i-20. change 20 (0027): the bytes a Brain keeps, counted as work lands
+savepoint probe_g6b;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.storage0', (select coalesce(sum(n), 0)::text from tally_sum
+  where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes'), true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, state, bytes, storage_key) values
+  ('00000000-0000-0000-0000-000000000731', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek saklı dosya', 1, 'read', 1000, 'brains/ornek/raw/ornek-731'),
+  ('00000000-0000-0000-0000-000000000732', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek kopyasız dosya', 1, 'read', 5000, null);
+select pg_temp.same('p470 a record with a stored copy of 1,000 bytes adds 1,000 to its Brain, and one with no copy adds nothing',
+  (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
+    where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '1000');
+select pg_temp.same('p471 the other Brain is not touched',
+  (select count(*)::text from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000b' and key = 'storage:bytes' and n = 1000), '0');
+update record set bytes = 1500 where id = '00000000-0000-0000-0000-000000000731';
+select pg_temp.same('p472 a file that grows moves the count, and a copy that is set later is counted then',
+  (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
+    where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '1500');
+update record set storage_key = 'brains/ornek/raw/ornek-732' where id = '00000000-0000-0000-0000-000000000732';
+select pg_temp.same('p473 tally_counts and tally_sum agree on the key, in the Brain',
+  (select coalesce(sum(n), 0)::text from tally_counts('00000000-0000-0000-0000-00000000000a') where batch_id is null and key = 'storage:bytes'),
+  (select coalesce(sum(n), 0)::text from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes'));
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from record where id in ('00000000-0000-0000-0000-000000000731', '00000000-0000-0000-0000-000000000732');
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p474 the erase right deleting them takes the bytes back',
+  (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
+    where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '0');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_g6b;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
