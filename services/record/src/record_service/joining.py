@@ -18,8 +18,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import BinaryIO
 
-from .db import Joined, RecordPart
+from .db import Joined, JoinTooLarge, RecordPart
 from .r2 import READ_FOLDER_PREFIX
+from .reader.result import Limits
 from .storage import Storage, text_key
 
 SEPARATOR = "\n\n"
@@ -61,12 +62,18 @@ def join_texts(
     brain_id: str,
     record_id: str,
     parts: Sequence[RecordPart],
+    max_chars: int = Limits().max_chars,
 ) -> Joined:
     """Blocking: run it in a thread. Joins the parsed parts' texts in part order, keeps the
-    result under the record's text key and says where each part's text starts in it."""
+    result under the record's text key and says where each part's text starts in it. Raises
+    JoinTooLarge when the whole would pass `max_chars`, the cap of a whole read."""
     parsed = [p for p in parts if p.state == "parsed" and p.text_key]
     if not parsed:
         return Joined(None, 0, {})
+    # The cap of a whole read (Limits.max_chars) holds for the whole file: each range was read
+    # under it alone. The sizes are in the rows, so this is known before anything is streamed.
+    if sum(p.chars or 0 for p in parsed) + len(SEPARATOR) * (len(parsed) - 1) > max_chars:
+        raise JoinTooLarge(f"more than {max_chars:,} characters of text")
     gap = SEPARATOR.encode("utf-8")
     shifts: dict[int, int] = {}
     total = 0

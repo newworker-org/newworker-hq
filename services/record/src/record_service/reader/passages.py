@@ -13,7 +13,7 @@ them into one text and cuts passages out of it. The rules:
 import dataclasses
 import unicodedata
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -175,16 +175,28 @@ def _pack(units: Sequence[_Unit], page: int, text: str, limits: Limits) -> list[
     return passages
 
 
-def stand(passage: Passage, pages: Sequence[Page]) -> Passage:
+def stand(
+    passage: Passage,
+    pages: Sequence[Page],
+    starts: Sequence[int] | None = None,
+    by_number: Mapping[int, Page] | None = None,
+) -> Passage:
     """Where the passage stands in the pages: the page it starts on (kept as it is), the last
     page when it runs onto a later one (`page_last`), and where it starts in its page's text
-    (`page_char`). `pages` are in text order, each `text[start_char:end_char]`."""
+    (`page_char`). `pages` are in text order, each `text[start_char:end_char]`. `starts` and
+    `by_number` are the page starts and the pages by number, which a caller that stands many
+    passages builds once (else they are built here, for each call)."""
     if passage.page is None:
         return passage
-    page = next((p for p in pages if p.number == passage.page), None)
+    if by_number is None:
+        by_number = {}
+        for each in pages:
+            by_number.setdefault(each.number, each)
+    page = by_number.get(passage.page)
     if page is None:
         return passage
-    starts = [p.start_char for p in pages]
+    if starts is None:
+        starts = [p.start_char for p in pages]
     # The last character's page. Of pages that start at one place (an empty page has no
     # width), the last one holds it.
     at = bisect_right(starts, passage.end_char - 1) - 1
@@ -279,4 +291,8 @@ def assemble(
         passages.extend(_pack(units, number, text, limits))
     if not paged:
         return text, tuple(pages), tuple(dataclasses.replace(p, page=None) for p in passages)
-    return text, tuple(pages), tuple(stand(p, pages) for p in passages)
+    starts = [p.start_char for p in pages]
+    by_number: dict[int, Page] = {}
+    for each in pages:
+        by_number.setdefault(each.number, each)
+    return text, tuple(pages), tuple(stand(p, pages, starts, by_number) for p in passages)

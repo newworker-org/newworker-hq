@@ -60,6 +60,7 @@ from .joining import join_texts
 from .r2 import Copy, R2Storage
 from .ranges import PAGE_RANGE_PAGES
 from .reader import detect
+from .reader.result import Limits
 from .reader.tidy import one_line
 from .reading.confine import (
     RUNNER_CAPABILITIES,
@@ -168,6 +169,8 @@ class Runner:
         """The last limit on one whole fetch, in seconds (tests set it short)."""
         self.storage = storage
         self.raw = RawCache(storage)
+        self.join_max_chars = Limits().max_chars
+        """The most characters a joined text may hold: the cap of a whole read."""
         """The raw copy of the file whose page ranges this runner is reading: one at most."""
         self.settings = settings
         self.child_command = tuple(child_command)
@@ -585,7 +588,14 @@ class Runner:
                 )
                 if isinstance(counted, Failure):
                     return counted, copy.claim
-                if counted.mime == detect.PDF and counted.pages_count > PAGE_RANGE_PAGES:
+                # Only a parser task splits: policy task_ingest_part takes a parser task as the
+                # parts' parent. A fetched file (the fetcher's own task goes on into here) is
+                # read whole, as before the ranges; fetch.yaml caps its size.
+                if (
+                    task.worker == "parser"
+                    and counted.mime == detect.PDF
+                    and counted.pages_count > PAGE_RANGE_PAGES
+                ):
                     keep = True
                     return counted, copy.claim
             read = await read_in_child(
@@ -706,6 +716,7 @@ class Runner:
             target=target,
             state="skipped",
             ms=ms,
+            reason="" if outcome == "already_read" else None,
             error="duplicate"
             if outcome == "duplicate"
             else "the record was read already, nothing written again"
@@ -715,7 +726,9 @@ class Runner:
 
     def _joiner(self, brain_id: str, record_id: str) -> PartJoiner:
         async def join(parts: Sequence[RecordPart]) -> Joined:
-            return await asyncio.to_thread(join_texts, self.storage, brain_id, record_id, parts)
+            return await asyncio.to_thread(
+                join_texts, self.storage, brain_id, record_id, parts, self.join_max_chars
+            )
 
         return join
 
@@ -734,7 +747,8 @@ class Runner:
             )
             await self.data.end_task(task, "failed", "Could not read the file: no page range.")
             return
-        part = next((p for p in await self.data.parts_of(task, record.id) if p.n == n), None)
+        parts = await self.data.parts_of(task, record.id)
+        part = next((p for p in parts if p.n == n), None)
         if part is None:
             await self.data.add_step(
                 task,
@@ -748,6 +762,33 @@ class Runner:
                 task, "failed", "Could not read the file: the record has no such page range."
             )
             return
+        if (
+            part.state != "queued"
+            and record.state == "received"
+            and all(p.state in ("parsed", "needs_ocr", "failed") for p in parts)
+        ):
+            # Every part is at rest and the record waits: a join that could not finish, and the
+            # record was read again. This task only looks at the join (it writes nothing else).
+            passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
+            joined = await self.data.write_part(
+                task,
+                record.id,
+                n,
+                state="failed",
+                reason=None,
+                reading=None,
+                text_key=None,
+                chars=None,
+                task_state="done",
+                handover="Joined the page ranges.",
+                joiner=self._joiner(record.brain_id, record.id),
+                follow_ups=() if passages_only else self.follow_ups,
+            )
+            self.log(f"task {task.id}: joined again; the record is {joined.record_state}")
+            await self.data.add_step(
+                task, kind="action", verb="joined", target=target, state="ok", reason=""
+            )
+            return
         if part.state != "queued":
             await self.data.add_step(
                 task,
@@ -755,6 +796,7 @@ class Runner:
                 verb="skipped",
                 target=target,
                 state="skipped",
+                reason="",
                 error=f"the page range is {part.state}, not waiting to be read",
             )
             await self.data.end_task(
@@ -801,32 +843,34 @@ class Runner:
                 state, reason = "failed", code_of(outcome.reason, "skipped")
                 words, step_state, reading = outcome.reason, "skipped", None
 
-        async def keep_and_write() -> object:
-            key: str | None = None
-            chars: int | None = None
-            if reading is not None and state == "parsed":
-                key = text_key(
-                    record.brain_id, record.id, hashlib.sha256(reading.text.encode()).hexdigest()
-                )
-                await keep_text(self.storage, key, reading.text)
-                chars = len(reading.text)
-            passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
-            return await self.data.write_part(
-                task,
-                record.id,
-                n,
-                state=state,
-                reason=reason,
-                reading=reading if state != "failed" else None,
-                text_key=key,
-                chars=chars,
-                task_state=task_state,
-                handover=handover,
-                joiner=self._joiner(record.brain_id, record.id),
-                follow_ups=() if passages_only else self.follow_ups,
+        async def keep() -> tuple[str | None, int | None]:
+            if reading is None or state != "parsed":
+                return None, None
+            key = text_key(
+                record.brain_id, record.id, hashlib.sha256(reading.text.encode()).hexdigest()
             )
+            await keep_text(self.storage, key, reading.text)
+            return key, len(reading.text)
 
-        written = await self._under_beat(task, where, keep_and_write())
+        # The beat goes before the write, as in `_parse`: the write ends the task in its own
+        # transaction (`_end_ours` checks the lease there), and a beat that waited on the task's
+        # row meanwhile would call a finished write a lost lease.
+        key, chars = await self._under_beat(task, where, keep())
+        passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
+        written = await self.data.write_part(
+            task,
+            record.id,
+            n,
+            state=state,
+            reason=reason,
+            reading=reading if state != "failed" else None,
+            text_key=key,
+            chars=chars,
+            task_state=task_state,
+            handover=handover,
+            joiner=self._joiner(record.brain_id, record.id),
+            follow_ups=() if passages_only else self.follow_ups,
+        )
         assert isinstance(written, PartWritten)
         if written.outcome != "written":
             await self.data.add_step(
@@ -836,15 +880,18 @@ class Runner:
                 target=where,
                 state="skipped",
                 ms=ms,
+                reason="",
                 error="the page range was read already, nothing written again"
                 if written.outcome == "already_read"
                 else "the record is gone from this Brain",
             )
-            return
-        await self.data.add_step(
-            task, kind="tool", verb="read", target=where, state=step_state, ms=ms, error=words
-        )
-        self.log(f"task {task.id}: {state}. {handover}")
+            if not written.joined:
+                return
+        else:
+            await self.data.add_step(
+                task, kind="tool", verb="read", target=where, state=step_state, ms=ms, error=words
+            )
+            self.log(f"task {task.id}: {state}. {handover}")
         if written.joined:
             self.log(
                 f"task {task.id}: the last page range: the record is now {written.record_state}"
@@ -877,11 +924,9 @@ class Runner:
         out_of_tries = words.startswith("tried ") or words == "the runner ran into an error"
         code = "timeout" if out_of_tries else code_of(words, "failed")
         passages_only = record.meta.get(PASSAGES_ONLY) == "yes"
-        target = _target(record)
-        await self._under_beat(
-            task,
-            target,
-            self.data.write_part(
+        handover = f"Could not read the file: {words}."
+        try:
+            await self.data.write_part(
                 task,
                 record_id,
                 n,
@@ -891,11 +936,18 @@ class Runner:
                 text_key=None,
                 chars=None,
                 task_state="failed",
-                handover=f"Could not read the file: {words}.",
+                handover=handover,
                 joiner=self._joiner(record.brain_id, record.id),
                 follow_ups=() if passages_only else self.follow_ups,
-            ),
-        )
+            )
+        except LeaseLost:
+            raise
+        except Exception as error:
+            # The join could not finish (a part's text is gone, the store is down): this is the
+            # last try, so the record must still leave `received`. It ends failed, and the
+            # reason says only that the runner could not finish it.
+            self.log(f"task {task.id}: could not join ({type(error).__name__}); failing the record")
+            await self.data.write_join_failed(task, record_id, n, code, handover)
 
     async def _write(
         self,
@@ -1081,7 +1133,10 @@ class RawCache:
 
     async def get(self, key: str, size: int | None = None) -> Copy:
         if self._key == key and self._copy is not None:
-            return self._copy
+            if self._copy.path.exists():
+                return self._copy
+            # Another runner's start cleared the folder (clear_stale_folders): download again.
+            await self.drop()
         await self.drop()
         manager = _copy_of(self.storage, key, size)
         copy = await manager.__aenter__()

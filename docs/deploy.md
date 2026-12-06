@@ -397,9 +397,13 @@ Running all month, about 720 hours, on the size each of the three containers use
 on 2026-12-06: memory 0.0000025 dollars per GiB-second, disk 0.00000007 per GB-second,
 processor 0.000020 per vCPU-second; included each month: 25 GiB-hours, 200 GB-hours, 375
 vCPU-minutes). The table below was worked out for one "basic" container (1 GiB, 4 GB) and is
-kept as it was; for the three on the new size, memory is the cost: one container is about 26
-dollars if it never sleeps and about 9 with the working-hours timer, and three about three
-times that, less one share of the included hours. Check the pricing page before relying on it:
+kept as it was. For the three on the new size, memory is the cost. These figures are worked
+out here from the per-second prices above, not read off a price table, and they leave out the
+processor, which is billed only while it works. One container is about 26 dollars a month if it
+never sleeps and about 9 with the working-hours timer. The timer keeps all three up through
+working hours, even when no file waits, so the cost is three times one container, less one
+share of the included hours. Check the pricing page before relying on it. (An idea for later:
+wake the second and third runner only when page-range tasks wait.)
 
 | What | Monthly | Why |
 |---|---|---|

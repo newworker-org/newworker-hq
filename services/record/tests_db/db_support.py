@@ -205,7 +205,8 @@ async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
     # The tests share one database: a task an earlier test left waiting would be taken by this one.
     await owner(
         """update task set state = 'done', lease_until = null
-            where state in ('queued', 'running') and worker in ('parser', 'fetcher')"""
+            where state in ('queued', 'running') and worker in ('parser', 'fetcher')
+                  and brain_id in (select id from brain where name like 'Örnek %')"""
     )
     pool = await connect(RECORD_URL)
     try:

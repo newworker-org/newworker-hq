@@ -111,6 +111,20 @@ async def test_a_pdf_goes_through_the_existing_pdf_reading(h: Harness) -> None:
 
 
 @in_db
+async def test_a_fetched_pdf_of_sixty_pages_is_read_whole_not_split(h: Harness) -> None:
+    # A fetcher task is no parent for page-range tasks (policy task_ingest_part): a fetched
+    # long PDF is read whole, as before the ranges.
+    with serving() as site:
+        brain, record, task_id = await fetch(h, site, "/uzun.pdf")
+        row = await record_row(record)
+        assert row["state"] == "parsed" and row["pages"] == 60
+        assert (await task_row(task_id))["state"] == "done"
+        parts = await owner("select 1 from record_part where record_id = $1", record)
+        assert parts == []
+        assert {p["page"] for p in await passages_of(record)} >= {1, 60}
+
+
+@in_db
 async def test_robots_txt_that_refuses_the_path_skips_the_record(h: Harness) -> None:
     with serving() as site:
         _, record, task_id = await fetch(h, site, "/gizli")

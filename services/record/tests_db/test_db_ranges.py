@@ -4,9 +4,11 @@ record's one text. Signed in as hq_record. PDFs from pdf_builder.py and P0's `ci
 
 import asyncio
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from db_support import (
@@ -24,6 +26,7 @@ from db_support import (
 from pdf_builder import Item, Line, Picture, build_pdf
 
 from record_service.db import Data, connect
+from record_service.r2 import Copy
 from record_service.reader import read_file
 from record_service.runner import Runner
 
@@ -35,7 +38,8 @@ def nothing_left_waiting() -> Iterator[None]:
     asyncio.run(
         owner(
             """update task set state = 'done', lease_until = null
-                where state in ('queued', 'running') and worker in ('parser', 'fetcher')"""
+                where state in ('queued', 'running') and worker in ('parser', 'fetcher')
+                  and brain_id in (select id from brain where name like 'Örnek %')"""
         )
     )
 
@@ -493,3 +497,101 @@ def test_the_ci_sets_60_page_pdf_reads_as_two_parts_and_joins(
         assert {p["page"] for p in stored} <= set(range(1, 61))
 
     go(tmp_path)
+
+
+# ---------- review F2: reading again, a join that cannot finish, the cap, the beat ----------
+
+
+@in_db
+async def test_a_long_pdf_whose_parts_all_failed_is_read_again_and_joins(h: Harness) -> None:
+    brain, record, first, runner = await split(h, long_pdf(120))
+    for n in range(3):
+        await kill(await part_task(first, n))
+    assert await drain(runner) == 3
+    assert (await record_row(record))["state"] == "failed"
+
+    again = await h.task(brain, record)  # a new first task: the record is read again
+    assert await runner.run_once()
+    assert (await task_row(again))["state"] == "done"
+    assert (await record_row(record))["state"] == "received"
+    assert [p["state"] for p in await parts_of(record)] == ["queued"] * 3
+    got = await drain(runner)
+    assert got == 3
+    row = await record_row(record)
+    assert (row["state"], row["pages"]) == ("parsed", 120)
+    assert "reason" not in json.loads(row["meta"])
+    text = await joined_text(h, record)
+    stored = await passages_of(record)
+    assert {p["page"] for p in stored} == set(range(1, 121))
+    assert all(text[p["start_char"] : p["end_char"]] == p["body"] for p in stored)
+
+
+@in_db
+async def test_a_join_that_cannot_finish_ends_the_record_failed_and_the_task_failed(
+    h: Harness,
+) -> None:
+    brain, record, first, runner = await split(h, long_pdf(120))
+    await in_order([0, 1, 2], first)
+    assert await runner.run_once() and await runner.run_once()
+    lost = (await parts_of(record))[0]["text_key"]
+    with h.store.local_copy(lost) as path:
+        path.unlink()  # a stored part text is gone: the join cannot read it
+    last = await part_task(first, 2)
+    await kill(last)
+    assert await runner.run_once()
+    assert (await task_row(last))["state"] == "failed"
+    row = await record_row(record)
+    assert (row["state"], json.loads(row["meta"])["reason"]) == ("failed", "other")
+    assert [(p["n"], p["state"]) for p in await parts_of(record)] == [
+        (0, "parsed"),
+        (1, "parsed"),
+        (2, "failed"),
+    ]
+    assert not await runner.run_once()  # nothing is left to try, for ever
+
+
+@in_db
+async def test_a_join_over_the_cap_of_a_whole_read_skips_the_record_as_too_large(
+    h: Harness,
+) -> None:
+    brain, record, first, runner = await split(h, long_pdf(120))
+    runner.join_max_chars = 10_000  # three parts of about 15,000 characters each
+    assert await drain(runner) == 3
+    row = await record_row(record)
+    assert (row["state"], row["text_key"]) == ("skipped", None)
+    assert json.loads(row["meta"])["reason"] == "too_large"
+
+
+@in_db
+async def test_a_part_task_beat_does_not_call_a_finished_write_a_lost_lease(h: Harness) -> None:
+    brain, record, first, runner = await split(h, long_pdf(120), beat_seconds=0.05)
+    from record_service import joining
+
+    real = joining.join_texts
+
+    def slow(*args: Any) -> Any:
+        time.sleep(0.6)  # the join holds the record and the task for much longer than a beat
+        return real(*args)
+
+    with patch("record_service.runner.join_texts", slow):
+        assert await drain(runner) == 3
+    assert (await record_row(record))["state"] == "parsed"
+    verbs = [s["verb"] for t in await tasks_under(first) for s in await steps_of(t["id"])]
+    assert "stopped" not in verbs and verbs.count("joined") == 1
+    assert not any("Nothing was written" in line for line in h.logs)
+
+
+@in_db
+async def test_a_cached_raw_copy_that_is_gone_is_fetched_again(h: Harness) -> None:
+    from record_service.runner import RawCache
+
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek.pdf", long_pdf(3))
+    key = (await record_row(record))["storage_key"]
+    cache = RawCache(h.store)
+    first = await cache.get(key)
+    assert (await cache.get(key)) is first  # kept while it is there
+    cache._copy = Copy(h.store.root.parent / "gone", None)  # a stale-folder clean-up took it
+    second = await cache.get(key)
+    assert second.path.exists() and second is not first
+    await cache.drop()
