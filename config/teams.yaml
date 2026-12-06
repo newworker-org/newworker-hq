@@ -61,7 +61,7 @@ teams:
     starts_on: [upload]
     steps:
       - {id: parse, worker: parser, service: record}
-      - {id: sort, worker: sorter, planned: true}
       - {id: read, worker: reader}
       - {id: check, worker: checker}
+      - {id: sort, worker: sorter}
       - {id: match, worker: matcher}

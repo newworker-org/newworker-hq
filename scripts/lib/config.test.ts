@@ -319,11 +319,7 @@ describe("config/teams.yaml", () => {
 
   it("refuses a step id that appears twice in a team", () =>
     refused(
-      (t) =>
-        t.replace(
-          "{id: sort, worker: sorter, planned: true}",
-          "{id: parse, worker: sorter, planned: true}",
-        ),
+      (t) => t.replace("{id: sort, worker: sorter}", "{id: parse, worker: sorter}"),
       /step "parse" appears twice/,
     ));
 
