@@ -161,6 +161,34 @@ describe("the dot card", () => {
   });
 });
 
+describe("the row of tools", () => {
+  it("holds the turn, show all and EKLE, in that order", async () => {
+    await openMap();
+    const row = await screen.findByRole("group", { name: "Harita araçları" });
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
+    ).toEqual(["Dönüşü durdur", "Tümünü göster", "EKLE"]);
+  });
+});
+
+describe("Aç and the card", () => {
+  it("shuts the card, keeps the dot selected and sends no select -1", async () => {
+    const { user } = await openMap();
+    drawn.events?.select(thing("Örnek Kimya").dot);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya" });
+    drawn.calls.length = 0;
+    await user.click(within(card).getByRole("button", { name: "Aç" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Örnek Kimya" })).toBeNull());
+    const side = screen.getByRole("complementary", { name: "Yan panel" });
+    expect(within(side).getByRole("heading", { level: 2 }).textContent).toBe("Örnek Kimya");
+    expect(drawn.calls).not.toContain("select -1");
+    drawn.events?.select(thing("Örnek Gıda").dot);
+    expect(await screen.findByRole("region", { name: "Örnek Gıda" })).toBeTruthy();
+  });
+});
+
 describe("without WebGL", () => {
   it("says the Map cannot be drawn, and keeps the panel and the chart", async () => {
     drawn.fail = true;

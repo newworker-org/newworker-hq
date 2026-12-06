@@ -14,12 +14,13 @@ import {
   Play,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAsk } from "../ask/store.js";
 import { usePanel } from "../shell/panel.js";
 import type { MapHandle } from "./BrainMap.js";
 import { AREA_BG, AREA_BORDER, pick } from "./colours.js";
 import { forView, type Placed, place } from "./place.js";
+import { summarise } from "./summarise.js";
 import type { MapReply, MapView } from "./types.js";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
@@ -38,11 +39,17 @@ export function dotName(map: MapReply, placed: Placed, dot: number): { name: str
   return { name: thing?.name ?? "", sub: area?.name ?? "" };
 }
 
-type Props = { map: MapReply; view: MapView };
+type Props = {
+  map: MapReply;
+  view: MapView;
+  /** Sits at the end of the row of tools (the page's one action). */
+  end?: ReactNode;
+};
 
-export function BrainMapView({ map: whole, view }: Props) {
+export function BrainMapView({ map: whole, view, end }: Props) {
   const map = useMemo(() => forView(whole, view), [whole, view]);
-  const placed = useMemo(() => place(map), [map]);
+  const summed = useMemo(() => summarise(map), [map]);
+  const placed = useMemo(() => place(summed), [summed]);
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<SVGSVGElement>(null);
@@ -53,6 +60,8 @@ export function BrainMapView({ map: whole, view }: Props) {
   const [alone, setFilterState] = useState(-1);
   const [open, setOpen] = useState(-1);
   const [shut, setShut] = useState(narrow);
+  // The thing sheet is open for the selected thing: the card gives way, the dot stays selected.
+  const [sheet, setSheet] = useState(false);
   const [turning, setTurning] = useState(() => !reducedMotion());
 
   // A bilgi dot stands for its thing: the card is the thing's. (call)
@@ -80,8 +89,21 @@ export function BrainMapView({ map: whole, view }: Props) {
       .then((m) => {
         if (!alive) return;
         made = m.createBrainMap(c, w, o, {
-          select: (dot) => setSelected(dot),
+          select: (dot) => {
+            setSelected(dot);
+            setSheet(false);
+          },
           turn: (on) => setTurning(on),
+          cover: () => {
+            // A panel that lies over the Map (Gizli): its overlap with the Map. In Sabit it has its own room.
+            const side = document.querySelector(
+              'aside[aria-label="Yan panel"][aria-hidden="false"]',
+            );
+            if (!side || !w) return 0;
+            const a = side.getBoundingClientRect();
+            const b = w.getBoundingClientRect();
+            return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+          },
         });
         setHandle(made);
       })
@@ -97,6 +119,7 @@ export function BrainMapView({ map: whole, view }: Props) {
   useEffect(() => {
     handle?.load(placed, (dot) => dotName(map, placed, dot));
     setSelected(-1);
+    setSheet(false);
     setFilterState(-1);
   }, [handle, placed, map]);
 
@@ -110,6 +133,7 @@ export function BrainMapView({ map: whole, view }: Props) {
   const select = (dot: number, fly = false) => {
     const d = toCard(dot);
     setSelected(d);
+    setSheet(false);
     if (d >= 0) {
       setFilterState(-1);
       const area = placed.dots.area[d] ?? -1;
@@ -131,12 +155,13 @@ export function BrainMapView({ map: whole, view }: Props) {
   const setFilter = (area: number) => {
     setFilterState(area);
     setSelected(-1);
+    setSheet(false);
     handle?.setFilter(area);
   };
 
   // Esc lets go of the card.
   useEffect(() => {
-    if (selected < 0) return;
+    if (selected < 0 || sheet) return;
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSelected(-1);
@@ -145,8 +170,10 @@ export function BrainMapView({ map: whole, view }: Props) {
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [selected, handle]);
+  }, [selected, sheet, handle]);
 
+  // Each thing's index, taken once.
+  const indexed = placed.things.map((t, at) => ({ t, at }));
   const countOf = (code: string) => map.sections.find((s) => s.code === code)?.claims ?? 0;
   const order = placed.areas
     .map((a, i) => ({ a, i, n: countOf(a.code) }))
@@ -197,9 +224,11 @@ export function BrainMapView({ map: whole, view }: Props) {
           <ul aria-label="Gruplar" className="overflow-auto py-1">
             {order.map(({ a, i, n }) => {
               const isOpen = open === i;
-              const things = placed.things
-                .filter((t) => t.area === i)
-                .sort((x, y) => y.claims - x.claims || (x.name < y.name ? -1 : 1));
+              const mine = indexed.filter(({ t }) => t.area === i);
+              const things = mine
+                .filter(({ t }) => t.rest === 0)
+                .sort((x, y) => y.t.claims - x.t.claims || (x.t.name < y.t.name ? -1 : 1));
+              const rest = mine.find(({ t }) => t.rest > 0)?.t.rest ?? 0;
               return (
                 <li key={a.code}>
                   <button
@@ -232,17 +261,17 @@ export function BrainMapView({ map: whole, view }: Props) {
                       aria-label={a.name}
                       className="mb-1 ml-3.5 max-h-[216px] overflow-auto border-l border-grey-3"
                     >
-                      {things.map((t) => (
+                      {things.map(({ t, at }) => (
                         <li key={t.id}>
                           <button
                             type="button"
-                            aria-pressed={selThing === placed.things.indexOf(t)}
+                            aria-pressed={selThing === at}
                             onClick={() => select(t.dot, true)}
                             className="group flex w-full cursor-pointer items-center gap-2 py-1 pr-2.5 pl-3 text-num text-grey-6 hover:bg-grey-2 hover:text-paper aria-pressed:bg-grey-2 aria-pressed:text-paper"
                           >
                             <i
                               aria-hidden="true"
-                              className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === placed.things.indexOf(t) ? pick(AREA_BG, a.colour) : ""}`}
+                              className={`size-1.5 flex-none border ${pick(AREA_BORDER, a.colour)} ${selThing === at ? pick(AREA_BG, a.colour) : ""}`}
                             />
                             <span className="flex-1 truncate text-left">{t.name}</span>
                             <span className="num text-grey-5">
@@ -251,6 +280,11 @@ export function BrainMapView({ map: whole, view }: Props) {
                           </button>
                         </li>
                       ))}
+                      {rest > 0 && (
+                        <li className="num py-1 pr-2.5 pl-3 text-grey-5">
+                          ve {fmt(rest)} alt grup daha
+                        </li>
+                      )}
                     </ul>
                   )}
                 </li>
@@ -260,8 +294,12 @@ export function BrainMapView({ map: whole, view }: Props) {
         )}
       </div>
 
-      {/* The tools: the slow turn, and "show all". */}
-      <div className="absolute top-4 right-gutter z-10 flex gap-2">
+      {/* The tools: the slow turn, "show all", and the page's one action at the end. */}
+      <div
+        role="group"
+        aria-label="Harita araçları"
+        className="absolute top-4 right-gutter z-10 flex items-center gap-2"
+      >
         <button
           type="button"
           aria-label={turning ? "Dönüşü durdur" : "Dönüşü sürdür"}
@@ -285,15 +323,21 @@ export function BrainMapView({ map: whole, view }: Props) {
         >
           <Maximize size={16} strokeWidth={1.4} />
         </button>
+        {end}
       </div>
 
-      {selected >= 0 && (
+      {selected >= 0 && !sheet && (
         <DotCard
           map={map}
           placed={placed}
           dot={selected}
           onSelect={(d) => select(d, true)}
           onClose={() => select(-1)}
+          onSheet={() => setSheet(true)}
+          onArea={(i) => {
+            setOpen(i);
+            setFilter(i);
+          }}
         />
       )}
 
@@ -353,12 +397,16 @@ function DotCard({
   dot,
   onSelect,
   onClose,
+  onSheet,
+  onArea,
 }: {
   map: MapReply;
   placed: Placed;
   dot: number;
   onSelect(dot: number): void;
   onClose(): void;
+  onSheet(): void;
+  onArea(area: number): void;
 }) {
   const ask = useAsk();
   const panel = usePanel();
@@ -369,14 +417,17 @@ function DotCard({
   const ti = placed.dots.thing[dot] ?? -1;
   const thing = ti >= 0 && !hole ? placed.things[ti] : undefined;
 
-  const tied = thing
-    ? placed.ties
-        .filter((t) => t.a === ti || t.b === ti)
-        .map((t) => ({ other: placed.things[t.a === ti ? t.b : t.a], n: t.n }))
-        .filter((x): x is { other: Placed["things"][number]; n: number } => x.other !== undefined)
-        .sort((x, y) => y.n - x.n || y.other.claims - x.other.claims)
-        .slice(0, 8)
-    : [];
+  const rest = thing && thing.rest > 0 ? thing : undefined;
+
+  const tied =
+    thing && !rest
+      ? placed.ties
+          .filter((t) => t.a === ti || t.b === ti)
+          .map((t) => ({ other: placed.things[t.a === ti ? t.b : t.a], n: t.n }))
+          .filter((x): x is { other: Placed["things"][number]; n: number } => x.other !== undefined)
+          .sort((x, y) => y.n - x.n || y.other.claims - x.other.claims)
+          .slice(0, 8)
+      : [];
 
   const sor = () => {
     // The existing Ask, with the thing's name in the field. Nothing is sent until the person sends it.
@@ -414,7 +465,12 @@ function DotCard({
           {dot === 0 ? (
             <>
               <b className="num font-medium text-paper">{fmt(placed.areas.length)}</b> grup,{" "}
-              <b className="num font-medium text-paper">{fmt(placed.things.length)}</b> alt grup.
+              <b className="num font-medium text-paper">{fmt(map.things.length)}</b> alt grup.
+            </>
+          ) : rest ? (
+            <>
+              Bu alanda <b className="num font-medium text-paper">{fmt(rest.rest)}</b> alt grup daha
+              var, toplam <b className="num font-medium text-paper">{fmt(rest.claims)}</b> bilgi.
             </>
           ) : hole ? (
             "Bu yer henüz boş."
@@ -464,14 +520,26 @@ function DotCard({
           </>
         )}
       </div>
-      {!hole && (
+      {rest && (
+        <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">
+          <button
+            type="button"
+            onClick={() => onArea(areaIndex)}
+            className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
+          >
+            Alanı göster
+          </button>
+        </footer>
+      )}
+      {!hole && !rest && (
         <footer className="flex gap-1 border-t border-grey-2 px-2 py-1.5">
           {thing && (
             <button
               type="button"
-              onClick={() =>
-                panel.open("thing", { slug: map.brain.slug, id: thing.id, name: thing.name })
-              }
+              onClick={() => {
+                panel.open("thing", { slug: map.brain.slug, id: thing.id, name: thing.name });
+                onSheet();
+              }}
               className="flex h-[30px] cursor-pointer items-center gap-1.5 border border-grey-3 px-2.5 text-num text-grey-6 hover:bg-grey-2 hover:text-paper"
             >
               <PanelRightOpen size={16} strokeWidth={1.4} />
