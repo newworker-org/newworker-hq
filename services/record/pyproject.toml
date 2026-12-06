@@ -58,11 +58,13 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/office_builder.py" = ["E501"]
 # Patterns for text that addresses an AI: one regular expression a line reads best.
 "src/record_service/reader/ai_addressed.py" = ["E501"]
+# The archive generator writes long Turkish sentences and XML on one line.
+"tools/**" = ["E501"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "tests_db"]
-mypy_path = "src:tests:tests_db"
+files = ["src", "tests", "tests_db", "tools"]
+mypy_path = "src:tests:tests_db:tools"
 
 # These ship no type notes. Our code states the types of what it takes from them.
 [[tool.mypy.overrides]]
@@ -72,4 +74,4 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 # tests_db/ needs a database: pnpm with-db bash -c "cd services/record && uv run pytest tests_db"
 testpaths = ["tests"]
-pythonpath = ["src", "tests"]
+pythonpath = ["src", "tests", "tools"]
