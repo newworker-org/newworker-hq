@@ -882,6 +882,233 @@ describe("clash groups", () => {
   });
 });
 
+describe("clash groups at the same moment", () => {
+  const gcall = (slug: string, g: string, body: Record<string, unknown>) =>
+    h.call(`/api/brains/${slug}/clash-groups/${g}/decide`, { method: "POST", body });
+
+  /** A group of `n` clash items, each with its own older and newer fact. */
+  async function plant(n: number) {
+    const b = await brain();
+    const a = await record(b.id, "Örnek A");
+    const c = await record(b.id, "Örnek C");
+    const g = await groupOf(b.id, a.rec, c.rec);
+    const rows: { old: string; nw: string; it: string }[] = [];
+    for (let i = 0; i < n; i++) {
+      const old = await claim(b.id, c, { state: "live", trust: "checked" });
+      const nw = await claim(b.id, a);
+      const it = await item(b.id, {
+        kind: "clash",
+        claim: nw,
+        group: g,
+        payload: { other_claim_ids: [old] },
+      });
+      rows.push({ old, nw, it });
+    }
+    return { b, g, rows };
+  }
+
+  /** What an item's decision says must be true of its two facts. */
+  async function agrees(r: { old: string; nw: string; it: string }) {
+    const i = await itemOf(r.it);
+    const old = await claimOf(r.old);
+    const nw = await claimOf(r.nw);
+    expect(i.state, "item closed").toBe("done");
+    if (i.decision === "keep_old") {
+      expect(nw.state).toBe("rejected");
+      expect(old).toMatchObject({ state: "live", trust: "confirmed" });
+    } else if (i.decision === "take_new") {
+      expect(nw).toMatchObject({ state: "live", trust: "confirmed" });
+      expect(old.state).toBe("superseded");
+    } else {
+      expect(i.decision).toBe("both_true");
+      expect(nw).toMatchObject({ state: "live", trust: "confirmed" });
+      expect(old).toMatchObject({ state: "live", trust: "confirmed" });
+    }
+  }
+
+  it("a group decision and a decision on one of its items at once leave the facts agreeing", async () => {
+    const decisions = ["keep_old", "take_new", "both_true"] as const;
+    for (let round = 0; round < 12; round++) {
+      const { b, g, rows } = await plant(3);
+      const [one, two] = [rows[0], rows[1]] as typeof rows;
+      const groupSays = decisions[round % 3] as string;
+      const itemSays = decisions[(round + 1) % 3] as string;
+      const go = [
+        () => gcall(b.slug, g, { decision: groupSays }),
+        () => decide((one as { it: string }).it, { decision: itemSays }),
+        () => decide((two as { it: string }).it, { decision: itemSays }),
+      ];
+      if (round % 2) go.reverse();
+      const out = await Promise.all(go.map((f) => f()));
+      const grp = out.find((r) => "group" in (r.json as object));
+      expect(grp?.status, JSON.stringify(grp?.json)).toBe(200);
+      for (const r of out) expect([200, 409]).toContain(r.status);
+      for (const r of rows) await agrees(r);
+      // The item that was decided alone and then found its group decided is not decided twice.
+      const closedBy = await row<{ n: number }>(
+        "select count(*)::int as n from queue_item where group_id = $1 and state = 'done'",
+        [g],
+      );
+      expect(closedBy.n).toBe(3);
+      expect(
+        (await row<{ state: string }>("select state from clash_group where id = $1", [g])).state,
+      ).toBe("decided");
+      await noDrift(b.id);
+    }
+  });
+
+  it("two decisions on one group at once give one 200 and one 409", async () => {
+    const { b, g, rows } = await plant(4);
+    const out = await Promise.all([
+      gcall(b.slug, g, { decision: "take_new" }),
+      gcall(b.slug, g, { decision: "keep_old" }),
+    ]);
+    expect(out.map((r) => r.status).sort()).toEqual([200, 409]);
+    const won = out.find((r) => r.status === 200);
+    const decision = clashDecideReply.parse(won?.json).group.decision;
+    for (const r of rows) {
+      expect((await itemOf(r.it)).decision).toBe(decision);
+      await agrees(r);
+    }
+  });
+
+  it("leaves an item whose fact the person wrote open, and refuses a group in an archived Brain or with no open item", async () => {
+    const { b, g, rows } = await plant(2);
+    const mine = await claim(b.id, await record(b.id), { by: me });
+    const own = await item(b.id, {
+      kind: "clash",
+      claim: mine,
+      group: g,
+      payload: { other_claim_ids: [(rows[0] as { old: string }).old] },
+    });
+    const r = await gcall(b.slug, g, { decision: "take_new" });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(clashDecideReply.parse(r.json).closed).toBe(2);
+    expect((await itemOf(own)).state).toBe("open");
+    expect((await claimOf(mine)).state).toBe("proposed");
+    // The group is decided; asking again is 409.
+    expect((await gcall(b.slug, g, { decision: "take_new" })).status).toBe(409);
+
+    // A group with nothing open and nothing to leave: 409.
+    const empty = await plant(1);
+    ok(await decide((empty.rows[0] as { it: string }).it, { decision: "keep_old" }));
+    const none = await gcall(empty.b.slug, empty.g, { decision: "keep_old" });
+    expect(none.status).toBe(409);
+    expect(err(none.json)).toBe("already_decided");
+
+    const arch = await plant(1);
+    await asOwner("update brain set state = 'archived' where id = $1", [arch.b.id], true);
+    const archived = await gcall(arch.b.slug, arch.g, { decision: "keep_old" });
+    expect(archived.status).toBe(409);
+    expect(err(archived.json)).toBe("brain_archived");
+  });
+
+  it("approving a match whose thing was merged meanwhile closes the item and answers 200", async () => {
+    const b = await brain();
+    const mk = async (name: string, ago: number) =>
+      (
+        await asOwner<{ id: string }>(
+          `insert into thing (brain_id, kind, name, section_code, sensitivity, created_at)
+           values ($1, 'company', $2, 'B', 2, now() - make_interval(days => $3::int)) returning id::text`,
+          [b.id, name, ago],
+          true,
+        )
+      )[0]?.id as string;
+    const older = await mk(`Örnek eski ${unique()}`, 5);
+    const newer = await mk(`Örnek yeni ${unique()}`, 1);
+    const other = await mk(`Örnek üçüncü ${unique()}`, 9);
+    const m = (
+      await asOwner<{ id: string }>(
+        `insert into thing_match (brain_id, a_id, b_id, basis, state) values ($1, $2, $3, 'suggested', 'suggested') returning id::text`,
+        [b.id, newer, older],
+        true,
+      )
+    )[0]?.id as string;
+    const mi = await item(b.id, { kind: "match", payload: { match_id: m } });
+    // The newer thing went into a third one first.
+    await asOwner("update thing set merged_into = $2 where id = $1", [newer, other], true);
+    ok(await decide(mi, { decision: "approve" }));
+    expect((await itemOf(mi)).state).toBe("done");
+    expect(
+      (
+        await row<{ merged_into: string }>("select merged_into::text from thing where id = $1", [
+          newer,
+        ])
+      ).merged_into,
+    ).toBe(other);
+    // The older already leads to the newer: a loop would be made, so only the item closes.
+    const x = await mk(`Örnek x ${unique()}`, 4);
+    const y = await mk(`Örnek y ${unique()}`, 2);
+    await asOwner("update thing set merged_into = $2 where id = $1", [x, y], true);
+    const m2 = (
+      await asOwner<{ id: string }>(
+        `insert into thing_match (brain_id, a_id, b_id, basis, state) values ($1, $2, $3, 'suggested', 'suggested') returning id::text`,
+        [b.id, y, x],
+        true,
+      )
+    )[0]?.id as string;
+    const mi2 = await item(b.id, { kind: "match", payload: { match_id: m2 } });
+    ok(await decide(mi2, { decision: "approve" }));
+    expect((await itemOf(mi2)).state).toBe("done");
+  });
+
+  it("two Sorter runs at once for one pair of files leave no item without its group", async () => {
+    for (let round = 0; round < 6; round++) {
+      const b = await brain();
+      const a = await record(b.id, "Örnek A");
+      const c = await record(b.id, "Örnek C");
+      const task = (
+        await asOwner<{ id: string }>(
+          "insert into task (brain_id, worker, kind, trigger, state, attempts) values ($1, 'sorter', 'intake', 'hand', 'running', 1) returning id::text",
+          [b.id],
+          true,
+        )
+      )[0]?.id as string;
+      const side = async (
+        mine: { rec: string; passage: string },
+        theirs: { rec: string; passage: string },
+      ) => {
+        const old = await claim(b.id, theirs, { state: "live", trust: "checked" });
+        const nw = await claim(b.id, mine, { state: "live" });
+        return () =>
+          h.data.sorting.write(
+            b.id,
+            { taskId: task, worker: "sorter", attempts: 1 },
+            {
+              recordId: mine.rec,
+              batchId: null,
+              waiting: [
+                {
+                  claimId: nw,
+                  otherIds: [old],
+                  kind: "clash" as const,
+                  title: "Çelişki",
+                  reasons: ["clash"],
+                  area: "B",
+                  clashesWith: [old],
+                  changeKind: "clash" as const,
+                },
+              ],
+              live: [],
+            },
+            () => [],
+            { perBatch: 10 },
+          );
+      };
+      const runs = [await side(a, c), await side(c, a)];
+      await Promise.all(runs.map((f) => f()));
+      const items = await asOwner<{ group_id: string | null }>(
+        "select group_id::text from queue_item where brain_id = $1 and kind = 'clash'",
+        [b.id],
+        true,
+      );
+      expect(items).toHaveLength(2);
+      expect(items.every((i) => i.group_id !== null)).toBe(true);
+      expect(new Set(items.map((i) => i.group_id)).size).toBe(1);
+    }
+  });
+});
+
 describe("counts and retries", () => {
   it("tally_counts equals tally_sum after each decide", async () => {
     const b = await brain();
@@ -1081,7 +1308,7 @@ describe("at scale", () => {
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     expect(clashDecideReply.parse(r.json).closed).toBe(3000);
     console.log(`group of 3000 decided in ${took} ms with ${statements} statements`);
-    expect(took).toBeLessThan(6000); // the brief asks for 3 s: the row triggers of claim take about 0.4 ms a row
+    expect(took).toBeLessThan(3000);
     expect(statements).toBeLessThan(25);
     expect(
       (

@@ -437,57 +437,54 @@ export async function writeSort(
       }
       if (mine.length > 0) {
         // A clash item belongs to the open group of its pair of files: this record and the record of the first
-        // older fact it clashes with. The groups are found or made in this same statement (so a page costs no
-        // statement more), whatever the page's size. Two facts of one file clash inside it: no group.
-        const items = await tx.query(
-          `with x as (
+        // older fact it clashes with. Two statements, so the second reads the groups a parallel run committed
+        // (one snapshot for both would leave its items with no group). Two facts of one file clash inside it: no group.
+        const rows = JSON.stringify(
+          mine.map((w) => ({
+            kind: w.kind,
+            title: w.title,
+            claim_id: w.claimId,
+            payload: {
+              claim_id: w.claimId,
+              record_id: page.recordId,
+              task_id: by.taskId,
+              reasons: w.reasons,
+              other_claim_ids: w.otherIds.slice(0, 5),
+              area: w.area,
+            },
+          })),
+        );
+        const fresh = `x as (
              select * from jsonb_to_recordset($2::jsonb)
                as x(kind text, title text, payload jsonb, claim_id uuid)
               where not exists (select 1 from queue_item q
                                  where q.claim_id = x.claim_id and q.state = 'open'
-                                   and q.kind <> 'score')),
+                                   and q.kind <> 'score'))`;
+        await tx.query(
+          `with ${fresh},
            pairs as (
-             select distinct x.claim_id, o.record_id as other_record,
-                    least($3::uuid, o.record_id) as a, greatest($3::uuid, o.record_id) as b
+             select distinct least($3::uuid, o.record_id) as a, greatest($3::uuid, o.record_id) as b
                from x join claim o on o.brain_id = $1 and o.id = (x.payload->'other_claim_ids'->>0)::uuid
-              where x.kind = 'clash' and o.record_id is not null and o.record_id <> $3::uuid),
-           made as (
-             insert into clash_group (brain_id, record_a, record_b)
-             select distinct $1::uuid, a, b from pairs
-             on conflict do nothing returning id, record_a, record_b),
-           groups as (
-             select id, record_a, record_b from made
-             union all
-             select g.id, g.record_a, g.record_b from clash_group g
-               join (select distinct a, b from pairs) p on p.a = g.record_a and p.b = g.record_b
-              where g.brain_id = $1 and g.state = 'open')
+              where x.kind = 'clash' and o.record_id is not null and o.record_id <> $3::uuid)
+           insert into clash_group (brain_id, record_a, record_b)
+           select $1::uuid, a, b from pairs
+           on conflict do nothing`,
+          [brainId, rows, page.recordId],
+        );
+        const items = await tx.query(
+          `with ${fresh},
+           pairs as (
+             select distinct x.claim_id, least($3::uuid, o.record_id) as a, greatest($3::uuid, o.record_id) as b
+               from x join claim o on o.brain_id = $1 and o.id = (x.payload->'other_claim_ids'->>0)::uuid
+              where x.kind = 'clash' and o.record_id is not null and o.record_id <> $3::uuid)
            insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker, group_id)
            select $1, x.kind, x.title, x.payload, x.claim_id, $3::uuid, $4::uuid, $5,
-                  (select g.id from pairs p join groups g on g.record_a = p.a and g.record_b = p.b
+                  (select g.id from pairs p join clash_group g
+                      on g.brain_id = $1 and g.record_a = p.a and g.record_b = p.b and g.state = 'open'
                     where p.claim_id = x.claim_id limit 1)
              from x
            returning id`,
-          [
-            brainId,
-            JSON.stringify(
-              mine.map((w) => ({
-                kind: w.kind,
-                title: w.title,
-                claim_id: w.claimId,
-                payload: {
-                  claim_id: w.claimId,
-                  record_id: page.recordId,
-                  task_id: by.taskId,
-                  reasons: w.reasons,
-                  other_claim_ids: w.otherIds.slice(0, 5),
-                  area: w.area,
-                },
-              })),
-            ),
-            page.recordId,
-            by.taskId,
-            by.worker,
-          ],
+          [brainId, rows, page.recordId, by.taskId, by.worker],
         );
         out.items = items.length;
       }
