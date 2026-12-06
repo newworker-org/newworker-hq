@@ -107,7 +107,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((bytes >= 0) AND (bytes <= '2147483648'::bigint)))",
     "CHECK ((doc_kind = 'transcript'::text))",
     "CHECK (((state = 'sending'::text) OR (ended_at IS NOT NULL)))",
-    "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 255)) AND (name !~ '[\\x01-\\x1f\\x7f]'::text)))",
+    "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 255)) AND (name !~ '[\\x01-\\x1f\\x7f/]'::text)))",
     "CHECK ((((how = 'parts'::text) AND (storage_key IS NOT NULL) AND (r2_upload_id IS NOT NULL) AND (part_bytes = 8388608) AND (parts = (ceil(((bytes)::numeric / (8388608)::numeric)))::integer) AND (parts >= 1)) OR ((how = 'one_call'::text) AND (r2_upload_id IS NULL) AND (part_bytes IS NULL) AND (parts IS NULL))))",
     "CHECK ((char_length(path) <= 1000))",
     "CHECK (((state <> ALL (ARRAY['refused'::text, 'failed'::text])) OR (reason IS NOT NULL)))",
