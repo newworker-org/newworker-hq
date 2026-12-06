@@ -505,7 +505,8 @@ class Runner:
             return
         # A record with no SHA-256 and a stored copy is a file sent in parts (F1): its hash is
         # computed while the child reads it and checked after (`_write`), against the claim
-        # the stored object carries and against the Brain's other records. With no hash to
+        # (`_claim_of`: the record's `meta.sha256_claim`, else the stored object's header)
+        # and against the Brain's other records. With no hash to
         # check the copy by, its key must at least lie under its own Brain.
         if not record.sha256 and not record.storage_key.startswith(f"brains/{record.brain_id}/"):
             await self._fail(task, record.id, "the stored copy is not under this Brain")
@@ -974,7 +975,8 @@ class Runner:
         claim: str | None = None,
     ) -> None:
         # A file sent in parts has no hash yet: the one the reader computed is checked against
-        # the object's claim, and against the Brain's other records, and then written.
+        # the claim (`_claim_of`: the record's `meta.sha256_claim`, else the stored object's
+        # header), and against the Brain's other records, and then written.
         computed: str | None = None
         if record.sha256 is None and isinstance(outcome, Reading):
             computed = outcome.sha256
