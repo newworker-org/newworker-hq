@@ -131,7 +131,7 @@ describe("the bar with the service behind it", () => {
     });
     await headingIs("Örnek Tekstil");
     await waitFor(() =>
-      expect(document.querySelector("[data-phase]")?.textContent).toBe("Bulundu"),
+      expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"),
     );
     expect(bar().queryByRole("button", { name: /^Sıradaki|hazır/ })).toBeNull();
   });
