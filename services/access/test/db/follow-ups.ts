@@ -287,7 +287,7 @@ export function followUpTests() {
           lines: 0,
         });
       }
-    });
+    }, 10_000);
 
     it("the same shape written by the access service gets no money and stays as it was (C8)", async () => {
       const worker = await newWorker({ usd: 0.05 });

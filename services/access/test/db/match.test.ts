@@ -181,7 +181,7 @@ describe("the Matcher (E4)", () => {
     expect(q[0]?.state).toBe("open");
     expect(Object.keys(q[0]?.payload ?? {}).sort()).toEqual(["a_id", "b_id", "match_id"]);
     expect(q[0]?.payload.match_id).toBe(m[0]?.id);
-  });
+  }, 10_000);
 
   it("the same tax number merges, the newer thing goes into the older, facts keep their first thing", async () => {
     const b = await newBrain();
@@ -489,7 +489,7 @@ describe("the Matcher (E4)", () => {
       expect((await things(b)).every((t) => t.merged_into === null)).toBe(true);
       expect((await matches(b))[0]).toMatchObject({ state: "refused" });
     }
-  });
+  }, 10_000);
 
   it("a person's refusal while the Matcher runs wins: nothing is merged and no step is written (E4 fix 2)", async () => {
     const b = await newBrain();

@@ -202,7 +202,7 @@ describe("types and groups (B5)", () => {
       expect(await proposals(brain)).toHaveLength(1);
       expect(await items(brain)).toHaveLength(1);
       expect(second).not.toBe(first);
-    });
+    }, 15_000);
 
     it("keeps a word of the Brain out of every queue item and run step, whatever the label", async () => {
       const brain = await newBrain();

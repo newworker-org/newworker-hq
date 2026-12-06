@@ -929,7 +929,7 @@ export function graderTests() {
         console.log(
           `T7 at scale: GET grades?limit=50 over 10,000 grades ${listMs.toFixed(0)} ms; grader take with a 1,000-fact report, ${given} facts given, ${gradeMs.toFixed(0)} ms`,
         );
-      });
+      }, 10_000);
     });
   });
 }

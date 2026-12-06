@@ -818,7 +818,12 @@ describe("a drop of many files, and a big file in parts", () => {
         calls += 1;
         if (calls === 1) throw new Error("unreadable");
         const piece = real(from, to);
-        return { arrayBuffer: async () => (await held, piece.arrayBuffer()) };
+        return {
+          arrayBuffer: async () => {
+            await held;
+            return piece.arrayBuffer();
+          },
+        };
       },
     });
     await pick(user, "Dosya seç", [flaky, file("Örnek iyi.pdf")]);
