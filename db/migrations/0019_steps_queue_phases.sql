@@ -77,9 +77,13 @@ grant select, delete on phase_event to hq_maint;
 -- ---------- 3. indexes ----------
 -- A round's tasks by parent (W4). The placeholder record of an address already kept (W4).
 create index task_parent on task (parent_id) where parent_id is not null;
+-- GET research: the newest rounds of a Brain. A round is a root task of the worker research-plan; without this index the read
+-- would walk every fetcher, reader and sorter task of a busy Brain to find 20 rounds.
+create index task_round on task (brain_id, created_at desc) where worker = 'research-plan' and parent_id is null;
 create index record_url on record (brain_id, url) where url is not null;
--- GET /api/queue for one Brain (the Onlar view): the open items of a Brain, newest first (queue_open serves all Brains).
-create index queue_open_brain on queue_item (brain_id, created_at desc) where state = 'open';
+-- GET /api/queue for one Brain (the Onlar view): the open items of a Brain, newest first by (created_at, id), so a page never
+-- skips items that share a millisecond (queue_open serves all Brains; its ties are put in order by id).
+create index queue_open_brain on queue_item (brain_id, created_at desc, id desc) where state = 'open';
 -- GET /api/tasks?state=waiting (Sırada). state=queued is served by task_due (0001).
 create index task_waiting on task (wake_at, id) where state = 'waiting';
 -- The Sorter (B3): the open item of a fact, the open items that wait on a file (needs_you), the spot checks of a batch.

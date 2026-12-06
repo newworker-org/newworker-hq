@@ -80,6 +80,9 @@ export const API_ERROR_CODES = [
   "upload_closed",
   "parts_missing",
   "too_late",
+  // Fixes after the review of 6 Dec: a part with no Content-Length (411); a stored company card that fails its schema (409).
+  "length_required",
+  "card_unreadable",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -785,7 +788,12 @@ export const queueLine = z.object({
   // Contract PR 2 (part 3): the clash group a clash item belongs to. Optional: B8 sends it.
   group_id: id.nullable().optional(),
 });
-export const queueReply = z.object({ items: z.array(queueLine), next: moment.nullable() });
+export const queueReply = z.object({
+  items: z.array(queueLine),
+  next: moment.nullable(),
+  /** Contract PR 2: the id of the last item, so a page never skips items that share a millisecond. Send it back as `before_id`. */
+  next_id: id.nullable().optional(),
+});
 /** Every decision word a kind of item takes (DECISIONS_OF): approve, dismiss, keep_old, take_new, both_true, right, wrong. */
 export const DECISION_WORDS = [
   ...new Set(Object.values(DECISIONS_OF).flatMap((words) => words as readonly string[])),
@@ -867,11 +875,13 @@ export const spotCheckPayload = z.object({
 });
 
 /**
- * Counts kept by the database (contract PR 2, part 4). A summary of a Brain or of a batch is its `tally` rows, read in one
- * keyed statement: at most TALLY_ROWS_MAX rows, whatever the drop's size. A key not listed is zero.
+ * Counts kept by the database (contract PR 2, part 4). A summary of a batch is its `tally_sum` rows, read in one keyed
+ * statement: at most TALLY_ROWS_MAX rows, whatever the drop's size. A Brain's read has no fixed cap (see TALLY_ROWS_MAX).
+ * A key not listed is zero.
  */
 export const tallyKey = z.string().regex(TALLY_KEY).max(80);
 export const tallyRow = z.object({ key: tallyKey, n: z.number().int().min(0) });
+/** The rows of one batch. */
 export const tallyRows = z.array(tallyRow).max(TALLY_ROWS_MAX);
 
 // C8. Toplantı.
@@ -956,6 +966,8 @@ export const queueQuery = z.object({
   brain: slug.optional(),
   kind: z.enum(QUEUE_ITEM_KINDS).optional(),
   before: moment.optional(),
+  /** The key is (created_at, id): with `before`, the page starts after the item with this id at that moment. */
+  before_id: id.optional(),
   limit: pageSize(50),
 });
 
@@ -1094,8 +1106,8 @@ export const batchReply = z.object({ batch: batchView });
 export const batchesQuery = z.object({ before: moment.optional(), limit: pageSize(50, 20) });
 export const batchesReply = z.object({ batches: z.array(batchView) });
 /**
- * GET batches/:id. `counts` is the batch's `tally` rows, never a count of the batch's rows; there are at most TALLY_ROWS_MAX of
- * them. `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
+ * GET batches/:id. `counts` is the batch's `tally_sum` rows, never a count of the batch's rows; there are at most
+ * TALLY_ROWS_MAX of them (about 80 today). `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
  */
 export const batchRead = z.object({
   batch: batchView,

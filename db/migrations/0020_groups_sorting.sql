@@ -125,3 +125,8 @@ alter table queue_item add column group_id uuid references clash_group (id);
 alter table queue_item add constraint queue_item_group_same_brain
   foreign key (brain_id, group_id) references clash_group (brain_id, id);
 create index queue_open_group on queue_item (group_id) where state = 'open';
+-- GET clash-groups/:id/items reads a group's items open or decided, keyed; and the key to the group is scanned on every delete
+-- of a clash_group, so it needs an index of its own.
+create index queue_group_items on queue_item (group_id, created_at, id) where group_id is not null;
+-- The Sorter (B3) compares a new fact with the live facts of the same thing in the same area.
+create index claim_sorter on claim (brain_id, about_id, section_code, created_at desc);

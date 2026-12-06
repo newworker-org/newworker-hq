@@ -2039,11 +2039,11 @@ select pg_temp.must_work('p297 the record service may write a reason on a step o
   $q$insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values ('00000000-0000-0000-0000-000000000071', 96, current_brain(), 'parser', 'note', 'failed', 'failed', 'no_text')$q$, 1);
 select pg_temp.all_fail('p298 a share link cannot read a step''s reason', '42501', 'hq_share', '',
   array['select reason from run_step', $q$select count(*) from run_step where reason is not null$q$], 'good-token');
-select pg_temp.same('p299 the nine indexes of 0019 exist',
+select pg_temp.same('p299 the ten indexes of 0019 exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes
     where schemaname = 'public' and indexname in ('phase_event_item', 'phase_event_moves', 'queue_open_brain', 'queue_open_claim',
-      'queue_open_record', 'queue_score_batch', 'record_url', 'task_parent', 'task_waiting')),
-  'phase_event_item, phase_event_moves, queue_open_brain, queue_open_claim, queue_open_record, queue_score_batch, record_url, task_parent, task_waiting');
+      'queue_open_record', 'queue_score_batch', 'record_url', 'task_parent', 'task_round', 'task_waiting')),
+  'phase_event_item, phase_event_moves, queue_open_brain, queue_open_claim, queue_open_record, queue_score_batch, record_url, task_parent, task_round, task_waiting');
 rollback to savepoint probe_g5a;
 
 -- 6h-3. part 3 (0020): group hints, dismissed types, reasons, the kind of change, settled ties, clash groups
@@ -2172,8 +2172,8 @@ select pg_temp.must_fail('p334 a tie of another word is still refused', '23514',
   $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000c1', 'maybe')$q$);
 select pg_temp.same('p335 the indexes of 0020 exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes
-    where schemaname = 'public' and indexname in ('thing_type_name', 'group_hint_key', 'queue_decided', 'clash_group_open', 'clash_group_brain', 'queue_open_group')),
-  'clash_group_brain, clash_group_open, group_hint_key, queue_decided, queue_open_group, thing_type_name');
+    where schemaname = 'public' and indexname in ('thing_type_name', 'group_hint_key', 'queue_decided', 'clash_group_open', 'clash_group_brain', 'queue_open_group', 'queue_group_items', 'claim_sorter')),
+  'claim_sorter, clash_group_brain, clash_group_open, group_hint_key, queue_decided, queue_group_items, queue_open_group, thing_type_name');
 rollback to savepoint probe_g5b;
 
 -- 6h-4. part 4 (0021): the counts kept by the database. Every write of this part is the sample's own, as the owner.
@@ -2448,28 +2448,41 @@ select pg_temp.must_work('p377 and adds one', 'hq_ingest', '00000000-0000-0000-0
 select pg_temp.same('p378 and never sees another Brain''s',
   pg_temp.peek('hq_ingest', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from record_part where record_id = ' || quote_literal('00000000-0000-0000-0000-0000000000a2')), '0');
 select pg_temp.must_work('p379 a page-range task: a parser task for one part of a file, under the first parser task of that file, queued, with no money', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
-  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521')$q$);
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521')$q$);
 select pg_temp.all_fail('p380 it is refused (42501) for another worker, a part with no row, a parent that is a part, a parent of another file, another Brain, a task of its own kind of state, any money or a lease', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
   array[
     $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 9}', '00000000-0000-0000-0000-000000000521')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000522')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0, "x": 1}', '00000000-0000-0000-0000-000000000521')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": "0"}', '00000000-0000-0000-0000-000000000521')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values ('00000000-0000-0000-0000-00000000000b', 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000b1", "part": 0}', '00000000-0000-0000-0000-000000000523')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', null)$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, budget_usd) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521', 1)$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'running', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521')$q$,
-    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, lease_until) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521', now())$q$]);
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 9}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000522')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0, "x": 1}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": "0"}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values ('00000000-0000-0000-0000-00000000000b', 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000b1", "part": 0}', '00000000-0000-0000-0000-000000000523')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', null)$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, budget_usd) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521', 1)$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'running', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521')$q$,
+    $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id, lease_until) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521', now())$q$]);
 select pg_temp.all_fail('p381 a part task twice for the same parent and part, also in one statement, is refused', '23505', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
-  array[$q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521'); insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521')$q$,
-        $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) select current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521' from generate_series(1, 2)$q$]);
+  array[$q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521'); insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521')$q$,
+        $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) select current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 0}', '00000000-0000-0000-0000-000000000521' from generate_series(1, 2)$q$]);
 select pg_temp.must_work('p382 a second part task for the same part is skipped with "on conflict do nothing"', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
-  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521');
-     insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521') on conflict do nothing$q$, 0);
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521');
+     insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'ask', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521') on conflict do nothing$q$, 0);
 -- the follow-up of the first parser task stays one (p104 holds): a part task is not one
 select pg_temp.must_work('p383 a part task does not use up the one follow-up of its parent: the Reader is still started once', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
   $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000521')$q$);
+-- fixes after the review (6 Dec): a part task is no parent of a follow-up, a part task is never trigger event, and 0004's index is untouched
+select set_config('hq.all_brains', 'on', true) as _;
+insert into task (id, brain_id, worker, kind, trigger, state, input, parent_id) values
+  ('00000000-0000-0000-0000-000000000531', '00000000-0000-0000-0000-00000000000a', 'parser', 'intake', 'ask', 'queued',
+   '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.must_fail('p445 the Reader is not started for a part: a follow-up whose parent is a part task is refused', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'sorter', 'intake', 'event', 'waiting', '{"record_id": "00000000-0000-0000-0000-0000000000a2"}', '00000000-0000-0000-0000-000000000531')$q$);
+select pg_temp.must_fail('p446 a part task is not a trigger event task (that index allows one child for each parent and worker)', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into task (brain_id, worker, kind, trigger, state, input, parent_id) values (current_brain(), 'parser', 'intake', 'event', 'queued', '{"record_id": "00000000-0000-0000-0000-0000000000a2", "part": 1}', '00000000-0000-0000-0000-000000000521')$q$);
+select pg_temp.same('p448 the follow-up index of 0004 is as it was, so the access service of before 0022 still finds it',
+  (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'task_one_follow_up'),
+  'CREATE UNIQUE INDEX task_one_follow_up ON public.task USING btree (parent_id, worker) WHERE ((trigger = ''event''::text) AND (parent_id IS NOT NULL))');
 select set_config('hq.all_brains', 'on', true) as _;
 create function pg_temp.level_of_c1() returns text language sql as $$
   select (select sensitivity from passage where id = '00000000-0000-0000-0000-0000000000a3')::text || ' '
@@ -2646,14 +2659,26 @@ select pg_temp.all_fail('p423 the record service neither reads nor writes where 
 select pg_temp.all_fail('p424 a share link does not read it', '42501', 'hq_share', '', array['select removed_at from record', 'select removed_by from record'], 'good-token');
 select pg_temp.must_work('p425 a file is removed by a change set of its own Brain, with the time and the set together', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
-select pg_temp.must_fail('p426 the time without the set, or the set without the time, is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
-  $q$update record set removed_at = now() where id = '00000000-0000-0000-0000-0000000000a2'$q$);
+select pg_temp.must_fail('p426 the set without the time is refused (the time without the set is what is left when the set is erased, p447)', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update record set removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
 select pg_temp.must_fail('p427 a file is not removed by another Brain''s set', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000642' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
 select pg_temp.same('p428 the indexes of 0023 exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes
     where schemaname = 'public' and indexname in ('grade_task', 'grade_brain', 'gold_case_worker', 'change_set_brain', 'change_set_busy', 'grade_grader_task_id_key', 'gold_case_claim_id_key')),
   'change_set_brain, change_set_busy, gold_case_claim_id_key, gold_case_worker, grade_brain, grade_grader_task_id_key, grade_task');
+-- fixes after the review (6 Dec): an erased change set leaves its removed file removed, and a removed file and its set can be erased together
+select set_config('hq.all_brains', 'on', true) as _;
+update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2';
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from change_set_line where set_id = '00000000-0000-0000-0000-000000000641';
+delete from change_set where id = '00000000-0000-0000-0000-000000000641';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p447 the erase right can erase the set that removed a file, and the file stays removed with no set',
+  (select (removed_at is not null)::text || ' ' || (removed_by is null)::text from record where id = '00000000-0000-0000-0000-0000000000a2'), 'true true');
+select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_g5e;
 
 -- ---------- 7. the shape of the database ----------

@@ -26,6 +26,7 @@ import {
   R2_PART_MIN_BYTES,
   R2_PARTS_MAX,
   REASON_CODES,
+  RECORD_STATES,
   REJECT_REASONS,
   REPORT_SCOPES,
   ROUTING_JOBS,
@@ -33,6 +34,7 @@ import {
   recordProblems,
   SEEN_MAX_HASHES,
   SORT_REASONS,
+  TALLY_ROWS_MAX,
   TASK_KINDS,
   THING_KINDS,
   task,
@@ -473,6 +475,25 @@ describe("the reason codes (0019)", () => {
     ];
     for (const code of fetch) expect(REASON_CODES, code).toContain(code);
     expect(REASON_CODES).toContain("other");
+  });
+});
+
+describe("the summary of one batch", () => {
+  it("never has more rows than TALLY_ROWS_MAX, worked out from its key space", () => {
+    const areas = 8; // the sections of a company Brain
+    const rows =
+      3 + // files, bytes, pages
+      RECORD_STATES.length + // file:<state>
+      3 + // facts, facts:live, facts:proposed
+      CLAIM_CHANGE_KINDS.length + // change:<kind>
+      areas + // area:<code>
+      3 + // spot, spot:right, spot:wrong
+      areas + // spot:area:<code>
+      6 + // upload:sent, sending, kept, seen, aborted, failed
+      REASON_CODES.length + // upload:refused:<reason>
+      1; // pii
+    expect(rows).toBeLessThanOrEqual(TALLY_ROWS_MAX);
+    expect(TALLY_ROWS_MAX).toBeGreaterThan(60); // a cap of 60 would drop real rows (review of 6 Dec)
   });
 });
 

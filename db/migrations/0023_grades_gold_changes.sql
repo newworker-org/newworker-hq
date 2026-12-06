@@ -132,6 +132,9 @@ grant select, insert, update on change_set, change_set_line to hq_app;
 -- ---------- 4. a removed file ----------
 alter table record add column removed_at timestamptz;
 alter table record add column removed_by uuid;
+-- A removed file and its change set point at each other (change_set.record_id). The erase right must be able to delete both,
+-- in any order, so the key from the file to the set sets only removed_by to null when the set is erased: the file stays removed
+-- (removed_at stays), and only the set that did it is gone. A removed_by always has its removed_at.
 alter table record add constraint record_removed_by_same_brain
-  foreign key (brain_id, removed_by) references change_set (brain_id, id);
-alter table record add constraint record_removed_both check ((removed_at is null) = (removed_by is null));
+  foreign key (brain_id, removed_by) references change_set (brain_id, id) on delete set null (removed_by);
+alter table record add constraint record_removed_both check (removed_by is null or removed_at is not null);

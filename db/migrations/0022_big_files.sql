@@ -216,16 +216,31 @@ grant select (id, brain_id, kind, origin, title, url, path, mime, bytes, pages, 
 
 -- ---------- 6. the page-range task of the record service ----------
 -- A part's task: the parser reads one range of one file. The chain cannot grow: its parent is a parser task of the same file
--- that is not a part itself. A second task for the same part, or a second follow-up of the root, is refused by an index.
-drop index task_one_follow_up;
-create unique index task_one_follow_up on task (parent_id, worker)
-  where trigger = 'event' and parent_id is not null and not (worker = 'parser' and input ? 'part');
+-- that is not a part itself. A second task for the same part is refused by task_one_part.
+-- Its trigger is 'ask', not 'event': task_one_follow_up (0004, one 'event' child for each parent and worker) stays exactly as it
+-- is, so the access service that is running while this migration is applied keeps working ('on conflict (parent_id, worker)
+-- where trigger = ''event'' and parent_id is not null' still finds its index). A round's fetcher tasks use 'ask' for the same reason.
 create unique index task_one_part on task (parent_id, (input ->> 'part'))
   where worker = 'parser' and input ? 'part';
 
+-- The Reader is started once for a file, by the first parser task. follow_up_allowed (0004) took any parser task as a parent,
+-- so with a part task as parent task_one_follow_up would have allowed one Reader for each part. A part task is no parent of a follow-up.
+create or replace function follow_up_allowed(of_parent uuid, of_worker text) returns boolean
+  language sql stable security definer
+  set search_path = pg_catalog, public, pg_temp as $$
+  select of_worker not in ('parser', 'fetcher')
+     and exists (select 1 from public.task p
+                  where p.id = of_parent and p.brain_id = public.current_brain() and p.worker in ('parser', 'fetcher')
+                    and not (p.worker = 'parser' and p.input ? 'part'))
+     and exists (select 1 from public.worker_card w
+                  where w.worker = of_worker and w.status = 'current'
+                    and jsonb_typeof(w.card -> 'starts_on') = 'array'
+                    and (w.card -> 'starts_on') ?| array['record.parsed'])
+$$;
+
 create policy task_ingest_part on task for insert to hq_ingest with check (
   brain_id = (select public.current_brain())
-  and worker = 'parser' and kind = 'intake' and trigger = 'event' and state = 'queued'
+  and worker = 'parser' and kind = 'intake' and trigger = 'ask' and state = 'queued'
   and jsonb_typeof(input) = 'object'
   and (input - 'record_id' - 'part') = '{}'::jsonb
   and jsonb_typeof(input -> 'record_id') = 'string'

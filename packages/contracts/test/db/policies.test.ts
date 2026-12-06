@@ -228,7 +228,7 @@ describe("what the row rules say, against values.ts", () => {
       "(brain_id = ( SELECT current_brain() AS current_brain))",
       "(worker = 'parser'::text)",
       "(kind = 'intake'::text)",
-      "(trigger = 'event'::text)",
+      "(trigger = 'ask'::text)",
       "(state = 'queued'::text)",
       "(((input - 'record_id'::text) - 'part'::text) = '{}'::jsonb)",
       "(parent_id IS NOT NULL)",

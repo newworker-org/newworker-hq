@@ -11,10 +11,12 @@ import {
   brainsReply,
   cardReply,
   cardRubric,
+  changeDismissReply,
   changeLine,
   changeLinesQuery,
   changeRead,
   changeSetView,
+  changeStarted,
   changesBody,
   changesQuery,
   clashDecideBody,
@@ -64,8 +66,6 @@ import {
   queueQuery,
   REJECT_REASONS,
   removeReply,
-  changeStarted,
-  changeDismissReply,
   replaceBody,
   reportsReply,
   researchBody,
@@ -517,6 +517,11 @@ describe("steps, the queue and Sırada (contract PR 2, part 2)", () => {
   it("the queue query: only open, a limit of 1 to 50", () => {
     expect(queueQuery.parse({}).limit).toBe(50);
     expect(queueQuery.safeParse({ state: "done" }).success).toBe(false);
+    // the key is (created_at, id): a page sends both back, so items that share a millisecond are never skipped
+    expect(
+      queueQuery.safeParse({ before: "2026-12-06T10:00:00.000Z", before_id: id(5) }).success,
+    ).toBe(true);
+    expect(queueQuery.safeParse({ before_id: "x" }).success).toBe(false);
     expect(queueQuery.safeParse({ limit: "50", kind: "clash", brain: "ornek-a" }).success).toBe(
       true,
     );

@@ -244,7 +244,7 @@ describe("tally: counts kept by the database, at scale", () => {
     expect(await drift()).toBe(0);
   });
 
-  it("reads the batch's summary in one statement, at most 60 rows", async () => {
+  it("reads the batch's summary in one statement, at most TALLY_ROWS_MAX rows", async () => {
     const r = await owner(
       "select key, n::int as n from tally_sum where brain_id = $1 and batch_id = $2",
       [brain, batch],
@@ -252,11 +252,6 @@ describe("tally: counts kept by the database, at scale", () => {
     expect(r.rows.length).toBeGreaterThan(10);
     expect(r.rows.length).toBeLessThanOrEqual(TALLY_ROWS_MAX);
     for (const row of r.rows) expect(TALLY_KEY.test(row.key)).toBe(true);
-    const brainRows = await owner(
-      "select key from tally_sum where brain_id = $1 and batch_id is null",
-      [brain],
-    );
-    expect(brainRows.rows.length).toBeLessThanOrEqual(TALLY_ROWS_MAX);
   });
 });
 

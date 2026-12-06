@@ -196,7 +196,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     // 0022. mirrored by record.summary: one line of 240 characters at most
     "CHECK ((char_length(summary) <= 240))",
     // 0023. a removed file has both its time and its change set, or neither
-    "CHECK (((removed_at IS NULL) = (removed_by IS NULL)))",
+    "CHECK (((removed_by IS NULL) OR (removed_at IS NOT NULL)))",
   ],
   // mirrored by the "level" type in tables.ts: 1 to 4. 0022: page_last is not before page, page_char is not below zero,
   // pii is a list

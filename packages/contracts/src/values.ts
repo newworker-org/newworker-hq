@@ -107,7 +107,6 @@ export const RECORD_STATES = [
  */
 export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired", "dismissed"] as const;
 
-/** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 /** How a file came: in one call, or in parts. */
 export const UPLOAD_HOWS = ["one_call", "parts"] as const;
 export const UPLOAD_STATES = ["sending", "kept", "seen", "refused", "aborted", "failed"] as const;
@@ -126,6 +125,7 @@ export const CHANGE_SET_STATES = [
 export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
 export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
 export const GOLD_CASE_STATES = ["active", "retired"] as const;
+/** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
@@ -631,8 +631,14 @@ export const TALLY_KEYS = [
   { scope: "batch", key: "upload:failed", counts: "files that failed on the way" },
   { scope: "batch", key: "pii", counts: "passages of the batch's files that hold personal data" },
 ] as const;
-/** The most rows one summary read returns: the keys above, each with the codes of one Brain's areas, types and kinds. */
-export const TALLY_ROWS_MAX = 60;
+/**
+ * The most rows the summary of ONE BATCH has: worked out from its key space (a test adds it up: the file keys, one for each
+ * record state, the facts, one for each kind of change and area, the spot checks, the uploads with one refusal for each reason
+ * code, and pii) with room to grow. It is about 80 today, never 60. A read of a whole Brain has no fixed cap: it holds two
+ * rows for each type (`group:*`) and one for each area and queue kind, so `GET groups` reads `group:%` by key range, and no
+ * handler reads a Brain's counts with a limit.
+ */
+export const TALLY_ROWS_MAX = 100;
 
 // ---------- 0022. Big files (contract PR 2, part 5) ----------
 // The limits come from Cloudflare's R2 page "Multipart objects" (read 6 Dec 2026): a part is at least 5 MiB except the last, every

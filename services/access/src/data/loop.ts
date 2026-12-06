@@ -270,8 +270,7 @@ export async function startFollowUps(
     const rows = await tx.query<{ id: string }>(
       `insert into task (brain_id, worker, kind, trigger, input, parent_id, state, budget_usd)
        values ($1, $2, $3, 'event', $4::jsonb, $5, 'queued', $6::numeric)
-       on conflict (parent_id, worker)
-         where trigger = 'event' and parent_id is not null and not (worker = 'parser' and input ? 'part') do nothing
+       on conflict (parent_id, worker) where trigger = 'event' and parent_id is not null do nothing
        returning id::text`,
       [
         input.parent.brainId,
