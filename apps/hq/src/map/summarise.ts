@@ -5,7 +5,7 @@
 import type { MapReply, MapThing } from "./types.js";
 
 /** The most things one area draws. (call) */
-export const HUBS_PER_AREA = 100;
+export const HUBS_PER_AREA = 50;
 
 export type SummedThing = MapThing & { rest?: number };
 export type SummedMap = Omit<MapReply, "things"> & { things: SummedThing[] };

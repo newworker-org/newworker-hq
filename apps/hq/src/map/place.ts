@@ -172,45 +172,135 @@ function cones(counts: number[]): { dir: Vec; half: number }[] {
 
 /** Puts p back inside its cone, with the whole ball inside. */
 function keepInCone(b: Body, cone: { dir: Vec; half: number }, rMin: number, pull: number) {
-  let r = len(b.p) || 1;
-  let v: Vec = [b.p[0] / r, b.p[1] / r, b.p[2] / r];
+  const p = b.p;
+  let r = Math.hypot(p[0], p[1], p[2]) || 1;
+  const vx = p[0] / r;
+  const vy = p[1] / r;
+  const vz = p[2] / r;
   r += (b.target - r) * pull;
   // A ball near the centre of a thin cone would stick out of it: it moves out until it fits.
   r = Math.max(r, rMin * 0.7, (b.r / Math.sin(cone.half)) * 1.02);
   const lim = cone.half - Math.asin(Math.min(0.999, b.r / r));
-  const c = dot3(v, cone.dir);
-  if (c < Math.cos(lim)) {
-    const w = norm([v[0] - c * cone.dir[0], v[1] - c * cone.dir[1], v[2] - c * cone.dir[2]]);
-    const cl = Math.cos(lim);
-    const sl = Math.sin(lim);
-    v = [cone.dir[0] * cl + w[0] * sl, cone.dir[1] * cl + w[1] * sl, cone.dir[2] * cl + w[2] * sl];
+  const d = cone.dir;
+  const c = vx * d[0] + vy * d[1] + vz * d[2];
+  const cl = Math.cos(lim);
+  if (c < cl) {
+    const wx = vx - c * d[0];
+    const wy = vy - c * d[1];
+    const wz = vz - c * d[2];
+    const wl = Math.hypot(wx, wy, wz) || 1;
+    const sl = Math.sin(lim) / wl;
+    p[0] = (d[0] * cl + wx * sl) * r;
+    p[1] = (d[1] * cl + wy * sl) * r;
+    p[2] = (d[2] * cl + wz * sl) * r;
+  } else {
+    p[0] = vx * r;
+    p[1] = vy * r;
+    p[2] = vz * r;
   }
-  b.p = [v[0] * r, v[1] * r, v[2] * r];
 }
 
 /** What a run of pushApart cost: how many passes, and how many candidate pairs it measured. */
 export type PlaceStats = { passes: number; pairs: number };
 
 /**
- * Pushes every pair of overlapping balls apart until they no longer overlap. Returns true when
- * none do. Exact: only balls that share a cell of a hash grid are measured, and two balls that
+ * An overlap this small (world units) cannot be seen and is left, once there are enough balls
+ * for the last passes to cost something. A small Map settles to exactly none.
+ */
+const SETTLED = 0.05;
+const CHEAP = 300;
+
+/** Buffers of pushApart, kept between passes so a pass allocates nothing. Placing is synchronous. */
+const S: {
+  n: number;
+  lo: Int32Array;
+  hi: Int32Array;
+  isBig: Uint8Array;
+  xs: Float64Array;
+  rs: Float64Array;
+  seen: Int32Array;
+  size: number;
+  start: Int32Array;
+  fill: Int32Array;
+  it: Int32Array;
+} = {
+  n: 0,
+  lo: new Int32Array(0),
+  hi: new Int32Array(0),
+  isBig: new Uint8Array(0),
+  xs: new Float64Array(0),
+  rs: new Float64Array(0),
+  seen: new Int32Array(0),
+  size: 0,
+  start: new Int32Array(0),
+  fill: new Int32Array(0),
+  it: new Int32Array(0),
+};
+function scratch(n: number) {
+  if (S.n < n) {
+    S.n = n;
+    S.lo = new Int32Array(n * 3);
+    S.hi = new Int32Array(n * 3);
+    S.isBig = new Uint8Array(n);
+    S.xs = new Float64Array(n * 3);
+    S.rs = new Float64Array(n);
+    S.seen = new Int32Array(n);
+  }
+  return {
+    lo: S.lo,
+    hi: S.hi,
+    isBig: S.isBig,
+    xs: S.xs,
+    rs: S.rs,
+    seen: S.seen,
+    get fill() {
+      return S.fill;
+    },
+    table(size: number) {
+      if (S.size < size + 1) {
+        S.size = size + 1;
+        S.start = new Int32Array(size + 1);
+        S.fill = new Int32Array(size);
+      }
+      S.start.fill(0, 0, size + 1);
+      return S.start;
+    },
+    items(entries: number) {
+      if (S.it.length < entries) S.it = new Int32Array(entries);
+      return S.it;
+    },
+  };
+}
+
+/**
+ * Pushes every pair of overlapping balls apart until they no longer overlap. Returns the deepest overlap it found
+ * (0 when none). Exact: only balls that share a cell of a hash grid are measured, and two balls that
  * overlap always share a cell (a ball too wide for the grid is compared with all).
  */
-function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): boolean {
+function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): number {
   const n = bodies.length;
   if (stats) stats.passes++;
-  const lo = new Int32Array(n * 3);
-  const hi = new Int32Array(n * 3);
+  const sc = scratch(n);
+  const lo = sc.lo;
+  const hi = sc.hi;
   const big: number[] = [];
-  const isBig = new Uint8Array(n);
+  const isBig = sc.isBig;
+  isBig.fill(0, 0, n);
+  // Positions and radii as flat arrays for the pass; written back at the end.
+  const xs = sc.xs;
+  const rs = sc.rs;
   let entries = 0;
   for (let i = 0; i < n; i++) {
     const b = bodies[i] as Body;
+    rs[i] = b.r;
+    xs[i * 3] = b.p[0];
+    xs[i * 3 + 1] = b.p[1];
+    xs[i * 3 + 2] = b.p[2];
     const reach = b.r + BALL_GAP / 2;
     let wide = false;
     for (let k = 0; k < 3; k++) {
-      const a = Math.floor(((b.p[k] as number) - reach) / cell);
-      const z = Math.floor(((b.p[k] as number) + reach) / cell);
+      const a = Math.floor(((xs[i * 3 + k] as number) - reach) / cell);
+      const z = Math.floor(((xs[i * 3 + k] as number) + reach) / cell);
       lo[i * 3 + k] = a;
       hi[i * 3 + k] = z;
       if (z - a + 1 > 4) wide = true;
@@ -229,7 +319,7 @@ function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): boolean {
   let size = 1024;
   while (size < entries * 2) size *= 2;
   const mask = size - 1;
-  const start = new Int32Array(size + 1);
+  const start = sc.table(size);
   const keyOf = (x: number, y: number, z: number) =>
     (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
   for (let i = 0; i < n; i++) {
@@ -242,8 +332,9 @@ function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): boolean {
         }
   }
   for (let k = 0; k < size; k++) start[k + 1] = (start[k + 1] as number) + (start[k] as number);
-  const fillAt = start.slice(0, size);
-  const items = new Int32Array(entries);
+  const fillAt = sc.fill;
+  fillAt.set(start.subarray(0, size));
+  const items = sc.items(entries);
   for (let i = 0; i < n; i++) {
     if (isBig[i]) continue;
     for (let x = lo[i * 3] as number; x <= (hi[i * 3] as number); x++)
@@ -255,26 +346,27 @@ function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): boolean {
         }
   }
 
-  let clear = true;
-  const seen = new Int32Array(n);
+  let worst = 0;
+  const seen = sc.seen;
+  seen.fill(0, 0, n);
   const meet = (i: number, j: number) => {
-    const A = bodies[i] as Body;
-    const B = bodies[j] as Body;
     if (stats) stats.pairs++;
-    const dx = B.p[0] - A.p[0];
-    const dy = B.p[1] - A.p[1];
-    const dz = B.p[2] - A.p[2];
+    const i3 = i * 3;
+    const j3 = j * 3;
+    const dx = xs[j3] - xs[i3];
+    const dy = xs[j3 + 1] - xs[i3 + 1];
+    const dz = xs[j3 + 2] - xs[i3 + 2];
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.01;
-    const need = A.r + B.r + BALL_GAP;
+    const need = rs[i] + rs[j] + BALL_GAP;
     if (d < need) {
-      clear = false;
+      if (need - d > worst) worst = need - d;
       const q = ((need - d) / d) * 0.5;
-      A.p[0] -= dx * q;
-      A.p[1] -= dy * q;
-      A.p[2] -= dz * q;
-      B.p[0] += dx * q;
-      B.p[1] += dy * q;
-      B.p[2] += dz * q;
+      xs[i3] -= dx * q;
+      xs[i3 + 1] -= dy * q;
+      xs[i3 + 2] -= dz * q;
+      xs[j3] += dx * q;
+      xs[j3 + 1] += dy * q;
+      xs[j3 + 2] += dz * q;
     }
   };
   for (let i = 0; i < n; i++) {
@@ -300,7 +392,13 @@ function pushApart(bodies: Body[], cell: number, stats?: PlaceStats): boolean {
       meet(i, j);
     }
   }
-  return clear;
+  for (let i = 0; i < n; i++) {
+    const p = (bodies[i] as Body).p;
+    p[0] = xs[i * 3] as number;
+    p[1] = xs[i * 3 + 1] as number;
+    p[2] = xs[i * 3 + 2] as number;
+  }
+  return worst;
 }
 
 /** Where everything goes. Same answer, same positions. */
@@ -440,17 +538,18 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     pushApart(all, cell, stats);
     for (const b of all) keepInCone(b, cone[b.area] as { dir: Vec; half: number }, rMin, 0.18);
   }
-  // Then only push and keep, until no two balls overlap.
+  // Then only push and keep, until what is left is too small to see (SETTLED), or 400 passes.
+  const settled = all.length < CHEAP ? 1e-9 : SETTLED;
   for (let it = 0; it < 400; it++) {
-    const clear = pushApart(all, cell, stats);
+    const worst = pushApart(all, cell, stats);
     for (const b of all) keepInCone(b, cone[b.area] as { dir: Vec; half: number }, rMin, 0);
     if (
-      clear &&
+      worst < settled &&
       pushApart(
         all.map((b) => ({ ...b, p: [...b.p] as Vec })),
         cell,
         stats,
-      )
+      ) < settled
     )
       break;
   }

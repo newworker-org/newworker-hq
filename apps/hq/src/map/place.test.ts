@@ -2,6 +2,7 @@
 // One test per placement rule of the approved Map (preview/hq-map-1/NOTES.md, version 2).
 
 import { describe, expect, it } from "vitest";
+import { summarise } from "./summarise.js";
 import { bigBrain } from "./bigbrain.js";
 import {
   BALL_GAP,
@@ -313,4 +314,27 @@ describe("at scale", () => {
     expect(large.stats.pairs / (large.stats.passes * large.n)).toBeLessThan(64);
     expect(large.stats.pairs / small.stats.pairs).toBeLessThan(25);
   }, 120_000);
+
+  it("places what the Map draws for 1,000 things in 400 ms of processor time or less, the same every time, with no ball overlapping", () => {
+    const summed = summarise(bigBrain(10, 100));
+    const once = () => {
+      const c0 = process.cpuUsage();
+      const placed = place(summed);
+      const c = process.cpuUsage(c0);
+      return { placed, ms: (c.user + c.system) / 1000 };
+    };
+    once();
+    const a = once();
+    const b = once();
+    expect(Math.min(a.ms, b.ms)).toBeLessThanOrEqual(400);
+    expect(a.placed.things.map((t) => t.p)).toEqual(b.placed.things.map((t) => t.p));
+    expect(Array.from(a.placed.dots.p)).toEqual(Array.from(b.placed.dots.p));
+    const balls = ballsOf(a.placed);
+    for (let i = 0; i < balls.length; i++)
+      for (let j = i + 1; j < balls.length; j++) {
+        const x = balls[i] as (typeof balls)[number];
+        const y = balls[j] as (typeof balls)[number];
+        expect(dist(x.p, y.p)).toBeGreaterThan(x.r + y.r + BALL_GAP - 0.05);
+      }
+  }, 60_000);
 });

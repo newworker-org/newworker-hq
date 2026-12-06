@@ -1,4 +1,4 @@
-// The Map of a large Brain: 3,000 things, each area drawing its top 100 and one rest ball.
+// The Map of a large Brain: 3,000 things, each area drawing its top 50 and one rest ball.
 // jsdom has no WebGL, so the drawing part is a stand-in, as in view.test.tsx.
 
 import { screen, waitFor, within } from "@testing-library/react";
@@ -7,7 +7,7 @@ import { open } from "../test/open.js";
 import type { MapEvents } from "./BrainMap.js";
 import { bigBrain } from "./bigbrain.js";
 import { place } from "./place.js";
-import { summarise } from "./summarise.js";
+import { HUBS_PER_AREA, summarise } from "./summarise.js";
 
 const drawn = vi.hoisted(() => ({ events: null as MapEvents | null, calls: [] as string[] }));
 
@@ -72,16 +72,16 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     expect(card.textContent).toContain("3.000 alt grup");
   });
 
-  it("lists at most 100 buttons in an open area, then one plain line for the rest", async () => {
+  it("lists at most 50 buttons in an open area, then one plain line for the rest", async () => {
     const { groups, user } = await openMap();
     await user.click(
       within(groups).getAllByRole("button", { name: /Örnek alan/ })[0] as HTMLElement,
     );
     const lists = within(groups).getAllByRole("list");
     const subs = lists[0] as HTMLElement;
-    expect(within(subs).getAllByRole("button").length).toBeLessThanOrEqual(100);
-    expect(within(subs).getAllByRole("button").length).toBe(100);
-    expect(within(subs).getByText("ve 200 alt grup daha")).toBeTruthy();
+    expect(within(subs).getAllByRole("button").length).toBeLessThanOrEqual(HUBS_PER_AREA);
+    expect(within(subs).getAllByRole("button").length).toBe(HUBS_PER_AREA);
+    expect(within(subs).getByText(`ve ${300 - HUBS_PER_AREA} alt grup daha`)).toBeTruthy();
     expect(within(subs).queryByRole("button", { name: /alt grup daha/ })).toBeNull();
   });
 
@@ -89,14 +89,14 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     const { user } = await openMap();
     const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];
     drawn.events?.select(rest.dot);
-    const card = await screen.findByRole("region", { name: "200 alt grup daha" });
-    expect(card.textContent).toContain("Bu alanda 200 alt grup daha var, toplam");
+    const card = await screen.findByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` });
+    expect(card.textContent).toContain(`Bu alanda ${300 - HUBS_PER_AREA} alt grup daha var, toplam`);
     expect(within(card).queryByRole("button", { name: "Aç" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Alanı göster" }));
     expect(drawn.calls.some((c) => c.startsWith("filter "))).toBe(true);
     await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "200 alt grup daha" })).toBeNull(),
+      expect(screen.queryByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` })).toBeNull(),
     );
   });
 });
