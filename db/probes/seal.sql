@@ -2395,6 +2395,19 @@ select set_config('hq.all_brains', 'off', true) as _;
 select pg_temp.same('p444 the indexes of the delta table exist',
   (select string_agg(indexname, ', ' order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'tally_delta'),
   'tally_delta_read');
+-- the erase (6 Dec review): the erase right deletes a Brain's facts first and its counts last, and no count is left behind
+savepoint probe_g5i;
+set local role hq_maint;
+delete from claim where brain_id = '00000000-0000-0000-0000-00000000000b' and id in ('00000000-0000-0000-0000-000000000442');
+delete from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000b';
+delete from tally where brain_id = '00000000-0000-0000-0000-00000000000b';
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p456 the erase right erases facts, then the counts, and leaves no delta, no count and no negative sum of the Brain',
+  (select count(*)::text from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000b') || ' ' || (select count(*)::text from tally where brain_id = '00000000-0000-0000-0000-00000000000b') || ' ' ||
+  (select count(*)::text from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000b'), '0 0 0');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_g5i;
 rollback to savepoint probe_g5c;
 
 -- 6h-5. part 5 (0022): drops, uploads, parts of an upload, page ranges, personal data, the batch summary
