@@ -137,7 +137,7 @@ describe("the tabs follow the scope", () => {
     await headingIs("Örnek Tekstil");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
     expect(banner().getByRole("button", { name: "Biz" }).getAttribute("aria-pressed")).toBe("true");
-    expect(bar().querySelector("[data-phase]")?.textContent).toBe("P3 Yükleniyor");
+    expect(bar().querySelector("[data-phase]")?.textContent).toBe("Yükleniyor");
     expect(screen.getByRole("button", { name: /Beyin seç/ })).toBeTruthy();
     await user.click(banner().getByRole("button", { name: "Onlar" }));
     expect(tabs()).toEqual(["Bugün", "Beyin"]);
@@ -166,7 +166,7 @@ describe("the tabs follow the scope", () => {
     await headingIs("Örnek Kimya");
     expect(tabs()).toEqual(["Bugün", "Beyinler", "Harita"]);
     const phase = bar().querySelector("[data-phase]") as HTMLElement;
-    expect(phase.textContent).toBe("P1 Görüşüldü");
+    expect(phase.textContent).toBe("Görüşüldü");
     expect(phase.querySelectorAll("i.border-data-1")).toHaveLength(2);
     expect(within(bar()).getByText("Dış Beyin")).toBeTruthy();
     expect(within(bar()).queryByRole("button", { name: /kopyala/ })).toBeNull();
@@ -185,7 +185,7 @@ describe("the tabs follow the scope", () => {
     await user.click(await screen.findByRole("option", { name: /Örnek Tekstil/ }));
     await headingIs("Örnek Tekstil");
     await user.click(banner().getByRole("link", { name: "Beyinler" }));
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(router.state.location.pathname).toBe("/brains");
   });
 
@@ -238,8 +238,8 @@ describe("the picker", () => {
     );
     expect(list.slice(-2)).toEqual(["Tüm Beyinler", "Yeni Beyin"]);
     // The groups are named by phase.
-    expect(screen.getByText("P3 Yükleniyor")).toBeTruthy();
-    expect(screen.getByText("P1 Görüşüldü")).toBeTruthy();
+    expect(screen.getByText("Yükleniyor")).toBeTruthy();
+    expect(screen.getByText("Görüşüldü")).toBeTruthy();
   });
 
   it("types to narrow the list, folding Turkish letters", async () => {
@@ -298,13 +298,13 @@ describe("the picker", () => {
     await user.keyboard("{Escape}");
     await user.click(trigger());
     await user.click(await screen.findByRole("option", { name: "Tüm Beyinler" }));
-    await headingIs("Brains");
+    await headingIs("Beyinler");
   });
 
   it("asks for the Brains only when it is opened", async () => {
     // Geçmiş asks for no list of Brains itself, so any ask for it is the picker's.
     const { user, count } = open("/live", replies);
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     expect(count("GET /api/brains")).toBe(0);
     await user.click(trigger());
     await screen.findByRole("listbox");
@@ -354,7 +354,7 @@ describe("Yeni Beyin", () => {
 
   it("opens the dialog from Brains, again after Esc, and leaves ?yeni=1 out of the address once it is closed", async () => {
     const { user, router } = open("/brains", replies);
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await yeni(user);
     expect(await screen.findByRole("dialog")).toBeTruthy();
     await user.keyboard("{Escape}");

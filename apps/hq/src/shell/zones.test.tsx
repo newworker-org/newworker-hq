@@ -23,7 +23,7 @@ const feed = (...steps: unknown[]) =>
 describe("the side zone", () => {
   it("at rest only a thin handle shows on the right edge, and nothing takes room", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(handle()).toBeTruthy();
     expect(side().getAttribute("aria-hidden")).toBe("true");
     expect(frame().getAttribute("data-panel")).toBe("closed");
@@ -31,7 +31,7 @@ describe("the side zone", () => {
 
   it("Sabit (the start): a press on the handle opens Sor as a column that takes its room", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await user.click(handle());
     expect(side().getAttribute("aria-hidden")).toBe("false");
     expect(side().getAttribute("data-mode")).toBe("pin");
@@ -43,7 +43,7 @@ describe("the side zone", () => {
   it("Gizli: a short rest on the handle slides it over the page; nothing moves; leaving takes it back", async () => {
     localStorage.setItem("hq.side", "tuck");
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(side().getAttribute("data-mode")).toBe("tuck");
     await user.hover(handle());
     // Not at once: the pointer must rest.
@@ -70,7 +70,7 @@ describe("the side zone", () => {
   it("a press on its pin makes it Sabit and keeps the choice; a press on Sabit tucks it again", async () => {
     localStorage.setItem("hq.side", "tuck");
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     // Tucked, an opened panel lies over the page and takes no room.
@@ -84,14 +84,14 @@ describe("the side zone", () => {
 
   it("under 760 px it is a sheet as wide as the screen", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await user.click(handle());
     expect(side().className).toContain("max-rail:w-screen");
   });
 
   it("the frame holds its edges: nothing of it can push the page out of place", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(frame().className).toContain("overflow-clip");
   });
 });
@@ -100,7 +100,7 @@ describe("the side zone, tucked and let in from the edge", () => {
   beforeEach(() => localStorage.setItem("hq.side", "tuck"));
   async function letIn() {
     const app = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await app.user.hover(handle());
     await waitFor(() => expect(side().getAttribute("aria-hidden")).toBe("false"), {
       timeout: 1000,
@@ -127,7 +127,7 @@ describe("the side zone, tucked and let in from the edge", () => {
 
   it("the handle is a 4 px column in the row, not a strip laid over the page", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(handle().className).toContain("w-1");
     expect(handle().className).toContain("flex-none");
     expect(handle().className).not.toContain("fixed");
@@ -135,7 +135,7 @@ describe("the side zone, tucked and let in from the edge", () => {
 
   it("a tap on a touch screen only opens it: Sabit is not saved", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const tap = new MouseEvent("click", { bubbles: true });
     Object.defineProperty(tap, "pointerType", { value: "touch" });
     fireEvent(handle(), tap);
@@ -155,7 +155,7 @@ describe("the side zone, tucked and let in from the edge", () => {
     HTMLElement.prototype.animate = animate as never;
     try {
       const { user } = open("/brains");
-      await headingIs("Brains");
+      await headingIs("Beyinler");
       await user.keyboard(",");
       const spacer = () => document.querySelector("[data-spacer]") as HTMLElement;
       expect(side().getAttribute("aria-hidden")).toBe("false");
@@ -209,7 +209,7 @@ describe("the deck", () => {
 
   async function peek() {
     const app = open("/brains", feed(...many));
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await within(strip()).findByText("Denetçi", { selector: "[data-newest] span" });
     await app.user.hover(strip());
     await waitFor(
@@ -250,7 +250,7 @@ describe("the deck", () => {
       sample.step(5, { task_id: t(2), worker: "checker", verb: "checked", state: "blocked" }),
     ];
     const app = open("/brains", feed(...steps));
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await within(strip()).findByText("Denetçi", { selector: "[data-newest] span" });
     await app.user.hover(strip());
     await waitFor(
@@ -286,7 +286,7 @@ describe("the deck", () => {
 
   it("a quiet Sorunlar says so in one line", async () => {
     const app = open("/brains", feed(sample.step(1)));
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await within(strip()).findByText("Model denemesi", { selector: "[data-newest] span" });
     await app.user.hover(strip());
     await waitFor(

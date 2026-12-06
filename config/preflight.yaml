@@ -1,0 +1,78 @@
+# The preflight of the Ekle panel (task B2bB). What the screen counts before anything is sent.
+# The screen carries a copy of this file in apps/hq/src/upload/rates.ts, and a test holds the copy to the file.
+# The service still refuses for real, and its answer wins: these are the screen's estimate.
+
+# Endings of files the reader does not take. The reader decides by the bytes, not by the name
+# (services/record/src/record_service/reader/detect.py and reader/core.py): an old Office file, an RTF file,
+# a zip it was not given opened, and any binary it cannot tell are "a kind we do not read" (reason: unsupported).
+# This list is the names of those kinds, so the screen can say it before the file is sent. A name that is
+# not here is sent: a text file with any other ending is read as plain text. A ZIP is opened in the browser,
+# so ".zip" is not listed. A picture (.png, .jpg ...) is sent: the reader keeps it and says it needs
+# text recognition, so it is not listed either.
+not_read:
+  - doc
+  - xls
+  - ppt
+  - rtf
+  - odt
+  - ods
+  - odp
+  - pages
+  - numbers
+  - key
+  - exe
+  - dll
+  - bin
+  - iso
+  - dmg
+  - msi
+  - 7z
+  - rar
+  - tar
+  - gz
+  - tgz
+  - bz2
+  - xz
+  - mp3
+  - wav
+  - m4a
+  - mp4
+  - mov
+  - avi
+  - mkv
+  - psd
+  - ai
+  - sketch
+  - dwg
+  - db
+  - sqlite
+
+# Bytes in one page, by kind of file. Used when a file's own page count is not found (a PDF whose page tree is
+# hidden, a spreadsheet, a text file). FIRST NUMBERS for P1 to replace.
+# pdf: 4300 was measured on 6 Dec 2026 from the PDFs that P0's generator writes (pnpm archive:make --size ci,
+# services/record/tools/ornek_archive/): 322,815 B over 75 pages.
+# text: 3000 is a page of plain text, about 3,000 characters (a typed page). It is NOT measured. The first
+# measure (450, from 5,868 B over 14 "pages") was wrong: the generator gives every small text file one page, so
+# that figure counted files, not pages, and made 78 MB of small text files 183,000 pages.
+# docx, pptx and xlsx: from 5, 2 and 7 generated files that also count one page each, so they share that doubt.
+# A Word or PowerPoint file says its pages itself (docProps/app.xml), so these are a last fallback.
+bytes_per_page:
+  pdf: 4300
+  docx: 2500
+  pptx: 1500
+  xlsx: 2500
+  text: 3000
+
+# What a page costs in time and in dollars. NOT MEASURED: they stay null until P1 measures them on staging,
+# and while one is null the screen shows no line that needs it. Never fill them in by guessing.
+# measured_on is a date (YYYY-MM-DD) and source says where the number came from.
+seconds_per_page:
+  value: null
+  measured_on: null
+  source: null
+usd_per_page:
+  value: null
+  measured_on: null
+  source: null
+# How many files are read at once. The time is pages times seconds over this many readers.
+readers: 3

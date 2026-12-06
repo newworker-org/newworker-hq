@@ -532,7 +532,17 @@ export function roundTests() {
            values ($1, 'ornek-loose', 'research', 'hand', 'running', 1) returning id::text`,
           [brain],
         );
-        fake.waitsMs = 60;
+        // Every call that is let through stays on its way until the round's fourth call has been refused,
+        // so the holds of the others are all in while it is decided, whatever order they reserve in.
+        // A wait of fixed length made the test depend on how fast the runner reserved: on a slow
+        // one the first call was done and its hold returned before the third reserved, and all four fit.
+        // The safety limit (3 s) is shorter than the test's own timeout (5 s), so it can fire first:
+        // with no refusal the calls go, four pass, and the assertions below fail with their own words.
+        let openGate!: () => void;
+        const gate = new Promise<void>((r) => {
+          openGate = r;
+        });
+        fake.during = () => Promise.race([gate, new Promise<void>((r) => setTimeout(r, 3_000))]);
         const m = createModel({
           data,
           provider: fake,
@@ -541,13 +551,18 @@ export function roundTests() {
           log: (l) => logs.push(l),
         });
         const callAs = (id: string, worker: string) =>
-          m.ask({
-            job: CARD_JOB,
-            task: { id, brainId: brain, worker },
-            target: "ornek:call",
-            messages: [{ role: "user", content: "Örnek." }],
-            maxTokens: 1000,
-          });
+          m
+            .ask({
+              job: CARD_JOB,
+              task: { id, brainId: brain, worker },
+              target: "ornek:call",
+              messages: [{ role: "user", content: "Örnek." }],
+              maxTokens: 1000,
+            })
+            .then((o) => {
+              if (!o.ok) openGate();
+              return o;
+            });
         const out = await Promise.all([
           callAs(root, "research-plan"),
           callAs(fetcher, "fetcher"),
@@ -571,7 +586,7 @@ export function roundTests() {
         );
         expect(items).toHaveLength(1);
         // A second refusal, from another task of the round, adds no second item.
-        fake.waitsMs = 0;
+        fake.during = null;
         // Everything the round may spend is held now: the next call, from any task, is refused.
         await owner("update task set held_usd = 0.0025 where id = $1", [fetcher]);
         const second = await child(brain, root, "fetcher");

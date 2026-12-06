@@ -109,7 +109,7 @@ describe("the a2 answer of the 3b smoke", () => {
 
   it("the screen shows it clean", async () => {
     open("/brains?ask=smoke-a2&open=1");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
     await waitFor(() => expect(side().querySelector('[data-source="smoke-a2"]')).toBeTruthy());
     const panel = within(side());
@@ -137,7 +137,7 @@ describe("the a3 answer of the 3b smoke: nothing found", () => {
   it("has no check mark and no 'found': it says 4 adımda baktı, and the steps still open", async () => {
     expect(parts(smokeA3().answer)).toEqual({ bilinen: [], yorum: [], notKnown: true });
     const { user } = open("/brains?ask=smoke-a3&open=1");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const side = () => document.querySelector("aside[aria-label='Yan panel']") as HTMLElement;
     await waitFor(() => expect(side().querySelector('[data-source="smoke-a3"]')).toBeTruthy());
     const status = await within(side()).findByRole("button", { name: "4 adımda baktı · 4,5 sn" });

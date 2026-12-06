@@ -32,7 +32,7 @@ const panelAt = (name: string) => `/brains?ask=${name}&open=1`;
 /** Opens a page with the panel open on a recording, and waits for the panel's field. */
 async function inPanel(name: string) {
   const app = open(panelAt(name));
-  await headingIs("Brains");
+  await headingIs("Beyinler");
   await waitFor(() => expect(side().getAttribute("aria-hidden")).toBe("false"));
   // The recording loads by import() a moment after the first draw.
   await waitFor(() => expect(side().querySelector(`[data-source="${name}"]`)).toBeTruthy());
@@ -142,7 +142,7 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     const { user } = await inPanel("turns-3");
     await user.click(within(side()).getAllByRole("button", { name: "Kaynak 1" })[0] as HTMLElement);
     expect(within(side()).getByText("Kaynak 1 · kontrol edildi")).toBeTruthy();
-    expect(within(side()).getByRole("button", { name: /geri/ }).textContent).toContain("← Konuşma");
+    expect(within(side()).getByRole("button", { name: /Geri/ }).textContent).toContain("← Konuşma");
     await user.keyboard("{Backspace}");
     expect(within(side()).getByRole("textbox", { name: "Beyin'e sor" })).toBeTruthy();
   });
@@ -545,7 +545,7 @@ describe("one conversation in two sizes", () => {
 
   it("`g` `s` goes to the Ask page; `,` there moves the cursor into the page's field", async () => {
     const { user, router } = open("/brains?ask=turns-3");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await user.keyboard("gs");
     await waitFor(() => expect(router.state.location.pathname).toBe("/ask"));
     await user.keyboard(",");
@@ -596,7 +596,7 @@ describe("one conversation in two sizes", () => {
 
   it("the rail button stands only on the Ask page", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(
       within(screen.getByRole("banner")).queryByRole("button", { name: "Sorular" }),
     ).toBeNull();

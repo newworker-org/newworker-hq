@@ -276,13 +276,13 @@ describe("the source", () => {
     );
   }
 
-  it("lets only the Ekle panel and the Brain place use the shared yellow square (upload/Alive)", () => {
+  it("lets only the Ekle panel, the Brain place and the review head use the shared yellow square (upload/Alive)", () => {
     const users = linesWith(
       /from\s+["'][^"']*upload\/Alive(\.js)?["']|from\s+["']\.\/Alive(\.js)?["']/,
     )
       .map((at) => at.replace(/:\d+$/, ""))
       .sort();
-    expect(users).toEqual(["places/Brain.tsx", "upload/EklePanel.tsx"]);
+    expect(users).toEqual(["places/Brain.tsx", "review/Review.tsx", "upload/EklePanel.tsx"]);
   });
 
   it("never changes the case of text, by CSS or by code", () => {
@@ -315,7 +315,7 @@ describe("the source", () => {
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",
       // Bekleyen (B8B): the mark of a line that waits for a person, the one square (waiting/Item.tsx NeedsMark).
-      "waiting/Item.tsx:19",
+      "waiting/Item.tsx:20",
     ]);
   });
 

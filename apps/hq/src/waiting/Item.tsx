@@ -9,6 +9,7 @@ import { claimQuery, clashGroupQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
+import { TRUST_WORD } from "../ui/wordlist.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
@@ -22,12 +23,6 @@ export function NeedsMark() {
 /** An item is a waiting fact when it is kind approve and it points at a claim (not at a change set). */
 export const isFactItem = (line: QueueLine): boolean =>
   line.kind === "approve" && line.points_at?.type === "claim";
-
-const TRUST: Record<string, string> = {
-  draft: "Taslak",
-  checked: "Denetlendi",
-  confirmed: "Onaylı",
-};
 
 const dayWord = (day: string) => `${trDay(day)} ${day.slice(0, 4)}`;
 
@@ -55,7 +50,7 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
     <div className="grid gap-2">
       <p className="line-clamp-3 leading-normal">{claim.body}</p>
       <p className="num text-grey-5">
-        {TRUST[claim.trust]}
+        {TRUST_WORD[claim.trust]}
         {when && ` · ${when}`}
       </p>
       {claim.quote && (

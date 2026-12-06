@@ -31,7 +31,7 @@ A card may have a `rubric` (contract PR 2, migration 0023): `{ pass: 0..1, items
 
 ## The loop
 
-1. Take the next due task (`for update skip locked`), set a lease.
+1. Take the next due task (`for update skip locked`), set a lease. A card with no job (code only: the Matcher, the change-set applier) runs when no model key is set (contract PR 3). Only a task whose card names a job waits for the key.
 2. Load the card version that is `current`. If the worker is paused (`worker_switch`), put the task back and stop. The record service may read the switch and the current card of its own two workers for this.
 3. Build the request: the card's instructions (cached), the task's ids turned into content, the tools the card allows.
 4. Call the model through the money wrapper. Each reply and each tool call is a `run_step`.
@@ -53,6 +53,7 @@ A `dry_run` task does all of this, but writes no claims and no verdicts and star
 - It never fetches the web itself. A worker asks for an address, the record service fetches it (read only, a task for its worker `fetcher`), keeps the page as a record and flags text that addresses an AI. The worker then reads the stored record. No tool takes a free address to send anything to.
 - It stops at the first of: its budget, three tool errors in a row, nothing new since its last run.
 - What it is unsure of becomes a gap or a queue item, never a confident claim.
+- Checked identifiers are masked before any model call and put back after (`events.md`, "Personal data and the model").
 
 ## The workers
 
@@ -93,6 +94,7 @@ All run in the access service's loop. Each has a card in `workers/` (version 1 i
 | `research-close` | plan, job `plan` | Ends a round: fills the card, picks the sector pack (`brain.pack`), proposes groups (`brain_type` in `proposed`, a `proposal` item), and asks `reporter` for the first edition and the prospect's edition |
 | `reporter` | report, job `report` | Writes a report of a Brain, a group, a thing or, since contract PR 2, one drop (scope `batch`, its key the batch's id; map then reduce: a sum for each group, then a sum of the sums; task B2b; `data.md`, "Big files") (`data.md`, "Reports and outputs"). Writes every fact it saw into `report_claim`, with `used` for those it cited, and drops a line with no fact. Rewrites when 20 new live bilgi land in its scope, or on a person's ask. For the prospect's edition (`room = true`) it is given only facts a share link may already read, and writes no `people` line. It proposes: the room edition is frozen only after a person approves it in Bekleyen |
 | `debriefer` | meet, job `meet` | Reads a meeting (a typed record of kind `meeting`, or a `transcript` file) and writes `need`, `ask`, `promise`, `objection`, `decision` with their passages, as `proposed`, with one `approve` item |
+| `duzeltici` | brain, job `fix` | Since contract PR 3 (built by B10B). Starts on a person's words (`POST changes`, kept as a typed note record). Reads the facts that the person's names and words reach, and proposes a `fix` change set: for each fact it leaves it, retires it, or replaces it with a new fact that has its proof. Its new facts are written only as `proposed`, with one `approve` item in Bekleyen (`data.md`, "Change sets"). It never changes a fact in place. At most 2 fixes are being prepared for a Brain at once, and 20 are started in a day (24 hours), from `config/duzeltici.yaml`. Its card's budget: usd 1, 5,400 seconds. |
 | `deck` | report, job `report` | When a round was started with `make_deck`: writes the HTML of a deck from the Brain's facts and the report. The access service draws it to a PDF (Cloudflare Browser Run, once called Browser Rendering: its `/pdf` action takes HTML through a Worker binding) and keeps it under `brains/<brain id>/out/<output id>.pdf`, with an `output` row and its `output_claim` rows. A person approves it in Bekleyen before it is shared |
 
 **Search is a priced tool in the access service.** A search goes through the money wrapper like a model call: a `found` step with the provider's price in `cost_usd`, inside the four caps (`events.md`). The worker asks, the wrapper searches, and the result list is kept as a `record` of kind `web`, origin `lookup`: the query is its title and the results are its text, so every search made is on file. No worker takes a free address to send anything to.

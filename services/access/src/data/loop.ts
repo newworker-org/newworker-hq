@@ -324,3 +324,32 @@ export async function startFollowUps(
   }
   return round;
 }
+
+/**
+ * The oldest due task of these workers (the ones that call a model) in each Brain, or none: the tasks a "waiting"
+ * note is written on, one for each Brain (src/work/loop.ts, waitNotes). Reads only; nothing is taken. Served by task_due.
+ */
+export async function dueModelTask(
+  tx: Tx,
+  workers: string[],
+): Promise<{ id: string; worker: string; brainId: string }[]> {
+  if (workers.length === 0) return [];
+  return tx.query<{ id: string; worker: string; brainId: string }>(
+    `select distinct on (brain_id) id::text, worker, brain_id::text as "brainId" from task
+      where state = 'queued' and wake_at <= now() and worker = any($1::text[])
+      order by brain_id, wake_at, id`,
+    [workers],
+  );
+}
+
+/** The worker and Brain of one task, or null when there is no such task. */
+export async function taskWorker(
+  tx: Tx,
+  id: string,
+): Promise<{ worker: string; brainId: string } | null> {
+  const rows = await tx.query<{ worker: string; brainId: string }>(
+    'select worker, brain_id::text as "brainId" from task where id = $1::uuid',
+    [id],
+  );
+  return rows[0] ?? null;
+}

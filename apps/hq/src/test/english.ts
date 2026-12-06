@@ -1,0 +1,70 @@
+// Words that never belong on our screen. A screen is plain Turkish; any of these in it is a miss.
+// "Mar" and "May" are left out on purpose: they are Turkish months too.
+
+export const ENGLISH = [
+  "Brain",
+  "Brains",
+  "Claim",
+  "Claims",
+  "Gap",
+  "Gaps",
+  "Sector",
+  "Name",
+  "Company",
+  "Create",
+  "Creating",
+  "Optional",
+  "Close",
+  "Kind",
+  "Live",
+  "Time",
+  "Worker",
+  "Step",
+  "Cost",
+  "Found",
+  "Customers",
+  "Prospects",
+  "Targets",
+  "Meeting",
+  "Market",
+  "Relationships",
+  "Offers",
+  "Delivery",
+  "Catalogue",
+  "Money",
+  "Lessons",
+  "Partners",
+  "Suppliers",
+  "Funders",
+  "Authorities",
+  "Parser",
+  "Reader",
+  "Queued",
+  "Skipped",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+  "Jan",
+  "Feb",
+  "Apr",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+const PATTERNS = ENGLISH.map(
+  (word) => [word, new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "iu")] as const,
+);
+
+/** The English words of the list that stand in the text, whole and in any case. */
+export function englishIn(text: string): string[] {
+  return PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([word]) => word);
+}
