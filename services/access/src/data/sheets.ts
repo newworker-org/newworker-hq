@@ -446,7 +446,8 @@ export function passagesReadSql(
   const params: unknown[] = [brainId, id, v.level, v.sections];
   const past = after === null ? "" : passagesAfter(after, params);
   const text = `select y.id, y.page, y.start_char, y.page_last, y.body, y.len, y.run, y.pii
-       from (select x.*, sum(x.len) over (order by x.page nulls last, x.start_char nulls last, x.id) as run
+       from (select x.*, sum(x.len) over (order by x.page nulls last, x.start_char nulls last, x.id) as run,
+                    row_number() over (order by x.page nulls last, x.start_char nulls last, x.id) as rn
                from (select p.id::text, p.page, p.start_char, p.page_last, p.body, p.pii,
                             char_length(p.body) as len
                        from passage p
@@ -455,7 +456,7 @@ export function passagesReadSql(
                         ${past}
                       order by p.page nulls last, p.start_char nulls last, p.id
                       limit ${limit + 1}) x) y
-      where y.run - y.len <= ${RECORD_SHEET_CHARS}
+      where (y.run - y.len <= ${RECORD_SHEET_CHARS} or y.rn = 2)
       order by y.page nulls last, y.start_char nulls last, y.id`;
   return { text, params };
 }

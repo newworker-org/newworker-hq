@@ -262,6 +262,27 @@ describe("a source's text, paged", () => {
     expect(rest.next).toBeNull();
   });
 
+  it("a first passage longer than the bound is sent alone, and the cursor points past it", async () => {
+    const brain = await made();
+    const rec = await record(brain.id);
+    await asOwner(
+      `insert into passage (brain_id, record_id, page, start_char, body, sensitivity)
+       select $1, $2, 1, g * 1000000, case g when 0 then repeat('ö', $3::int) else 'Örnek sonraki ' || g end, 1
+         from generate_series(0, 2) g`,
+      [brain.id, rec, RECORD_SHEET_CHARS + 1],
+      true,
+    );
+    await seen(brain.id, rec);
+    const { record: got } = recordSheet.parse((await get(brain.slug, `records/${rec}`)).json);
+    expect(got.pages.reduce((k, p) => k + p.text.split("\n\n").length, 0)).toBe(1);
+    expect(got.pages_next).toBeTruthy();
+    const rest = recordPagesReply.parse(
+      (await get(brain.slug, `records/${rec}/pages?after=${got.pages_next}`)).json,
+    );
+    expect(rest.pages.map((x) => x.text).join("\n\n")).toBe("Örnek sonraki 1\n\nÖrnek sonraki 2");
+    expect(rest.next).toBeNull();
+  });
+
   it("a bad cursor or a bad limit is 400; a record the asker may not open is 404", async () => {
     const brain = await made();
     const rec = await record(brain.id);
