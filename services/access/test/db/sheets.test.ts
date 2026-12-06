@@ -129,7 +129,13 @@ async function record(brainId: string, o: { removed?: boolean; level?: number } 
 async function passage(
   brainId: string,
   recordId: string,
-  o: { page?: number | null; body?: string; level?: number; start?: number } = {},
+  o: {
+    page?: number | null;
+    body?: string;
+    level?: number;
+    start?: number;
+    pii?: { kind: string; start: number; end: number }[];
+  } = {},
 ) {
   const rows = await asOwner<{ id: string }>(
     `insert into passage (brain_id, record_id, page, start_char, body, context, sensitivity)
@@ -138,11 +144,12 @@ async function passage(
     true,
   );
   const id = rows[0]?.id ?? "";
-  // A passage takes its record's level; a name or number inside it (pii) lifts it to 3.
-  if ((o.level ?? 1) >= 3) {
+  // A passage takes its record's level; a number inside it (pii) lifts it to 3.
+  const spans = o.pii ?? ((o.level ?? 1) >= 3 ? [{ kind: "phone", start: 0, end: 5 }] : null);
+  if (spans !== null) {
     await asOwner(
-      'update passage set pii = \'[{"kind":"name"}]\'::jsonb where id = $1',
-      [id],
+      "update passage set pii = $2::jsonb where id = $1",
+      [id, JSON.stringify(spans)],
       true,
     );
   }
@@ -534,6 +541,120 @@ describe("POST claims/:id/replace", () => {
       true,
     );
     expect(live[0]?.n).toBe(1);
+  });
+});
+
+describe("who wrote the fact, what it replaced, what it is about, and personal data", () => {
+  const view = (level: number) => ({ level, sections: ["B"] });
+
+  it("a hand fix reads as hand, replaces the old one, and the old one says who replaced it (the newest)", async () => {
+    const brain = await made();
+    const t = await thing(brain.id, "Örnek Konu");
+    const old = await claim(brain.id, { about: t, origin: "import" });
+    const first = replaceReply.parse(
+      (await replace(brain.slug, old, { body: "Örnek ilk düzeltme." })).json,
+    ).claim.id;
+    const second = replaceReply.parse(
+      (await replace(brain.slug, first, { body: "Örnek ikinci düzeltme." })).json,
+    ).claim.id;
+    const fresh = claimSheet.parse((await get(brain.slug, `claims/${first}`)).json).claim;
+    expect(fresh).toMatchObject({ origin: "hand", replaces: old, replaced_by: second });
+    const oldest = claimSheet.parse((await get(brain.slug, `claims/${old}`)).json).claim;
+    expect(oldest).toMatchObject({ origin: "import", replaces: null, replaced_by: first });
+    const newest = claimSheet.parse((await get(brain.slug, `claims/${second}`)).json).claim;
+    expect(newest).toMatchObject({ replaces: first, replaced_by: null });
+    // Two fixes of the same fact are not possible through the API; make a second newer one by hand.
+    const later = await claim(brain.id, { about: t, origin: "hand" });
+    await asOwner("update claim set replaces = $2 where id = $1", [later, old], true);
+    const pick = claimSheet.parse((await get(brain.slug, `claims/${old}`)).json).claim;
+    expect(pick.replaced_by).toBe(later);
+  });
+
+  it("replaces and replaced_by are null when the other fact is above the asker's level", async () => {
+    const brain = await made();
+    const low = await claim(brain.id);
+    const high = await claim(brain.id, { level: 4 });
+    await asOwner("update claim set replaces = $2 where id = $1", [high, low], true);
+    const lowRead = await h.data.sheets.claim(brain.slug, low, view(3));
+    expect(lowRead?.claim.replaced_by).toBeNull();
+    expect((await h.data.sheets.claim(brain.slug, low, view(4)))?.claim.replaced_by).toBe(high);
+    const mid = await claim(brain.id);
+    const above = await claim(brain.id, { level: 4 });
+    await asOwner("update claim set replaces = $2 where id = $1", [mid, above], true);
+    expect((await h.data.sheets.claim(brain.slug, mid, view(3)))?.claim.replaces).toBeNull();
+    expect((await h.data.sheets.claim(brain.slug, mid, view(4)))?.claim.replaces).toBe(above);
+  });
+
+  it("about names the thing, and is null for no thing or a thing the asker may not see", async () => {
+    const brain = await made();
+    const t = await thing(brain.id, "Örnek Konu");
+    const person = await thing(brain.id, "Örnek Rol", { kind: "role" });
+    const secret = await thing(brain.id, "Örnek Başka Alan", { section: "P" });
+    const about = await claim(brain.id, { about: t });
+    const none = await claim(brain.id);
+    const aboutPerson = await claim(brain.id, { about: person });
+    const sheet = async (id: string, level = 4) => {
+      const got = await h.data.sheets.claim(brain.slug, id, view(level));
+      return claimSheet.parse(got).claim;
+    };
+    expect((await sheet(about)).about).toEqual({ id: t, name: "Örnek Konu" });
+    expect((await sheet(none)).about).toBeNull();
+    expect((await sheet(aboutPerson)).about).toEqual({ id: person, name: "Örnek Rol" });
+    // A thing in an area the asker does not see is not named, though the fact itself may be read.
+    const aboutOther = await claim(brain.id, { about: secret });
+    expect((await sheet(aboutOther)).about).toBeNull();
+    const wide = await h.data.sheets.claim(brain.slug, aboutOther, {
+      level: 4,
+      sections: ["B", "P"],
+    });
+    expect(claimSheet.parse(wide).claim.about).toEqual({ id: secret, name: "Örnek Başka Alan" });
+  });
+
+  it("the passage of a fact carries its spans; the source page carries them shifted by code points", async () => {
+    const brain = await made();
+    const rec = await record(brain.id);
+    // The first passage holds a letter outside the Basic Multilingual Plane (two code units, one code point).
+    const first = "😀 Örnek ad ve 0528 123 45 67 burada.";
+    const second = "Ara: 0528 765 43 21 son.";
+    const p1 = await passage(brain.id, rec, {
+      page: 1,
+      start: 0,
+      body: first,
+      pii: [{ kind: "phone", start: 14, end: 28 }],
+    });
+    const p2 = await passage(brain.id, rec, {
+      page: 1,
+      start: 100,
+      body: second,
+      pii: [{ kind: "phone", start: 5, end: 19 }],
+    });
+    const c = await claim(brain.id, { record: rec, passage: p2, quote: "Örnek" });
+    const plain = await claim(brain.id, { record: rec, passage: p1, quote: "Örnek" });
+    const got = claimSheet.parse((await get(brain.slug, `claims/${c}`)).json).claim;
+    expect(got.passage?.pii).toEqual([{ kind: "phone", start: 5, end: 19 }]);
+    expect(plain).not.toBe("");
+    const sheet = recordSheet.parse((await get(brain.slug, `records/${rec}`)).json).record;
+    const page = sheet.pages[0];
+    expect(page?.text).toBe(`${first}\n\n${second}`);
+    const before = Array.from(`${first}\n\n`).length;
+    expect(before).toBe(first.length + 2 - 1); // the emoji is one code point, two code units
+    expect(page?.pii).toEqual([
+      { kind: "phone", start: 14, end: 28 },
+      { kind: "phone", start: before + 5, end: before + 19 },
+    ]);
+    const text = Array.from(page?.text ?? "");
+    expect(text.slice(before + 5, before + 19).join("")).toBe("0528 765 43 21");
+  });
+
+  it("leaves pii out when there is no span", async () => {
+    const brain = await made();
+    const rec = await record(brain.id);
+    const p = await passage(brain.id, rec, { body: "Örnek düz metin." });
+    const c = await claim(brain.id, { record: rec, passage: p, quote: "Örnek" });
+    const got = claimSheet.parse((await get(brain.slug, `claims/${c}`)).json).claim;
+    expect(got.passage).not.toHaveProperty("pii");
+    const sheet = recordSheet.parse((await get(brain.slug, `records/${rec}`)).json).record;
+    expect(sheet.pages[0]).not.toHaveProperty("pii");
   });
 });
 
