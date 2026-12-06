@@ -213,7 +213,7 @@ import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
-import { storageUsed } from "./storage.js";
+import { roomFor, storageUsed } from "./storage.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
@@ -474,6 +474,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => seenBefore(tx, brainId, sha256)),
 
     keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
+    /** keepFile under the Brain's storage lock: `full` when the file no longer fits (a file the Brain has is still `seen`). */
+    keepFileWithin: (file: KeptFile, allowance: number) =>
+      work(pool, async (tx) => {
+        if (!(await roomFor(tx, file.brainId, file.bytes, allowance))) {
+          if ((await seenBefore(tx, file.brainId, file.sha256)) === null) return { full: true as const };
+        }
+        return keepFile(tx, file);
+      }),
     batchFiles: (brainId: string, batchId: string) =>
       work(pool, (tx) => batchFiles(tx, brainId, batchId)),
     // ---------- drops and uploads (api.md, "Drops and uploads") ----------
@@ -511,6 +519,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => up.seenAtFinish(tx, brainId, uploadId, recordId)),
     keepFinished: (brainId: string, uploadId: string, fileDate: Date | null) =>
       work(pool, (tx) => up.keepFinished(tx, brainId, uploadId, fileDate)),
+    /** keepFinished under the Brain's storage lock: `full` when the file no longer fits; nothing is written then. */
+    keepFinishedWithin: (brainId: string, uploadId: string, fileDate: Date | null, allowance: number) =>
+      work(pool, async (tx) => {
+        const own = await inBrain(tx, brainId, () =>
+          tx.query<{ bytes: string }>(
+            "select bytes::text from upload where brain_id = $1 and id = $2",
+            [brainId, uploadId],
+          ),
+        );
+        if (own[0] !== undefined && !(await roomFor(tx, brainId, Number(own[0].bytes), allowance)))
+          return { full: true as const };
+        return up.keepFinished(tx, brainId, uploadId, fileDate);
+      }),
     recordState: (brainId: string, recordId: string) =>
       work(pool, (tx) => up.recordState(tx, brainId, recordId)),
     abortUpload: (brainId: string, uploadId: string) =>

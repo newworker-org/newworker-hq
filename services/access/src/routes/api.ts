@@ -474,7 +474,8 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (!fileDate)
       platform.log(`upload: no usable date for "${name}" in Brain ${brain.slug}, left empty`);
     const kept = await data
-      .keepFile({
+      .keepFileWithin(
+        {
         brainId: brain.id,
         name,
         path: path === "" ? null : path,
@@ -487,13 +488,17 @@ export function apiRoutes(platform: Platform, data: Data) {
         createdBy: madeBy,
         upload: { lastModified },
         ...(replaces === undefined ? {} : { replaces }),
-      })
+        },
+        STORAGE_ALLOWANCE_BYTES,
+      )
       .catch((cause: unknown) => {
         // The old file stopped being replaceable between the check and the keep: nothing was kept.
         if (cause instanceof ChangeRefusal) return null;
         throw cause;
       });
     if (kept === null) return badRequest(c);
+    // Two files at the same moment: the check above passed for both, the locked one in the keep did not.
+    if ("full" in kept) return c.json({ error: "storage_full" }, 409);
     if (!kept.kept) return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     return c.json(uploadReply.parse({ id: kept.recordId, state: "received" }), 201);
   });
@@ -749,6 +754,13 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.seenAtFinish(brain.id, upload.id, same);
       return c.json(uploadFinishReply.parse({ skipped: "seen", record_id: same }), 200);
     }
+    // Full already: the parts are thrown away and nothing is joined (the keep below checks again under the lock).
+    const full = async () => {
+      await platform.files.abortParts(upload.storage_key ?? "", upload.r2_upload_id ?? "").catch(() => {});
+      await data.abortUpload(brain.id, upload.id);
+      return c.json({ error: "storage_full" }, 409);
+    };
+    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES) return full();
     try {
       await platform.files.finishParts(
         upload.storage_key,
@@ -763,7 +775,8 @@ export function apiRoutes(platform: Platform, data: Data) {
       upload.last_modified ?? new Date(Number.NaN),
       platform.clock.now(),
     );
-    const kept = await data.keepFinished(brain.id, upload.id, fileDate);
+    const kept = await data.keepFinishedWithin(brain.id, upload.id, fileDate, STORAGE_ALLOWANCE_BYTES);
+    if ("full" in kept) return full();
     if (kept.kept) {
       return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);
     }

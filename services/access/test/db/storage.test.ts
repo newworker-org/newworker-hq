@@ -19,6 +19,10 @@ import { addPerson, asOwner, harness, unique } from "./support.js";
 
 const kept = new Map<string, number>();
 const started: string[] = [];
+const finished: string[] = [];
+const aborted: string[] = [];
+const partBytes = new Map<string, number>();
+let nextR2 = 0;
 const store: FileStore = {
   put: async (key, body, bytes) => {
     const read = (await new Response(body).arrayBuffer()).byteLength;
@@ -27,11 +31,22 @@ const store: FileStore = {
   },
   startParts: async (key) => {
     started.push(key);
-    return { uploadId: "ornek-r2" };
+    nextR2 += 1;
+    return { uploadId: `ornek-r2-${nextR2}` };
   },
-  putPart: () => Promise.reject(new Error("no parts here")),
-  finishParts: () => Promise.reject(new Error("no parts here")),
-  abortParts: async () => {},
+  putPart: async (_key, uploadId, n, body, bytes) => {
+    const read = (await new Response(body).arrayBuffer()).byteLength;
+    if (read !== bytes) throw new Error("length differs");
+    partBytes.set(uploadId, (partBytes.get(uploadId) ?? 0) + bytes);
+    return { etag: `ornek-${n}` };
+  },
+  finishParts: async (key, uploadId) => {
+    finished.push(key);
+    kept.set(key, partBytes.get(uploadId) ?? 0);
+  },
+  abortParts: async (key) => {
+    aborted.push(key);
+  },
   size: async (key) => kept.get(key) ?? null,
 };
 
@@ -243,12 +258,108 @@ describe("a Brain that fills up", () => {
       [b.id],
       true,
     );
-    await asOwner(
-      `with s as (insert into change_set (brain_id, kind, state, record_id, made_by) values ($1, 'remove_file', 'applied', $2, $3) returning id)
-       update record set removed_at = now(), removed_by = (select id from s) where id = $2`,
-      [b.id, rec[0]?.id, personId],
+    // The real path: the route, which writes the set and its task and marks the record removed.
+    const gone = await me.app.request(`${ORIGIN}/api/brains/${b.slug}/files/${rec[0]?.id}/remove`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    expect(gone.status).toBe(202);
+    const marked = await asOwner<{ gone: boolean }>(
+      "select removed_at is not null as gone from record where id = $1",
+      [rec[0]?.id],
       true,
     );
+    expect(marked[0]?.gone).toBe(true);
     expect(storageReply.parse((await storage(b.slug)).json).used_bytes).toBe(used);
+  });
+});
+
+describe("two keeps at the same moment (the check is made again under the Brain's lock)", () => {
+  it("two one-call files that together pass the allowance: one is kept, one is 409 storage_full", async () => {
+    const b = await brain();
+    const a = "Örnek A içerik";
+    const c = "Örnek B içerik";
+    expect(Buffer.byteLength(a)).toBe(Buffer.byteLength(c));
+    await plant(b.id, ALLOWANCE - Buffer.byteLength(a));
+    const both = await Promise.all([sendFile(b.slug, a, "a.txt"), sendFile(b.slug, c, "b.txt")]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    const refused = both.find((r) => r.status === 409);
+    expect(apiError.parse(refused?.json).error).toBe("storage_full");
+    const now = storageReply.parse((await storage(b.slug)).json);
+    expect(now.used_bytes).toBe(ALLOWANCE);
+    const records = await asOwner<{ n: number }>(
+      "select count(*)::int as n from record where brain_id = $1 and origin = 'upload' and title <> 'Örnek dolgu'",
+      [b.id],
+      true,
+    );
+    expect(records[0]?.n).toBe(1);
+  });
+
+  async function send(slug: string, text: string) {
+    const bytes = Buffer.byteLength(text);
+    const started = await startUpload(slug, text, bytes);
+    expect(started.status).toBe(201);
+    const reply = uploadStartReply.parse(started.json);
+    if (!("upload" in reply)) throw new Error("expected an upload");
+    const uploadId = reply.upload.id;
+    const put = await me.app.request(`${ORIGIN}/api/brains/${slug}/uploads/${uploadId}/parts/1`, {
+      method: "PUT",
+      headers: {
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/octet-stream",
+        "content-length": String(bytes),
+      },
+      body: new TextEncoder().encode(text),
+    });
+    expect(put.status).toBe(200);
+    return uploadId;
+  }
+  const finish = (slug: string, id: string) =>
+    me.app.request(`${ORIGIN}/api/brains/${slug}/uploads/${id}/finish`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+
+  it("two parts uploads that together pass the allowance: one is kept, the other is 409 storage_full and aborted", async () => {
+    const b = await brain();
+    const a = "Örnek parça A";
+    const c = "Örnek parça B";
+    expect(Buffer.byteLength(a)).toBe(Buffer.byteLength(c));
+    await plant(b.id, ALLOWANCE - Buffer.byteLength(a));
+    // Both pass the start: uploads on the way are not counted.
+    const ids = [await send(b.slug, a), await send(b.slug, c)];
+    const keysOf = await asOwner<{ id: string; storage_key: string }>(
+      "select id::text, storage_key from upload where brain_id = $1",
+      [b.id],
+      true,
+    );
+    const done = await Promise.all(ids.map((id) => finish(b.slug, id)));
+    expect(done.map((r) => r.status).sort()).toEqual([201, 409]);
+    const loser = ids[done.findIndex((r) => r.status === 409)] ?? "";
+    expect(apiError.parse(await done.find((r) => r.status === 409)?.json()).error).toBe(
+      "storage_full",
+    );
+    expect(aborted).toContain(keysOf.find((k) => k.id === loser)?.storage_key);
+    const state = await asOwner<{ state: string }>(
+      "select state from upload where brain_id = $1 and id = $2",
+      [b.id, loser],
+      true,
+    );
+    expect(state[0]?.state).toBe("aborted");
+    expect(storageReply.parse((await storage(b.slug)).json)).toMatchObject({
+      used_bytes: ALLOWANCE,
+      level: "full",
+    });
+  });
+
+  it("a finish asked when the Brain filled meanwhile is 409 storage_full and joins nothing", async () => {
+    const b = await brain();
+    const id = await send(b.slug, "Örnek geç kalan");
+    await plant(b.id, ALLOWANCE - 1);
+    const joined = finished.length;
+    const r = await finish(b.slug, id);
+    expect(r.status).toBe(409);
+    expect(apiError.parse(await r.json()).error).toBe("storage_full");
+    expect(finished.length).toBe(joined);
   });
 });
