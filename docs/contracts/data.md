@@ -463,6 +463,7 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `found_by_task` | access service, when it makes a placeholder record for an address (W4) | the id of the task whose search found the address |
 | `owner` | access service (task O1), by code after the file is read | whose paper it is, from the paper's own words: `{names, bodies, build, from}`. `from` is the file's SHA-256 when the owner was found; `build` is the version of the finder. The owner is found again when `build` changes. Own, another party or not known is decided at search time against the Brain's names, never stored |
 | `paper_thing` | access service (task P9), once | the id (uuid text) of the record's paper thing, which old-and-new links point at |
+| `sha256_claim` | access service, at `finish` of a parts upload (contract PR 3), in the same piece of work that makes the record | the hash the browser sent for a parts upload (64 small hex letters). The record service compares the hash it computes with it, and reads the R2 metadata (`x-amz-meta-sha256`) only for a record that has no such key. Never written to `record.sha256` |
 | `file_date` | nobody now | rows kept before 0004 may hold it. Nothing reads it: the date is in `record.file_date` |
 
 ### Follow-up tasks from the record service
