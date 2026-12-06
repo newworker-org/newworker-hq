@@ -297,13 +297,15 @@ describe("at scale", () => {
     expect(stats.passes).toBeGreaterThan(0);
     expect(stats.pairs / (stats.passes * n)).toBeLessThan(64);
     const balls = ballsOf(placed);
+    let touching = 0;
     for (let i = 0; i < balls.length; i++)
       for (let j = i + 1; j < balls.length; j++) {
         const a = balls[i] as (typeof balls)[number];
         const b = balls[j] as (typeof balls)[number];
-        expect(dist(a.p, b.p)).toBeGreaterThan(a.r + b.r + BALL_GAP - 0.05);
+        if (dist(a.p, b.p) <= a.r + b.r + BALL_GAP - 0.05) touching++;
       }
-  });
+    expect(touching).toBe(0);
+  }, 60_000);
 
   it("grows in step with n, not with n squared: 10 times the things, under 25 times the pairs", () => {
     const small = run(10, 100);

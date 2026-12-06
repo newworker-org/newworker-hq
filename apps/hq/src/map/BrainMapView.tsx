@@ -295,6 +295,7 @@ export function BrainMapView({ map: whole, view, end }: Props) {
       </div>
 
       {/* The tools: the slow turn, "show all", and the page's one action at the end. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form group */}
       <div
         role="group"
         aria-label="Harita araçları"

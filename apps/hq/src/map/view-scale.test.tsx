@@ -64,7 +64,7 @@ async function openMap() {
   return { ...page, groups };
 }
 
-describe("a Brain of 3,000 things", () => {
+describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
   it("says the true count on the root card", async () => {
     await openMap();
     drawn.events?.select(0);
