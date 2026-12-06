@@ -136,7 +136,11 @@ describe("maskRequest: every place a provider reads as text", () => {
   });
 
   it("sends a thinking block back as it came and does not read it for literals", () => {
-    const thinking = { type: "thinking", thinking: "Not: [[email-1]] yazılacak.", signature: "imza" };
+    const thinking = {
+      type: "thinking",
+      thinking: "Not: [[email-1]] yazılacak.",
+      signature: "imza",
+    };
     const { request, back } = maskRequest(
       base({
         messages: [
