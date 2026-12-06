@@ -55,6 +55,8 @@ function Row({
   at,
   of,
   read,
+  chosen,
+  onChoose,
 }: {
   slug: string;
   line: { n: number; claim_id: string; new_claim_id: string | null; action: string };
@@ -62,26 +64,36 @@ function Row({
   of: number;
   /** The row has stood in the window for a moment: its facts are read. */
   read: boolean;
+  chosen: boolean;
+  onChoose: () => void;
 }) {
+  // A row is a press: it shows its whole fact (two lines are all the row holds) under the list.
   return (
     <li
       data-line={line.n}
       aria-posinset={at}
       aria-setsize={of}
-      className="grid h-16 grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 overflow-hidden border-t border-grey-2 py-1.5 text-name leading-snug"
+      className="h-16 border-t border-grey-2"
     >
-      <span className="num text-grey-5">{line.n}</span>
-      <span className="line-clamp-2 text-grey-6">
-        <Side slug={slug} id={line.claim_id} on={read} none="" />
-      </span>
-      <span className="line-clamp-2">
-        <Side slug={slug} id={line.new_claim_id} on={read} none={W.nothingAfter} />
-      </span>
+      <button
+        type="button"
+        aria-pressed={chosen}
+        onClick={onChoose}
+        className={`grid h-full w-full cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 overflow-hidden py-1.5 text-left text-name leading-snug ${chosen ? "bg-grey-2" : ""}`}
+      >
+        <span className="num text-grey-5">{line.n}</span>
+        <span className="line-clamp-2 break-words text-grey-6">
+          <Side slug={slug} id={line.claim_id} on={read} none="" />
+        </span>
+        <span className="line-clamp-2 break-words">
+          <Side slug={slug} id={line.new_claim_id} on={read} none={W.nothingAfter} />
+        </span>
+      </button>
     </li>
   );
 }
 
-export function ChangeLines({ slug, id }: { slug: string; id: string }) {
+export function ChangeLines({ slug, id, total }: { slug: string; id: string; total?: number }) {
   const pages = useInfiniteQuery({
     queryKey: ["changes", slug, "lines", id],
     initialPageParam: 0,
@@ -91,6 +103,7 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
   const lines = pages.data?.pages.flatMap((p) => p.lines) ?? [];
   const box = useRef<HTMLUListElement>(null);
   const [top, setTop] = useState(0);
+  const [chosen, setChosen] = useState<number | null>(null);
   const [height, setHeight] = useState(VIEW_PX);
   // Where the window stood when it last stopped; nothing is read before that.
   const [still, setStill] = useState<number | null>(null);
@@ -98,6 +111,7 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
     const timer = setTimeout(() => setStill(top), SETTLE.ms);
     return () => clearTimeout(timer);
   }, [top]);
+  const chosenLine = lines.find((l) => l.n === chosen);
   const first = Math.floor(top / ROW_PX);
   const last = Math.ceil((top + height) / ROW_PX);
   const from = Math.max(0, first - OVER);
@@ -127,6 +141,8 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
       </div>
       <ul
         ref={box}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll box must take the focus, or a keyboard cannot scroll it in every browser
+        tabIndex={0}
         aria-label={W.list}
         onScroll={(e) => {
           setTop(e.currentTarget.scrollTop);
@@ -141,12 +157,27 @@ export function ChangeLines({ slug, id }: { slug: string; id: string }) {
             slug={slug}
             line={l}
             at={from + i + 1}
-            of={lines.length}
+            of={total ?? lines.length}
             read={from + i >= readFrom && from + i < readTo}
+            chosen={chosen === l.n}
+            onChoose={() => setChosen(chosen === l.n ? null : l.n)}
           />
         ))}
         <Space rows={lines.length - to} />
       </ul>
+      {chosenLine !== undefined && (
+        <fieldset
+          aria-label={W.whole}
+          className="grid grid-cols-2 gap-2 border border-grey-3 p-2.5 text-name leading-normal"
+        >
+          <p className="min-w-0 break-words text-grey-6">
+            <Side slug={slug} id={chosenLine.claim_id} on none="" />
+          </p>
+          <p className="min-w-0 break-words">
+            <Side slug={slug} id={chosenLine.new_claim_id} on none={W.nothingAfter} />
+          </p>
+        </fieldset>
+      )}
       {pages.hasNextPage && (
         <button
           type="button"

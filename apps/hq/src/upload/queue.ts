@@ -1218,7 +1218,7 @@ export function createUploadStore(options: Options = {}) {
         if (item.phase === "kept") resolve({ phase: "kept", id: item.id as string });
         else if (item.phase === "seen") resolve({ phase: "seen" });
         else if (item.phase === "halted") resolve({ phase: "halted" });
-        else if (item.phase === "failed") return reject(causes.get(key)), true;
+        else if (item.phase === "failed") return (reject(causes.get(key)), true);
         else if (item.phase === "refused") reject(causes.get(key));
         else return false;
         gone();

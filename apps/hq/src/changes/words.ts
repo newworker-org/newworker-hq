@@ -57,6 +57,7 @@ export const W = {
   showAll: (n: number) => `Tümünü göster (${n.toLocaleString("tr-TR")})`,
   hideAll: "Listeyi kapat",
   list: "Değişen bilgiler",
+  whole: "Seçilen satırın tamamı",
   moreLines: "Daha fazla",
   details: "Ayrıntılar",
   undo: "Geri al",

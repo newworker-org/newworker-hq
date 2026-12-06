@@ -25,7 +25,10 @@ const field =
  * The fix set this form made: of the sets new since the send (the list is newest first) the OLDEST, since the
  * form's own call came before any read and a set another person made meanwhile came after it.
  */
-function oldestNew<T extends { id: string; kind: string }>(sets: T[], known: Set<string>): T | undefined {
+function oldestNew<T extends { id: string; kind: string }>(
+  sets: T[],
+  known: ReadonlySet<string>,
+): T | undefined {
   return sets.filter((s) => s.kind === "fix" && !known.has(s.id)).at(-1);
 }
 

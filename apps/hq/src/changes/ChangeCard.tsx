@@ -147,7 +147,7 @@ export function ChangeCard({
           >
             {all ? W.hideAll : W.showAll(set.lines)}
           </button>
-          {all && <ChangeLines slug={slug} id={id} />}
+          {all && <ChangeLines slug={slug} id={id} total={set.lines} />}
         </div>
       )}
 

@@ -9,8 +9,8 @@ import { api, failureCode } from "../api/client.js";
 import { brainQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
-import { refreshAfterChange } from "./after.js";
 import { useUploadStore } from "../upload/useUpload.js";
+import { refreshAfterChange } from "./after.js";
 import { FILE, W } from "./words.js";
 
 type Mode = "resort" | "replace" | "remove" | null;

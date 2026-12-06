@@ -22,9 +22,9 @@ import { makeQueryClient } from "../api/queries.js";
 import { FactSheet } from "../sheets/FactSheet.js";
 import { SourceSheet } from "../sheets/SourceSheet.js";
 import { PanelProvider } from "../shell/panel.js";
-import { uploads } from "../upload/queue.js";
 import { brain } from "../test/fixtures.js";
 import { answerWith, hang, open, type Replies, signedIn } from "../test/open.js";
+import { uploads } from "../upload/queue.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
 import { ChangeCard } from "./ChangeCard.js";
 import { ChangeLines } from "./ChangeLines.js";
@@ -282,6 +282,28 @@ describe("the card", () => {
     expect(rows().length).toBeLessThan(40);
     expect(calls.some((c) => c.call.endsWith(uuid(10_000 + 401)))).toBe(false);
   }, 20_000);
+
+  it("the full list can be reached by keyboard, tells the set's true total, and a row shows its whole fact", async () => {
+    const replies: Replies = {
+      [`GET ${base}/changes/${SET}/lines?after=0&limit=200`]: [
+        200,
+        changeLinesReply.parse({ lines: [line(1), line(2), line(3)], next: null }),
+      ],
+      ...claimReplies(),
+    };
+    const { user } = show(<ChangeLines slug={SLUG} id={SET} total={2000} />, replies);
+    const list = await screen.findByRole("list", { name: "Değişen bilgiler" });
+    expect(list.getAttribute("tabindex")).toBe("0");
+    await waitFor(() => expect(document.querySelectorAll("li[data-line]").length).toBe(3));
+    expect(document.querySelector("li[data-line]")?.getAttribute("aria-setsize")).toBe("2000");
+    expect(screen.queryByRole("group", { name: "Seçilen satırın tamamı" })).toBeNull();
+    const row = document.querySelector('li[data-line="2"] button') as HTMLElement;
+    row.focus();
+    await user.keyboard("{Enter}");
+    const whole = await screen.findByRole("group", { name: "Seçilen satırın tamamı" });
+    await waitFor(() => expect(whole.textContent?.length ?? 0).toBeGreaterThan(5));
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+  });
 
   it("Geri al is on an applied set, sends the undo once and shows the refusal of a late one", async () => {
     const s = set({ state: "applied", applied_at: day(-1), undo_until: day(29), lines: 3 });
