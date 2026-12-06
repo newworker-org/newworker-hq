@@ -154,8 +154,10 @@ end $$;
 
 -- Folds the deltas of one Brain into tally. It takes the delta rows with for update skip locked and a try-lock per
 -- Brain, so two compactions never wait for each other, and a writer is never blocked (writers only insert).
--- Returns how many delta rows it folded (0 when another compaction of the Brain is running). A caller that names a
--- Brain other than its own gets 42501. A later job's handler runs it (docs/contracts/data.md, "Counts"); none does yet.
+-- Returns how many delta rows it folded (0 when another compaction of the Brain is running). This form takes any Brain
+-- and is for the owner and the maintenance role only (execute is revoked from every other role). The access service
+-- calls tally_compact() below, which has no argument. The existing loop's upkeep runs it (docs/contracts/data.md,
+-- "Counts"; job F1 wires it); none does yet.
 create function tally_compact(of_brain uuid) returns bigint
   language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare
@@ -191,6 +193,19 @@ begin
   delete from public.tally g where g.brain_id = of_brain and g.n = 0;
   perform set_config('hq.all_brains', before, true);
   return folded;
+end $$;
+
+-- The access service's form: it always folds the Brain that hq.brain names, and it never reads hq.all_brains, which any
+-- caller can set for itself. No Brain named is 42501.
+create function tally_compact() returns bigint
+  language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+declare
+  me uuid := public.current_brain();
+begin
+  if me is null then
+    raise exception 'tally_compact: no Brain named' using errcode = '42501';
+  end if;
+  return public.tally_compact(me);
 end $$;
 
 -- ---------- the recount: what every row of a Brain should be ----------
@@ -237,6 +252,8 @@ declare
   before text := coalesce(current_setting('hq.all_brains', true), '');
 begin
   perform set_config('hq.all_brains', 'on', true);
+  -- the same lock tally_compact tries, but waited for, so a rebuild never runs beside a compaction of the Brain
+  perform pg_advisory_xact_lock(hashtextextended('tally_compact:' || of_brain::text, 0));
   delete from public.tally where brain_id = of_brain;
   delete from public.tally_delta where brain_id = of_brain;
   insert into public.tally (brain_id, batch_id, key, n)
@@ -247,7 +264,9 @@ end $$;
 
 revoke all on function tally_apply(uuid[], uuid[], text[], bigint[]) from public;
 revoke all on function tally_compact(uuid) from public;
-grant execute on function tally_compact(uuid) to hq_app;
+revoke all on function tally_compact() from public;
+grant execute on function tally_compact() to hq_app;
+grant execute on function tally_compact(uuid) to hq_maint;
 revoke all on function tally_counts(uuid) from public;
 revoke all on function tally_rebuild(uuid) from public;
 

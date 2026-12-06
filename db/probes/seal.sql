@@ -2333,9 +2333,47 @@ select pg_temp.same('p437 the access service cannot compact the counts of anothe
   pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select tally_compact('00000000-0000-0000-0000-00000000000a')$q$) || ' ' ||
   pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select tally_compact('00000000-0000-0000-0000-00000000000a')$q$, 'good-token'),
   'x: ok x: ok x: ok');
+-- fixes after the second review (6 Dec): the access service's form has no argument and never reads hq.all_brains
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.b_deltas', (select count(*)::text from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000b'), true) as _;
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p449 the access service with hq.all_brains on cannot compact another Brain, and cannot call the form that takes a Brain at all',
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select tally_compact('00000000-0000-0000-0000-00000000000b') from (select set_config('hq.all_brains', 'on', true)) z$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select tally_compact('00000000-0000-0000-0000-00000000000a')$q$),
+  'x: ok x: ok');
+savepoint probe_g5h;
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.folded', tally_compact()::text, true) as _;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p450 the no-argument form folds the Brain it names, even with hq.all_brains on, and no other Brain',
+  (current_setting('probe.folded')::bigint > 0)::text || ' ' ||
+  (select count(*)::text from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000a') || ' ' ||
+  (select (count(*)::text = current_setting('probe.b_deltas')) from tally_delta where brain_id = '00000000-0000-0000-0000-00000000000b')::text, 'true 0 true');
+select set_config('hq.all_brains', 'off', true) as _;
+rollback to savepoint probe_g5h;
+select pg_temp.same('p451 with no Brain named the no-argument form is refused, and the record service and a share link cannot call it',
+  pg_temp.must_fail('x', '42501', 'hq_app', '', $q$select tally_compact()$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', $q$select tally_compact()$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', $q$select tally_compact()$q$, 'good-token'),
+  'x: ok x: ok x: ok');
+select pg_temp.same('p452 the view of the counts runs with the reader''s own rights',
+  (select coalesce(array_to_string(reloptions, ','), '') from pg_class where relname = 'tally_sum' and relnamespace = 'public'::regnamespace), 'security_invoker=true');
+select pg_temp.same('p453 the record service and a share link are refused the view',
+  pg_temp.must_fail('x', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*) from tally_sum') || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_share', '', 'select count(*) from tally_sum', 'good-token'),
+  'x: ok x: ok');
+select pg_temp.same('p454 the access service with hq.all_brains on still sees only its own Brain through the view',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', $q$select (count(*) > 0 and bool_and(brain_id = '00000000-0000-0000-0000-00000000000a'))::text from tally_sum, (select set_config('hq.all_brains', 'on', true)) z$q$), 'true');
+select pg_temp.same('p455 the owner''s form and the recount are not the access service''s',
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select tally_rebuild('00000000-0000-0000-0000-00000000000a')$q$) || ' ' ||
+  pg_temp.must_fail('x', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$select * from tally_counts('00000000-0000-0000-0000-00000000000a')$q$),
+  'x: ok x: ok');
 select set_config('probe.tally_before', pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', null) || '|' || pg_temp.tally_str('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000b1'), true) as _;
 select pg_temp.same('p438 the access service compacts its own Brain',
-  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select (tally_compact(current_brain()) > 0)::text'), 'true');
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select (tally_compact() > 0)::text'), 'true');
 -- the owner compacts every Brain for real
 select set_config('hq.all_brains', 'on', true) as _;
 select tally_compact(id) from brain;
