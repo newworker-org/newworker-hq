@@ -241,7 +241,7 @@ export function ClashGroup({
         return { kept: taken, open: reply.group.open };
       },
       {
-        words: `${fullOf(decision)} · ${W.onlyN(openCount)}`,
+        words: `${fullOf(decision)} · ${W.onlyN(Math.max(0, openCount - taken.length))}`,
         button: decision,
         draft: { decision, except: taken },
       },

@@ -254,7 +254,9 @@ describe("a clash group decision is held the same way", () => {
     await user.click(choice("Yenisi geçsin"));
     const strip = document.querySelector("[data-hold]") as HTMLElement;
     expect(strip.textContent).toContain("Yenisi geçsin");
-    expect(strip.textContent).toContain("3 iş");
+    // One of three is taken out: the strip says what will be written, 2, as the panel did.
+    expect(strip.textContent).toContain("2 iş");
+    expect(strip.textContent).not.toContain("3 iş");
     expect(document.querySelector(`[data-group="${G}"] > button .bg-yellow`)).toBeNull();
     expect(document.activeElement).toBe(within(strip).getByRole("button", { name: "Geri al" }));
     // While it is held the buttons of the group are off.
