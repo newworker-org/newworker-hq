@@ -160,6 +160,8 @@ export async function abortRound(deps: {
         try {
           if (u.storage_key !== null && u.r2_upload_id !== null) {
             await deps.files.abortParts(u.storage_key, u.r2_upload_id);
+            // The object a refused finish joined and could not delete is under this upload's own key.
+            await deps.files.remove(u.storage_key);
           }
           await deps.data.abortUpload(b.id, u.id);
           done += 1;

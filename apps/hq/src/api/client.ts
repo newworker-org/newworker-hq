@@ -58,6 +58,7 @@ import {
   slug as slugShape,
   startersReply,
   stepsReply,
+  storageReply,
   teamsReply,
   thingClaimsReply,
   thingSheet,
@@ -256,6 +257,11 @@ export const api = {
   counts: async (slug: string) => {
     brainSlug(slug);
     return ask(countsReply, `/brains/${slug}/counts`);
+  },
+  // What the Brain keeps, against its 50 GB (H2).
+  storage: async (slug: string) => {
+    brainSlug(slug);
+    return ask(storageReply, `/brains/${slug}/storage`);
   },
   // The sheets behind a dot, and the fix by hand (C3).
   thing: async (slug: string, id: string) => {

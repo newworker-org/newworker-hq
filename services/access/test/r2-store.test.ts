@@ -43,6 +43,9 @@ function memoryBucket() {
       throw new Error("not here");
     },
     head: async () => null,
+    delete: async (key) => {
+      objects.delete(key);
+    },
     async put(key, value, options) {
       calls.push({ key, ...(options?.sha256 ? { sha256: options.sha256 } : {}) });
       const text = await new Response(value).text();
@@ -62,6 +65,16 @@ describe("r2Store, with a bucket in memory", () => {
     await r2Store(m.bucket, counted).put(textKey(BRAIN, RECORD, SHA), stream(TEXT), BYTES);
     expect(m.objects.get(textKey(BRAIN, RECORD, SHA))).toBe(TEXT);
     expect(m.calls).toEqual([{ key: textKey(BRAIN, RECORD, SHA) }]);
+  });
+
+  it("deletes the object under a key, and a key that is not there is no error", async () => {
+    const m = memoryBucket();
+    const key = textKey(BRAIN, RECORD, SHA);
+    const store = r2Store(m.bucket, counted);
+    await store.put(key, stream(TEXT), BYTES);
+    await store.remove(key);
+    await store.remove(key);
+    expect(m.objects.has(key)).toBe(false);
   });
 
   it("asks R2 to check a raw copy against the SHA-256 in its key", async () => {

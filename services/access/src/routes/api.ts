@@ -47,12 +47,15 @@ import {
   REASON_CODES,
   researchBody,
   researchReply,
+  STORAGE_ALLOWANCE_BYTES,
   seenBody,
   seenReply,
   signOutReply,
   slug as slugShape,
   startersReply,
   stepsReply,
+  storageLevel,
+  storageReply,
   taskStarted,
   teamsReply,
   teamTasksReply,
@@ -300,6 +303,20 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(countsReply.parse(counts));
   });
 
+  api.get("/brains/:slug/storage", async (c) => {
+    const slug = slugOf(c);
+    const brain = slug === null ? null : await data.brainBySlug(slug);
+    if (brain === null) return notFound(c);
+    const used = await data.storageUsed(brain.id);
+    return c.json(
+      storageReply.parse({
+        used_bytes: used,
+        allowance_bytes: STORAGE_ALLOWANCE_BYTES,
+        level: storageLevel(used),
+      }),
+    );
+  });
+
   // ---------- Phase 3: the Map and the frame (api.md; migration 0015) ----------
   api.get("/brains/:slug/map", async (c) => {
     const slug = slugOf(c);
@@ -448,32 +465,40 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.endedUpload(brain.id, { ...ledger, sha256 }, { state: "seen", recordId: before });
       return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     }
+    // Full: nothing is stored, and no `upload` row is written (REASON_CODES has no code for it).
+    if ((await data.storageUsed(brain.id)) + file.size > STORAGE_ALLOWANCE_BYTES)
+      return c.json({ error: "storage_full" }, 409);
     const storageKey = rawKey(brain.id, sha256);
     await platform.files.put(storageKey, file.stream(), file.size);
     const fileDate = lastModified;
     if (!fileDate)
       platform.log(`upload: no usable date for "${name}" in Brain ${brain.slug}, left empty`);
     const kept = await data
-      .keepFile({
-        brainId: brain.id,
-        name,
-        path: path === "" ? null : path,
-        bytes: file.size,
-        sha256,
-        storageKey,
-        batchId: fields.data.batch_id,
-        fileDate,
-        docKind: fields.data.doc_kind,
-        createdBy: madeBy,
-        upload: { lastModified },
-        ...(replaces === undefined ? {} : { replaces }),
-      })
+      .keepFileWithin(
+        {
+          brainId: brain.id,
+          name,
+          path: path === "" ? null : path,
+          bytes: file.size,
+          sha256,
+          storageKey,
+          batchId: fields.data.batch_id,
+          fileDate,
+          docKind: fields.data.doc_kind,
+          createdBy: madeBy,
+          upload: { lastModified },
+          ...(replaces === undefined ? {} : { replaces }),
+        },
+        STORAGE_ALLOWANCE_BYTES,
+      )
       .catch((cause: unknown) => {
         // The old file stopped being replaceable between the check and the keep: nothing was kept.
         if (cause instanceof ChangeRefusal) return null;
         throw cause;
       });
     if (kept === null) return badRequest(c);
+    // Two files at the same moment: the check above passed for both, the locked one in the keep did not.
+    if ("full" in kept) return c.json({ error: "storage_full" }, 409);
     if (!kept.kept) return c.json(uploadReply.parse({ skipped: "seen" }), 200);
     return c.json(uploadReply.parse({ id: kept.recordId, state: "received" }), 201);
   });
@@ -607,6 +632,8 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.endedUpload(brain.id, fields, { state: "seen", recordId: before });
       return c.json(uploadStartReply.parse({ skipped: "seen", record_id: before }), 200);
     }
+    if ((await data.storageUsed(brain.id)) + body.bytes > STORAGE_ALLOWANCE_BYTES)
+      return c.json({ error: "storage_full" }, 409);
     const id = crypto.randomUUID();
     const storageKey = upKey(brain.id, id);
     const { uploadId } = await platform.files.startParts(storageKey, body.sha256);
@@ -727,6 +754,26 @@ export function apiRoutes(platform: Platform, data: Data) {
       await data.seenAtFinish(brain.id, upload.id, same);
       return c.json(uploadFinishReply.parse({ skipped: "seen", record_id: same }), 200);
     }
+    // Full already: the parts are thrown away and nothing is joined (the keep below checks again under the lock).
+    const full = async (joined: boolean) => {
+      await platform.files
+        .abortParts(upload.storage_key ?? "", upload.r2_upload_id ?? "")
+        .catch(() => {});
+      if (joined) {
+        // The room check refused after the parts were joined: the joined object (its key is this
+        // upload's own) goes in the same request. If that fails, the row stays `sending`, so the
+        // clean-up of unfinished uploads finds it after its days and removes the object then.
+        const gone = await platform.files.remove(upload.storage_key ?? "").then(
+          () => true,
+          () => false,
+        );
+        if (!gone) return c.json({ error: "storage_full" }, 409);
+      }
+      await data.abortUpload(brain.id, upload.id);
+      return c.json({ error: "storage_full" }, 409);
+    };
+    if ((await data.storageUsed(brain.id)) + upload.bytes > STORAGE_ALLOWANCE_BYTES)
+      return full(false);
     try {
       await platform.files.finishParts(
         upload.storage_key,
@@ -741,7 +788,13 @@ export function apiRoutes(platform: Platform, data: Data) {
       upload.last_modified ?? new Date(Number.NaN),
       platform.clock.now(),
     );
-    const kept = await data.keepFinished(brain.id, upload.id, fileDate);
+    const kept = await data.keepFinishedWithin(
+      brain.id,
+      upload.id,
+      fileDate,
+      STORAGE_ALLOWANCE_BYTES,
+    );
+    if ("full" in kept) return full(true);
     if (kept.kept) {
       return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);
     }

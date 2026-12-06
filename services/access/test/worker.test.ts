@@ -65,6 +65,7 @@ const PRODUCTION: WorkerEnv = {
       throw new Error("no");
     },
     head: async () => null,
+    delete: async () => {},
   },
 };
 
