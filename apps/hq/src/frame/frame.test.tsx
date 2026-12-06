@@ -189,16 +189,38 @@ describe("the tabs follow the scope", () => {
     expect(router.state.location.pathname).toBe("/brains");
   });
 
-  it("a place not built has no tab, and its typed address still says so", async () => {
-    open("/brains/ornek-tekstil/rules", replies);
-    await headingIs("Kurallar");
-    expect(screen.getByText("Kurallar sonraki sette.")).toBeTruthy();
-    expect(banner().queryByRole("link", { name: "Kurallar" })).toBeNull();
+  it.each([
+    ["teams", "teams"],
+    ["rules", "rules"],
+    ["live", "brainHistory"],
+  ] as const)(
+    "a Brain's %s is not built: no tab, and its typed address is the not-found page with a way to Bugün",
+    async (tab) => {
+      open(`/brains/ornek-tekstil/${tab}`, replies);
+      await headingIs("Sayfa bulunamadı");
+      expect(screen.queryByText(/sonraki sette/)).toBeNull();
+      const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+      expect(back.getAttribute("href")).toBe("/today");
+    },
+  );
+
+  it.each([
+    ["teams", "teams", "Ekipler"],
+    ["rules", "rules", "Kurallar"],
+    ["live", "brainHistory", "Geçmiş"],
+  ] as const)("when the list turns %s on, its address works again", async (tab, flag, name) => {
+    BUILT[flag] = true;
+    onTestFinished(() => {
+      BUILT[flag] = false;
+    });
+    open(`/brains/ornek-tekstil/${tab}`, replies);
+    await headingIs(name);
+    expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
   });
 
   it("an unknown tab of a Brain is not found", async () => {
     open("/brains/ornek-tekstil/nothing", replies);
-    await headingIs("Not found");
+    await headingIs("Sayfa bulunamadı");
   });
 });
 
@@ -284,9 +306,9 @@ describe("the picker", () => {
   });
 
   it("asks for the Brains only when it is opened", async () => {
-    // Ekipler asks for no list of Brains itself, so any ask for it is the picker's.
-    const { user, count } = open("/teams", replies);
-    await headingIs("Ekipler");
+    // Geçmiş asks for no list of Brains itself, so any ask for it is the picker's.
+    const { user, count } = open("/live", replies);
+    await headingIs("Live");
     expect(count("GET /api/brains")).toBe(0);
     await user.click(trigger());
     await screen.findByRole("listbox");

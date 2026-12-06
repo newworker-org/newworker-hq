@@ -117,15 +117,15 @@ describe("one Brain", () => {
       ...signedIn,
       "GET /api/brains/ornek-yok": [404, { error: "not_found" }],
     });
-    await headingIs("Not found");
-    const back = within(screen.getByRole("main")).getByRole("link", { name: "BRAINS" });
-    expect(back.getAttribute("href")).toBe("/brains");
+    await headingIs("Sayfa bulunamadı");
+    const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+    expect(back.getAttribute("href")).toBe("/today");
     expect(back.getAttribute("aria-current")).toBeNull();
   });
 
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
-    await headingIs("Not found");
+    await headingIs("Sayfa bulunamadı");
     // Only what the frame asks on every page: who is there, and the strip's feed. Nothing about a
     // Brain.
     expect(calls.map((c) => c.call).sort()).toEqual([

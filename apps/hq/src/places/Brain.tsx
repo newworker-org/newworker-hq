@@ -20,11 +20,11 @@ import { useUpload } from "../upload/useUpload.js";
 
 export function NotFound() {
   return (
-    <Page title="Not found">
+    <Page title="Sayfa bulunamadı">
       <div>
         {/* "exact": this link is a way out, not a mark of where you are. */}
-        <Link to="/brains" activeOptions={{ exact: true }} className={button()}>
-          BRAINS
+        <Link to="/today" activeOptions={{ exact: true }} className={button()}>
+          Bugün
         </Link>
       </div>
     </Page>

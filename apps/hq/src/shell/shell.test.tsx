@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { BUILT } from "../frame/built.js";
 import { sampleMap } from "../map/sample.js";
 import * as sample from "../test/fixtures.js";
 import {
@@ -194,27 +195,45 @@ describe("the frame", () => {
     expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
   });
 
+  it.each(["/teams", "/rules"])(
+    "%s is not built: the not-found page in Turkish, a link to Bugün, no tab",
+    async (address) => {
+      open(address);
+      await headingIs("Sayfa bulunamadı");
+      expect(document.title).toBe("Sayfa bulunamadı · HQ");
+      expect(screen.queryByText(/sonraki sette/)).toBeNull();
+      const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+      expect(back.getAttribute("href")).toBe("/today");
+    },
+  );
+
   it.each([
-    ["/teams", "Ekipler"],
-    ["/rules", "Kurallar"],
-  ])("%s answers a typed address, says so, and no tab leads to it", async (address, name) => {
-    open(address);
-    await headingIs(name);
-    expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
-    const row = within(screen.getByRole("navigation", { name: "Yerler" }));
-    expect(row.queryByRole("link", { name })).toBeNull();
-  });
+    ["/teams", "teams", "Ekipler"],
+    ["/rules", "rules", "Kurallar"],
+  ] as const)(
+    "%s works again when the list turns it on: heading, title, the sentence",
+    async (address, flag, name) => {
+      BUILT[flag] = true;
+      onTestFinished(() => {
+        BUILT[flag] = false;
+      });
+      open(address);
+      await headingIs(name);
+      expect(document.title).toBe(`${name} · HQ`);
+      expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
+    },
+  );
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(
     "%s is no place: not found, no current mark, a way back",
     async (address) => {
       open(address);
-      await headingIs("Not found");
-      expect(document.title).toBe("Not found · HQ");
+      await headingIs("Sayfa bulunamadı");
+      expect(document.title).toBe("Sayfa bulunamadı · HQ");
       const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
       expect(marked).toEqual([]);
-      const back = within(screen.getByRole("main")).getByRole("link", { name: "BRAINS" });
-      expect(back.getAttribute("href")).toBe("/brains");
+      const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+      expect(back.getAttribute("href")).toBe("/today");
     },
   );
 
@@ -222,7 +241,7 @@ describe("the frame", () => {
     "%s is no place any more",
     async (address) => {
       open(address);
-      await headingIs("Not found");
+      await headingIs("Sayfa bulunamadı");
     },
   );
 
