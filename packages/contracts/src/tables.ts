@@ -20,6 +20,7 @@ import {
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
   CHECK_VERDICTS,
+  CLAIM_CHANGE_KINDS,
   CLAIM_DATE_BASES,
   CLAIM_KEY_KINDS,
   CLAIM_KINDS,
@@ -31,6 +32,8 @@ import {
   CLAIM_STATES,
   CLAIM_TIES,
   CLAIM_TRUST,
+  CLASH_DECISIONS,
+  CLASH_GROUP_STATES,
   DOC_DATE_BASES,
   DOC_KINDS,
   EXAM_MARK_WHY,
@@ -51,6 +54,7 @@ import {
   RECORD_ORIGINS_FROM_OUTSIDE,
   RECORD_SORTED_BY,
   RECORD_STATES,
+  REJECT_REASONS,
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
@@ -350,6 +354,9 @@ export const claim = z.object({
   // 0013. When the fact left "live". Written only by the database, in the statement that moves it; null again
   // when it comes back. A value written here is ignored.
   retired_at: timestamp.nullable(),
+  // 0020. What the batch did to the fact (CLAIM_CHANGE_KINDS). Written once by the Sorter and never rewritten (a trigger
+  // refuses another value). Null for a fact written before contract PR 2.
+  change_kind: z.enum(CLAIM_CHANGE_KINDS).nullable(),
 });
 
 /**
@@ -883,6 +890,39 @@ export const teamMessage = z.object({
   created_at: timestamp,
 });
 
+// ---------- groups and clashes (migration 0020) ----------
+/**
+ * 0020. The group a worker guessed for a thing it could not type. Sealed. One hint per thing (the key is the Brain and the
+ * thing), a later hint replaces it. `label_key` is the folded key the type would take. The Reader writes it, the Matcher
+ * reads it to propose a new group. Never in `run_step` or `queue_item`.
+ */
+export const groupHint = z.object({
+  brain_id: uuid,
+  thing_id: uuid,
+  label: text.min(1).max(60),
+  label_key: text.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+  plural: text.max(60).nullable(),
+  task_id: uuid.nullable(),
+  created_at: timestamp,
+});
+
+/**
+ * 0020. The clashes between one pair of files, decided once. Sealed. `record_a` is the smaller id, so a pair is one pair;
+ * only one group is open for a pair. It is decided when its decision, its person and its time are all set.
+ */
+export const clashGroup = z.object({
+  id: uuid,
+  brain_id: uuid,
+  record_a: uuid,
+  record_b: uuid,
+  state: z.enum(CLASH_GROUP_STATES),
+  decision: z.enum(CLASH_DECISIONS).nullable(),
+  decided_by: uuid.nullable(),
+  decided_at: timestamp.nullable(),
+  note: text.max(2000).nullable(),
+  created_at: timestamp,
+});
+
 // ---------- phases (migration 0019) ----------
 /**
  * 0019. A tick on a phase gate, a tick taken back, or a move of a company Brain's phase. Sealed, only added. Our own
@@ -921,6 +961,10 @@ export const queueItem = z.object({
   decided_by: uuid.nullable(),
   decided_at: timestamp.nullable(),
   created_at: timestamp,
+  // 0020. One code of REJECT_REASONS for a decided item that rejects a fact. Null for any other item.
+  reason: z.enum(REJECT_REASONS).nullable(),
+  // 0020. The clash group a `clash` item belongs to (same Brain, by key).
+  group_id: uuid.nullable(),
 });
 
 // ---------- sharing and the audit trail ----------
@@ -982,6 +1026,8 @@ export const tables = {
   output_claim: outputClaim,
   team_message: teamMessage,
   phase_event: phaseEvent,
+  group_hint: groupHint,
+  clash_group: clashGroup,
   task,
   run_step: runStep,
   worker_beat: workerBeat,
@@ -1029,6 +1075,8 @@ export type Output = z.infer<typeof output>;
 export type OutputClaim = z.infer<typeof outputClaim>;
 export type TeamMessage = z.infer<typeof teamMessage>;
 export type PhaseEvent = z.infer<typeof phaseEvent>;
+export type GroupHint = z.infer<typeof groupHint>;
+export type ClashGroup = z.infer<typeof clashGroup>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;
 export type RunStep = z.infer<typeof runStep>;

@@ -2,21 +2,29 @@ import { describe, expect, it } from "vitest";
 import {
   answer,
   answerFact,
+  BRAIN_TYPE_STATES,
   brain,
   brainProblems,
+  CHANGE_KINDS,
+  CLAIM_CHANGE_KINDS,
+  CLAIM_TIES,
   CLAIM_TRUST,
   CLAIM_TRUST_SHAREABLE,
   claim,
   claimProblems,
+  DECISIONS_OF,
   examMark,
   examMarkProblems,
   examQuestion,
+  FILE_CHANGE_KINDS,
   isNormalKey,
   QUEUE_ITEM_KINDS,
   REASON_CODES,
+  REJECT_REASONS,
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
+  SORT_REASONS,
   TASK_KINDS,
   THING_KINDS,
   task,
@@ -72,6 +80,7 @@ const sampleClaim = {
   words_plain: "",
   meaning: null,
   retired_at: null,
+  change_kind: null,
 };
 
 describe("row schemas", () => {
@@ -453,5 +462,39 @@ describe("the reason codes (0019)", () => {
     ];
     for (const code of fetch) expect(REASON_CODES, code).toContain(code);
     expect(REASON_CODES).toContain("other");
+  });
+});
+
+describe("the lists of 0020", () => {
+  it("has the nine kinds of change of a fact and the two of a file, each word once", () => {
+    expect([...CLAIM_CHANGE_KINDS]).toEqual([
+      "clash",
+      "touches_confirmed",
+      "risky_area",
+      "low_confidence",
+      "updated",
+      "confirms",
+      "closes_gap",
+      "new_thing",
+      "new_fact",
+    ]);
+    expect([...FILE_CHANGE_KINDS]).toEqual(["repeat", "unread"]);
+    expect(CHANGE_KINDS).toHaveLength(11);
+    expect(new Set(CHANGE_KINDS).size).toBe(11);
+  });
+
+  it("names only known kinds of item in DECISIONS_OF, and every kind has its decisions", () => {
+    expect(Object.keys(DECISIONS_OF).sort()).toEqual([...QUEUE_ITEM_KINDS].sort());
+    for (const words of Object.values(DECISIONS_OF)) {
+      expect(words.length).toBeGreaterThan(0);
+      expect(new Set(words).size).toBe(words.length);
+    }
+  });
+
+  it("has five reasons to reject, six reasons the Sorter holds a fact, a dismissed type and a settled tie", () => {
+    expect(new Set(REJECT_REASONS).size).toBe(5);
+    expect(new Set(SORT_REASONS).size).toBe(6);
+    expect(BRAIN_TYPE_STATES).toContain("dismissed");
+    expect(CLAIM_TIES).toContain("settled");
   });
 });

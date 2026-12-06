@@ -101,8 +101,11 @@ export const RECORD_STATES = [
   "failed",
 ] as const;
 
-/** 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted. */
-export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired"] as const;
+/**
+ * 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted.
+ * 0020: "dismissed" is a proposal a person said no to. It never types a thing and its key stays taken, so it is never proposed again.
+ */
+export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired", "dismissed"] as const;
 
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
 export const REPORT_SCOPES = ["brain", "group", "thing"] as const;
@@ -179,6 +182,9 @@ export const CLAIM_TIES = [
   "scores_wrong",
   "clashes",
   "rests_on",
+  // 0020: a clash between two facts that a person decided (both are true). A `clashes` pair with a `settled` tie between
+  // the same two facts, in either direction, is not "in clash" (data.md).
+  "settled",
 ] as const;
 
 export const TASK_KINDS = [
@@ -347,6 +353,68 @@ export const QUEUE_ITEM_KINDS = [
   "match",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
+/**
+ * 0020. The decisions each kind of queue item takes (`POST /api/queue/:id/decide`, api.md C7). The decision word is kept in
+ * `queue_item.decision` (the database has no check on it: rows written before 0020 may hold other words). A fact item is a
+ * waiting fact (kind `approve` with a claim); "dismiss" on it, and "wrong" on a spot check, need a reason of REJECT_REASONS.
+ * A reason is refused with any other decision.
+ */
+export const DECISIONS_OF = {
+  approve: ["approve", "dismiss"],
+  clash: ["keep_old", "take_new", "both_true"],
+  score: ["right", "wrong"],
+  proposal: ["approve", "dismiss"],
+  promise: ["approve", "dismiss"],
+  sort: ["approve", "dismiss"],
+  correction: ["approve", "dismiss"],
+  answer: ["approve", "dismiss"],
+  spend: ["approve", "dismiss"],
+  match: ["approve", "dismiss"],
+} as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
+
+/**
+ * 0020 (contract PR 2). The fixed reasons for a person's "no" on a fact (dismiss of a waiting fact, "wrong" on a spot
+ * check). Screen words: yanlış okundu, eski, yanlış şeye bağlı, gizli kalmalı, gereksiz.
+ */
+export const REJECT_REASONS = [
+  "misread",
+  "outdated",
+  "wrong_thing",
+  "keep_private",
+  "not_needed",
+] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+/**
+ * 0020 (contract PR 2). What a batch did to a fact (`claim.change_kind`), written once by the Sorter in the statement that
+ * sorts the fact. It is what the batch did, not where the fact stands now: a clash decided later keeps "clash".
+ * Screen words, in order: Çelişki, Onaylı bilgiye dokunuyor, Riskli alan, Düşük güven, Güncellenen, Doğrulayan,
+ * Kapanan boşluk, Yeni şey, Yeni bilgi.
+ */
+export const CLAIM_CHANGE_KINDS = [
+  "clash",
+  "touches_confirmed",
+  "risky_area",
+  "low_confidence",
+  "updated",
+  "confirms",
+  "closes_gap",
+  "new_thing",
+  "new_fact",
+] as const;
+/**
+ * Two more kinds belong to a file, never to a fact, and are counted in `tally` only: Tekrar (a file already in the Brain)
+ * and Okunamayan (a file that could not be read, was refused or held personal data).
+ */
+export const FILE_CHANGE_KINDS = ["repeat", "unread"] as const;
+export const CHANGE_KINDS = [...CLAIM_CHANGE_KINDS, ...FILE_CHANGE_KINDS] as const;
+export type ClaimChangeKind = (typeof CLAIM_CHANGE_KINDS)[number];
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+
+/** 0020. A clash group is open until a person decides it once. */
+export const CLASH_GROUP_STATES = ["open", "decided"] as const;
+/** What a person may say about a clash: keep the old fact, take the new one, or both are true (a `settled` tie). */
+export const CLASH_DECISIONS = ["keep_old", "take_new", "both_true"] as const;
 
 /**
  * Contract PR 2 (B3). Why the Sorter held a fact for a person (data.md, "The Sorter's queue items"). One fact may have
@@ -465,6 +533,10 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "worker_card.status": WORKER_CARD_STATUSES,
   "queue_item.kind": QUEUE_ITEM_KINDS,
   "queue_item.state": QUEUE_ITEM_STATES,
+  "queue_item.reason": REJECT_REASONS,
+  "claim.change_kind": CLAIM_CHANGE_KINDS,
+  "clash_group.state": CLASH_GROUP_STATES,
+  "clash_group.decision": CLASH_DECISIONS,
   "run_step.reason": REASON_CODES,
   "phase_event.kind": PHASE_EVENT_KINDS,
   "phase_event.from_phase": PHASES,

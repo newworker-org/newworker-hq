@@ -85,6 +85,18 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((((kind = 'move'::text) AND (item IS NULL) AND (from_phase IS NOT NULL) AND (to_phase IS NOT NULL) AND (from_phase <> to_phase)) OR ((kind <> 'move'::text) AND (item IS NOT NULL) AND (from_phase IS NULL) AND (to_phase IS NULL) AND (cardinality(missing) = 0))))",
     "CHECK ((char_length(note) <= 500))",
   ],
+  // 0020. mirrored by groupHint in tables.ts: a label of 1 to 60 characters, its key in one written form, a plural of 60 at most
+  group_hint: [
+    "CHECK (((char_length(label) >= 1) AND (char_length(label) <= 60)))",
+    "CHECK ((char_length(plural) <= 60))",
+    "CHECK ((label_key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text))",
+  ],
+  // 0020. mirrored by clashGroup in tables.ts: the pair in one order, a note of 2,000 at most, decided only with all three
+  clash_group: [
+    "CHECK ((((state = 'decided'::text) AND (decision IS NOT NULL) AND (decided_by IS NOT NULL) AND (decided_at IS NOT NULL)) OR ((state = 'open'::text) AND (decision IS NULL) AND (decided_by IS NULL) AND (decided_at IS NULL))))",
+    "CHECK ((char_length(note) <= 2000))",
+    "CHECK ((record_a < record_b))",
+  ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",

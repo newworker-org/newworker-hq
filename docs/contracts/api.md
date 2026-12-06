@@ -68,7 +68,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 | `GET conversations/:id/turns?before_turn=<n>&limit=<1..50>` | `200 { conversation: ConversationLine, turns: TurnLine[], older }`, newest first. The screen then reads the newest 10 answers whole, by id | `400`. `404`. `403 not_allowed` |
 | `GET answers?q=&filter=<kept\|flagged\|thinking>&before=<moment>&limit=<1..50>` | `200 { answers: TurnLine[], next }`. Serves search on question text (wildcards escaped) and the lists "Kaydedilenler", "İşaretli" and "Yorumlu". Turns only | `400` (`q` under 2 or over 200 characters) |
 | `GET starters` | `200 { starters: Starter[], empty }`: at most 5. `empty` is true when the Brain has no source yet. "Most used" counts the facts of turns only | none beyond the rules |
-| `GET counts` (the frame's count line) | `200 { facts, checked, in_clash, latest_at }`. `facts`: live facts. `checked`: live facts whose trust is `checked` or `confirmed`. `in_clash`: live facts in a `clashes` tie with another live fact whose periods overlap (data.md's "in clash"). `latest_at`: when the newest fact was written, in any state, or null | none beyond the rules |
+| `GET counts` (the frame's count line) | `200 { facts, checked, in_clash, latest_at }`. `facts`: live facts. `checked`: live facts whose trust is `checked` or `confirmed`. `in_clash`: live facts in a `clashes` tie with another live fact whose periods overlap, unless a `settled` tie joins the same two facts in either direction (data.md's "in clash"; contract PR 2). `latest_at`: when the newest fact was written, in any state, or null | none beyond the rules |
 
 `MarkView` is `{ id, kind, reason, answer_id, claim_id, by: { id, name }, at, undone_at }`.
 
@@ -217,7 +217,19 @@ A team is a file, `config/teams.yaml`: `key`, `mark` (two letters), `name`, its 
 | Call | Success | Refusals |
 |---|---|---|
 | `GET /api/queue?state=open&brain=<slug>&kind=<kind>&before=<moment>&limit=<1..50>` | `200 { items: QueueLine[], next }`: the open items across the Brains, newest first by `created_at`, then id (contract PR 2). `state` is `open` only in v1. `brain` (optional) names one Brain, for the Onlar view. `kind` (optional) is a queue item kind. `limit` is 1 to 50, default 50. Served by `queue_open (created_at) where state = 'open'` and `queue_open_brain (brain_id, created_at desc) where state = 'open'`. `QueueLine` is `{ id, kind, title, state, created_at, brain: { slug, name } \| null, points_at: { type, id } \| null, group_id? }`. `points_at.type` is `claim`, `record`, `task`, `report`, `output`, `brain_type`, `worker_card`, `thing_match`, and since contract PR 2 `clash_group` and `change_set`. `group_id` is the clash group of a `clash` item (part 3), left out when none | `400 bad_request` |
-| `POST /api/queue/:id/decide` with `{ decision, note? }` | `200 { item }`: closes it (`done` or `dismissed`), writes who and when, and does what the kind means: approve a group (`brain_type` turns `approved`, with `approved_by`), a card version (`worker_card` turns `current`), meeting bilgi (`proposed` turns `live`), a deck (`output` turns `approved`), a room report (the report is frozen, and may then be given to a link), a file's Brain (`sort`). `decision` is `approve` or `dismiss` | `400 bad_request` (a decision the kind does not take). `404`. `409 already_decided`. `403 not_allowed` (the writer of a thing is never its approver, `data.md`) |
+| `POST /api/queue/:id/decide` with `{ decision, reason?, note? }` | `200 { item }`: closes it (`done` or `dismissed`), writes who and when, keeps the decision word in `queue_item.decision` and the reason in `queue_item.reason`, and does what the kind means (the table below). Old kinds as before: approve a group (`brain_type` turns `approved`, with `approved_by`; `dismiss` turns it `dismissed`, contract PR 2), a card version (`worker_card` turns `current`), meeting bilgi (`proposed` turns `live`), a deck (`output` turns `approved`), a room report (the report is frozen, and may then be given to a link), a file's Brain (`sort`) | `400 bad_request` (a decision the kind does not take; a reason missing where it is needed, or given where none belongs). `404`. `409 already_decided`. `403 not_allowed` (the writer of a thing is never its approver, `data.md`) |
+
+**What a decision does to a fact (contract PR 2).** `DECISIONS_OF` in `values.ts` lists the decisions of every kind.
+
+| Item kind | Decisions | What it does to the fact |
+|---|---|---|
+| `approve` (a waiting fact) | `approve`, `dismiss` | approve: `live`, `trust = 'confirmed'`, `confirmed_by` the person. dismiss: `rejected`, `retired_reason` = the reason code |
+| `clash` | `keep_old`, `take_new`, `both_true`, or one of those through its group ("Clash groups", Phase 5) | keep_old: the new fact `rejected` (`retired_reason` `keep_old`), the older one confirmed. take_new: the new fact live and confirmed, each older fact it clashes with in the item's payload `superseded` (`retired_reason` `take_new`). both_true: both live and confirmed, and a `settled` tie from the new fact to each older one |
+| `score` (spot check) | `right`, `wrong` | right: confirmed. wrong: `rejected` with the reason |
+| `proposal` | `approve`, `dismiss` | the `brain_type` turns `approved` or `dismissed` |
+| every other kind | `approve`, `dismiss` | as above |
+
+`reason` is one of `REJECT_REASONS` (`misread`, `outdated`, `wrong_thing`, `keep_private`, `not_needed`; screen: yanlış okundu, eski, yanlış şeye bağlı, gizli kalmalı, gereksiz). It is required on `dismiss` of a fact item and on `wrong`, and refused elsewhere. `queue_item.decision` has no check in the database, because rows written before contract PR 2 may hold other words; the service holds the lists. `queue_decided` serves the count by week (T5).
 
 ### Toplantı (C8)
 
@@ -276,6 +288,25 @@ A company Brain's phase (`P0` to `P5`, migration 0015) has a gate for each phase
 | `POST phase/move` with `{ to, note? }` | `200 { phase, missing }`: sets `brain.phase` and writes one `move` row in the same piece of work, with the items of every gate it crosses that have no tick (`missing`). A skip and a move backwards are allowed; a move backwards leaves none missing | `400 bad_request` (the same phase, not a phase, a note over 500 characters). `404`. `409 brain_archived` |
 
 A system tick is written by the access service with no person and a `source` (`{ code, id }`: which fact or row the system saw). Which job writes them is the lead's call, and the handlers are a job of their own after this contract (B1c).
+
+### Groups
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET groups` | `200 { groups: GroupLine[] }`: the Brain's types that have at least one thing, most facts first, then most things, at most 50 rows (the screen shows 8 and puts the rest under Diğer, and shows a group from 3 things). `GroupLine` is `{ key, label, plural, area, source: 'core' \| 'pack' \| 'own', things, claims }`. The counts come from `tally` (`group:<type key>:things` and `group:<type key>:facts`), never from counting on load. Our own Brain and a sector Brain answer `{ groups: [] }` | `404` |
+| `GET groups/:key/things?after=<cursor>&limit=<1..100>` | `200 { things: { id, name, claims }[], next }`, by name then id, the unmerged things of that type. Served by `thing_type_name (brain_id, type_key, name, id) where type_key is not null and merged_into is null`. `limit` default 100. `next` is an opaque text to send back as `after`, or `null` when the page was not full. Our own Brain and a sector Brain answer `{ things: [], next: null }` | `400 bad_request` (a bad cursor or limit). `404` (no such type in this Brain) |
+
+### Clash groups
+
+The clashes between the same pair of files are decided once. A `clash` item belongs to the group of its pair: the record of its fact and the record of the first fact in its payload's `other_claim_ids`. The Sorter finds or makes the open group in the same write. B3 is built without it; B3's follow-up or B8 adds the one column to its write.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET clash-groups/:id` | `200 { group: { id, records: [{ id, title }, { id, title }], state, decision, open, created_at }, items: QueueLine[] }`. `open` is the count of its open items (`queue_open_group`, or `tally`), `items` the first 10 | `404` |
+| `GET clash-groups/:id/items?after=<cursor>&limit=<1..100>` | `200 { items: QueueLine[], next }`: the rest of its items, keyed, `limit` default 100 | `400 bad_request`. `404` |
+| `POST clash-groups/:id/decide` with `{ decision, note?, except?: uuid[] }` | `200 { group, closed }`: in one piece of work, every open item of the group that is not in `except` is decided as the table above says, with the decision as each item's `decision`, and the group is `decided`. `except` has at most 100 item ids, each decided on its own later. `decision` is `keep_old`, `take_new` or `both_true` | `409 already_decided`. `400 bad_request` (a bad decision, a note over 2,000 characters, more than 100 in `except`). `404`. `409 brain_archived` |
+
+"Güvenli olanları onayla" needs no call: facts that are live as onaysız are already live.
 
 ## Later phases
 

@@ -2046,6 +2046,136 @@ select pg_temp.same('p299 the nine indexes of 0019 exist',
   'phase_event_item, phase_event_moves, queue_open_brain, queue_open_claim, queue_open_record, queue_score_batch, record_url, task_parent, task_waiting');
 rollback to savepoint probe_g5a;
 
+-- 6h-3. part 3 (0020): group hints, dismissed types, reasons, the kind of change, settled ties, clash groups
+savepoint probe_g5b;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.own', (select id::text from brain where kind = 'own'), true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity) values
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-00000000000b', 'web', 'crawl', 'other page two', 1);
+insert into group_hint (brain_id, thing_id, label, label_key, plural, task_id) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e1', 'Örnek hat', 'ornek-hat', 'Örnek hatlar', '00000000-0000-0000-0000-000000000071'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000f1', 'Örnek hat', 'ornek-hat', null, null);
+insert into clash_group (id, brain_id, record_a, record_b) values
+  ('00000000-0000-0000-0000-000000000311', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2'),
+  ('00000000-0000-0000-0000-000000000312', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b2');
+insert into brain_type (brain_id, key, label, plural, area, base, state, proposed_by) values
+  ('00000000-0000-0000-0000-00000000000a', 'odis', 'Reddedilen', 'Reddedilenler', 'D', 'system', 'dismissed', 'matcher');
+select set_config('hq.all_brains', 'off', true) as _;
+
+-- group_hint
+select pg_temp.same('p300 a Brain reads its own group hints and no other Brain''s, and with no Brain named none',
+  pg_temp.own_rows('group_hint'), '1 1 0');
+select pg_temp.must_fail('p301 a group hint cannot be written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into group_hint (brain_id, thing_id, label, label_key) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e2', 'Örnek', 'ornek')$q$);
+select pg_temp.same('p302 the record service and a share link read no group hints', pg_temp.no_access('x', 'group_hint'), 'x: ok');
+select pg_temp.same('p303 the erase right reads and deletes group hints', pg_temp.maint_works('x', 'group_hint', 2), 'x: ok');
+select pg_temp.same('p304 the owner without hq.all_brains sees no group hint',
+  pg_temp.peek(current_user, '', 'select count(*)::text from group_hint'), '0');
+select pg_temp.must_fail('p305 the access service cannot delete a group hint', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  'delete from group_hint');
+select pg_temp.all_fail('p306 a hint cannot name another Brain''s thing or task', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000f1', 'Örnek', 'ornek')$q$,
+        $q$insert into group_hint (brain_id, thing_id, label, label_key, task_id) values (current_brain(), '00000000-0000-0000-0000-0000000000e2', 'Örnek', 'ornek', '00000000-0000-0000-0000-000000000075')$q$]);
+select pg_temp.all_fail('p307 a hint needs a label of 1 to 60 characters, its folded key, and a plural of 60 at most', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000e2', '', 'ornek')$q$,
+        $q$insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000e2', repeat('x', 61), 'ornek')$q$,
+        $q$insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000e2', 'Örnek', 'Örnek Hat')$q$,
+        $q$insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000e2', 'Örnek', 'ornek--hat')$q$,
+        $q$insert into group_hint (brain_id, thing_id, label, label_key, plural) values (current_brain(), '00000000-0000-0000-0000-0000000000e2', 'Örnek', 'ornek', repeat('x', 61))$q$]);
+select pg_temp.must_fail('p308 one hint for a thing: a second one is refused', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', 'Örnek', 'ornek')$q$);
+select pg_temp.same('p309 a later hint replaces the first (on conflict, or an update)',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into group_hint (brain_id, thing_id, label, label_key) values (current_brain(), '00000000-0000-0000-0000-0000000000e1', 'Örnek makine', 'ornek-makine')
+        on conflict (brain_id, thing_id) do update set label = excluded.label, label_key = excluded.label_key, plural = excluded.plural, task_id = excluded.task_id returning label_key)
+      select label_key from i$q$),
+  'ornek-makine');
+
+-- a dismissed proposal
+select pg_temp.must_fail('p310 a dismissed type never types a thing', 'HQ003', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into thing (brain_id, kind, name, section_code, type_key) values (current_brain(), 'org', 'Örnek x', 'D', 'odis')$q$);
+select pg_temp.must_fail('p311 a dismissed key stays taken: it is never proposed again', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into brain_type (brain_id, key, label, plural, area, base, state, proposed_by) values (current_brain(), 'odis', 'Reddedilen', 'Reddedilenler', 'D', 'system', 'proposed', 'matcher')$q$);
+select pg_temp.same('p312 a proposal may be dismissed by the access service, and then it is a dismissed type',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update brain_type set state = 'dismissed' where key = 'odis' returning state) select state from u$q$), 'dismissed');
+
+-- clash_group
+select pg_temp.same('p313 a Brain reads its own clash groups and no other Brain''s, and with no Brain named none',
+  pg_temp.own_rows('clash_group'), '1 1 0');
+select pg_temp.must_fail('p314 a clash group cannot be written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into clash_group (brain_id, record_a, record_b) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a5')$q$);
+select pg_temp.same('p315 the record service and a share link read no clash groups', pg_temp.no_access('x', 'clash_group'), 'x: ok');
+select pg_temp.same('p316 the erase right reads and deletes clash groups',
+  pg_temp.maint_works('x', 'clash_group', 2), 'x: ok');
+select pg_temp.same('p317 the owner without hq.all_brains sees no clash group',
+  pg_temp.peek(current_user, '', 'select count(*)::text from clash_group'), '0');
+select pg_temp.must_fail('p318 the access service cannot delete a clash group', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  'delete from clash_group');
+select pg_temp.all_fail('p319 a group cannot name another Brain''s record', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into clash_group (brain_id, record_a, record_b) values (current_brain(), '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1')$q$,
+        $q$insert into clash_group (brain_id, record_a, record_b) values (current_brain(), '00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000b5')$q$]);
+select pg_temp.must_fail('p320 a pair is kept in one order: record_a is the smaller', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into clash_group (brain_id, record_a, record_b) values (current_brain(), '00000000-0000-0000-0000-0000000000a5', '00000000-0000-0000-0000-0000000000a1')$q$);
+select pg_temp.must_fail('p321 one open group for a pair of files', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into clash_group (brain_id, record_a, record_b) values (current_brain(), '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2')$q$);
+select pg_temp.same('p322 a decided group makes room for a new open one, and the second open one is made once (on conflict do nothing)',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with d as (update clash_group set state = 'decided', decision = 'keep_old', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-000000000311' returning 1),
+        n as (insert into clash_group (brain_id, record_a, record_b) select current_brain(), '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2' from d on conflict do nothing returning 1)
+      select (select count(*) from d)::text || ' ' || (select count(*) from n)::text$q$),
+  '1 1');
+select pg_temp.all_fail('p323 a group is decided only with its decision, its person and its time, and open only with none', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update clash_group set state = 'decided' where id = '00000000-0000-0000-0000-000000000311'$q$,
+        $q$update clash_group set state = 'decided', decision = 'keep_old' where id = '00000000-0000-0000-0000-000000000311'$q$,
+        $q$update clash_group set state = 'decided', decision = 'keep_old', decided_by = '00000000-0000-0000-0000-000000000091' where id = '00000000-0000-0000-0000-000000000311'$q$,
+        $q$update clash_group set decision = 'keep_old' where id = '00000000-0000-0000-0000-000000000311'$q$,
+        $q$update clash_group set state = 'decided', decision = 'maybe', decided_by = '00000000-0000-0000-0000-000000000091', decided_at = now() where id = '00000000-0000-0000-0000-000000000311'$q$,
+        $q$update clash_group set note = repeat('x', 2001) where id = '00000000-0000-0000-0000-000000000311'$q$]);
+select pg_temp.must_fail('p324 a clash item cannot name another Brain''s group', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into queue_item (brain_id, kind, title, group_id) values (current_brain(), 'clash', 'Örnek', '00000000-0000-0000-0000-000000000312')$q$);
+select pg_temp.same('p325 a clash item names its own Brain''s group, and an item with no group is as before',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into queue_item (brain_id, kind, title, group_id) values
+        (current_brain(), 'clash', 'Örnek', '00000000-0000-0000-0000-000000000311'), (current_brain(), 'clash', 'Örnek', null) returning group_id)
+      select count(group_id)::text || '/' || count(*)::text from i$q$),
+  '1/2');
+
+-- a reason on a rejection, the kind of change, a settled tie
+select pg_temp.all_fail('p326 a reason is a code of the list', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update queue_item set reason = 'boring' where title = 'Örnek A: two claims disagree'$q$,
+        $q$update queue_item set reason = '' where title = 'Örnek A: two claims disagree'$q$]);
+select pg_temp.same('p327 each of the five reasons is taken',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with u as (update queue_item set reason = r.r from (values ('misread'), ('outdated'), ('wrong_thing'), ('keep_private'), ('not_needed')) r(r)
+        where title = 'Örnek A: two claims disagree' returning reason) select count(*)::text from u$q$),
+  '1');
+select pg_temp.must_fail('p328 a kind of change that is not one of the nine is refused (a file kind never goes on a fact)', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update claim set change_kind = 'repeat' where id = '00000000-0000-0000-0000-0000000000c1'$q$);
+select pg_temp.must_work('p329 a fact gets its kind of change, once', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update claim set change_kind = 'new_fact' where id = '00000000-0000-0000-0000-0000000000c1'$q$);
+set local role hq_app;
+select set_config('hq.brain', '00000000-0000-0000-0000-00000000000a', true) as _;
+update claim set change_kind = 'new_fact' where id = '00000000-0000-0000-0000-0000000000c1';
+reset role;
+select set_config('hq.brain', '', true) as _;
+select pg_temp.all_fail('p330 once set, another value or none is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update claim set change_kind = 'clash' where id = '00000000-0000-0000-0000-0000000000c1'$q$,
+        $q$update claim set change_kind = null where id = '00000000-0000-0000-0000-0000000000c1'$q$]);
+select pg_temp.must_work('p331 once set, the same value may be written again (a run twice writes nothing new)', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update claim set change_kind = 'new_fact' where id = '00000000-0000-0000-0000-0000000000c1'$q$);
+select pg_temp.all_fail('p332 a share link cannot read the kind of change or the reason of a decided item', '42501', 'hq_share', '',
+  array['select change_kind from claim', 'select reason from queue_item'], 'good-token');
+select pg_temp.must_work('p333 a settled tie is a tie', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000c1', 'settled')$q$);
+select pg_temp.must_fail('p334 a tie of another word is still refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into claim_tie (from_id, to_id, tie) values ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000c1', 'maybe')$q$);
+select pg_temp.same('p335 the indexes of 0020 exist',
+  (select string_agg(indexname, ', ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('thing_type_name', 'group_hint_key', 'queue_decided', 'clash_group_open', 'clash_group_brain', 'queue_open_group')),
+  'clash_group_brain, clash_group_open, group_hint_key, queue_decided, queue_open_group, thing_type_name');
+rollback to savepoint probe_g5b;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -2062,7 +2192,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_seen, report, report_claim, section_summary, team_message, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_seen, report, report_claim, section_summary, team_message, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -2094,10 +2224,11 @@ select pg_temp.same('p80 every key that holds two rows in one Brain is in place'
   'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, '
   || 'ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, '
   || 'claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, '
-  || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, '
+  || 'claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, '
+  || 'exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, '
   || 'mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, '
   || 'output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, '
-  || 'passage_record_same_brain, passage_word_passage_same_brain, '
+  || 'passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, '
   || 'report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, '
   || 'thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',

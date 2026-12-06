@@ -6,8 +6,19 @@ import {
   brainCard,
   brainsReply,
   cardReply,
+  clashDecideBody,
+  clashDecideReply,
+  clashGroupReply,
+  clashItemsQuery,
+  clashItemsReply,
   companyCard,
+  DECISION_WORDS,
+  DECISIONS_OF,
   decideBody,
+  decideBodyFor,
+  groupsReply,
+  groupThingsQuery,
+  groupThingsReply,
   LIVE_CURSOR,
   linkReply,
   liveReply,
@@ -23,8 +34,10 @@ import {
   phaseReply,
   pickBody,
   pickReply,
+  type QueueItemKind,
   queueLine,
   queueQuery,
+  REJECT_REASONS,
   replaceBody,
   reportsReply,
   researchBody,
@@ -575,5 +588,154 @@ describe("phases (contract PR 2, part 2)", () => {
     expect(moveBody.safeParse({ to: "P3", note: "x".repeat(501) }).success).toBe(false);
     expect(moveReply.safeParse({ phase: "P3", missing: ["p1-siparis"] }).success).toBe(true);
     expect(moveReply.safeParse({ phase: "P3", missing: ["nothing"] }).success).toBe(false);
+  });
+});
+
+describe("decisions, groups and clash groups (contract PR 2, part 3)", () => {
+  it("every kind of item takes its own decisions and no others", () => {
+    for (const [kind, words] of Object.entries(DECISIONS_OF)) {
+      for (const word of DECISION_WORDS) {
+        const body = decideBodyFor(kind as QueueItemKind, false);
+        const needsReason = kind === "score" && word === "wrong";
+        const sent = needsReason ? { decision: word, reason: "misread" } : { decision: word };
+        expect(body.safeParse(sent).success, `${kind} ${word}`).toBe(
+          (words as readonly string[]).includes(word),
+        );
+      }
+    }
+  });
+  it("dismissing a waiting fact needs a reason of the list; approving it takes none", () => {
+    const fact = decideBodyFor("approve", true);
+    expect(fact.safeParse({ decision: "approve" }).success).toBe(true);
+    expect(fact.safeParse({ decision: "approve", reason: "outdated" }).success).toBe(false);
+    expect(fact.safeParse({ decision: "dismiss" }).success).toBe(false);
+    for (const reason of REJECT_REASONS) {
+      expect(fact.safeParse({ decision: "dismiss", reason }).success, reason).toBe(true);
+    }
+    expect(fact.safeParse({ decision: "dismiss", reason: "boring" }).success).toBe(false);
+  });
+  it("a dismiss of another item takes no reason, and a wrong spot check needs one", () => {
+    const deck = decideBodyFor("approve", false);
+    expect(deck.safeParse({ decision: "dismiss" }).success).toBe(true);
+    expect(deck.safeParse({ decision: "dismiss", reason: "misread" }).success).toBe(false);
+    expect(decideBodyFor("proposal").safeParse({ decision: "dismiss" }).success).toBe(true);
+    const spot = decideBodyFor("score");
+    expect(spot.safeParse({ decision: "right" }).success).toBe(true);
+    expect(spot.safeParse({ decision: "right", reason: "misread" }).success).toBe(false);
+    expect(spot.safeParse({ decision: "wrong" }).success).toBe(false);
+    expect(spot.safeParse({ decision: "wrong", reason: "wrong_thing" }).success).toBe(true);
+    expect(spot.safeParse({ decision: "approve" }).success).toBe(false);
+  });
+  it("a clash takes keep_old, take_new and both_true, and no reason", () => {
+    const clash = decideBodyFor("clash");
+    for (const decision of ["keep_old", "take_new", "both_true"]) {
+      expect(clash.safeParse({ decision, note: "Örnek" }).success).toBe(true);
+      expect(clash.safeParse({ decision, reason: "misread" }).success).toBe(false);
+    }
+    expect(clash.safeParse({ decision: "approve" }).success).toBe(false);
+  });
+  it("a note is at most 2,000 characters", () => {
+    expect(decideBody.safeParse({ decision: "approve", note: "x".repeat(2000) }).success).toBe(
+      true,
+    );
+    expect(decideBody.safeParse({ decision: "approve", note: "x".repeat(2001) }).success).toBe(
+      false,
+    );
+  });
+
+  const line = {
+    key: "ozel",
+    label: "Özel",
+    plural: "Özeller",
+    area: "D",
+    source: "own",
+    things: 3,
+    claims: 7,
+  };
+  it("a groups reply holds at most 50 lines, each with a source", () => {
+    expect(groupsReply.safeParse({ groups: [line] }).success).toBe(true);
+    expect(groupsReply.safeParse({ groups: [] }).success).toBe(true);
+    expect(groupsReply.safeParse({ groups: Array.from({ length: 50 }, () => line) }).success).toBe(
+      true,
+    );
+    expect(groupsReply.safeParse({ groups: Array.from({ length: 51 }, () => line) }).success).toBe(
+      false,
+    );
+    expect(groupsReply.safeParse({ groups: [{ ...line, source: "pack2" }] }).success).toBe(false);
+    expect(groupsReply.safeParse({ groups: [{ ...line, things: -1 }] }).success).toBe(false);
+  });
+  it("the things of a group are read by a cursor and a limit of 1 to 100", () => {
+    expect(groupThingsQuery.parse({}).limit).toBe(100);
+    expect(groupThingsQuery.safeParse({ limit: "100", after: "abc" }).success).toBe(true);
+    expect(groupThingsQuery.safeParse({ limit: "101" }).success).toBe(false);
+    expect(groupThingsQuery.safeParse({ limit: "0" }).success).toBe(false);
+    expect(
+      groupThingsReply.safeParse({ things: [{ id: id(1), name: "Örnek", claims: 2 }], next: null })
+        .success,
+    ).toBe(true);
+  });
+
+  const queue = {
+    id: id(1),
+    kind: "clash",
+    title: "Çelişki",
+    state: "open",
+    created_at: "2026-12-06T10:00:00.000Z",
+    brain: null,
+    points_at: null,
+    group_id: id(9),
+  };
+  const group = {
+    id: id(9),
+    records: [
+      { id: id(2), title: "Örnek A" },
+      { id: id(3), title: "Örnek B" },
+    ],
+    state: "open",
+    decision: null,
+    open: 12,
+    created_at: "2026-12-06T10:00:00.000Z",
+  };
+  it("a clash group has two files, its state and its first 10 items", () => {
+    expect(clashGroupReply.safeParse({ group, items: [queue] }).success).toBe(true);
+    expect(
+      clashGroupReply.safeParse({ group, items: Array.from({ length: 10 }, () => queue) }).success,
+    ).toBe(true);
+    expect(
+      clashGroupReply.safeParse({ group, items: Array.from({ length: 11 }, () => queue) }).success,
+    ).toBe(false);
+    expect(
+      clashGroupReply.safeParse({ group: { ...group, records: [group.records[0]] }, items: [] })
+        .success,
+    ).toBe(false);
+    expect(
+      clashGroupReply.safeParse({ group: { ...group, decision: "maybe" }, items: [] }).success,
+    ).toBe(false);
+  });
+  it("the rest of a group's items come by a cursor", () => {
+    expect(clashItemsQuery.safeParse({ limit: "100" }).success).toBe(true);
+    expect(clashItemsQuery.safeParse({ limit: "101" }).success).toBe(false);
+    expect(clashItemsReply.safeParse({ items: [queue], next: "abc" }).success).toBe(true);
+  });
+  it("a group is decided once; except holds at most 100 items", () => {
+    expect(clashDecideBody.safeParse({ decision: "keep_old" }).success).toBe(true);
+    expect(
+      clashDecideBody.safeParse({ decision: "both_true", note: "Örnek", except: [id(1)] }).success,
+    ).toBe(true);
+    expect(clashDecideBody.safeParse({ decision: "approve" }).success).toBe(false);
+    const many = (n: number) => Array.from({ length: n }, (_, i) => id(i + 1));
+    expect(clashDecideBody.safeParse({ decision: "take_new", except: many(100) }).success).toBe(
+      true,
+    );
+    expect(clashDecideBody.safeParse({ decision: "take_new", except: many(101) }).success).toBe(
+      false,
+    );
+    expect(clashDecideBody.safeParse({ decision: "take_new", except: ["x"] }).success).toBe(false);
+    expect(
+      clashDecideReply.safeParse({
+        group: { ...group, state: "decided", decision: "take_new", open: 0 },
+        closed: 12,
+      }).success,
+    ).toBe(true);
   });
 });

@@ -31,6 +31,8 @@ The tables are in `db/migrations/`. Those files are the contract. This page says
 | Report line | `report_claim` | One fact a report's writer saw, cited or not. The report's level is the highest of them |
 | Output | `output`, `output_claim` | A made thing that is not a report: the deck. Its facts are kept as a report's are (migration 0017) |
 | Team message | `team_message` | One message in a team's window, from a person or from the team (migration 0018) |
+| Group hint | `group_hint` | The group a worker guessed for a thing it could not type. One per thing, a later one replaces it (migration 0020) |
+| Clash group | `clash_group` | The clashes between one pair of files, decided once (migration 0020) |
 | Phase tick, move | `phase_event` | A tick on a phase gate, a tick taken back, or a move of a company Brain's phase. Only added (migration 0019) |
 
 ## The engine's words (migration 0006)
@@ -46,7 +48,7 @@ On screen and in documents these words are used. The table keeps its old name, b
 | Source lines | `passage.start_char`, `end_char` | Characters are exact. Lines are a way to show them |
 | Retired | `state` `superseded` or `rejected` | Rule 2 ("nothing is deleted") is written on these |
 | Draft, Checked, Confirmed | `claim.trust` | New, named plainly |
-| In clash | a `clashes` tie whose two claims are both `live`, with periods that overlap | Worked out, never stored |
+| In clash | a `clashes` tie whose two claims are both `live`, with periods that overlap, and no `settled` tie between the same two | Worked out, never stored |
 | Old | `claim.true_to` in the past | Worked out, never stored |
 | Run (a worker's) | `task` | Already so |
 | Log line | `run_step` (and `audit`) | One log, no second (`events.md`) |
@@ -60,7 +62,7 @@ On the cloud: a fact is a solid dot, a quote or meeting claim a square, a guess 
 
 ## Rules
 
-1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`, since 0016 `brain_type`, since 0017 `report`, `report_claim`, `output` and `output_claim`, and since 0018 `team_message`, and since 0019 `phase_event`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
+1. **Sealed, in the database.** The knowledge tables are `record`, `passage`, `thing`, `claim`, `claim_tie` and `section_summary`, and since 0006 `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run` and `exam_mark`, since 0011 `passage_word`, and since 0012 `record_seen`, and since 0013 `conversation`, `mark`, `mark_undo` and `ask_back_choice`, since 0016 `brain_type`, since 0017 `report`, `report_claim`, `output` and `output_claim`, and since 0018 `team_message`, and since 0019 `phase_event`, and since 0020 `group_hint` and `clash_group`. Each has rules in the database that decide, row by row, who may read or write it. The rules hold for every account but two: the server's own account, and an owner that the host lets skip such rules (see "The owner, migrations and dumps"). On our servers the account that owns the tables is held to them too. A piece of work first says which service it is and which Brain it works in. Without a Brain it gets no rows. Code does this in one data module per service, and every function in it takes a `brain_id`. Whatever a claim points at (its record, its passage, the things it names, the claim it replaces) must be in the same Brain: a key in the database says so, for every account. Names and counts of other Brains come from the `brain` table, never from a knowledge table. See "What the seal stops" below.
 2. **Nothing is deleted.** To correct a claim, write a new one with `replaces` and set the old one to `superseded`. To close a gap, add a `closes` tie. Merging things sets `merged_into`.
 3. **No claim without proof.** A worker's claim must carry the passage it rests on, and the record that passage is part of. The database refuses it otherwise. The exceptions are the kinds that are our own thinking: guesses, ideas, gaps and lessons carry `rests_on` ties instead. A claim typed by a person (`origin = hand`) needs no document: its proof is who said it and when.
 4. **Origin is always known.** `worker`, `hand`, `meeting`, `share_link` or `import`. A worker's claim also carries the worker's name and card version.
@@ -94,7 +96,7 @@ A claim has two things that say where it stands. `state` says whether it is curr
 
 **Hard keys.** A key is a fact with its source and its level: `key_kind` (`email`, `tax_no`, `registry_no`, `contract_no`) and `key_value`, both or neither. The value is kept in one written form, like `person.email`: no A to Z in capitals, no space, tab or line break. An e-mail key is personal data: its writer states level 3 or more (`sensitivity_stated`). A name alone is never a key.
 
-**In clash and Old** are worked out when they are shown, never stored: in clash is a `clashes` tie whose two claims are both `live` with periods that overlap; old is a `true_to` in the past.
+**In clash and Old** are worked out when they are shown, never stored: in clash is a `clashes` tie whose two claims are both `live` with periods that overlap, unless a `settled` tie joins the same two claims, in either direction (a person decided that both are true, contract PR 2, migration 0020); old is a `true_to` in the past.
 
 **When a fact left `live` (`claim.retired_at`, migration 0013).**
 - The database sets it in the statement that changes the state from `live` to anything else, whoever runs it.
@@ -245,6 +247,31 @@ Screen limits (not contract): at most 8 groups per Brain, most bilgi first, the 
 - **The queue and Sırada.** `queue_open_brain (brain_id, created_at desc) where state = 'open'` serves one Brain's open items; `task_waiting (wake_at, id) where state = 'waiting'` serves Sırada's waiting tasks (`task_due` serves the queued ones).
 - **The Sorter** (B3). `queue_open_claim (claim_id) where state = 'open'` finds the open item of a fact, `queue_open_record (record_id) where state = 'open'` finds the open items that wait on a file (`needs_you`), `queue_score_batch ((payload->>'batch_id')) where kind = 'score'` finds the spot checks of a batch.
 
+## Groups, hints, the kind of change and clash groups (contract PR 2, migration 0020)
+
+- **A group read** is `GET groups` and `GET groups/:key/things` (`api.md`). The things of one group are read by `thing_type_name`.
+- **`group_hint`**: `brain_id`, `thing_id` (same Brain, by key), `label` (1 to 60 characters), `label_key` (the folded key the type would take: small letters and digits, single dashes between them, what `keyOfLabel` makes), `plural` (60 at most, or empty), `task_id` (the task that wrote it, same Brain), `created_at`. The key is the Brain and the thing: one hint per thing, and a later hint replaces it (an update). The Reader writes it, the Matcher reads it to propose a group, the index `group_hint_key (brain_id, label_key)` finds the things that share one. A hint is never written to `run_step` or `queue_item`; its verb `group_hint` stays out of `RUN_STEP_VERBS`.
+- **A dismissed proposal.** `brain_type.state` gains `dismissed`: a proposal a person said no to. A dismissed type never types a thing (the type trigger of 0016 counts only `approved`, and `retired` for a thing typed before), and its key stays taken, so it is never proposed again (`(brain_id, key)` is the key of the table).
+- **A reason on a rejection.** `queue_item.reason` is one code of `REJECT_REASONS`. `queue_decided (decided_at) where decided_at is not null` serves the weekly count. `queue_item.decision` is any text: rows written before 0020 may hold other words, so no check holds it. The lists are `DECISIONS_OF` in `values.ts`.
+- **A settled tie.** `claim_tie.tie` gains `settled`: a person said both facts are true. The pair is no longer "in clash" (above).
+- **The kind of change** (`claim.change_kind`) says what the batch did to a fact. It is written once, by the Sorter, in the statement that sorts the fact, and a trigger keeps it: a later write may only repeat the same value (`23514` otherwise), so a run that happens twice writes nothing new. A fact written before contract PR 2 keeps null and is counted under no kind. It is what the batch did, not where the fact stands now: a clash decided later keeps `clash`.
+
+| Kind | Screen word | Written by | Meaning |
+|---|---|---|---|
+| `clash` | Çelişki | the Sorter, on a fact | it clashes with an older fact |
+| `touches_confirmed` | Onaylı bilgiye dokunuyor | the Sorter, on a fact | it touches a fact a person confirmed |
+| `risky_area` | Riskli alan | the Sorter, on a fact | it is in the area of money and rules, or of people |
+| `low_confidence` | Düşük güven | the Sorter, on a fact | the Checker or the Reader was not sure |
+| `updated` | Güncellenen | the Sorter, on a fact | it replaces an older fact |
+| `confirms` | Doğrulayan | the Sorter, on a fact | it says what a live fact already says |
+| `closes_gap` | Kapanan boşluk | the Sorter, on a fact | it answers a hole or a `gap` fact |
+| `new_thing` | Yeni şey | the Sorter, on a fact | it is about a thing the Brain did not have |
+| `new_fact` | Yeni bilgi | the Sorter, on a fact | none of the above |
+| `repeat` | Tekrar | counted in `tally` only | a file already in the Brain (`upload:seen`) |
+| `unread` | Okunamayan | counted in `tally` only | a file that could not be read, was refused or held personal data |
+
+- **A clash group** (`clash_group`): `brain_id`, `record_a` and `record_b` (same Brain, by key; `record_a` is the smaller id, so a pair is one pair), `state` (`open`, `decided`), `decision` (`keep_old`, `take_new`, `both_true`), `decided_by` (a person), `decided_at`, `note` (2,000 at most), `created_at`. It is `decided` if and only if the decision, the person and the time are all set. One group is open for a pair (`clash_group_open`); `clash_group_brain (brain_id, created_at desc)` lists a Brain's groups. `queue_item.group_id` names the group of a `clash` item (by key, and held to the item's own Brain; `queue_open_group` finds the open items of a group). The Sorter finds or makes the open group in the same write (`insert … on conflict do nothing`, then a read).
+
 ## The Sorter's queue items (contract PR 2, task B3)
 
 After the Checker, the Sorter sorts each new fact of one source (`worker.md`). A fact goes live as onaysız (not yet confirmed by a person), or waits as `proposed` with one open `queue_item` for one of these reasons, held in `SORT_REASONS` (`values.ts`): `clash`, `touches_confirmed`, `area_money`, `area_people`, `low_confidence`, `not_compared`. A few live facts become spot checks. The index `queue_open_claim` serves "one open item per fact"; `queue_open_record` serves `needs_you` of a file; `queue_score_batch` serves the spot checks of a batch.
@@ -342,12 +369,14 @@ The proof is `db/probes/seal.sql`. It runs in `pnpm check`, and each probe names
 | `thing`, `claim`, `claim_tie`, `section_summary` | nothing. It cannot read them | writes (workers, hand edits). Since 0006 also the Reader's drafts, the Checker's verdicts, a person's confirmation, hard keys and merges |
 | `thing_match`, `answer`, `answer_fact`, `exam_question`, `exam_run`, `exam_mark` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes |
 | `phase_event` | nothing. It cannot read it | reads and adds it in the Brain it named. Never changes or deletes a row |
+| `group_hint`, `clash_group` | nothing. It cannot read them | reads, adds and changes them in the Brain it named. Never deletes. The Reader writes a hint (a later hint for the same thing replaces it), the Matcher reads hints to propose a group, the Sorter makes a clash group and the decide calls close it |
 | `brain_type`, `report`, `report_claim`, `output`, `output_claim`, `team_message` | nothing. It cannot read them | reads, adds and changes them in the Brain it named (`team_message` is only added). Never deletes. The level of a report and of an output is the database's: code writes none. `reporter` writes reports, `research-close` writes the room edition, `deck` writes outputs |
 | `thing_type` | reads | reads. The seed writes it, as the owner. It never changes under the things that use it |
 | `passage_word` | nothing. It cannot read it | reads it in the Brain it named. Writes nothing: the database keeps it with `passage` |
 | `record_seen` | nothing. It cannot read it | reads it in the Brain it named. Only the database's triggers write it |
 | `conversation`, `mark`, `mark_undo`, `ask_back_choice` | nothing. It cannot read them | reads and adds them in the Brain it named. Never changes or deletes one. The Answerer writes `answer.ask_back` and the choices when its turn ends; only the tap route writes `ask_back_pick` and `ask_back_picked_at` |
 | `claim.retired_at`, `answer.question_plain` | nothing | nothing. Only the database writes them |
+| `claim.change_kind` | nothing | the Sorter writes it once, in the statement that sorts the fact; the database refuses another value |
 | `brain` | reads `id`, `kind`, `slug`, `name`, `state` of every Brain | reads and writes, `phase` and `card` too (0015) and `pack` (0016). A Brain's kind never changes |
 | `section`, `question` | reads | reads. The seed writes them, as the owner |
 | `task` | sees only the tasks of its own two workers, `parser` (reads a file into text) and `fetcher` (fetches a page). On those it may write `state`, `wake_at`, `attempts`, `lease_until` and `handover`: enough to take a task, hand it back and say how it ended. It cannot change a budget or money. It may start a follow-up task, see "Follow-up tasks" below | everything |
@@ -404,7 +433,7 @@ There are four sets of rights. Nobody can sign in as one of them.
 | `hq_app` | the access service | read and write knowledge in the Brain it named. Never delete |
 | `hq_ingest` | the record service | what the table above says |
 | `hq_share` | a request through a share link | read what "What a share link reads" says |
-| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the twenty-five knowledge tables. It adds and changes nothing |
+| `hq_maint` | erasing knowledge rows, by a named job | read and delete rows of the twenty-seven knowledge tables. It adds and changes nothing |
 
 A service signs in with an account of its own, made by `pnpm db:logins`. Each account holds no rights by itself. It may take on exactly one of the sets above, for one piece of work at a time, and cannot take on any other.
 
@@ -450,7 +479,7 @@ No other account gains anything from saying it. Three things to know about the o
 - **Migrations.** A migration that names a sealed table has that line as its first statement, and does not touch the setting again. Without it a change would touch no row and say nothing. `pnpm db:migrate` reads each new file and refuses one that names a sealed table without the line. It cannot see a table name that is put together while the file runs, or a change made through a function or view from an earlier migration.
 - **Dumps.** The owner makes them, with `pg_dump --enable-row-security` and `hq.all_brains` switched on for that connection. A plain `pg_dump` is refused. With row security enabled and the setting left out, the dump holds no knowledge and does not say so. The dump job itself is phase 7.
 - **Restores.** Restore the whole dump into an empty database, as the owner. Loading only the rows into a database that is already migrated is refused by PostgreSQL. Make the `vector` extension first, as the server's own account (the owner cannot, and the dump's own line then passes). Then run `pnpm db:logins`: the line that stops temporary tables is kept with the database, not with its tables, so a restored database comes back without it, and the script says it again.
-- **Erasing.** The rights `hq_maint` can read and delete rows of the twenty-five knowledge tables, and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
+- **Erasing.** The rights `hq_maint` can read and delete rows of the twenty-seven knowledge tables, and write a line to `audit`. Erasing a conversation means erasing its marks and undos, then its answers (their choices go with them), then the conversation, because of the keys. Erasing a whole Brain is not possible yet: it also needs the Brain's Queue items, tasks, steps and the Brain row itself. That comes with its own task (C7 on the board) and its own migration.
 
 ## Changing this contract
 

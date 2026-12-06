@@ -8,6 +8,9 @@ import {
   CLAIM_KINDS,
   CLAIM_STATES,
   CLAIM_TRUST,
+  CLASH_DECISIONS,
+  CLASH_GROUP_STATES,
+  DECISIONS_OF,
   FLAG_REASONS,
   MARK_KINDS,
   OUTPUT_STATES,
@@ -15,9 +18,11 @@ import {
   PHASE_NOTE_MAX,
   PHASES,
   QUEUE_ITEM_KINDS,
+  type QueueItemKind,
   REASON_CODES,
   RECORD_KINDS,
   RECORD_STATES,
+  REJECT_REASONS,
   REPORT_SCOPES,
   SORT_REASONS,
   TASK_KINDS,
@@ -721,10 +726,44 @@ export const queueLine = z.object({
   group_id: id.nullable().optional(),
 });
 export const queueReply = z.object({ items: z.array(queueLine), next: moment.nullable() });
+/** Every decision word a kind of item takes (DECISIONS_OF): approve, dismiss, keep_old, take_new, both_true, right, wrong. */
+export const DECISION_WORDS = [
+  ...new Set(Object.values(DECISIONS_OF).flatMap((words) => words as readonly string[])),
+] as [string, ...string[]];
+/**
+ * The body of the decide call, before the kind of the item is known. Contract PR 2 adds `reason` (REJECT_REASONS, optional
+ * here). `decideBodyFor` holds the rules that depend on the kind: the decisions it takes, and when a reason is needed.
+ */
 export const decideBody = z.object({
-  decision: z.enum(["approve", "dismiss"]),
+  decision: z.enum(DECISION_WORDS),
+  reason: z.enum(REJECT_REASONS).optional(),
   note: z.string().trim().max(2000).optional(),
 });
+/**
+ * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
+ * Sorter's item), the only `approve` item whose "dismiss" rejects a fact and so needs a reason. A decision the kind does not
+ * take, a reason that is missing where it is needed, and a reason where none belongs are all refused (`400 bad_request`).
+ */
+export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
+  decideBody.superRefine((body, ctx) => {
+    const takes = DECISIONS_OF[kind] as readonly string[];
+    if (!takes.includes(body.decision)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decision"],
+        message: `a ${kind} item does not take ${body.decision}`,
+      });
+      return;
+    }
+    const needs =
+      (kind === "score" && body.decision === "wrong") || (fact && body.decision === "dismiss");
+    if (needs && body.reason === undefined) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is needed" });
+    }
+    if (!needs && body.reason !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is not taken here" });
+    }
+  });
 export const decideReply = z.object({ item: queueLine });
 
 /**
@@ -892,3 +931,56 @@ export const moveBody = z.object({ to: phase, note: phaseNote.optional() });
 export const moveReply = z.object({ phase, missing: z.array(phaseItemId) });
 export type PhaseItem = z.infer<typeof phaseItem>;
 export type PhaseMove = z.infer<typeof phaseMove>;
+
+// ---------- Groups (part 3) ----------
+export const GROUP_SOURCES = ["core", "pack", "own"] as const;
+/** The most groups a Brain's list holds. The screen shows 8 and puts the rest under Diğer; a group shows from 3 things. */
+export const GROUPS_MAX = 50;
+export const groupLine = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  plural: z.string().min(1),
+  area: z.string().min(1),
+  source: z.enum(GROUP_SOURCES),
+  things: count,
+  claims: count,
+});
+/** GET groups: the Brain's types that have at least one thing, most facts first, then most things. Counts come from `tally`. */
+export const groupsReply = z.object({ groups: z.array(groupLine).max(GROUPS_MAX) });
+export const groupThingsQuery = z.object({ after: cursor.optional(), limit: pageSize(100) });
+export const groupThingLine = z.object({ id, name: z.string(), claims: count });
+export const groupThingsReply = z.object({
+  things: z.array(groupThingLine),
+  next: cursor.nullable(),
+});
+
+// ---------- Clash groups (part 3) ----------
+export const CLASH_GROUP_ITEMS_SHOWN = 10;
+export const clashGroupView = z.object({
+  id,
+  records: z.tuple([z.object({ id, title: z.string() }), z.object({ id, title: z.string() })]),
+  state: z.enum(CLASH_GROUP_STATES),
+  decision: z.enum(CLASH_DECISIONS).nullable(),
+  /** How many of its items are still open. */
+  open: count,
+  created_at: moment,
+});
+/** GET clash-groups/:id: the group and its first 10 items (queue lines). */
+export const clashGroupReply = z.object({
+  group: clashGroupView,
+  items: z.array(queueLine).max(CLASH_GROUP_ITEMS_SHOWN),
+});
+export const clashItemsQuery = z.object({ after: cursor.optional(), limit: pageSize(100) });
+export const clashItemsReply = z.object({ items: z.array(queueLine), next: cursor.nullable() });
+export const CLASH_EXCEPT_MAX = 100;
+/** POST clash-groups/:id/decide. `except` are items to leave open, each decided on its own later. */
+export const clashDecideBody = z.object({
+  decision: z.enum(CLASH_DECISIONS),
+  note: z.string().trim().max(2000).optional(),
+  except: z.array(id).max(CLASH_EXCEPT_MAX).optional(),
+});
+export const clashDecideReply = z.object({
+  group: clashGroupView,
+  /** The items this call decided. */
+  closed: count,
+});
