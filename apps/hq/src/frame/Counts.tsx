@@ -8,6 +8,7 @@
 //                       so inside a Brain it is left out. It is also left out until the route answers.
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { mapQuery, teamsQuery } from "../api/queries.js";
 import { forView } from "../map/place.js";
 import type { MapReply } from "../map/types.js";
@@ -50,7 +51,15 @@ export function Counts({ parts, className = "" }: { parts: CountPart[]; classNam
       {parts.map((p, i) => (
         <span key={p.key}>
           {i > 0 && " · "}
-          <b className="num font-medium text-paper">{f(p.n)}</b> {p.word}
+          <b className="num font-medium text-paper">{f(p.n)}</b>{" "}
+          {p.key === "bekliyor" ? (
+            // What waits for a person is the list on Bugün.
+            <Link to="/today" className="underline underline-offset-2 hover:text-paper">
+              {p.word}
+            </Link>
+          ) : (
+            p.word
+          )}
         </span>
       ))}
     </p>
