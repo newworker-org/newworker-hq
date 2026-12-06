@@ -125,13 +125,14 @@ export function claimsAfterSql(
     past =
       "and (c.kind > $5 or (c.kind = $5 and (c.created_at, c.id) < ($6::timestamptz, $7::uuid)))";
   }
+  params.push(n + 1);
   const text = `select c.id::text, c.kind, c.short, c.trust,
             to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
        from claim c
       where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
         ${past}
       order by c.kind, c.created_at desc, c.id desc
-      limit ${n + 1}`;
+      limit $${params.length}::int`;
   return { text, params };
 }
 
@@ -457,6 +458,7 @@ export function passagesReadSql(
 ) {
   const params: unknown[] = [brainId, id, v.level, v.sections];
   const past = after === null ? "" : passagesAfter(after, params);
+  params.push(limit + 1);
   const text = `select y.id, y.page, y.start_char, y.page_last, y.body, y.len, y.run, y.pii
        from (select x.*, sum(x.len) over (order by x.page nulls last, x.start_char nulls last, x.id) as run,
                     row_number() over (order by x.page nulls last, x.start_char nulls last, x.id) as rn
@@ -467,7 +469,7 @@ export function passagesReadSql(
                       where p.brain_id = $1 and p.record_id = $2 and ${PASSAGE_SEEN}
                         ${past}
                       order by p.page nulls last, p.start_char nulls last, p.id
-                      limit ${limit + 1}) x) y
+                      limit $${params.length}::int) x) y
       where (y.run - y.len <= ${RECORD_SHEET_CHARS} or y.rn = 2)
       order by y.page nulls last, y.start_char nulls last, y.id`;
   return { text, params };

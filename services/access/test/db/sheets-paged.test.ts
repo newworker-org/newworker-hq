@@ -312,6 +312,16 @@ describe("a source's text, paged", () => {
 });
 
 describe("the ties, and the plans of the three reads", () => {
+  it("the request's limit is a parameter, never part of the SQL text", () => {
+    const v = { level: 4, sections: ["B"] };
+    const c = claimsAfterSql(crypto.randomUUID(), crypto.randomUUID(), v, null, 137);
+    expect(c.text).not.toContain("138");
+    expect(c.params).toContain(138);
+    const p = passagesReadSql(crypto.randomUUID(), crypto.randomUUID(), v, null, 237);
+    expect(p.text).not.toContain("238");
+    expect(p.params).toContain(238);
+  });
+
   it("the ties are the same rows as before: both ways, the far end seen, none to itself", async () => {
     const brain = await made();
     const t = await thing(brain.id, "Örnek A");
