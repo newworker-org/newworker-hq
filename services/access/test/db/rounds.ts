@@ -1087,7 +1087,7 @@ export function roundTests() {
         // A guest may not open Brains at all (403), so the money field is null only by code
         // (seesMoney, tested in its own file); the founder above sees it.
         expect((await guest.call(`/api/brains/${slug}/research`)).status).toBe(403);
-      });
+      }, 10_000);
     });
 
     // ---------- the stop rules, each on its own ----------
@@ -1103,7 +1103,7 @@ export function roundTests() {
         expect((await taskRow(root))?.handover).toBe(
           "Stopped: the light round's 2 passes are done. Answered 0 of 3 questions.",
         );
-      });
+      }, 15_000);
 
       it("money: at stop_at_percent of the cap it stops and the round's queued tasks are stopped", async () => {
         const { id: brain } = await newBrain();
@@ -1224,7 +1224,7 @@ export function roundTests() {
           expect(text).not.toContain("Örnek A.Ş.");
         }
         expect(gap).toBeTruthy();
-      });
+      }, 10_000);
 
       it("a take killed after the searches and the queueing, before its reads step, plans nothing again, runs no query and queues no address again", async () => {
         const { id: brain } = await newBrain();

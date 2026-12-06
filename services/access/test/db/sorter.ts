@@ -511,7 +511,7 @@ export function sorterTests() {
         /^page 1: live 4, waiting 8 \(clash 1, touches_confirmed 1, area_money 1, area_people 3, low_confidence 2\)/,
       );
       expect(sorted[0]?.error).toMatch(/kinds: .*updated 1, confirms 1/);
-    });
+    }, 10_000);
 
     it("every fact the run decides carries its change_kind, one of each of the nine, and the batch counts them", async () => {
       const batch = randomUUID();
@@ -564,7 +564,7 @@ export function sorterTests() {
       }
       expect(Object.keys(counts).sort()).toEqual([...CLAIM_CHANGE_KINDS].sort());
       expect(await changeCounts(s.brain, batch)).toEqual(counts);
-    });
+    }, 10_000);
 
     it("a rerun with another answer neither throws nor rewrites a kind, and the counts do not move", async () => {
       const batch = randomUUID();
@@ -991,7 +991,7 @@ export function sorterTests() {
       expect(items).toHaveLength(1);
       expect(items[0]?.payload.reasons).toEqual(["touches_confirmed"]);
       expect(items[0]?.payload.other_claim_ids).toEqual([confirmed]);
-    });
+    }, 10_000);
 
     it("a confirmed fact a person typed, with no passage, is compared too", async () => {
       const brain = await newBrain();

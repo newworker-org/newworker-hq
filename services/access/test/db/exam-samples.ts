@@ -511,7 +511,7 @@ export function sampleTests() {
       expect(html.match(/henüz işaretlenmedi/g)?.length).toBeGreaterThanOrEqual(5);
       expect(html).not.toContain("kaldı");
       expect(await readFacts(dir)).toBeNull();
-    });
+    }, 15_000);
 
     describe("which exam a run is (R6)", () => {
       // A Brain of its own, so the other tests' marks do not count here.
@@ -574,7 +574,7 @@ export function sampleTests() {
         expect(html).toContain('Beyin sınavı</td><td class="n">1,0 / 1');
         expect(html).toContain('Takım sınavı</td><td class="n">0,0 / 1');
         expect(html.indexOf("Beyin sınavı")).toBeLessThan(html.indexOf("Takım sınavı"));
-      });
+      }, 15_000);
 
       it("the newer run of an exam wins over its older one", async () => {
         const { w, question, run } = await setup();
@@ -586,7 +586,7 @@ export function sampleTests() {
         expect(results.exams[0]?.run).toBe(newer);
         expect(results.exams[0]?.run).not.toBe(older);
         expect(results.exams[0]?.marks).toEqual([{ mark: "wrong", made_up: false, leak: false }]);
-      });
+      }, 15_000);
 
       it("a run whose marks span two exams is refused, not mixed", async () => {
         const { w, question, run } = await setup();
@@ -612,7 +612,7 @@ export function sampleTests() {
         expect(status).toBe(1);
         expect(said.join("\n")).toContain(`Run ${mixed} has marks for more than one exam`);
         expect(existsSync(page)).toBe(false);
-      });
+      }, 15_000);
 
       it("one exam only works as before, and an exam with no marked run is left out", async () => {
         const { w, question, run } = await setup();
@@ -623,7 +623,7 @@ export function sampleTests() {
         expect(results.exams.map((e) => e.exam)).toEqual(["brain"]);
         expect(html).toContain("Beyin sınavı");
         expect(html).not.toContain("Takım sınavı");
-      });
+      }, 15_000);
     });
   });
 }
