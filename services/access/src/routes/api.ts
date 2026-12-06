@@ -152,6 +152,7 @@ function liveStepOf(row: LiveRow) {
     at: row.at.toISOString(),
     brain_slug: row.brain_slug,
     brain_name: row.brain_name,
+    reason: row.reason,
   };
 }
 

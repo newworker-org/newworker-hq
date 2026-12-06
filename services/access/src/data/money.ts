@@ -10,6 +10,7 @@
 // under locks, so calls sent at the same time cannot all pass a cap that only one of them fits
 // under.
 
+import type { ReasonCode } from "@hq/contracts";
 import type { PriceRow } from "../model/price.js";
 import { writeAudit } from "./audit.js";
 import { type RoundRoot, roundOf, roundSpend } from "./rounds.js";
@@ -488,6 +489,8 @@ export type NewStep = {
   callId?: string | null;
   /** How many claims this step wrote. 0 when left out. */
   claims?: number;
+  /** A REASON_CODES code, for a step that waits or stops (run_step.reason). Null when left out. */
+  reason?: ReasonCode | null;
 };
 
 export type WrittenStep = { n: number; seq: number; brain_id: string | null };
@@ -514,10 +517,10 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
   const rows = await tx.query<{ n: number; seq: string; brain_id: string | null }>(
     `insert into run_step (task_id, n, brain_id, worker, worker_version, kind, verb, target, state,
                            model, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write,
-                           tokens_cache_write_1h, cost_usd, ms, error, message, at, call_id, claims)
+                           tokens_cache_write_1h, cost_usd, ms, error, message, at, call_id, claims, reason)
      values ($1, (select coalesce(max(n), 0) + 1 from run_step where task_id = $1), $2, $3, $4,
              $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::numeric, $16, $17, $18::jsonb, $19,
-             $20::uuid, $21)
+             $20::uuid, $21, $22)
      on conflict (task_id, call_id) where call_id is not null do nothing
      returning n, seq::text, brain_id`,
     [
@@ -542,6 +545,7 @@ export async function writeStep(tx: Tx, step: NewStep, hold?: Hold): Promise<Wri
       step.at,
       step.callId ?? null,
       step.claims ?? 0,
+      step.reason ?? null,
     ],
   );
   const row = rows[0];

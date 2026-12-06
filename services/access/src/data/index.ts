@@ -88,6 +88,7 @@ import { replaceWordPassages, scanRecords } from "./links-scan.js";
 import { type NewLink, writeLink } from "./links-write.js";
 import { liveSteps } from "./live.js";
 import {
+  dueModelTask,
   endLater,
   endRun,
   type FollowUpRound,
@@ -97,6 +98,7 @@ import {
   stepsOfTask,
   stillOurs,
   takeTask,
+  taskWorker,
 } from "./loop.js";
 import {
   type AppliedMatch,
@@ -849,6 +851,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
 
     // ---------- the worker loop: steps 1, 2 and 7 (src/work/run.ts) ----------
     takeTask: (input: Parameters<typeof takeTask>[1]) => work(pool, (tx) => takeTask(tx, input)),
+    dueModelTask: (workers: string[]) => work(pool, (tx) => dueModelTask(tx, workers)),
+    taskWorker: (id: string) => work(pool, (tx) => taskWorker(tx, id)),
     keepLease: (task: { id: string; attempts: number }, seconds: number) =>
       work(pool, (tx) => keepLease(tx, task, seconds)),
     stillOurs: (task: { id: string; attempts: number }) => work(pool, (tx) => stillOurs(tx, task)),
