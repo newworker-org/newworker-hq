@@ -56,6 +56,10 @@ export const cardQuery = (slug: string, name: string) =>
     },
   });
 
+/** The phase gate of one company Brain, with its ticks and moves: GET /api/brains/:slug/phase. Read from the service in development too. */
+export const phaseQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "phase"], queryFn: () => api.phase(slug) });
+
 export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
 
 /**

@@ -9,7 +9,7 @@ import { type ReactNode, useState } from "react";
 import { cardQuery } from "../api/queries.js";
 import { CompanyWindow, STATE_WORD } from "./CompanyWindow.js";
 import { frameKind } from "./kind.js";
-import { PhaseBits } from "./PhasePanel.js";
+import { PhaseBits, usePhaseSource } from "./PhasePanel.js";
 import { SAMPLE_LINK_LEFT } from "./sampleCard.js";
 
 /** The card drawing: a small grey card with a yellow corner. */
@@ -101,6 +101,11 @@ export function CardChip({ brain, their }: { brain: BrainCard; their: boolean })
   );
 }
 
+/** The phase with the service behind it. Drawn only for newworker's own view, so the phase is asked for only there. */
+function PhaseOfService({ brain }: { brain: BrainCard }) {
+  return <PhaseBits brain={brain} source={usePhaseSource(brain)} />;
+}
+
 /**
  * The Brain's own parts in the bar. The card is always there. The phase (newworker's view only: never
  * in Onlar) and, on a public Brain, the chip stand beside it from 1100 px; under that they are in the
@@ -121,7 +126,7 @@ export function BrainBits({
   const kind = frameKind(brain);
   const rest = (
     <>
-      {brain.phase && !their && <PhaseBits brain={brain} />}
+      {brain.phase && !their && <PhaseOfService brain={brain} />}
       {kind === "public" && <PublicChip />}
     </>
   );
