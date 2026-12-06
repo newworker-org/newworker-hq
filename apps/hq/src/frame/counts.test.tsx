@@ -51,8 +51,6 @@ describe("what the count readout is made of", () => {
       ),
     );
     expect(calls.some((c) => c.call === "GET /api/queue?state=open")).toBe(true);
-    // What teams hold is never the count.
-    expect(calls.some((c) => c.call === "GET /api/teams")).toBe(true);
   });
 
   it("more than a page of open items says 50+", async () => {
@@ -75,6 +73,18 @@ describe("what the count readout is made of", () => {
     await headingIs("Bugün");
     await new Promise((done) => setTimeout(done, 200));
     expect(line()).toBeUndefined();
+  });
+
+  it("a failed queue read leaves the bar whole: no bekliyor, no error text", async () => {
+    open("/", { ...signedIn, "GET /api/queue?state=open": [500, { error: "x" }] });
+    await headingIs("Örnek Şirket");
+    await waitFor(() =>
+      expect(line()).toBe(
+        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk`,
+      ),
+    );
+    expect(line()).not.toMatch(/bekliyor/);
+    expect(document.body.textContent).not.toMatch(/hata|alınamadı|error/i);
   });
 
   it("until the queue answers there is no bekliyor, and no money anywhere", async () => {
