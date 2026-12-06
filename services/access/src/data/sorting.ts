@@ -64,8 +64,11 @@ export type OlderFact = {
   date: string | null;
 };
 
-/** Older facts for one new fact (`forId`), or for every new fact with no thing in an area (`forSection`). */
-export type OlderRow = OlderFact & { forId: string | null; forSection: string | null };
+/** An older fact with the group of new facts it was read for (see `groupOf`). */
+export type OlderRow = OlderFact & { group: string };
+
+/** What the older-fact read answers: the rows, and the group each new fact of the page belongs to. */
+export type Older = { rows: OlderRow[]; groups: Record<string, string> };
 
 type FactRow = {
   id: string;
@@ -105,7 +108,8 @@ export async function sortPage(
     const kind = await tx.query<{ kind: string }>("select kind from brain where id = $1", [
       brainId,
     ]);
-    const brainKind = kind[0]?.kind ?? "company";
+    const brainKind = kind[0]?.kind;
+    if (!brainKind) throw new Error("the Brain has no kind: nothing was sorted");
     const areas = await tx.query<{ code: string; pos: number }>(
       "select code, pos from section where brain_kind = $1",
       [brainKind],
@@ -202,8 +206,7 @@ async function knownMarks(
 }
 
 type OlderSql = {
-  for_id: string | null;
-  for_section: string | null;
+  grp: string;
   id: string;
   about_id: string | null;
   thing_name: string | null;
@@ -214,16 +217,28 @@ type OlderSql = {
   true_to: string | null;
   trust: string;
   state: string;
-  record_id: string;
+  record_id: string | null;
   title: string;
   date: string | null;
 };
 
+/** The title of the source of a fact a person typed, which has no file. Words for the model only; never stored. */
+const TYPED_BY_A_PERSON = "typed by a person";
+
 /**
- * The older facts of a whole page in one statement. For a fact with a thing: facts about the same
- * family in the same area, from another record, with a passage, live (or an earlier waiting fact of
- * a worker), whose period overlaps, newest first, at most `readPerFact`. For facts with no thing:
- * the same, once for each area (all facts with no thing in an area count as one thing).
+ * The group a new fact is compared within: the same area and the same family of things; every fact
+ * with no thing in an area is one group. One read serves a whole group.
+ */
+const groupOf = (f: Pick<SortFact, "section" | "family">): string =>
+  `${f.section}|${f.family.length === 0 ? "-" : [...f.family].sort().join(",")}`;
+
+/**
+ * The older facts of a whole page, one read for each group of the page (never one for each fact): facts
+ * about the family (or, for facts with no thing, about no thing) in the same area, from another record
+ * (or typed by a person, which has no file), live (or an earlier waiting fact of a worker), confirmed
+ * facts first, then newest first, at most `readPerFact` for every new fact of the group. Whose period
+ * overlaps whose, and the best of them, is decided in code (poolsOf, pickCandidates). The confirmed come first so a
+ * thing with many newer facts cannot crowd a confirmed one out of the comparison.
  */
 export async function sortCandidates(
   tx: Tx,
@@ -231,75 +246,72 @@ export async function sortCandidates(
   recordId: string,
   facts: SortFact[],
   readPerFact: number,
-): Promise<OlderRow[]> {
-  if (facts.length === 0) return [];
+): Promise<Older> {
+  const groups: Record<string, string> = {};
+  const size = new Map<string, { family: string[]; section: string; n: number }>();
+  for (const f of facts) {
+    const key = groupOf(f);
+    groups[f.id] = key;
+    const g = size.get(key);
+    if (g) g.n += 1;
+    else size.set(key, { family: f.family, section: f.section, n: 1 });
+  }
+  if (facts.length === 0) return { rows: [], groups };
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<OlderSql>(
-      `with f as (
-         select * from jsonb_to_recordset($2::jsonb)
-           as x(id uuid, about_id uuid, family uuid[], section text, d_from date, d_to date))
-       select f.id::text as for_id, null::text as for_section, o.*
-         from f cross join lateral (
+      `with g as (
+         select * from jsonb_to_recordset($2::jsonb) as x(key text, family uuid[], section text, lim int))
+       select g.key as grp, o.*
+         from g cross join lateral (
            select c.id::text, c.about_id::text, t.name as thing_name, c.section_code, c.body, c.quote,
-                  c.true_from::text, c.true_to::text, c.trust, c.state, c.record_id::text, r.title,
-                  coalesce(r.doc_date, (r.file_date at time zone 'UTC')::date)::text as date
+                  c.true_from::text, c.true_to::text, c.trust, c.state, c.record_id::text,
+                  coalesce(r.title, $4::text) as title,
+                  coalesce(r.doc_date, (r.file_date at time zone 'UTC')::date,
+                           (c.created_at at time zone 'UTC')::date)::text as date
              from claim c
-             join record r on r.brain_id = c.brain_id and r.id = c.record_id
+             left join record r on r.brain_id = c.brain_id and r.id = c.record_id
              left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
-            where c.brain_id = $1 and f.about_id is not null and c.about_id = any(f.family)
-              and c.section_code = f.section and c.record_id is distinct from $3::uuid
-              and c.passage_id is not null
+            where c.brain_id = $1 and c.section_code = g.section
+              and ((cardinality(g.family) > 0 and c.about_id = any(g.family))
+                   or (cardinality(g.family) = 0 and c.about_id is null))
+              and c.record_id is distinct from $3::uuid
+              and (c.passage_id is not null or (c.origin = 'hand' and c.kind = 'fact'))
               and (c.state = 'live' or (c.state = 'proposed' and c.origin = 'worker'))
-              and (c.true_to is null or f.d_from is null or c.true_to >= f.d_from)
-              and (f.d_to is null or c.true_from is null or c.true_from <= f.d_to)
-            order by c.created_at desc, c.id desc
-            limit $4) o
-       union all
-       select null, s.section, o.*
-         from (select distinct section from f where about_id is null) s cross join lateral (
-           select c.id::text, c.about_id::text, null::text, c.section_code, c.body, c.quote,
-                  c.true_from::text, c.true_to::text, c.trust, c.state, c.record_id::text, r.title,
-                  coalesce(r.doc_date, (r.file_date at time zone 'UTC')::date)::text as date
-             from claim c
-             join record r on r.brain_id = c.brain_id and r.id = c.record_id
-            where c.brain_id = $1 and c.about_id is null and c.section_code = s.section
-              and c.record_id is distinct from $3::uuid and c.passage_id is not null
-              and (c.state = 'live' or (c.state = 'proposed' and c.origin = 'worker'))
-            order by c.created_at desc, c.id desc
-            limit $4) o`,
+            order by (c.trust = 'confirmed') desc, c.created_at desc, c.id desc
+            limit g.lim) o`,
       [
         brainId,
         JSON.stringify(
-          facts.map((x) => ({
-            id: x.id,
-            about_id: x.aboutId,
-            family: x.family,
-            section: x.section,
-            d_from: x.trueFrom,
-            d_to: x.trueTo,
+          [...size].map(([key, g]) => ({
+            key,
+            family: g.family,
+            section: g.section,
+            lim: g.n * readPerFact,
           })),
         ),
         recordId,
-        readPerFact,
+        TYPED_BY_A_PERSON,
       ],
     );
-    return rows.map((r) => ({
-      forId: r.for_id,
-      forSection: r.for_section,
-      id: r.id,
-      aboutId: r.about_id,
-      thingName: r.thing_name,
-      section: r.section_code,
-      body: r.body,
-      quote: r.quote,
-      trueFrom: r.true_from,
-      trueTo: r.true_to,
-      trust: r.trust,
-      state: r.state,
-      recordId: r.record_id,
-      title: r.title,
-      date: r.date,
-    }));
+    return {
+      groups,
+      rows: rows.map((r) => ({
+        group: r.grp,
+        id: r.id,
+        aboutId: r.about_id,
+        thingName: r.thing_name,
+        section: r.section_code,
+        body: r.body,
+        quote: r.quote,
+        trueFrom: r.true_from,
+        trueTo: r.true_to,
+        trust: r.trust,
+        state: r.state,
+        recordId: r.record_id ?? "",
+        title: r.title,
+        date: r.date,
+      })),
+    };
   });
 }
 
@@ -313,6 +325,8 @@ export type WaitingWrite = {
   area: string;
   /** The older facts this one clashes with: one `clashes` tie each. */
   clashesWith: string[];
+  /** The kind of change, for G5's column (see writeSort). Never written until the column lands. */
+  changeKind: string;
 };
 
 export type PageWrite = {
@@ -320,7 +334,7 @@ export type PageWrite = {
   batchId: string | null;
   waiting: WaitingWrite[];
   /** The facts that stay live as onaysız, with their area: the spot checks are picked from these. */
-  live: { id: string; area: string }[];
+  live: { id: string; area: string; changeKind: string }[];
 };
 
 export type SpotExisting = { claimId: string; recordId: string | null; area: string | null };
@@ -328,7 +342,14 @@ export type SpotExisting = { claimId: string; recordId: string | null; area: str
 /** The spot checks the batch already has, as the pick sees them, and the ids it picks. Pure; src/work/sorter-rules.ts. */
 export type PickSpots = (existing: SpotExisting[]) => string[];
 
-export type Written = { moved: number; ties: number; items: number; spots: number };
+export type Written = {
+  moved: number;
+  /** The facts that moved to proposed in this write. */
+  movedIds: string[];
+  ties: number;
+  items: number;
+  spots: number;
+};
 
 /**
  * One page, all or none, under the record's lock: the waiting facts go to proposed, the ties of the
@@ -351,8 +372,12 @@ export async function writeSort(
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `sorter:record:${page.recordId}`,
     ]);
-    const out: Written = { moved: 0, ties: 0, items: 0, spots: 0 };
+    const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0 };
     if (page.waiting.length > 0) {
+      // G5 change 21: this is the one place the column `change_kind` is written. Set it in this same
+      // statement for the waiting facts (page.waiting[].changeKind), and for the live ones
+      // (page.live[].changeKind) in a second `update ... from unnest($ids, $kinds)` right after it,
+      // inside this piece of work. Until the column lands nothing writes it.
       const moved = await tx.query<{ id: string }>(
         `update claim set state = 'proposed'
           where brain_id = $1 and id = any($2::uuid[]) and state = 'live' and trust <> 'confirmed'
@@ -361,6 +386,16 @@ export async function writeSort(
       );
       const movedIds = new Set(moved.map((m) => m.id));
       out.moved = movedIds.size;
+      out.movedIds = [...movedIds];
+      if (movedIds.size > 0) {
+        // A fact that now waits has its waiting item. A spot check it held is void: close it, so the fact
+        // has one open item and a person is not asked to check a fact that is no longer live.
+        await tx.query(
+          `update queue_item set state = 'dismissed', decision = 'superseded', decided_at = now()
+            where brain_id = $1 and claim_id = any($2::uuid[]) and kind = 'score' and state = 'open'`,
+          [brainId, out.movedIds],
+        );
+      }
       const mine = page.waiting.filter((w) => movedIds.has(w.claimId));
       const from: string[] = [];
       const to: string[] = [];

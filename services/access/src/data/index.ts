@@ -901,7 +901,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
             page.facts,
             input.readPerFact,
           );
-          return { ...page, older };
+          return { ...page, older: older.rows, groups: older.groups };
         }),
       /** One page, all or none, under the record's lock (see writeSort). */
       write: (

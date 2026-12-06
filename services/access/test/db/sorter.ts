@@ -65,6 +65,10 @@ type Plant = {
   question?: string | null;
   short?: string;
   quote?: string;
+  /** A fact a person typed: origin hand, no record, no passage. */
+  bare?: boolean;
+  /** Days ago it was written. */
+  ageDays?: number;
 };
 
 type Src = { rec: string; passage: string };
@@ -145,6 +149,18 @@ export function sorterTests() {
       )[0]?.id as string;
 
     async function plant(brain: string, src: Src, p: Plant): Promise<string> {
+      const made = await plantRow(brain, src, p);
+      if (p.ageDays !== undefined) {
+        await asOwner(
+          "update claim set created_at = now() - make_interval(days => $2::int) where id = $1",
+          [made, p.ageDays],
+          true,
+        );
+      }
+      return made;
+    }
+
+    async function plantRow(brain: string, src: Src, p: Plant): Promise<string> {
       const trust = p.trust ?? "checked";
       const verdict = p.verdict === undefined ? "holds" : p.verdict;
       const checked = verdict !== null;
@@ -165,9 +181,9 @@ export function sorterTests() {
             p.section ?? "B",
             p.short ?? "Örnek",
             p.body,
-            p.origin ?? "worker",
-            src.rec,
-            src.passage,
+            p.bare ? "hand" : (p.origin ?? "worker"),
+            p.bare ? null : src.rec,
+            p.bare ? null : src.passage,
             p.quote ?? p.body,
             trust,
             verdict,
@@ -409,7 +425,7 @@ export function sorterTests() {
           kind,
           title,
           state: "open",
-          worker: "ornek-sorter".length > 0 ? name : name,
+          worker: name,
           record_id: s.src.rec,
           task_id: task,
         });
@@ -500,6 +516,11 @@ export function sorterTests() {
         readPerFact: 20,
       });
       expect(page.facts).toHaveLength(4);
+      // The step of the run that found nothing new to move counts no waiting fact and no reason.
+      const handSorted = (await stepsOf(hand)).find((x) => x.verb === "sorted");
+      expect(handSorted?.error).toMatch(
+        /waiting 0 \(clash 0, touches_confirmed 0, area_money 0, area_people 0, low_confidence 0\)/,
+      );
     });
 
     it("a run taken again after its lease ran out starts after its last stepped page and asks nothing twice", async () => {
@@ -741,6 +762,192 @@ export function sorterTests() {
       expect(
         await asOwner("select 1 from queue_item where record_id = $1", [loose.rec], true),
       ).toEqual([]);
+    });
+
+    it("a confirmed fact is compared even when the thing has more than 20 newer facts", async () => {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const confirmed = await plant(brain, oldSrc, {
+        thing: yapi,
+        section: "B",
+        trust: "confirmed",
+        ageDays: 400,
+        body: "Örnek Yapı sözleşme süresi beş yıldır [newer]",
+      });
+      for (let i = 0; i < 25; i++) {
+        await plant(brain, oldSrc, {
+          thing: yapi,
+          section: "B",
+          ageDays: 30 - i,
+          body: `Örnek Yapı ${letters(i + 4000)} ${letters(i + 4500)} notu [different]`,
+        });
+      }
+      const fact = await plant(brain, src, {
+        thing: yapi,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yapı sözleşme süresi yedi yıldır",
+      });
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, brain, src.rec, { parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      expect(await claim(fact)).toMatchObject({ state: "proposed" });
+      const items = await itemsOf(fact);
+      expect(items).toHaveLength(1);
+      expect(items[0]?.payload.reasons).toEqual(["touches_confirmed"]);
+      expect(items[0]?.payload.other_claim_ids).toEqual([confirmed]);
+    });
+
+    it("a confirmed fact a person typed, with no passage, is compared too", async () => {
+      const brain = await newBrain();
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const typed = await plant(brain, src, {
+        thing: yapi,
+        section: "B",
+        trust: "confirmed",
+        bare: true,
+        body: "Örnek Yapı kira bedeli aylık elli bin liradır [clash]",
+      });
+      const fact = await plant(brain, src, {
+        thing: yapi,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yapı kira bedeli aylık altmış bin liradır",
+      });
+      const { name, handler } = await newSorter();
+      // The typed fact belongs to no record; the new fact's own record is another one in the Brain.
+      const own = await newSort(name, brain, src.rec, { parent });
+      expect(await tick(deps(name, handler), own)).toMatchObject({ state: "done" });
+      expect(await claim(fact)).toMatchObject({ state: "proposed" });
+      const items = await itemsOf(fact);
+      expect(items[0]?.kind).toBe("clash");
+      expect(items[0]?.payload.reasons).toEqual(["clash", "touches_confirmed"]);
+      expect(items[0]?.payload.other_claim_ids).toEqual([typed]);
+    });
+
+    it("a fact with no thing is compared only with facts whose period overlaps", async () => {
+      const brain = await newBrain();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain);
+      const parent = await newParent(brain);
+      const apart = await plant(brain, oldSrc, {
+        thing: null,
+        section: "B",
+        trueFrom: "2025-01-01",
+        trueTo: "2025-12-31",
+        body: "Örnek kira bedeli aylık elli bin liradır [clash]",
+      });
+      const overlap = await plant(brain, oldSrc, {
+        thing: null,
+        section: "B",
+        trueFrom: "2026-03-15",
+        body: "Örnek kira bedeli aylık kırk bin liradır [clash]",
+      });
+      const fact = await plant(brain, src, {
+        thing: null,
+        section: "B",
+        checkedTask: parent,
+        trueFrom: "2026-03-01",
+        trueTo: "2026-03-31",
+        body: "Örnek kira bedeli aylık altmış bin liradır",
+      });
+      const { name, handler } = await newSorter();
+      const task = await newSort(name, brain, src.rec, { parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ state: "done" });
+      const ties = await asOwner<{ to_id: string }>(
+        "select to_id::text from claim_tie where from_id = $1",
+        [fact],
+        true,
+      );
+      expect(ties.map((t) => t.to_id)).toEqual([overlap]);
+      expect(ties.map((t) => t.to_id)).not.toContain(apart);
+      expect((await itemsOf(fact))[0]?.payload.other_claim_ids).toEqual([overlap]);
+    });
+
+    it("a live fact with a spot check that later has to wait gets its spot check closed, and keeps one open item", async () => {
+      const brain = await newBrain();
+      const batch = randomUUID();
+      const oldSrc = await newRecord(brain);
+      const src = await newRecord(brain, { batch });
+      const parent = await newParent(brain);
+      const yapi = await newThing(brain, "Örnek Yapı");
+      const fact = await plant(brain, src, {
+        thing: yapi,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yapı kira bedeli aylık altmış bin liradır",
+      });
+      const { name, handler } = await newSorter();
+      expect(
+        await tick(deps(name, handler), await newSort(name, brain, src.rec, { parent })),
+      ).toMatchObject({ state: "done" });
+      const spot = await asOwner<{ id: string; state: string }>(
+        "select id::text, state from queue_item where claim_id = $1 and kind = 'score'",
+        [fact],
+        true,
+      );
+      expect(spot).toHaveLength(1);
+      expect(spot[0]?.state).toBe("open");
+      expect(await claim(fact)).toMatchObject({ state: "live" });
+      // Later another record of the drop is read, and an older fact now clashes with it.
+      await plant(brain, oldSrc, {
+        thing: yapi,
+        section: "B",
+        body: "Örnek Yapı kira bedeli aylık elli bin liradır [clash]",
+      });
+      const hand = await newSort(name, brain, src.rec);
+      expect(await tick(deps(name, handler), hand)).toMatchObject({ state: "done" });
+      expect(await claim(fact)).toMatchObject({ state: "proposed" });
+      const all = await asOwner<{ kind: string; state: string; decision: string | null }>(
+        "select kind, state, decision from queue_item where claim_id = $1 order by kind",
+        [fact],
+        true,
+      );
+      expect(all).toEqual([
+        { kind: "clash", state: "open", decision: null },
+        { kind: "score", state: "dismissed", decision: "superseded" },
+      ]);
+      // And once more: nothing new.
+      const once = await snapshot(brain);
+      expect(await tick(deps(name, handler), await newSort(name, brain, src.rec))).toMatchObject({
+        state: "done",
+      });
+      expect(await snapshot(brain)).toEqual(once);
+    });
+
+    it("a run that lost its lease after the write and before the step writes the page again and nothing new", async () => {
+      const s = await scenario();
+      const crash = { on: true };
+      const { name, handler } = await newSorter((c) => {
+        const real = sorterHandler(data, c);
+        return (task, card, tools) =>
+          real(task, card, {
+            ...tools,
+            step: async (input) => {
+              if (input.verb === "sorted" && crash.on) throw new Error("the lease ran out");
+              return tools.step(input);
+            },
+          });
+      });
+      const task = await newSort(name, s.brain, s.src.rec, { parent: s.parent });
+      expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "failed" });
+      const written = await snapshot(s.brain);
+      expect(fake.sent).toHaveLength(1);
+      expect(Number(written?.items)).toBe(8);
+      crash.on = false;
+      await asOwner("update task set state = 'queued', lease_until = null where id = $1", [task]);
+      expect(await tick(deps(name, handler), task)).toMatchObject({ kind: "ran", state: "done" });
+      // The page was read, decided and asked again (the live facts are still in the run) ...
+      expect(fake.sent).toHaveLength(2);
+      // ... and wrote nothing new.
+      expect(await snapshot(s.brain)).toEqual(written);
+      const sorted = (await stepsOf(task)).filter((x) => x.verb === "sorted" && x.state === "ok");
+      expect(sorted).toHaveLength(1);
     });
 
     it("the scale: 3,000 live facts about 60 things, a record of 2,000 new ones, in 4 pages", async () => {

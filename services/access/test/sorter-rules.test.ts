@@ -5,6 +5,7 @@ import type { OlderFact, OlderRow, SortFact } from "../src/data/sorting.js";
 import { readSorterConfig } from "../src/work/sorter-config.js";
 import {
   buildCalls,
+  type Call,
   CHANGE_KINDS,
   changeKindOf,
   decideFact,
@@ -313,17 +314,33 @@ describe("choosing the older facts", () => {
     expect(new Set(got.map((g) => g.id)).size).toBe(5);
     expect(ids).toContain(got[0]?.id);
   });
-  it("pools by thing, and by area for facts with no thing", () => {
-    const a = fact();
-    const b = fact({ aboutId: null, section: "D" });
+  it("pools by group, and only with facts whose period overlaps", () => {
+    const a = fact({ trueFrom: "2026-03-01", trueTo: "2026-03-31" });
+    const b = fact({ aboutId: null, section: "D", trueFrom: "2026-03-01", trueTo: null });
     const rows: OlderRow[] = [
-      { ...older(), forId: a.id, forSection: null },
-      { ...older(), forId: null, forSection: "D" },
-      { ...older(), forId: null, forSection: "B" },
+      { ...older({ trueFrom: "2026-03-10", trueTo: null }), group: "ga" },
+      { ...older({ trueFrom: "2026-05-01", trueTo: null }), group: "ga" },
+      { ...older({ trueFrom: null, trueTo: "2026-02-01" }), group: "ga" },
+      { ...older(), group: "gb" },
+      { ...older(), group: "other" },
     ];
-    const p = poolsOf([a, b], rows);
+    const p = poolsOf([a, b], rows, { [a.id]: "ga", [b.id]: "gb" }, 20);
     expect(p.get(a.id)).toHaveLength(1);
     expect(p.get(b.id)).toHaveLength(1);
+  });
+  it("a fact with no thing is not compared with a fact of another period", () => {
+    const b = fact({ aboutId: null, trueFrom: "2026-03-01", trueTo: "2026-03-31" });
+    const rows: OlderRow[] = [
+      { ...older({ aboutId: null, trueFrom: "2025-01-01", trueTo: "2025-12-31" }), group: "g" },
+      { ...older({ aboutId: null, trueFrom: "2026-03-15", trueTo: null }), group: "g" },
+    ];
+    expect(poolsOf([b], rows, { [b.id]: "g" }, 20).get(b.id)).toHaveLength(1);
+  });
+  it("keeps the order it was read in and at most readPerFact", () => {
+    const a = fact();
+    const rows: OlderRow[] = Array.from({ length: 5 }, () => ({ ...older(), group: "g" }));
+    const got = poolsOf([a], rows, { [a.id]: "g" }, 3).get(a.id) ?? [];
+    expect(got.map((o) => o.id)).toEqual(rows.slice(0, 3).map((r) => r.id));
   });
 });
 
@@ -334,6 +351,19 @@ describe("the data block and the reply", () => {
   const call = buildCalls([{ fact: nf, candidates: [o1, o2] }], 20)[0];
   if (!call) throw new Error("no call");
 
+  it("gives the new fact its source title and date, and the old one too", () => {
+    const withSource = buildCalls([{ fact: nf, candidates: [o1] }], 20, {
+      title: "Örnek yeni belge",
+      date: "2026-12-01",
+    })[0] as Call;
+    const lines = withSource.text.split("\n");
+    const block = JSON.parse(lines[lines.indexOf("DATA START") + 1] as string) as {
+      new: { source: { title: string; date: string } }[];
+      old: { source: { title: string; date: string } }[];
+    };
+    expect(block.new[0]?.source).toEqual({ title: "Örnek yeni belge", date: "2026-12-01" });
+    expect(block.old[0]?.source).toEqual({ title: o1.title, date: o1.date });
+  });
   it("holds refs only, no ids, and the text that speaks to an AI stays inside the block", () => {
     expect(call.text).not.toContain(nf.id);
     expect(call.text).not.toContain(o1.id);

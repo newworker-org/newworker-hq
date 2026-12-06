@@ -15,7 +15,9 @@ const SECTIONS_FILE = join(REPO_ROOT, "config", "sections.yaml");
 const BRAIN_KINDS = ["company", "own", "sector"] as const;
 export type BrainKind = (typeof BRAIN_KINDS)[number];
 
-const areas = z.object({ people: z.array(z.string().min(1)), money: z.array(z.string().min(1)) });
+const areas = z
+  .object({ people: z.array(z.string().min(1)), money: z.array(z.string().min(1)) })
+  .strict();
 const count = (max: number) => z.number().int().min(1).max(max);
 
 const shape = z

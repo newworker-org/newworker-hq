@@ -135,20 +135,19 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
       });
       if (page.facts.length === 0) break;
       pages += 1;
-      const areas = config.riskyAreas[page.brainKind as keyof SorterConfig["riskyAreas"]] ?? {
-        people: new Set<string>(),
-        money: new Set<string>(),
-      };
+      // A kind of Brain with no rules is an error, never "no risky area".
+      const areas = config.riskyAreas[page.brainKind as keyof SorterConfig["riskyAreas"]];
+      if (!areas) throw new Error(`config/sorter.yaml has no rules for a ${page.brainKind} Brain`);
 
       // Decide: code first, the model only for the facts that have older facts to be judged against.
-      const pools = poolsOf(page.facts, page.older);
+      const pools = poolsOf(page.facts, page.older, page.groups, config.compare.readPerFact);
       const judged = new Map<string, Judged[]>();
       const withCandidates: { fact: (typeof page.facts)[number]; candidates: OlderFact[] }[] = [];
       for (const fact of page.facts) {
         const candidates = pickCandidates(fact, pools.get(fact.id) ?? [], config.compare);
         if (candidates.length > 0) withCandidates.push({ fact, candidates });
       }
-      for (const call of buildCalls(withCandidates, config.compare.factsPerCall)) {
+      for (const call of buildCalls(withCandidates, config.compare.factsPerCall, page.record)) {
         for (const [id, list] of await askCall(tools, card.instructions, recordId, call)) {
           judged.set(id, list);
         }
@@ -159,6 +158,7 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
 
       // Write: a dry run decides and writes nothing but its steps.
       const here = newTally();
+      let moved: Set<string> | null = null;
       const last = (page.facts[page.facts.length - 1] as { id: string }).id;
       if (task.dryRun) {
         for (const d of decisions) {
@@ -168,7 +168,7 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
       } else {
         const live = decisions
           .filter((d) => d.reasons.length === 0)
-          .map((d) => ({ id: d.claimId, area: d.area }));
+          .map((d) => ({ id: d.claimId, area: d.area, changeKind: d.changeKind }));
         const written = await data.sorting.write(
           brainId,
           { taskId: task.id, worker: task.worker, attempts: task.attempts },
@@ -185,6 +185,7 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
                 otherIds: d.others,
                 area: d.area,
                 clashesWith: d.clashesWith,
+                changeKind: d.changeKind,
               })),
             live,
           },
@@ -202,8 +203,11 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
         here.waiting = written.moved;
         here.spots = written.spots;
         here.ties = written.ties;
+        moved = new Set(written.movedIds);
       }
+      // Reasons and kinds count the facts that waited in this write: a run taken again counts none twice.
       for (const d of decisions) {
+        if (d.reasons.length > 0 && moved && !moved.has(d.claimId)) continue;
         const first = d.reasons[0];
         if (first !== undefined) here.byReason[first] = (here.byReason[first] ?? 0) + 1;
         if (d.reasons.includes("not_compared")) here.notCompared += 1;

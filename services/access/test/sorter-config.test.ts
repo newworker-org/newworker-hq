@@ -45,6 +45,10 @@ describe("config/sorter.yaml", () => {
     expect(() => parse(`${FILE}\ncolour: red\n`)).toThrow();
     expect(() => parse(FILE.replace("page: 500", "page: 500\npages: 3"))).toThrow();
     expect(() => parse(FILE.replace("one_in: 10", "one_in: 10\n  two_in: 3"))).toThrow();
+    // inside an entry of risky_areas
+    expect(() =>
+      parse(FILE.replace("company: {people: [P]", "company: {peple: [R], people: [P]")),
+    ).toThrow();
   });
   it("refuses an area that config/sections.yaml does not have for that kind of Brain", () => {
     expect(() => parse(FILE.replace("company: {people: [P]", "company: {people: [Z]"))).toThrow(

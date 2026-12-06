@@ -189,23 +189,43 @@ export function pickCandidates(
     .map((x) => x.old);
 }
 
-/** The pool of every fact of a page: by thing, or, for facts with no thing, by area. */
+const dayOf = (d: string | null): string | null => (d === null ? null : d.slice(0, 10));
+
+/** Two periods overlap when neither ends before the other starts. A missing start or end is open. */
+export function periodsOverlap(
+  a: { trueFrom: string | null; trueTo: string | null },
+  b: { trueFrom: string | null; trueTo: string | null },
+): boolean {
+  const [af, at, bf, bt] = [dayOf(a.trueFrom), dayOf(a.trueTo), dayOf(b.trueFrom), dayOf(b.trueTo)];
+  if (at !== null && bf !== null && at < bf) return false;
+  if (bt !== null && af !== null && bt < af) return false;
+  return true;
+}
+
+/**
+ * The pool of every fact of a page: the rows read for its group (same area, same family of things,
+ * or no thing at all) whose period overlaps its own, in the order they were read (confirmed first,
+ * then newest first), at most `readPerFact`.
+ */
 export function poolsOf(
   facts: readonly SortFact[],
   rows: readonly OlderRow[],
+  groups: Readonly<Record<string, string>>,
+  readPerFact: number,
 ): Map<string, OlderFact[]> {
-  const byFact = new Map<string, OlderFact[]>();
-  const bySection = new Map<string, OlderFact[]>();
+  const byGroup = new Map<string, OlderFact[]>();
   for (const r of rows) {
-    const { forId, forSection, ...old } = r;
-    if (forId !== null) byFact.set(forId, [...(byFact.get(forId) ?? []), old]);
-    else if (forSection !== null)
-      bySection.set(forSection, [...(bySection.get(forSection) ?? []), old]);
+    const { group, ...old } = r;
+    const list = byGroup.get(group);
+    if (list) list.push(old);
+    else byGroup.set(group, [old]);
   }
   return new Map(
     facts.map((f) => [
       f.id,
-      f.aboutId === null ? (bySection.get(f.section) ?? []) : (byFact.get(f.id) ?? []),
+      (byGroup.get(groups[f.id] ?? "") ?? [])
+        .filter((o) => periodsOverlap(f, o))
+        .slice(0, readPerFact),
     ]),
   );
 }
@@ -226,14 +246,15 @@ const cut = (s: string | null, n: number): string | null => (s === null ? null :
 const jsonLine = (value: unknown): string =>
   JSON.stringify(value)
     .replaceAll("<", "\\u003c")
-    .replaceAll(" ", "\\u2028")
-    .replaceAll(" ", "\\u2029")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029")
     .replaceAll("\u0085", "\\u0085");
 
 /** Calls of at most `perCall` new facts each. Refs (N1, O1) stand for ids, so the model never copies one. */
 export function buildCalls(
   items: readonly { fact: SortFact; candidates: OlderFact[] }[],
   perCall: number,
+  record: { title: string; date: string | null } | null = null,
 ): Call[] {
   const calls: Call[] = [];
   for (let from = 0; from < items.length; from += perCall) {
@@ -253,6 +274,7 @@ export function buildCalls(
         to: fact.trueTo,
         statement: cut(fact.body, 600),
         quote: cut(fact.quote, 600),
+        source: { title: cut(record?.title ?? null, 200), date: record?.date ?? null },
       });
       for (const old of candidates) {
         let o = oldRef.get(old.id);
