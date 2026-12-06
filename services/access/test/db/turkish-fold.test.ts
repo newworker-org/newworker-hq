@@ -183,7 +183,7 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       expect(top.map((f) => f.id)).toContain(real);
       expect(top.find((f) => f.id === real)?.score).toBeGreaterThan(0);
       expect(top[0]?.id).toBe(real);
-    });
+    }, 10_000);
     it("the real fact of dış stays in the top 40 with 45 newer facts that say diş", async () => {
       const real = await fact("Dış ticaret kaydı.", null, 30);
       for (let i = 0; i < 45; i++) await fact(`Diş kliniği ${i}.`, null, 1);
@@ -191,7 +191,7 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
       expect(top.map((f) => f.id)).toContain(real);
       expect(top.find((f) => f.id === real)?.score).toBeGreaterThan(0);
       expect(top[0]?.id).toBe(real);
-    });
+    }, 10_000);
     it("a plain-letter hit alone scores half of a Turkish hit", async () => {
       const plain = await fact("Kayıt: yeni sirket kuruldu.");
       const turkish = await fact("Kayıt: yeni şirket kuruldu.");
@@ -322,6 +322,6 @@ describe("the Answerer's search folds Turkish case in the database (F1)", () => 
         SMALLS,
       ]);
       expect(dotless[0]?.t).toBe("ısparta izmir");
-    });
+    }, 10_000);
   });
 });

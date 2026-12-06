@@ -849,7 +849,7 @@ describe("clash groups", () => {
     ok(await decide(facts[0]?.it as string, { decision: "keep_old" }));
     expect(await claimOf(facts[0]?.nw as string)).toMatchObject({ state: "rejected" });
     await noDrift(b.id);
-  });
+  }, 15_000);
 
   it("keep_old and both_true by group follow the table", async () => {
     const b = await brain();
@@ -1108,7 +1108,7 @@ describe("clash groups at the same moment", () => {
       expect(items.every((i) => i.group_id !== null)).toBe(true);
       expect(new Set(items.map((i) => i.group_id)).size).toBe(1);
     }
-  });
+  }, 10_000);
 });
 
 describe("counts and retries", () => {

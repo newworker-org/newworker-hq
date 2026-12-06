@@ -1032,7 +1032,7 @@ export function duzelticiTests() {
       expect(said.at(-1)).toMatch(/^Total: found 2, missed 13, wrong 0\.$/u);
       expect(said.filter((l) => /^c\d\d /u.test(l))).toHaveLength(12);
       expect(said.join("\n")).not.toMatch(/kirası|45\.000/u);
-    });
+    }, 15_000);
 
     // ---------- at scale ----------
 

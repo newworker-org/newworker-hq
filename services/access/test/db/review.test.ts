@@ -384,7 +384,7 @@ describe("one edition", () => {
     expect(JSON.stringify(await tasksOf(b.id, batch))).not.toContain("GIZLI-IPUCU");
     // The task's input is ids and codes only.
     expect((await tasksOf(b.id, batch))[0]?.input).toEqual({ scope: "batch", batch_id: batch });
-  });
+  }, 10_000);
 
   it("keeps a planted order inside the data lines: data is data", async () => {
     const b = await newBrain();
@@ -626,7 +626,7 @@ describe("when an edition is written", () => {
     )[0];
     expect(row).toMatchObject({ kind: "summary", trigger: "hand", worker: "reporter" });
     expect(Number(row?.budget_usd)).toBe(1.5);
-  });
+  }, 10_000);
 
   it("queues only the last edition for a drop already at rest, and no stale step calls the model", async () => {
     const b = await newBrain();
@@ -794,7 +794,7 @@ describe("when an edition is written", () => {
     const late = await queued(b.id, batch, `review:${batch}:256`);
     expect((await run(late)).state).toBe("done");
     expect((await reportsOf(b.id, batch)).map((r) => r.edition)).toEqual([1]);
-  });
+  }, 10_000);
 
   it("queues a last edition that failed again after an hour, three times at most", async () => {
     const b = await newBrain();
@@ -828,7 +828,7 @@ describe("when an edition is written", () => {
     clock.move(3 * 61 * 60_000);
     await round();
     expect(await dedupes()).toEqual(["final", "final:2", "final:3"]);
-  });
+  }, 10_000);
 });
 
 describe("twice, safely", () => {

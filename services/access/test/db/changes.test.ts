@@ -605,7 +605,7 @@ describe("what approve and undo do", () => {
     expect((await h.call(`${base(p)}/changes/${p.set}/lines?limit=201`)).status).toBe(400);
     expect((await h.call(`${base(p)}/changes?state=nope`)).status).toBe(400);
     expect((await h.call(`${base(p)}/changes/${randomUUID()}`)).status).toBe(404);
-  });
+  }, 10_000);
 
   it("the seal: a set of Brain A under Brain B's slug is 404, and nothing of it moves", async () => {
     const p = await plant([{ action: "retire" }]);

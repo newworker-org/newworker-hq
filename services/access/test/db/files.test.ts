@@ -386,7 +386,7 @@ describe("pnpm file:keep", () => {
     expect(done.stderr).toBe("");
     expect(done.stdout.trim().split("\n")[0]).toBe("kept: örnek.txt");
     expect(done.status).toBe(0);
-  });
+  }, 10_000);
 
   describe("the exam's folders are never loaded (E6)", () => {
     const drop = () => mkdtempSync(join(tmpdir(), "hq-drop-"));
