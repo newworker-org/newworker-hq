@@ -8,12 +8,30 @@ import { useUpload } from "./useUpload.js";
 
 const GB = 1_000_000_000;
 
-/** The ending the Turkish suffix takes after a whole number below 100 said aloud ("seksen üç" ends in ü). */
-export function percentEnding(n: number): "i" | "ı" | "u" | "ü" {
-  if (n % 10 === 0) return Math.floor(n / 10) % 10 === 9 ? "ı" : "i"; // doksan, seksen (and the rest)
-  return ({ 1: "i", 2: "i", 3: "ü", 4: "ü", 5: "i", 6: "ı", 7: "i", 8: "i", 9: "u" } as const)[
-    (n % 10) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+// The last spoken syllable of each digit's word, and of each tens word: sıfır, bir, iki, üç, dört, beş, altı,
+// yedi, sekiz, dokuz; on, yirmi, otuz, kırk, elli, altmış, yetmiş, seksen, doksan; yüz.
+const LAST_UNIT = ["fır", "bir", "ki", "üç", "dört", "beş", "tı", "di", "kiz", "kuz"] as const;
+const LAST_TENS = ["", "on", "mi", "tuz", "kırk", "li", "mış", "miş", "sen", "san"] as const;
+
+/** The last spoken syllable of a whole number from 0 to 100 ("seksen üç" ends in "üç"; 80 in "sen"). */
+function lastSyllable(n: number): string {
+  if (n === 100) return "yüz";
+  return n % 10 === 0 && n > 0 ? (LAST_TENS[n / 10] ?? "") : (LAST_UNIT[n % 10] ?? "");
+}
+
+/**
+ * The ending after an apostrophe that the possessive takes after a whole percent from 0 to 100: its vowel
+ * follows the last vowel of the last spoken syllable (a, ı: ı; e, i: i; o, u: u; ö, ü: ü), and a buffer s
+ * comes first when that syllable ends in a vowel (%82'si, %86'sı, %100'ü, %90'ı).
+ */
+export function percentEnding(n: number): string {
+  const syllable = lastSyllable(n);
+  const last = syllable.charAt(syllable.length - 1);
+  const vowel = [...syllable].reverse().find((ch) => "aıeioöuü".includes(ch)) ?? "ı";
+  const ending = ({ a: "ı", ı: "ı", e: "i", i: "i", o: "u", u: "u", ö: "ü", ü: "ü" } as const)[
+    vowel as "a"
   ];
+  return ("aıeioöuü".includes(last) ? "s" : "") + ending;
 }
 
 /** "Depolama alanının %83'ü dolu (41,6 / 50 GB)." The percent is the whole part, rounded down. */
@@ -30,7 +48,7 @@ export function warnLine(usedBytes: number, allowanceBytes: number): string {
 export function Storage({ slug }: { slug: string }) {
   const queries = useQueryClient();
   const asked = useQuery(storageQuery(slug));
-  const { items } = useUpload(slug);
+  const { items, storageRoom } = useUpload(slug);
   // The first file of a drop the Brain refuses for storage: ask again once, so the line is true.
   const told = useRef(new Set<string>());
   const refusedKey = [
@@ -44,6 +62,10 @@ export function Storage({ slug }: { slug: string }) {
     }
   }, [refusedKey, queries, slug]);
   const read = asked.data;
+  const left = read ? Math.max(0, read.allowance_bytes - read.used_bytes) : null;
+  useEffect(() => {
+    storageRoom(left);
+  }, [left, storageRoom]);
   if (!read || read.level === "ok") return null;
   return (
     <div role="status" className="border-b border-grey-2 px-3 py-2 text-[12px] text-grey-6">

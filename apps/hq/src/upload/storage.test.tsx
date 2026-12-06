@@ -14,7 +14,8 @@ import { UploadProvider, useUpload } from "./useUpload.js";
 const SLUG = "ornek-depo";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
-const server = { used: 0, storageCalls: 0, filePosts: 0, fileAnswer: 201 };
+const server = { used: 0, storageCalls: 0, filePosts: 0, batchPosts: 0, fileAnswer: 201 };
+const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function Harness() {
   const upload = useUpload(SLUG);
@@ -24,9 +25,7 @@ function Harness() {
 function mount() {
   const store = createUploadStore({ pollMs: 15, backoffMs: [1], slowMs: 2 });
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={queries}>
       <UploadProvider pollMs={15} store={store}>
         <Harness />
       </UploadProvider>
@@ -35,7 +34,8 @@ function mount() {
 }
 
 beforeEach(() => {
-  Object.assign(server, { used: 0, storageCalls: 0, filePosts: 0, fileAnswer: 201 });
+  Object.assign(server, { used: 0, storageCalls: 0, filePosts: 0, batchPosts: 0, fileAnswer: 201 });
+  queries.clear();
   localStorage.clear();
   vi.stubGlobal(
     "fetch",
@@ -56,6 +56,7 @@ beforeEach(() => {
         );
       }
       if (method === "POST" && tail === "/batches") {
+        server.batchPosts += 1;
         const body = JSON.parse(text) as { batch_id: string };
         return json(201, {
           batch: {
@@ -83,7 +84,7 @@ describe("the storage line", () => {
     server.used = 1_000;
     const view = mount();
     await waitFor(() => expect(server.storageCalls).toBe(1));
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
     expect(view.container.querySelector('[role="status"]')).toBeNull();
     expect(screen.queryByText(/Depolama/)).toBeNull();
   });
@@ -106,30 +107,44 @@ describe("the storage line", () => {
 });
 
 describe("the Turkish ending of the percent", () => {
-  it("is right for 80 to 99", () => {
-    const want: Record<number, string> = {
-      80: "i",
-      81: "i",
-      82: "i",
-      83: "ü",
-      84: "ü",
-      85: "i",
-      86: "ı",
-      87: "i",
-      88: "i",
-      89: "u",
-      90: "ı",
-      91: "i",
-      92: "i",
-      93: "ü",
-      94: "ü",
-      95: "i",
-      96: "ı",
-      97: "i",
-      98: "i",
-      99: "u",
-    };
-    for (let p = 80; p <= 99; p++) expect(percentEnding(p), `%${p}`).toBe(want[p]);
+  // Hand-checked, one row for each ten, from the way the number is said: the possessive after its last word
+  // (sıfır, bir, iki, üç, dört, beş, altı, yedi, sekiz, dokuz; on, yirmi, otuz, kırk, elli, altmış, yetmiş,
+  // seksen, doksan; yüz). A vowel at the end of the last word takes the buffer s.
+  const rows: string[][] = [
+    ["ı", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 0 sıfır, 1 .. 9
+    ["u", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 10 on, 11 .. 19
+    ["si", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 20 yirmi
+    ["u", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 30 otuz
+    ["ı", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 40 kırk
+    ["si", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 50 elli
+    ["ı", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 60 altmış
+    ["i", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 70 yetmiş
+    ["i", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 80 seksen
+    ["ı", "i", "si", "ü", "ü", "i", "sı", "si", "i", "u"], // 90 doksan
+  ];
+  const want: Record<number, string> = { 100: "ü" };
+  rows.forEach((row, t) => {
+    row.forEach((e, u) => {
+      want[t * 10 + u] = e;
+    });
+  });
+
+  it("is right for every number from 0 to 100", () => {
+    expect(Object.keys(want)).toHaveLength(101);
+    for (let p = 0; p <= 100; p++) expect(percentEnding(p), `%${p}`).toBe(want[p]);
+  });
+
+  it("is what the brief's examples and the buffer letter ask for", () => {
+    for (const [p, e] of [
+      [80, "i"],
+      [82, "si"],
+      [83, "ü"],
+      [86, "sı"],
+      [87, "si"],
+      [90, "ı"],
+      [100, "ü"],
+    ] as const)
+      expect(`%${p}'${percentEnding(p)}`).toBe(`%${p}'${e}`);
   });
 
   it("reads whole percent rounded down", () => {
@@ -162,8 +177,32 @@ describe("a file the Brain refuses for storage", () => {
     expect(await screen.findAllByText("Depolama dolu: bu dosya eklenmedi.")).toHaveLength(2);
     await waitFor(() => expect(server.storageCalls).toBe(2));
     expect(await screen.findByText("Yeni dosya eklenemez.", { exact: false })).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
     expect(server.storageCalls).toBe(2);
     expect(server.filePosts).toBe(2);
+  });
+});
+
+describe("a Brain that is full", () => {
+  it("refuses the files before any byte is sent, with the same line, and makes no drop", async () => {
+    server.used = STORAGE_ALLOWANCE_BYTES;
+    const user = userEvent.setup();
+    mount();
+    expect(
+      await screen.findByText("Depolama alanı doldu (50 GB). Yeni dosya eklenemez."),
+    ).toBeTruthy();
+    await user.upload(screen.getByLabelText("Dosya seç"), [
+      new File(["Örnek bir"], "Örnek bir.txt", { lastModified: Date.UTC(2026, 10, 3) }),
+      new File(["Örnek iki"], "Örnek iki.txt", { lastModified: Date.UTC(2026, 10, 3) }),
+    ]);
+    const go = (await screen.findByRole("button", {
+      name: "Yüklemeyi başlat",
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false), { timeout: 20_000 });
+    await user.click(go);
+    expect(await screen.findAllByText("Depolama dolu: bu dosya eklenmedi.")).toHaveLength(2);
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    expect(server.filePosts).toBe(0);
+    expect(server.batchPosts).toBe(0);
   });
 });

@@ -476,18 +476,18 @@ export function apiRoutes(platform: Platform, data: Data) {
     const kept = await data
       .keepFileWithin(
         {
-        brainId: brain.id,
-        name,
-        path: path === "" ? null : path,
-        bytes: file.size,
-        sha256,
-        storageKey,
-        batchId: fields.data.batch_id,
-        fileDate,
-        docKind: fields.data.doc_kind,
-        createdBy: madeBy,
-        upload: { lastModified },
-        ...(replaces === undefined ? {} : { replaces }),
+          brainId: brain.id,
+          name,
+          path: path === "" ? null : path,
+          bytes: file.size,
+          sha256,
+          storageKey,
+          batchId: fields.data.batch_id,
+          fileDate,
+          docKind: fields.data.doc_kind,
+          createdBy: madeBy,
+          upload: { lastModified },
+          ...(replaces === undefined ? {} : { replaces }),
         },
         STORAGE_ALLOWANCE_BYTES,
       )
@@ -756,7 +756,9 @@ export function apiRoutes(platform: Platform, data: Data) {
     }
     // Full already: the parts are thrown away and nothing is joined (the keep below checks again under the lock).
     const full = async () => {
-      await platform.files.abortParts(upload.storage_key ?? "", upload.r2_upload_id ?? "").catch(() => {});
+      await platform.files
+        .abortParts(upload.storage_key ?? "", upload.r2_upload_id ?? "")
+        .catch(() => {});
       await data.abortUpload(brain.id, upload.id);
       return c.json({ error: "storage_full" }, 409);
     };
@@ -775,7 +777,12 @@ export function apiRoutes(platform: Platform, data: Data) {
       upload.last_modified ?? new Date(Number.NaN),
       platform.clock.now(),
     );
-    const kept = await data.keepFinishedWithin(brain.id, upload.id, fileDate, STORAGE_ALLOWANCE_BYTES);
+    const kept = await data.keepFinishedWithin(
+      brain.id,
+      upload.id,
+      fileDate,
+      STORAGE_ALLOWANCE_BYTES,
+    );
     if ("full" in kept) return full();
     if (kept.kept) {
       return c.json(uploadFinishReply.parse({ id: kept.recordId, state: kept.state }), 201);

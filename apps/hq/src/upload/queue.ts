@@ -256,6 +256,8 @@ export function createUploadStore(options: Options = {}) {
   let peak = 0;
   const runtime = new Map<string, Runtime>();
   const batches = new Map<string, Promise<boolean>>();
+  /** The room the Brain's storage has left, by slug, as the panel last read it. A file larger than it is not sent. */
+  const room = new Map<string, number>();
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = {
     items,
@@ -589,6 +591,7 @@ export function createUploadStore(options: Options = {}) {
     hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + current.hidden };
     const fresh: Item[] = [];
     let pagesSum = 0;
+    let roomLeft = room.get(slug) ?? Number.POSITIVE_INFINITY;
     for (const f of current.files) {
       const rt = planRuntime.get(f.key);
       planRuntime.delete(f.key);
@@ -614,6 +617,15 @@ export function createUploadStore(options: Options = {}) {
           f.verdict === "too_large" ? "too_large" : f.verdict === "never" ? "never" : "not_opened";
         fresh.push({ ...base, phase: "refused", why, ...(f.detail ? { detail: f.detail } : {}) });
         continue;
+      }
+      // The Brain is full (or this file does not fit in what is left): refused here, before any byte is sent.
+      // A file a reload stopped has begun already, so the Brain decides on it.
+      if (!rt.resume) {
+        if (f.bytes > roomLeft) {
+          fresh.push({ ...base, phase: "refused", why: "full" });
+          continue;
+        }
+        roomLeft -= f.bytes;
       }
       const run: Runtime = {
         source: rt.source,
@@ -1283,8 +1295,14 @@ export function createUploadStore(options: Options = {}) {
     stop,
     refresh,
     clear,
+    /** What the storage read says is left of the Brain's room (null: unknown). Files larger than it are refused at start. */
+    setRoom(slug: string, left: number | null) {
+      if (left === null) room.delete(slug);
+      else room.set(slug, left);
+    },
     /** Forgets everything (for tests, which share this page's queue). */
     reset() {
+      room.clear();
       items = [];
       hidden = {};
       counts = {};

@@ -52,7 +52,6 @@ const store: FileStore = {
 
 const ALLOWANCE = STORAGE_ALLOWANCE_BYTES;
 let me: ReturnType<typeof harness>;
-let personId = "";
 const brains: string[] = [];
 
 async function brain() {
@@ -145,8 +144,7 @@ const taskRows = (brainId: string) =>
 beforeAll(async () => {
   const email = `${unique("depo")}@example.com`;
   me = harness(devSettings(email), { files: store, neverLoad: readNeverLoad() });
-  const who = await addPerson(me.data, { email, name: "Örnek Kurucu", role: "founder" });
-  personId = who.id;
+  await addPerson(me.data, { email, name: "Örnek Kurucu", role: "founder" });
 });
 afterAll(async () => {
   const drift = await asOwner<{ n: number }>(

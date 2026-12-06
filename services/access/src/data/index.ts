@@ -478,7 +478,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     keepFileWithin: (file: KeptFile, allowance: number) =>
       work(pool, async (tx) => {
         if (!(await roomFor(tx, file.brainId, file.bytes, allowance))) {
-          if ((await seenBefore(tx, file.brainId, file.sha256)) === null) return { full: true as const };
+          if ((await seenBefore(tx, file.brainId, file.sha256)) === null)
+            return { full: true as const };
         }
         return keepFile(tx, file);
       }),
@@ -520,7 +521,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     keepFinished: (brainId: string, uploadId: string, fileDate: Date | null) =>
       work(pool, (tx) => up.keepFinished(tx, brainId, uploadId, fileDate)),
     /** keepFinished under the Brain's storage lock: `full` when the file no longer fits; nothing is written then. */
-    keepFinishedWithin: (brainId: string, uploadId: string, fileDate: Date | null, allowance: number) =>
+    keepFinishedWithin: (
+      brainId: string,
+      uploadId: string,
+      fileDate: Date | null,
+      allowance: number,
+    ) =>
       work(pool, async (tx) => {
         const own = await inBrain(tx, brainId, () =>
           tx.query<{ bytes: string }>(
