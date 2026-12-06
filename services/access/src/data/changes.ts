@@ -37,7 +37,9 @@ export type ChangeRefusalCode =
   | "already_decided"
   | "too_late"
   | "brain_archived"
-  | "busy";
+  | "busy"
+  /** POST changes: too many fixes preparing, or started today, in this Brain. */
+  | "too_many_fixes";
 
 /** A refusal the route answers. Thrown, so a piece of work that wrote something rolls back. */
 export class ChangeRefusal extends Error {
@@ -997,12 +999,16 @@ export type FixFailure = (typeof FIX_FAILURES)[number];
 const NOTE_PASSAGE_CHARS = 4000;
 const NIL = "00000000-0000-0000-0000-000000000000";
 
+/** The bounds of one Brain's fixes (config/duzeltici.yaml). */
+export type FixLimits = { preparingMax: number; aDayMax: number };
+
 /** POST changes. One piece of work. `bad_request`: the area is no section of this Brain's kind. */
 export async function startFix(
   tx: Tx,
   slug: string,
   personId: string,
   body: { instruction: string; area?: string },
+  limits: FixLimits,
 ): Promise<{ task_id: string } | { bad_request: true }> {
   const brain = await brainOf(tx, slug);
   if (brain === null) throw new ChangeRefusal("not_found");
@@ -1015,6 +1021,20 @@ export async function startFix(
       );
       if (known.length === 0) return { bad_request: true as const };
     }
+    // At most so many sets preparing at once and so many started a day, for this Brain (config/duzeltici.yaml). A
+    // lock on the Brain's fixes makes two requests at the same moment count one after the other.
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `change:fix:start:${brain.id}`,
+    ]);
+    const counted = await tx.query<{ preparing: number; today: number }>(
+      `select count(*) filter (where state = 'proposed' and lines = 0)::int as preparing,
+              count(*) filter (where made_at > now() - interval '1 day')::int as today
+         from change_set where brain_id = $1 and kind = 'fix'`,
+      [brain.id],
+    );
+    if ((counted[0]?.preparing ?? 0) >= limits.preparingMax)
+      throw new ChangeRefusal("too_many_fixes");
+    if ((counted[0]?.today ?? 0) >= limits.aDayMax) throw new ChangeRefusal("too_many_fixes");
     const card = await tx.query<{ usd: string | null }>(
       "select card->'budget'->>'usd' as usd from worker_card where worker = $1 and status = 'current'",
       [DUZELTICI],
@@ -1107,6 +1127,8 @@ export type FixCandidate = {
   quote: string | null;
   thing: string | null;
   section: string;
+  /** The fact's own level (claim.sensitivity). A call judges facts of one level only. */
+  level: number;
   aboutId: string | null;
   toId: string | null;
   relation: string | null;
@@ -1122,19 +1144,32 @@ export type FixCandidate = {
 /** The statements of the candidate read, exported so a test can explain them. Parameters only. */
 const THING_SEEN = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
 const WORD_QUERY = wordQueries("w.word", latinSql("w.word", 10, 11), null);
-export const CANDIDATE_GROUP_SQL = `with recursive hit as (
+/**
+ * The things one name reaches, with their merge group. The first pass is exact: the name, its plain letters, or an
+ * other name of the thing. Close spelling is a second pass that runs only for a name the first pass did not find
+ * (review of B10B, 5): "Örnek Ltd." never reaches "Örnek Yapı Ltd." when "Örnek Ltd." is there.
+ */
+const groupSql = (fuzzy: boolean) => `with recursive hit as (
                select t.id from thing t
                 where ${THING_SEEN}
                   and exists (select 1 from unnest($4::text[]) as n(name)
                                where ${foldSql("t.name", 5, 6)} = n.name
-                                  or ${latinSql(foldSql("t.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}
+                                  or ${latinSql(foldSql("t.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}${
+                                    fuzzy
+                                      ? `
                                   or (${foldSql("t.name", 5, 6)} % n.name
-                                      and similarity(${foldSql("t.name", 5, 6)}, n.name) >= 0.45)
+                                      and similarity(${foldSql("t.name", 5, 6)}, n.name) >= 0.45)`
+                                      : ""
+                                  }
                                   or exists (select 1 from unnest(t.aliases) as a(name)
                                               where ${foldSql("a.name", 5, 6)} = n.name
-                                                 or ${latinSql(foldSql("a.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}
+                                                 or ${latinSql(foldSql("a.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}${
+                                                   fuzzy
+                                                     ? `
                                                  or (${foldSql("a.name", 5, 6)} % n.name
-                                                     and similarity(${foldSql("a.name", 5, 6)}, n.name) >= 0.45)))),
+                                                     and similarity(${foldSql("a.name", 5, 6)}, n.name) >= 0.45)`
+                                                     : ""
+                                                 }))),
              up as (
                select t.id, t.merged_into from thing t where t.id in (select id from hit)
                union
@@ -1146,10 +1181,12 @@ export const CANDIDATE_GROUP_SQL = `with recursive hit as (
                union
                select t.id from thing t join down d on t.merged_into = d.id where ${THING_SEEN})
              select id::text from down`;
+export const CANDIDATE_EXACT_SQL = groupSql(false);
+export const CANDIDATE_GROUP_SQL = groupSql(true);
 export const CANDIDATE_PAGE_SQL = `with q as materialized (
          select w.i, ${WORD_QUERY.ex} as ex, ${WORD_QUERY.pl} as pl
            from unnest($7::text[]) with ordinality as w(word, i))
-       select c.id::text, c.kind, c.body, c.quote, t.name as thing, c.section_code as section,
+       select c.id::text, c.kind, c.body, c.quote, t.name as thing, c.section_code as section, c.sensitivity as level,
               c.about_id::text, c.to_id::text, c.relation, c.passage_id::text, c.record_id::text,
               c.true_from::text, c.true_to::text, c.trust, c.origin, c.seen_by
          from claim c
@@ -1160,8 +1197,10 @@ export const CANDIDATE_PAGE_SQL = `with q as materialized (
           and ($4::text is null or c.section_code = $4)
           and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
                             and r.removed_at is not null)
-          and (c.about_id = any($8::uuid[]) or c.to_id = any($8::uuid[])
-               or exists (select 1 from q where c.words @@ q.ex or c.words_plain @@ q.pl))
+          and case when $12::boolean
+                   then (c.about_id = any($8::uuid[]) or c.to_id = any($8::uuid[]))
+                        and ($13::boolean or exists (select 1 from q where c.words @@ q.ex or c.words_plain @@ q.pl))
+                   else exists (select 1 from q where c.words @@ q.ex or c.words_plain @@ q.pl) end
         order by c.id
         limit $9::int`;
 
@@ -1188,22 +1227,50 @@ export async function changeCandidates(
   return inBrain(tx, brainId, async () => {
     await tx.query("select set_config('jit', 'off', true)");
     const names = input.names.map(fold);
-    const group =
-      names.length === 0
-        ? []
-        : await tx.query<{ id: string }>(CANDIDATE_GROUP_SQL, [
-            brainId,
-            view.level,
-            view.sections,
-            names,
-            CAPITALS,
-            SMALLS,
-            LATIN_FROM,
-            LATIN_TO,
-          ]);
+    // Names first, one at a time: the exact read, and close spelling only for a name it did not find.
+    const group = new Set<string>();
+    for (const name of names) {
+      const args = [
+        brainId,
+        view.level,
+        view.sections,
+        [name],
+        CAPITALS,
+        SMALLS,
+        LATIN_FROM,
+        LATIN_TO,
+      ];
+      let found = await tx.query<{ id: string }>(CANDIDATE_EXACT_SQL, args);
+      if (found.length === 0) found = await tx.query<{ id: string }>(CANDIDATE_GROUP_SQL, args);
+      for (const f of found) group.add(f.id);
+    }
     const words = [...new Set(input.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
       (w) => w.length > 0,
     );
+    const named = names.length > 0;
+    const argsOf = (limit: number, whole: boolean, after: string) => [
+      brainId,
+      view.level,
+      view.sections,
+      input.area,
+      after,
+      input.kinds,
+      words,
+      [...group],
+      limit,
+      LATIN_FROM,
+      LATIN_TO,
+      // Words narrow, they do not widen: a person who names a thing gets that thing's facts, and the words choose
+      // among them; words alone reach the Brain, bounded by the candidate cap. When none of the thing's facts holds
+      // a word (stems differ), the thing's facts are all kept: the words never reach past the thing.
+      named,
+      whole,
+    ];
+    let whole = words.length === 0;
+    if (named && !whole) {
+      const probe = await tx.query(CANDIDATE_PAGE_SQL, argsOf(1, false, NIL));
+      whole = probe.length === 0;
+    }
     const rows = await tx.query<{
       id: string;
       kind: string;
@@ -1211,6 +1278,7 @@ export async function changeCandidates(
       quote: string | null;
       thing: string | null;
       section: string;
+      level: number;
       about_id: string | null;
       to_id: string | null;
       relation: string | null;
@@ -1221,19 +1289,7 @@ export async function changeCandidates(
       trust: string;
       origin: string;
       seen_by: string;
-    }>(CANDIDATE_PAGE_SQL, [
-      brainId,
-      view.level,
-      view.sections,
-      input.area,
-      input.after ?? NIL,
-      input.kinds,
-      words,
-      group.map((g) => g.id),
-      CANDIDATE_PAGE + 1,
-      LATIN_FROM,
-      LATIN_TO,
-    ]);
+    }>(CANDIDATE_PAGE_SQL, argsOf(CANDIDATE_PAGE + 1, whole, input.after ?? NIL));
     return {
       more: rows.length > CANDIDATE_PAGE,
       facts: rows.slice(0, CANDIDATE_PAGE).map((r) => ({
@@ -1243,6 +1299,7 @@ export async function changeCandidates(
         quote: r.quote,
         thing: r.thing,
         section: r.section,
+        level: r.level,
         aboutId: r.about_id,
         toId: r.to_id,
         relation: r.relation,
@@ -1285,6 +1342,8 @@ export type ProposedLine = {
   /** What the lines are ordered by: a fact a person confirmed or wrote by hand first, then its area, then its id. */
   person: boolean;
   section: string;
+  /** The old fact's own level: a new fact keeps at least this level (it is written as `sensitivity_stated`). */
+  level: number;
   next?: {
     body: string;
     short: string;
@@ -1343,7 +1402,16 @@ export async function writeProposal(
     );
     const set = sets[0];
     if (set?.state !== "proposed" || set.lines !== 0 || !set.instruction_record_id) return none;
-    if (lines.length === 0) return none;
+    // No line to keep: the set ends here, in this piece of work, so it is never left "being prepared".
+    const noMatch = async () => {
+      await tx.query(
+        `update change_set set state = 'failed', note = 'no_match'
+          where brain_id = $1 and id = $2::uuid and kind = 'fix' and state = 'proposed' and lines = 0`,
+        [brainId, setId],
+      );
+      return none;
+    };
+    if (lines.length === 0) return await noMatch();
     // The old facts, locked in id order, still live and still inside the asker's view.
     const held = await tx.query<{ id: string; state: string }>(
       `select c.id::text, c.state from claim c
@@ -1363,7 +1431,7 @@ export async function writeProposal(
           (a.section < b.section ? -1 : a.section > b.section ? 1 : 0) ||
           (a.claimId < b.claimId ? -1 : a.claimId > b.claimId ? 1 : 0),
       );
-    if (kept.length === 0) return none;
+    if (kept.length === 0) return await noMatch();
     const made = kept.filter((l) => l.action === "replace");
     const newIds = new Map<string, string>();
     if (made.length > 0) {
@@ -1375,10 +1443,12 @@ export async function writeProposal(
                             state, replaces)
          select o.brain_id, o.kind, o.about_id, o.to_id, o.relation, o.section_code, o.question_code, x.short, x.body,
                 o.grade, o.likelihood, o.seen_by, 'worker', x.record_id, x.passage_id, $2::uuid, $3, $4::int,
-                x.true_from, x.true_to, case when x.true_from is not null then 'stated' end, o.sensitivity_stated,
+                x.true_from, x.true_to, case when x.true_from is not null then 'stated' end,
+                greatest(o.sensitivity_stated, x.level),
                 x.quote, 'draft', 'proposed', o.id
-           from unnest($5::uuid[], $6::text[], $7::text[], $8::text[], $9::uuid[], $10::uuid[], $11::date[], $12::date[])
-                as x(old_id, body, short, quote, record_id, passage_id, true_from, true_to)
+           from unnest($5::uuid[], $6::text[], $7::text[], $8::text[], $9::uuid[], $10::uuid[], $11::date[], $12::date[],
+                    $13::smallint[])
+                as x(old_id, body, short, quote, record_id, passage_id, true_from, true_to, level)
            join claim o on o.brain_id = $1 and o.id = x.old_id
          returning id::text, replaces::text`,
         [
@@ -1394,6 +1464,7 @@ export async function writeProposal(
           made.map((l) => next(l).passageId),
           made.map((l) => next(l).trueFrom),
           made.map((l) => next(l).trueTo),
+          made.map((l) => l.level),
         ],
       );
       for (const r of inserted) newIds.set(r.replaces, r.id);
@@ -1437,14 +1508,27 @@ export async function writeProposal(
   });
 }
 
-/** Ends a fix that cannot be proposed: `failed`, one fixed code in `note`, no item. Only a fix with no lines yet. */
+/**
+ * Ends a fix that cannot be proposed: `failed`, one fixed code in `note`, no item. Only a fix with no lines yet, and
+ * only for the task that is still this runner's (holdTask): a runner that lost its lease changes nothing.
+ */
 export async function failFix(
   tx: Tx,
   brainId: string,
+  by: { taskId: string; attempts: number; ended?: boolean },
   setId: string,
   code: FixFailure,
 ): Promise<boolean> {
   if (!UUID.test(setId)) return false;
+  if (by.ended) {
+    // The run has ended (failed or stopped by this runner): its row says so, with the same attempts. A task a later
+    // runner has taken has other attempts, or is running again.
+    const ours = await tx.query(
+      "select 1 from task where id = $1 and attempts = $2 and state in ('failed', 'stopped') for share",
+      [by.taskId, by.attempts],
+    );
+    if (ours.length !== 1) return false;
+  } else if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return false;
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query(
       `update change_set set state = 'failed', note = $3

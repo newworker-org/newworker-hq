@@ -682,9 +682,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       brainOfSet: (setId: string) => work(pool, (tx) => changeSets.brainOfSet(tx, setId)),
       // ---------- the Düzeltici (B10B) ----------
       /** POST changes: the person's words as a note, the set and the Düzeltici's task, in one piece of work. */
-      start: (slug: string, personId: string, body: Parameters<typeof changeSets.startFix>[3]) =>
+      start: (
+        slug: string,
+        personId: string,
+        body: Parameters<typeof changeSets.startFix>[3],
+        limits: changeSets.FixLimits,
+      ) =>
         changeSets.refusedChange(
-          workAgain(pool, (tx) => changeSets.startFix(tx, slug, personId, body)),
+          workAgain(pool, (tx) => changeSets.startFix(tx, slug, personId, body, limits)),
         ),
       fixToDo: (brainId: string, setId: string) =>
         work(pool, (tx) => changeSets.fixToDo(tx, brainId, setId)),
@@ -707,8 +712,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         view: Parameters<typeof changeSets.writeProposal>[4],
         lines: Parameters<typeof changeSets.writeProposal>[5],
       ) => workAgain(pool, (tx) => changeSets.writeProposal(tx, brainId, by, setId, view, lines)),
-      failFix: (brainId: string, setId: string, code: changeSets.FixFailure) =>
-        workAgain(pool, (tx) => changeSets.failFix(tx, brainId, setId, code)),
+      failFix: (
+        brainId: string,
+        by: Parameters<typeof changeSets.failFix>[2],
+        setId: string,
+        code: changeSets.FixFailure,
+      ) => workAgain(pool, (tx) => changeSets.failFix(tx, brainId, by, setId, code)),
       /** A fresh task for a set left `applying` or `undoing`. Null: it is neither. */
       resume: (brainId: string, setId: string) =>
         workAgain(pool, (tx) => changeSets.resumeChange(tx, brainId, setId)),

@@ -19,6 +19,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
+import { FIX_LIMITS } from "../fix-limits.js";
 import type { Platform } from "../platform/types.js";
 
 const ID = z.guid();
@@ -51,6 +52,16 @@ export function changeRoutes(_platform: Platform, data: Data) {
         return c.json({ error: "too_late" }, 409);
       case "brain_archived":
         return c.json({ error: "brain_archived" }, 409);
+      case "too_many_fixes":
+        // api.md lists no 429 for POST changes, so the listed refusal status (409) carries a plain reason.
+        return c.json(
+          {
+            error: "too_many_fixes",
+            message:
+              "Too many corrections are being prepared or were started today for this Brain. Wait for one to finish, or try again tomorrow.",
+          },
+          409,
+        );
       default:
         return c.json({ error: "already_decided" }, 409);
     }
@@ -64,7 +75,7 @@ export function changeRoutes(_platform: Platform, data: Data) {
     if (!slugShape.safeParse(slug).success) return notFound(c);
     const body = changesBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return badRequest(c);
-    const done = await data.changes.start(slug, c.get("person").id, body.data);
+    const done = await data.changes.start(slug, c.get("person").id, body.data, FIX_LIMITS);
     if ("refused" in done) return refusal(c, done.refused);
     if ("bad_request" in done.ok) return badRequest(c);
     return c.json(changeStarted.parse(done.ok), 202);

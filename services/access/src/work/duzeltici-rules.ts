@@ -269,6 +269,38 @@ export type Decided = {
   left: number;
 };
 
+/** A quote is at least this many words, or it proves nothing. */
+export const QUOTE_MIN_WORDS = 3;
+
+/** Words that carry no meaning of their own: a quote that shares only these with a fact is not about the fact. */
+const STOP = new Set(
+  (
+    "ve ile bir bu şu o de da mi mı mu mü için gibi olarak olan olmalı olmalıdır olsun olur olacak değil daha çok en ama ki ise " +
+    "the a an and or of to is are be was were should must for in on at it this that with as by from"
+  ).split(" "),
+);
+
+/** The words of a text that mean something: lower case, letters and digits, no stop word, no single letter. */
+const meaningful = (text: string): Set<string> =>
+  new Set(
+    text
+      .toLocaleLowerCase("tr")
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 0 && !STOP.has(w) && !(w.length === 1 && /\p{L}/u.test(w))),
+  );
+
+/**
+ * A replacement's quote must be three words or more, and the change must be about the words of the quote: the quote
+ * shares a word that means something with the old fact's words or with the new ones. One word of the person's note
+ * ("olmalı", "Örnek") proves nothing.
+ */
+function quoteFits(quote: string, oldBody: string, newBody: string): boolean {
+  if (quote.trim().split(/\s+/u).length < QUOTE_MIN_WORDS) return false;
+  const q = meaningful(quote);
+  const shared = (other: Set<string>) => [...q].some((w) => other.has(w));
+  return shared(meaningful(oldBody)) || shared(meaningful(newBody));
+}
+
 const shortOf = (body: string): string => cut(body.replace(/\s+/gu, " ").trim(), 48);
 const same = (a: string, b: string) =>
   a.normalize("NFC").replace(/\s+/gu, " ").trim() ===
@@ -296,6 +328,7 @@ export function decideLines(
       claimId: c.id,
       person: c.trust === "confirmed" || c.origin === "hand",
       section: c.section,
+      level: c.level,
     };
     if (v.do === "retire") {
       out.lines.push({ ...base, action: "retire" });
@@ -305,6 +338,10 @@ export function decideLines(
     const quote = v.quote as string;
     if (same(body, c.body)) {
       out.bad += 1;
+      continue;
+    }
+    if (!quoteFits(quote, c.body, body)) {
+      out.noQuote += 1;
       continue;
     }
     let proof: { passageId: string; recordId: string; quote: string } | null = null;

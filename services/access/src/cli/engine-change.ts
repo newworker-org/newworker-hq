@@ -68,9 +68,14 @@ async function runEval(
     const key = settings.anthropicApiKey;
     const scored = [];
     for (const c of world.cases) {
-      const started = await data.changes.start(planted.slug, person, {
-        instruction: c.instruction,
-      });
+      const started = await data.changes.start(
+        planted.slug,
+        person,
+        {
+          instruction: c.instruction,
+        },
+        { preparingMax: 1000, aDayMax: 100_000 },
+      );
       if ("refused" in started || "bad_request" in started.ok) {
         say(`${c.id}: the case could not start.`);
         return 1;

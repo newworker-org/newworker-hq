@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import type { FixCandidate } from "../src/data/changes.js";
+import { FIX_LIMITS } from "../src/fix-limits.js";
 import { readLoopCard } from "../src/work/card.js";
 import { parseDuzelticiConfig, readDuzelticiConfig } from "../src/work/duzeltici-config.js";
 import { evalWorld, scoreCase, totals } from "../src/work/duzeltici-eval.js";
@@ -33,6 +34,7 @@ const fact = (n: number, more: Partial<FixCandidate> = {}): FixCandidate => ({
   quote: "kirası 4.000 TL",
   thing: "Örnek Ltd.",
   section: "Y",
+  level: 2,
   aboutId: "00000000-0000-4000-8000-0000000000aa",
   toId: null,
   relation: null,
@@ -229,6 +231,37 @@ describe("what code decides", () => {
     expect(d.lines).toHaveLength(0);
     expect(d.noQuote).toBe(1);
   });
+  it("one word from the note is not enough: a quote under three words proves nothing", () => {
+    for (const quote of ["olmalı", "Örnek", "kirası 5.000"]) {
+      const d = decideLines(v({ quote }), facts, [note], new Map());
+      expect(d.lines, quote).toHaveLength(0);
+      expect(d.noQuote).toBe(1);
+    }
+  });
+  it("drops a quote of three words that is not about the words of the fact", () => {
+    // "Mart 2026'dan beri" is in the note and has three words, and shares nothing that means something with the fact.
+    const d = decideLines(v({ quote: "Mart 2026'dan beri" }), facts, [note], new Map());
+    expect(d.lines).toHaveLength(0);
+    expect(d.noQuote).toBe(1);
+  });
+  it("keeps a quote that shares a meaningful word with the new words, though not with the old", () => {
+    const d = decideLines(
+      v({ body: "Örnek Ltd. aylık bedeli 5.000 TL.", quote: "kirası 5.000 TL olmalı" }),
+      facts,
+      [note],
+      new Map(),
+    );
+    expect(d.lines).toHaveLength(1);
+  });
+  it("carries the old fact's level on the line", () => {
+    const d = decideLines(
+      new Map<string, Verdict>([["F1", { ref: "F1", do: "retire", trueFrom: null, trueTo: null }]]),
+      new Map([["F1", fact(1, { level: 3 })]]),
+      [note],
+      new Map(),
+    );
+    expect(d.lines[0]?.level).toBe(3);
+  });
   it("drops a replacement that says what the fact says", () => {
     const d = decideLines(v({ body: f1.body }), facts, [note], new Map());
     expect(d.lines).toHaveLength(0);
@@ -306,7 +339,7 @@ describe("the card", () => {
     const models = yaml("config/models.yaml");
     const price = models.prices.find((p: { model: string }) => p.model === models.routes.check);
     expect(card.budget.usd).toBe(1);
-    const calls = config.candidatesMax / config.factsPerCall;
+    const calls = config.judgeCallsMax;
     // Worst call: 20 facts, each a body at its cut, a quote at 300 characters and about 120 characters of lines and
     // names; Turkish at 3 characters a token; 2,000 tokens of the card's instructions and the request's frame.
     const chars = config.factsPerCall * (config.bodyChars + 300 + 120) + 4000;
@@ -317,8 +350,21 @@ describe("the card", () => {
       (Math.ceil(4000 / 3 + 2000) * 1.1 * price.usd_in + 2000 * price.usd_out) / 1e6;
     const worst = calls * perCall + 2 * understand;
     expect(worst).toBeLessThanOrEqual(card.budget.usd);
-    // About 25 s a call (reading, thinking and writing at the small model's pace): 200 calls fit the card's seconds.
-    expect(calls * 4 + 2 * 25).toBeLessThanOrEqual(card.budget.seconds);
+    // A real call takes about 25 s (reading 20 facts, thinking, writing): the same number as the comment in
+    // workers/duzeltici.yaml. The judge calls and the two understanding calls, one after another, fit the card's seconds.
+    const SECONDS_A_CALL = 25;
+    expect((calls + 2) * SECONDS_A_CALL).toBeLessThanOrEqual(card.budget.seconds);
+    // And the bound holds every chunk of the most facts, plus a chunk for each level that has a part left over.
+    expect(Math.ceil(config.candidatesMax / config.factsPerCall) + 3).toBeLessThanOrEqual(calls);
+  });
+});
+
+describe("the bounds of a Brain's fixes", () => {
+  it("the Worker's copy (src/fix-limits.ts) is the file's numbers", () => {
+    expect(FIX_LIMITS).toEqual({
+      preparingMax: config.fixesPreparingMax,
+      aDayMax: config.fixesADayMax,
+    });
   });
 });
 

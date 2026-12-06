@@ -18,6 +18,9 @@ const shape = z
     body_chars: count(4000),
     names_max: count(20),
     words_max: count(50),
+    judge_calls_max: count(2000),
+    fixes_preparing_max: count(100),
+    fixes_a_day_max: count(10_000),
   })
   .strict();
 
@@ -27,6 +30,11 @@ export type DuzelticiConfig = {
   bodyChars: number;
   namesMax: number;
   wordsMax: number;
+  /** The most judge calls one run makes, retries included. The card's seconds are sized from it. */
+  judgeCallsMax: number;
+  /** Per Brain: fixes preparing at once, and fixes started in a day. */
+  fixesPreparingMax: number;
+  fixesADayMax: number;
   /** The most lines a set may have (the database refuses more): not in the file, it is the contract's. */
   linesMax: number;
 };
@@ -43,6 +51,9 @@ export function parseDuzelticiConfig(
     bodyChars: c.data.body_chars,
     namesMax: c.data.names_max,
     wordsMax: c.data.words_max,
+    judgeCallsMax: c.data.judge_calls_max,
+    fixesPreparingMax: c.data.fixes_preparing_max,
+    fixesADayMax: c.data.fixes_a_day_max,
     linesMax: CHANGE_SET_MAX_LINES,
   };
 }

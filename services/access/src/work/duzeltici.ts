@@ -77,7 +77,13 @@ export function duzelticiHandler(
       .slice(0, 4000);
     const view = await (options.view ?? data.changes.fixView)(brainId);
     const fail = async (code: FixFailure, why: string) => {
-      if (!task.dryRun) await data.changes.failFix(brainId, setId, code);
+      if (!task.dryRun)
+        await data.changes.failFix(
+          brainId,
+          { taskId: task.id, attempts: task.attempts },
+          setId,
+          code,
+        );
       return { handover: `${task.dryRun ? "Dry run. " : ""}The set failed: ${code}. ${why}` };
     };
 
@@ -154,51 +160,70 @@ export function duzelticiHandler(
         message: { candidates: candidates.length },
       });
 
-      // 4. Call 2, judge a few facts a call. Code decides what each answer means.
+      // 4. Call 2, judge a few facts a call. A call never mixes levels: a fact's words reach only calls that judge
+      // facts of its own level. Code decides what each answer means. A reply not in the form is asked for once more;
+      // twice and the whole set fails (`error`): never a set that looks whole and leaves facts unjudged.
       const lines: ProposedLine[] = [];
-      const total: JudgedCounts & {
-        noQuote: number;
-        badLine: number;
-        unanswered: number;
-        notInForm: number;
-      } = {
+      const total: JudgedCounts & { noQuote: number; badLine: number; unanswered: number } = {
         unknown: 0,
         repeated: 0,
         bad: 0,
         noQuote: 0,
         badLine: 0,
         unanswered: 0,
-        notInForm: 0,
       };
-      for (let from = 0; from < candidates.length; from += config.factsPerCall) {
-        const chunk = candidates.slice(from, from + config.factsPerCall);
-        const call: Call = judgeRequest(instruction, doWhat, chunk, config);
-        const got = await askForText(
-          tools,
-          {
-            target,
-            system: card.instructions,
-            messages: [{ role: "user", content: call.text }],
-            maxTokens: maxTokensFor(chunk.length),
-            effort: "low",
-          },
-          { target },
-        );
-        const read = got.ok ? readJudged(got.text, new Set(call.facts.keys()), doWhat) : null;
-        if (!read) {
-          // No answer, or not in the form: these facts are left as they are. One error, counted by the loop.
-          if (got.ok) {
+      let notInForm = 0;
+      let judgeCalls = 0;
+      const chunks: FixCandidate[][] = [];
+      const levels = [...new Set(candidates.map((c) => c.level))].sort((x, y) => x - y);
+      for (const level of levels) {
+        const same = candidates.filter((c) => c.level === level);
+        for (let from = 0; from < same.length; from += config.factsPerCall) {
+          chunks.push(same.slice(from, from + config.factsPerCall));
+        }
+      }
+      for (const chunk of chunks) {
+        let call: Call = judgeRequest(instruction, doWhat, chunk, config);
+        let read: ReturnType<typeof readJudged> = null;
+        for (let again = 0; again < 2 && read === null; again += 1) {
+          if (judgeCalls >= config.judgeCallsMax) {
+            return await fail("too_many", `More than ${config.judgeCallsMax} judge calls.`);
+          }
+          judgeCalls += 1;
+          call = judgeRequest(instruction, doWhat, chunk, config);
+          const got = await askForText(
+            tools,
+            {
+              target,
+              system: card.instructions,
+              messages: [
+                {
+                  role: "user",
+                  content: again === 0 ? call.text : `${call.text}\n\n${NOT_IN_FORM}`,
+                },
+              ],
+              maxTokens: maxTokensFor(chunk.length),
+              effort: "low",
+            },
+            { target },
+          );
+          if (!got.ok) {
+            return await fail("error", `A judge call gave no answer (${got.why}).`);
+          }
+          read = readJudged(got.text, new Set(call.facts.keys()), doWhat);
+          if (read === null) {
+            notInForm += 1;
             await tools.step({
               kind: "action",
               verb: "failed",
               target,
               state: "failed",
-              error: "the answer was not in the fixed form: these facts are left as they are",
+              error: "the answer was not in the fixed form",
             });
           }
-          total.notInForm += 1;
-          total.unanswered += chunk.length;
-          continue;
+        }
+        if (read === null) {
+          return await fail("error", "A judge answer was not in the fixed form twice.");
         }
         total.unknown += read.counts.unknown;
         total.repeated += read.counts.repeated;
@@ -226,7 +251,7 @@ export function duzelticiHandler(
       const counts =
         `candidates ${candidates.length}, lines ${lines.length}, dropped: no quote ${total.noQuote}, ` +
         `unknown ref ${total.unknown}, repeated ${total.repeated}, bad ${total.bad + total.badLine}, ` +
-        `calls not in form ${total.notInForm}`;
+        `calls not in form ${notInForm}`;
       await tools.step({
         kind: "note",
         verb: "judged",
@@ -239,7 +264,7 @@ export function duzelticiHandler(
           unknown_ref: total.unknown,
           repeated: total.repeated,
           bad: total.bad + total.badLine,
-          not_in_form: total.notInForm,
+          not_in_form: notInForm,
         },
       });
       if (lines.length === 0) return await fail("no_match", `No line: ${counts}.`);
@@ -272,7 +297,12 @@ export function duzelticiHandler(
     async giveUp(task: LoopTask, _why: string) {
       const setId = task.input.change_set_id;
       if (!task.brainId || typeof setId !== "string" || !UUID.test(setId) || task.dryRun) return;
-      await data.changes.failFix(task.brainId, setId, capped.has(task.id) ? "cap" : "error");
+      await data.changes.failFix(
+        task.brainId,
+        { taskId: task.id, attempts: task.attempts, ended: true },
+        setId,
+        capped.has(task.id) ? "cap" : "error",
+      );
     },
   });
 }

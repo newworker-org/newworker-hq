@@ -14,7 +14,10 @@ reads: [record, passage, claim, thing]
 writes: [fact, quote, signal, need, ask, promise, objection, decision]
 write_mode: proposes
 tools: []
-budget: {usd: 1, tool_calls: 0, seconds: 900}
+# Seconds: the worst run is judge_calls_max (210) judge calls and 2 understanding calls, one after another, at a real
+# 25 s a call (reading 20 facts, thinking, writing): 212 x 25 = 5,300 s, and 100 s of room. worker.md sets no top for a
+# card's seconds; the run's lease follows it. Test: test/duzeltici.test.ts uses the same 25 s.
+budget: {usd: 1, tool_calls: 0, seconds: 5400}
 keep_messages: false
 instructions: |
   You are the Düzeltici. A person tells you what is wrong in a company's facts and what is right. You judge facts
