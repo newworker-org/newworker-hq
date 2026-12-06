@@ -10,6 +10,9 @@ import { useLocation } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Conversation } from "../ask/Conversation.js";
 import { DetailsView, ProofView } from "../ask/Proof.js";
+import { FactSheet } from "../sheets/FactSheet.js";
+import { SourceSheet } from "../sheets/SourceSheet.js";
+import { ThingSheet } from "../sheets/ThingSheet.js";
 import { Tip } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
 import { type PanelEntry, usePanel } from "./panel.js";
@@ -39,9 +42,17 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "conversation":
       return null;
     case "fact":
+      return (
+        <FactSheet
+          slug={entry.payload.slug}
+          id={entry.payload.id}
+          replaces={entry.payload.replaces}
+        />
+      );
     case "thing":
+      return <ThingSheet slug={entry.payload.slug} id={entry.payload.id} />;
     case "source":
-      return <p className="leading-normal text-grey-6">Bilgi sayfası daha yapılmadı.</p>;
+      return <SourceSheet slug={entry.payload.slug} id={entry.payload.id} />;
     case "details":
       return <DetailsView about={entry.payload.about} />;
     case "proof":
@@ -124,7 +135,8 @@ export function SidePanel() {
     : tucked
       ? "translate-x-full border-transparent"
       : "translate-x-full border-transparent side:w-0 side:translate-x-0";
-  const frame = tucked ? "fixed z-20" : "fixed z-10 side:static side:z-auto side:max-w-none";
+  // z-30: the Map's own cards and bars stand at z-20, and a panel lying over the page must cover them.
+  const frame = tucked ? "fixed z-30" : "fixed z-30 side:static side:z-auto side:max-w-none";
 
   return (
     <>
@@ -213,7 +225,7 @@ export function SidePanel() {
                     Seçili bir şey yok. Bir soru sorun ya da bir kart seçin.
                   </p>
                 ) : (
-                  <Body entry={current} />
+                  <Body key={current.id} entry={current} />
                 )}
               </div>
             </>
