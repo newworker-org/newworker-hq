@@ -1,0 +1,215 @@
+// The screens speak Turkish. Every screen the test opens, and every name, label and question of
+// the config, is checked against one list of English words (test/english.ts).
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { claimSheet, thingSheet } from "@hq/contracts";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PhaseBits } from "./frame/PhasePanel.js";
+import type { MapEvents } from "./map/BrainMap.js";
+import { place } from "./map/place.js";
+import { sampleMap } from "./map/sample.js";
+import { englishIn } from "./test/english.js";
+import * as sample from "./test/fixtures.js";
+import { open, type Replies, signedIn } from "./test/open.js";
+
+const drawn = vi.hoisted(() => ({ events: null as MapEvents | null }));
+vi.mock("./map/BrainMap.js", () => ({
+  createBrainMap: (_c: unknown, _w: unknown, _o: unknown, on: MapEvents) => {
+    drawn.events = on;
+    return {
+      load: () => {},
+      select: (dot: number) => on.select(dot),
+      setFilter: () => {},
+      fit: () => {},
+      setTurn: () => {},
+      get turning() {
+        return true;
+      },
+      setPadLeft: () => {},
+      destroy: () => {},
+    };
+  },
+}));
+
+beforeEach(() => {
+  drawn.events = null;
+});
+
+/** Every text a person can read or hear on the page right now, each with where it sat. */
+function texts(): string[] {
+  const found = [document.title, document.body.textContent ?? ""];
+  for (const el of document.body.querySelectorAll("[aria-label],[title],[placeholder],[alt]")) {
+    for (const name of ["aria-label", "title", "placeholder", "alt"]) {
+      const value = el.getAttribute(name);
+      if (value) found.push(value);
+    }
+  }
+  return found;
+}
+
+/** Fails with the screen, the word and the text it sat in. */
+function noEnglish(screenName: string) {
+  const misses = texts().flatMap((text) =>
+    englishIn(text).map((word) => `${screenName}: "${word}" in "${text.slice(0, 120)}"`),
+  );
+  expect(misses).toEqual([]);
+}
+
+describe("the checker itself", () => {
+  it("finds English words whole, in any case, and leaves Turkish alone", () => {
+    expect(englishIn("NEW Brains")).toContain("Brains");
+    expect(englishIn("Beyinler")).toEqual([]);
+    expect(englishIn("Örnek Yapı")).toEqual([]);
+    expect(englishIn("12 Mar")).toEqual([]);
+    expect(englishIn("12 May")).toEqual([]);
+    expect(englishIn("Mon 30 Nov")).toEqual(expect.arrayContaining(["Mon", "Nov"]));
+  });
+});
+
+describe("the screens", () => {
+  it("/brains, with our own Brain", async () => {
+    open("/brains");
+    await screen.findByRole("table");
+    noEnglish("/brains");
+  });
+
+  it("/brains?yeni=1, the dialog and a failed create", async () => {
+    const { user } = open("/brains?yeni=1", { ...signedIn, "POST /api/brains": [500, "no"] });
+    const dialog = within(await screen.findByRole("dialog"));
+    noEnglish("/brains?yeni=1");
+    await user.type(dialog.getByRole("textbox", { name: "AD" }), "Örnek Sigorta");
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    await dialog.findByRole("alert");
+    noEnglish("/brains?yeni=1, failed create");
+  });
+
+  it("/live, with one step", async () => {
+    const step = sample.step(1, {
+      worker: "parser",
+      verb: "queued",
+      target: "reader",
+      state: "skipped",
+      claims: 2,
+    });
+    const reply = [200, { steps: [step], cursor: "1", reset: false }] as const;
+    open("/live", { ...signedIn, "GET /api/live": reply, "GET /api/live?after=0": reply });
+    await screen.findByRole("table");
+    noEnglish("/live");
+  });
+
+  it("a place that is not there", async () => {
+    open("/yok-boyle-bir-yer");
+    await screen.findByText("Bu adreste bir sayfa yok.");
+    noEnglish("/yok-boyle-bir-yer");
+  });
+
+  it("/today", async () => {
+    open("/today");
+    await screen.findByRole("heading", { level: 1 });
+    noEnglish("/today");
+  });
+
+  it("a public Brain at P0 with its phase panel open", async () => {
+    const user = userEvent.setup();
+    render(
+      <PhaseBits
+        brain={{ ...(sample.brains[4] as (typeof sample.brains)[number]), phase: "P0" }}
+        source={{ ticks: {}, tick: () => {}, move: () => {} }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /^Sıradaki/ }));
+    await screen.findByRole("dialog");
+    noEnglish("phase panel");
+  });
+
+  it("a fact sheet", async () => {
+    const slug = "ornek-danismanlik";
+    const base = `GET /api/brains/${slug}`;
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const placed = place(sampleMap);
+    const kimya = placed.things.find(
+      (t) => t.name === "Örnek Kimya",
+    ) as (typeof placed.things)[number];
+    const fact = uuid(9001);
+    const ownBrain = {
+      ...sample.brain,
+      sections: sampleMap.sections.map((s, i) => ({
+        code: s.code,
+        name: s.name,
+        color: s.color,
+        pos: i + 1,
+        us_only: s.us_only,
+        claims: s.claims,
+      })),
+    };
+    const replies: Replies = {
+      ...signedIn,
+      [base]: [200, ownBrain],
+      [`${base}/things/${kimya.id}`]: [
+        200,
+        thingSheet.parse({
+          thing: {
+            id: kimya.id,
+            name: "Örnek Kimya",
+            type_key: "company",
+            type_label: "Şirket",
+            section_code: "M",
+            kind: "company",
+          },
+          claims: [{ id: fact, kind: "fact", short: "Örnek bilgi 1", trust: "draft" }],
+          ties: [],
+          open_questions: [],
+          report: null,
+        }),
+      ],
+      [`${base}/claims/${fact}`]: [
+        200,
+        claimSheet.parse({
+          claim: {
+            id: fact,
+            kind: "fact",
+            short: "Sözleşme yenilenecek",
+            body: "Örnek Kimya, sözleşmeyi yenileyecek.",
+            state: "live",
+            trust: "draft",
+            section_code: "M",
+            true_from: "2026-03-05",
+            true_to: null,
+            quote: null,
+            passage: null,
+            source: null,
+            check_verdict: "broken",
+            marks: 2,
+          },
+        }),
+      ],
+    };
+    const page = open(`/brains/${slug}`, replies);
+    await screen.findByRole("list", { name: "Gruplar" });
+    await waitFor(() => expect(drawn.events).not.toBeNull());
+    drawn.events?.select(kimya.dot);
+    const card = await screen.findByRole("region", { name: "Örnek Kimya" });
+    await page.user.click(within(card).getByRole("button", { name: "Aç" }));
+    const panel = screen.getByRole("complementary", { name: "Yan panel" });
+    await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await within(panel).findByText("Örnek Kimya, sözleşmeyi yenileyecek.");
+    noEnglish("fact sheet");
+  });
+});
+
+describe("the config", () => {
+  const read = (name: string) =>
+    readFileSync(join(import.meta.dirname, "../../../config", `${name}.yaml`), "utf8");
+
+  it.each(["sections", "questions"])("%s.yaml has no English name, label or body", (file) => {
+    const values = [...read(file).matchAll(/^\s+(?:name|label|body):\s*(.+?)\s*$/gm)].map((m) =>
+      (m[1] ?? "").replace(/^"|"$/g, ""),
+    );
+    expect(values.length).toBeGreaterThan(10);
+    const misses = values.flatMap((v) => englishIn(v).map((w) => `"${w}" in "${v}"`));
+    expect(misses).toEqual([]);
+  });
+});

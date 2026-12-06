@@ -1,5 +1,5 @@
 // The phase in the bar, for newworker only: six squares, the phase's name, the line "Sıradaki: …"
-// (or "P2'ye hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
+// (or "Sonraki faza hazır"), and the panel it opens: the gate's list with the system's ticks and the hand
 // ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
 // deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
 //
@@ -30,7 +30,6 @@ import {
   phaseName,
   type Tick,
   type Ticks,
-  toPhase,
 } from "./phases.js";
 
 export type PhaseSource = {
@@ -200,7 +199,7 @@ function Confirm({
                 ))}
               </ul>
               <p className="mt-3 text-grey-6">
-                Geçiş Geçmiş’e yazılır. Eksikler Brain’in açık işleri olarak kalır.
+                Geçiş Geçmiş’e yazılır. Eksikler Beynin açık işleri olarak kalır.
               </p>
             </section>
           )}
@@ -303,7 +302,7 @@ function Panel({
               </button>
               {next && (
                 <button type="button" className={main} onClick={() => setTo(next)}>
-                  {missing.length === 0 ? `${toPhase(next)} geç` : "Eksikle geç…"}
+                  {missing.length === 0 ? "Sonraki faza geç" : "Eksikle geç…"}
                 </button>
               )}
             </div>
@@ -329,7 +328,7 @@ function Panel({
 }
 
 /**
- * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "P2'ye hazır"), which opens
+ * The phase in the bar: the squares and the name, then "Sıradaki: …" (or "Sonraki faza hazır"), which opens
  * the panel. Only newworker's own view draws it: the caller does not call it in Onlar. Without a
  * source that can tick and move, only the squares and the name are drawn.
  */

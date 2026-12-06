@@ -5,155 +5,155 @@
 
 company:
   - code: I1
-    label: Legal entity
-    body: Which legal entity is this, exactly?
+    label: Resmi kimlik
+    body: Resmi olarak hangi şirket bu?
   - code: I2
-    label: Age and owner
-    body: How old is it and who owns it?
+    label: Kuruluş ve sahip
+    body: Ne zaman kuruldu, sahibi kim?
   - code: I3
-    label: Headcount
-    body: How many people work there?
+    label: Çalışan sayısı
+    body: Kaç kişi çalışıyor?
   - code: I4
-    label: Offices
-    body: Where are its offices?
+    label: Ofisler
+    body: Ofisleri nerede?
 
   - code: B1
-    label: What they sell
-    body: What do they sell, and to whom?
+    label: Ne satıyor
+    body: Ne satıyorlar, kime?
   - code: B2
-    label: Who pays
-    body: Who pays them?
+    label: Kim ödüyor
+    body: Onlara kim ödeme yapıyor?
   - code: B3
-    label: Big contracts
-    body: What were their biggest recent contracts?
+    label: Büyük işler
+    body: Son dönemdeki en büyük işleri neler?
   - code: B4
-    label: Win rate
-    body: How often do they win?
+    label: Kazanma oranı
+    body: Ne sıklıkla kazanıyorlar?
   - code: B5
-    label: Partners
-    body: Who do they bid with?
+    label: Teklif ortakları
+    body: Kimlerle birlikte teklif veriyorlar?
 
   - code: D1
-    label: Where work lives
-    body: Where does their work live?
+    label: Kayıtlar nerede
+    body: İşlerinin kayıtları nerede duruyor?
   - code: D2
-    label: How much
-    body: How much of it is there?
+    label: Kayıt miktarı
+    body: Bu kayıtlar ne kadar?
   - code: D3
-    label: How messy
-    body: How messy is it?
+    label: Ne kadar dağınık
+    body: Kayıtlar ne kadar dağınık?
   - code: D4
-    label: Sensitive data
-    body: Is there sensitive data?
+    label: Hassas veri
+    body: Hassas veri var mı?
 
   - code: N1
-    label: Partners
-    body: Who are their main partners?
+    label: Ortaklar
+    body: Ana ortakları kim?
   - code: N2
-    label: Suppliers
-    body: Who supplies what matters to them?
+    label: Tedarikçiler
+    body: Önemli şeyleri onlara kim sağlıyor?
   - code: N3
-    label: Funders
-    body: "Who funds them: investors, grants, banks?"
+    label: Para kaynakları
+    body: "Onları kim finanse ediyor: yatırımcı, hibe, banka?"
   - code: N4
-    label: Authorities
-    body: Which authorities approve or oversee their work?
+    label: Resmi kurumlar
+    body: İşlerini hangi resmi kurumlar onaylıyor ya da denetliyor?
 
   - code: P1
-    label: Who decides
-    body: Who decides on a purchase like ours?
+    label: Kim karar verir
+    body: Bizimki gibi bir alıma kim karar verir?
   - code: P2
-    label: Who hurts
-    body: Who lives with the pain every day?
+    label: Kim zorlanıyor
+    body: Bu sıkıntıyı her gün kim yaşıyor?
   - code: P3
-    label: Who runs IT
-    body: Who runs their IT?
+    label: Bilgi işlem
+    body: Bilgi işlemlerini kim yönetiyor?
   - code: P4
-    label: Champion
-    body: Who could be our champion?
+    label: Bizi kim savunur
+    body: İçeride bizi kim savunabilir?
 
   - code: Y1
-    label: Revenue
-    body: What is their revenue, and how has it changed?
+    label: Ciro
+    body: Cirosu ne, nasıl değişti?
   - code: Y2
-    label: Approvals
-    body: Which approvals, licences or certificates do they hold?
+    label: Belgeler
+    body: Hangi izin, lisans ve sertifikaları var?
   - code: Y3
-    label: Rules
-    body: Which rules or standards bind their work?
+    label: Kurallar
+    body: İşlerini hangi kurallar ya da standartlar bağlıyor?
 
   - code: H1
-    label: Lost time
-    body: Where do they lose time?
+    label: Kaybedilen zaman
+    body: Nerede zaman kaybediyorlar?
   - code: H2
-    label: Tried before
-    body: What have they already tried?
+    label: Daha önce denenen
+    body: Daha önce neyi denediler?
   - code: H3
-    label: Cost of a miss
-    body: What does one miss cost them?
+    label: Bir hatanın bedeli
+    body: Tek bir hata onlara neye mal oluyor?
   - code: H4
-    label: Why now
-    body: Why now?
+    label: Neden şimdi
+    body: Neden şimdi?
 
   - code: F1
-    label: Brain size
-    body: Which Brain size fits?
+    label: Beyin boyutu
+    body: Hangi Beyin boyutu uyar?
   - code: F2
-    label: First workers
-    body: Which two workers first?
+    label: İlk ajanlar
+    body: İlk hangi iki ajan?
   - code: F3
-    label: Price band
-    body: What price band?
+    label: Fiyat aralığı
+    body: Hangi fiyat aralığı?
   - code: F4
-    label: How to win
-    body: How do we win them?
+    label: Nasıl kazanırız
+    body: Onları nasıl kazanırız?
 
 own:
   - code: M1
-    label: Sectors
-    body: Which sectors do we know?
+    label: Sektörler
+    body: Hangi sektörleri biliyoruz?
   - code: M2
-    label: Signals
-    body: What is moving?
+    label: Değişenler
+    body: Piyasada ne değişiyor?
 
   - code: R1
-    label: Standing
-    body: Where does each company stand?
+    label: Durum
+    body: Her şirket nerede duruyor?
   - code: R2
-    label: Next touch
-    body: What is the next touch?
+    label: Sonraki temas
+    body: Sıradaki temas ne?
 
   - code: O1
-    label: Offer
-    body: What did we offer?
+    label: Teklif
+    body: Ne teklif ettik?
   - code: O2
-    label: Outcome
-    body: How did it go?
+    label: Sonuç
+    body: Nasıl sonuçlandı?
 
   - code: D1
-    label: Build
-    body: How far is each build?
+    label: Kurulum
+    body: Her kurulum ne aşamada?
   - code: D2
-    label: Promise
-    body: What did we promise?
+    label: Söz
+    body: Ne söz verdik?
 
   - code: C1
-    label: Worker
-    body: Which workers exist?
+    label: Ajanlar
+    body: Hangi ajanlar var?
   - code: C2
-    label: Draft
-    body: Which are drafts?
+    label: Taslak
+    body: Hangileri taslak?
 
   - code: Y1
-    label: Money
-    body: What is paid, due and spent?
+    label: Para
+    body: Ne ödendi, ne bekleniyor, ne harcandı?
   - code: Y2
-    label: Open
-    body: What is open?
+    label: Açık kalan
+    body: Ne açıkta kaldı?
 
   - code: L1
-    label: Lesson
-    body: What have we learnt?
+    label: Ders
+    body: Ne öğrendik?
   - code: L2
-    label: Wish
-    body: What do customers ask of us?
+    label: Dilek
+    body: Müşteriler bizden ne istiyor?

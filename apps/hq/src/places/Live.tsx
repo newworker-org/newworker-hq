@@ -7,15 +7,10 @@ import { Note, Page } from "../ui/bits.js";
 import { stepTime } from "../ui/dates.js";
 import { stepCost } from "../ui/money.js";
 import { Empty, Loading } from "../ui/states.js";
+import { STEP_STATE_WORD, stepWords, workerWord } from "../ui/words.js";
 
 const head = "lbl h-row px-[7px] text-left font-medium text-grey-5 first:pl-pad last:pr-pad";
 const cell = "h-9 px-[7px] first:pl-pad last:pr-pad";
-
-/** What a step did: its verb and what it worked on, or the model when it names nothing. */
-function what(step: LiveStep): string {
-  const on = step.target ?? step.model;
-  return on ? `${step.verb} ${on}` : step.verb;
-}
 
 function Row({ step, now }: { step: LiveStep; now: Date }) {
   const wrote = step.claims > 0;
@@ -29,15 +24,17 @@ function Row({ step, now }: { step: LiveStep; now: Date }) {
       </td>
       <td className={`num whitespace-nowrap text-grey-6 ${cell}`}>{stepTime(step.at, now)}</td>
       <td className={`truncate font-medium ${cell}`}>{step.brain_name}</td>
-      <td className={`truncate text-grey-6 ${cell}`}>{step.worker}</td>
+      <td className={`truncate text-grey-6 ${cell}`}>{workerWord(step.worker)}</td>
       <td className={`truncate text-grey-6 ${cell}`}>
-        {what(step)}
+        {stepWords(step.verb, step.target)}
         {wrote && (
           <span className="num ml-2.5 text-grey-5">
-            {step.claims === 1 ? "1 claim" : `${step.claims} claims`}
+            {step.claims.toLocaleString("tr-TR")} bilgi
           </span>
         )}
-        {step.state !== "ok" && <span className="num ml-2.5 text-grey-5">{step.state}</span>}
+        {STEP_STATE_WORD[step.state] !== undefined && (
+          <span className="num ml-2.5 text-grey-5">{STEP_STATE_WORD[step.state]}</span>
+        )}
       </td>
       <td className={`num whitespace-nowrap text-right text-grey-6 ${cell}`}>
         {stepCost(step.cost_usd)}
@@ -62,13 +59,13 @@ function Steps({ steps }: { steps: readonly LiveStep[] }) {
         <thead>
           <tr>
             <td />
-            {["TIME", "BRAIN", "WORKER", "STEP"].map((name) => (
+            {["SAAT", "BEYİN", "AJAN", "ADIM"].map((name) => (
               <th key={name} scope="col" className={head}>
                 {name}
               </th>
             ))}
             <th scope="col" className={`${head} text-right`}>
-              COST
+              MALİYET
             </th>
           </tr>
         </thead>
@@ -93,7 +90,7 @@ function failedLine(code: FailureCode, any: boolean): string {
 export function Live() {
   const { steps, failed } = useLiveState();
   return (
-    <Page title="Live">
+    <Page title="Geçmiş">
       {failed !== null && failed !== "not_signed_in" && (
         <Note live>{failedLine(failed, (steps?.length ?? 0) > 0)}</Note>
       )}

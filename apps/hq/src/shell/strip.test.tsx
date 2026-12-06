@@ -40,7 +40,7 @@ describe("the live strip", () => {
 
   it("quiet: a hollow square that does not blink, and a plain line when there is no step", async () => {
     await show("/brains", feed());
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(await within(strip()).findByText("Henüz bir satır yok.")).toBeTruthy();
     expect(square().className).not.toContain("live-blink");
     expect(square().className).not.toContain("bg-");
@@ -49,7 +49,7 @@ describe("the live strip", () => {
 
   it("the middle holds the newest line: hour, who, what, on what", async () => {
     await show("/brains", feed(...sample.steps));
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const line = await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
     expect(line.parentElement?.textContent).toBe(
       "14.00Çalışanyazıldı · Annual report 2025 · Örnek Danışmanlık",
@@ -206,7 +206,7 @@ describe("the live strip", () => {
 describe("one feed for the frame", () => {
   it("the Live page and the strip share one ask: the first ask is made once", async () => {
     const { count } = await show("/live", feed());
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await waitFor(() => expect(count("GET /api/live")).toBe(1));
   });
 });

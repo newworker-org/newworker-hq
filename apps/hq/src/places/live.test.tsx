@@ -124,14 +124,21 @@ describe("Live", () => {
       ...signedIn,
       "GET /api/live": [200, { steps: sample.steps, cursor: "3", reset: false }],
     });
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await screen.findByRole("table");
     const heads = within(screen.getByRole("table")).getAllByRole("columnheader");
-    expect(heads.map((th) => th.textContent)).toEqual(["TIME", "BRAIN", "WORKER", "STEP", "COST"]);
+    expect(heads.map((th) => th.textContent)).toEqual(["SAAT", "BEYİN", "AJAN", "ADIM", "MALİYET"]);
     expect(rows()).toEqual([
-      ["", "14:00:03", "Örnek Danışmanlık", "analyst", "wrote Annual report 20252 claims", "$0.42"],
-      ["", "14:00:02", "Örnek Şirket", "model-try", "read ornek-model", "$0.000007"],
-      ["", "14:00:01", "Örnek Şirket", "model-try", "queued", ""],
+      [
+        "",
+        "14:00:03",
+        "Örnek Danışmanlık",
+        "Çalışan",
+        "yazıldı · Annual report 20252 bilgi",
+        "$0.42",
+      ],
+      ["", "14:00:02", "Örnek Şirket", "Model denemesi", "okundu", "$0.000007"],
+      ["", "14:00:01", "Örnek Şirket", "Model denemesi", "sıraya alındı", ""],
     ]);
   });
 
@@ -245,7 +252,7 @@ describe("Live", () => {
     });
     await screen.findByRole("table");
     await jump(user, "Beyinler");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const after = count("GET /api/live?after=3");
     await pause();
     expect(count("GET /api/live?after=3")).toBeGreaterThan(after);
@@ -288,7 +295,7 @@ describe("Live", () => {
   it("opened in a hidden tab: asks nothing until the tab is seen", async () => {
     hidden = true;
     const { count } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await pause();
     expect(count("GET /api/live")).toBe(0);
     showTab(true);

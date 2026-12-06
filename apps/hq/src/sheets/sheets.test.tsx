@@ -164,7 +164,9 @@ describe("Aç and the thing sheet", () => {
     expect(within(panel).getByText("s. 4 – 6")).toBeTruthy();
     expect(within(panel).getByText("Madde 9. Taraflar anlaştı.")).toBeTruthy();
     expect(within(panel).getByText("05.03.2026 – bugüne kadar")).toBeTruthy();
-    expect(within(panel).getByText("Denetçi: tutuyor")).toBeTruthy();
+    // Denetlendi already says the checker holds it, so the verdict line is not said twice.
+    expect(within(panel).getAllByText("Denetlendi").length).toBeGreaterThan(0);
+    expect(within(panel).queryByText("Denetçi: tutuyor")).toBeNull();
     await page.user.click(within(panel).getByRole("button", { name: /Örnek sözleşme\.pdf/ }));
     expect(await within(panel).findByText("Örnek dördüncü sayfa.")).toBeTruthy();
     expect(within(panel).getByText("Örnek/sözleşme.pdf")).toBeTruthy();

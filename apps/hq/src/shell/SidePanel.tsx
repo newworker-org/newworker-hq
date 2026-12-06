@@ -193,10 +193,13 @@ export function SidePanel() {
                   <button
                     type="button"
                     onClick={back}
+                    aria-label={`Geri: ${titleOf(before)}`}
                     className="num mr-3 flex h-7 cursor-pointer items-center gap-1.5 px-1.5 text-grey-6 hover:bg-grey-2"
                   >
-                    <span aria-hidden="true">←</span> {titleOf(before)}
-                    <span className="sr-only"> (geri)</span>
+                    <span aria-hidden="true">←</span>{" "}
+                    {titleOf(before) === (current === null ? "Sor" : titleOf(current))
+                      ? "Geri"
+                      : titleOf(before)}
                   </button>
                 )}
                 <h2 className="lbl flex-1 truncate text-grey-6">
