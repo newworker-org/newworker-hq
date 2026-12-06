@@ -89,14 +89,20 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
     const { user } = await openMap();
     const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];
     drawn.events?.select(rest.dot);
-    const card = await screen.findByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` });
-    expect(card.textContent).toContain(`Bu alanda ${300 - HUBS_PER_AREA} alt grup daha var, toplam`);
+    const card = await screen.findByRole("region", {
+      name: `${300 - HUBS_PER_AREA} alt grup daha`,
+    });
+    expect(card.textContent).toContain(
+      `Bu alanda ${300 - HUBS_PER_AREA} alt grup daha var, toplam`,
+    );
     expect(within(card).queryByRole("button", { name: "Aç" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Alanı göster" }));
     expect(drawn.calls.some((c) => c.startsWith("filter "))).toBe(true);
     await waitFor(() =>
-      expect(screen.queryByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` })).toBeNull(),
+      expect(
+        screen.queryByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` }),
+      ).toBeNull(),
     );
   });
 
@@ -111,7 +117,9 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
       expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
       const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];
       drawn.events?.select(rest.dot);
-      const card = await screen.findByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` });
+      const card = await screen.findByRole("region", {
+        name: `${300 - HUBS_PER_AREA} alt grup daha`,
+      });
       await page.user.click(within(card).getByRole("button", { name: "Alanı göster" }));
       expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
       expect(toggle.getAttribute("aria-expanded")).toBe("true");

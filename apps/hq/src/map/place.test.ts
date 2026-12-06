@@ -2,7 +2,6 @@
 // One test per placement rule of the approved Map (preview/hq-map-1/NOTES.md, version 2).
 
 import { describe, expect, it } from "vitest";
-import { summarise } from "./summarise.js";
 import { bigBrain } from "./bigbrain.js";
 import {
   BALL_GAP,
@@ -17,6 +16,7 @@ import {
   worldScale,
 } from "./place.js";
 import { sampleMap } from "./sample.js";
+import { summarise } from "./summarise.js";
 import { type MapReply, mapReply } from "./types.js";
 
 const len = (v: Vec) => Math.hypot(v[0], v[1], v[2]);
