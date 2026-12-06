@@ -71,6 +71,7 @@ import { type FundRound, fundFollowUps } from "./follow-ups.js";
 import {
   cardVersion,
   type GradesPage,
+  giveUpGrade,
   gradeOfGrader,
   gradeOfTask,
   listGrades,
@@ -1039,6 +1040,14 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         grade: Parameters<typeof writeGrade>[3],
         release: Parameters<typeof writeGrade>[4],
       ) => work(pool, (tx) => writeGrade(tx, brainId, by, grade, release)),
+      /** A grader task that ended with no grade: one "not graded" step and the producer's release with no grade. */
+      giveUp: (
+        brainId: string,
+        by: Parameters<typeof giveUpGrade>[2],
+        target: string,
+        why: string,
+        release: Parameters<typeof giveUpGrade>[5],
+      ) => work(pool, (tx) => giveUpGrade(tx, brainId, by, target, why, release)),
       /** GET grades: newest first. Null: no Brain with this slug. */
       list: (slug: string, page: GradesPage) => work(pool, (tx) => listGrades(tx, slug, page)),
     },

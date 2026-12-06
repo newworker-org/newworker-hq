@@ -11,17 +11,37 @@ import type { Data } from "../data/index.js";
 import type { Tx } from "../data/tx.js";
 import { readLoopCard } from "./card.js";
 import type { GraderConfig } from "./grader-config.js";
-import { gradeRequest, NOT_IN_FORM, passedAt, readGrades, totalOf } from "./grader-rules.js";
+import {
+  gradeRequest,
+  NOT_IN_FORM,
+  newFence,
+  passedAt,
+  readGrades,
+  totalOf,
+} from "./grader-rules.js";
 import { askForText } from "./reply.js";
-import type { Handler } from "./run.js";
+import type { Handler, LoopTask } from "./run.js";
 
-/** What a producer does in the grade's own piece of work, by worker: puts its item in Bekleyen. */
-export type Release = Record<string, (tx: Tx, brainId: string, grade: Grade) => Promise<void>>;
+/**
+ * What a producer does in the grade's own piece of work, by worker: puts its item in Bekleyen. With a grade
+ * when it was written; with null when the grader task ended failed or stopped (a bad reply twice, a refused
+ * budget, the seconds, a missing card): the output is released anyway, marked not graded by the grader task's
+ * "not graded" step, so it never stays held for good.
+ */
+export type Release = Record<
+  string,
+  (tx: Tx, brainId: string, grade: Grade | null) => Promise<void>
+>;
+
+/** A handler that also knows what to do when its task ends with no result. The loop calls giveUp (run.ts). */
+export type GivesUp = Handler & {
+  giveUp: (task: LoopTask, why: string) => Promise<void>;
+};
 
 const percent = (total: number) => `${Math.round(total * 10000) / 100}%`;
 
-export function graderHandler(data: Data, config: GraderConfig, release: Release): Handler {
-  return async (task, card, tools) => {
+export function graderHandler(data: Data, config: GraderConfig, release: Release): GivesUp {
+  const handler: Handler = async (task, card, tools) => {
     if (!task.brainId) throw new Error("a grader task needs a Brain");
     const brainId = task.brainId;
     const target = data.grades.readInput(task.input);
@@ -46,9 +66,15 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
       target.form === "meeting" ? target.taskId : target.id
     }`;
     let work: string;
+    const notes: string[] = [];
     if (target.form === "report") {
       const report = await data.grades.readReport(brainId, target.id, config.maxFacts);
       if (!report) throw new Error("no such report in this Brain");
+      if (report.factsLeftOut > 0) {
+        notes.push(
+          `${report.factsLeftOut} more cited facts are not shown, so some lines show fewer facts than they cite.`,
+        );
+      }
       work = report.lists
         .map((l) => {
           const lines = l.lines
@@ -68,17 +94,31 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
         maxChars: config.maxSourceChars,
       });
       if (!meeting) throw new Error("no such meeting record in this Brain");
+      if (meeting.sourceCut) {
+        notes.push(`The meeting's text is cut at ${config.maxSourceChars} characters.`);
+      }
+      if (meeting.factsLeftOut > 0) {
+        notes.push(`${meeting.factsLeftOut} more facts are not shown.`);
+      }
       work =
         `SOURCE (the meeting's text)\n${meeting.source}\n\nWORK (the facts written from it)\n` +
         (meeting.facts.length === 0
           ? "(none)"
-          : meeting.facts.map((f) => `- [${f.kind}] ${f.body} (quote: ${f.quote})`).join("\n"));
+          : meeting.facts
+              .map(
+                (f) =>
+                  `- [${f.kind}]${f.rejected ? " [rejected by the checker]" : ""} ${f.body} (quote: ${f.quote})`,
+              )
+              .join("\n"));
     } else {
       // S2 adds the deck's reader here, and writes the grade's output_id.
       throw new Error("no reader for a deck yet (task S2)");
     }
 
-    const request = gradeRequest(rubric, work);
+    // A word the work cannot know: drawn again in the (unlikely) case the work holds it.
+    let fence = newFence();
+    while (work.includes(fence)) fence = newFence();
+    const request = gradeRequest(rubric, work, fence, notes);
     const ask = async (content: string) => {
       const got = await askForText(
         tools,
@@ -119,4 +159,19 @@ export function graderHandler(data: Data, config: GraderConfig, release: Release
     const done = written.grade;
     return { handover: `graded ${percent(done.total)}, ${done.passed ? "passed" : "not passed"}` };
   };
+
+  return Object.assign(handler, {
+    async giveUp(task: LoopTask, why: string) {
+      if (!task.brainId) return;
+      const target = data.grades.readInput(task.input);
+      if (typeof target === "string") return;
+      await data.grades.giveUp(
+        task.brainId,
+        { graderTaskId: task.id, worker: task.worker, version: null, at: new Date() },
+        `grade:${target.form}:${target.id}`,
+        why,
+        release[target.worker],
+      );
+    },
+  });
 }

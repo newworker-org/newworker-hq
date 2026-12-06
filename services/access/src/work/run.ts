@@ -473,6 +473,18 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
     return { state: "failed", why, task: task.id, followUps: [] };
   }
   const handler = deps.handlers[task.worker] as Handler;
+  // A handler that has a giveUp (the grader) is told when its task ended failed or stopped, so work held
+  // for its result is released and not left held for good. Its own failure is logged, never thrown.
+  const giveUp = async (why: string) => {
+    const hook = (handler as Handler & { giveUp?: (t: LoopTask, why: string) => Promise<void> })
+      .giveUp;
+    if (!hook) return;
+    try {
+      await hook(task, why);
+    } catch (cause) {
+      log(`task ${task.id}: the give-up of ${task.worker} failed: ${String(cause)}`);
+    }
+  };
   const seconds = card.seconds as number;
   const version = card.version;
   const job = card.job;
@@ -985,6 +997,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
           task: task.id,
           followUps: [],
         };
+      await giveUp(why);
       return { state: "stopped", why, task: task.id, followUps: [] };
     }
     if (thrown !== null || result === null) {
@@ -992,6 +1005,7 @@ async function runTaken(deps: LoopDeps, taken: TakenTask): Promise<RunEnd> {
       const why = `The worker's code failed: ${text}`;
       await note("failed", "failed", why, card.version);
       await data.endRun(own, "failed", why);
+      await giveUp(why);
       return { state: "failed", why, task: task.id, followUps: [] };
     }
     const handover = result.handover;

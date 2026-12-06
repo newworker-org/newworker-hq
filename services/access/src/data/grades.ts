@@ -22,7 +22,8 @@ export type GradeInput = {
   reportId?: string;
   outputId?: string;
   recordId?: string;
-  budgetUsd: string;
+  /** Ignored when the grader has a current card: its budget.usd is the cap. Only a fallback before the card is synced. */
+  budgetUsd?: string;
 };
 
 /** The form of a grader task's input, read back. */
@@ -46,6 +47,12 @@ export async function queueGrade(tx: Tx, brainId: string, input: GradeInput): Pr
     : input.outputId
       ? `grade:output:${input.outputId}`
       : `grade:task:${input.taskId}`;
+  const card = await tx.query<{ usd: string | null }>(
+    "select card->'budget'->>'usd' as usd from worker_card where worker = $1 and status = 'current'",
+    [GRADER_WORKER],
+  );
+  const budgetUsd = card[0]?.usd ?? input.budgetUsd;
+  if (!budgetUsd) throw new Error("the grader has no current card, and no budget was given");
   const body: Record<string, unknown> = {
     task_id: input.taskId,
     worker: input.worker,
@@ -58,7 +65,7 @@ export async function queueGrade(tx: Tx, brainId: string, input: GradeInput): Pr
     `insert into task (brain_id, worker, kind, trigger, input, budget_usd, state, dedupe)
      values ($1, $2, 'check', 'hand', $3::jsonb, $4::numeric, 'queued', $5)
      on conflict (dedupe) do nothing returning id::text`,
-    [brainId, GRADER_WORKER, JSON.stringify(body), input.budgetUsd, dedupe],
+    [brainId, GRADER_WORKER, JSON.stringify(body), budgetUsd, dedupe],
   );
   if (made[0]) return made[0].id;
   const there = await tx.query<{ id: string }>(
@@ -110,12 +117,14 @@ export function readGradeInput(input: Record<string, unknown>): GradeTarget | st
 export type GradedReport = {
   /** Each list of the body: its name, and its lines with the facts each cites. */
   lists: { name: string; lines: { text: string; facts: GradedFact[] }[] }[];
+  /** Cited facts left out because of the limit. */
+  factsLeftOut: number;
 };
 export type GradedFact = { body: string; source: string; date: string };
 
 const LISTS = ["lead", "notable", "people", "changed", "gaps", "next"] as const;
 
-/** The report's words and its cited facts (report_claim.used), at most maxFacts. Null: no such report in this Brain. */
+/** The report's words and its cited facts (report_claim.used), at most maxFacts (the rest counted). Null: no such report in this Brain. */
 export async function readReport(
   tx: Tx,
   brainId: string,
@@ -138,6 +147,10 @@ export async function readReport(
         order by c.created_at, c.id limit $3`,
       [brainId, reportId, maxFacts],
     );
+    const cited = await tx.query<{ n: string }>(
+      "select count(*)::text as n from report_claim where report_id = $2 and brain_id = $1 and used",
+      [brainId, reportId],
+    );
     const byId = new Map(
       facts.map((f) => [f.id, { body: f.body, source: f.source ?? "no source", date: f.date }]),
     );
@@ -157,13 +170,17 @@ export async function readReport(
         })),
       };
     });
-    return { lists };
+    return { lists, factsLeftOut: Math.max(0, Number(cited[0]?.n ?? 0) - facts.length) };
   });
 }
 
 export type GradedMeeting = {
   source: string;
-  facts: { kind: string; body: string; quote: string }[];
+  /** The text was longer than the limit and is cut. */
+  sourceCut: boolean;
+  facts: { kind: string; body: string; quote: string; rejected: boolean }[];
+  /** Facts left out because of the limit. */
+  factsLeftOut: number;
 };
 
 /**
@@ -191,27 +208,36 @@ export async function readMeeting(
     let source = "";
     for (const p of passages) {
       source += (source ? "\n" : "") + p.body;
-      if (source.length >= limits.maxChars) break;
+      if (source.length > limits.maxChars) break;
     }
+    const sourceCut = source.length > limits.maxChars;
     const facts = await tx.query<{
       kind: string;
       body: string;
       quote: string | null;
       passage: string | null;
+      state: string;
     }>(
-      `select c.kind, c.body, c.quote, p.body as passage
+      `select c.kind, c.body, c.quote, p.body as passage, c.state
          from claim c left join passage p on p.brain_id = c.brain_id and p.id = c.passage_id
-        where c.brain_id = $1 and c.record_id = $2 and c.task_id = $3 and c.state <> 'rejected'
+        where c.brain_id = $1 and c.record_id = $2 and c.task_id = $3
         order by c.created_at, c.id limit $4`,
       [brainId, recordId, taskId, limits.maxFacts],
     );
+    const all = await tx.query<{ n: string }>(
+      "select count(*)::text as n from claim where brain_id = $1 and record_id = $2 and task_id = $3",
+      [brainId, recordId, taskId],
+    );
     return {
       source: source.slice(0, limits.maxChars),
+      sourceCut,
       facts: facts.map((f) => ({
         kind: f.kind,
         body: f.body,
         quote: (f.quote ?? f.passage ?? "").slice(0, 300),
+        rejected: f.state === "rejected",
       })),
+      factsLeftOut: Math.max(0, Number(all[0]?.n ?? 0) - facts.length),
     };
   });
 }
@@ -362,9 +388,20 @@ export async function writeGrade(
   });
 }
 
+/** The statement GET grades sends: the test explains this exact text. */
+export const LIST_GRADES_SQL = `select ${GRADE_COLUMNS}, created_at from grade
+        where brain_id = $1 and ($2::text is null or worker = $2)
+          and ($3::timestamptz is null or created_at < $3)
+        order by created_at desc, id desc limit $4`;
+
 export type GradesPage = { before: Date | null; limit: number; worker: string | null };
 
-/** The Brain's grades, newest first (`grade_brain`). Null: no Brain with this slug. */
+/**
+ * The Brain's grades, newest first (`grade_brain`). Null: no Brain with this slug.
+ * Known limit: `before` is a moment to the millisecond and created_at keeps microseconds, so a row that shares
+ * the last row's millisecond can fall between two pages. A key of (created_at, id) needs a contract change.
+ * A filter on a rare worker walks the Brain's grades on grade_brain: fine at a handful of workers.
+ */
 export async function listGrades(tx: Tx, slug: string, page: GradesPage): Promise<Grade[] | null> {
   const brains = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [
     slug,
@@ -372,13 +409,57 @@ export async function listGrades(tx: Tx, slug: string, page: GradesPage): Promis
   const brain = brains[0];
   if (!brain) return null;
   return inBrain(tx, brain.id, async () => {
-    const rows = await tx.query<GradeRow & { created_at: Date }>(
-      `select ${GRADE_COLUMNS}, created_at from grade
-        where brain_id = $1 and ($2::text is null or worker = $2)
-          and ($3::timestamptz is null or created_at < $3)
-        order by created_at desc, id desc limit $4`,
-      [brain.id, page.worker, page.before, page.limit],
-    );
+    const rows = await tx.query<GradeRow & { created_at: Date }>(LIST_GRADES_SQL, [
+      brain.id,
+      page.worker,
+      page.before,
+      page.limit,
+    ]);
     return rows.map((r) => ({ ...gradeOf(r), createdAt: r.created_at }));
+  });
+}
+
+/**
+ * A grader task that ended failed or stopped, with no grade written: the producer's output must not stay
+ * held. In one piece of work: one note step on the grader task, "not graded" with the plain reason (the
+ * contract has no field for it on the grade), then the producer's release called with no grade. Does
+ * nothing when the grade is there, or when the producer has no hook. A hook that throws rolls the note back.
+ */
+export async function giveUpGrade(
+  tx: Tx,
+  brainId: string,
+  by: { graderTaskId: string; worker: string; version: number | null; at: Date },
+  target: string,
+  why: string,
+  release: ((tx: Tx, brainId: string, grade: Grade | null) => Promise<void>) | undefined,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    const there = await tx.query<{ id: string }>(
+      "select id::text from grade where brain_id = $1 and grader_task_id = $2",
+      [brainId, by.graderTaskId],
+    );
+    if (there[0]) return false;
+    await writeStep(tx, {
+      taskId: by.graderTaskId,
+      worker: by.worker,
+      workerVersion: by.version,
+      kind: "note",
+      verb: "not graded",
+      target,
+      state: "skipped",
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      tokensCacheRead: null,
+      tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
+      costUsd: "0",
+      ms: null,
+      error: why.slice(0, 500),
+      message: null,
+      at: by.at,
+    });
+    if (release) await release(tx, brainId, null);
+    return true;
   });
 }

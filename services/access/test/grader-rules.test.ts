@@ -1,9 +1,12 @@
 // The grader's rules (task T7): the total from scores, the check of a reply, and the strict config.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import type { CardRubric } from "../src/work/card.js";
 import { parseGraderConfig } from "../src/work/grader-config.js";
-import { gradeRequest, passedAt, readGrades, totalOf } from "../src/work/grader-rules.js";
+import { gradeRequest, newFence, passedAt, readGrades, totalOf } from "../src/work/grader-rules.js";
 
 const rubric: CardRubric = {
   pass: 0.7,
@@ -74,15 +77,29 @@ describe("readGrades", () => {
   it("refuses prose around the JSON", () => {
     expect(readGrades(`Here it is: ${reply(good)}`, rubric)).toBeNull();
     expect(readGrades(`${reply(good)} Done.`, rubric)).toBeNull();
-    expect(readGrades("```json\n" + reply(good) + "\n```", rubric)).toBeNull();
+    expect(readGrades("```json\n" + reply(good) + "\nthen more\n```", rubric)).toBeNull();
+    expect(readGrades(`Here:\n\`\`\`json\n${reply(good)}\n\`\`\``, rubric)).toBeNull();
+  });
+  it("takes one surrounding code fence, with or without json", () => {
+    expect(readGrades("```json\n" + reply(good) + "\n```", rubric)).not.toBeNull();
+    expect(readGrades("```\n" + reply(good) + "\n```\n", rubric)).not.toBeNull();
   });
 });
 
 describe("gradeRequest", () => {
   it("puts the work between the DATA lines, after the rubric", () => {
-    const text = gradeRequest(rubric, "ÖRNEK İŞ");
-    expect(text.indexOf("kaynak (weight 5)")).toBeLessThan(text.indexOf("=== DATA ==="));
-    expect(text).toContain("=== DATA ===\nÖRNEK İŞ\n=== END DATA ===");
+    const text = gradeRequest(rubric, "ÖRNEK İŞ", "abc123");
+    expect(text.indexOf("kaynak (weight 5)")).toBeLessThan(text.indexOf("\n=== DATA abc123 ==="));
+    expect(text).toContain("\n=== DATA abc123 ===\nÖRNEK İŞ\n=== END DATA abc123 ===");
+  });
+  it("a fence word is new for every request", () => {
+    expect(newFence()).not.toBe(newFence());
+    expect(newFence()).toMatch(/^[0-9a-f]{24}$/);
+  });
+  it("our note about a cut stands before the data, outside it", () => {
+    const text = gradeRequest(rubric, "x", "f", ["3 more cited facts are not shown."]);
+    expect(text.indexOf("NOTE FROM US")).toBeLessThan(text.indexOf("=== DATA f"));
+    expect(text).toContain("3 more cited facts are not shown.");
   });
 });
 
@@ -97,5 +114,29 @@ describe("config/grader.yaml", () => {
   it("refuses an unknown key and a missing one", () => {
     expect(() => parseGraderConfig(`${ok}extra: 1\n`)).toThrow(/not valid/);
     expect(() => parseGraderConfig("max_facts: 200\n")).toThrow(/not valid/);
+  });
+});
+
+describe("the grader card's cap covers the largest work", () => {
+  const root = join(import.meta.dirname, "..", "..", "..");
+  const yaml = (f: string) => load(readFileSync(join(root, f), "utf8")) as { [k: string]: any }; // biome-ignore lint/suspicious/noExplicitAny: a yaml file
+  it("three worst asks at the limits fit in usd and seconds", () => {
+    const g = yaml("config/grader.yaml");
+    const card = yaml("workers/grader.yaml");
+    const models = yaml("config/models.yaml");
+    const price = models.prices.find((p: { model: string }) => p.model === models.routes.score);
+    // Worst work: the source at its limit, and every fact with a body of 500 and a quote of 300 characters.
+    const chars = g.max_source_chars + g.max_facts * (500 + 300 + 40);
+    const tokens = Math.ceil(chars / 3) + 2000; // 3 characters a token (Turkish), rubric and rules
+    const inUsd = (tokens * 1.1 * price.usd_in) / 1e6;
+    const outUsd = (g.max_tokens * price.usd_out) / 1e6;
+    // A cut reply asks again at twice the cap, and a reply not in the form asks once more: three asks.
+    const spent =
+      2 * (inUsd / 1.1 + outUsd) + (inUsd / 1.1 + (2 * g.max_tokens * price.usd_out) / 1e6);
+    const lastHold = inUsd + outUsd;
+    expect(spent + lastHold).toBeLessThanOrEqual(card.budget.usd);
+    // About 30 s of reading and 60 tokens a second of writing: three asks, one of them cut and asked again at twice the cap.
+    const seconds = 3 * 30 + (g.max_tokens + 2 * g.max_tokens + g.max_tokens) / 60;
+    expect(seconds).toBeLessThanOrEqual(card.budget.seconds);
   });
 });
