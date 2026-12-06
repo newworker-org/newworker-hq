@@ -15,12 +15,24 @@ export type Hold =
   | { phase: "sending" }
   | { phase: "failed"; code: FailureCode };
 
+/** Where a hold was started, so a sign-in that comes later can lead back to its line. */
+export type Where = {
+  /** The app's current address (path and search). */
+  here: () => string;
+  /** Put an address in place of the current one, without a new step in the history. */
+  replace: (href: string) => void;
+  /** The line or group the hold is about: the address of the page it was started on gets `?is=<id>`. */
+  id: string;
+};
+
 type Entry = {
   state: Hold;
   timer?: ReturnType<typeof setTimeout>;
   send: (keepalive: boolean) => Promise<unknown>;
   /** The button that was pressed, so Geri al can give the focus back to it. */
   button: string;
+  /** The address the hold started on, and the means to go back to it. */
+  start?: { href: string; where: Where };
 };
 
 const holds = new Map<string, Entry>();
@@ -71,6 +83,16 @@ export function onSettled(key: string, fn: (result: unknown) => void): () => voi
   };
 }
 
+function comeBack(entry: Entry): void {
+  const from = entry.start;
+  if (!from) return;
+  const at = new URL(from.where.here(), "http://hq.invalid");
+  const was = new URL(from.href, "http://hq.invalid");
+  if (at.pathname === was.pathname) return;
+  was.searchParams.set("is", from.where.id);
+  from.where.replace(`${was.pathname}${was.search}`);
+}
+
 async function run(key: string, keepalive: boolean): Promise<void> {
   const entry = holds.get(key);
   if (!entry || entry.state.phase === "sending") return;
@@ -84,9 +106,13 @@ async function run(key: string, keepalive: boolean): Promise<void> {
     for (const fn of [...(settledBy.get(key) ?? [])]) fn(result);
   } catch (error) {
     const code = failureCode(error);
-    // Not signed in: the sign-in screen takes over; the draft (unsent) brings the person back.
-    if (code === "not_signed_in") holds.delete(key);
-    else entry.state = { phase: "failed", code };
+    // Not signed in: the sign-in screen takes over; the draft (unsent) brings the person back. If the
+    // person has gone to another page meanwhile, the address goes back to the line's page first, so
+    // the sign-in returns to the line.
+    if (code === "not_signed_in") {
+      holds.delete(key);
+      comeBack(entry);
+    } else entry.state = { phase: "failed", code };
     notify();
   }
 }
@@ -99,7 +125,12 @@ async function run(key: string, keepalive: boolean): Promise<void> {
 export function startHold(
   key: string,
   send: (keepalive: boolean) => Promise<unknown>,
-  opts: { words: string; button: string; draft: Omit<Draft, "at" | "unsent"> },
+  opts: {
+    words: string;
+    button: string;
+    draft: Omit<Draft, "at" | "unsent">;
+    where?: Where;
+  },
 ): void {
   const now = holds.get(key);
   if (now && now.state.phase !== "failed") return;
@@ -109,6 +140,7 @@ export function startHold(
     state: { phase: "held", decision: opts.words },
     send,
     button: opts.button,
+    ...(opts.where ? { start: { href: opts.where.here(), where: opts.where } } : {}),
   };
   entry.timer = setTimeout(() => void run(key, false), HOLD.ms);
   holds.set(key, entry);

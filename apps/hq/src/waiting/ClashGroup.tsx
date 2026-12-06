@@ -4,6 +4,7 @@
 
 import { CLASH_EXCEPT_MAX, type clashDecideBody, queueLine } from "@hq/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
@@ -13,7 +14,7 @@ import { Compare, FileDate, olderIdsOf, useExampleFiles } from "./Compare.js";
 import { clearDraft, readDraft, writeDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
 import { cancelHold, startHold, takeRefocus, useAnyHolding } from "./hold.js";
-import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome } from "./Item.js";
+import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome, whereOf } from "./Item.js";
 import { useGroupLeft } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
@@ -144,6 +145,7 @@ export function ClashGroup({
   onGroupConflict: (groupId: string) => void;
 }) {
   const queries = useQueryClient();
+  const router = useRouter();
   const key = groupId;
   const holdKey = `group:${groupId}`;
   const [timer] = useState<{ id?: ReturnType<typeof setTimeout> }>({});
@@ -247,6 +249,7 @@ export function ClashGroup({
         words: `${fullOf(decision)} · ${W.onlyN(Math.max(0, openCount - taken.length))}`,
         button: decision,
         draft: { decision, except: taken },
+        where: whereOf(router, groupId),
       },
     );
   };

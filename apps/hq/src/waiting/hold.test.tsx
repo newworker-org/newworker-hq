@@ -158,6 +158,19 @@ describe("a decision on a line is held", () => {
 
 describe("a 401 on the send", () => {
   const key = `hq.bekleyen.item:${guid(1001)}`;
+  it("a 401 after the person has gone to another page puts the address back on the line first", async () => {
+    const { user, router } = open(
+      "/today",
+      withQueue([line(1)], { [DECIDE(1)]: [401, { error: "x" }], "GET /api/ask": [200, {}] }),
+    );
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await act(() => router.navigate({ to: "/rules" }));
+    await wait(10_500);
+    await waitFor(() => expect(router.state.location.href).toBe(`/today?is=${guid(1001)}`));
+    expect(sessionStorage.getItem(key)).not.toBeNull();
+  });
+
   it("keeps the draft as unsent; coming back to the address restores the line, the choices and the sentence, and sends nothing", async () => {
     const first = open(
       `/today?is=${guid(1001)}`,

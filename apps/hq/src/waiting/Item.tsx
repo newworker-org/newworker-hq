@@ -3,6 +3,7 @@
 // go (design/README.md, 4). Open, it shows the fact it is about and the one fixed form.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { api, failureCode } from "../api/client.js";
 import { claimQuery, doorQuery } from "../api/queries.js";
@@ -13,7 +14,15 @@ import { Compare, olderIdsOf, useClashFiles } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
-import { clearHold, type Hold, onSettled, startHold, useHold, wasTakenBack } from "./hold.js";
+import {
+  clearHold,
+  type Hold,
+  onSettled,
+  startHold,
+  useHold,
+  type Where,
+  wasTakenBack,
+} from "./hold.js";
 import { useLeftChecked } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { QueueLine } from "./types.js";
@@ -23,6 +32,13 @@ import { age, CHANGE_SET_SOON, KIND_WORD, refusal, W } from "./words.js";
 export function NeedsMark() {
   return <i aria-hidden="true" className="block size-square flex-none bg-yellow" />;
 }
+
+/** Where a hold started, for the sign-in that may come after the person has moved on. */
+export const whereOf = (router: ReturnType<typeof useRouter>, id: string): Where => ({
+  here: () => router.state.location.href,
+  replace: (href) => void router.history.replace(href),
+  id,
+});
 
 /** An item is a waiting fact when it is kind approve and it points at a claim (not at a change set). */
 export const isFactItem = (line: QueueLine): boolean =>
@@ -144,6 +160,7 @@ export function ItemBody({
   inGroup?: boolean;
 }) {
   const queries = useQueryClient();
+  const router = useRouter();
   const slug = line.brain?.slug ?? null;
   const key = `item:${line.id}`;
   const hold = useHold(key);
@@ -170,7 +187,12 @@ export function ItemBody({
         refreshAfterDecision(queries, slug);
         clearDraft(key);
       },
-      { words, button, draft: { decision: body.decision } },
+      {
+        words,
+        button,
+        draft: { decision: body.decision },
+        where: whereOf(router, line.id),
+      },
     );
   };
   const holding = hold !== null && hold.phase !== "failed";
