@@ -253,6 +253,40 @@ describe("tally: counts kept by the database, at scale", () => {
     expect(r.rows.length).toBeLessThanOrEqual(TALLY_ROWS_MAX);
     for (const row of r.rows) expect(TALLY_KEY.test(row.key)).toBe(true);
   });
+
+  it("counts the bytes of a stored copy in the Brain (storage:bytes), and nothing for a file with no copy (contract PR 3)", async () => {
+    const before = await n("storage:bytes");
+    // The fixture's 50 files have a size and no stored copy: they add nothing.
+    expect(before).toBe(0);
+    const made = await owner(
+      `insert into record (brain_id, kind, origin, title, sensitivity, state, bytes, storage_key)
+       values ($1, 'note', 'typed', 'Örnek saklı dosya', 1, 'read', 1000, $2),
+              ($1, 'note', 'typed', 'Örnek kopyasız dosya', 1, 'read', 5000, null)
+       returning id::text, storage_key`,
+      [brain, `brains/${brain}/raw/ornek`],
+    );
+    const stored = made.rows.find((x) => x.storage_key !== null).id as string;
+    expect(await n("storage:bytes")).toBe(1000);
+    expect(await drift()).toBe(0);
+    // The file grows (a part joined): the count follows.
+    await owner("update record set bytes = 1500 where id = $1", [stored]);
+    expect(await n("storage:bytes")).toBe(1500);
+    // The batch counts are not touched: the file has no batch.
+    expect(await n("bytes", true)).toBe(
+      (
+        await owner("select coalesce(sum(bytes), 0)::int as s from record where batch_id = $1", [
+          batch,
+        ])
+      ).rows[0].s,
+    );
+    // A delete of the files (as the owner here; p474 of the seal probes runs it as the erase role) takes the bytes back.
+    await owner(
+      "delete from record where brain_id = $1 and title like 'Örnek %dosya' and batch_id is null",
+      [brain],
+    );
+    expect(await n("storage:bytes")).toBe(0);
+    expect(await drift()).toBe(0);
+  });
 });
 
 describe("tally: two writers, many statements each, in opposite orders", () => {

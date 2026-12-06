@@ -1,7 +1,7 @@
 // The fixed words of the three sheets (thing, bilgi, source) and the fix form, in one place.
 // Plain Turkish (design/README.md, 1). A word the contract sends as a code is said here.
 
-import type { ClaimKind, ClaimState, ClaimTrust, RecordState } from "./types.js";
+import type { ClaimKind, ClaimState } from "./types.js";
 
 /** The sheets show at most this many rows of a group before "Tümü". */
 export const FIRST_ROWS = 7;
@@ -28,12 +28,6 @@ export const KIND_GROUP: Record<ClaimKind, string> = {
   relation: "Bağlar",
 };
 
-export const TRUST_WORD: Record<ClaimTrust, string> = {
-  draft: "Onaysız",
-  checked: "Denetlendi",
-  confirmed: "Onaylı",
-};
-
 /** Said only when a bilgi is not live. */
 export const STATE_WORD: Partial<Record<ClaimState, string>> = {
   proposed: "Önerildi",
@@ -48,16 +42,8 @@ export const VERDICT_WORD = {
   not_sure: "Denetçi: emin değil",
 } as const;
 
-export const RECORD_STATE_WORD: Record<RecordState, string> = {
-  received: "Geldi",
-  parsed: "Metne çevrildi",
-  needs_ocr: "Taranmış, okunamadı",
-  sorted: "Ayrıldı",
-  read: "Anlaşıldı",
-  needs_you: "Sizi bekliyor",
-  skipped: "Atlandı",
-  failed: "Olmadı",
-};
+// The trust word and the state of a record are one word each, in ui/wordlist.ts.
+export { RECORD_STATE_WORD, TRUST_WORD } from "../ui/wordlist.js";
 
 export const WORDS = {
   loading: "Yükleniyor.",

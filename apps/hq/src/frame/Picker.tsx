@@ -42,7 +42,7 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
     rows.push({
       type: "head",
       id: `h-${phase ?? "none"}`,
-      label: phase ? `${phase} ${PHASE_WORD[phase]}` : "Ortak ve sektör",
+      label: phase ? PHASE_WORD[phase] : "Ortak ve sektör",
       phase,
     });
     for (const brain of here) rows.push({ type: "brain", id: brain.id, brain });
@@ -58,7 +58,10 @@ export function Picker({ scope, name, view }: { scope: Scope; name: string; view
   // A customer sees one Brain, theirs: in Onlar the name is only a name, with no list and no phases.
   if (scope.type === "brain" && view === "their") {
     return (
-      <span className="flex h-8 min-w-0 max-w-[40vw] items-center truncate text-[17px] font-medium">
+      <span
+        title={name}
+        className="flex h-8 min-w-0 max-w-[min(40vw,320px)] items-center truncate text-[17px] font-medium"
+      >
         {name}
       </span>
     );
@@ -139,7 +142,8 @@ function PickerMenu({ scope, name }: { scope: Scope; name: string }) {
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? close(false) : setOpen(true))}
-        className="-ml-1.5 flex h-8 min-w-0 max-w-[40vw] cursor-pointer items-center gap-1.5 px-1.5 hover:bg-grey-2 aria-expanded:bg-grey-2"
+        title={name}
+        className="-ml-1.5 flex h-8 min-w-0 max-w-[min(40vw,320px)] cursor-pointer items-center gap-1.5 px-1.5 hover:bg-grey-2 aria-expanded:bg-grey-2"
       >
         {scope.type === "newworker" ? (
           <Wordmark />

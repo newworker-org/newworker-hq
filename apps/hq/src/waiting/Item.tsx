@@ -10,6 +10,7 @@ import { claimQuery, doorQuery } from "../api/queries.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
+import { TRUST_WORD } from "../ui/wordlist.js";
 import { Compare, olderIdsOf, useClashFiles } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
 import { clearDraft } from "./draft.js";
@@ -44,12 +45,6 @@ export const whereOf = (router: ReturnType<typeof useRouter>, id: string): Where
 export const isFactItem = (line: QueueLine): boolean =>
   line.kind === "approve" && line.points_at?.type === "claim";
 
-const TRUST: Record<string, string> = {
-  draft: "Taslak",
-  checked: "Denetlendi",
-  confirmed: "Onaylı",
-};
-
 const dayWord = (day: string) => `${trDay(day)} ${day.slice(0, 4)}`;
 
 /** The fact a line is about: its words cut at three lines, when it was true, its trust, its quote and its source. */
@@ -70,7 +65,7 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
     <div className="grid gap-2">
       <p className="line-clamp-3 leading-normal">{claim.body}</p>
       <p className="num text-grey-5">
-        {TRUST[claim.trust]}
+        {TRUST_WORD[claim.trust]}
         {when && ` · ${when}`}
       </p>
       {claim.quote && (

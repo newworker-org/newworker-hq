@@ -23,7 +23,7 @@ const git = () => within(screen.getByRole("banner")).getByRole("button", { name:
 describe("the top line", () => {
   it("holds where you are on the left and search with its key and the person on the right, and no bar", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const banner = within(screen.getByRole("banner"));
     expect(banner.queryByRole("combobox")).toBeNull();
     expect(banner.queryByRole("textbox")).toBeNull();
@@ -41,7 +41,7 @@ describe("the top line", () => {
 
   it("carries the logo: the Frame mark with its yellow square, and the word, at the top left", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     const home = within(screen.getByRole("banner")).getByRole("link", { name: "HQ, ana sayfa" });
     const logo = home.querySelector("svg");
     expect(logo).toBeTruthy();
@@ -82,7 +82,7 @@ describe("the top line", () => {
 describe("Git", () => {
   it("is a button with its key; `/` opens it with the cursor in the field, and Esc leaves it", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(screen.queryByRole("combobox")).toBeNull();
     await user.keyboard("/");
     expect(document.activeElement).toBe(field());
@@ -95,7 +95,7 @@ describe("Git", () => {
 
   it("a question is handed over from the list's last row: the panel opens holding the text", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await openGit(user);
     await user.type(field(), "Örnek Enerji ne zaman toplantı yapacak?");
     const last = screen.getAllByRole("option").at(-1);
@@ -108,13 +108,13 @@ describe("Git", () => {
     expect(panel.getByRole("status").textContent).toMatch(/^Kaynakları arıyor…/);
     // The list is gone, the page stays alive beside it, and the cursor is in the panel's field.
     expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Brains");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Beyinler");
     await waitFor(() => expect(side().contains(document.activeElement)).toBe(true));
   });
 
   it("clicking the last row hands the question over too", async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "Ne var ne yok?");
     await user.click(screen.getAllByRole("option").at(-1) as HTMLElement);
@@ -123,7 +123,7 @@ describe("Git", () => {
 
   it("never shows an answer: the list holds names, verbs and the hand-over row, nothing more", async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "Ne kadar?");
     expect(options()).toEqual(['Beyne sor: "Ne kadar?"SOR']);
@@ -171,7 +171,7 @@ describe("Git", () => {
       "GET /api/brains/ornek-isik": [200, { ...sample.brain, brain: isik }],
     } as const;
     const { user } = open("/live", replies);
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "ornek isik");
     await waitFor(() => expect(options()[0]).toMatch(/^Örnek Işık/));
@@ -186,22 +186,22 @@ describe("Git", () => {
 
   it("a place by name: Geçmiş goes to Live", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await openGit(user);
     expect(options().map((o) => o.replace(/YER$/, ""))).toEqual(
       expect.arrayContaining(["Bugün", "Beyinler", "Geçmiş"]),
     );
     await user.type(field(), "geç");
     await user.keyboard("{ArrowDown}{Enter}");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
   });
 
   it("a whole name and Enter jumps; text that matches no name is a question", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await openGit(user);
     await user.type(field(), "Geçmiş{Enter}");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     expect(side().getAttribute("aria-hidden")).toBe("true");
     await openGit(user);
     await user.type(field(), "ORNEK DANISMANLIK{Enter}");
@@ -220,33 +220,29 @@ describe("Git", () => {
       name: `Örnek Deneme ${i}`,
     }));
     const { user } = open("/live", { ...signedIn, "GET /api/brains": [200, { brains: many }] });
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "deneme");
     await waitFor(() => expect(options()).toHaveLength(8));
     expect(options()[7]).toMatch(/^Beyne sor/);
   });
 
-  it("a `>` starts a command: verbs by name, each with its key, and no hand-over row", async () => {
+  it("a `>` starts a command, and lists only verbs a page handles: /live handles none, so no row, no dead key", async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
-    await user.type(field(), ">kayd");
-    expect(options()).toEqual(["KaydetEYLEMk"]);
-    await user.clear(field());
     await user.type(field(), ">");
-    expect(options()).toHaveLength(7);
-    // A verb no page has yet says so plainly, and nothing is lost.
+    expect(options()).toEqual([]);
     await user.clear(field());
-    await user.type(field(), ">yeniden oku");
-    await user.keyboard("{ArrowDown}{Enter}");
-    expect((await screen.findByRole("status")).textContent).toMatch(/henüz yapılmadı/);
-    expect(side().getAttribute("aria-hidden")).toBe("true");
+    await user.type(field(), ">rap");
+    expect(options()).toEqual([]);
+    expect(screen.queryByText("Rapor hazırla")).toBeNull();
+    expect(screen.queryByText("EYLEM")).toBeNull();
   });
 
   it("codes T-, F- and K- do not exist yet: such text has only the hand-over row", async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "T-12");
     expect(options()).toEqual(['Beyne sor: "T-12"SOR']);
@@ -256,7 +252,7 @@ describe("Git", () => {
 
   it("Esc goes in order: the list and its field, then the panel", async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "x{Enter}");
     await openGit(user);
@@ -271,7 +267,7 @@ describe("Git", () => {
 
   it("asks for the Brains' names only when Git is used", async () => {
     const { user, count } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     expect(count("GET /api/brains")).toBe(0);
     await openGit(user);
     await waitFor(() => expect(count("GET /api/brains")).toBe(1));
@@ -279,30 +275,28 @@ describe("Git", () => {
 });
 
 describe("the keys", () => {
-  it("? opens the key map: every verb and its key on one screen; Esc closes it", async () => {
+  it("? opens the key map: the frame keys, and no verb a screen has not taken; Esc closes it", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await user.keyboard("?");
     const map = await screen.findByRole("dialog", { name: "Tuşlar" });
     const text = map.textContent ?? "";
     for (const [name, key] of [
-      ["Sor", ","],
-      ["Kaynaklar", "s"],
-      ["Kaydet", "k"],
-      ["Yanlış işaretle", "w"],
-      ["Rapor hazırla", "Shift+r"],
-      ["Durdur", "."],
+      ["Tuşlar", "?"],
+      ["Git", "/"],
+      ["Bugün", "gh"],
     ]) {
       expect(text).toContain(`${name}${key}`);
     }
-    expect(within(map).getByText("DAHA")).toBeTruthy();
+    expect(text).not.toContain("Rapor hazırla");
+    expect(within(map).queryByText("DAHA")).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("the bar has no ? button (frame round 3): the key alone opens the map", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Tuşlar" })).toBeNull();
     await user.keyboard("?");
     expect(await screen.findByRole("dialog", { name: "Tuşlar" })).toBeTruthy();
@@ -327,31 +321,30 @@ describe("the keys", () => {
 
   it("g and then a letter goes to a place that exists", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await user.keyboard("gc");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
+    // Bugün is where g h goes (it said Bugün and went to the Map).
     await user.keyboard("gh");
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
-    );
+    await headingIs("Bugün");
     await user.keyboard("gb");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     // A letter with no place goes nowhere, and does not wait for the next key.
     await user.keyboard("gx");
     await user.keyboard("c");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
   });
 
   it("single letters are dead while the cursor is in a text field", async () => {
     const { user } = open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await openGit(user);
     await user.keyboard("?");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(field()).toHaveProperty("value", "?");
     await user.clear(field());
     await user.keyboard("gc");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(field()).toHaveProperty("value", "gc");
     await user.clear(field());
     await user.keyboard("/,s");
@@ -361,8 +354,8 @@ describe("the keys", () => {
 
   it("single letters are dead in the New Brain form too", async () => {
     const { user } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
-    const name = await screen.findByRole("textbox", { name: "NAME" });
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
+    const name = await screen.findByRole("textbox", { name: "AD" });
     await user.type(name, "?gc/");
     expect(name).toHaveProperty("value", "?gc/");
     expect(screen.queryByRole("dialog", { name: "Tuşlar" })).toBeNull();
@@ -372,7 +365,7 @@ describe("the keys", () => {
 describe("the panel's key", () => {
   it(', is "Sor": it opens the panel empty when it never held anything', async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await user.keyboard(",");
     expect(side().getAttribute("aria-hidden")).toBe("false");
     // The cursor is in the panel's one field.
@@ -382,7 +375,7 @@ describe("the panel's key", () => {
 
   it(", with the panel open moves the cursor into its field; closed it brings the panel back; typed into the bar it is only a comma", async () => {
     const { user } = open("/live");
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await openGit(user);
     await user.type(field(), "Ne kadar?{Enter}");
     expect(side().getAttribute("aria-hidden")).toBe("false");
@@ -467,7 +460,7 @@ describe("the panel and the page", () => {
 
   it("from 1600 px the middle is left-aligned, so nothing slides when the panel opens", async () => {
     open("/brains");
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(
       screen.getByRole("heading", { level: 1 }).closest("div.max-w-page")?.className,
     ).toContain("wide:page-left");
@@ -503,7 +496,7 @@ describe("a verb's key calls what the page gave it", () => {
     return userEvent.setup();
   }
 
-  it("k runs Kaydet; the same key typed into a text field does not", async () => {
+  it("k runs Sakla; the same key typed into a text field does not", async () => {
     const run = vi.fn();
     const user = show(run);
     await user.click(await screen.findByRole("textbox", { name: "Metin" }));

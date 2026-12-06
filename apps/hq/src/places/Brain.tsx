@@ -20,11 +20,12 @@ import { useUpload } from "../upload/useUpload.js";
 
 export function NotFound() {
   return (
-    <Page title="Not found">
-      <div>
+    <Page title="Sayfa bulunamadı">
+      <div className="grid gap-3">
+        <p>Bu adreste bir sayfa yok.</p>
         {/* "exact": this link is a way out, not a mark of where you are. */}
-        <Link to="/brains" activeOptions={{ exact: true }} className={button()}>
-          BRAINS
+        <Link to="/today" activeOptions={{ exact: true }} className={button()}>
+          Bugün
         </Link>
       </div>
     </Page>
@@ -57,7 +58,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const map = asked.data;
   const upload = useUpload(brain.slug);
   // Back in a Brain with a drop in hand: the panel shows again.
-  const [panel, setPanel] = useState(upload.items.length > 0);
+  const [panel, setPanel] = useState(upload.items.length > 0 || upload.planned !== null);
   const [over, setOver] = useState(false);
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
@@ -79,7 +80,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
     e.preventDefault();
     setOver(false);
     setPanel(true);
-    void fromDrop(e.dataTransfer).then((found) => upload.add(found.picked, found.hidden));
+    void fromDrop(e.dataTransfer).then((found) => upload.plan(found.picked, found.hidden));
   };
   useTitle(brain.kind === "own" ? "Harita" : brain.name);
   return (
@@ -108,10 +109,21 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             onAnimationEnd={() => setStirring(false)}
             className="h-full data-[stirring]:map-stir"
           >
-            <BrainMapView map={map} view={view} />
+            <BrainMapView
+              map={map}
+              view={view}
+              end={
+                canAdd && !panel ? (
+                  <button type="button" onClick={() => setPanel(true)} className={button(true)}>
+                    EKLE
+                    {upload.moving && <Alive className="live-blink ml-2" />}
+                  </button>
+                ) : undefined
+              }
+            />
           </div>
         )}
-        {canAdd && !panel && (
+        {canAdd && !panel && map === undefined && (
           <button
             type="button"
             onClick={() => setPanel(true)}
@@ -121,7 +133,14 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             {upload.moving && <Alive className="live-blink ml-2" />}
           </button>
         )}
-        {panel && <EklePanel upload={upload} name={brain.name} onClose={() => setPanel(false)} />}
+        {panel && (
+          <EklePanel
+            upload={upload}
+            name={brain.name}
+            slug={brain.slug}
+            onClose={() => setPanel(false)}
+          />
+        )}
         {over && (
           <div
             data-drop=""

@@ -38,11 +38,17 @@ function rank(names: readonly string[], wanted: string): number | null {
   return best;
 }
 
-export function suggest(text: string, brains: readonly BrainCard[] = []): Suggestion[] {
+/** `handled`: the ids of the verbs some page handles now. Given, only those verbs are offered. */
+export function suggest(
+  text: string,
+  brains: readonly BrainCard[] = [],
+  handled?: ReadonlySet<string>,
+): Suggestion[] {
   const command = commandText(text);
   if (command !== null) {
     const wanted = foldName(command);
     return VERBS.flatMap((verb) => {
+      if (handled && !handled.has(verb.id)) return [];
       const r = rank([verb.name], wanted);
       return r === null
         ? []

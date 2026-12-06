@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { teamsQuery } from "../api/queries.js";
+import { BUILT } from "../frame/built.js";
 import { Icon } from "./icons.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
 import { TEAMS } from "./teams.js";
@@ -79,11 +80,12 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   const held = useQuery(teamsQuery).data?.teams;
   const { pins } = usePins();
   const navigate = useNavigate();
+  const shown = BUILT.teams ? TEAMS : [];
   const item =
     "flex h-10 items-center gap-3 px-2 -outline-offset-2 hover:bg-grey-2 aria-[current=page]:bg-grey-2";
   return (
     <ul className="flex min-h-0 flex-col py-1">
-      {TEAMS.map((team) => {
+      {shown.map((team) => {
         const now = held?.find((t) => t.key === team.key);
         const working = now?.working ?? 0;
         const waits = now?.waiting_for_person ?? 0;
@@ -134,7 +136,10 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
           </li>
         );
       })}
-      {pins.length > 0 && (
+      {shown.length === 0 && pins.length === 0 && wide && (
+        <li className="px-2 py-3 text-grey-5">Sabitlenmiş bir şey yok.</li>
+      )}
+      {shown.length > 0 && pins.length > 0 && (
         <li role="presentation" className="my-1 border-t border-grey-2" aria-hidden="true" />
       )}
       {pins.map((pin: Pin) => (
@@ -241,7 +246,10 @@ export function FrameRail({ children }: { children?: ReactNode }) {
       <div
         className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-grey-2 bg-night transition-[width] duration-(--nw-panel) ease-(--nw-ease) motion-reduce:transition-none ${wide ? "w-[220px]" : "w-12"}`}
       >
-        <nav aria-label="Ekipler ve sabitler" className="min-h-0 flex-1 overflow-y-auto">
+        <nav
+          aria-label={BUILT.teams ? "Ekipler ve sabitler" : "Sabitler"}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
           <RailList wide={wide} />
         </nav>
         {children}

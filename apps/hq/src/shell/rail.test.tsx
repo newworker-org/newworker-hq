@@ -2,6 +2,7 @@
 
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BUILT } from "../frame/built.js";
 import { headingIs, open, signedIn } from "../test/open.js";
 import { LEAVE_MS, REST_MS } from "./FrameRail.js";
 
@@ -10,8 +11,15 @@ const list = () => within(screen.getByRole("navigation", { name: "Ekipler ve sab
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe("the rail", () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(() => vi.useRealTimers());
+  // The teams' squares are drawn only once the teams' page is built (frame/built.ts).
+  beforeEach(() => {
+    localStorage.clear();
+    BUILT.teams = true;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    BUILT.teams = false;
+  });
 
   it("is slim at rest and lists the four teams by their two-letter mark, as config/teams.yaml has them", async () => {
     open("/", signedIn);
@@ -249,5 +257,35 @@ describe("the rail", () => {
       Array.from(rail().querySelectorAll("[data-kind]")).map((m) => m.getAttribute("data-kind")),
     ).toEqual(["brain", "task", "question"]);
     expect(list().getByRole("link", { name: "Örnek soru" }).getAttribute("href")).toBe("/ask");
+  });
+
+  it("with the teams' page not built, no team square is drawn and the pins are still listed", async () => {
+    BUILT.teams = false;
+    localStorage.setItem(
+      "hq.pins",
+      JSON.stringify([
+        { kind: "brain", id: "ornek-tekstil", name: "Örnek Tekstil", to: "/brains/ornek-tekstil" },
+      ]),
+    );
+    open("/", signedIn);
+    await headingIs("Örnek Şirket");
+    expect(rail().querySelectorAll("[data-team]")).toHaveLength(0);
+    expect(
+      within(screen.getByRole("navigation", { name: "Sabitler" })).getByRole("link", {
+        name: "Örnek Tekstil",
+      }),
+    ).toBeTruthy();
+    // No divider before the pins when there is nothing above them.
+    expect(rail().querySelector("li[role=presentation]")).toBeNull();
+  });
+
+  it("with nothing to list, the slim rail is only the chevron and the open one says so in one line", async () => {
+    BUILT.teams = false;
+    const { user } = open("/", signedIn);
+    await headingIs("Örnek Şirket");
+    expect(rail().querySelectorAll("li")).toHaveLength(0);
+    expect(within(rail()).getByRole("navigation", { name: "Sabitler" })).toBeTruthy();
+    await user.click(within(rail()).getByRole("button", { name: "Genişlet" }));
+    expect(await within(rail()).findByText("Sabitlenmiş bir şey yok.")).toBeTruthy();
   });
 });

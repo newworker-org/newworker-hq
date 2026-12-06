@@ -1,6 +1,6 @@
 // "?" opens the key map: every verb and its key, on one screen. Esc closes it.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Kbd } from "../ui/bits.js";
 import { useKeyboard } from "./keyboard.js";
 import { FRAME_KEYS, PLACES, VERBS, type Verb } from "./keys.js";
@@ -24,7 +24,7 @@ function Rows({ verbs }: { verbs: readonly Verb[] }) {
 const head = "lbl flex h-row items-center border-b border-grey-2 text-grey-5";
 
 export function KeyMap() {
-  const { keyMapOpen, closeKeyMap } = useKeyboard();
+  const { keyMapOpen, closeKeyMap, handledNow } = useKeyboard();
   const box = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLElement | null>(null);
 
@@ -35,6 +35,14 @@ export function KeyMap() {
     box.current?.focus();
     return () => before.current?.focus();
   }, [keyMapOpen]);
+
+  // Only the verbs a screen can do now are listed: a key that does nothing is not drawn.
+  const handled = useMemo(
+    () => (keyMapOpen ? handledNow() : new Set<string>()),
+    [keyMapOpen, handledNow],
+  );
+  const shared = VERBS.filter((v) => v.group === "shared" && handled.has(v.id));
+  const more = VERBS.filter((v) => v.group === "more" && handled.has(v.id));
 
   if (!keyMapOpen) return null;
   return (
@@ -54,18 +62,22 @@ export function KeyMap() {
       }}
     >
       <div className="mx-auto grid max-w-page gap-gutter p-gutter desk:grid-cols-3">
-        <section aria-labelledby="km-shared">
-          <h2 id="km-shared" className={head}>
-            SIK KULLANILAN
-          </h2>
-          <Rows verbs={VERBS.filter((v) => v.group === "shared")} />
-        </section>
-        <section aria-labelledby="km-more">
-          <h2 id="km-more" className={head}>
-            DAHA
-          </h2>
-          <Rows verbs={VERBS.filter((v) => v.group === "more")} />
-        </section>
+        {shared.length > 0 && (
+          <section aria-labelledby="km-shared">
+            <h2 id="km-shared" className={head}>
+              SIK KULLANILAN
+            </h2>
+            <Rows verbs={shared} />
+          </section>
+        )}
+        {more.length > 0 && (
+          <section aria-labelledby="km-more">
+            <h2 id="km-more" className={head}>
+              DAHA
+            </h2>
+            <Rows verbs={more} />
+          </section>
+        )}
         <section aria-labelledby="km-frame">
           <h2 id="km-frame" className={head}>
             ÇERÇEVE

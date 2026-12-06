@@ -139,6 +139,16 @@ export const queueQuery = (which: QueueFilter = {}) =>
 export const clashGroupQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["queue", "group", slug, id], queryFn: () => api.clashGroup(slug, id) });
 
+/** One drop: its counts, whether it is at rest, and its summary (GET batches/:id). */
+export const batchQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["brains", slug, "batch", id], queryFn: () => api.batch(slug, id) });
+/** The Brain's last drops, newest first. */
+export const batchesQuery = (slug: string, limit = 5) =>
+  queryOptions({
+    queryKey: ["brains", slug, "batches", limit],
+    queryFn: () => api.batches(slug, limit),
+  });
+
 /** The change sets of a Brain, newest first (B10). */
 export const changesQuery = (
   slug: string,

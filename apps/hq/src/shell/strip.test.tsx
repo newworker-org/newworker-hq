@@ -33,14 +33,14 @@ describe("the live strip", () => {
       await screen.findByRole("heading", { level: 1 });
       expect(strip().parentElement?.lastElementChild).toBe(strip());
       expect(
-        await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" }),
+        await within(strip()).findByText("Ajan", { selector: "[data-newest] span" }),
       ).toBeTruthy();
     },
   );
 
   it("quiet: a hollow square that does not blink, and a plain line when there is no step", async () => {
     await show("/brains", feed());
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(await within(strip()).findByText("Henüz bir satır yok.")).toBeTruthy();
     expect(square().className).not.toContain("live-blink");
     expect(square().className).not.toContain("bg-");
@@ -49,10 +49,10 @@ describe("the live strip", () => {
 
   it("the middle holds the newest line: hour, who, what, on what", async () => {
     await show("/brains", feed(...sample.steps));
-    await headingIs("Brains");
-    const line = await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    await headingIs("Beyinler");
+    const line = await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     expect(line.parentElement?.textContent).toBe(
-      "14.00Çalışanyazıldı · Annual report 2025 · Örnek Danışmanlık",
+      "14.00Ajanyazıldı · Annual report 2025 · Örnek Danışmanlık",
     );
     expect(hour(new Date(2026, 10, 27, 9, 5, 0).toISOString())).toBe("09.05");
   });
@@ -82,7 +82,7 @@ describe("the live strip", () => {
   it("the square blinks and is grey while something runs, and never yellow", async () => {
     at(14, 0, 10);
     await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     expect(square().className).toContain("live-blink");
     expect(square().className).toContain("bg-grey-5");
     expect(strip().innerHTML).not.toMatch(/yellow/);
@@ -91,7 +91,7 @@ describe("the live strip", () => {
   it("goes quiet by itself once the last step is old", async () => {
     at(14, 0, 12);
     await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     expect(square().className).toContain("live-blink");
     act(() => void vi.setSystemTime(new Date(2026, 10, 27, 14, 1, 0)));
     // The timer is real: it fires about six seconds after the step went stale.
@@ -102,13 +102,13 @@ describe("the live strip", () => {
 
   it("has no daily count: it cannot be made from the steps the service sends", async () => {
     await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     expect(strip().textContent).not.toMatch(/bugün|satır\b.*\d|\d+ satır/);
   });
 
   it("a new line pops in: it is a new box that starts clear and comes in on the fast time", async () => {
     const { replies } = await show("/brains", feed(...sample.steps));
-    const first = (await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" }))
+    const first = (await within(strip()).findByText("Ajan", { selector: "[data-newest] span" }))
       .parentElement;
     expect(first?.className).toContain("starting:opacity-0");
     expect(first?.className).toContain("duration-(--nw-fast)");
@@ -169,7 +169,7 @@ describe("the live strip", () => {
 
   it("a click on the square pins it; Esc never takes a saved Sabit deck back, it goes on to the panel", async () => {
     const { user } = await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     const handle = within(strip()).getByRole("button", { name: /Canlı şerit/ });
     const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
     await user.click(handle);
@@ -194,7 +194,7 @@ describe("the live strip", () => {
 
   it("Esc lets go of a deck the pointer has grown (Gizli), before the panel", async () => {
     const { user } = await show("/brains", feed(...sample.steps));
-    await within(strip()).findByText("Çalışan", { selector: "[data-newest] span" });
+    await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });
     const grown = () => strip().querySelector("[data-grown]")?.getAttribute("data-grown");
     await user.hover(strip());
     await waitFor(() => expect(grown()).toBe("true"), { timeout: POINT_MS * 4 });
@@ -206,7 +206,7 @@ describe("the live strip", () => {
 describe("one feed for the frame", () => {
   it("the Live page and the strip share one ask: the first ask is made once", async () => {
     const { count } = await show("/live", feed());
-    await headingIs("Live");
+    await headingIs("Geçmiş");
     await waitFor(() => expect(count("GET /api/live")).toBe(1));
   });
 });

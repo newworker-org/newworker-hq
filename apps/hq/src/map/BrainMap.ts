@@ -20,6 +20,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { AREA_FILL, pick as colourClass } from "./colours.js";
+import { cut, fitLabels, LABEL_H, type Want } from "./labels.js";
 import type { Placed, Vec } from "./place.js";
 
 export type MapEvents = {
@@ -27,6 +28,8 @@ export type MapEvents = {
   select(dot: number): void;
   /** The slow turn stopped or started. */
   turn(on: boolean): void;
+  /** How many px of the Map's right side a panel lies over (0 when none). */
+  cover?(): number;
 };
 
 export type MapHandle = {
@@ -145,7 +148,14 @@ export function createBrainMap(
   let rel: [number, number, number, number][] = [];
   let adj: { off: Uint32Array; nb: Uint32Array } | null = null;
   let r3 = 400;
-  let labels: { el: SVGTextElement; p?: Vec; area?: number; dot?: number; r?: number }[] = [];
+  let labels: {
+    el: SVGTextElement;
+    w: number;
+    p?: Vec;
+    area?: number;
+    dot?: number;
+    r?: number;
+  }[] = [];
   const V = {
     rx: 0.2,
     ry: -0.35,
@@ -299,6 +309,16 @@ export function createBrainMap(
     V.t = [...V.tT];
   }
 
+  // A name cut to max px, measured once where it stands (7 px a letter when the browser says 0).
+  function setText(el: SVGTextElement, name: string, max: number): number {
+    const one = (text: string) => {
+      el.textContent = text;
+      return el.getComputedTextLength?.() || text.length * 7;
+    };
+    el.textContent = cut(name, max, one);
+    return one(el.textContent);
+  }
+
   function makeLabels() {
     gLabels.replaceChildren();
     labels = [];
@@ -326,19 +346,23 @@ export function createBrainMap(
       const l = Math.hypot(...c) || 1;
       const el = document.createElementNS(SVGNS, "text");
       el.setAttribute("class", `lbl ${colourClass(AREA_FILL, A.colour)}`);
-      el.textContent = A.name;
       gLabels.append(el);
-      labels.push({ el, p: c.map((x) => x + (x / l) * far * 0.9) as Vec, area: ai });
+      labels.push({
+        el,
+        w: setText(el, A.name, 200),
+        p: c.map((x) => x + (x / l) * far * 0.9) as Vec,
+        area: ai,
+      });
     });
     [...P.things]
+      .filter((t) => t.rest === 0)
       .sort((a, b) => b.claims - a.claims)
       .slice(0, 40)
       .forEach((t) => {
         const el = document.createElementNS(SVGNS, "text");
         el.setAttribute("class", "fill-grey-6 text-num");
-        el.textContent = t.name;
         gLabels.append(el);
-        labels.push({ el, dot: t.dot, r: t.r * (430 / P.radius) });
+        labels.push({ el, w: setText(el, t.name, 180), dot: t.dot, r: t.r * (430 / P.radius) });
       });
   }
 
@@ -538,29 +562,26 @@ export function createBrainMap(
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
 
+  // The room a label may stand in: not under the groups panel, nor under a panel over the Map.
+  const room = () => ({
+    left: V.padL + 8,
+    right: width() - (on.cover?.() ?? 0) - 8,
+    top: 16,
+    bottom: height() - 76,
+  });
+
   let labT = 0;
   function drawLabels(now: number) {
     if (!D || now - labT < 40) return;
     labT = now;
-    const used: [number, number, number][] = [];
-    const free = (x: number, y: number, w: number) => {
-      for (const u of used) if (x < u[2] && x + w > u[0] && Math.abs(y - u[1]) < 16) return false;
-      used.push([x, y, x + w]);
-      return true;
-    };
-    let shown = 0;
+    const wants: Want[] = [];
+    const owners: (typeof labels)[number][] = [];
     for (const L of labels) {
-      let ok = false;
-      const lw = L.el.textContent ? L.el.textContent.length * 7 : 0;
       if (L.area !== undefined && L.p) {
         const p = project(L.p);
-        ok = !!p && (V.filt < 0 || V.filt === L.area) && V.sel < 0;
-        if (ok && p) {
-          const x = Math.min(Math.max(p.x - lw / 2, 8), width() - lw - 8);
-          const y = Math.min(Math.max(p.y, 16), height() - 76);
-          L.el.setAttribute("x", String(Math.round(x)));
-          L.el.setAttribute("y", String(Math.round(y)));
-          free(x, y, lw);
+        if (p && (V.filt < 0 || V.filt === L.area) && V.sel < 0) {
+          wants.push({ kind: "area", x: p.x, y: p.y, w: L.w, side: 0 });
+          owners.push(L);
         }
       } else if (L.dot !== undefined && L.r !== undefined) {
         const o = project(at(L.dot));
@@ -569,26 +590,30 @@ export function createBrainMap(
           const th = D.dots.thing[L.dot] ?? -1;
           const area = D.dots.area[L.dot] ?? -1;
           const inF = (V.filt < 0 || V.filt === area) && (V.sel < 0 || D.dots.thing[V.sel] === th);
-          if (
-            inF &&
-            px > 34 &&
-            shown < (V.sel >= 0 ? 1 : 8) &&
-            o.x > 0 &&
-            o.x < width() - 60 &&
-            o.y > 40 &&
-            o.y < height() - 60
-          ) {
-            const x = o.x + px * 0.75 + 4;
-            if (free(x, o.y, lw || 80)) {
-              ok = true;
-              shown++;
-              L.el.setAttribute("x", String(Math.round(x)));
-              L.el.setAttribute("y", String(Math.round(o.y + 4)));
-            }
+          if (inF && px > 34 && o.x > 0 && o.y > 40 && o.y < height() - 60) {
+            wants.push({ kind: "thing", x: o.x, y: o.y, w: L.w, side: px });
+            owners.push(L);
           }
         }
       }
-      L.el.setAttribute("visibility", ok ? "visible" : "hidden");
+    }
+    // The hub dots that are lit: a label never lies on one.
+    const st = stOf();
+    const dots: { x: number; y: number; r: number }[] = [];
+    for (const t of D.things) {
+      if (st && (st[t.dot] ?? 0) < 0.5) continue;
+      const o = project(at(t.dot));
+      if (o) dots.push({ x: o.x, y: o.y, r: sizeOf(t.dot) / 2 });
+    }
+    const boxes = fitLabels(wants, room(), dots, V.sel >= 0 ? 1 : 8);
+    const shownAt = new Map(owners.map((L, i) => [L, boxes[i] ?? null]));
+    for (const L of labels) {
+      const box = shownAt.get(L) ?? null;
+      if (box) {
+        L.el.setAttribute("x", String(Math.round(box.x)));
+        L.el.setAttribute("y", String(Math.round(box.y + LABEL_H - 3)));
+      }
+      L.el.setAttribute("visibility", box ? "visible" : "hidden");
     }
   }
 
@@ -627,7 +652,9 @@ export function createBrainMap(
       tipText.textContent = n.sub ? `${n.name}  ·  ${n.sub}` : n.name;
       const w = (tipText.textContent.length || 1) * 6.6 + 16;
       tipBox.setAttribute("width", String(Math.round(w)));
-      tip.setAttribute("transform", `translate(${Math.round(o.x + 12)},${Math.round(o.y)})`);
+      const edge = room().right;
+      const tx = o.x + 12 + w > edge ? o.x - 12 - w : o.x + 12;
+      tip.setAttribute("transform", `translate(${Math.round(tx)},${Math.round(o.y)})`);
       tip.setAttribute("visibility", "visible");
     } else tip.setAttribute("visibility", "hidden");
     const s = V.sel >= 0 ? project(at(V.sel)) : null;

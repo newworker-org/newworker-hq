@@ -10,11 +10,20 @@ const WORKERS: Record<string, string> = {
   "meaning-fill": "Anlam doldurucu",
   measurer: "Ölçücü",
   "model-try": "Model denemesi",
+  parser: "Dosya açıcı",
+  fetcher: "İndirici",
+  sorter: "Ayırıcı",
+  grader: "Değerlendirici",
+  replacer: "Düzeltici",
+  reporter: "Raporcu",
+  "research-plan": "Araştırma planı",
+  "change-apply": "Değişiklik uygulayıcı",
+  "change-applier": "Değişiklik uygulayıcı",
 };
 
-/** A worker by its card's name, in Turkish. One the screen does not know is "Çalışan" (call). */
+/** A worker by its card's name, in Turkish. One the screen does not know is "Ajan" (call). */
 export function workerWord(name: string): string {
-  return WORKERS[name.trim().toLocaleLowerCase("en").replace(/\s+/g, "-")] ?? "Çalışan";
+  return WORKERS[name.trim().toLocaleLowerCase("en").replace(/\s+/g, "-")] ?? "Ajan";
 }
 
 /** The verbs of events.md, and the Answerer's own, as short past-tense Turkish (calls). */
@@ -70,3 +79,10 @@ export function stepWords(verb: string, target: string | null): string {
   const on = TARGETS[target] ?? (isEngineName(target) ? null : target);
   return on ? `${word} · ${on}` : word;
 }
+
+/** What a step that did not go well says. A step that went well says nothing. */
+export const STEP_STATE_WORD: Record<string, string> = {
+  failed: "olmadı",
+  skipped: "atlandı",
+  blocked: "engellendi",
+};

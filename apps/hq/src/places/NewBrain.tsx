@@ -1,4 +1,4 @@
-// "New Brain": a small dialog that asks for a name, a kind and a sector, then makes the Brain.
+// "Yeni Beyin": a small dialog that asks for a name, a kind and a sector, then makes the Brain.
 
 import { Dialog } from "@base-ui/react/dialog";
 import { newBrain } from "@hq/contracts";
@@ -11,8 +11,8 @@ import { button } from "../ui/bits.js";
 import { NotSaved } from "../ui/states.js";
 
 const KINDS = [
-  { value: "company", label: "COMPANY" },
-  { value: "sector", label: "SECTOR BRAIN" },
+  { value: "company", label: "ŞİRKET" },
+  { value: "sector", label: "SEKTÖR BEYNİ" },
 ] as const;
 
 const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
@@ -31,7 +31,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
   const [unfit, setUnfit] = useState<string | null>(null);
   const id = useId();
   const nameBox = useRef<HTMLInputElement>(null);
-  // True from the press on Create until the answer. A ref, because two presses can land
+  // True from the press on Oluştur until the answer. A ref, because two presses can land
   // before the page has drawn the first one.
   const sending = useRef(false);
   const queries = useQueryClient();
@@ -56,7 +56,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
       sector: String(form.get("sector") ?? "").trim() || undefined,
     });
     if (!asked.success) {
-      setUnfit(name.trim() ? "Make the name or the sector shorter." : "Give it a name.");
+      setUnfit(name.trim() ? "Adı ya da sektörü kısaltın." : "Bir ad verin.");
       return;
     }
     setUnfit(null);
@@ -73,17 +73,17 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
   const code = create.isError ? failureCode(create.error) : null;
   // A success that cannot be read is still a success: the Brain exists.
   const made = code === "bad_reply";
-  const nameLine = unfit ?? (code === "slug_taken" ? "That name is taken." : null);
+  const nameLine = unfit ?? (code === "slug_taken" ? "Bu ad kullanılıyor." : null);
   const formLine =
     nameLine !== null || code === null || code === "not_signed_in"
       ? null
       : made
-        ? "It was made, but the HQ's answer could not be read."
+        ? "Beyin oluşturuldu, ama HQ'nun yanıtı okunamadı."
         : code === "bad_request"
-          ? "The HQ did not take that. Check the name and the sector."
+          ? "HQ bunu kabul etmedi. Adı ve sektörü kontrol edin."
           : code === "offline"
-            ? "You are offline."
-            : "The HQ did not answer.";
+            ? "Çevrimdışısınız."
+            : "HQ yanıt vermedi.";
 
   function close() {
     setOpen(false);
@@ -101,7 +101,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
         else if (!sending.current) close();
       }}
     >
-      <Dialog.Trigger className={button(true)}>NEW BRAIN</Dialog.Trigger>
+      <Dialog.Trigger className={button(true)}>YENİ BEYİN</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-10 bg-night/60" />
         <Dialog.Popup
@@ -110,9 +110,9 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
         >
           <form onSubmit={submit} autoComplete="off" noValidate>
             <div className="flex h-row items-center justify-between border-b border-grey-2 pl-pad">
-              <Dialog.Title className="lbl text-grey-6">NEW BRAIN</Dialog.Title>
+              <Dialog.Title className="lbl text-grey-6">YENİ BEYİN</Dialog.Title>
               <Dialog.Close
-                aria-label="Close"
+                aria-label="Kapat"
                 className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-grey-2 text-grey-6 -outline-offset-2 hover:bg-grey-2"
               >
                 <svg viewBox="0 0 10 10" aria-hidden="true" className="size-2.5">
@@ -122,7 +122,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
             </div>
             <div className={field}>
               <label htmlFor={`${id}name`} className="lbl text-grey-6">
-                NAME
+                AD
               </label>
               <input
                 ref={nameBox}
@@ -146,7 +146,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
               )}
             </div>
             <fieldset className="grid grid-cols-2 border-b border-grey-2">
-              <legend className="sr-only">Kind</legend>
+              <legend className="sr-only">Tür</legend>
               {KINDS.map((kind, i) => (
                 <label
                   key={kind.value}
@@ -165,14 +165,14 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
             </fieldset>
             <div className={field}>
               <label htmlFor={`${id}sector`} className="lbl text-grey-6">
-                SECTOR
+                SEKTÖR
               </label>
               <input
                 id={`${id}sector`}
                 name="sector"
                 maxLength={80}
                 spellCheck={false}
-                placeholder="Optional"
+                placeholder="İsteğe bağlı"
                 className={input}
               />
             </div>
@@ -182,7 +182,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
               {code !== null && code !== "not_signed_in" && !made && <NotSaved />}
               {made ? (
                 <Link to="/brains" className={`${button()} justify-self-start`} onClick={close}>
-                  BRAINS
+                  BEYİNLER
                 </Link>
               ) : (
                 // Not "disabled": that would drop the focus out of the dialog.
@@ -191,7 +191,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
                   aria-disabled={create.isPending}
                   className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
                 >
-                  {create.isPending ? "Creating" : "Create"}
+                  {create.isPending ? "Oluşturuluyor" : "Oluştur"}
                 </button>
               )}
             </div>
