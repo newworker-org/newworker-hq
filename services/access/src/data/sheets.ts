@@ -5,19 +5,23 @@
 // these constants are the limit. SQL takes parameters only.
 
 import {
+  CLAIM_KINDS,
   type claimSheet as claimShape,
+  OPAQUE_CURSOR,
+  RECORD_SHEET_FIRST,
+  type recordSheet as recordShape,
   reportBody,
   THING_KINDS_PERSON,
   type thingSheet as thingShape,
 } from "@hq/contracts";
-import type { z } from "zod";
+import { z } from "zod";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { writeAudit } from "./audit.js";
 import { carryTies, lockOpenItems } from "./ties.js";
 import { inBrain, type Tx } from "./tx.js";
 
-/** Contract request 2 (B4 brief): a thing's bilgi are read 200 at a time, until a paged read exists. */
+/** A thing's bilgi are read 200 at a time: the sheet's first page, and each page of `GET things/:id/claims`. */
 export const THING_SHEET_CLAIMS = 200;
 /** Contract request 2: the ties of a thing sheet. */
 export const THING_SHEET_TIES = 100;
@@ -27,8 +31,6 @@ export const THING_SHEET_QUESTIONS = 50;
 export const RECORD_SHEET_CLAIMS = 200;
 /** Contract request 3: a record's text, whole passages, until this many characters. */
 export const RECORD_SHEET_CHARS = 200_000;
-/** The most passages one record sheet reads before it counts characters (a bound on the sort). */
-export const RECORD_SHEET_PASSAGES = 10_000;
 
 type ThingSheetReply = z.infer<typeof thingShape>;
 type ClaimSheetReply = z.infer<typeof claimShape>;
@@ -55,6 +57,85 @@ function thingSeen(t: { sensitivity: number; section_code: string; kind: string 
 
 const CLAIM_SEEN = (level: string, sections: string) =>
   `c.sensitivity <= ${level} and c.section_code = any(${sections}::text[])`;
+
+
+// ---------- Cursors: opaque to the screen, base64url (no padding) of a small JSON that is read back ----------
+
+function encodeCursor(key: object): string {
+  return Buffer.from(JSON.stringify(key), "utf8").toString("base64url");
+}
+
+/** The key inside a cursor, or null when it does not decode, does not parse or fails its shape. */
+function decodeCursor<T>(text: string, shape: z.ZodType<T>): T | null {
+  if (!OPAQUE_CURSOR.test(text) || !/^[A-Za-z0-9_-]+$/.test(text)) return null;
+  try {
+    const json: unknown = JSON.parse(Buffer.from(text, "base64url").toString("utf8"));
+    const read = shape.safeParse(json);
+    return read.success ? read.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A thing's facts are paged by (kind, created_at, id). The time is written to the microsecond. */
+const claimKey = z.object({
+  k: z.enum(CLAIM_KINDS),
+  t: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/),
+  i: z.guid(),
+});
+type ClaimKey = z.infer<typeof claimKey>;
+
+/** A source's text is paged by (page, start_char, id); either of the first two may be null. */
+const passageKey = z.object({
+  p: z.number().int().nullable(),
+  s: z.number().int().nullable(),
+  i: z.guid(),
+});
+type PassageKey = z.infer<typeof passageKey>;
+
+type ClaimLine = ThingSheetReply["claims"][number];
+type ClaimLineAt = ClaimLine & { at: string };
+
+/**
+ * A thing's live facts in the sheet's order (kind, newest first, id), after a key, `n + 1` of them so the
+ * caller can tell whether more is left (index claim_about_live).
+ */
+async function claimsAfter(
+  tx: Tx,
+  brainId: string,
+  id: string,
+  v: AskerView,
+  after: ClaimKey | null,
+  n: number,
+): Promise<ClaimLineAt[]> {
+  const params: unknown[] = [brainId, id, v.level, v.sections];
+  let past = "";
+  if (after !== null) {
+    params.push(after.k, after.t, after.i);
+    past = "and (c.kind > $5 or (c.kind = $5 and (c.created_at, c.id) < ($6::timestamptz, $7::uuid)))";
+  }
+  return tx.query<ClaimLineAt>(
+    `select c.id::text, c.kind, c.short, c.trust,
+            to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+       from claim c
+      where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
+        ${past}
+      order by c.kind, c.created_at desc, c.id desc
+      limit ${n + 1}`,
+    params,
+  );
+}
+
+/** At most `n` of the rows, and the cursor of the last one sent when more were left. */
+function cutClaims(rows: ClaimLineAt[], n: number) {
+  const sent = rows.slice(0, n);
+  const last = sent[sent.length - 1];
+  const next =
+    rows.length > n && last
+      ? encodeCursor({ k: last.kind, t: last.at, i: last.id } satisfies ClaimKey)
+      : null;
+  return { claims: sent.map(({ at: _at, ...c }) => c), next };
+}
 
 export async function thingSheet(
   tx: Tx,
@@ -85,34 +166,39 @@ export async function thingSheet(
     const t = things[0];
     if (!t || !thingSeen(t, v)) return null;
 
-    const claims = await tx.query<ThingSheetReply["claims"][number]>(
-      `select c.id::text, c.kind, c.short, c.trust
-         from claim c
-        where c.brain_id = $1 and c.about_id = $2 and c.state = 'live' and ${CLAIM_SEEN("$3", "$4")}
-        order by c.kind, c.created_at desc, c.id desc
-        limit ${THING_SHEET_CLAIMS}`,
-      [brain.id, id, v.level, v.sections],
+    const first = cutClaims(
+      await claimsAfter(tx, brain.id, id, v, null, THING_SHEET_CLAIMS),
+      THING_SHEET_CLAIMS,
     );
+    const { claims } = first;
 
     // A tie is a live relation claim that starts or ends at this thing, read both ways as the Map reads
     // them. The other end is a thing the asker may see (area, level, person things from level 3) and
     // that was not merged away; a tie to itself is left out. The area check comes before the limit.
-    // (to_id has no index: this is a contract need, claim (brain_id, to_id) where kind = 'relation'.)
+    // Two branches (index claim_to for the far end, claim_about_live for the near one), each cut first;
+    // the order and the limit then run over the two together.
+    const tie = (outer: string, far: string) =>
+      `(select c.id::text as claim_id, c.relation, c.created_at, c.id as at_id,
+               jsonb_build_object('id', o.id::text, 'name', o.name) as other
+          from claim c
+          join thing o on o.brain_id = c.brain_id and o.merged_into is null and o.id = ${far}
+         where c.brain_id = $1 and ${outer}
+           and c.state = 'live' and c.kind = 'relation'
+           and ${CLAIM_SEEN("$3", "$4")}
+           and o.sensitivity <= $3 and o.section_code = any($4::text[])
+           and ($3 >= 3 or o.kind <> all($5::text[]))
+         order by c.created_at desc, c.id desc
+         limit ${THING_SHEET_TIES})`;
     const ties = await tx.query<{
       claim_id: string;
       relation: string;
       other: { id: string; name: string };
     }>(
-      `select c.id::text as claim_id, c.relation, jsonb_build_object('id', o.id::text, 'name', o.name) as other
-         from claim c
-         join thing o on o.brain_id = c.brain_id and o.merged_into is null
-                     and o.id = case when c.about_id = $2 then c.to_id else c.about_id end
-        where c.brain_id = $1 and (c.about_id = $2 or c.to_id = $2) and c.about_id <> c.to_id
-          and c.state = 'live' and c.kind = 'relation'
-          and ${CLAIM_SEEN("$3", "$4")}
-          and o.sensitivity <= $3 and o.section_code = any($4::text[])
-          and ($3 >= 3 or o.kind <> all($5::text[]))
-        order by c.created_at desc, c.id desc
+      `select claim_id, relation, other
+         from (${tie("c.about_id = $2 and c.to_id <> $2", "c.to_id")}
+               union all
+               ${tie("c.to_id = $2 and c.about_id <> $2", "c.about_id")}) u
+        order by created_at desc, at_id desc
         limit ${THING_SHEET_TIES}`,
       [brain.id, id, v.level, v.sections, [...THING_KINDS_PERSON]],
     );
@@ -162,7 +248,7 @@ export async function thingSheet(
         : null;
 
     const { sensitivity: _level, ...thing } = t;
-    return { thing, claims, ties, open_questions, report };
+    return { thing, claims, claims_next: first.next, ties, open_questions, report };
   });
 }
 
@@ -303,25 +389,135 @@ export async function claimSheet(
   });
 }
 
+/** The text that follows a key, nulls last, in the order page, start_char, id. Fixed forms; values are parameters. */
+function passagesAfter(key: PassageKey, params: unknown[]): string {
+  const at = (value: unknown) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+  let startAfter: string;
+  if (key.s !== null) {
+    const s = at(key.s);
+    const i = at(key.i);
+    startAfter = `(p.start_char > ${s} or p.start_char is null or (p.start_char = ${s} and p.id > ${i}))`;
+  } else {
+    startAfter = `(p.start_char is null and p.id > ${at(key.i)})`;
+  }
+  if (key.p === null) return `and (p.page is null and ${startAfter})`;
+  const page = at(key.p);
+  return `and (p.page > ${page} or p.page is null or (p.page = ${page} and ${startAfter}))`;
+}
+
+type PassageRow = {
+  id: string;
+  page: number | null;
+  start_char: number | null;
+  page_last: number | null;
+  body: string;
+  len: number;
+  run: number;
+  pii: ClaimPii | null;
+};
+
+type RecordPage = z.infer<typeof recordShape>["record"]["pages"][number];
+
+/**
+ * Whole passages after a key, in reading order (index passage_record_order), at most `limit` of them and
+ * while the running total of characters stays within RECORD_SHEET_CHARS. A passage alone over the bound is
+ * still sent when it is first, or the reading could not move on. `next` is the key of the last passage sent
+ * when more is left.
+ */
+async function passagesRead(
+  tx: Tx,
+  brainId: string,
+  id: string,
+  v: AskerView,
+  after: PassageKey | null,
+  limit: number,
+) {
+  const params: unknown[] = [brainId, id, v.level, v.sections];
+  const past = after === null ? "" : passagesAfter(after, params);
+  const rows = await tx.query<PassageRow>(
+    `select y.id, y.page, y.start_char, y.page_last, y.body, y.len, y.run, y.pii
+       from (select x.*, sum(x.len) over (order by x.page nulls last, x.start_char nulls last, x.id) as run
+               from (select p.id::text, p.page, p.start_char, p.page_last, p.body, p.pii,
+                            char_length(p.body) as len
+                       from passage p
+                       join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
+                      where p.brain_id = $1 and p.record_id = $2 and ${PASSAGE_SEEN}
+                        ${past}
+                      order by p.page nulls last, p.start_char nulls last, p.id
+                      limit ${limit + 1}) x) y
+      where y.run - y.len <= ${RECORD_SHEET_CHARS}
+      order by y.page nulls last, y.start_char nulls last, y.id`,
+    params,
+  );
+  const sent = rows.filter((r, n) => n < limit && (n === 0 || Number(r.run) <= RECORD_SHEET_CHARS));
+  const last = sent[sent.length - 1];
+  const more = rows.length > sent.length;
+  const next =
+    more && last
+      ? encodeCursor({ p: last.page, s: last.start_char, i: last.id } satisfies PassageKey)
+      : null;
+  return { passages: sent, next };
+}
+
+/**
+ * Passages joined into pages as the sheet shows them. Spans are offsets in code points (the record service
+ * counts Python string indexes), so a passage joined after others is shifted by the code-point length of what
+ * comes before it.
+ */
+function joinPages(passages: PassageRow[]): RecordPage[] {
+  const pages: (RecordPage & { at: number })[] = [];
+  for (const p of passages) {
+    const last = pages[pages.length - 1];
+    let page = last;
+    if (last && last.page === p.page) {
+      last.text += `\n\n${p.body}`;
+      last.at += 2;
+      if (p.page_last !== null) last.page_last = Math.max(last.page_last ?? 0, p.page_last);
+    } else {
+      page = { page: p.page, page_last: p.page_last, text: p.body, at: 0 };
+      pages.push(page);
+    }
+    if (page) {
+      if (p.pii && p.pii.length > 0) {
+        const shift = page.at;
+        page.pii = [
+          ...(page.pii ?? []),
+          ...p.pii.map((s) => ({ ...s, start: s.start + shift, end: s.end + shift })),
+        ];
+      }
+      page.at += Array.from(p.body).length;
+    }
+  }
+  return pages.map(({ at: _at, ...rest }) => rest);
+}
+
+/** The record the asker may open, or null: the same check for the sheet and for its later pages. */
+async function recordSeen(tx: Tx, brainId: string, id: string, v: AskerView) {
+  const rows = await tx.query<{
+    id: string;
+    title: string;
+    kind: string;
+    state: string;
+    url: string | null;
+    path: string | null;
+    doc_date: string | null;
+  }>(
+    `select id::text, title, kind, state, url, path, to_char(doc_date, 'YYYY-MM-DD') as doc_date
+       from record where brain_id = $1 and id = $2 and removed_at is null and sensitivity <= $3`,
+    [brainId, id, v.level],
+  );
+  return rows[0] ?? null;
+}
+
 export async function recordSheet(tx: Tx, slug: string, id: string, view: AskerView | null) {
   const brain = await brainOf(tx, slug);
   if (brain === null) return null;
   return inBrain(tx, brain.id, async () => {
     const v = await viewOf(tx, brain.id, view);
-    const rows = await tx.query<{
-      id: string;
-      title: string;
-      kind: string;
-      state: string;
-      url: string | null;
-      path: string | null;
-      doc_date: string | null;
-    }>(
-      `select id::text, title, kind, state, url, path, to_char(doc_date, 'YYYY-MM-DD') as doc_date
-         from record where brain_id = $1 and id = $2 and removed_at is null and sensitivity <= $3`,
-      [brain.id, id, v.level],
-    );
-    const record = rows[0];
+    const record = await recordSeen(tx, brain.id, id, v);
     if (!record) return null;
 
     const claims = await tx.query<{ id: string; kind: string; short: string; trust: string }>(
@@ -333,61 +529,56 @@ export async function recordSheet(tx: Tx, slug: string, id: string, view: AskerV
       [brain.id, id, v.level, v.sections],
     );
 
-    // Whole passages in reading order, while the running total of characters stays within the bound.
-    const passages = await tx.query<{
-      page: number | null;
-      page_last: number | null;
-      body: string;
-      pii: ClaimPii | null;
-    }>(
-      `select page, page_last, body, pii
-         from (select page, page_last, body, pii,
-                      sum(char_length(body)) over (order by page nulls last, start_char nulls last, id) as run,
-                      ord
-                 from (select p.page, p.page_last, p.body, p.pii, p.start_char, p.id,
-                              row_number() over (order by p.page nulls last, p.start_char nulls last, p.id) as ord
-                         from passage p
-                         join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
-                        where p.brain_id = $1 and p.record_id = $2 and ${PASSAGE_SEEN}
-                        order by p.page nulls last, p.start_char nulls last, p.id
-                        limit ${RECORD_SHEET_PASSAGES}) x) y
-        where run <= ${RECORD_SHEET_CHARS}
-        order by ord`,
-      [brain.id, id, v.level, v.sections],
+    const first = await passagesRead(tx, brain.id, id, v, null, RECORD_SHEET_FIRST);
+    return {
+      record: { ...record, claims, pages: joinPages(first.passages), pages_next: first.next },
+    };
+  });
+}
+
+/** The facts of a thing after the sheet's first page. Null: not found; "bad_cursor": the cursor is not ours. */
+export async function thingClaims(
+  tx: Tx,
+  slug: string,
+  id: string,
+  view: AskerView | null,
+  after: string | undefined,
+  limit: number,
+): Promise<{ claims: ClaimLine[]; next: string | null } | null | "bad_cursor"> {
+  const brain = await brainOf(tx, slug);
+  if (brain === null) return null;
+  return inBrain(tx, brain.id, async () => {
+    const v = await viewOf(tx, brain.id, view);
+    const things = await tx.query<{ sensitivity: number; section_code: string; kind: string }>(
+      `select t.sensitivity::int, t.section_code, t.kind from thing t where t.brain_id = $1 and t.id = $2`,
+      [brain.id, id],
     );
-    // Spans are offsets in code points (the record service counts Python string indexes), so a passage
-    // joined after others is shifted by the code-point length of what comes before it.
-    const pages: {
-      page: number | null;
-      page_last: number | null;
-      text: string;
-      pii?: ClaimPii;
-      at: number;
-    }[] = [];
-    for (const p of passages) {
-      const last = pages[pages.length - 1];
-      let page = last;
-      if (last && last.page === p.page) {
-        last.text += `\n\n${p.body}`;
-        last.at += 2;
-        if (p.page_last !== null) last.page_last = Math.max(last.page_last ?? 0, p.page_last);
-      } else {
-        page = { page: p.page, page_last: p.page_last, text: p.body, at: 0 };
-        pages.push(page);
-      }
-      if (page) {
-        if (p.pii && p.pii.length > 0) {
-          const shift = page.at;
-          page.pii = [
-            ...(page.pii ?? []),
-            ...p.pii.map((s) => ({ ...s, start: s.start + shift, end: s.end + shift })),
-          ];
-        }
-        page.at += Array.from(p.body).length;
-      }
-    }
-    const out = pages.map(({ at: _at, ...rest }) => rest);
-    return { record: { ...record, claims, pages: out } };
+    const t = things[0];
+    if (!t || !thingSeen(t, v)) return null;
+    const key = after === undefined ? null : decodeCursor(after, claimKey);
+    if (after !== undefined && key === null) return "bad_cursor";
+    return cutClaims(await claimsAfter(tx, brain.id, id, v, key, limit), limit);
+  });
+}
+
+/** A source's text after the sheet's first page. Null: not found; "bad_cursor": the cursor is not ours. */
+export async function recordPages(
+  tx: Tx,
+  slug: string,
+  id: string,
+  view: AskerView | null,
+  after: string | undefined,
+  limit: number,
+): Promise<{ pages: RecordPage[]; next: string | null } | null | "bad_cursor"> {
+  const brain = await brainOf(tx, slug);
+  if (brain === null) return null;
+  return inBrain(tx, brain.id, async () => {
+    const v = await viewOf(tx, brain.id, view);
+    if (!(await recordSeen(tx, brain.id, id, v))) return null;
+    const key = after === undefined ? null : decodeCursor(after, passageKey);
+    if (after !== undefined && key === null) return "bad_cursor";
+    const read = await passagesRead(tx, brain.id, id, v, key, limit);
+    return { pages: joinPages(read.passages), next: read.next };
   });
 }
 

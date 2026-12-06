@@ -421,6 +421,20 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         work(pool, (tx) => sheets.claimSheet(tx, slug, id, view)),
       record: (slug: string, id: string, view: AskerView | null = null) =>
         work(pool, (tx) => sheets.recordSheet(tx, slug, id, view)),
+      thingClaims: (
+        slug: string,
+        id: string,
+        after: string | undefined,
+        limit: number,
+        view: AskerView | null = null,
+      ) => work(pool, (tx) => sheets.thingClaims(tx, slug, id, view, after, limit)),
+      recordPages: (
+        slug: string,
+        id: string,
+        after: string | undefined,
+        limit: number,
+        view: AskerView | null = null,
+      ) => work(pool, (tx) => sheets.recordPages(tx, slug, id, view, after, limit)),
       replace: (
         slug: string,
         id: string,
