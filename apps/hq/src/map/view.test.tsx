@@ -101,7 +101,7 @@ describe("the size chart", () => {
 });
 
 describe("the dot card", () => {
-  it("shows a thing's name, area, bilgi count and ties, with Sor and no Aç", async () => {
+  it("shows a thing's name, area, bilgi count and ties, with Aç and Sor", async () => {
     const { groups, user } = await openMap();
     await user.click(within(groups).getByRole("button", { name: new RegExp(areaName("R")) }));
     await user.click(within(groups).getByRole("button", { name: /^Örnek Kurucu/ }));
@@ -119,7 +119,7 @@ describe("the dot card", () => {
         .getAllByRole("button")
         .some((b) => b.textContent?.includes("Örnek Kimya")),
     ).toBe(true);
-    expect(within(card).queryByRole("button", { name: /Aç/ })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Aç" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Sor" })).toBeTruthy();
   });
 
@@ -141,6 +141,7 @@ describe("the dot card", () => {
     drawn.events?.select(hole.dot);
     const card = await screen.findByRole("region", { name: hole.label });
     expect(card.textContent).toContain("Bu yer henüz boş.");
+    expect(within(card).queryByRole("button", { name: "Aç" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "Sor" })).toBeNull();
   });
 
