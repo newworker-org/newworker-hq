@@ -41,9 +41,11 @@ import {
   MARK_KINDS,
   OUTPUT_STATES,
   PERSON_ROLES,
+  PHASE_EVENT_KINDS,
   PHASES,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
+  REASON_CODES,
   RECORD_KINDS,
   RECORD_ORIGINS,
   RECORD_ORIGINS_FROM_OUTSIDE,
@@ -730,6 +732,8 @@ export const runStep = z.object({
   ms: int.nullable(),
   claims: int,
   error: text.nullable(),
+  // 0019. One code of REASON_CODES for a step that failed, was skipped or was blocked. Null for any other step.
+  reason: z.enum(REASON_CODES).nullable(),
   message: z.unknown().nullable(),
   at: timestamp,
   // Given by the database, rising with every step written. Live reads by it.
@@ -879,6 +883,27 @@ export const teamMessage = z.object({
   created_at: timestamp,
 });
 
+// ---------- phases (migration 0019) ----------
+/**
+ * 0019. A tick on a phase gate, a tick taken back, or a move of a company Brain's phase. Sealed, only added. Our own
+ * Brain has no phase, and a trigger refuses a row for it. `item` is an id of PHASE_GATES (tick, untick). A move names
+ * both phases and the items of every gate it crossed that had no tick (`missing`). `person_id` is empty when the system
+ * ticked it, and then `source` says which fact or row it saw: `{ code, id }`.
+ */
+export const phaseEvent = z.object({
+  id: uuid,
+  brain_id: uuid,
+  at: timestamp,
+  kind: z.enum(PHASE_EVENT_KINDS),
+  item: text.nullable(),
+  from_phase: z.enum(PHASES).nullable(),
+  to_phase: z.enum(PHASES).nullable(),
+  missing: z.array(text),
+  person_id: uuid.nullable(),
+  source: jsonObject.nullable(),
+  note: text.max(500).nullable(),
+});
+
 // ---------- the Queue ----------
 export const queueItem = z.object({
   id: uuid,
@@ -956,6 +981,7 @@ export const tables = {
   output,
   output_claim: outputClaim,
   team_message: teamMessage,
+  phase_event: phaseEvent,
   task,
   run_step: runStep,
   worker_beat: workerBeat,
@@ -1002,6 +1028,7 @@ export type ReportClaim = z.infer<typeof reportClaim>;
 export type Output = z.infer<typeof output>;
 export type OutputClaim = z.infer<typeof outputClaim>;
 export type TeamMessage = z.infer<typeof teamMessage>;
+export type PhaseEvent = z.infer<typeof phaseEvent>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;
 export type RunStep = z.infer<typeof runStep>;

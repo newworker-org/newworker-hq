@@ -79,6 +79,12 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0018. mirrored by teamMessage in tables.ts: a team key and a body are never empty
   team_message: ["CHECK (((team <> ''::text) AND (body <> ''::text)))"],
+  // 0019. mirrored by phaseEvent in tables.ts: a tick or an untick names its item and no phases; a move names two
+  // different phases and no item; a note is at most 500 characters (PHASE_NOTE_MAX)
+  phase_event: [
+    "CHECK ((((kind = 'move'::text) AND (item IS NULL) AND (from_phase IS NOT NULL) AND (to_phase IS NOT NULL) AND (from_phase <> to_phase)) OR ((kind <> 'move'::text) AND (item IS NOT NULL) AND (from_phase IS NULL) AND (to_phase IS NULL) AND (cardinality(missing) = 0))))",
+    "CHECK ((char_length(note) <= 500))",
+  ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",

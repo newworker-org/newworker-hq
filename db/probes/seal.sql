@@ -14,6 +14,7 @@
 -- Probes 186 to 194 came with migration 0012 and stand together in part 6e.
 -- Probes 195 to 212 came with migration 0013 and stand together in part 6f.
 -- Probes 213 to 285 came with migrations 0016 to 0018 (the v1 contract) and stand together in part 6g.
+-- Probes 286 and up came with migrations 0019 to 0023 (contract PR 2) and stand together in part 6h, one sub-heading for each part.
 -- Sample names start with "Örnek". No real company appears here.
 --
 -- A probe that expects a refusal names the error it expects:
@@ -683,7 +684,7 @@ select pg_temp.same('p110 the record service may write only these columns of a s
   (select string_agg(a.attname, ', ' order by a.attname) from pg_attribute a
     where a.attrelid = 'public.run_step'::regclass and a.attnum > 0 and not a.attisdropped
       and has_column_privilege('hq_ingest', 'public.run_step', a.attname, 'INSERT')),
-  'at, brain_id, claims, cost_usd, error, kind, message, model, ms, n, state, target, task_id, tokens_cache_read, tokens_cache_write, '
+  'at, brain_id, claims, cost_usd, error, kind, message, model, ms, n, reason, state, target, task_id, tokens_cache_read, tokens_cache_write, '
   || 'tokens_cache_write_1h, tokens_in, tokens_out, verb, worker, worker_version');
 select pg_temp.must_work('p111 the record service still writes a step of its own, with no call id', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
   $q$insert into run_step (task_id, n, brain_id, worker, kind, verb) values ('00000000-0000-0000-0000-000000000071', 2, '00000000-0000-0000-0000-00000000000a', 'parser', 'tool', 'read')$q$);
@@ -1961,6 +1962,90 @@ rollback to savepoint probe_v1c;
 rollback to savepoint probe_v1;
 select set_config('hq.all_brains', 'off', true) as _;
 
+-- ---------- 6h. contract PR 2, since 0019 to 0023 ----------
+-- Probes 286 and up. One sub-heading for each part of contract PR 2. Every new sealed table gets the same six probes:
+-- a Brain reads its own rows and no other's; a row cannot be written into another Brain; the record service and a share
+-- link read nothing (or only what the table says); the erase right reads and deletes; the owner without hq.all_brains
+-- sees none; and the access service cannot do what the table does not let it (update, delete).
+create function pg_temp.no_access(label text, tab text) returns text language plpgsql as $$
+declare
+  a text;
+begin
+  a := pg_temp.must_fail(label, '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a', 'select count(*) from ' || tab);
+  if a not like '%: ok' then return a || ' [the record service]'; end if;
+  a := pg_temp.must_fail(label, '42501', 'hq_share', '', 'select count(*) from ' || tab, 'good-token');
+  if a not like '%: ok' then return a || ' [a share link]'; end if;
+  return label || ': ok';
+end $$;
+create function pg_temp.maint_works(label text, tab text, want int) returns text language plpgsql as $$
+declare
+  seen text := pg_temp.peek('hq_maint', '', 'select count(*)::text from ' || tab);
+begin
+  if seen <> want::text then return label || ': FAIL, the erase right reads ' || seen || ' rows, expected ' || want; end if;
+  return pg_temp.must_work(label, 'hq_maint', '', 'delete from ' || tab, want);
+end $$;
+create function pg_temp.own_rows(tab text) returns text language sql as $$
+  select pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000b', 'select count(*)::text from ' || tab) || ' ' ||
+         pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a', 'select count(*)::text from ' || tab) || ' ' ||
+         pg_temp.peek('hq_app', '', 'select count(*)::text from ' || tab)
+$$;
+
+-- 6h-2. part 2 (0019): phase ticks and moves, a reason on a step, the indexes
+savepoint probe_g5a;
+select set_config('hq.all_brains', 'on', true) as _;
+select set_config('probe.own', (select id::text from brain where kind = 'own'), true) as _;
+insert into phase_event (id, brain_id, kind, item, person_id) values
+  ('00000000-0000-0000-0000-000000000301', '00000000-0000-0000-0000-00000000000a', 'tick', 'p0-gorusme', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-000000000302', '00000000-0000-0000-0000-00000000000b', 'tick', 'p0-gorusme', '00000000-0000-0000-0000-000000000091');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p286 a Brain reads its own phase events and no other Brain''s, and with no Brain named none',
+  pg_temp.own_rows('phase_event'), '1 1 0');
+select pg_temp.must_fail('p287 a phase event cannot be written into another Brain', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000b',
+  $q$insert into phase_event (brain_id, kind, item) values ('00000000-0000-0000-0000-00000000000a', 'tick', 'p0-gorusme')$q$);
+select pg_temp.same('p288 the record service and a share link read no phase events', pg_temp.no_access('x', 'phase_event'), 'x: ok');
+select pg_temp.same('p289 the erase right reads and deletes phase events', pg_temp.maint_works('x', 'phase_event', 2), 'x: ok');
+select pg_temp.same('p290 the owner without hq.all_brains sees no phase event',
+  pg_temp.peek(current_user, '', 'select count(*)::text from phase_event'), '0');
+select pg_temp.all_fail('p291 the access service cannot change or delete a phase event', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update phase_event set note = 'Örnek'$q$, 'delete from phase_event']);
+select pg_temp.must_fail('p292 our own Brain has no phase, so no tick and no move', '23514', 'hq_app', current_setting('probe.own'),
+  $q$insert into phase_event (brain_id, kind, item) values (current_brain(), 'tick', 'p0-gorusme')$q$);
+select pg_temp.all_fail('p293 a tick without an item, a move without phases, a move to the same phase, a tick with phases and a note over 500 are refused', '23514', 'hq_app',
+  '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into phase_event (brain_id, kind) values (current_brain(), 'tick')$q$,
+        $q$insert into phase_event (brain_id, kind) values (current_brain(), 'untick')$q$,
+        $q$insert into phase_event (brain_id, kind) values (current_brain(), 'move')$q$,
+        $q$insert into phase_event (brain_id, kind, from_phase, to_phase) values (current_brain(), 'move', 'P1', null)$q$,
+        $q$insert into phase_event (brain_id, kind, from_phase, to_phase) values (current_brain(), 'move', 'P1', 'P1')$q$,
+        $q$insert into phase_event (brain_id, kind, item, from_phase, to_phase) values (current_brain(), 'move', 'p0-gorusme', 'P0', 'P1')$q$,
+        $q$insert into phase_event (brain_id, kind, item, from_phase, to_phase) values (current_brain(), 'tick', 'p0-gorusme', 'P0', 'P1')$q$,
+        $q$insert into phase_event (brain_id, kind, item, missing) values (current_brain(), 'tick', 'p0-gorusme', array['p1-veri'])$q$,
+        $q$insert into phase_event (brain_id, kind, item, note) values (current_brain(), 'tick', 'p0-gorusme', repeat('x', 501))$q$,
+        $q$insert into phase_event (brain_id, kind, from_phase, to_phase) values (current_brain(), 'move', 'P0', 'P9')$q$]);
+select pg_temp.same('p294 a move with two phases, the items it left open and a note is kept',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into phase_event (brain_id, kind, from_phase, to_phase, missing, person_id, note) values (current_brain(), 'move', 'P0', 'P2', array['p0-gorusme'], '00000000-0000-0000-0000-000000000091', 'Örnek') returning kind, to_phase, cardinality(missing)) select kind || ' ' || to_phase || ' ' || cardinality from i$q$),
+  'move P2 1');
+select pg_temp.must_fail('p295 a step''s reason is a code of the list', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values ('00000000-0000-0000-0000-000000000071', 99, current_brain(), 'parser', 'note', 'failed', 'failed', 'it was sad')$q$);
+select pg_temp.same('p296 a step takes a code as its reason, and none',
+  pg_temp.peek('hq_app', '00000000-0000-0000-0000-00000000000a',
+    $q$with i as (insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values
+        ('00000000-0000-0000-0000-000000000071', 98, current_brain(), 'parser', 'note', 'failed', 'failed', 'robots'),
+        ('00000000-0000-0000-0000-000000000071', 97, current_brain(), 'parser', 'note', 'read', 'ok', null) returning reason)
+      select string_agg(coalesce(reason, '-'), ',' order by reason) from i$q$),
+  'robots,-');
+select pg_temp.must_work('p297 the record service may write a reason on a step of its own', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into run_step (task_id, n, brain_id, worker, kind, verb, state, reason) values ('00000000-0000-0000-0000-000000000071', 96, current_brain(), 'parser', 'note', 'failed', 'failed', 'no_text')$q$, 1);
+select pg_temp.all_fail('p298 a share link cannot read a step''s reason', '42501', 'hq_share', '',
+  array['select reason from run_step', $q$select count(*) from run_step where reason is not null$q$], 'good-token');
+select pg_temp.same('p299 the nine indexes of 0019 exist',
+  (select string_agg(indexname, ', ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('phase_event_item', 'phase_event_moves', 'queue_open_brain', 'queue_open_claim',
+      'queue_open_record', 'queue_score_batch', 'record_url', 'task_parent', 'task_waiting')),
+  'phase_event_item, phase_event_moves, queue_open_brain, queue_open_claim, queue_open_record, queue_score_batch, record_url, task_parent, task_waiting');
+rollback to savepoint probe_g5a;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -1972,12 +2057,12 @@ select pg_temp.same('p72 every table with brain_id is sealed, or is on the writt
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and a.attname = 'brain_id' and not a.attisdropped
       and not (c.relrowsecurity and c.relforcerowsecurity)),
   'queue_item, run_step, share_link, task');
-select pg_temp.same('p73 the twenty-four knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
+select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule for the owner that asks hq.all_brains',
   (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, output, output_claim, passage, passage_word, record, record_seen, report, report_claim, section_summary, team_message, thing, thing_match');
+  'answer, answer_fact, ask_back_choice, brain_type, claim, claim_tie, conversation, exam_mark, exam_question, exam_run, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_seen, report, report_claim, section_summary, team_message, thing, thing_match');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',

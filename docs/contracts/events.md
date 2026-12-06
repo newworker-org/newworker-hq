@@ -11,11 +11,13 @@ Every single thing a worker does writes one `run_step` row: a model call, a tool
 | `verb` | One past-tense word from the list below |
 | `target` | What it worked on: an address, a file name, a thing. Never content |
 | `state` | `ok`, `failed`, `skipped` (a rule said no), `blocked` (the site said no) |
+| `reason` | Since contract PR 2 (0019): one code of `REASON_CODES` (`values.ts`) for a step that failed, was skipped or was blocked, written by whoever writes that step. Empty for any other step. It is the code the screens show (Sorunlar, the trace) |
 | `model`, `tokens_*` | Exactly as the provider returned them. Empty for tools |
 | `tokens_cache_write` | Cache writes that last 5 minutes |
 | `tokens_cache_write_1h` | Cache writes that last 1 hour. They cost more. Writes the provider did not split by time count here, as the dearer kind. Until task A1c the access service still puts every cache write into `tokens_cache_write` and leaves this one empty. So in steps written before A1c, `tokens_cache_write` holds both kinds, and the split is right only from A1c on |
 | `cost_usd` | Tokens times `model_price` on the day of the call. Tools with a price (search) write their price |
 | `claims` | How many claims this step wrote |
+| `error` | A line for a person, in plain words. It is never sent where it could carry Brain words: it holds no fact text, quote, thing name, file name or area name. `reason` is the code the screens show (Sorunlar, the trace) |
 | `ms` | How long it took |
 | `message` | The request and reply of a model step, kept only when the card says `keep_messages: true`. A `note` step may hold keys, ids and counts in `message` (a round's pass and its question keys, say), never knowledge text: `run_step` is not sealed and goes to every screen |
 | `call_id` | The id of the model call the step belongs to, made by the wrapper once per call. A task has at most one step per call id. Empty for every other step, and for steps written before migration 0005 |

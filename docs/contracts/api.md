@@ -216,7 +216,7 @@ A team is a file, `config/teams.yaml`: `key`, `mark` (two letters), `name`, its 
 
 | Call | Success | Refusals |
 |---|---|---|
-| `GET /api/queue?state=open&before=<moment>` | `200 { items: QueueLine[], next }`: every open item across the Brains, newest first. `QueueLine` is `{ id, kind, title, state, created_at, brain: { slug, name } \| null, points_at: { type, id } \| null }`. `points_at.type` is `claim`, `record`, `task`, `report`, `output`, `brain_type`, `worker_card` or `thing_match` | `400 bad_request` |
+| `GET /api/queue?state=open&brain=<slug>&kind=<kind>&before=<moment>&limit=<1..50>` | `200 { items: QueueLine[], next }`: the open items across the Brains, newest first by `created_at`, then id (contract PR 2). `state` is `open` only in v1. `brain` (optional) names one Brain, for the Onlar view. `kind` (optional) is a queue item kind. `limit` is 1 to 50, default 50. Served by `queue_open (created_at) where state = 'open'` and `queue_open_brain (brain_id, created_at desc) where state = 'open'`. `QueueLine` is `{ id, kind, title, state, created_at, brain: { slug, name } \| null, points_at: { type, id } \| null, group_id? }`. `points_at.type` is `claim`, `record`, `task`, `report`, `output`, `brain_type`, `worker_card`, `thing_match`, and since contract PR 2 `clash_group` and `change_set`. `group_id` is the clash group of a `clash` item (part 3), left out when none | `400 bad_request` |
 | `POST /api/queue/:id/decide` with `{ decision, note? }` | `200 { item }`: closes it (`done` or `dismissed`), writes who and when, and does what the kind means: approve a group (`brain_type` turns `approved`, with `approved_by`), a card version (`worker_card` turns `current`), meeting bilgi (`proposed` turns `live`), a deck (`output` turns `approved`), a room report (the report is frozen, and may then be given to a link), a file's Brain (`sort`). `decision` is `approve` or `dismiss` | `400 bad_request` (a decision the kind does not take). `404`. `409 already_decided`. `403 not_allowed` (the writer of a thing is never its approver, `data.md`) |
 
 ### Toplantı (C8)
@@ -247,6 +247,35 @@ The prospect's page `/p/<token>` asks for the code, then shows the report, the M
 | `POST archive` | `200 { brain: BrainCard }`: sets `state = archived`, keeps its `phase`, stops its queued and waiting tasks (`stopped`, with the reason `brain archived` in `handover`), and its links stop reading at once. Calling it again answers `200` with the same card | `404`. `403 not_allowed` (our own Brain cannot be archived) |
 
 Destroy and Copy out stay out of v1.
+
+## Phase 5: contract PR 2 (migrations 0019 to 0023)
+
+Contract PR 2, written by task G5 and approved by esad on 6 Dec 2026. The shapes are in `packages/contracts/src/api.ts`. The tables and rules are in `data.md`, `intake.md`, `worker.md` and `events.md`. Where a call belongs to a job that is not built yet, the call is fixed here so that job builds to it and needs no contract change of its own.
+
+**Rules.**
+- Each path starts with `/api/brains/:slug/` unless it says otherwise. A Brain you may not see answers `404 not_found`. Every call can answer `401`, every write `403 cross_site` and, in an archived Brain, `409 brain_archived`. The table of each section lists only what is more.
+- **Every list read is bounded and keyed.** It has a `limit` and a key to go on from (`before`, `after`, or an opaque cursor), never an offset, and the index that serves it is named. A cursor is text the screen only sends back and never reads. A bad cursor is `400 bad_request`.
+- **Counts come from `tally`** (`data.md`, part 4 of this contract), never from counting a Brain's or a drop's rows on load.
+- **Fields added to a reply that already exists are optional**, so a screen or a service built before this contract still parses it. Every such field names the job that sends it.
+- **Storage allowance per package: to be set.** esad has not given the number. There is no limit and no error code for it in this contract.
+
+### Sırada: tasks that wait
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET /api/tasks?state=<queued\|waiting>&brain=<slug>&after=<cursor>&limit=<1..50>` | `200 { tasks: TaskLine[], next }`: tasks waiting for their turn, next first (`wake_at`, then id). `brain` (optional) names one Brain. `limit` is 1 to 50, default 50. `next` is an opaque text to send back as `after`, or `null` when the page was not full. `queued` is served by `task_due (wake_at) where state in ('queued', 'running')`, `waiting` by `task_waiting (wake_at, id) where state = 'waiting'`. `TaskLine` is as in C6. `cost_usd` follows the money rule | `400 bad_request`: any other state, a bad cursor, a bad limit. `404` (no such Brain) |
+
+### Phases
+
+A company Brain's phase (`P0` to `P5`, migration 0015) has a gate for each phase: items that must be ticked before the Brain leaves it. The ids and flags are `PHASE_GATES` in `packages/contracts` (`auto`: the system ticks it from a fact or a row and says which; the others take a hand tick; `exam` marks the exam gate). The words stay on the screen. Ticks and moves are rows of `phase_event` (`data.md`), only added. Our own Brain has no phase: every call below answers `404 not_found` for it.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET phase` | `200 { phase, items, moves }`. `items` are the items of the current phase's gate: `{ id, auto, exam, tick: { by: { id, name } \| null, at, source } \| null }`, `tick` being the latest tick (an untick clears it) and `by` empty when the system ticked it. `moves` are the newest 20 moves, newest first: `{ id, at, from, to, missing, by, note }`. Read through the indexes `phase_event_item` and `phase_event_moves`. P5 has no gate: `items` is empty | `404` (our own Brain too) |
+| `POST phase/ticks` with `{ item, on, note? }` | `200 { item }`: one `tick` row (`on: true`) or one `untick` row (`on: false`), by the person. Only an item with `auto: false` takes a hand tick | `400 bad_request` (an unknown item, an auto item, `on` not a boolean, a note over 500 characters). `404`. `409 brain_archived` |
+| `POST phase/move` with `{ to, note? }` | `200 { phase, missing }`: sets `brain.phase` and writes one `move` row in the same piece of work, with the items of every gate it crosses that have no tick (`missing`). A skip and a move backwards are allowed; a move backwards leaves none missing | `400 bad_request` (the same phase, not a phase, a note over 500 characters). `404`. `409 brain_archived` |
+
+A system tick is written by the access service with no person and a `source` (`{ code, id }`: which fact or row the system saw). Which job writes them is the lead's call, and the handlers are a job of their own after this contract (B1c).
 
 ## Later phases
 

@@ -11,14 +11,20 @@ import {
   LIVE_CURSOR,
   linkReply,
   liveReply,
+  liveStep,
   mapReply,
   markBody,
   meetingBody,
   meReply,
   monthReply,
+  moveBody,
+  moveReply,
   newBrain,
+  phaseReply,
   pickBody,
   pickReply,
+  queueLine,
+  queueQuery,
   replaceBody,
   reportsReply,
   researchBody,
@@ -28,7 +34,11 @@ import {
   slug,
   sortItemPayload,
   spotCheckPayload,
+  tasksQuery,
+  tasksReply,
   teamMessageReply,
+  tickBody,
+  traceStep,
   unlockBody,
   uploadFields,
   uploadReply,
@@ -385,5 +395,185 @@ describe("the Sorter's queue items (contract PR 2, part 1)", () => {
     };
     expect(spotCheckPayload.safeParse(spot).success).toBe(true);
     expect(spotCheckPayload.safeParse({ ...spot, batch_id: undefined }).success).toBe(false);
+  });
+});
+
+describe("steps, the queue and Sırada (contract PR 2, part 2)", () => {
+  const step = {
+    task_id: id(1),
+    n: 1,
+    brain_id: null,
+    worker: "reader",
+    worker_version: 1,
+    kind: "model",
+    verb: "read",
+    target: null,
+    state: "failed",
+    model: null,
+    tokens_in: null,
+    tokens_out: null,
+    tokens_cache_read: null,
+    tokens_cache_write: null,
+    cost_usd: 0,
+    ms: null,
+    claims: 0,
+    error: "Örnek: the model was down",
+    seq: 1,
+    at: "2026-12-06T10:00:00.000Z",
+    brain_slug: null,
+    brain_name: null,
+  };
+  it("a live step with a reason, with none, and with a code that is not one", () => {
+    expect(liveStep.safeParse({ ...step, reason: "model_down" }).success).toBe(true);
+    expect(liveStep.safeParse({ ...step, reason: null }).success).toBe(true);
+    expect(liveStep.safeParse(step).success).toBe(true); // an older service sends none
+    expect(liveStep.safeParse({ ...step, reason: "it was sad" }).success).toBe(false);
+  });
+  it("a trace step takes a reason and parses without one", () => {
+    const trace = {
+      n: 1,
+      station: "reader",
+      verb: "read",
+      state: "failed",
+      target: null,
+      ms: 5,
+      claims: 0,
+      cost_usd: null,
+      at: "2026-12-06T10:00:00.000Z",
+    };
+    expect(traceStep.safeParse(trace).success).toBe(true);
+    expect(traceStep.safeParse({ ...trace, reason: "cap" }).success).toBe(true);
+    expect(traceStep.safeParse({ ...trace, reason: "x" }).success).toBe(false);
+  });
+  it("a queue line may point at a clash group or a change set, and may name its group", () => {
+    const line = {
+      id: id(1),
+      kind: "clash",
+      title: "Çelişki",
+      state: "open",
+      created_at: "2026-12-06T10:00:00.000Z",
+      brain: null,
+      points_at: { type: "clash_group", id: id(2) },
+    };
+    expect(queueLine.safeParse(line).success).toBe(true);
+    expect(queueLine.safeParse({ ...line, group_id: id(2) }).success).toBe(true);
+    expect(
+      queueLine.safeParse({ ...line, points_at: { type: "change_set", id: id(3) } }).success,
+    ).toBe(true);
+    expect(
+      queueLine.safeParse({ ...line, points_at: { type: "nothing", id: id(3) } }).success,
+    ).toBe(false);
+  });
+  it("the queue query: only open, a limit of 1 to 50", () => {
+    expect(queueQuery.parse({}).limit).toBe(50);
+    expect(queueQuery.safeParse({ state: "done" }).success).toBe(false);
+    expect(queueQuery.safeParse({ limit: "50", kind: "clash", brain: "ornek-a" }).success).toBe(
+      true,
+    );
+    expect(queueQuery.safeParse({ limit: "51" }).success).toBe(false);
+    expect(queueQuery.safeParse({ limit: "0" }).success).toBe(false);
+    expect(queueQuery.safeParse({ kind: "nope" }).success).toBe(false);
+  });
+  it("the tasks query: queued or waiting, an opaque cursor, a limit of 1 to 50", () => {
+    expect(tasksQuery.parse({ state: "queued" }).limit).toBe(50);
+    expect(
+      tasksQuery.safeParse({ state: "waiting", after: "abc_DEF-1.2~3", limit: "1" }).success,
+    ).toBe(true);
+    for (const bad of [
+      {},
+      { state: "running" },
+      { state: "done" },
+      { state: "queued", after: "has space" },
+      { state: "queued", after: "x".repeat(201) },
+      { state: "queued", limit: "0" },
+      { state: "queued", limit: "51" },
+    ]) {
+      expect(tasksQuery.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+  it("the tasks reply holds task lines and a next, or null", () => {
+    const task = {
+      id: id(1),
+      worker: "reader",
+      kind: "intake",
+      state: "queued",
+      brain: null,
+      started_at: "2026-12-06T10:00:00.000Z",
+      ended_at: null,
+      cost_usd: null,
+    };
+    expect(tasksReply.safeParse({ tasks: [task], next: "abc" }).success).toBe(true);
+    expect(tasksReply.safeParse({ tasks: [], next: null }).success).toBe(true);
+    expect(tasksReply.safeParse({ tasks: [task] }).success).toBe(false);
+  });
+});
+
+describe("phases (contract PR 2, part 2)", () => {
+  const item = { id: "p0-dis-beyin", auto: true, exam: false, tick: null };
+  it("a phase reply holds the gate's items with their ticks and at most 20 moves", () => {
+    const reply = {
+      phase: "P0",
+      items: [
+        item,
+        {
+          id: "p0-gorusme",
+          auto: false,
+          exam: false,
+          tick: {
+            by: { id: id(1), name: "Örnek Kişi" },
+            at: "2026-12-06T10:00:00.000Z",
+            source: null,
+          },
+        },
+        {
+          id: "p0-not",
+          auto: true,
+          exam: false,
+          tick: { by: null, at: "2026-12-06T10:00:00.000Z", source: { code: "claim", id: id(2) } },
+        },
+      ],
+      moves: [],
+    };
+    expect(phaseReply.safeParse(reply).success).toBe(true);
+    const move = {
+      id: id(3),
+      at: "2026-12-06T10:00:00.000Z",
+      from: "P0",
+      to: "P2",
+      missing: ["p0-gorusme"],
+      by: null,
+      note: null,
+    };
+    expect(
+      phaseReply.safeParse({ ...reply, moves: Array.from({ length: 20 }, () => move) }).success,
+    ).toBe(true);
+    expect(
+      phaseReply.safeParse({ ...reply, moves: Array.from({ length: 21 }, () => move) }).success,
+    ).toBe(false);
+    expect(phaseReply.safeParse({ ...reply, phase: "P9" }).success).toBe(false);
+    expect(phaseReply.safeParse({ ...reply, items: [{ ...item, id: "p9-x" }] }).success).toBe(
+      false,
+    );
+  });
+  it("a hand tick takes a hand item, a boolean and a short note", () => {
+    expect(tickBody.safeParse({ item: "p0-gorusme", on: true }).success).toBe(true);
+    expect(
+      tickBody.safeParse({ item: "p0-gorusme", on: false, note: "x".repeat(500) }).success,
+    ).toBe(true);
+    expect(
+      tickBody.safeParse({ item: "p0-gorusme", on: true, note: "x".repeat(501) }).success,
+    ).toBe(false);
+    expect(tickBody.safeParse({ item: "p0-dis-beyin", on: true }).success).toBe(false); // an auto item
+    expect(tickBody.safeParse({ item: "p9-nothing", on: true }).success).toBe(false); // unknown
+    expect(tickBody.safeParse({ item: "p0-gorusme", on: "yes" }).success).toBe(false);
+    expect(tickBody.safeParse({ item: "p0-gorusme" }).success).toBe(false);
+  });
+  it("a move names a phase, and answers the phase and the items it left open", () => {
+    expect(moveBody.safeParse({ to: "P3" }).success).toBe(true);
+    expect(moveBody.safeParse({ to: "P3", note: "Örnek" }).success).toBe(true);
+    expect(moveBody.safeParse({ to: "P6" }).success).toBe(false);
+    expect(moveBody.safeParse({ to: "P3", note: "x".repeat(501) }).success).toBe(false);
+    expect(moveReply.safeParse({ phase: "P3", missing: ["p1-siparis"] }).success).toBe(true);
+    expect(moveReply.safeParse({ phase: "P3", missing: ["nothing"] }).success).toBe(false);
   });
 });

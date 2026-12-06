@@ -198,6 +198,51 @@ export const TASK_STATES = ["queued", "running", "done", "failed", "stopped", "w
 
 export const RUN_STEP_KINDS = ["model", "tool", "action", "note"] as const;
 export const RUN_STEP_STATES = ["ok", "failed", "skipped", "blocked"] as const;
+/**
+ * 0019 (contract PR 2). One list of reasons for a step that failed, was skipped or was blocked (`run_step.reason`), for
+ * a record that was not read (`record.meta.reason`), for an upload and for a page range. The screens show the code
+ * (Sorunlar, the trace), never a free text. Where the record service writes plain words today (the reading part, until
+ * task F2), a reader takes them as `other`.
+ * The fetch codes are the ones the record service writes (`services/record/src/record_service/fetching/`).
+ */
+export const REASON_CODES = [
+  // money and switches
+  "cap",
+  "no_room",
+  "paused",
+  "brain_archived",
+  // the model
+  "model_down",
+  "provider_refused",
+  "maybe_billed",
+  "timeout",
+  "bad_reply",
+  "tool_errors",
+  // an address or a page (the fetcher)
+  "robots",
+  "never_listed",
+  "never_load",
+  "refused_address",
+  "credentials_in_address",
+  "network_error",
+  "http_error",
+  "too_many_redirects",
+  "not_text_or_pdf",
+  "encoded",
+  "too_large",
+  "duplicate",
+  // a file
+  "seen",
+  "no_text",
+  "needs_ocr",
+  "password",
+  "damaged",
+  "unsupported",
+  "hash_mismatch",
+  "moved",
+  "other",
+] as const;
+export type ReasonCode = (typeof REASON_CODES)[number];
 /** From docs/contracts/events.md. The database does not check this list: code must. */
 export const RUN_STEP_VERBS = [
   "queued",
@@ -253,6 +298,41 @@ export const BUDGET_SCOPES = ["run:light", "run:standard", "run:deep", "month", 
 export const TEAM_BUDGET_PREFIX = "team:";
 export const isTeamBudgetScope = (scope: string): scope is `team:${string}` =>
   /^team:[a-z][a-z0-9_-]*$/.test(scope);
+
+/** 0019. What a row of phase_event says: a tick, a tick taken back (untick), or a move of the Brain's phase. */
+export const PHASE_EVENT_KINDS = ["tick", "untick", "move"] as const;
+/** The longest note on a tick or a move. */
+export const PHASE_NOTE_MAX = 500;
+export type PhaseGateItem = { readonly id: string; readonly auto: boolean; readonly exam: boolean };
+/**
+ * 0019. What a Brain must have to leave each phase: ids with their flags, exactly the ids and flags of
+ * `apps/hq/src/frame/phases.ts` (a test in apps/hq holds that). `auto` items are ticked by the system, from a fact or a row
+ * it saw, and say where from (`phase_event.source`). The others take a hand tick (`POST phase/ticks`). `exam` marks the
+ * exam gate. P5 is the last phase: it has no gate. The words stay on the screen; only ids live here.
+ */
+export const PHASE_GATES = {
+  P0: [
+    { id: "p0-dis-beyin", auto: true, exam: false },
+    { id: "p0-gorusme", auto: false, exam: false },
+    { id: "p0-not", auto: true, exam: false },
+  ],
+  P1: [
+    { id: "p1-siparis", auto: false, exam: false },
+    { id: "p1-veri", auto: false, exam: false },
+    { id: "p1-hesap", auto: true, exam: false },
+  ],
+  P2: [{ id: "p2-paket", auto: true, exam: false }],
+  P3: [
+    { id: "p3-yukleme", auto: true, exam: false },
+    { id: "p3-anladik", auto: false, exam: false },
+    { id: "p3-sorular", auto: true, exam: false },
+  ],
+  P4: [
+    { id: "p4-sinav", auto: true, exam: true },
+    { id: "p4-kabul", auto: false, exam: false },
+  ],
+} as const satisfies Record<string, readonly PhaseGateItem[]>;
+export const PHASE_GATE_ITEMS: readonly PhaseGateItem[] = Object.values(PHASE_GATES).flat();
 
 export const QUEUE_ITEM_KINDS = [
   "clash",
@@ -385,6 +465,10 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "worker_card.status": WORKER_CARD_STATUSES,
   "queue_item.kind": QUEUE_ITEM_KINDS,
   "queue_item.state": QUEUE_ITEM_STATES,
+  "run_step.reason": REASON_CODES,
+  "phase_event.kind": PHASE_EVENT_KINDS,
+  "phase_event.from_phase": PHASES,
+  "phase_event.to_phase": PHASES,
   "thing_match.basis": THING_MATCH_BASES,
   "thing_match.state": THING_MATCH_STATES,
   "answer_fact.use": ANSWER_FACT_USES,

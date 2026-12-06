@@ -13,6 +13,7 @@ import {
   examQuestion,
   isNormalKey,
   QUEUE_ITEM_KINDS,
+  REASON_CODES,
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
@@ -424,5 +425,33 @@ describe("the engine's tables (0006)", () => {
     expect(examMarkProblems({ ...mark, marked_by: null, marked_at: null })).toHaveLength(1);
     expect(examMarkProblems({ mark: null, marked_by: null, marked_at: null })).toEqual([]);
     expect(examMark.safeParse({ ...mark, mark: "maybe" }).success).toBe(false);
+  });
+});
+
+describe("the reason codes (0019)", () => {
+  it("has no code twice, and each is small letters and underscores", () => {
+    expect(new Set(REASON_CODES).size).toBe(REASON_CODES.length);
+    for (const code of REASON_CODES) expect(code).toMatch(/^[a-z]+(_[a-z]+)*$/);
+  });
+
+  it("holds every code the record service writes when it fetches or reads a page", () => {
+    // From services/record/src/record_service: fetching/guard.py, fetching/client.py and runner.py.
+    const fetch = [
+      "robots",
+      "never_listed",
+      "refused_address",
+      "credentials_in_address",
+      "network_error",
+      "http_error",
+      "too_many_redirects",
+      "not_text_or_pdf",
+      "encoded",
+      "too_large",
+      "timeout",
+      "duplicate",
+      "no_text",
+    ];
+    for (const code of fetch) expect(REASON_CODES, code).toContain(code);
+    expect(REASON_CODES).toContain("other");
   });
 });

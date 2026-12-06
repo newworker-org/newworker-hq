@@ -11,8 +11,11 @@ import {
   FLAG_REASONS,
   MARK_KINDS,
   OUTPUT_STATES,
+  PHASE_GATE_ITEMS,
+  PHASE_NOTE_MAX,
   PHASES,
   QUEUE_ITEM_KINDS,
+  REASON_CODES,
   RECORD_KINDS,
   RECORD_STATES,
   REPORT_SCOPES,
@@ -123,8 +126,11 @@ export const newBrainReply = z.object({ brain: brainCard });
  * because a step can be written late (see docs/contracts/events.md).
  */
 export const liveStep = runStep
-  .omit({ message: true, at: true, cost_usd: true, seq: true, call_id: true })
+  .omit({ message: true, at: true, cost_usd: true, seq: true, call_id: true, reason: true })
   .extend({
+    // Contract PR 2 (0019): the code the screens show for a stop (Sorunlar). Optional: the service sends it from the job that
+    // next touches live.ts (B1b), so a step without it still parses.
+    reason: z.enum(REASON_CODES).nullable().optional(),
     seq: z.number().int().positive(),
     at: moment,
     cost_usd: z.number().nonnegative(),
@@ -628,6 +634,8 @@ export const traceStep = z.object({
   claims: count,
   cost_usd: money,
   at: moment,
+  // Contract PR 2 (0019): the code of a stop. Optional: B1b's trace job sends it.
+  reason: z.enum(REASON_CODES).nullable().optional(),
 });
 export const taskTrace = z.object({
   task: z.object({
@@ -702,10 +710,15 @@ export const queueLine = z.object({
         "brain_type",
         "worker_card",
         "thing_match",
+        // Contract PR 2: a clash group (part 3) and a change set (part 6).
+        "clash_group",
+        "change_set",
       ]),
       id: z.string(),
     })
     .nullable(),
+  // Contract PR 2 (part 3): the clash group a clash item belongs to. Optional: B8 sends it.
+  group_id: id.nullable().optional(),
 });
 export const queueReply = z.object({ items: z.array(queueLine), next: moment.nullable() });
 export const decideBody = z.object({
@@ -806,3 +819,76 @@ export const prospectPage = z.object({
 
 // C12. Archive a Brain.
 export const archiveReply = z.object({ brain: brainCard });
+
+// ---------- Phase 5: contract PR 2 (migrations 0019 to 0023) ----------
+// docs/contracts/api.md, "Phase 5: contract PR 2". A list read has a limit and a key, never an offset.
+
+/** A page size: a whole number from 1 to `max`, as a query string gives it. */
+const pageSize = (max: number, standard = max) =>
+  z.coerce.number().int().min(1).max(max).default(standard);
+/** A cursor is text the screen only sends back and never reads. */
+export const OPAQUE_CURSOR = /^[A-Za-z0-9_.~-]{1,200}$/;
+const cursor = z.string().regex(OPAQUE_CURSOR);
+
+// Bekleyen (C7) as the query: the open items, newest first by created_at then id.
+export const queueQuery = z.object({
+  state: z.literal("open").default("open"),
+  brain: slug.optional(),
+  kind: z.enum(QUEUE_ITEM_KINDS).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+
+// Sırada: tasks waiting for their turn, next first (wake_at, then id).
+export const TASK_WAIT_STATES = ["queued", "waiting"] as const;
+export const tasksQuery = z.object({
+  state: z.enum(TASK_WAIT_STATES),
+  brain: slug.optional(),
+  after: cursor.optional(),
+  limit: pageSize(50),
+});
+export const tasksReply = z.object({ tasks: z.array(taskLine), next: cursor.nullable() });
+
+// Phases. Ids only: the screen keeps its words.
+const phaseItemId = z.enum(PHASE_GATE_ITEMS.map((i) => i.id) as [string, ...string[]]);
+const handItemId = z.enum(
+  PHASE_GATE_ITEMS.filter((i) => !i.auto).map((i) => i.id) as [string, ...string[]],
+);
+const phaseNote = z.string().trim().min(1).max(PHASE_NOTE_MAX);
+/** A system tick says which fact or row it saw. */
+export const phaseSource = z.object({
+  code: z.string().min(1).max(60),
+  id: z.string().min(1).max(100),
+});
+export const phaseItem = z.object({
+  id: phaseItemId,
+  auto: z.boolean(),
+  exam: z.boolean(),
+  /** The latest tick (an untick clears it). `by` is null when the system ticked it. */
+  tick: z.object({ by: who.nullable(), at: moment, source: phaseSource.nullable() }).nullable(),
+});
+export const phaseMove = z.object({
+  id,
+  at: moment,
+  from: phase,
+  to: phase,
+  /** The items of every gate the move crossed that had no tick. */
+  missing: z.array(phaseItemId),
+  by: who.nullable(),
+  note: z.string().nullable(),
+});
+/** GET phase: the current phase's gate with its latest ticks, and the newest 20 moves. Our own Brain answers 404. */
+export const PHASE_MOVES_SHOWN = 20;
+export const phaseReply = z.object({
+  phase,
+  items: z.array(phaseItem),
+  moves: z.array(phaseMove).max(PHASE_MOVES_SHOWN),
+});
+/** POST phase/ticks. Only an item with `auto: false` takes a hand tick. */
+export const tickBody = z.object({ item: handItemId, on: z.boolean(), note: phaseNote.optional() });
+export const tickReply = z.object({ item: phaseItem });
+/** POST phase/move. "The same phase" is the service's refusal: it knows the current one. */
+export const moveBody = z.object({ to: phase, note: phaseNote.optional() });
+export const moveReply = z.object({ phase, missing: z.array(phaseItemId) });
+export type PhaseItem = z.infer<typeof phaseItem>;
+export type PhaseMove = z.infer<typeof phaseMove>;
