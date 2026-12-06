@@ -7,7 +7,10 @@ routes:
   read: claude-haiku-5-5
   check: claude-haiku-5-5
   sort: claude-haiku-5-5
-  score: claude-haiku-5-5
+  # The grader should not be the model that writes reports and decks (report: claude-sonnet-5-5): MT-Bench names
+  # self-enhancement as a risk. Opus also writes meeting facts (meet), so the grades of the Debriefer's work are by
+  # the same model: a known limit for W7 to check on the gold companies.
+  score: claude-opus-5-5
   plan: claude-opus-5-5
   guess: claude-opus-5-5
   meet: claude-opus-5-5

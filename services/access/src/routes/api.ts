@@ -15,6 +15,8 @@ import {
   conversationsReply,
   countsReply,
   filesReply,
+  gradesQuery,
+  gradesReply,
   LIVE_CURSOR,
   liveReply,
   MAX_UPLOAD_BYTES,
@@ -636,6 +638,41 @@ export function apiRoutes(platform: Platform, data: Data) {
       if (brain) void tapped.call(platform.asks, brain.id, answerId);
     }
     return c.json(pickReply.parse({ ask_back: tap.ask_back }), 200);
+  });
+
+  // ---------- Phase 5: grades (api.md, "Grades, gold cases, change sets") ----------
+  // Newest first, from the index grade_brain. The grade rows are added once and never changed.
+  api.get("/brains/:slug/grades", async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const worker = one(c, "worker");
+    const before = one(c, "before");
+    const limit = one(c, "limit");
+    if (worker === null || before === null || limit === null) return badRequest(c);
+    const asked = gradesQuery.safeParse({ worker, before, limit });
+    if (!asked.success) return badRequest(c);
+    const grades = await data.grades.list(slug, {
+      worker: asked.data.worker ?? null,
+      before: asked.data.before ? new Date(asked.data.before) : null,
+      limit: asked.data.limit,
+    });
+    if (grades === null) return notFound(c);
+    return c.json(
+      gradesReply.parse({
+        grades: grades.map((g) => ({
+          id: g.id,
+          task_id: g.taskId,
+          report_id: g.reportId,
+          output_id: g.outputId,
+          worker: g.worker,
+          card_n: g.cardN,
+          total: g.total,
+          passed: g.passed,
+          scores: g.scores,
+          created_at: (g.createdAt as Date).toISOString(),
+        })),
+      }),
+    );
   });
 
   api.all("*", (c) => c.json({ error: "not_found" }, 404));

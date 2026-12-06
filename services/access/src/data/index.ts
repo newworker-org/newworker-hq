@@ -68,6 +68,18 @@ import {
 } from "./end-dates.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
+import {
+  cardVersion,
+  type GradesPage,
+  gradeOfGrader,
+  gradeOfTask,
+  listGrades,
+  queueGrade,
+  readGradeInput,
+  readMeeting,
+  readReport,
+  writeGrade,
+} from "./grades.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -997,6 +1009,38 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** A Sorter task that waits to be taken, for pnpm engine:sort. Answers its id. */
       queue: (brainId: string, recordId: string, budgetUsd: string) =>
         work(pool, (tx) => queueSort(tx, brainId, recordId, budgetUsd)),
+    },
+
+    // ---------- grades (src/data/grades.ts; task T7) ----------
+    grades: {
+      /** A grader task for one graded output; the same output twice answers the first task's id. */
+      queue: (brainId: string, input: Parameters<typeof queueGrade>[2]) =>
+        work(pool, (tx) => queueGrade(tx, brainId, input)),
+      /** The same, inside a piece of work the producer already has open (its output and its grade task are one). */
+      queueIn: queueGrade,
+      readInput: readGradeInput,
+      cardVersion: (worker: string, n: number) => work(pool, (tx) => cardVersion(tx, worker, n)),
+      readReport: (brainId: string, reportId: string, maxFacts: number) =>
+        work(pool, (tx) => readReport(tx, brainId, reportId, maxFacts)),
+      readMeeting: (
+        brainId: string,
+        recordId: string,
+        taskId: string,
+        limits: Parameters<typeof readMeeting>[4],
+      ) => work(pool, (tx) => readMeeting(tx, brainId, recordId, taskId, limits)),
+      ofGrader: (brainId: string, graderTaskId: string) =>
+        work(pool, (tx) => gradeOfGrader(tx, brainId, graderTaskId)),
+      ofTask: (brainId: string, taskId: string) =>
+        work(pool, (tx) => gradeOfTask(tx, brainId, taskId)),
+      /** The grade, its note step and the producer's hook, in one piece of work. */
+      write: (
+        brainId: string,
+        by: Parameters<typeof writeGrade>[2],
+        grade: Parameters<typeof writeGrade>[3],
+        release: Parameters<typeof writeGrade>[4],
+      ) => work(pool, (tx) => writeGrade(tx, brainId, by, grade, release)),
+      /** GET grades: newest first. Null: no Brain with this slug. */
+      list: (slug: string, page: GradesPage) => work(pool, (tx) => listGrades(tx, slug, page)),
     },
   };
 }

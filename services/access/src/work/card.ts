@@ -3,10 +3,13 @@
 // the loop needs: the routing job, the seconds cap, what the worker may write, its starts_on
 // rules and its instructions. Pure: the file is read by the command, the row by the data module.
 
-import { CLAIM_KINDS, ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
+import { CLAIM_KINDS, cardRubric, ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
 import { z } from "zod";
 import { readCard } from "../model/cards.js";
 import type { WorkerCard } from "../platform/types.js";
+
+/** A card's rubric: the items a grader scores and the share of the weight that passes. */
+export type CardRubric = z.infer<typeof cardRubric>;
 
 const loopShape = z.object({
   // No job: a worker done by code only (the Matcher). It may then call no model.
@@ -26,6 +29,8 @@ const loopShape = z.object({
     })
     .optional(),
   instructions: z.string().optional(),
+  // What a grader scores the card's final output against (worker.md, "The card").
+  rubric: cardRubric.optional(),
 });
 
 /** A card as the loop runs it. "version" is its row's number in worker_card. */
@@ -41,6 +46,8 @@ export type LoopCard = WorkerCard & {
   /** The tools the card lists: "search_web" is the only one the loop gives. */
   tools: string[];
   instructions: string;
+  /** The rubric a grader scores this card's final output against. Null: none. */
+  rubric: CardRubric | null;
 };
 
 /**
@@ -66,5 +73,6 @@ export function readLoopCard(worker: string, parsed: unknown, version = 1): Loop
     startsOn: c.starts_on ?? [],
     tools: c.tools ?? [],
     instructions: c.instructions ?? "",
+    rubric: c.rubric ?? null,
   };
 }

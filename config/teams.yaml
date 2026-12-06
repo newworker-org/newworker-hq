@@ -33,6 +33,7 @@ teams:
         loop: {to: plan, when: gaps_left, limit: {light: 1, standard: 2, deep: 4}}
         branch: {team: sunum, when: deck_ticked}
       - {id: report, worker: reporter, planned: true}
+      - {id: grade, worker: grader}
 
   - key: toplanti
     mark: TO
@@ -40,8 +41,9 @@ teams:
     starts_on: [transcript_pasted, transcript_uploaded]
     steps:
       - {id: debrief, worker: debriefer, planned: true}
-      - id: check
-        worker: checker
+      - {id: check, worker: checker}
+      - id: grade
+        worker: grader
         gate: {item: approve, label: One approval in Bekleyen takes the proposed facts in}
 
   - key: sunum
@@ -50,9 +52,9 @@ teams:
     starts_on: [arastirma_branch, hand]
     steps:
       - {id: deck, worker: deck, planned: true}
-      - id: critic
-        worker: critic
-        planned: true
+      - {id: critic, worker: critic, planned: true}
+      - id: grade
+        worker: grader
         gate: {item: approve, label: The deck is approved in Bekleyen}
 
   - key: beyin
