@@ -131,8 +131,9 @@ export async function tickItem(
   input: { item: string; on: boolean; note?: string | undefined },
 ): Promise<TickResult> {
   const found = await brainOf(tx, slug, true);
-  if (found === null || found.kind === "own" || found.phase === null) return "not_found";
+  if (found === null || found.kind === "own") return "not_found";
   if (found.state === "archived") return "archived";
+  if (found.phase === null) return "not_found";
   const def = PHASE_GATE_ITEMS_OF.find((i) => i.id === input.item);
   if (def === undefined) throw new Error(`unknown phase item ${input.item}`);
   return inBrain(tx, found.id, async () => {
@@ -162,8 +163,9 @@ export async function movePhase(
   input: { to: Phase; note?: string | undefined },
 ): Promise<MoveResult> {
   const found = await brainOf(tx, slug, true);
-  if (found === null || found.kind === "own" || found.phase === null) return "not_found";
+  if (found === null || found.kind === "own") return "not_found";
   if (found.state === "archived") return "archived";
+  if (found.phase === null) return "not_found";
   const from = found.phase;
   if (input.to === from) return "same";
   return inBrain(tx, found.id, async () => {
@@ -191,7 +193,7 @@ export async function movePhase(
 
 /**
  * A tick by the system for an auto item, with where it came from. Nothing is written when the item is
- * already ticked. Later jobs call this; no route does.
+ * already ticked, or when the Brain is archived or missing. The Brain row is locked first. Later jobs call this; no route does.
  */
 export async function systemTick(
   tx: Tx,
@@ -201,6 +203,11 @@ export async function systemTick(
 ): Promise<boolean> {
   const def = PHASE_GATE_ITEMS_OF.find((i) => i.id === item);
   if (def === undefined || !def.auto) throw new Error(`${item} is not an item the system ticks`);
+  const found = await tx.query<{ state: string }>(
+    "select state from brain where id = $1 for update",
+    [brainId],
+  );
+  if (found[0] === undefined || found[0].state === "archived") return false;
   return inBrain(tx, brainId, async () => {
     const before = (await latestOf(tx, brainId, [item])).get(item);
     if (before?.kind === "tick") return false;

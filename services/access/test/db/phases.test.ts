@@ -129,6 +129,39 @@ describe("POST phase/ticks", () => {
     expect(errorOf(r.json)).toBe("brain_archived");
   });
 
+  it("409 on an archived Brain that has no phase, as a real one does", async () => {
+    const b = await brainAt(null, "archived");
+    const t = await tick(b.slug, { item: "p0-gorusme", on: true });
+    expect(t.status).toBe(409);
+    const m = await move(b.slug, { to: "P1" });
+    expect(m.status).toBe(409);
+    expect(errorOf(m.json)).toBe("brain_archived");
+  });
+
+  it("two ticks at once on one item are one row", async () => {
+    const b = await brainAt();
+    const [x, y] = await Promise.all([
+      tick(b.slug, { item: "p0-gorusme", on: true }),
+      tick(b.slug, { item: "p0-gorusme", on: true }),
+    ]);
+    expect([x.status, y.status]).toEqual([200, 200]);
+    expect(await eventCount(b.id)).toBe(1);
+  });
+
+  it("two system ticks at once are one row; none on an archived Brain", async () => {
+    const b = await brainAt();
+    const src = { code: "drop", id: "x" };
+    const got = await Promise.all([
+      h.data.systemTick(b.id, "p3-yukleme", src),
+      h.data.systemTick(b.id, "p3-yukleme", src),
+    ]);
+    expect(got.filter(Boolean)).toHaveLength(1);
+    expect(await eventCount(b.id)).toBe(1);
+    const a = await brainAt("P0", "archived");
+    expect(await h.data.systemTick(a.id, "p3-yukleme", src)).toBe(false);
+    expect(await eventCount(a.id)).toBe(0);
+  });
+
   it("the same tick twice is one row; an untick of a clear item writes none; an item of a later gate may be ticked", async () => {
     const b = await brainAt();
     await tick(b.slug, { item: "p0-gorusme", on: true });
