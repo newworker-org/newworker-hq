@@ -955,7 +955,9 @@ describe("clash groups at the same moment", () => {
       ).toBe("decided");
       await noDrift(b.id);
     }
-  });
+    // Twelve rounds, each with a Brain of its own, take about 5 s here: the default limit of 5 s cut the test short
+    // one run in seven, with no assertion failing. The rounds and what they check stay as they are.
+  }, 30_000);
 
   it("two decisions on one group at once give one 200 and one 409", async () => {
     const { b, g, rows } = await plant(4);
