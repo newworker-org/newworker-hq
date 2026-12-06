@@ -271,6 +271,36 @@ describe("the other side's view", () => {
     expect(theirs.total.holes).toBe(theirs.holes.length);
     expect(forView(map, "our")).toBe(map);
   });
+
+  it("counts the ties the other side sees, the summed ones too", () => {
+    const [a, b, y] = ["M", "R", "Y"].map((code) =>
+      sampleMap.sections.find((s) => s.code === code),
+    );
+    const ta = sampleMap.things.find((t) => t.section_code === a?.code);
+    const tb = sampleMap.things.find((t) => t.section_code === b?.code);
+    const ty = sampleMap.things.find((t) => t.section_code === y?.code);
+    if (!a || !b || !y || !ta || !tb || !ty) throw new Error("the sample needs areas M, R and Y");
+    const [p, q] = [ta.id, tb.id].sort() as [string, string];
+    const map: MapReply = {
+      ...sampleMap,
+      sections: sampleMap.sections.map((s) => (s.code === "Y" ? { ...s, us_only: true } : s)),
+      things: [ta, tb, ty],
+      ties: [
+        { a: p, b: q, n: 3 },
+        { a: [ta.id, ty.id].sort()[0] as string, b: [ta.id, ty.id].sort()[1] as string, n: 5 },
+      ],
+      rest_ties: [
+        { a: ta.id, section_code: b.code, n: 2 }, // seen: both areas are theirs
+        { a: ta.id, section_code: "Y", n: 7 }, // hidden end
+        { a: ty.id, section_code: a.code, n: 11 }, // hidden listed end
+        { a: `rest:${a.code}`, section_code: b.code, n: 4 }, // seen
+        { a: `rest:${a.code}`, section_code: "Y", n: 13 }, // hidden end
+      ],
+    };
+    const theirs = forView(map, "their");
+    expect(theirs.rest_ties?.map((t) => t.n)).toEqual([2, 4]);
+    expect(theirs.total.ties).toBe(3 + 2 + 4);
+  });
 });
 
 describe("the health line", () => {
