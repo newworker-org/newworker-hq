@@ -95,8 +95,8 @@ describe("what the count readout is made of", () => {
   });
 
   it("counts are the same text on every place of the scope", async () => {
-    open("/teams", signedIn);
-    await headingIs("Ekipler");
+    open("/live", signedIn);
+    await headingIs("Geçmiş");
     await waitFor(() => expect(screen.getByText("bilgi", { exact: false })).toBeTruthy());
     expect(line()).toMatch(/^[\d.]+ bilgi/);
   });

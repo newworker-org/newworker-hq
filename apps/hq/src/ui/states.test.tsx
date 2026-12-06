@@ -29,13 +29,13 @@ describe("the nine other states, each one small shared part", () => {
     expect(screen.getByRole("status").textContent).toBe("Yükleniyor.");
   });
 
-  it("3 working: what runs, the cost so far, and Durdur with its key", async () => {
+  it("3 working: what runs, the cost so far, and Durdur with no key (no key does it)", async () => {
     const stop = vi.fn();
     render(<Working what="Okunuyor: Örnek rapor" cost="$0.12" onStop={stop} />);
     expect(screen.getByText("Okunuyor: Örnek rapor")).toBeTruthy();
     expect(screen.getByText("Şu ana kadar $0.12")).toBeTruthy();
     const button = screen.getByRole("button", { name: /DURDUR/ });
-    expect(button.querySelector("[role=tooltip]")?.textContent).toBe("Durdur  .");
+    expect(button.querySelector("[role=tooltip]")?.textContent).toBe("Durdur");
     await userEvent.click(button);
     expect(stop).toHaveBeenCalled();
   });

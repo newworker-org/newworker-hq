@@ -122,7 +122,7 @@ describe("one Brain", () => {
       within(screen.getByRole("navigation", { name: "Yerler" }))
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Harita", "Geçmiş"]);
+    ).toEqual(["Bugün", "Beyinler", "Harita"]);
     // The sections are the Map's areas now: the groups panel lists them (map/view.test.tsx).
     expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
     // Inside a Brain the row of places is the Brain's, and it marks Harita.
@@ -138,15 +138,15 @@ describe("one Brain", () => {
       ...signedIn,
       "GET /api/brains/ornek-yok": [404, { error: "not_found" }],
     });
-    await headingIs("Bulunamadı");
-    const back = within(screen.getByRole("main")).getByRole("link", { name: "TÜM BEYİNLER" });
-    expect(back.getAttribute("href")).toBe("/brains");
+    await headingIs("Sayfa bulunamadı");
+    const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+    expect(back.getAttribute("href")).toBe("/today");
     expect(back.getAttribute("aria-current")).toBeNull();
   });
 
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
-    await headingIs("Bulunamadı");
+    await headingIs("Sayfa bulunamadı");
     // Only what the frame asks on every page: who is there, and the strip's feed. Nothing about a
     // Brain.
     expect(calls.map((c) => c.call).sort()).toEqual([

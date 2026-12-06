@@ -309,8 +309,8 @@ describe("the source", () => {
     expect(linesWith(/(?<![\w-])(fill|bg|text|border|outline)-yellow/, shipped)).toEqual([
       "ask/Working.tsx:232",
       "frame/BrainBar.tsx:21",
-      "frame/Picker.tsx:208",
-      "shell/FrameRail.tsx:109",
+      "frame/Picker.tsx:212",
+      "shell/FrameRail.tsx:111",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

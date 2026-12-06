@@ -1,7 +1,9 @@
-// Ekipler and Kurallar: places in the top bar whose pages come in a later set. A quiet page says so.
+// Ekipler, Kurallar and a Brain's Geçmiş: places whose pages come in a later set. Until frame/built.ts turns one
+// on, its address is the not-found page; once on, a quiet page says so.
 // Bugün has its page (waiting/Bekleyen.tsx): in a customer's Brain it is the Onlar tab Bugün.
 
 import { useParams } from "@tanstack/react-router";
+import { BUILT } from "../frame/built.js";
 import { BRAIN_PLACES, type BrainPlaceKey, PLACE_NAME } from "../frame/scope.js";
 import { H1, useTitle } from "../ui/bits.js";
 import { Bekleyen } from "../waiting/Bekleyen.js";
@@ -19,13 +21,16 @@ export function Soon({ name }: { name: string }) {
   );
 }
 
-export const Teams = () => <Soon name="Ekipler" />;
-export const Rules = () => <Soon name="Kurallar" />;
+// A place that is not built has no address either: it is the not-found page, until BUILT turns it on.
+export const Teams = () => (BUILT.teams ? <Soon name="Ekipler" /> : <NotFound />);
+export const Rules = () => (BUILT.rules ? <Soon name="Kurallar" /> : <NotFound />);
 
 /** A tab of one Brain that has no page yet: /brains/<slug>/<today | teams | live | rules>. */
 export function BrainSoon() {
   const { slug, tab } = useParams({ from: "/brains/$slug/$tab" });
   if (!(BRAIN_PLACES as readonly string[]).includes(tab)) return <NotFound />;
   if (tab === "today") return <Bekleyen key={slug} brain={slug} />;
+  const built = { teams: BUILT.teams, rules: BUILT.rules, live: BUILT.brainHistory };
+  if (!built[tab as "teams" | "rules" | "live"]) return <NotFound />;
   return <Soon name={PLACE_NAME[tab as BrainPlaceKey]} />;
 }

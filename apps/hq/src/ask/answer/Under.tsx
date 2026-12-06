@@ -135,7 +135,7 @@ export function Actions({
       >
         <Menu.Trigger aria-label="Daha fazla" className={`${act} tracking-[0.1em]`}>
           <span aria-hidden="true">…</span>
-          <Tip name="Daha fazla" keys="w" align="left" above />
+          <Tip name="Daha fazla" align="left" above />
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-30">

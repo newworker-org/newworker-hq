@@ -103,7 +103,7 @@ describe("one answer, top to bottom (ask.md section 3)", () => {
     expect(panel.getAllByText("Örnek sözleşme.pdf").length).toBeGreaterThan(0);
     // Kopyala, Sakla and "…": names on screen, the key on hover. No control that does nothing.
     const tips = Array.from(side().querySelectorAll("[role=tooltip]")).map((t) => t.textContent);
-    expect(tips).toEqual(expect.arrayContaining(["Sakla  k", "Kopyala  c", "Daha fazla  w"]));
+    expect(tips).toEqual(expect.arrayContaining(["Sakla  k", "Kopyala  c", "Daha fazla"]));
     expect(panel.getAllByRole("button", { name: "Sakla" }).length).toBeGreaterThan(0);
     expect(panel.queryByRole("button", { name: /Düzelt|Daha derin/ })).toBeNull();
   });

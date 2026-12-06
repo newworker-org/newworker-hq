@@ -34,6 +34,8 @@ type Keyboard = {
   gitButton: RefObject<HTMLButtonElement | null>;
   /** Screens hand over what a verb does. Returns the way to take it back. */
   handle(verb: string, run: Handler): () => void;
+  /** The verbs a screen has given a handler right now (read when asked; never state). */
+  handledNow(): ReadonlySet<string>;
   /** A pinned block says how to let go of it. Esc lets go of the newest pin first. */
   pin(letGo: Handler): () => void;
 };
@@ -180,6 +182,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         };
       },
       gitButton,
+      handledNow: () => new Set(handlers.current.keys()),
       handle: (verb, run) => {
         handlers.current.set(verb, run);
         return () => {

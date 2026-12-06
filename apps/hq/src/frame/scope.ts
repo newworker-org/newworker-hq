@@ -1,11 +1,14 @@
 // Where the person is, for the bar (B1a): the scope, and the tabs that scope has.
-//   newworker        our own Brain and everything of ours: Bugün, Beyinler, Harita, Ekipler, Geçmiş, Kurallar
-//                    (Bugün has no page yet and says what will be there; "/" and the mark are Harita)
-//   a customer, Biz  Harita, Ekipler, Geçmiş, Kurallar
-//   a customer, Onlar  Bugün, Beyin, Ekipler, Geçmiş, Kurallar ("Beyin" is the Map)
-//   a public Brain   Harita, Geçmiş
-// A tab with no page yet opens the "soon" place at its own address, never a dead link.
+//   newworker        our own Brain and everything of ours: Bugün, Beyinler, Harita, then Ekipler, Geçmiş, Kurallar
+//                    ("/" Harita, and the mark, open Bugün)
+//   a customer, Biz  Bugün, Beyinler, Harita, then Ekipler, a Brain's Geçmiş, Kurallar
+//   a customer, Onlar  Bugün, Beyin, then Ekipler, Geçmiş, Kurallar ("Beyin" is the Map)
+//   a public Brain   Bugün, Beyinler, Harita, then Ekipler, a Brain's Geçmiş, Kurallar
+// Ekipler, Kurallar and a Brain's Geçmiş have no page yet: they are drawn only once frame/built.ts says
+// the place is built (the routes stay, so a typed address still answers; nothing links to them).
+// Our own Geçmiş (/live) is built and stays.
 
+import { BUILT } from "./built.js";
 import type { FrameKind } from "./kind.js";
 
 export type View = "our" | "their";
@@ -35,40 +38,39 @@ export function scopeSlug(path: string, ownSlug: string | null | undefined): str
   return slug && slug !== ownSlug ? slug : null;
 }
 
-/** The tabs of a scope. "view" matters only for a customer's Brain. */
-export function tabsFor(scope: Scope, view: View): Tab[] {
+/** The tabs of a scope. "view" matters only for a customer's Brain. A place not built is left out. */
+export function tabsFor(scope: Scope, view: View, built: typeof BUILT = BUILT): Tab[] {
   if (scope.type === "newworker") {
     return [
       { name: "Bugün", to: "/today" },
       { name: "Beyinler", to: "/brains" },
       { name: "Harita", to: "/map" },
-      { name: "Ekipler", to: "/teams" },
+      ...(built.teams ? [{ name: "Ekipler", to: "/teams" }] : []),
       { name: "Geçmiş", to: "/live" },
-      { name: "Kurallar", to: "/rules" },
+      ...(built.rules ? [{ name: "Kurallar", to: "/rules" }] : []),
     ];
   }
   const at = (key: BrainPlaceKey) => `/brains/${scope.slug}/${key}`;
   const map = `/brains/${scope.slug}`;
-  if (scope.kind === "public") {
-    return [
-      { name: "Harita", to: map },
-      { name: "Geçmiş", to: at("live") },
-    ];
-  }
+  const history = built.brainHistory ? [{ name: "Geçmiş", to: at("live") }] : [];
+  const teams = built.teams ? [{ name: "Ekipler", to: at("teams") }] : [];
+  const rules = built.rules ? [{ name: "Kurallar", to: at("rules") }] : [];
   if (view === "their") {
     return [
       { name: "Bugün", to: at("today") },
       { name: "Beyin", to: map },
-      { name: "Ekipler", to: at("teams") },
-      { name: "Geçmiş", to: at("live") },
-      { name: "Kurallar", to: at("rules") },
+      ...teams,
+      ...history,
+      ...rules,
     ];
   }
   return [
+    { name: "Bugün", to: "/today" },
+    { name: "Beyinler", to: "/brains" },
     { name: "Harita", to: map },
-    { name: "Ekipler", to: at("teams") },
-    { name: "Geçmiş", to: at("live") },
-    { name: "Kurallar", to: at("rules") },
+    ...teams,
+    ...history,
+    ...rules,
   ];
 }
 

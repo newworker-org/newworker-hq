@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { BUILT } from "../frame/built.js";
 import { sampleMap } from "../map/sample.js";
 import * as sample from "../test/fixtures.js";
 import {
@@ -153,8 +154,6 @@ describe("the frame", () => {
     ["/brains", "Beyinler", "Beyinler · HQ", "Beyinler"],
     ["/brains/", "Beyinler", "Beyinler · HQ", "Beyinler"],
     ["/live", "Geçmiş", "Geçmiş · HQ", "Geçmiş"],
-    ["/teams", "Ekipler", "Ekipler · HQ", "Ekipler"],
-    ["/rules", "Kurallar", "Kurallar · HQ", "Kurallar"],
   ] as const;
 
   it.each(places)(
@@ -170,17 +169,15 @@ describe("the frame", () => {
         .getAllByRole("link")
         .filter((a) => a.getAttribute("aria-current") === "page");
       expect(marked.map((a) => a.textContent || a.getAttribute("aria-label"))).toContain(name);
-      // The mark leads home, and is the current place only on Home.
+      // The mark leads to Bugün, and is the current place only there.
       const mark = bar.getByRole("link", { name: "HQ, ana sayfa" });
-      expect(mark.getAttribute("aria-current") === "page").toBe(
-        address.startsWith("/?") || address === "/",
-      );
+      expect(mark.getAttribute("aria-current") === "page").toBe(address === "/today");
       expect(screen.getByRole("main")).toBeTruthy();
       expect(document.title).toBe(tab);
     },
   );
 
-  it("the bar's row of places is newworker's six, at 44 px; search and the person on the right", async () => {
+  it("the bar's row of places is newworker's four (Ekipler and Kurallar are not built), at 44 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.firstElementChild?.className).toContain("h-bar");
@@ -189,9 +186,7 @@ describe("the frame", () => {
       ["Bugün", "/today"],
       ["Beyinler", "/brains"],
       ["Harita", "/map"],
-      ["Ekipler", "/teams"],
       ["Geçmiş", "/live"],
-      ["Kurallar", "/rules"],
     ]);
     // No ask field, no Sor and no key button in the top bar: search (Git) and the account mark.
     expect(within(banner).queryByRole("textbox")).toBeNull();
@@ -200,25 +195,45 @@ describe("the frame", () => {
     expect(within(banner).getByRole("button", { name: "Örnek Kişi" })).toBeTruthy();
   });
 
+  it.each(["/teams", "/rules"])(
+    "%s is not built: the not-found page in Turkish, a link to Bugün, no tab",
+    async (address) => {
+      open(address);
+      await headingIs("Sayfa bulunamadı");
+      expect(document.title).toBe("Sayfa bulunamadı · HQ");
+      expect(screen.queryByText(/sonraki sette/)).toBeNull();
+      const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+      expect(back.getAttribute("href")).toBe("/today");
+    },
+  );
+
   it.each([
-    ["/teams", "Ekipler"],
-    ["/rules", "Kurallar"],
-  ])("%s is a quiet page until its set comes", async (address, name) => {
-    open(address);
-    await headingIs(name);
-    expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
-  });
+    ["/teams", "teams", "Ekipler"],
+    ["/rules", "rules", "Kurallar"],
+  ] as const)(
+    "%s works again when the list turns it on: heading, title, the sentence",
+    async (address, flag, name) => {
+      BUILT[flag] = true;
+      onTestFinished(() => {
+        BUILT[flag] = false;
+      });
+      open(address);
+      await headingIs(name);
+      expect(document.title).toBe(`${name} · HQ`);
+      expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
+    },
+  );
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(
     "%s is no place: not found, no current mark, a way back",
     async (address) => {
       open(address);
-      await headingIs("Bulunamadı");
-      expect(document.title).toBe("Bulunamadı · HQ");
+      await headingIs("Sayfa bulunamadı");
+      expect(document.title).toBe("Sayfa bulunamadı · HQ");
       const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
       expect(marked).toEqual([]);
-      const back = within(screen.getByRole("main")).getByRole("link", { name: "TÜM BEYİNLER" });
-      expect(back.getAttribute("href")).toBe("/brains");
+      const back = within(screen.getByRole("main")).getByRole("link", { name: "Bugün" });
+      expect(back.getAttribute("href")).toBe("/today");
     },
   );
 
@@ -226,7 +241,7 @@ describe("the frame", () => {
     "%s is no place any more",
     async (address) => {
       open(address);
-      await headingIs("Bulunamadı");
+      await headingIs("Sayfa bulunamadı");
     },
   );
 
