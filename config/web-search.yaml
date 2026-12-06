@@ -23,11 +23,9 @@ never_hosts:
 
 # Prices are written with their date and the page they were read on. A new price is a new date, never an edit from memory.
 claude:
-  # The job whose route (config/models.yaml) names the model. A job "search" is planned, but
-  # ROUTING_JOBS in packages/contracts has no such job yet, so the small model's route "read" is used
-  # until the coordinator adds it. Then this one line changes. A job that is not in the routing table
-  # fails when this file is read.
-  job: read
+  # The job whose route (config/models.yaml) names the model. "search" is a routing job since contract PR 2
+  # (ROUTING_JOBS in packages/contracts). A job that is not in the routing table fails when this file is read.
+  job: search
   # The tool the model runs at the provider. The plain one: no code execution needed.
   tool: web_search_20250305
   # The model only has to run the search once and say "ok". Its words are never kept.

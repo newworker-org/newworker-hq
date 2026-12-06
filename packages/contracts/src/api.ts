@@ -2,23 +2,54 @@
 // The page that explains them is docs/contracts/api.md. Change both together.
 
 import { z } from "zod";
-import { brain, person, reportBody, runStep, section } from "./tables.js";
+import { brain, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
+  CHANGE_LINE_ACTIONS,
+  CHANGE_LINE_STATES,
+  CHANGE_SET_EXAMPLES,
+  CHANGE_SET_KINDS,
+  CHANGE_SET_MAX_LINES,
+  CHANGE_SET_PAGE_LINES,
+  CHANGE_SET_STATES,
   CLAIM_KINDS,
   CLAIM_STATES,
   CLAIM_TRUST,
+  CLASH_DECISIONS,
+  CLASH_GROUP_STATES,
+  DECISIONS_OF,
+  FILE_FILTERS,
   FLAG_REASONS,
+  GOLD_CASE_STATES,
+  GRADE_SCORES,
+  GRADE_WHY_MAX,
   MARK_KINDS,
+  MAX_FILE_BYTES,
   OUTPUT_STATES,
+  PHASE_GATE_ITEMS,
+  PHASE_NOTE_MAX,
   PHASES,
   QUEUE_ITEM_KINDS,
+  type QueueItemKind,
+  R2_PARTS_MAX,
+  REASON_CODES,
   RECORD_KINDS,
   RECORD_STATES,
+  REJECT_REASONS,
   REPORT_SCOPES,
+  RUBRIC_ITEMS_MAX,
+  RUBRIC_ITEMS_MIN,
+  RUBRIC_SAYS_MAX,
+  RUBRIC_WEIGHT_MAX,
+  SEEN_MAX_HASHES,
+  SORT_REASONS,
+  TALLY_KEY,
+  TALLY_ROWS_MAX,
   TASK_KINDS,
   TASK_STATES,
   THING_KINDS,
+  UPLOAD_PART_BYTES,
+  UPLOAD_STATES,
   WORKER_CARD_STATUSES,
 } from "./values.js";
 
@@ -44,6 +75,14 @@ export const API_ERROR_CODES = [
   "locked",
   "already_decided",
   "brain_archived",
+  // Phase 5 (contract PR 2, migrations 0019 to 0023)
+  "never_load",
+  "upload_closed",
+  "parts_missing",
+  "too_late",
+  // Fixes after the review of 6 Dec: a part with no Content-Length (411); a stored company card that fails its schema (409).
+  "length_required",
+  "card_unreadable",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -122,8 +161,11 @@ export const newBrainReply = z.object({ brain: brainCard });
  * because a step can be written late (see docs/contracts/events.md).
  */
 export const liveStep = runStep
-  .omit({ message: true, at: true, cost_usd: true, seq: true, call_id: true })
+  .omit({ message: true, at: true, cost_usd: true, seq: true, call_id: true, reason: true })
   .extend({
+    // Contract PR 2 (0019): the code the screens show for a stop (Sorunlar). Optional: the service sends it from the job that
+    // next touches live.ts (B1b), so a step without it still parses.
+    reason: z.enum(REASON_CODES).nullable().optional(),
     seq: z.number().int().positive(),
     at: moment,
     cost_usd: z.number().nonnegative(),
@@ -435,6 +477,8 @@ export const uploadFields = z.object({
   /** The file's own modification time, in milliseconds since 1970: it feeds record.file_date. */
   last_modified: z.number().int().nonnegative(),
   doc_kind: z.literal("transcript").optional(),
+  /** Contract PR 2 (0023): this file is a new version of that record. After it is read, the Reader proposes a `replace_file` set. */
+  replaces: id.optional(),
 });
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const uploadReply = z.union([
@@ -449,8 +493,18 @@ export const fileLine = z.object({
   doc_kind: z.string().nullable(),
   claims: count,
   needs_you: z.boolean(),
+  // Contract PR 2 (0022). Optional: a reply of PR 135 still parses.
+  /** The upload of this file, when it has one (a drop made before F1 has none). */
+  upload_id: id.optional(),
+  /** A REASON_CODES code: the upload's when it was refused, else the record's `meta.reason`. */
+  reason: z.enum(REASON_CODES).optional(),
+  /** One line on what the file holds, written after it is read. */
+  summary: z.string().max(240).optional(),
+  bytes: z.number().int().min(0).optional(),
+  pages: z.number().int().min(0).optional(),
 });
-export const filesReply = z.object({ files: z.array(fileLine) });
+/** `next` is the cursor of the next page of lines, or left out on the last page. */
+export const filesReply = z.object({ files: z.array(fileLine), next: z.string().optional() });
 
 // C3. The sheets behind a dot.
 const claimRef = z.object({
@@ -524,6 +578,8 @@ export const claimSheet = z.object({
       .object({
         id,
         page: z.number().int().nullable(),
+        /** Contract PR 2 (0022): the last page a passage that runs onto later pages reaches. */
+        page_last: z.number().int().nullable().optional(),
         body: z.string(),
         context: z.string().nullable(),
       })
@@ -543,7 +599,14 @@ export const recordSheet = z.object({
     path: z.string().nullable(),
     doc_date: day.nullable(),
     claims: z.array(claimRef),
-    pages: z.array(z.object({ page: z.number().int().nullable(), text: z.string() })),
+    pages: z.array(
+      z.object({
+        page: z.number().int().nullable(),
+        /** Contract PR 2 (0022): the last page of a passage that runs onto later pages. */
+        page_last: z.number().int().nullable().optional(),
+        text: z.string(),
+      }),
+    ),
   }),
 });
 /** POST claims/:id/replace. */
@@ -627,6 +690,8 @@ export const traceStep = z.object({
   claims: count,
   cost_usd: money,
   at: moment,
+  // Contract PR 2 (0019): the code of a stop. Optional: B1b's trace job sends it.
+  reason: z.enum(REASON_CODES).nullable().optional(),
 });
 export const taskTrace = z.object({
   task: z.object({
@@ -637,6 +702,15 @@ export const taskTrace = z.object({
     handover: z.string().nullable(),
     brain: z.object({ slug, name: z.string() }).nullable(),
     steps: z.array(traceStep),
+    /** Contract PR 2 (0023): the grade of a final output, sent by T7. */
+    grade: z
+      .object({
+        total: z.number().min(0).max(1),
+        passed: z.boolean(),
+        scores: z.array(z.unknown()),
+      })
+      .nullable()
+      .optional(),
   }),
 });
 export const teamMessageView = z.object({
@@ -678,6 +752,9 @@ export const analysisWeek = z.object({
   well: count,
   stops: z.array(z.object({ station: z.string(), reason: z.string(), n: count })),
   cost_usd: money,
+  /** Contract PR 2 (0023): final outputs graded that week, and how many passed. Sent by T7. */
+  graded: count.optional(),
+  passed: count.optional(),
 });
 export const analysisReply = z.object({ weeks: z.array(analysisWeek) });
 export const ANALYSIS_WEEKS_MAX = 52;
@@ -701,17 +778,111 @@ export const queueLine = z.object({
         "brain_type",
         "worker_card",
         "thing_match",
+        // Contract PR 2: a clash group (part 3) and a change set (part 6).
+        "clash_group",
+        "change_set",
       ]),
       id: z.string(),
     })
     .nullable(),
+  // Contract PR 2 (part 3): the clash group a clash item belongs to. Optional: B8 sends it.
+  group_id: id.nullable().optional(),
 });
-export const queueReply = z.object({ items: z.array(queueLine), next: moment.nullable() });
+export const queueReply = z.object({
+  items: z.array(queueLine),
+  next: moment.nullable(),
+  /** Contract PR 2: the id of the last item, so a page never skips items that share a millisecond. Send it back as `before_id`. */
+  next_id: id.nullable().optional(),
+});
+/** Every decision word a kind of item takes (DECISIONS_OF): approve, dismiss, keep_old, take_new, both_true, right, wrong. */
+export const DECISION_WORDS = [
+  ...new Set(Object.values(DECISIONS_OF).flatMap((words) => words as readonly string[])),
+] as [string, ...string[]];
+/**
+ * The body of the decide call, before the kind of the item is known. Contract PR 2 adds `reason` (REJECT_REASONS, optional
+ * here). `decideBodyFor` holds the rules that depend on the kind: the decisions it takes, and when a reason is needed.
+ */
 export const decideBody = z.object({
-  decision: z.enum(["approve", "dismiss"]),
+  decision: z.enum(DECISION_WORDS),
+  reason: z.enum(REJECT_REASONS).optional(),
   note: z.string().trim().max(2000).optional(),
+  /**
+   * Contract PR 2 (0023). What the worker should have written, on `dismiss` of a waiting fact or `wrong` on a spot check: it makes a
+   * gold case for the fact's worker in the same piece of work. Left out: the case says it should have written nothing.
+   */
+  fix: z
+    .object({
+      body: z.string().trim().min(1).max(4000),
+      short: z.string().trim().min(1).max(48).optional(),
+    })
+    .optional(),
 });
+/**
+ * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
+ * Sorter's item), the only `approve` item whose "dismiss" rejects a fact and so needs a reason. A decision the kind does not
+ * take, a reason that is missing where it is needed, and a reason where none belongs are all refused (`400 bad_request`).
+ */
+export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
+  decideBody.superRefine((body, ctx) => {
+    const takes = DECISIONS_OF[kind] as readonly string[];
+    if (!takes.includes(body.decision)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["decision"],
+        message: `a ${kind} item does not take ${body.decision}`,
+      });
+      return;
+    }
+    const needs =
+      (kind === "score" && body.decision === "wrong") || (fact && body.decision === "dismiss");
+    if (needs && body.reason === undefined) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is needed" });
+    }
+    if (!needs && body.reason !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is not taken here" });
+    }
+    if (!needs && body.fix !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["fix"], message: "a fix is not taken here" });
+    }
+  });
 export const decideReply = z.object({ item: queueLine });
+
+/**
+ * Contract PR 2 (B3). What the Sorter keeps in `queue_item.payload` (data.md, "The Sorter's queue items"): ids and fixed
+ * codes only, never a fact's words. A waiting fact's item (kind `clash` when "clash" is among the reasons, else `approve`).
+ */
+export const sortItemPayload = z.object({
+  claim_id: id,
+  record_id: id,
+  task_id: id,
+  reasons: z
+    .array(z.enum(SORT_REASONS))
+    .min(1)
+    .max(SORT_REASONS.length)
+    .refine((r) => new Set(r).size === r.length, { message: "a reason once" }),
+  /** The older facts it clashes with, at most 5. */
+  other_claim_ids: z.array(id).max(5),
+  /** The area (section) code of the fact. */
+  area: z.string().min(1).max(8),
+});
+/** A spot check (kind `score`): a live fact a person looks at, picked by the Sorter. */
+export const spotCheckPayload = z.object({
+  claim_id: id,
+  record_id: id,
+  batch_id: id,
+  task_id: id,
+  area: z.string().min(1).max(8),
+});
+
+/**
+ * Counts kept by the database (contract PR 2, part 4). A summary of a batch is its `tally_sum` rows, read in one keyed
+ * statement: at most TALLY_ROWS_MAX rows, whatever the drop's size. A Brain's read has no fixed cap (see TALLY_ROWS_MAX).
+ * A key not listed is zero.
+ */
+export const tallyKey = z.string().regex(TALLY_KEY).max(80);
+export const tallyRow = z.object({ key: tallyKey, n: z.number().int().min(0) });
+/** The rows of one batch. */
+export const tallyRows = z.array(tallyRow).max(TALLY_ROWS_MAX);
 
 // C8. Toplantı.
 export const meetingBody = z.object({
@@ -778,3 +949,398 @@ export const prospectPage = z.object({
 
 // C12. Archive a Brain.
 export const archiveReply = z.object({ brain: brainCard });
+
+// ---------- Phase 5: contract PR 2 (migrations 0019 to 0023) ----------
+// docs/contracts/api.md, "Phase 5: contract PR 2". A list read has a limit and a key, never an offset.
+
+/** A page size: a whole number from 1 to `max`, as a query string gives it. */
+const pageSize = (max: number, standard = max) =>
+  z.coerce.number().int().min(1).max(max).default(standard);
+/** A cursor is text the screen only sends back and never reads. */
+export const OPAQUE_CURSOR = /^[A-Za-z0-9_.~-]{1,200}$/;
+const cursor = z.string().regex(OPAQUE_CURSOR);
+
+// Bekleyen (C7) as the query: the open items, newest first by created_at then id.
+export const queueQuery = z.object({
+  state: z.literal("open").default("open"),
+  brain: slug.optional(),
+  kind: z.enum(QUEUE_ITEM_KINDS).optional(),
+  before: moment.optional(),
+  /** The key is (created_at, id): with `before`, the page starts after the item with this id at that moment. */
+  before_id: id.optional(),
+  limit: pageSize(50),
+});
+
+// Sırada: tasks waiting for their turn, next first (wake_at, then id).
+export const TASK_WAIT_STATES = ["queued", "waiting"] as const;
+export const tasksQuery = z.object({
+  state: z.enum(TASK_WAIT_STATES),
+  brain: slug.optional(),
+  after: cursor.optional(),
+  limit: pageSize(50),
+});
+export const tasksReply = z.object({ tasks: z.array(taskLine), next: cursor.nullable() });
+
+// Phases. Ids only: the screen keeps its words.
+const phaseItemId = z.enum(PHASE_GATE_ITEMS.map((i) => i.id) as [string, ...string[]]);
+const handItemId = z.enum(
+  PHASE_GATE_ITEMS.filter((i) => !i.auto).map((i) => i.id) as [string, ...string[]],
+);
+const phaseNote = z.string().trim().min(1).max(PHASE_NOTE_MAX);
+/** A system tick says which fact or row it saw. */
+export const phaseSource = z.object({
+  code: z.string().min(1).max(60),
+  id: z.string().min(1).max(100),
+});
+export const phaseItem = z.object({
+  id: phaseItemId,
+  auto: z.boolean(),
+  exam: z.boolean(),
+  /** The latest tick (an untick clears it). `by` is null when the system ticked it. */
+  tick: z.object({ by: who.nullable(), at: moment, source: phaseSource.nullable() }).nullable(),
+});
+export const phaseMove = z.object({
+  id,
+  at: moment,
+  from: phase,
+  to: phase,
+  /** The items of every gate the move crossed that had no tick. */
+  missing: z.array(phaseItemId),
+  by: who.nullable(),
+  note: z.string().nullable(),
+});
+/** GET phase: the current phase's gate with its latest ticks, and the newest 20 moves. Our own Brain answers 404. */
+export const PHASE_MOVES_SHOWN = 20;
+export const phaseReply = z.object({
+  phase,
+  items: z.array(phaseItem),
+  moves: z.array(phaseMove).max(PHASE_MOVES_SHOWN),
+});
+/** POST phase/ticks. Only an item with `auto: false` takes a hand tick. */
+export const tickBody = z.object({ item: handItemId, on: z.boolean(), note: phaseNote.optional() });
+export const tickReply = z.object({ item: phaseItem });
+/** POST phase/move. "The same phase" is the service's refusal: it knows the current one. */
+export const moveBody = z.object({ to: phase, note: phaseNote.optional() });
+export const moveReply = z.object({ phase, missing: z.array(phaseItemId) });
+export type PhaseItem = z.infer<typeof phaseItem>;
+export type PhaseMove = z.infer<typeof phaseMove>;
+
+// ---------- Groups (part 3) ----------
+export const GROUP_SOURCES = ["core", "pack", "own"] as const;
+/** The most groups a Brain's list holds. The screen shows 8 and puts the rest under Diğer; a group shows from 3 things. */
+export const GROUPS_MAX = 50;
+export const groupLine = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  plural: z.string().min(1),
+  area: z.string().min(1),
+  source: z.enum(GROUP_SOURCES),
+  things: count,
+  claims: count,
+});
+/** GET groups: the Brain's types that have at least one thing, most facts first, then most things. Counts come from `tally`. */
+export const groupsReply = z.object({ groups: z.array(groupLine).max(GROUPS_MAX) });
+export const groupThingsQuery = z.object({ after: cursor.optional(), limit: pageSize(100) });
+export const groupThingLine = z.object({ id, name: z.string(), claims: count });
+export const groupThingsReply = z.object({
+  things: z.array(groupThingLine),
+  next: cursor.nullable(),
+});
+
+// ---------- Clash groups (part 3) ----------
+export const CLASH_GROUP_ITEMS_SHOWN = 10;
+export const clashGroupView = z.object({
+  id,
+  records: z.tuple([z.object({ id, title: z.string() }), z.object({ id, title: z.string() })]),
+  state: z.enum(CLASH_GROUP_STATES),
+  decision: z.enum(CLASH_DECISIONS).nullable(),
+  /** How many of its items are still open. */
+  open: count,
+  created_at: moment,
+});
+/** GET clash-groups/:id: the group and its first 10 items (queue lines). */
+export const clashGroupReply = z.object({
+  group: clashGroupView,
+  items: z.array(queueLine).max(CLASH_GROUP_ITEMS_SHOWN),
+});
+export const clashItemsQuery = z.object({ after: cursor.optional(), limit: pageSize(100) });
+export const clashItemsReply = z.object({ items: z.array(queueLine), next: cursor.nullable() });
+export const CLASH_EXCEPT_MAX = 100;
+/** POST clash-groups/:id/decide. `except` are items to leave open, each decided on its own later. */
+export const clashDecideBody = z.object({
+  decision: z.enum(CLASH_DECISIONS),
+  note: z.string().trim().max(2000).optional(),
+  except: z.array(id).max(CLASH_EXCEPT_MAX).optional(),
+});
+export const clashDecideReply = z.object({
+  group: clashGroupView,
+  /** The items this call decided. */
+  closed: count,
+});
+
+// Drops and uploads (contract PR 2, part 5; migration 0022). docs/contracts/api.md, "Drops and uploads".
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+/** The spans of personal data in one passage: `[{ kind, start, end }]`, offsets into the passage's `body`. */
+export const piiSpans = z.array(piiSpan).max(500);
+
+/** A drop. The screen makes `id` (it is the `batch_id` of the files). */
+export const batchView = z.object({
+  id,
+  hint: z.string().nullable(),
+  files: count.nullable(),
+  bytes: count.nullable(),
+  pages: count.nullable(),
+  made_at: moment,
+});
+/** POST batches. `hint` ("Bu yükleme ne?") is a hint for the Sorter, never an instruction. The estimates come from the preflight. */
+export const batchBody = z.object({
+  batch_id: id,
+  hint: z.string().trim().max(200).optional(),
+  files: count.optional(),
+  bytes: count.optional(),
+  pages: count.optional(),
+});
+/** `201`, or `200` when the batch exists. */
+export const batchReply = z.object({ batch: batchView });
+/** GET batches: the Brain's drops, newest first. */
+export const batchesQuery = z.object({ before: moment.optional(), limit: pageSize(50, 20) });
+export const batchesReply = z.object({ batches: z.array(batchView) });
+/**
+ * GET batches/:id. `counts` is the batch's `tally_sum` rows, never a count of the batch's rows; there are at most
+ * TALLY_ROWS_MAX of them (about 80 today). `settled` is true when every file of the batch is at rest. `summary` is the newest report of scope `batch`, or null.
+ */
+export const batchRead = z.object({
+  batch: batchView,
+  settled: z.boolean(),
+  counts: z.record(tallyKey, count),
+  summary: reportView.nullable(),
+});
+
+/** GET files?batch=&after=&limit=&filter=: the lines of a drop, bounded. */
+export const FILES_LIMIT_MAX = 500;
+export const filesQuery = z.object({
+  batch: id,
+  after: cursor.optional(),
+  limit: pageSize(FILES_LIMIT_MAX),
+  filter: z.enum(FILE_FILTERS).default("all"),
+});
+
+/** POST files/seen: which of these files the Brain already has. */
+export const seenBody = z.object({ sha256: z.array(sha256Hex).min(1).max(SEEN_MAX_HASHES) });
+export const seenReply = z.object({
+  seen: z.array(z.object({ sha256: sha256Hex, record_id: id })),
+});
+
+/** One file of a drop that is sent in parts. `done` lists the parts R2 has taken, for a resume. */
+export const uploadView = z.object({
+  id,
+  batch_id: id,
+  name: z.string(),
+  bytes: count,
+  state: z.enum(UPLOAD_STATES),
+  reason: z.enum(REASON_CODES).nullable(),
+  part_bytes: count.nullable(),
+  parts: count.nullable(),
+  done: z.array(z.number().int().min(1).max(R2_PARTS_MAX)),
+  record_id: id.nullable(),
+});
+export type UploadView = z.infer<typeof uploadView>;
+/**
+ * POST uploads. A file over MAX_FILE_BYTES is answered `413 too_large` before this shape is read; the shape holds the same limit.
+ * A name has no control characters. `last_modified` is milliseconds since 1970.
+ */
+export const uploadStartBody = z.object({
+  batch_id: id,
+  name: z
+    .string()
+    .min(1)
+    .max(255)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: a name with a control character is refused
+    .regex(/^[^\u0001-\u001f\u007f]+$/),
+  path: z.string().max(1000),
+  bytes: z.number().int().min(0).max(MAX_FILE_BYTES),
+  last_modified: z.number().int().nonnegative(),
+  sha256: sha256Hex,
+  doc_kind: z.literal("transcript").optional(),
+  /** Contract PR 2 (0023): this file is a new version of that record (see `uploadFields`). */
+  replaces: id.optional(),
+});
+export const uploadStartReply = z.union([
+  z.object({ upload: uploadView }),
+  z.object({ skipped: z.literal("seen"), record_id: id }),
+]);
+/** PUT uploads/:id/parts/:n: the number of the part. The body is the raw bytes, of exactly UPLOAD_PART_BYTES except the last. */
+export const partParams = z.object({
+  n: z.coerce.number().int().min(1).max(R2_PARTS_MAX),
+});
+export const partReply = z.object({
+  n: z.number().int().min(1).max(R2_PARTS_MAX),
+  bytes: z.number().int().min(1).max(UPLOAD_PART_BYTES),
+});
+export const uploadGetReply = z.object({ upload: uploadView });
+/** POST uploads/:id/finish: `201` when the record is kept, `200` when the same file arrived meanwhile. */
+export const uploadFinishReply = z.union([
+  z.object({ id, state: z.enum(RECORD_STATES) }),
+  z.object({ skipped: z.literal("seen"), record_id: id }),
+]);
+/** 409 parts_missing: the numbers of the parts R2 has not taken, at most 100 listed. */
+export const PARTS_MISSING_LISTED = 100;
+export const partsMissing = z.object({
+  error: z.literal("parts_missing"),
+  message: z.string().optional(),
+  missing: z.array(z.number().int().min(1).max(R2_PARTS_MAX)).max(PARTS_MISSING_LISTED),
+});
+
+// Rubrics and grades (contract PR 2, part 6; migration 0023; task T7). docs/contracts/api.md, "Grades, gold cases, change sets".
+/**
+ * An optional rubric on the card of a final output (Araştırma's close, the Debriefer, the deck): the items a grader scores
+ * and the share of the weight that passes. A rubric changes with the card's version.
+ */
+export const cardRubric = z
+  .object({
+    pass: z.number().min(0).max(1),
+    items: z
+      .array(
+        z.object({
+          key: z.string().regex(/^[a-z_]{2,30}$/),
+          says: z.string().trim().min(1).max(RUBRIC_SAYS_MAX),
+          weight: z.number().int().min(1).max(RUBRIC_WEIGHT_MAX),
+        }),
+      )
+      .min(RUBRIC_ITEMS_MIN)
+      .max(RUBRIC_ITEMS_MAX),
+  })
+  .refine((r) => new Set(r.items.map((i) => i.key)).size === r.items.length, {
+    message: "a key once",
+  });
+/** What a grader writes for one item of the rubric. `score` is 0, 1 or 2. */
+export const gradeScores = z
+  .array(
+    z.object({
+      key: z.string().regex(/^[a-z_]{2,30}$/),
+      score: z.union(
+        GRADE_SCORES.map((n) => z.literal(n)) as [
+          z.ZodLiteral<0>,
+          z.ZodLiteral<1>,
+          z.ZodLiteral<2>,
+        ],
+      ),
+      why: z.string().max(GRADE_WHY_MAX),
+    }),
+  )
+  .min(RUBRIC_ITEMS_MIN)
+  .max(RUBRIC_ITEMS_MAX);
+export const gradeView = z.object({
+  id,
+  task_id: id,
+  report_id: id.nullable(),
+  output_id: id.nullable(),
+  worker: z.string(),
+  card_n: z.number().int().min(1),
+  total: z.number().min(0).max(1),
+  passed: z.boolean(),
+  scores: gradeScores,
+  created_at: moment,
+});
+/** GET grades?worker=&before=&limit=: newest first (`grade_brain`). */
+export const gradesQuery = z.object({
+  worker: z.string().min(1).max(60).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+export const gradesReply = z.object({ grades: z.array(gradeView) });
+
+// Gold cases (change 16; task T4).
+export const goldFix = z.object({
+  body: z.string().trim().min(1).max(4000),
+  short: z.string().trim().min(1).max(48).optional(),
+});
+export const goldView = z.object({
+  id,
+  worker: z.string(),
+  card_n: z.number().int().min(1),
+  queue_item_id: id,
+  claim_id: id,
+  record_id: id.nullable(),
+  passage_id: id.nullable(),
+  reason: z.enum(REJECT_REASONS),
+  /** What it should have written. Null: it should have written nothing. */
+  fix: goldFix.nullable(),
+  made_at: moment,
+  state: z.enum(GOLD_CASE_STATES),
+});
+/** GET gold?worker=&before=&limit=: newest first (`gold_case_worker`). */
+export const goldQuery = z.object({
+  worker: z.string().min(1).max(60).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+export const goldReply = z.object({ cases: z.array(goldView) });
+/** POST gold/:id/retire. A retired case stays and is no longer tested. */
+export const goldRetireReply = z.object({ case: goldView });
+
+// Change sets and file actions (change 24; task B10).
+export const changeSetView = z.object({
+  id,
+  kind: z.enum(CHANGE_SET_KINDS),
+  state: z.enum(CHANGE_SET_STATES),
+  record_id: id.nullable(),
+  new_record_id: id.nullable(),
+  lines: count,
+  made_at: moment,
+  decided_at: moment.nullable(),
+  applied_at: moment.nullable(),
+  /** Until when an undo is taken: `applied_at` plus 30 days. After it, `409 too_late`. */
+  undo_until: moment.nullable(),
+  undone_at: moment.nullable(),
+  note: z.string().nullable(),
+});
+export type ChangeSetView = z.infer<typeof changeSetView>;
+export const changeLine = z.object({
+  n: z.number().int().min(1),
+  claim_id: id,
+  action: z.enum(CHANGE_LINE_ACTIONS),
+  new_claim_id: id.nullable(),
+  before_state: z.enum(CLAIM_STATES),
+  state: z.enum(CHANGE_LINE_STATES),
+});
+/** POST changes: the person's words for the Düzeltici, and the area it may touch. The words are kept as a typed note record. */
+export const changesBody = z.object({
+  instruction: z.string().trim().min(1).max(4000),
+  area: z.string().min(1).max(8).optional(),
+});
+/** `202 { task_id }`: the task is the Düzeltici's (`taskStarted`). */
+/** GET changes?state=&before=&limit=: newest first (`change_set_brain`). */
+export const changesQuery = z.object({
+  state: z.enum(CHANGE_SET_STATES).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+export const changesReply = z.object({ sets: z.array(changeSetView) });
+/** GET changes/:id: the set, its counts by action and its first lines. */
+export const changeRead = z.object({
+  set: changeSetView,
+  by_action: z.object({ retire: count, replace: count }),
+  examples: z.array(changeLine).max(CHANGE_SET_EXAMPLES),
+});
+/** GET changes/:id/lines?after=<n>&limit=<1..200>: keyed by the line's number. */
+export const changeLinesQuery = z.object({
+  after: z.coerce.number().int().min(0).default(0),
+  limit: pageSize(200),
+});
+export const changeLinesReply = z.object({
+  lines: z.array(changeLine),
+  next: z.number().int().min(1).nullable(),
+});
+/** POST changes/:id/approve and POST changes/:id/undo: `202 { task_id }`, the task that applies or undoes the set in pages. */
+export const changeStarted = taskStarted;
+/** POST changes/:id/dismiss: `200 { set }` with the set `dismissed`. */
+export const changeDismissReply = z.object({ set: changeSetView });
+/** A set is applied and undone in pages of this many lines, each page one piece of work. */
+export const CHANGE_PAGE = CHANGE_SET_PAGE_LINES;
+/** The most lines of a fix: more are cut into more sets or refused. */
+export const CHANGE_LINES_MAX = CHANGE_SET_MAX_LINES;
+/** POST files/:id/remove: the set is applied at once, with no proposal. */
+export const removeReply = z.object({ change_set_id: id, task_id: id });
+/** POST files/:id/resort: a hint (an area code or a doc kind) for the Sorter to read the file again. */
+export const resortBody = z.object({ hint: z.string().trim().min(1).max(60) });

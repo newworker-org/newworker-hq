@@ -2,25 +2,47 @@ import { describe, expect, it } from "vitest";
 import {
   answer,
   answerFact,
+  BRAIN_TYPE_STATES,
   brain,
   brainProblems,
+  CHANGE_KINDS,
+  CLAIM_CHANGE_KINDS,
+  CLAIM_TIES,
   CLAIM_TRUST,
   CLAIM_TRUST_SHAREABLE,
   claim,
   claimProblems,
+  DECISIONS_OF,
   examMark,
   examMarkProblems,
   examQuestion,
+  FILE_CHANGE_KINDS,
   isNormalKey,
+  MAX_FILE_BYTES,
+  MAX_UPLOAD_BYTES,
+  PAGE_RANGE_PAGES,
+  PII_KINDS,
   QUEUE_ITEM_KINDS,
+  R2_PART_MIN_BYTES,
+  R2_PARTS_MAX,
+  REASON_CODES,
+  RECORD_STATES,
+  REJECT_REASONS,
+  REPORT_SCOPES,
   ROUTING_JOBS,
   RUN_STEP_VERBS,
   recordProblems,
+  SEEN_MAX_HASHES,
+  SORT_REASONS,
+  TALLY_ROWS_MAX,
   TASK_KINDS,
   THING_KINDS,
   task,
   thingMatch,
   thingMatchProblems,
+  UPLOAD_ABORT_DAYS,
+  UPLOAD_PART_BYTES,
+  UPLOAD_PARTS_AT_ONCE,
 } from "../src/index.js";
 
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
@@ -71,6 +93,7 @@ const sampleClaim = {
   words_plain: "",
   meaning: null,
   retired_at: null,
+  change_kind: null,
 };
 
 describe("row schemas", () => {
@@ -219,9 +242,10 @@ describe("claim dates and levels", () => {
 });
 
 describe("lists from the events contract", () => {
-  it("has the 19 verbs and the 12 routing jobs, each once", () => {
+  it("has the 19 verbs and the 13 routing jobs, each once", () => {
     expect(new Set(RUN_STEP_VERBS).size).toBe(19);
-    expect(new Set(ROUTING_JOBS).size).toBe(12);
+    expect(new Set(ROUTING_JOBS).size).toBe(13);
+    expect(ROUTING_JOBS).toContain("search"); // contract PR 2: the search job
   });
 
   it("has the four jobs the engine uses, and no job for the Matcher, which calls no model", () => {
@@ -423,5 +447,100 @@ describe("the engine's tables (0006)", () => {
     expect(examMarkProblems({ ...mark, marked_by: null, marked_at: null })).toHaveLength(1);
     expect(examMarkProblems({ mark: null, marked_by: null, marked_at: null })).toEqual([]);
     expect(examMark.safeParse({ ...mark, mark: "maybe" }).success).toBe(false);
+  });
+});
+
+describe("the reason codes (0019)", () => {
+  it("has no code twice, and each is small letters and underscores", () => {
+    expect(new Set(REASON_CODES).size).toBe(REASON_CODES.length);
+    for (const code of REASON_CODES) expect(code).toMatch(/^[a-z]+(_[a-z]+)*$/);
+  });
+
+  it("holds every code the record service writes when it fetches or reads a page", () => {
+    // From services/record/src/record_service: fetching/guard.py, fetching/client.py and runner.py.
+    const fetch = [
+      "robots",
+      "never_listed",
+      "refused_address",
+      "credentials_in_address",
+      "network_error",
+      "http_error",
+      "too_many_redirects",
+      "not_text_or_pdf",
+      "encoded",
+      "too_large",
+      "timeout",
+      "duplicate",
+      "no_text",
+    ];
+    for (const code of fetch) expect(REASON_CODES, code).toContain(code);
+    expect(REASON_CODES).toContain("other");
+  });
+});
+
+describe("the summary of one batch", () => {
+  it("never has more rows than TALLY_ROWS_MAX, worked out from its key space", () => {
+    const areas = 8; // the sections of a company Brain
+    const rows =
+      3 + // files, bytes, pages
+      RECORD_STATES.length + // file:<state>
+      3 + // facts, facts:live, facts:proposed
+      CLAIM_CHANGE_KINDS.length + // change:<kind>
+      areas + // area:<code>
+      3 + // spot, spot:right, spot:wrong
+      areas + // spot:area:<code>
+      6 + // upload:sent, sending, kept, seen, aborted, failed
+      REASON_CODES.length + // upload:refused:<reason>
+      1; // pii
+    expect(rows).toBeLessThanOrEqual(TALLY_ROWS_MAX);
+    expect(TALLY_ROWS_MAX).toBeGreaterThan(60); // a cap of 60 would drop real rows (review of 6 Dec)
+  });
+});
+
+describe("the lists of 0020", () => {
+  it("has the nine kinds of change of a fact and the two of a file, each word once", () => {
+    expect([...CLAIM_CHANGE_KINDS]).toEqual([
+      "clash",
+      "touches_confirmed",
+      "risky_area",
+      "low_confidence",
+      "updated",
+      "confirms",
+      "closes_gap",
+      "new_thing",
+      "new_fact",
+    ]);
+    expect([...FILE_CHANGE_KINDS]).toEqual(["repeat", "unread"]);
+    expect(CHANGE_KINDS).toHaveLength(11);
+    expect(new Set(CHANGE_KINDS).size).toBe(11);
+  });
+
+  it("names only known kinds of item in DECISIONS_OF, and every kind has its decisions", () => {
+    expect(Object.keys(DECISIONS_OF).sort()).toEqual([...QUEUE_ITEM_KINDS].sort());
+    for (const words of Object.values(DECISIONS_OF)) {
+      expect(words.length).toBeGreaterThan(0);
+      expect(new Set(words).size).toBe(words.length);
+    }
+  });
+
+  it("has five reasons to reject, six reasons the Sorter holds a fact, a dismissed type and a settled tie", () => {
+    expect(new Set(REJECT_REASONS).size).toBe(5);
+    expect(new Set(SORT_REASONS).size).toBe(6);
+    expect(BRAIN_TYPE_STATES).toContain("dismissed");
+    expect(CLAIM_TIES).toContain("settled");
+  });
+
+  it("keeps the limits of big files inside what R2 takes (Multipart objects, read 6 Dec 2026)", () => {
+    expect(UPLOAD_PART_BYTES).toBeGreaterThanOrEqual(R2_PART_MIN_BYTES);
+    expect(MAX_FILE_BYTES / UPLOAD_PART_BYTES).toBeLessThanOrEqual(R2_PARTS_MAX);
+    expect(Number.isInteger(MAX_FILE_BYTES / UPLOAD_PART_BYTES)).toBe(true);
+    expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024);
+    expect(MAX_UPLOAD_BYTES).toBeLessThan(MAX_FILE_BYTES);
+    expect(UPLOAD_PARTS_AT_ONCE).toBe(4);
+    expect(UPLOAD_ABORT_DAYS).toBe(7);
+    expect(SEEN_MAX_HASHES).toBe(1000);
+    expect(PAGE_RANGE_PAGES).toBe(50);
+    expect(PII_KINDS).toEqual(["tc_kimlik", "iban", "phone", "email", "plate"]);
+    expect(REPORT_SCOPES).toContain("batch");
   });
 });

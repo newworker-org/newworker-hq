@@ -58,7 +58,7 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     "CHECK ((edition >= 1))",
     "CHECK ((jsonb_typeof(body) = 'object'::text))",
-    "CHECK (((scope = 'brain'::text) = (scope_key = ''::text)))",
+    "CHECK ((((scope = 'brain'::text) = (scope_key = ''::text)) AND ((scope <> 'batch'::text) OR (scope_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))))",
     "CHECK (((NOT room) OR (scope = 'brain'::text)))",
     "CHECK (((NOT room) OR COALESCE(((body -> 'people'::text) = '[]'::jsonb), false)))",
     "CHECK ((written_by <> ''::text))",
@@ -79,6 +79,65 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   ],
   // 0018. mirrored by teamMessage in tables.ts: a team key and a body are never empty
   team_message: ["CHECK (((team <> ''::text) AND (body <> ''::text)))"],
+  // 0019. mirrored by phaseEvent in tables.ts: a tick or an untick names its item and no phases; a move names two
+  // different phases and no item; a note is at most 500 characters (PHASE_NOTE_MAX)
+  phase_event: [
+    "CHECK ((((kind = 'move'::text) AND (item IS NULL) AND (from_phase IS NOT NULL) AND (to_phase IS NOT NULL) AND (from_phase <> to_phase)) OR ((kind <> 'move'::text) AND (item IS NOT NULL) AND (from_phase IS NULL) AND (to_phase IS NULL) AND (cardinality(missing) = 0))))",
+    "CHECK ((char_length(note) <= 500))",
+  ],
+  // 0020. mirrored by groupHint in tables.ts: a label of 1 to 60 characters, its key in one written form, a plural of 60 at most
+  group_hint: [
+    "CHECK (((char_length(label) >= 1) AND (char_length(label) <= 60)))",
+    "CHECK ((char_length(plural) <= 60))",
+    "CHECK ((label_key ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text))",
+  ],
+  // 0020. mirrored by clashGroup in tables.ts: the pair in one order, a note of 2,000 at most, decided only with all three
+  clash_group: [
+    "CHECK ((((state = 'decided'::text) AND (decision IS NOT NULL) AND (decided_by IS NOT NULL) AND (decided_at IS NOT NULL)) OR ((state = 'open'::text) AND (decision IS NULL) AND (decided_by IS NULL) AND (decided_at IS NULL))))",
+    "CHECK ((char_length(note) <= 2000))",
+    "CHECK ((record_a < record_b))",
+  ],
+  // 0021. mirrored by tally in tables.ts: a key in one written form (TALLY_KEY), a count never below zero
+  tally: ["CHECK ((key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'::text))", "CHECK ((n >= 0))"],
+  // 0021. mirrored by tallyDelta in tables.ts: a key in one written form, a change that is not zero
+  tally_delta: ["CHECK ((key ~ '^[a-z_]+(:[A-Za-z0-9_-]+)*$'::text))", "CHECK ((n <> 0))"],
+  // 0022. mirrored by batch, upload, uploadPart, recordPart, passage and record in tables.ts
+  batch: ["CHECK ((char_length(hint) <= 200))"],
+  upload: [
+    "CHECK (((bytes >= 0) AND (bytes <= '2147483648'::bigint)))",
+    "CHECK ((doc_kind = 'transcript'::text))",
+    "CHECK (((state = 'sending'::text) OR (ended_at IS NOT NULL)))",
+    "CHECK ((((char_length(name) >= 1) AND (char_length(name) <= 255)) AND (name !~ '[\\x01-\\x1f\\x7f]'::text)))",
+    "CHECK ((((how = 'parts'::text) AND (storage_key IS NOT NULL) AND (r2_upload_id IS NOT NULL) AND (part_bytes = 8388608) AND (parts = (ceil(((bytes)::numeric / (8388608)::numeric)))::integer) AND (parts >= 1)) OR ((how = 'one_call'::text) AND (r2_upload_id IS NULL) AND (part_bytes IS NULL) AND (parts IS NULL))))",
+    "CHECK ((char_length(path) <= 1000))",
+    "CHECK (((state <> ALL (ARRAY['refused'::text, 'failed'::text])) OR (reason IS NOT NULL)))",
+    "CHECK (((state <> ALL (ARRAY['kept'::text, 'seen'::text])) OR (record_id IS NOT NULL)))",
+    "CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))",
+  ],
+  upload_part: ["CHECK ((bytes > 0))", "CHECK (((n >= 1) AND (n <= 10000)))"],
+  record_part: [
+    "CHECK ((n >= 0))",
+    "CHECK ((page_from >= 1))",
+    "CHECK (((page_to >= page_from) AND ((page_to - page_from) < 50)))",
+  ],
+  // 0023. mirrored by grade, changeSet and changeSetLine in tables.ts: the scores are a list, the total is 0 to 1; a fix has its
+  // instruction, a file kind its file, a replacement its new file, a fix is at most 2,000 lines (CHANGE_SET_MAX_LINES);
+  // a replace line has its new fact
+  grade: [
+    "CHECK ((jsonb_typeof(scores) = 'array'::text))",
+    "CHECK (((total >= (0)::numeric) AND (total <= (1)::numeric)))",
+  ],
+  change_set: [
+    "CHECK (((kind = 'fix'::text) OR (record_id IS NOT NULL)))",
+    "CHECK (((kind <> 'fix'::text) OR (instruction_record_id IS NOT NULL)))",
+    "CHECK (((kind <> 'fix'::text) OR (lines <= 2000)))",
+    "CHECK ((lines >= 0))",
+    "CHECK (((kind <> 'replace_file'::text) OR (new_record_id IS NOT NULL)))",
+  ],
+  change_set_line: [
+    "CHECK ((n >= 1))",
+    "CHECK (((action <> 'replace'::text) OR (new_claim_id IS NOT NULL)))",
+  ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",
@@ -134,9 +193,19 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((origin <> ALL (ARRAY['upload'::text, 'share_link'::text, 'import'::text])) OR (sorted_by IS NOT NULL) OR (sensitivity >= 3)))",
     // mirrored by record.sensitivity: level 1 to 4
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    // 0022. mirrored by record.summary: one line of 240 characters at most
+    "CHECK ((char_length(summary) <= 240))",
+    // 0023. a removed file has both its time and its change set, or neither
+    "CHECK (((removed_at IS NULL) = (removed_by IS NULL)))",
   ],
-  // mirrored by the "level" type in tables.ts: 1 to 4
-  passage: ["CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))"],
+  // mirrored by the "level" type in tables.ts: 1 to 4. 0022: page_last is not before page, page_char is not below zero,
+  // pii is a list
+  passage: [
+    "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
+    "CHECK ((page_last >= page))",
+    "CHECK ((page_char >= 0))",
+    "CHECK (((pii IS NULL) OR (jsonb_typeof(pii) = 'array'::text)))",
+  ],
   // 0011. mirrored by passageWord.weight: a word of the exact list (1) or of the plain-letter list (0.5)
   passage_word: [
     "CHECK (((weight = (1)::double precision) OR (weight = (0.5)::double precision)))",

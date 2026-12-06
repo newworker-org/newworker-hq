@@ -101,11 +101,32 @@ export const RECORD_STATES = [
   "failed",
 ] as const;
 
-/** 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted. */
-export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired"] as const;
+/**
+ * 0016. A company's own type: proposed by a worker, approved by a person, retired when no longer wanted.
+ * 0020: "dismissed" is a proposal a person said no to. It never types a thing and its key stays taken, so it is never proposed again.
+ */
+export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired", "dismissed"] as const;
 
+/** How a file came: in one call, or in parts. */
+export const UPLOAD_HOWS = ["one_call", "parts"] as const;
+export const UPLOAD_STATES = ["sending", "kept", "seen", "refused", "aborted", "failed"] as const;
+export const RECORD_PART_STATES = ["queued", "parsed", "needs_ocr", "failed"] as const;
+export const CHANGE_SET_KINDS = ["fix", "remove_file", "replace_file", "resort_file"] as const;
+export const CHANGE_SET_STATES = [
+  "proposed",
+  "approved",
+  "applying",
+  "applied",
+  "undoing",
+  "undone",
+  "dismissed",
+  "failed",
+] as const;
+export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
+export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
+export const GOLD_CASE_STATES = ["active", "retired"] as const;
 /** 0017. What a report is about: the whole Brain, a group (a type) or one thing. */
-export const REPORT_SCOPES = ["brain", "group", "thing"] as const;
+export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
 /** 0017. A deck is a draft, approved in the Queue by a person, then sent. */
@@ -179,6 +200,9 @@ export const CLAIM_TIES = [
   "scores_wrong",
   "clashes",
   "rests_on",
+  // 0020: a clash between two facts that a person decided (both are true). A `clashes` pair with a `settled` tie between
+  // the same two facts, in either direction, is not "in clash" (data.md).
+  "settled",
 ] as const;
 
 export const TASK_KINDS = [
@@ -198,6 +222,51 @@ export const TASK_STATES = ["queued", "running", "done", "failed", "stopped", "w
 
 export const RUN_STEP_KINDS = ["model", "tool", "action", "note"] as const;
 export const RUN_STEP_STATES = ["ok", "failed", "skipped", "blocked"] as const;
+/**
+ * 0019 (contract PR 2). One list of reasons for a step that failed, was skipped or was blocked (`run_step.reason`), for
+ * a record that was not read (`record.meta.reason`), for an upload and for a page range. The screens show the code
+ * (Sorunlar, the trace), never a free text. Where the record service writes plain words today (the reading part, until
+ * task F2), a reader takes them as `other`.
+ * The fetch codes are the ones the record service writes (`services/record/src/record_service/fetching/`).
+ */
+export const REASON_CODES = [
+  // money and switches
+  "cap",
+  "no_room",
+  "paused",
+  "brain_archived",
+  // the model
+  "model_down",
+  "provider_refused",
+  "maybe_billed",
+  "timeout",
+  "bad_reply",
+  "tool_errors",
+  // an address or a page (the fetcher)
+  "robots",
+  "never_listed",
+  "never_load",
+  "refused_address",
+  "credentials_in_address",
+  "network_error",
+  "http_error",
+  "too_many_redirects",
+  "not_text_or_pdf",
+  "encoded",
+  "too_large",
+  "duplicate",
+  // a file
+  "seen",
+  "no_text",
+  "needs_ocr",
+  "password",
+  "damaged",
+  "unsupported",
+  "hash_mismatch",
+  "moved",
+  "other",
+] as const;
+export type ReasonCode = (typeof REASON_CODES)[number];
 /** From docs/contracts/events.md. The database does not check this list: code must. */
 export const RUN_STEP_VERBS = [
   "queued",
@@ -239,6 +308,9 @@ export const ROUTING_JOBS = [
   "meaning",
   // 0018 (v1): the reporter, who writes a report at three levels.
   "report",
+  // Contract PR 2: a web search through the money wrapper, with its own route. Its price per search stays in
+  // config/web-search.yaml (claude.usd_per_search, serper.usd_per_search).
+  "search",
 ] as const;
 
 /** The keys of the budget table, in dollars. The database does not check this list. */
@@ -250,6 +322,41 @@ export const BUDGET_SCOPES = ["run:light", "run:standard", "run:deep", "month", 
 export const TEAM_BUDGET_PREFIX = "team:";
 export const isTeamBudgetScope = (scope: string): scope is `team:${string}` =>
   /^team:[a-z][a-z0-9_-]*$/.test(scope);
+
+/** 0019. What a row of phase_event says: a tick, a tick taken back (untick), or a move of the Brain's phase. */
+export const PHASE_EVENT_KINDS = ["tick", "untick", "move"] as const;
+/** The longest note on a tick or a move. */
+export const PHASE_NOTE_MAX = 500;
+export type PhaseGateItem = { readonly id: string; readonly auto: boolean; readonly exam: boolean };
+/**
+ * 0019. What a Brain must have to leave each phase: ids with their flags, exactly the ids and flags of
+ * `apps/hq/src/frame/phases.ts` (a test in apps/hq holds that). `auto` items are ticked by the system, from a fact or a row
+ * it saw, and say where from (`phase_event.source`). The others take a hand tick (`POST phase/ticks`). `exam` marks the
+ * exam gate. P5 is the last phase: it has no gate. The words stay on the screen; only ids live here.
+ */
+export const PHASE_GATES = {
+  P0: [
+    { id: "p0-dis-beyin", auto: true, exam: false },
+    { id: "p0-gorusme", auto: false, exam: false },
+    { id: "p0-not", auto: true, exam: false },
+  ],
+  P1: [
+    { id: "p1-siparis", auto: false, exam: false },
+    { id: "p1-veri", auto: false, exam: false },
+    { id: "p1-hesap", auto: true, exam: false },
+  ],
+  P2: [{ id: "p2-paket", auto: true, exam: false }],
+  P3: [
+    { id: "p3-yukleme", auto: true, exam: false },
+    { id: "p3-anladik", auto: false, exam: false },
+    { id: "p3-sorular", auto: true, exam: false },
+  ],
+  P4: [
+    { id: "p4-sinav", auto: true, exam: true },
+    { id: "p4-kabul", auto: false, exam: false },
+  ],
+} as const satisfies Record<string, readonly PhaseGateItem[]>;
+export const PHASE_GATE_ITEMS: readonly PhaseGateItem[] = Object.values(PHASE_GATES).flat();
 
 export const QUEUE_ITEM_KINDS = [
   "clash",
@@ -264,6 +371,85 @@ export const QUEUE_ITEM_KINDS = [
   "match",
 ] as const;
 export const QUEUE_ITEM_STATES = ["open", "done", "dismissed"] as const;
+/**
+ * 0020. The decisions each kind of queue item takes (`POST /api/queue/:id/decide`, api.md C7). The decision word is kept in
+ * `queue_item.decision` (the database has no check on it: rows written before 0020 may hold other words). A fact item is a
+ * waiting fact (kind `approve` with a claim); "dismiss" on it, and "wrong" on a spot check, need a reason of REJECT_REASONS.
+ * A reason is refused with any other decision.
+ */
+export const DECISIONS_OF = {
+  approve: ["approve", "dismiss"],
+  clash: ["keep_old", "take_new", "both_true"],
+  score: ["right", "wrong"],
+  proposal: ["approve", "dismiss"],
+  promise: ["approve", "dismiss"],
+  sort: ["approve", "dismiss"],
+  correction: ["approve", "dismiss"],
+  answer: ["approve", "dismiss"],
+  spend: ["approve", "dismiss"],
+  match: ["approve", "dismiss"],
+} as const satisfies Record<(typeof QUEUE_ITEM_KINDS)[number], readonly string[]>;
+
+/**
+ * 0020 (contract PR 2). The fixed reasons for a person's "no" on a fact (dismiss of a waiting fact, "wrong" on a spot
+ * check). Screen words: yanlış okundu, eski, yanlış şeye bağlı, gizli kalmalı, gereksiz.
+ */
+export const REJECT_REASONS = [
+  "misread",
+  "outdated",
+  "wrong_thing",
+  "keep_private",
+  "not_needed",
+] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+/**
+ * 0020 (contract PR 2). What a batch did to a fact (`claim.change_kind`), written once by the Sorter in the statement that
+ * sorts the fact. It is what the batch did, not where the fact stands now: a clash decided later keeps "clash".
+ * Screen words, in order: Çelişki, Onaylı bilgiye dokunuyor, Riskli alan, Düşük güven, Güncellenen, Doğrulayan,
+ * Kapanan boşluk, Yeni şey, Yeni bilgi.
+ */
+export const CLAIM_CHANGE_KINDS = [
+  "clash",
+  "touches_confirmed",
+  "risky_area",
+  "low_confidence",
+  "updated",
+  "confirms",
+  "closes_gap",
+  "new_thing",
+  "new_fact",
+] as const;
+/**
+ * Two more kinds belong to a file, never to a fact, and are counted in `tally` only: Tekrar (a file already in the Brain)
+ * and Okunamayan (a file that could not be read, was refused or held personal data).
+ */
+export const FILE_CHANGE_KINDS = ["repeat", "unread"] as const;
+export const CHANGE_KINDS = [...CLAIM_CHANGE_KINDS, ...FILE_CHANGE_KINDS] as const;
+export type ClaimChangeKind = (typeof CLAIM_CHANGE_KINDS)[number];
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+
+/** 0020. A clash group is open until a person decides it once. */
+export const CLASH_GROUP_STATES = ["open", "decided"] as const;
+/** What a person may say about a clash: keep the old fact, take the new one, or both are true (a `settled` tie). */
+export const CLASH_DECISIONS = ["keep_old", "take_new", "both_true"] as const;
+
+/**
+ * Contract PR 2 (B3). Why the Sorter held a fact for a person (data.md, "The Sorter's queue items"). One fact may have
+ * several. The first of them, in this order, gives the item's fixed title: Çelişki (clash), Onaylı bilgiye dokunuyor
+ * (touches_confirmed), Riskli alan: Para ve kurallar (area_money), Riskli alan: İnsanlar (area_people), Düşük güven
+ * (low_confidence). "not_compared" says the Sorter could not compare the fact with the Brain (no room, or the model was
+ * down) and so did not let it go live.
+ */
+export const SORT_REASONS = [
+  "clash",
+  "touches_confirmed",
+  "area_money",
+  "area_people",
+  "low_confidence",
+  "not_compared",
+] as const;
+export type SortReason = (typeof SORT_REASONS)[number];
 
 // ---------- the engine (migration 0006) ----------
 /** Why two things may be one: an exact hard key, or a suggestion with evidence. */
@@ -343,6 +529,18 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
   "report.scope": REPORT_SCOPES,
+  "gold_case.reason": REJECT_REASONS,
+  "gold_case.state": GOLD_CASE_STATES,
+  "change_set.kind": CHANGE_SET_KINDS,
+  "change_set.state": CHANGE_SET_STATES,
+  "change_set_line.action": CHANGE_LINE_ACTIONS,
+  "change_set_line.before_state": CLAIM_STATES,
+  "change_set_line.state": CHANGE_LINE_STATES,
+  "upload.how": UPLOAD_HOWS,
+  "upload.state": UPLOAD_STATES,
+  "upload.reason": REASON_CODES,
+  "record_part.state": RECORD_PART_STATES,
+  "record_part.reason": REASON_CODES,
   "output.state": OUTPUT_STATES,
   "thing_type.base": THING_KINDS,
   "brain_type.base": THING_KINDS,
@@ -365,6 +563,14 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "worker_card.status": WORKER_CARD_STATUSES,
   "queue_item.kind": QUEUE_ITEM_KINDS,
   "queue_item.state": QUEUE_ITEM_STATES,
+  "queue_item.reason": REJECT_REASONS,
+  "claim.change_kind": CLAIM_CHANGE_KINDS,
+  "clash_group.state": CLASH_GROUP_STATES,
+  "clash_group.decision": CLASH_DECISIONS,
+  "run_step.reason": REASON_CODES,
+  "phase_event.kind": PHASE_EVENT_KINDS,
+  "phase_event.from_phase": PHASES,
+  "phase_event.to_phase": PHASES,
   "thing_match.basis": THING_MATCH_BASES,
   "thing_match.state": THING_MATCH_STATES,
   "answer_fact.use": ANSWER_FACT_USES,
@@ -375,3 +581,108 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "mark.kind": MARK_KINDS,
   "mark.reason": FLAG_REASONS,
 };
+
+/**
+ * 0021. The keys of `tally`, the counts the database keeps. A key is lower-case words joined by colons (`TALLY_KEY`);
+ * the parts after the first are codes: an area, a record state, a type key, a kind. A pattern names a code as `<code>`.
+ * A missing row is zero. `scope` says whether the row belongs to the whole Brain (`batch_id` null) or to one batch.
+ */
+export const TALLY_KEY = /^[a-z_]+(:[A-Za-z0-9_-]+)*$/;
+export const TALLY_KEYS = [
+  { scope: "brain", key: "facts:live", counts: "live facts" },
+  {
+    scope: "brain",
+    key: "facts:checked",
+    counts: "live facts whose trust is checked or confirmed",
+  },
+  { scope: "brain", key: "facts:confirmed", counts: "live facts a person confirmed" },
+  { scope: "brain", key: "facts:proposed", counts: "facts that wait for a person" },
+  { scope: "brain", key: "gaps:live", counts: "live facts of kind gap" },
+  { scope: "brain", key: "area:<code>", counts: "live facts in an area" },
+  {
+    scope: "brain",
+    key: "group:<type key>:things",
+    counts: "things of a type that are not merged",
+  },
+  { scope: "brain", key: "group:<type key>:facts", counts: "live facts about things of that type" },
+  { scope: "brain", key: "queue:open", counts: "open queue items of the Brain" },
+  { scope: "brain", key: "queue:open:<kind>", counts: "open queue items of one kind" },
+  { scope: "brain", key: "spot:right", counts: "spot checks decided right" },
+  { scope: "brain", key: "spot:wrong", counts: "spot checks decided wrong" },
+  { scope: "batch", key: "files", counts: "files of the batch" },
+  { scope: "batch", key: "file:<record state>", counts: "files of the batch in one state" },
+  { scope: "batch", key: "bytes", counts: "bytes of the batch's files" },
+  { scope: "batch", key: "pages", counts: "pages of the batch's files" },
+  { scope: "batch", key: "facts", counts: "facts written from the batch's files, any state" },
+  { scope: "batch", key: "facts:live", counts: "those that are live" },
+  { scope: "batch", key: "facts:proposed", counts: "those that wait" },
+  { scope: "batch", key: "change:<kind>", counts: "facts of the batch by change_kind" },
+  { scope: "batch", key: "area:<code>", counts: "live facts of the batch by area" },
+  { scope: "batch", key: "spot", counts: "spot checks of the batch" },
+  { scope: "batch", key: "spot:area:<code>", counts: "spot checks of the batch by area" },
+  { scope: "batch", key: "spot:right", counts: "spot checks of the batch decided right" },
+  { scope: "batch", key: "spot:wrong", counts: "spot checks of the batch decided wrong" },
+  { scope: "batch", key: "upload:sent", counts: "files started in the batch, in any state" },
+  { scope: "batch", key: "upload:sending", counts: "files still on the way" },
+  { scope: "batch", key: "upload:kept", counts: "files kept as records" },
+  { scope: "batch", key: "upload:seen", counts: "files the Brain already had" },
+  { scope: "batch", key: "upload:refused:<reason>", counts: "files refused, by reason" },
+  { scope: "batch", key: "upload:aborted", counts: "files whose upload was stopped" },
+  { scope: "batch", key: "upload:failed", counts: "files that failed on the way" },
+  { scope: "batch", key: "pii", counts: "passages of the batch's files that hold personal data" },
+] as const;
+/**
+ * The most rows the summary of ONE BATCH has: worked out from its key space (a test adds it up: the file keys, one for each
+ * record state, the facts, one for each kind of change and area, the spot checks, the uploads with one refusal for each reason
+ * code, and pii) with room to grow. It is about 80 today, never 60. A read of a whole Brain has no fixed cap: it holds two
+ * rows for each type (`group:*`) and one for each area and queue kind, so `GET groups` reads `group:%` by key range, and no
+ * handler reads a Brain's counts with a limit.
+ */
+export const TALLY_ROWS_MAX = 100;
+
+// ---------- 0022. Big files (contract PR 2, part 5) ----------
+// The limits come from Cloudflare's R2 page "Multipart objects" (read 6 Dec 2026): a part is at least 5 MiB except the last, every
+// part but the last is of one size, a part number is 1 to 10,000, and an unfinished upload is dropped after 7 days.
+/** The size of every part but the last of a parts upload: 8 MiB (R2 needs at least 5 MiB). */
+export const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
+/** The least R2 takes for a part that is not the last. */
+export const R2_PART_MIN_BYTES = 5 * 1024 * 1024;
+/** The most parts R2 takes in one upload. */
+export const R2_PARTS_MAX = 10000;
+/** The largest one file: 2 GiB, which the screen calls 2 GB. At 8 MiB a part that is 256 parts. */
+export const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+/** How many parts the screen sends at once. */
+export const UPLOAD_PARTS_AT_ONCE = 4;
+/** An upload still sending after this many days is aborted by the access service, as R2 drops its parts then. */
+export const UPLOAD_ABORT_DAYS = 7;
+/** The most hashes one "which files does the Brain already have" call takes. */
+export const SEEN_MAX_HASHES = 1000;
+/** The most pages one page-range task reads. A longer file is cut into ranges of this many pages. */
+export const PAGE_RANGE_PAGES = 50;
+/** The most readers on the parts of one file at the same time. */
+export const PAGE_RANGE_READERS = 3;
+/** The kinds of personal data the record service marks in a passage (spans in `passage.pii`). */
+export const PII_KINDS = ["tc_kimlik", "iban", "phone", "email", "plate"] as const;
+export type UploadState = (typeof UPLOAD_STATES)[number];
+export type PiiKind = (typeof PII_KINDS)[number];
+/** How a screen filters the lines of a drop. */
+export const FILE_FILTERS = ["all", "waiting", "problems"] as const;
+
+// ---------- 0023. Rubrics and grades, gold cases, change sets (contract PR 2, part 6) ----------
+/** The most lines of one `fix` change set. A larger fix is cut by the Düzeltici into more sets, or refused. */
+export const CHANGE_SET_MAX_LINES = 2000;
+/** A set is applied and undone in pages of at most this many lines, each page one piece of work. */
+export const CHANGE_SET_PAGE_LINES = 500;
+/** How long after it is applied a set can be undone. */
+export const CHANGE_SET_UNDO_DAYS = 30;
+/** The first lines of a change set that its read shows as examples. */
+export const CHANGE_SET_EXAMPLES = 10;
+/** A rubric on a card: 2 to 12 items, a weight of 1 to 5, a key and a sentence of 300 characters at most. */
+export const RUBRIC_ITEMS_MIN = 2;
+export const RUBRIC_ITEMS_MAX = 12;
+export const RUBRIC_WEIGHT_MAX = 5;
+export const RUBRIC_SAYS_MAX = 300;
+/** What a grader says in words about one item: at most this many characters. */
+export const GRADE_WHY_MAX = 500;
+/** A grader's score for one item: 0 (not met), 1 (partly), 2 (met). */
+export const GRADE_SCORES = [0, 1, 2] as const;

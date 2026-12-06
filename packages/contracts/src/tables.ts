@@ -19,7 +19,12 @@ import {
   BRAIN_KINDS,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
+  CHANGE_LINE_ACTIONS,
+  CHANGE_LINE_STATES,
+  CHANGE_SET_KINDS,
+  CHANGE_SET_STATES,
   CHECK_VERDICTS,
+  CLAIM_CHANGE_KINDS,
   CLAIM_DATE_BASES,
   CLAIM_KEY_KINDS,
   CLAIM_KINDS,
@@ -31,6 +36,8 @@ import {
   CLAIM_STATES,
   CLAIM_TIES,
   CLAIM_TRUST,
+  CLASH_DECISIONS,
+  CLASH_GROUP_STATES,
   DOC_DATE_BASES,
   DOC_KINDS,
   EXAM_MARK_WHY,
@@ -38,26 +45,35 @@ import {
   EXAM_QUESTION_KINDS,
   EXAMS,
   FLAG_REASONS,
+  GOLD_CASE_STATES,
   MARK_KINDS,
   OUTPUT_STATES,
   PERSON_ROLES,
+  PHASE_EVENT_KINDS,
   PHASES,
+  PII_KINDS,
   QUEUE_ITEM_KINDS,
   QUEUE_ITEM_STATES,
+  REASON_CODES,
   RECORD_KINDS,
   RECORD_ORIGINS,
   RECORD_ORIGINS_FROM_OUTSIDE,
+  RECORD_PART_STATES,
   RECORD_SORTED_BY,
   RECORD_STATES,
+  REJECT_REASONS,
   REPORT_SCOPES,
   RUN_STEP_KINDS,
   RUN_STEP_STATES,
+  TALLY_KEY,
   TASK_KINDS,
   TASK_STATES,
   TASK_TRIGGERS,
   THING_KINDS,
   THING_MATCH_BASES,
   THING_MATCH_STATES,
+  UPLOAD_HOWS,
+  UPLOAD_STATES,
   WORKER_BEAT_STATES,
   WORKER_CARD_STATUSES,
 } from "./values.js";
@@ -199,7 +215,20 @@ export const record = z.object({
   // The file's own modification time, given at the Keep step. A document with no date of its
   // own takes it (doc_date_basis "file"). Never the date of the copy on disk.
   file_date: timestamp.nullable(),
+  // 0022. One line on what the file holds, written by the access service after the file is read. Its level is the record's.
+  // The record service has no grant on it and a share link does not read it.
+  summary: text.max(240).nullable(),
+  // 0023. A removed file (a change set of kind `remove_file`): when, and by which set. Both or neither. A removed file is read by
+  // no worker and no search; its facts are retired by the set's lines; undo clears both. The record service has no grant on
+  // them and a share link does not read them.
+  removed_at: timestamp.nullable(),
+  removed_by: uuid.nullable(),
 });
+
+/** One span of personal data in a passage's `body`: the kind and the offsets (start included, end not). */
+export const piiSpan = z
+  .object({ kind: z.enum(PII_KINDS), start: int.min(0), end: int.min(1) })
+  .refine((s) => s.end > s.start, { message: "end is not after start" });
 
 export const passage = z.object({
   id: uuid,
@@ -222,6 +251,15 @@ export const passage = z.object({
   // 0014. The build of the line of context that made `meaning` (such as "line-1"), or null: made without
   // the line, or no meaning. The database clears it when `meaning` is cleared.
   meaning_line: text.nullable(),
+  // 0022. Which page range of a long file the passage came from, until the parts are joined (null after), and where the passage
+  // stands in the original file: `page_last` when it runs onto later pages, `page_char` where it starts in its page's text.
+  // A share link reads none of these three.
+  part: int.nullable(),
+  page_last: int.nullable(),
+  page_char: int.min(0).nullable(),
+  // 0022. The spans of personal data the finders marked, `[{ kind, start, end }]` with offsets into `body`, or null. A passage with
+  // a span is level 3 or more. A share link does not read it.
+  pii: z.array(z.unknown()).nullable(), // each item is a `piiSpan` (piiSpans in api.ts checks the shape)
 });
 
 // 0011. One row for each stored word of a passage: from `words` (weight 1) and from `words_plain` (weight 0.5).
@@ -348,6 +386,9 @@ export const claim = z.object({
   // 0013. When the fact left "live". Written only by the database, in the statement that moves it; null again
   // when it comes back. A value written here is ignored.
   retired_at: timestamp.nullable(),
+  // 0020. What the batch did to the fact (CLAIM_CHANGE_KINDS). Written once by the Sorter and never rewritten (a trigger
+  // refuses another value). Null for a fact written before contract PR 2.
+  change_kind: z.enum(CLAIM_CHANGE_KINDS).nullable(),
 });
 
 /**
@@ -532,6 +573,183 @@ export const recordSeen = z.object({
   record_id: uuid,
   level,
   areas: z.array(text).min(1),
+});
+
+/**
+ * 0023. What a grader task scored one final output at, against the rubric of the card that wrote it. `scores` is
+ * `[{ key, score: 0 | 1 | 2, why }]` (`gradeScores` in api.ts checks the shape), `total` the weighted share (0 to 1), `passed`
+ * whether it reached the card's pass mark. The grader runs in its own task (job `score`), so `grader_task_id` is one grade.
+ * Added only. Sealed.
+ */
+export const grade = z.object({
+  id: uuid,
+  brain_id: uuid,
+  task_id: uuid,
+  report_id: uuid.nullable(),
+  output_id: uuid.nullable(),
+  worker: text,
+  card_n: int,
+  grader_task_id: uuid,
+  scores: z.array(z.unknown()),
+  total: numeric,
+  passed: bool,
+  created_at: timestamp,
+});
+
+/**
+ * 0023. A rejection kept as a test of the worker that made the mistake. `fix` is `{ body, short? }`, what it should have written,
+ * or null when it should have written nothing. Only `state` changes after the row is made. Sealed.
+ */
+export const goldCase = z.object({
+  id: uuid,
+  brain_id: uuid,
+  worker: text,
+  card_n: int,
+  queue_item_id: uuid,
+  claim_id: uuid,
+  record_id: uuid.nullable(),
+  passage_id: uuid.nullable(),
+  reason: z.enum(REJECT_REASONS),
+  fix: jsonObject.nullable(),
+  made_by: uuid,
+  made_at: timestamp,
+  state: z.enum(GOLD_CASE_STATES),
+});
+
+/**
+ * 0023. Many changes to facts, approved once and undone once. Nothing is deleted: a line retires or replaces a fact, and undo puts
+ * it back. Sealed.
+ */
+export const changeSet = z.object({
+  id: uuid,
+  brain_id: uuid,
+  kind: z.enum(CHANGE_SET_KINDS),
+  state: z.enum(CHANGE_SET_STATES),
+  record_id: uuid.nullable(),
+  new_record_id: uuid.nullable(),
+  instruction_record_id: uuid.nullable(),
+  task_id: uuid.nullable(),
+  lines: int.min(0),
+  made_by: uuid.nullable(),
+  made_at: timestamp,
+  decided_by: uuid.nullable(),
+  decided_at: timestamp.nullable(),
+  applied_at: timestamp.nullable(),
+  undo_until: timestamp.nullable(),
+  undone_by: uuid.nullable(),
+  undone_at: timestamp.nullable(),
+  note: text.nullable(),
+});
+
+/** 0023. One line of a change set: one fact, retired or replaced. `before_state` is what undo puts back. Sealed. */
+export const changeSetLine = z.object({
+  brain_id: uuid,
+  set_id: uuid,
+  n: int.min(1),
+  claim_id: uuid,
+  action: z.enum(CHANGE_LINE_ACTIONS),
+  new_claim_id: uuid.nullable(),
+  before_state: z.enum(CLAIM_STATES),
+  state: z.enum(CHANGE_LINE_STATES),
+});
+
+/**
+ * 0022. One drop of files. Made by the screen (its id is the `batch_id` of the files). `hint` ("Bu yükleme ne?") is a hint for the
+ * Sorter, never an instruction, and the only column that changes after the row is made. `files`, `bytes` and `pages` are the
+ * preflight's estimate. Sealed.
+ */
+export const batch = z.object({
+  id: uuid,
+  brain_id: uuid,
+  hint: text.max(200).nullable(),
+  files: int.nullable(),
+  bytes: bigint.nullable(),
+  pages: int.nullable(),
+  made_by: uuid.nullable(),
+  made_at: timestamp,
+});
+
+/**
+ * 0022. One file of a drop, whatever happens to it. A file that arrives in one call or in parts, is kept, was seen already,
+ * is refused, is aborted or fails. Kept and seen files point at their record; refused and failed ones say why (`reason` is a
+ * REASON_CODES code). A parts upload names its R2 upload and its stored file. Sealed.
+ */
+export const upload = z.object({
+  id: uuid,
+  brain_id: uuid,
+  batch_id: uuid,
+  name: text.min(1).max(255),
+  path: text.max(1000),
+  bytes: bigint,
+  last_modified: timestamp.nullable(),
+  sha256: text.nullable(), // 64 small hex letters (a check)
+  doc_kind: z.literal("transcript").nullable(),
+  how: z.enum(UPLOAD_HOWS),
+  storage_key: text.nullable(),
+  r2_upload_id: text.nullable(),
+  part_bytes: int.nullable(),
+  parts: int.nullable(),
+  state: z.enum(UPLOAD_STATES),
+  reason: z.enum(REASON_CODES).nullable(),
+  record_id: uuid.nullable(),
+  made_by: uuid.nullable(),
+  made_at: timestamp,
+  ended_at: timestamp.nullable(),
+});
+
+/**
+ * 0022. One part of a parts upload that R2 has taken. R2's Worker binding cannot list the parts of an upload, so the
+ * etags are kept here for the "complete" call. A part sent again replaces its row. Sealed.
+ */
+export const uploadPart = z.object({
+  brain_id: uuid,
+  upload_id: uuid,
+  n: int.min(1).max(10000),
+  bytes: int.min(1),
+  etag: text,
+  at: timestamp,
+});
+
+/**
+ * 0022. One page range of a long file, read by its own task and joined into the record's one text. `page_to - page_from` is
+ * under PAGE_RANGE_PAGES. The record service reads and writes it in its Brain. Sealed.
+ */
+export const recordPart = z.object({
+  brain_id: uuid,
+  record_id: uuid,
+  n: int.min(0),
+  page_from: int.min(1),
+  page_to: int.min(1),
+  state: z.enum(RECORD_PART_STATES),
+  text_key: text.nullable(),
+  chars: int.nullable(),
+  reason: z.enum(REASON_CODES).nullable(),
+  task_id: uuid.nullable(),
+  updated_at: timestamp,
+});
+
+/**
+ * 0021. One count of a Brain (`batch_id` null) or of a batch, kept by the database as work lands. A missing row is zero.
+ * Only the database's functions write it. The access service reads it in the Brain it named. The keys are TALLY_KEYS.
+ */
+export const tally = z.object({
+  brain_id: uuid,
+  batch_id: uuid.nullable(),
+  key: text.regex(TALLY_KEY),
+  n: bigint,
+  updated_at: timestamp,
+});
+
+/**
+ * 0021. One change to a count, inserted by the database's triggers and never updated: the sharded counter. A count is
+ * `tally` plus its deltas (the view `tally_sum`); `tally_compact` folds the deltas into `tally`. `n` may be negative.
+ */
+export const tallyDelta = z.object({
+  brain_id: uuid,
+  batch_id: uuid.nullable(),
+  key: text.regex(TALLY_KEY),
+  n: bigint,
+  at: timestamp,
 });
 
 /**
@@ -730,6 +948,8 @@ export const runStep = z.object({
   ms: int.nullable(),
   claims: int,
   error: text.nullable(),
+  // 0019. One code of REASON_CODES for a step that failed, was skipped or was blocked. Null for any other step.
+  reason: z.enum(REASON_CODES).nullable(),
   message: z.unknown().nullable(),
   at: timestamp,
   // Given by the database, rising with every step written. Live reads by it.
@@ -879,6 +1099,60 @@ export const teamMessage = z.object({
   created_at: timestamp,
 });
 
+// ---------- groups and clashes (migration 0020) ----------
+/**
+ * 0020. The group a worker guessed for a thing it could not type. Sealed. One hint per thing (the key is the Brain and the
+ * thing), a later hint replaces it. `label_key` is the folded key the type would take. The Reader writes it, the Matcher
+ * reads it to propose a new group. Never in `run_step` or `queue_item`.
+ */
+export const groupHint = z.object({
+  brain_id: uuid,
+  thing_id: uuid,
+  label: text.min(1).max(60),
+  label_key: text.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+  plural: text.max(60).nullable(),
+  task_id: uuid.nullable(),
+  created_at: timestamp,
+});
+
+/**
+ * 0020. The clashes between one pair of files, decided once. Sealed. `record_a` is the smaller id, so a pair is one pair;
+ * only one group is open for a pair. It is decided when its decision, its person and its time are all set.
+ */
+export const clashGroup = z.object({
+  id: uuid,
+  brain_id: uuid,
+  record_a: uuid,
+  record_b: uuid,
+  state: z.enum(CLASH_GROUP_STATES),
+  decision: z.enum(CLASH_DECISIONS).nullable(),
+  decided_by: uuid.nullable(),
+  decided_at: timestamp.nullable(),
+  note: text.max(2000).nullable(),
+  created_at: timestamp,
+});
+
+// ---------- phases (migration 0019) ----------
+/**
+ * 0019. A tick on a phase gate, a tick taken back, or a move of a company Brain's phase. Sealed, only added. Our own
+ * Brain has no phase, and a trigger refuses a row for it. `item` is an id of PHASE_GATES (tick, untick). A move names
+ * both phases and the items of every gate it crossed that had no tick (`missing`). `person_id` is empty when the system
+ * ticked it, and then `source` says which fact or row it saw: `{ code, id }`.
+ */
+export const phaseEvent = z.object({
+  id: uuid,
+  brain_id: uuid,
+  at: timestamp,
+  kind: z.enum(PHASE_EVENT_KINDS),
+  item: text.nullable(),
+  from_phase: z.enum(PHASES).nullable(),
+  to_phase: z.enum(PHASES).nullable(),
+  missing: z.array(text),
+  person_id: uuid.nullable(),
+  source: jsonObject.nullable(),
+  note: text.max(500).nullable(),
+});
+
 // ---------- the Queue ----------
 export const queueItem = z.object({
   id: uuid,
@@ -896,6 +1170,10 @@ export const queueItem = z.object({
   decided_by: uuid.nullable(),
   decided_at: timestamp.nullable(),
   created_at: timestamp,
+  // 0020. One code of REJECT_REASONS for a decided item that rejects a fact. Null for any other item.
+  reason: z.enum(REJECT_REASONS).nullable(),
+  // 0020. The clash group a `clash` item belongs to (same Brain, by key).
+  group_id: uuid.nullable(),
 });
 
 // ---------- sharing and the audit trail ----------
@@ -956,6 +1234,9 @@ export const tables = {
   output,
   output_claim: outputClaim,
   team_message: teamMessage,
+  phase_event: phaseEvent,
+  group_hint: groupHint,
+  clash_group: clashGroup,
   task,
   run_step: runStep,
   worker_beat: workerBeat,
@@ -972,6 +1253,16 @@ export const tables = {
   answer,
   answer_fact: answerFact,
   record_seen: recordSeen,
+  tally,
+  tally_delta: tallyDelta,
+  batch,
+  grade,
+  gold_case: goldCase,
+  change_set: changeSet,
+  change_set_line: changeSetLine,
+  upload,
+  upload_part: uploadPart,
+  record_part: recordPart,
   conversation,
   mark,
   mark_undo: markUndo,
@@ -1002,6 +1293,9 @@ export type ReportClaim = z.infer<typeof reportClaim>;
 export type Output = z.infer<typeof output>;
 export type OutputClaim = z.infer<typeof outputClaim>;
 export type TeamMessage = z.infer<typeof teamMessage>;
+export type PhaseEvent = z.infer<typeof phaseEvent>;
+export type GroupHint = z.infer<typeof groupHint>;
+export type ClashGroup = z.infer<typeof clashGroup>;
 export type ClaimTie = z.infer<typeof claimTie>;
 export type Task = z.infer<typeof task>;
 export type RunStep = z.infer<typeof runStep>;
@@ -1019,6 +1313,17 @@ export type ThingMatch = z.infer<typeof thingMatch>;
 export type Answer = z.infer<typeof answer>;
 export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
+export type Tally = z.infer<typeof tally>;
+export type TallyDelta = z.infer<typeof tallyDelta>;
+export type Batch = z.infer<typeof batch>;
+export type Grade = z.infer<typeof grade>;
+export type GoldCase = z.infer<typeof goldCase>;
+export type ChangeSet = z.infer<typeof changeSet>;
+export type ChangeSetLine = z.infer<typeof changeSetLine>;
+export type Upload = z.infer<typeof upload>;
+export type UploadPart = z.infer<typeof uploadPart>;
+export type RecordPart = z.infer<typeof recordPart>;
+export type PiiSpan = z.infer<typeof piiSpan>;
 export type Conversation = z.infer<typeof conversation>;
 export type Mark = z.infer<typeof mark>;
 export type MarkUndo = z.infer<typeof markUndo>;
