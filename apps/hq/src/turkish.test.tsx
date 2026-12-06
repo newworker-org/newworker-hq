@@ -38,9 +38,18 @@ beforeEach(() => {
   drawn.events = null;
 });
 
-/** Every text a person can read or hear on the page right now, each with where it sat. */
+/**
+ * Every text a person can read or hear on the page right now. Each text node stands on its own
+ * (textContent would glue the cells of a head row into one word), and so does each attribute a
+ * person meets.
+ */
 function texts(): string[] {
-  const found = [document.title, document.body.textContent ?? ""];
+  const found = [document.title];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = (node.nodeValue ?? "").trim();
+    if (text) found.push(text);
+  }
   for (const el of document.body.querySelectorAll("[aria-label],[title],[placeholder],[alt]")) {
     for (const name of ["aria-label", "title", "placeholder", "alt"]) {
       const value = el.getAttribute(name);
