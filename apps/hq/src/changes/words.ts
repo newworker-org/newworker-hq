@@ -133,6 +133,8 @@ export const TELL = {
   asking: "Gönderiliyor",
   working: "Düzeltici çalışıyor.",
   waitedLong: "Öneri henüz gelmedi. Değişiklikler'den bakabilirsiniz.",
+  failed: "Öneri hazırlanamadı.",
+  lookAgain: "Yeniden bak",
   onTheWay: "Öneri hazır olunca onay için Bekleyen'e düşer.",
   another: "Yeni bir istek yaz",
   cancel: "Vazgeç",

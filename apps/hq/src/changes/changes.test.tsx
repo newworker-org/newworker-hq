@@ -29,7 +29,7 @@ import { ChangeCard } from "./ChangeCard.js";
 import { ChangeLines } from "./ChangeLines.js";
 import { ChangesList } from "./ChangesList.js";
 import { FileActions } from "./FileActions.js";
-import { TellForm } from "./TellForm.js";
+import { TellForm, WAIT } from "./TellForm.js";
 import { canUndo, stateWord } from "./words.js";
 
 const SLUG = "ornek-danismanlik";
@@ -487,6 +487,51 @@ describe("Düzelt: söyle", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Önce ne yanlış olduğunu yazın.");
     expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
   });
+
+  it("says Öneri hazırlanamadı and stops when the Düzeltici's task failed and no set came to life", async () => {
+    const mine = set({ id: uuid(307), state: "proposed", lines: 0 });
+    let n = 0;
+    const { user, calls } = show(<TellForm slug={SLUG} />, {
+      [changes]: () => {
+        n++;
+        return new Response(JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [mine] })));
+      },
+      [post]: [202, { task_id: uuid(902) }],
+      [`GET ${base}/tasks/${uuid(902)}/steps?after=0`]: [200, { state: "failed", steps: [] }],
+      [`GET ${base}/changes/${uuid(307)}`]: [200, read(mine, 0)],
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(await screen.findByText("Öneri hazırlanamadı.", {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Yeni bir istek yaz" })).toBeTruthy();
+    const steps = calls.filter((c) => c.call.includes("/steps")).length;
+    await new Promise((r) => setTimeout(r, 2300));
+    expect(calls.filter((c) => c.call.includes("/steps")).length).toBe(steps);
+  }, 15_000);
+
+  it("stops at the time limit with a plain sentence and a way to look again", async () => {
+    WAIT.giveUp = 300;
+    try {
+      let n = 0;
+      const { user, calls } = show(<TellForm slug={SLUG} />, {
+        [changes]: () => {
+          n++;
+          return new Response(JSON.stringify(changesReply.parse({ sets: [] })));
+        },
+        [post]: [202, { task_id: uuid(903) }],
+      });
+      await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+      await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+      expect(await screen.findByText(/Öneri henüz gelmedi/, {}, { timeout: 5000 })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Yeniden bak" })).toBeTruthy();
+      const reads = n;
+      await new Promise((r) => setTimeout(r, 2300));
+      expect(n).toBe(reads);
+      expect(calls.filter((c) => c.call === post)).toHaveLength(1);
+    } finally {
+      WAIT.giveUp = 20 * 60 * 1000;
+    }
+  }, 15_000);
 
   it("a failed set shows the sentence of its code, and the typed text can be written again", async () => {
     const old = set({ id: uuid(299), state: "dismissed" });

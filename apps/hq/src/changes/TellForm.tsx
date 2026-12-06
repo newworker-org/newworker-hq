@@ -15,8 +15,7 @@ import { TELL } from "./words.js";
 
 export const INSTRUCTION_MAX = changesBody.shape.instruction.maxLength ?? 4000;
 /** How often the list is read while the Düzeltici works, and when the screen stops waiting. */
-export const POLL_MS = 2000;
-export const GIVE_UP_MS = 20 * 60 * 1000;
+export const WAIT = { poll: 2000, giveUp: 20 * 60 * 1000 };
 
 const field =
   "w-full border border-grey-3 bg-night px-2.5 py-2 text-name text-paper outline-none focus:border-grey-6";
@@ -45,6 +44,9 @@ export function TellForm({
   const [mineId, setMineId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [late, setLate] = useState(false);
+  // The Düzeltici's own task, from the 202: when it fails and no set has come, the screen says so and stops.
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [ended, setEnded] = useState(false);
   const root = useRef<HTMLElement>(null);
   const sent = useRef(false);
   const message = useRef<HTMLParagraphElement>(null);
@@ -74,7 +76,12 @@ export function TellForm({
         ...changesQuery(slug, { limit: 50 }),
         staleTime: 0,
       });
-      await api.proposeChange(slug, { instruction: trimmed, ...(area === "" ? {} : { area }) });
+      const started = await api.proposeChange(slug, {
+        instruction: trimmed,
+        ...(area === "" ? {} : { area }),
+      });
+      setTaskId(started.task_id);
+      setEnded(false);
       setKnown(new Set(before.sets.map((s) => s.id)));
       setMineId(null);
       setReady(false);
@@ -95,13 +102,13 @@ export function TellForm({
   // leaves "Hazırlanıyor". It stops when the set is ready, at the time limit, when the form goes away, and it
   // reads nothing while the panel is shut (the panel stays drawn but `inert`).
   useEffect(() => {
-    if (!waiting || ready || late) return;
+    if (!waiting || ready || late || ended) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let id = mineId;
     const tick = async () => {
       if (stopped) return;
-      if (Date.now() - since >= GIVE_UP_MS) return setLate(true);
+      if (Date.now() - since >= WAIT.giveUp) return setLate(true);
       if (!root.current?.closest("[inert]")) {
         try {
           if (id === null) {
@@ -117,19 +124,25 @@ export function TellForm({
             const read = await queries.fetchQuery({ ...changeQuery(slug, id), staleTime: 0 });
             if (stopped) return;
             if (!(read.set.state === "proposed" && read.set.lines === 0)) return setReady(true);
+            if (taskId !== null) {
+              const task = await api.steps(slug, taskId, 0);
+              if (stopped) return;
+              // The Düzeltici is over and the set never left Hazırlanıyor: nothing more will come.
+              if (task.state === "failed" || task.state === "stopped") return setEnded(true);
+            }
           }
         } catch {
           // The next turn reads again.
         }
       }
-      timer = setTimeout(() => void tick(), POLL_MS);
+      timer = setTimeout(() => void tick(), WAIT.poll);
     };
     void tick();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, ready, late, slug, since, known, mineId, queries]);
+  }, [waiting, ready, late, ended, slug, since, known, mineId, taskId, queries]);
 
   if (waiting) {
     return (
@@ -143,11 +156,23 @@ export function TellForm({
         ) : (
           <p role="status" className="flex items-center gap-2 text-name">
             <Mark />
-            {late ? TELL.waitedLong : TELL.working}
+            {ended ? TELL.failed : late ? TELL.waitedLong : TELL.working}
           </p>
         )}
-        {(ready || late) && (
+        {(ready || late || ended) && (
           <div className="flex gap-2">
+            {late && (
+              <button
+                type="button"
+                className={button()}
+                onClick={() => {
+                  setSince(Date.now());
+                  setLate(false);
+                }}
+              >
+                {TELL.lookAgain}
+              </button>
+            )}
             <button
               type="button"
               className={button()}
@@ -157,6 +182,8 @@ export function TellForm({
                 setMineId(null);
                 setReady(false);
                 setLate(false);
+                setEnded(false);
+                setTaskId(null);
               }}
             >
               {TELL.another}
