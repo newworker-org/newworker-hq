@@ -64,12 +64,7 @@ function GroupLine({
         <span className="min-w-0 flex-1 truncate">{tells}</span>
         <span className="num text-grey-5">{age(line.created_at)}</span>
         {isApart ? (
-          <button
-            type="button"
-            disabled={locked || sending}
-            className={button()}
-            onClick={onBack}
-          >
+          <button type="button" disabled={locked || sending} className={button()} onClick={onBack}>
             {W.back}
           </button>
         ) : (
@@ -322,7 +317,7 @@ export function ClashGroup({
         onClick={() => onPin(key)}
         className={`grid h-9 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-3 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_120px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
-        <NeedsMark />
+        {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
         <span className="lbl text-grey-5 max-desk:hidden">{FILTER_WORD.clash}</span>
         <span className="flex min-w-0 items-baseline">
           <span className="truncate font-medium">

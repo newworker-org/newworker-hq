@@ -266,7 +266,7 @@ export function Item({
         onClick={() => onPin(line.id)}
         className={`grid h-9 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-3 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_120px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
-        <NeedsMark />
+        {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
         <span className="lbl text-grey-5 max-desk:hidden">{KIND_WORD(line.kind)}</span>
         <span className="truncate font-medium">{line.title}</span>
         <span className="truncate text-grey-5 max-desk:hidden">{line.brain?.name}</span>
