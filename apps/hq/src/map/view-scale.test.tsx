@@ -99,4 +99,24 @@ describe("a Brain of 3,000 things", { timeout: 30_000 }, () => {
       expect(screen.queryByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` })).toBeNull(),
     );
   });
+
+  it("opens the groups panel when Alanı göster is pressed and the panel was shut", async () => {
+    const wide = window.innerWidth;
+    window.innerWidth = 600;
+    try {
+      const page = open("/brains/ornek-danismanlik");
+      await waitFor(() => expect(drawn.calls).toContain("load"));
+      const toggle = await screen.findByRole("button", { name: "Grupları aç veya kapat" });
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(screen.queryByRole("list", { name: "Gruplar" })).toBeNull();
+      const rest = placed.things.find((t) => t.rest > 0) as (typeof placed.things)[number];
+      drawn.events?.select(rest.dot);
+      const card = await screen.findByRole("region", { name: `${300 - HUBS_PER_AREA} alt grup daha` });
+      await page.user.click(within(card).getByRole("button", { name: "Alanı göster" }));
+      expect(await screen.findByRole("list", { name: "Gruplar" })).toBeTruthy();
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      window.innerWidth = wide;
+    }
+  });
 });
