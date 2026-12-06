@@ -70,28 +70,52 @@ export function TellForm({
     sent.current = true;
     setPhase("sending");
     setFailure(null);
-    try {
-      // What is on the list now is not ours: the proposal is the first fix set that comes after.
-      const before = await queries.fetchQuery({
-        ...changesQuery(slug, { limit: 50 }),
-        staleTime: 0,
-      });
-      const started = await api.proposeChange(slug, {
-        instruction: trimmed,
-        ...(area === "" ? {} : { area }),
-      });
-      setTaskId(started.task_id);
+    let before: ReadonlySet<string> = new Set();
+    let posted = false;
+    const wait = (taskOf: string | null, setOf: string | null) => {
+      setKnown(before);
+      setTaskId(taskOf);
+      setMineId(setOf);
       setEnded(false);
-      setKnown(new Set(before.sets.map((s) => s.id)));
-      setMineId(null);
       setReady(false);
       setLate(false);
       setSince(Date.now());
       setPhase("waiting");
       refreshAfterChange(queries, slug);
+    };
+    try {
+      // What is on the list now is not ours: the proposal is the first fix set that comes after.
+      const first = await queries.fetchQuery({
+        ...changesQuery(slug, { limit: 50 }),
+        staleTime: 0,
+      });
+      before = new Set(first.sets.map((s) => s.id));
+      posted = true;
+      const started = await api.proposeChange(slug, {
+        instruction: trimmed,
+        ...(area === "" ? {} : { area }),
+      });
+      wait(started.task_id, null);
     } catch (error) {
       sent.current = false;
       const code = failureCode(error);
+      // A lost reply does not say the call was lost: the set may be written already. Look once before offering
+      // another send, so one typed text never makes two proposals (the contract has no key to make a send safe).
+      if (posted && (code === "no_answer" || code === "offline")) {
+        try {
+          const list = await queries.fetchQuery({
+            ...changesQuery(slug, { limit: 50 }),
+            staleTime: 0,
+          });
+          const found = list.sets.find((s) => s.kind === "fix" && !before.has(s.id));
+          if (found !== undefined) {
+            sent.current = true;
+            return wait(null, found.id);
+          }
+        } catch {
+          // Nothing readable: the person is told, and may send again.
+        }
+      }
       setFailure(TELL.refused[code] ?? TELL.other);
       setPhase("form");
     }

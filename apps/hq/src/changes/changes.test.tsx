@@ -481,6 +481,42 @@ describe("Düzelt: söyle", () => {
     }
   });
 
+  it("after a lost reply it reads the list once and follows a set that was written, never sending twice", async () => {
+    const mine = set({ id: uuid(308), state: "proposed", lines: 0 });
+    const done = set({ id: uuid(308), state: "proposed", lines: 2 });
+    let n = 0;
+    const { user, calls } = show(<TellForm slug={SLUG} />, {
+      [changes]: () => {
+        n++;
+        return new Response(JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [mine] })));
+      },
+      // The reply never came back.
+      [post]: () => {
+        throw new TypeError("network");
+      },
+      [`GET ${base}/changes/${uuid(308)}`]: [200, read(done, 1)],
+      ...claimReplies(),
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(await screen.findByText("Onay bekliyor", {}, { timeout: 5000 })).toBeTruthy();
+    expect(calls.filter((c) => c.call === post)).toHaveLength(1);
+  }, 15_000);
+
+  it("after a lost reply with nothing written it says so and the person may send again", async () => {
+    const { user, calls } = show(<TellForm slug={SLUG} />, {
+      [changes]: [200, { sets: [] }],
+      [post]: () => {
+        throw new TypeError("network");
+      },
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Öneri istenemedi/);
+    expect(calls.filter((c) => c.call === changes)).toHaveLength(2);
+    expect(calls.filter((c) => c.call === post)).toHaveLength(1);
+  });
+
   it("sends nothing for an empty field", async () => {
     const { user, calls } = show(<TellForm slug={SLUG} />, { [changes]: [200, { sets: [] }] });
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
