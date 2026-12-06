@@ -53,15 +53,15 @@ describe("Brains", () => {
     const [a, b] = sample.brains.filter((x) => x.state === "target") as [BrainCard, BrainCard];
     open("/brains", {
       ...signedIn,
-      "GET /api/brains": [
-        200,
-        { brains: [{ ...a, holes: 1234 }, { ...b, holes: 0 }, sample.own] },
-      ],
+      "GET /api/brains": [200, { brains: [{ ...a, holes: 1234 }, { ...b, holes: 0 }, sample.own] }],
     });
     const table = within(await screen.findByRole("table"));
     expect(table.getByRole("columnheader", { name: "BOŞLUK" })).toBeTruthy();
     const cellsOf = (name: string) =>
-      Array.from(table.getByRole("link", { name }).closest("tr")?.cells ?? [], (c) => c.textContent);
+      Array.from(
+        table.getByRole("link", { name }).closest("tr")?.cells ?? [],
+        (c) => c.textContent,
+      );
     expect(cellsOf(a.name)[4]).toBe("1.234 boşluk");
     expect(cellsOf(b.name)[4]).toBe("0 boşluk");
     expect(cellsOf("newworker")[4]).toBe("–");
