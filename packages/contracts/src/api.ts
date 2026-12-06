@@ -124,6 +124,8 @@ export const brainCard = brain
     updated_at: moment,
     // Contract PR 3, change 17: the Brain's switch that holds back level 3 text. Sent by the switch's job.
     hold_level3: z.boolean().optional(),
+    // Contract PR 3 (A3): the number the Map's `total.holes` gives, worked out the same way. Sent by the job that builds the read.
+    holes: z.number().int().min(0).optional(),
   });
 export type BrainCard = z.infer<typeof brainCard>;
 
@@ -521,7 +523,7 @@ export const fileLine = z.object({
   // Contract PR 2 (0022). Optional: a reply of PR 135 still parses.
   /** The upload of this file, when it has one (a drop made before F1 has none). */
   upload_id: id.optional(),
-  /** A REASON_CODES code: the upload's when it was refused, else the record's `meta.reason`. */
+  /** A REASON_CODES code: the upload's when it was refused, `seen` (contract PR 3) for a file the Brain already had, else the record's `meta.reason`. */
   reason: z.enum(REASON_CODES).optional(),
   /** One line on what the file holds, written after it is read. */
   summary: z.string().max(240).optional(),
@@ -714,6 +716,11 @@ export const teamLine = z.object({
   working: count,
   waiting_for_person: count,
   stopped: count,
+  // Contract PR 3 (A3): `working` keeps its meaning for old screens. `running`: tasks in the state `running` whose lease
+  // has not run out (a runner holds them). `queued`: tasks `queued` or `waiting` with no open item, not held.
+  // Then the rail says "N çalışıyor · M sırada". Optional: sent by the job that builds the read.
+  running: count.optional(),
+  queued: count.optional(),
 });
 export const teamsReply = z.object({ teams: z.array(teamLine) });
 export const taskLine = z.object({

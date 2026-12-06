@@ -4,6 +4,7 @@ import {
   brainCard,
   claimSheet,
   countsReply,
+  fileLine,
   MAP_PER_AREA_DEFAULT,
   MAP_PER_AREA_MAX,
   mapQuery,
@@ -29,6 +30,7 @@ import {
   storageReply,
   TALLY_KEYS,
   THING_SHEET_CLAIMS,
+  teamLine,
   thingClaimsQuery,
   thingClaimsReply,
   thingSheet,
@@ -344,5 +346,49 @@ describe("the Map at scale (A1)", () => {
     expect(
       mapReply.safeParse({ ...more, rest_ties: [{ a: id(1), section_code: "B", n: 0 }] }).success,
     ).toBe(false);
+  });
+});
+
+describe("the waiting state (A3)", () => {
+  it("a team line may say how many run and how many wait their turn", () => {
+    const team = {
+      key: "intake",
+      mark: "IN",
+      name: "Örnek ekip",
+      working: 3,
+      waiting_for_person: 1,
+      stopped: 0,
+    };
+    expect(teamLine.safeParse(team).success).toBe(true);
+    expect(teamLine.safeParse({ ...team, running: 1, queued: 2 }).success).toBe(true);
+    expect(teamLine.safeParse({ ...team, running: -1 }).success).toBe(false);
+  });
+  it("a Brain card may carry its holes", () => {
+    const card = {
+      id: id(1),
+      kind: "company",
+      slug: "ornek-a",
+      name: "Örnek A",
+      state: "target",
+      sector: null,
+      phase: "P0",
+      next_meeting: null,
+      claims: 0,
+      gaps: 0,
+      updated_at: "2026-12-06T10:00:00.000Z",
+    };
+    expect(brainCard.safeParse({ ...card, holes: 12 }).success).toBe(true);
+    expect(brainCard.safeParse({ ...card, holes: -1 }).success).toBe(false);
+  });
+  it("a duplicate file line says seen", () => {
+    const line = {
+      id: id(2),
+      name: "Örnek.pdf",
+      state: "read",
+      doc_kind: null,
+      claims: 0,
+      needs_you: false,
+    };
+    expect(fileLine.safeParse({ ...line, reason: "seen" }).success).toBe(true);
   });
 });
