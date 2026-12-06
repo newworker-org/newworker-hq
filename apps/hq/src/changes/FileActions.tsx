@@ -199,6 +199,8 @@ export function FileActions({
             {FILE.area}
             <select
               id={`${ids}-area`}
+              // biome-ignore lint/a11y/noAutofocus: the person chose this verb to use its field
+              autoFocus
               value={area}
               onChange={(e) => setArea(e.target.value)}
               className={field}
@@ -227,6 +229,8 @@ export function FileActions({
             {FILE.pickFile}
             <input
               id={`${ids}-file`}
+              // biome-ignore lint/a11y/noAutofocus: the person chose this verb to use its field
+              autoFocus
               type="file"
               onChange={(e) => {
                 const next = e.target.files?.[0] ?? null;
@@ -247,7 +251,14 @@ export function FileActions({
             <button type="button" disabled={busy} onClick={remove} className={button(true)}>
               {FILE.removeDo}
             </button>
-            <button type="button" onClick={letGo} className={button()}>
+            {/* The focus starts on Vazgeç: a keyboard press on Enter never removes a file by accident. */}
+            <button
+              type="button"
+              // biome-ignore lint/a11y/noAutofocus: the person chose Kaldır, and the safe answer is first
+              autoFocus
+              onClick={letGo}
+              className={button()}
+            >
               {FILE.cancel}
             </button>
           </div>
