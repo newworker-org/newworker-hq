@@ -31,7 +31,7 @@ const CARD = load(
 
 const email = `${unique("founder")}@example.com`;
 let h: ReturnType<typeof harness>;
-let pool: DbPool;
+let pool: ReturnType<typeof nodePool>;
 let data: Data;
 let fake: FakeModel;
 const clock = new TestClock(Date.now());
