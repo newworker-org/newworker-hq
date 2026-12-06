@@ -39,6 +39,10 @@ export function FactSheet({
   }, [ready, fixing]);
   if (claim === undefined) return <Waiting asked={asked} />;
 
+  // A bilgi a person has just written by a fix is theirs, not "Onaysız". A later read cannot know it
+  // until contract need 2 (`origin` on the claim sheet); until then TRUST_WORD says it.
+  const trustWord =
+    replaces !== undefined && claim.trust === "draft" ? WORDS.edited : TRUST_WORD[claim.trust];
   const state = STATE_WORD[claim.state];
   const { passage, source } = claim;
   const canFix = claim.state === "live" && !archived;
@@ -48,13 +52,12 @@ export function FactSheet({
       <h3 className="sr-only">{claim.short}</h3>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-num text-grey-5">
         <span className="inline-flex items-center gap-1.5 text-grey-6">
-          <TrustMark trust={claim.trust} />
-          {TRUST_WORD[claim.trust]}
+          <TrustMark trust={claim.trust} word={trustWord} />
+          {trustWord}
         </span>
         {state !== undefined && <b className="font-medium text-paper">{state}</b>}
         {replaces !== undefined && (
           <>
-            <b className="font-medium text-paper">{WORDS.edited}</b>
             <button
               type="button"
               onClick={() => panel.open("fact", { slug, id: replaces })}

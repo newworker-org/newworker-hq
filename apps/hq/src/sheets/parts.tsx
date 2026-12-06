@@ -17,13 +17,13 @@ export function Waiting({ asked }: { asked: Asked<unknown> }) {
  * confirmed it. Never yellow: yellow is for what is alive or waits for you. The word is for
  * screen readers and for the pointer.
  */
-export function TrustMark({ trust }: { trust: ClaimTrust }) {
+export function TrustMark({ trust, word }: { trust: ClaimTrust; word?: string }) {
   const look =
     trust === "draft" ? "border border-grey-4" : trust === "checked" ? "bg-grey-5" : "bg-paper";
   return (
-    <span title={TRUST_WORD[trust]} className="inline-flex flex-none">
+    <span title={word ?? TRUST_WORD[trust]} className="inline-flex flex-none">
       <i aria-hidden="true" className={`size-2 ${look}`} />
-      <span className="sr-only">{TRUST_WORD[trust]}</span>
+      <span className="sr-only">{word ?? TRUST_WORD[trust]}</span>
     </span>
   );
 }
