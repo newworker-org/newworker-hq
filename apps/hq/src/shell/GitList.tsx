@@ -21,7 +21,7 @@ type Row = Suggestion | { type: "ask"; id: "ask"; name: string; text: string };
 
 export function GitList() {
   const id = useId();
-  const { bar, gitOpen, openGit, closeGit, gitButton } = useKeyboard();
+  const { bar, gitOpen, openGit, closeGit, gitButton, handledNow } = useKeyboard();
   const panel = usePanel();
   const navigate = useNavigate();
   const [text, setText] = useState("");
@@ -31,7 +31,7 @@ export function GitList() {
   // The Brains' names are asked only once the list is used. The page asks for the same list.
   const brains = useQuery({ ...brainsQuery, enabled: gitOpen }).data?.brains;
   const asked = text.trim();
-  const names: Row[] = gitOpen ? suggest(text, brains) : [];
+  const names: Row[] = gitOpen ? suggest(text, brains, handledNow()) : [];
   const rows: Row[] =
     asked !== "" && commandText(text) === null
       ? [...names, { type: "ask", id: "ask", name: `Beyne sor: "${asked}"`, text: asked }]

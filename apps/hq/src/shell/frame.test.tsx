@@ -227,21 +227,17 @@ describe("Git", () => {
     expect(options()[7]).toMatch(/^Beyne sor/);
   });
 
-  it("a `>` starts a command: verbs by name, each with its key, and no hand-over row", async () => {
+  it("a `>` starts a command, and lists only verbs a page handles: /live handles none, so no row, no dead key", async () => {
     const { user } = open("/live");
     await headingIs("Live");
     await openGit(user);
-    await user.type(field(), ">sakl");
-    expect(options()).toEqual(["SaklaEYLEMk"]);
-    await user.clear(field());
     await user.type(field(), ">");
-    expect(options()).toHaveLength(7);
-    // A verb no page has yet says so plainly, and nothing is lost.
+    expect(options()).toEqual([]);
     await user.clear(field());
-    await user.type(field(), ">yeniden oku");
-    await user.keyboard("{ArrowDown}{Enter}");
-    expect((await screen.findByRole("status")).textContent).toMatch(/henüz yapılmadı/);
-    expect(side().getAttribute("aria-hidden")).toBe("true");
+    await user.type(field(), ">rap");
+    expect(options()).toEqual([]);
+    expect(screen.queryByText("Rapor hazırla")).toBeNull();
+    expect(screen.queryByText("EYLEM")).toBeNull();
   });
 
   it("codes T-, F- and K- do not exist yet: such text has only the hand-over row", async () => {
