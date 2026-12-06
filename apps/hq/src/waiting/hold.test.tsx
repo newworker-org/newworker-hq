@@ -1,0 +1,269 @@
+// The hold: a decision waits 10 seconds in the browser before it is sent, and Geri al takes it back.
+// fetch answers with invented replies (Örnek names), each parsed through the contract's shapes.
+
+import { clashGroupReply, decideReply, queueLine, queueReply } from "@hq/contracts";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { open, type Replies, signedIn } from "../test/open.js";
+import { HOLD, resetHolds } from "./hold.js";
+
+const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
+const at = (n: number) =>
+  new Date(Date.UTC(2026, 11, 6, 12, 0, 0) - n * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+const line = (n: number, rest: Partial<ReturnType<typeof queueLine.parse>> = {}) =>
+  queueLine.parse({
+    id: guid(1000 + n),
+    kind: "approve",
+    title: `Örnek iş ${n}`,
+    state: "open",
+    created_at: at(n),
+    brain: LOJ,
+    points_at: { type: "claim", id: guid(5000 + n) },
+    ...rest,
+  });
+const FIRST = "GET /api/queue?state=open&limit=50";
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const DECIDE = (n: number) => `POST /api/queue/${guid(1000 + n)}/decide`;
+const done = (n: number) => () =>
+  json(200, decideReply.parse({ item: { ...line(n), state: "done" } }));
+const withQueue = (items: unknown[], more: Replies = {}): Replies => ({
+  ...signedIn,
+  [FIRST]: [200, queueReply.parse({ items, next: null, next_id: null })],
+  ...more,
+});
+const posts = (calls: { call: string }[]) => calls.filter((c) => c.call.startsWith("POST"));
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  HOLD.ms = 10_000;
+  sessionStorage.clear();
+});
+afterEach(() => {
+  HOLD.ms = 10_000;
+  resetHolds();
+  sessionStorage.clear();
+});
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const head = (n: number) => screen.findByRole("button", { name: new RegExp(`Örnek iş ${n}`) });
+
+describe("a decision on a line is held", () => {
+  it("Onayla sends nothing before 10 seconds and one call after; the line says what will happen", async () => {
+    const { user, calls } = open("/today", withQueue([line(1), line(2)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    const strip = document.querySelector("[data-hold]") as HTMLElement;
+    expect(strip.textContent).toContain("Onayla");
+    expect(strip.textContent).toContain("10 saniye içinde kaydedilecek.");
+    expect(within(strip).getByRole("button", { name: "Geri al" })).toBeTruthy();
+    // The strip stands in the flow directly under its row.
+    expect(strip.previousElementSibling?.tagName).toBe("BUTTON");
+    expect(document.activeElement).toBe(within(strip).getByRole("button", { name: "Geri al" }));
+    await wait(9_000);
+    expect(posts(calls).length).toBe(0);
+    await wait(1_100);
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    await waitFor(() => expect(document.querySelector(`[data-item="${guid(1001)}"]`)).toBeNull());
+  });
+
+  it("Geri al within 10 seconds: nothing is ever sent, the form is back, the focus is on Onayla", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await user.click(screen.getByRole("button", { name: "Geri al" }));
+    await wait(30_000);
+    expect(posts(calls).length).toBe(0);
+    expect(document.querySelector("[data-hold]")).toBeNull();
+    const onayla = screen.getByRole("button", { name: "Onayla" }) as HTMLButtonElement;
+    expect(onayla.disabled).toBe(false);
+    expect(document.activeElement).toBe(onayla);
+    expect(document.querySelector(`[data-item="${guid(1001)}"]`)).not.toBeNull();
+  });
+
+  it("Reddet with a reason and a fix, then Geri al: both are still there", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Reddet" }));
+    await user.click(screen.getByRole("radio", { name: "Eski" }));
+    await user.type(screen.getByLabelText("Doğrusu ne?"), "Örnek doğru söz");
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(document.querySelector("[data-hold]")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Geri al" }));
+    expect(screen.getByRole("radio", { name: "Eski" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByLabelText("Doğrusu ne?") as HTMLTextAreaElement).value).toBe(
+      "Örnek doğru söz",
+    );
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Reddet" }));
+    await wait(20_000);
+    expect(posts(calls).length).toBe(0);
+  });
+
+  it("a double press starts one hold and sends one call", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    const go = screen.getByRole("button", { name: "Onayla" });
+    fireEvent.click(go);
+    fireEvent.click(go);
+    expect(document.querySelectorAll("[data-hold]").length).toBe(1);
+    await wait(10_500);
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+  });
+
+  it("pagehide sends a held decision at once, with keepalive", async () => {
+    const { user, calls, fetch } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    expect(posts(calls).length).toBe(0);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    const sent = fetch.mock.calls.find((c) => String(c[0]).endsWith("/decide"));
+    expect((sent?.[1] as RequestInit).keepalive).toBe(true);
+  });
+
+  it("a hold started on Bugün is still sent after the app moves to another page", async () => {
+    const { user, calls, router } = open(
+      "/today",
+      withQueue([line(1)], { [DECIDE(1)]: done(1), "GET /api/ask": [200, {}] }),
+    );
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await act(() => router.navigate({ to: "/rules" }));
+    expect(document.querySelector("[data-item]")).toBeNull();
+    await wait(10_500);
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+  });
+
+  it("the open line lives in the address (?is=) and is pinned again on load", async () => {
+    const { user, router } = open("/today", withQueue([line(1), line(2)]));
+    await user.click(await head(2));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ is: guid(1002) }));
+    cleanup();
+    const again = open(`/today?is=${guid(1002)}`, withQueue([line(1), line(2)]));
+    const second = await head(2);
+    await waitFor(() => expect(second.getAttribute("aria-expanded")).toBe("true"));
+    expect(again.calls.filter((c) => c.call.startsWith("POST")).length).toBe(0);
+  });
+});
+
+describe("a 401 on the send", () => {
+  const key = `hq.bekleyen.item:${guid(1001)}`;
+  it("keeps the draft as unsent; coming back to the address restores the line, the choices and the sentence, and sends nothing", async () => {
+    const first = open(
+      `/today?is=${guid(1001)}`,
+      withQueue([line(1)], { [DECIDE(1)]: [401, { error: "x" }] }),
+    );
+    await waitFor(async () =>
+      expect((await head(1)).getAttribute("aria-expanded")).toBe("true"),
+    );
+    await first.user.click(screen.getByRole("button", { name: "Reddet" }));
+    await first.user.click(screen.getByRole("radio", { name: "Gereksiz" }));
+    await first.user.type(screen.getByLabelText("Doğrusu ne?"), "Örnek doğru söz");
+    await first.user.click(screen.getByRole("button", { name: "Gönder" }));
+    await wait(10_500);
+    await waitFor(() => expect(posts(first.calls).length).toBe(1));
+    await waitFor(() => expect(sessionStorage.getItem(key)).not.toBeNull());
+    const draft = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+    expect(draft).toMatchObject({
+      decision: "dismiss",
+      reason: "not_needed",
+      fix: "Örnek doğru söz",
+      unsent: true,
+    });
+    expect(typeof draft.at).toBe("number");
+    expect(localStorage.getItem(key)).toBeNull();
+    cleanup();
+    resetHolds();
+
+    const again = open(`/today?is=${guid(1001)}`, withQueue([line(1)]));
+    const row = await head(1);
+    await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
+    expect(screen.getByRole("radio", { name: "Gereksiz" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect((screen.getByLabelText("Doğrusu ne?") as HTMLTextAreaElement).value).toBe(
+      "Örnek doğru söz",
+    );
+    expect(
+      screen.getByText("Bu karar kaydedilmedi. Seçimleriniz duruyor; yeniden gönderin."),
+    ).toBeTruthy();
+    await wait(30_000);
+    expect(posts(again.calls).length).toBe(0);
+  });
+
+  it("a draft older than 24 hours is not shown", async () => {
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        decision: "dismiss",
+        reason: "not_needed",
+        fix: "Örnek eski söz",
+        unsent: true,
+        at: Date.now() - 25 * 60 * 60 * 1000,
+      }),
+    );
+    open(`/today?is=${guid(1001)}`, withQueue([line(1)]));
+    const row = await head(1);
+    await waitFor(() => expect(row.getAttribute("aria-expanded")).toBe("true"));
+    expect(screen.queryByText(/kaydedilmedi/)).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
+  });
+});
+
+describe("a clash group decision is held the same way", () => {
+  const G = guid(900);
+  const lines = Array.from({ length: 3 }, (_, i) =>
+    line(i, { kind: "clash", group_id: G, title: `Örnek çelişki ${i}` }),
+  );
+  const view = {
+    id: G,
+    records: [
+      { id: guid(801), title: "Örnek Fiyat Listesi A" },
+      { id: guid(802), title: "Örnek Fiyat Listesi B" },
+    ],
+    state: "open",
+    decision: null,
+    open: 3,
+    created_at: at(0),
+  };
+  const GROUP = `GET /api/brains/ornek-lojistik/clash-groups/${G}`;
+  const DECIDE_G = `POST /api/brains/ornek-lojistik/clash-groups/${G}/decide`;
+  const replies = (): Replies =>
+    withQueue(lines, {
+      [GROUP]: [200, clashGroupReply.parse({ group: view, items: lines })],
+      [DECIDE_G]: [200, { group: { ...view, state: "decided", decision: "take_new", open: 1 }, closed: 2 }],
+    });
+
+  const choice = (name: string) =>
+    within(screen.getByRole("group", { name: "Grup kararı" })).getByRole("button", {
+      name,
+    }) as HTMLButtonElement;
+
+  it("is sent after 10 seconds with the same except as at the press; Geri al gives back the lines taken out", async () => {
+    const { user, calls } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
+    await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));
+    await user.click(choice("Yenisi geçsin"));
+    const strip = document.querySelector("[data-hold]") as HTMLElement;
+    expect(strip.textContent).toContain("Yenisi geçsin");
+    expect(strip.textContent).toContain("3 iş");
+    expect(document.activeElement).toBe(within(strip).getByRole("button", { name: "Geri al" }));
+    // While it is held the buttons of the group are off.
+    expect(
+      (screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await user.click(within(strip).getByRole("button", { name: "Geri al" }));
+    expect(posts(calls).length).toBe(0);
+    // The line taken out is still out, and the focus is on the button that was pressed.
+    expect(screen.getAllByRole("button", { name: "Gruba geri koy" }).length).toBe(1);
+    expect(document.activeElement).toBe(choice("Yenisi geçsin"));
+    await user.click(choice("Yenisi geçsin"));
+    expect(posts(calls).length).toBe(0);
+    await wait(10_500);
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    expect(posts(calls)[0]?.body).toEqual({ decision: "take_new", except: [lines[0]?.id] });
+  });
+});
