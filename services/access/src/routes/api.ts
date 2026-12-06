@@ -79,6 +79,7 @@ import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
+import { queueRoutes } from "./queue.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
@@ -264,6 +265,8 @@ export function apiRoutes(platform: Platform, data: Data) {
     );
     return c.json(teamTasksReply.parse(taskLines(rows, next, seesMoney(c.get("person").role))));
   });
+
+  api.route("/", queueRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.

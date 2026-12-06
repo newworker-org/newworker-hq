@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-query";
 import { useRef } from "react";
 import type { MapReply } from "../map/types.js";
-import { api, type FailureCode, failureCode } from "./client.js";
+import { api, type FailureCode, failureCode, type QueueFilter } from "./client.js";
 
 export const meQuery = queryOptions({ queryKey: ["me"], queryFn: api.me });
 export const brainsQuery = queryOptions({ queryKey: ["brains"], queryFn: api.brains });
@@ -119,3 +119,10 @@ export function useAsked<T, K extends QueryKey>(
     again: () => void query.refetch(),
   };
 }
+
+/** Bekleyen: the open items (C7). One page; the screen asks for the next with `before` and `before_id`. */
+export const queueQuery = (which: QueueFilter = {}) =>
+  queryOptions({ queryKey: ["queue", which], queryFn: () => api.queue(which) });
+/** One clash group and its first ten lines. */
+export const clashGroupQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["queue", "group", slug, id], queryFn: () => api.clashGroup(slug, id) });

@@ -98,6 +98,27 @@ export async function work<T>(
 }
 
 /**
+ * The same piece of work, run again from its first statement when the database ended it for a deadlock (40P01) or a
+ * serialization failure (40001): data.md, "Levels". Never the last statement alone. Other errors pass on. After
+ * "tries" runs the last error passes on.
+ */
+export async function workAgain<T>(
+  pool: DbPool,
+  run: (tx: Tx) => Promise<T>,
+  tries = 3,
+): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await work(pool, run);
+    } catch (cause) {
+      const code = (cause as { code?: string } | null)?.code;
+      if ((code === "40P01" || code === "40001") && n < tries) continue;
+      throw cause;
+    }
+  }
+}
+
+/**
  * Reads the server's catalog about the login itself, in a read-only transaction that steps into
  * no role: the question is what the login could do, before it picks hq_app. It touches no table
  * of ours. Only checkLogin uses it.

@@ -12,8 +12,14 @@ import {
   brainReply,
   brainsReply,
   cardReply,
+  type clashDecideBody,
+  clashDecideReply,
+  clashGroupReply,
+  clashItemsReply,
   conversationsReply,
   countsReply,
+  type decideBody,
+  decideReply,
   filesReply,
   LIVE_CURSOR,
   liveReply,
@@ -26,6 +32,8 @@ import {
   partReply,
   partsMissing,
   pickReply,
+  type QueueItemKind,
+  queueReply,
   seenReply,
   signOutReply,
   slug as slugShape,
@@ -72,7 +80,7 @@ export const TIME_LIMIT_MS = 15_000;
 /** A file of 50 MB on a slow line needs longer than a question does. */
 export const UPLOAD_TIME_LIMIT_MS = 120_000;
 
-async function ask<T>(
+export async function ask<T>(
   shape: z.ZodType<T>,
   path: string,
   send?: {
@@ -130,6 +138,19 @@ async function ask<T>(
 }
 
 export type NewBrain = z.input<typeof newBrain>;
+
+/** The Queue's query (contract queueQuery); `state` is always open. */
+export type QueueFilter = {
+  brain?: string;
+  kind?: QueueItemKind;
+  before?: string;
+  before_id?: string;
+  limit?: number;
+};
+const brainSlugOf = (slug: string): string => {
+  brainSlug(slug);
+  return slug;
+};
 
 export const api = {
   me: () => ask(meReply, "/me"),
@@ -280,15 +301,43 @@ export const api = {
     brainSlug(slug);
     return ask(markReply, `/brains/${slug}/marks/${anId(markId)}/undo`, { method: "POST" });
   },
+  // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
+  queue: (which: QueueFilter = {}) => {
+    const q = new URLSearchParams({ state: "open" });
+    if (which.brain !== undefined) q.set("brain", brainSlugOf(which.brain));
+    if (which.kind !== undefined) q.set("kind", which.kind);
+    if (which.before !== undefined) q.set("before", which.before);
+    if (which.before_id !== undefined) q.set("before_id", anId(which.before_id));
+    if (which.limit !== undefined) q.set("limit", String(which.limit));
+    return ask(queueReply, `/queue?${q}`);
+  },
+  decide: (id: string, body: z.input<typeof decideBody>) =>
+    ask(decideReply, `/queue/${anId(id)}/decide`, { method: "POST", body }),
+  clashGroup: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(clashGroupReply, `/brains/${slug}/clash-groups/${anId(id)}`);
+  },
+  clashItems: async (slug: string, id: string, after?: string) => {
+    brainSlug(slug);
+    const q = after === undefined ? "" : `?after=${encodeURIComponent(after)}`;
+    return ask(clashItemsReply, `/brains/${slug}/clash-groups/${anId(id)}/items${q}`);
+  },
+  decideGroup: async (slug: string, id: string, body: z.input<typeof clashDecideBody>) => {
+    brainSlug(slug);
+    return ask(clashDecideReply, `/brains/${slug}/clash-groups/${anId(id)}/decide`, {
+      method: "POST",
+      body,
+    });
+  },
 };
 
 /** A slug without the contract's shape names no Brain, and is never put in an address. */
-function brainSlug(slug: string): void {
+export function brainSlug(slug: string): void {
   if (!slugShape.safeParse(slug).success) throw new ApiFailure("not_found", null);
 }
 
 /** An id goes into an address only when it is one. */
-function anId(id: string): string {
+export function anId(id: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     throw new ApiFailure("not_found", null);
   }

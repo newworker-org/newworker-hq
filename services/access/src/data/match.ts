@@ -232,6 +232,64 @@ export async function undoMerge(
   });
 }
 
+/**
+ * A person decides a suggested match (Bekleyen). Approve merges the pair as the Matcher merges one: the older thing
+ * stays, the newer goes into it, and the row says so (a_id stays, b_id went in). Dismiss marks the pair refused, so it
+ * is never merged or suggested again. Answers false when the row is no longer a suggestion: the caller closes the item only.
+ */
+export async function decideMatch(
+  tx: Tx,
+  brainId: string,
+  matchId: string,
+  personId: string,
+  approve: boolean,
+): Promise<boolean> {
+  return inBrain(tx, brainId, async () => {
+    if (!approve) {
+      const out = await tx.query(
+        `update thing_match set state = 'refused', decided_by = $3, decided_at = now()
+          where brain_id = $1 and id = $2 and state = 'suggested' returning id`,
+        [brainId, matchId, personId],
+      );
+      return out.length === 1;
+    }
+    // The suggestion, locked; the older thing of the pair stays and the newer goes into it.
+    const found = await tx.query<{ older: string; newer: string }>(
+      `select case when (a.created_at, a.id) <= (b.created_at, b.id) then a.id else b.id end::text as older,
+              case when (a.created_at, a.id) <= (b.created_at, b.id) then b.id else a.id end::text as newer
+         from thing_match m
+         join thing a on a.brain_id = m.brain_id and a.id = m.a_id
+         join thing b on b.brain_id = m.brain_id and b.id = m.b_id
+        where m.brain_id = $1 and m.id = $2 and m.state = 'suggested'
+          for update of m`,
+      [brainId, matchId],
+    );
+    const pair = found[0];
+    if (!pair) return false;
+    // The newer thing may have been merged since (by the Matcher on a hard key, or by a person), or the older may
+    // already lead to it: then there is nothing to merge, and the caller closes the item only.
+    const moved = await tx.query(
+      `with recursive up (id, n) as (
+         select $2::uuid, 0
+         union all
+         select t.merged_into, up.n + 1 from up join thing t on t.brain_id = $1 and t.id = up.id
+          where t.merged_into is not null and up.n < 1000)
+       update thing set merged_into = $2::uuid
+        where brain_id = $1 and id = $3::uuid and merged_into is null
+          and not exists (select 1 from up where up.id = $3::uuid)
+       returning id`,
+      [brainId, pair.older, pair.newer],
+    );
+    if (moved.length !== 1) return false;
+    await tx.query(
+      `update thing_match set state = 'merged', decided_by = $3, decided_at = now(), a_id = $4::uuid, b_id = $5::uuid
+        where brain_id = $1 and id = $2 and state = 'suggested'`,
+      [brainId, matchId, personId, pair.older, pair.newer],
+    );
+    return true;
+  });
+}
+
 /** A task for the Matcher that waits to be taken: no money, a hand-started run (pnpm engine:match). */
 export async function queueMatchTask(tx: Tx, brainId: string): Promise<string> {
   const rows = await tx.query<{ id: string }>(
