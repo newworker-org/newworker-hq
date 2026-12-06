@@ -1158,7 +1158,9 @@ export function createUploadStore(options: Options = {}) {
       // A line that stood for a stopped upload is let go: its parts are thrown away.
       const s =
         i.phase === "stopped"
-          ? saved().find((x) => !x.halted && x.slug === slug && x.name === i.name && x.size === i.bytes)
+          ? saved().find(
+              (x) => !x.halted && x.slug === slug && x.name === i.name && x.size === i.bytes,
+            )
           : undefined;
       const uploadId = s?.uploadId ?? (i.phase === "failed" ? rt?.uploadId : undefined);
       if (uploadId) {
