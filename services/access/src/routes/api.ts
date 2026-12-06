@@ -92,6 +92,7 @@ import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
 import { changeRoutes } from "./changes.js";
+import { privacyRoutes } from "./privacy.js";
 import { queueRoutes } from "./queue.js";
 import { sheetRoutes } from "./sheets.js";
 
@@ -282,6 +283,7 @@ export function apiRoutes(platform: Platform, data: Data) {
   });
 
   api.route("/", queueRoutes(platform, data));
+  api.route("/", privacyRoutes(platform, data));
 
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.

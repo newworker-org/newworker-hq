@@ -58,6 +58,10 @@
 // nothing is held; one step "skipped" with the reason held_back, and the answer "held_back".
 // heldBack() writes the same step for a web search whose query holds an identifier.
 //
+// Level 3 (events.md, "Hold back level 3"): while brain.hold_level3 is on, a call that states a
+// level below 3 is sent; one that states 3 or 4, or none (4), is refused right after the task is
+// found running, before routes, prices and caps: one step "skipped" (held_back), no money moves.
+//
 // Each call that is sent has an id of its own (crypto.randomUUID), and its step carries it. A
 // task has one step per call id, so when a step's COMMIT went through and its answer was lost,
 // the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
@@ -110,6 +114,8 @@ export const withMargin = (counted: number) =>
   counted + Math.ceil((counted * COUNT_MARGIN_PERCENT) / 100);
 /** The error of a call held back because it holds too many values of one kind to mask. */
 const HELD_BACK_MODEL = "held back: too many personal values in one call";
+/** The error of a call held back because its Brain holds level 3 text back. */
+const HELD_BACK_LEVEL3 = "held back: this Brain holds level 3 text back";
 /** Texts in a step (target, error) are cut to this many characters. */
 const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
@@ -146,6 +152,11 @@ export type Ask = {
   what?: string;
   maxTokens: number;
   effort?: Effort;
+  /**
+   * The highest level of the Brain text this call carries. Left out, 4: while the Brain holds
+   * level 3 back, a call that states no level, or 3 or 4, is not sent (events.md, "Hold back level 3").
+   */
+  level?: 1 | 2 | 3 | 4;
 };
 
 /**
@@ -480,6 +491,15 @@ export function createModel(deps: ModelDeps) {
       step: null,
     });
     if (task.state !== "running") return notRunning(task.state);
+
+    // The switch of the Brain, read with the task in this call's own piece of work. A call that
+    // states no level is level 4. Nothing is counted, held or sent; no Queue item; the task goes on.
+    if (plan.holdLevel3 && (input.level ?? 4) >= 3) {
+      const reason = HELD_BACK_LEVEL3;
+      log(`model call for task ${task.id} held back: ${reason}`);
+      const step = await writeHeldBack(input.task, input.target ?? null, reason);
+      return { ok: false, why: "held_back", reason, step };
+    }
 
     const base: Omit<NewStep, "state" | "verb" | "kind" | "error" | "costUsd" | "at"> = {
       taskId: task.id,

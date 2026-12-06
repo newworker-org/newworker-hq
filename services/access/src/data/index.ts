@@ -209,6 +209,7 @@ import {
   stopQueuedTask,
   stopRun,
 } from "./runs.js";
+import { setHoldLevel3 } from "./privacy.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
 import * as sheets from "./sheets.js";
@@ -682,6 +683,20 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET /api/teams/:team/tasks: one page of a team's tasks, newest first. */
     teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
       work(pool, (tx) => teamTasks(tx, workers, page)),
+
+    // ---------- the level 3 switch (src/data/privacy.ts) ----------
+    /** POST /api/brains/:slug/privacy. "not_found" for no Brain; "brain_archived" for an archived one. */
+    setHoldLevel3: (slug: string, personId: string, on: boolean) =>
+      workAgain(pool, async (tx) => {
+        const rows = await tx.query<{ id: string; state: string }>(
+          "select id::text, state from brain where slug = $1",
+          [slug],
+        );
+        const brain = rows[0];
+        if (!brain) return "not_found" as const;
+        if (brain.state === "archived") return "brain_archived" as const;
+        return setHoldLevel3(tx, brain.id, personId, on);
+      }),
 
     // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
     queue: {

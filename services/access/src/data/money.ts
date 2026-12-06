@@ -51,6 +51,8 @@ export type MoneyPlan = {
   model: string | null;
   price: PriceRow | null;
   spend: Spend;
+  /** The task's Brain holds level 3 text back (brain.hold_level3), read with the task. False for a task with no Brain. */
+  holdLevel3: boolean;
 };
 
 /**
@@ -178,8 +180,10 @@ export async function moneyPlan(
 ): Promise<MoneyPlan> {
   // First the holds whose runner is gone, so that no cap counts them against this call.
   await releaseDeadHolds(tx);
-  const tasks = await tx.query<TaskForMoney>(
-    "select id, brain_id, worker, state, budget_usd::text from task where id = $1",
+  const tasks = await tx.query<TaskForMoney & { hold_level3: boolean }>(
+    `select t.id, t.brain_id, t.worker, t.state, t.budget_usd::text,
+            coalesce(b.hold_level3, false) as hold_level3
+       from task t left join brain b on b.id = t.brain_id where t.id = $1`,
     [input.taskId],
   );
   const routes = await tx.query<{ model: string }>("select model from model_route where job = $1", [
@@ -187,11 +191,13 @@ export async function moneyPlan(
   ]);
   const model = routes[0]?.model ?? null;
   const price = model === null ? null : await priceOn(tx, model, input.day);
+  const { hold_level3: holdLevel3, ...task } = tasks[0] ?? { hold_level3: false };
   return {
-    task: tasks[0] ?? null,
+    task: tasks[0] ? (task as TaskForMoney) : null,
     model,
     price,
     spend: await spendOf(tx, input.taskId, input.month, input.round),
+    holdLevel3,
   };
 }
 
