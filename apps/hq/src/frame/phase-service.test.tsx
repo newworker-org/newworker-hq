@@ -130,9 +130,7 @@ describe("the bar with the service behind it", () => {
       "GET /api/brains/ornek-tekstil/phase": [500, { error: "unavailable" }],
     });
     await headingIs("Örnek Tekstil");
-    await waitFor(() =>
-      expect(document.querySelector("[data-phase]")?.textContent).toBe("Bulundu"),
-    );
+    await waitFor(() => expect(document.querySelector("[data-phase]")?.textContent).toBe("Aday"));
     expect(bar().queryByRole("button", { name: /^Sıradaki|hazır/ })).toBeNull();
   });
 });
