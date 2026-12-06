@@ -313,9 +313,7 @@ describe("the heading is the service's number", () => {
         [FIRST]: () =>
           json(
             200,
-            done
-              ? page([line(60)], null, null, 1)
-              : page([...lines, line(60)], null, null, 3001),
+            done ? page([line(60)], null, null, 1) : page([...lines, line(60)], null, null, 3001),
           ),
         [`GET /api/brains/ornek-lojistik/clash-groups/${G}`]: () =>
           json(200, done ? group(0, "decided") : group(3000, "open")),

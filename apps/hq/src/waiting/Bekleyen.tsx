@@ -11,8 +11,8 @@ import { brainQuery, clashGroupQuery, useAsked } from "../api/queries.js";
 import { button, H1, middle, useTitle } from "../ui/bits.js";
 import { Failed, Loading } from "../ui/states.js";
 import { ClashGroup } from "./ClashGroup.js";
-import { Item, LEAVE_MS } from "./Item.js";
 import { useHeldKeys } from "./hold.js";
+import { Item, LEAVE_MS } from "./Item.js";
 import type { ClashGroupData, QueueLine, QueuePage } from "./types.js";
 import { FILTER_WORD, heading, KIND_FILTERS, type KindFilter, refusal, W } from "./words.js";
 
@@ -349,7 +349,7 @@ export function Bekleyen({ brain }: { brain?: string }) {
       if (!heldKeys.has(`group:${gid}`)) continue;
       const mine = lines.filter((l) => l.group_id === gid);
       if (mine.length === 0) continue;
-      mine.forEach((l) => inGroup.add(l.id));
+      for (const l of mine) inGroup.add(l.id);
       heldLines += data?.group.open ?? mine.length;
     }
     for (const l of lines) {
