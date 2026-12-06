@@ -27,6 +27,7 @@ const REFUSED: Record<Why, string> = {
   archived: "Bu Beyin arşivde, dosya alınmadı.",
   not_opened: "Açılmadı.",
   unsupported: "Bu dosya türü okunmuyor, gönderilmedi.",
+  full: "Depolama dolu: bu dosya eklenmedi.",
 };
 
 /** What a reason code of the Brain says, in words. Codes not listed read as "other". */

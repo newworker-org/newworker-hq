@@ -45,6 +45,7 @@ export type R2BucketBinding = {
   ): Promise<{ uploadId: string }>;
   resumeMultipartUpload(key: string, uploadId: string): R2MultipartBinding;
   head(key: string): Promise<{ size: number } | null>;
+  delete(key: string): Promise<void>;
 };
 
 /** One open multipart upload of the R2 binding. */
@@ -150,6 +151,10 @@ export function r2Store(
     async size(key) {
       plain(key);
       return (await bucket.head(key))?.size ?? null;
+    },
+    async remove(key) {
+      plain(key);
+      await bucket.delete(key);
     },
   };
 }

@@ -46,6 +46,7 @@ export const noFiles: FileStore = {
   finishParts: () => Promise.reject(new Error("this test keeps no files")),
   abortParts: () => Promise.reject(new Error("this test keeps no files")),
   size: () => Promise.reject(new Error("this test keeps no files")),
+  remove: () => Promise.reject(new Error("this test keeps no files")),
 };
 
 export function testPlatform(parts: Partial<Platform> = {}): Platform {

@@ -19,6 +19,7 @@ const noBucket = {
     throw new Error("no parts here");
   },
   head: async () => null,
+  delete: async () => {},
 };
 const kept = new Map<string, number>();
 const store: FileStore = {
@@ -32,6 +33,9 @@ const store: FileStore = {
   finishParts: () => Promise.reject(new Error("no parts here")),
   abortParts: () => Promise.reject(new Error("no parts here")),
   size: async (key) => kept.get(key) ?? null,
+  remove: async (key) => {
+    kept.delete(key);
+  },
 };
 
 let me: ReturnType<typeof harness>;

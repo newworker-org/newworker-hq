@@ -442,6 +442,25 @@ export function loopTests() {
       expect((await stepsOf(real))[0]).toMatchObject({ verb: "wrote", state: "ok", claims: 1 });
     });
 
+    it("H1b: a claim that still holds a placeholder is refused as placeholder and counted as refused", async () => {
+      const w = await newWorker();
+      const writer: Handler = async (_t, _c, tools) => {
+        const r = await tools.brain.writeClaims([
+          gap,
+          { ...gap, body: "Örnek: ara [[phone-1]]." },
+          { ...gap, short: "Örnek [[email-2]]" },
+        ]);
+        return {
+          handover: `passed ${r.passed}, written ${r.ids.length}, refused ${r.refused.map((x) => x.why).join("|")}`,
+        };
+      };
+      const id = await newTask(w);
+      expect(await tick(deps({ [w]: writer }), id)).toMatchObject({
+        why: "passed 1, written 1, refused placeholder|placeholder",
+      });
+      expect(await claimsOf(id)).toHaveLength(1);
+    });
+
     it("a handler cannot reach another Brain", async () => {
       const w = await newWorker({ writes: ["fact"] });
       const rec = await asOwner<{ id: string }>(

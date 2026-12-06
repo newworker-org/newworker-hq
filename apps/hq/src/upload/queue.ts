@@ -58,7 +58,14 @@ export type Phase =
   | "failed"
   | "stopped"
   | "halted";
-export type Why = "too_large" | "never" | "not_taken" | "archived" | "not_opened" | "unsupported";
+export type Why =
+  | "too_large"
+  | "never"
+  | "not_taken"
+  | "archived"
+  | "not_opened"
+  | "unsupported"
+  | "full";
 
 export type Item = {
   key: string;
@@ -253,6 +260,8 @@ export function createUploadStore(options: Options = {}) {
   let peak = 0;
   const runtime = new Map<string, Runtime>();
   const batches = new Map<string, Promise<boolean>>();
+  /** The room the Brain's storage has left, by slug, as the panel last read it. A file larger than it is not sent. */
+  const room = new Map<string, number>();
   const listeners = new Set<() => void>();
   let snapshot: Snapshot = {
     items,
@@ -586,6 +595,7 @@ export function createUploadStore(options: Options = {}) {
     hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + current.hidden };
     const fresh: Item[] = [];
     let pagesSum = 0;
+    const roomNow = room.get(slug) ?? Number.POSITIVE_INFINITY;
     for (const f of current.files) {
       const rt = planRuntime.get(f.key);
       planRuntime.delete(f.key);
@@ -610,6 +620,14 @@ export function createUploadStore(options: Options = {}) {
         const why: Why =
           f.verdict === "too_large" ? "too_large" : f.verdict === "never" ? "never" : "not_opened";
         fresh.push({ ...base, phase: "refused", why, ...(f.detail ? { detail: f.detail } : {}) });
+        continue;
+      }
+      // The Brain is full (or this file alone does not fit in the room as read): refused here, before any byte
+      // is sent. The room is not shared out among the files of the drop: some of them may turn out `seen` (a copy
+      // in the same drop), so a file that would fit is never refused here, and the server decides ties.
+      // A file a reload stopped has begun already, so the Brain decides on it.
+      if (!rt.resume && f.bytes > roomNow) {
+        fresh.push({ ...base, phase: "refused", why: "full" });
         continue;
       }
       const run: Runtime = {
@@ -895,6 +913,7 @@ export function createUploadStore(options: Options = {}) {
     if (code === "too_large") stop({ phase: "refused", why: "too_large" });
     else if (code === "never_load") stop({ phase: "refused", why: "never", reason: "never_load" });
     else if (code === "brain_archived") stop({ phase: "refused", why: "archived" });
+    else if (code === "storage_full") stop({ phase: "refused", why: "full" });
     else if (code === "bad_request") stop({ phase: "refused", why: "not_taken" });
     else {
       // The file stays in the queue, so TEKRAR DENE can send it again (its parts go on from where they are).
@@ -1380,8 +1399,14 @@ export function createUploadStore(options: Options = {}) {
     discard,
     refresh,
     clear,
+    /** What the storage read says is left of the Brain's room (null: unknown). Files larger than it are refused at start. */
+    setRoom(slug: string, left: number | null) {
+      if (left === null) room.delete(slug);
+      else room.set(slug, left);
+    },
     /** Forgets everything (for tests, which share this page's queue). */
     reset() {
+      room.clear();
       items = [];
       hidden = {};
       counts = {};

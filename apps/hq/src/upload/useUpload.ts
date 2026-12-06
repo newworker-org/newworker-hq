@@ -81,6 +81,8 @@ export function useUpload(slug: string) {
     /** Why the last start sent nothing (no drop was made), or null. */
     nothing: all.nothing[slug] ?? null,
     retry: store.retry,
+    /** The room the storage read says is left: a file larger than it is refused at start, before any byte goes. */
+    storageRoom: useCallback((left: number | null) => store.setRoom(slug, left), [store, slug]),
     /** Durdur: the whole drop, or one file by its key. */
     stop: useCallback((key?: string) => store.stop(slug, key), [store, slug]),
     retryAll: useCallback(() => store.retryAll(slug), [store, slug]),

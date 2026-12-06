@@ -58,11 +58,19 @@ function Row({ brain }: { brain: BrainCard }) {
       >
         {brain.sector}
       </td>
-      <td
-        className={`max-desk:col-span-2 max-desk:col-start-3 max-desk:justify-self-end ${number}`}
-      >
+      <td className={`max-desk:col-start-3 max-desk:justify-self-end ${number}`}>
         {tr(brain.claims)}
         <span className="desk:hidden"> bilgi</span>
+      </td>
+      <td className={`max-desk:col-start-4 max-desk:justify-self-end ${number}`}>
+        {brain.holes === undefined ? (
+          "–"
+        ) : (
+          <>
+            {tr(brain.holes)}
+            <span className="desk:hidden"> boşluk</span>
+          </>
+        )}
       </td>
       <td className={`truncate text-grey-6 max-desk:col-start-2 max-desk:row-start-2 ${cell}`}>
         {brain.next_meeting && shortDay(brain.next_meeting)}
@@ -80,12 +88,13 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
           <col />
           <col className="w-[24%]" />
           <col className="w-[78px]" />
+          <col className="w-[84px]" />
           <col className="w-[20%]" />
         </colgroup>
         <thead className="max-desk:sr-only">
           <tr>
             <td />
-            {["BEYİN", "SEKTÖR", "BİLGİ", "SONRAKİ GÖRÜŞME"].map((name) => (
+            {["BEYİN", "SEKTÖR", "BİLGİ", "BOŞLUK", "SONRAKİ GÖRÜŞME"].map((name) => (
               <th key={name} scope="col" className={head}>
                 {name}
               </th>
@@ -99,7 +108,7 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
             <tbody key={group.state} className="max-desk:block">
               <tr className="border-t border-grey-2 bg-grey-1 max-desk:flex max-desk:[tbody:first-of-type>&]:border-t-0">
                 <th
-                  colSpan={4}
+                  colSpan={5}
                   scope="rowgroup"
                   className={`${head} max-desk:flex-1 max-desk:pt-2.5`}
                 >
