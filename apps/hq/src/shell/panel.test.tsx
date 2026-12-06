@@ -231,7 +231,7 @@ describe("the slot in a page", () => {
     expect(side().getAttribute("aria-hidden")).toBe("true");
     act(() => get().reopen());
     expect(top).toBe(140);
-    expect(within(side()).getByText("Bilgi sayfası daha yapılmadı.")).toBeTruthy();
+    expect(within(side()).getByRole("heading", { name: "Bilgi", level: 2 })).toBeTruthy();
     // Another thing is shown meanwhile and scrolled elsewhere: the place of each is its own.
     act(() => get().open("details", { about: "yok" }));
     expect(top).toBe(0);

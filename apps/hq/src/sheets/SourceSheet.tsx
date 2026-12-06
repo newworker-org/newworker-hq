@@ -1,0 +1,93 @@
+// The sheet of one source: what it is, the bilgi that stand on it, and its text by page.
+// GET records/:id (C3). The text is whole passages up to a bound; the sheet says when it stopped.
+
+import { recordQuery, useAsked } from "../api/queries.js";
+import { KIND_WORDS } from "../ask/format.js";
+import { usePanel } from "../shell/panel.js";
+import { Fold, label, TrustMark, Waiting } from "./parts.js";
+import { dayWords, RECORD_STATE_WORD, WORDS } from "./words.js";
+
+export function SourceSheet({ slug, id }: { slug: string; id: string }) {
+  const panel = usePanel();
+  const asked = useAsked(recordQuery(slug, id));
+  const record = asked.data?.record;
+  if (record === undefined) return <Waiting asked={asked} />;
+
+  // This sheet never says "the text was cut". The service (services/access/src/data/sheets.ts,
+  // lines 283-300, RECORD_SHEET_CHARS = 200_000) takes whole passages in reading order and stops
+  // before the first one that would take the running total of their characters past the bound
+  // (`where run <= ...`); it also reads at most RECORD_SHEET_PASSAGES = 10_000 passages, and it
+  // leaves out passages above the asker's level and areas. A reply of any length, even one right
+  // under the bound, is therefore the whole text or its start, and nothing in the reply tells
+  // which: the omitted passage is not counted anywhere (contract request 3 asks for `cut`).
+  // Where it cannot be proved, the screen says nothing.
+  const where = record.path ?? record.url;
+
+  return (
+    <div className="grid gap-4">
+      <header className="grid gap-1">
+        <h3 className="text-head font-medium break-words">{record.title}</h3>
+        <p className="text-num text-grey-5">
+          {[
+            KIND_WORDS[record.kind],
+            record.doc_date === null ? null : dayWords(record.doc_date),
+            RECORD_STATE_WORD[record.state],
+          ]
+            .filter((x) => x !== null)
+            .join(" · ")}
+        </p>
+        {where !== null && <p className="num text-grey-5 break-all">{where}</p>}
+      </header>
+
+      <section aria-label={WORDS.claimsOf} className="grid gap-1 border-t border-grey-2 pt-3">
+        <h4 className={label}>
+          {WORDS.claimsOf} · <span className="num">{record.claims.length}</span>
+        </h4>
+        {record.claims.length === 0 ? (
+          <p className="text-name text-grey-6">{WORDS.noClaims}</p>
+        ) : (
+          <Fold
+            items={record.claims}
+            row={(c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => panel.open("fact", { slug, id: c.id })}
+                  className="group flex w-full cursor-pointer items-start gap-2.5 py-1 text-left text-name"
+                >
+                  <span className="mt-1">
+                    <TrustMark trust={c.trust} />
+                  </span>
+                  <span className="min-w-0 flex-1 break-words group-hover:underline">
+                    {c.short}
+                  </span>
+                </button>
+              </li>
+            )}
+          />
+        )}
+      </section>
+
+      <section aria-label={WORDS.pages} className="grid gap-3 border-t border-grey-2 pt-3">
+        <h4 className={label}>{WORDS.pages}</h4>
+        {record.pages.length === 0 && <p className="text-name text-grey-6">{WORDS.noText}</p>}
+        {record.pages.map((p, i) => (
+          <div
+            // Several passages may stand on one page, so the place in the list is part of the key.
+            // biome-ignore lint/suspicious/noArrayIndexKey: the list is never reordered
+            key={i}
+            data-page={p.page ?? undefined}
+            className="grid gap-1"
+          >
+            {p.page !== null && (
+              <span className="num text-grey-5">{WORDS.page(p.page, p.page_last)}</span>
+            )}
+            <p className="text-[15px] leading-[1.6] whitespace-pre-wrap break-words text-grey-6">
+              {p.text}
+            </p>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}

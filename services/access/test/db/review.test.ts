@@ -1075,6 +1075,11 @@ describe("at scale", () => {
     expect(c["change:updated"]).toBe(800);
     expect(c.files).toBe(500);
 
+    // As the other scale tests do: the planner reads fresh statistics, as autovacuum gives it on a real database.
+    // Without this, a run in CI timed the ten updates at 1,091 ms warm against about 7 ms here.
+    await asOwner("analyze claim");
+    await asOwner("analyze record");
+
     // The two heavy reads, timed.
     const startBig = startPoint(bigBatch, "final");
     let t = performance.now();
