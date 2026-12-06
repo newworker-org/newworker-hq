@@ -1,0 +1,181 @@
+// The preflight: what a pick holds, before anything is sent. One sentence with the counts, the top folders
+// each with "Çıkar", the files behind "Tümü (N)" 50 a page, one optional field, and the one main action.
+// Nothing is sent and no drop is made until the person presses "Yüklemeyi başlat".
+
+import { useState } from "react";
+import { meQuery, monthQuery, useAsked } from "../api/queries.js";
+import { button } from "../ui/bits.js";
+import { estimate, folders, num, type PlanFile, sentence, tally } from "./preflight.js";
+import type { PlanState } from "./queue.js";
+import { RATES, type Rates } from "./rates.js";
+
+const PAGE = 50;
+const reasonWord: Record<PlanFile["verdict"], string> = {
+  read: "okunacak",
+  seen: "zaten Beyinde",
+  unsupported: "desteklenmeyen",
+  never: "yasak klasörde",
+  too_large: "çok büyük",
+  not_opened: "açılamayan",
+};
+
+function Estimates({ pages, rates }: { pages: number; rates: Rates }) {
+  const needs = rates.usd_per_page.value !== null;
+  const me = useAsked({ ...meQuery, enabled: needs });
+  const month = useAsked({ ...monthQuery, enabled: needs });
+  const money = me.data?.person.role === "founder" || me.data?.person.role === "engineer";
+  const lines = estimate(pages, rates, month.data?.cap_usd ?? null, money);
+  const shown = [lines.time, lines.share, lines.money].filter((x): x is string => x !== null);
+  if (shown.length === 0) return null;
+  return (
+    <div className="grid gap-0.5 leading-normal text-grey-6">
+      {shown.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
+function FileList({
+  files,
+  onTakeOut,
+}: {
+  files: readonly PlanFile[];
+  onTakeOut: (keys: string[], out: boolean) => void;
+}) {
+  const [shown, setShown] = useState(PAGE);
+  return (
+    <div>
+      <ul aria-label="Dosya listesi" className="border-t border-grey-2">
+        {files.slice(0, shown).map((f) => (
+          <li
+            key={f.key}
+            className="flex items-baseline gap-2 border-b border-grey-2 py-1.5 first:border-t-0"
+          >
+            <span
+              className={`min-w-0 flex-1 truncate ${f.out ? "text-grey-5 line-through" : ""}`}
+              title={f.path ? `${f.path}/${f.name}` : f.name}
+            >
+              {f.name}
+            </span>
+            <span className="num flex-none text-grey-5">
+              {f.out ? "çıkarıldı" : reasonWord[f.verdict]}
+            </span>
+            <button
+              type="button"
+              className="flex-none cursor-pointer text-paper hover:text-grey-6"
+              aria-label={`${f.out ? "Geri koy" : "Çıkar"}: ${f.name}`}
+              onClick={() => onTakeOut([f.key], !f.out)}
+            >
+              {f.out ? "Geri koy" : "Çıkar"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {files.length > shown && (
+        <button type="button" className={`${button()} mt-2`} onClick={() => setShown(shown + PAGE)}>
+          Daha fazla ({num(files.length - shown)})
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Preflight({
+  plan,
+  onStart,
+  onCancel,
+  onTakeOut,
+  onTakeOutFolder,
+  rates = RATES,
+}: {
+  plan: PlanState;
+  onStart: (hint: string) => void;
+  onCancel: () => void;
+  onTakeOut: (keys: string[], out: boolean) => void;
+  onTakeOutFolder: (folder: string, out: boolean) => void;
+  rates?: Rates;
+}) {
+  const [hint, setHint] = useState("");
+  const [all, setAll] = useState(false);
+  // `rev` says the shared list changed: the counts are worked out again when it does.
+  const t = tally(plan.files, rates);
+  const top = folders(plan.files);
+  const ready = plan.step === "ready";
+  return (
+    <div
+      data-preflight=""
+      className="grid min-h-0 gap-3 overflow-y-auto border-t border-grey-2 px-3 py-3 text-[13px]"
+    >
+      {ready ? (
+        <p role="status" className="leading-normal">
+          {sentence(t)}
+        </p>
+      ) : (
+        <p role="status" className="leading-normal text-grey-6">
+          Hazırlanıyor: {num(plan.done)} / {num(plan.of)} dosya
+        </p>
+      )}
+      {ready && <Estimates pages={t.pages} rates={rates} />}
+      {t.out > 0 && <p className="text-grey-5">{num(t.out)} dosya çıkarıldı.</p>}
+      {plan.hidden > 0 && <p className="text-grey-5">{num(plan.hidden)} gizli dosya atlandı.</p>}
+      {top.length > 0 && (
+        <ul aria-label="Klasörler" className="border-t border-grey-2">
+          {top.slice(0, 5).map((f) => (
+            <li key={f.name} className="flex items-baseline gap-2 border-b border-grey-2 py-1.5">
+              <span className="min-w-0 flex-1 truncate">
+                {f.name === "" ? "Klasörsüz dosyalar" : f.name}
+              </span>
+              <span className="num flex-none text-grey-5">{num(f.count)}</span>
+              <button
+                type="button"
+                className="flex-none cursor-pointer text-paper hover:text-grey-6"
+                aria-label={`${f.out === f.count ? "Geri koy" : "Çıkar"}: ${f.name === "" ? "Klasörsüz dosyalar" : f.name}`}
+                onClick={() => onTakeOutFolder(f.name, f.out !== f.count)}
+              >
+                {f.out === f.count ? "Geri koy" : "Çıkar"}
+              </button>
+            </li>
+          ))}
+          {top.length > 5 && (
+            <li className="py-1.5 text-grey-5">…ve {num(top.length - 5)} klasör daha</li>
+          )}
+        </ul>
+      )}
+      <div>
+        <button
+          type="button"
+          aria-expanded={all}
+          className="cursor-pointer text-paper hover:text-grey-6"
+          onClick={() => setAll(!all)}
+        >
+          Tümü ({num(plan.files.length)})
+        </button>
+      </div>
+      {all && <FileList files={plan.files} onTakeOut={onTakeOut} />}
+      <label className="grid gap-1">
+        <span className="text-grey-6">Bu yükleme ne?</span>
+        <input
+          type="text"
+          value={hint}
+          maxLength={200}
+          onChange={(e) => setHint(e.target.value)}
+          className="h-7 border border-grey-3 bg-night px-2 text-paper"
+        />
+      </label>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={`${button(true)} disabled:cursor-default disabled:border-grey-3 disabled:bg-grey-2 disabled:text-grey-5`}
+          disabled={!ready || t.total === 0}
+          onClick={() => onStart(hint)}
+        >
+          Yüklemeyi başlat
+        </button>
+        <button type="button" className={button()} onClick={onCancel}>
+          Vazgeç
+        </button>
+      </div>
+    </div>
+  );
+}

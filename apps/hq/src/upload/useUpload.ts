@@ -14,7 +14,7 @@ import {
 import type { Picked } from "./collect.js";
 import { type Item, moving, type UploadStore, uploads } from "./queue.js";
 
-export type { Item, Phase, Why } from "./queue.js";
+export type { Item, Phase, PlanState, Why } from "./queue.js";
 export { atRest, IDLE_MS, POLL_MS } from "./queue.js";
 export const AT_ONCE = 4;
 
@@ -57,7 +57,21 @@ export function useUpload(slug: string) {
   return {
     items,
     hidden: all.hidden[slug] ?? 0,
-    add: useCallback((picked: Picked[], h = 0) => void store.add(slug, picked, h), [store, slug]),
+    /** A pick or a drop: it becomes a plan to look at. Nothing is sent until `start`. */
+    plan: useCallback((picked: Picked[], h = 0) => void store.plan(slug, picked, h), [store, slug]),
+    planned: all.plans[slug] ?? null,
+    start: useCallback((hint?: string) => store.start(slug, hint), [store, slug]),
+    cancel: useCallback(() => store.cancel(slug), [store, slug]),
+    takeOut: useCallback(
+      (keys: string[], out: boolean) => store.takeOut(slug, keys, out),
+      [store, slug],
+    ),
+    takeOutFolder: useCallback(
+      (folder: string, out: boolean) => store.takeOutFolder(slug, folder, out),
+      [store, slug],
+    ),
+    /** The drop that was started last: its id, for the link to its review. */
+    lastBatch: items.length > 0 ? (items[items.length - 1] as Item).batch : null,
     retry: store.retry,
     retryAll: useCallback(() => store.retryAll(slug), [store, slug]),
     refresh: store.refresh,

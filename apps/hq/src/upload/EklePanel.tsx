@@ -2,13 +2,56 @@
 // steps (Geldi, Okundu, Ayrıldı, Anlaşıldı). It sits on the Map, at the right. Its state is the
 // hook's (useUpload), so it stays while the panel is shut.
 
+import { Link, useRouter } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useRef } from "react";
+import { batchesQuery, useAsked } from "../api/queries.js";
 import { button } from "../ui/bits.js";
+import { trDay } from "../ui/dates.js";
 import { Alive } from "./Alive.js";
 import { fromList } from "./collect.js";
+import { Preflight } from "./Preflight.js";
 import { STEPS, whereIs } from "./steps.js";
 import type { Item, Upload } from "./useUpload.js";
+
+/** A link to a drop's review. Where the panel stands with no router (a test), it is a plain link. */
+function ReviewLink({ slug, batch, children }: { slug: string; batch: string; children: string }) {
+  const router = useRouter({ warn: false });
+  const className = "cursor-pointer text-paper underline hover:text-grey-6";
+  if (!router) {
+    return (
+      <a className={className} href={`/brains/${slug}/uploads/${batch}`}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link className={className} to="/brains/$slug/uploads/$batch" params={{ slug, batch }}>
+      {children}
+    </Link>
+  );
+}
+
+/** With no drop in hand: the Brain's last 5 drops, each a link to its review. */
+function LastDrops({ slug }: { slug: string }) {
+  const asked = useAsked(batchesQuery(slug, 5));
+  const list = asked.data?.batches ?? [];
+  if (list.length === 0) return null;
+  return (
+    <div className="border-t border-grey-2 px-3 py-3">
+      <p className="lbl pb-2 text-grey-5">SON YÜKLEMELER</p>
+      <ul className="grid gap-1.5">
+        {list.map((b) => (
+          <li key={b.id} className="flex items-baseline justify-between gap-3">
+            <ReviewLink slug={slug} batch={b.id}>
+              {`${trDay(b.made_at)}${b.files !== null ? ` · ${b.files.toLocaleString("tr-TR")} dosya` : ""}`}
+            </ReviewLink>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** How many lines the list draws before it says "…ve N dosya daha" (design/README.md, section 7). */
 export const SHOWN = 50;
@@ -94,10 +137,13 @@ function Line({ item, retry, stalled }: { item: Item; retry: () => void; stalled
 export function EklePanel({
   upload,
   name,
+  slug,
   onClose,
 }: {
   upload: Upload;
   name: string;
+  /** The Brain's slug, for the link to a drop's review. */
+  slug: string;
   onClose: () => void;
 }) {
   const files = useRef<HTMLInputElement>(null);
@@ -111,7 +157,7 @@ export function EklePanel({
   const finished = Math.max(items.filter((i) => i.line?.state === "read").length, upload.read);
   const picked = (list: FileList | null, input: HTMLInputElement | null) => {
     const found = fromList(list);
-    upload.add(found.picked, found.hidden);
+    upload.plan(found.picked, found.hidden);
     if (input) input.value = "";
   };
   return (
@@ -161,6 +207,23 @@ export function EklePanel({
           />
         </div>
       </div>
+      {upload.planned && (
+        <Preflight
+          plan={upload.planned}
+          onStart={upload.start}
+          onCancel={upload.cancel}
+          onTakeOut={upload.takeOut}
+          onTakeOutFolder={upload.takeOutFolder}
+        />
+      )}
+      {items.length === 0 && !upload.planned && <LastDrops slug={slug} />}
+      {items.length > 0 && !upload.planned && upload.lastBatch !== null && (
+        <p className="border-t border-grey-2 px-3 py-2 text-[13px]">
+          <ReviewLink slug={slug} batch={upload.lastBatch}>
+            Bu yükleme Beyne ne kattı
+          </ReviewLink>
+        </p>
+      )}
       {items.length > 0 && (
         <>
           <div className="flex items-center justify-between gap-3 border-t border-grey-2 px-3 py-2 text-[12px] text-grey-6">

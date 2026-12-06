@@ -20,7 +20,16 @@ import {
 import type { z } from "zod";
 import { ApiFailure, api, type FailureCode, failureCode } from "../api/client.js";
 import type { Picked } from "./collect.js";
-import { hashSource } from "./hashing.js";
+import { hashAndPages, hashSource } from "./hashing.js";
+import { kindOfName, officePages } from "./pages.js";
+import {
+  commonDepth,
+  folderAt,
+  type PlanFile,
+  pagesOfFile,
+  type Verdict,
+  verdictOf,
+} from "./preflight.js";
 import { type Source, sliceOf } from "./source.js";
 import { check, readZip, type ZipMember } from "./zip.js";
 
@@ -47,7 +56,7 @@ export type Phase =
   | "refused"
   | "failed"
   | "stopped";
-export type Why = "too_large" | "never" | "not_taken" | "archived" | "not_opened";
+export type Why = "too_large" | "never" | "not_taken" | "archived" | "not_opened" | "unsupported";
 
 export type Item = {
   key: string;
@@ -149,6 +158,21 @@ export type Snapshot = {
   anyMoving: boolean;
   /** The batch counts the Brain gave (file:read and so on), by batch id. */
   counts: Record<string, Record<string, number>>;
+  /** The drop each Brain is preparing: nothing of it is sent until the person starts it. */
+  plans: Record<string, PlanState>;
+};
+
+/** A drop before it is sent. `files` is shared and changes in place; `rev` says when. */
+export type PlanState = {
+  slug: string;
+  files: PlanFile[];
+  rev: number;
+  step: "opening" | "hashing" | "ready";
+  /** Files hashed, of how many to hash. */
+  done: number;
+  of: number;
+  /** Hidden files left out of the pick. */
+  hidden: number;
 };
 
 export type Options = {
@@ -177,6 +201,7 @@ export function createUploadStore(options: Options = {}) {
   let hidden: Record<string, number> = {};
   let stalled = false;
   let counts: Record<string, Record<string, number>> = {};
+  let plans: Record<string, PlanState> = {};
   let changedAt = Date.now();
   let counter = 0;
   let inflight = 0;
@@ -184,13 +209,13 @@ export function createUploadStore(options: Options = {}) {
   const runtime = new Map<string, Runtime>();
   const batches = new Map<string, Promise<boolean>>();
   const listeners = new Set<() => void>();
-  let snapshot: Snapshot = { items, hidden, stalled, anyMoving: false, counts };
+  let snapshot: Snapshot = { items, hidden, stalled, anyMoving: false, counts, plans };
   const partBytes = () => opt.partBytes ?? UPLOAD_PART_BYTES;
   const oneCall_ = () => opt.oneCallBytes ?? MAX_UPLOAD_BYTES;
 
   const anyMoving = () => !stalled && items.some(moving);
   const emit = () => {
-    snapshot = { items, hidden, stalled, anyMoving: anyMoving(), counts };
+    snapshot = { items, hidden, stalled, anyMoving: anyMoving(), counts, plans };
     for (const l of listeners) l();
     startPolling();
   };
@@ -223,7 +248,7 @@ export function createUploadStore(options: Options = {}) {
       id: undefined,
     });
   }
-  snapshot = { items, hidden, stalled, anyMoving: false, counts };
+  snapshot = { items, hidden, stalled, anyMoving: false, counts, plans };
 
   // ---------- adding a drop ----------
   const toEntry = ({ file, path }: Picked): Entry => {
@@ -238,34 +263,249 @@ export function createUploadStore(options: Options = {}) {
     return file.size > MAX_FILE_BYTES ? { ...base, refused: { why: "too_large" } } : base;
   };
 
-  /** One drop is one batch. A drop has no limit on its files. */
-  async function add(slug: string, picked: Picked[], hiddenNow = 0) {
+  // ---------- the preflight: a pick becomes a plan, the plan becomes a drop when the person starts it ----------
+  /** What the plan holds about a file apart from what the screen shows. */
+  type PlanRuntime = {
+    source: Source;
+    lastModified: number;
+    file: File | null;
+    sha256?: string;
+    /** The hash did not come: the file is listed as failed when the drop starts. */
+    failed?: boolean;
+    /** An upload from before a reload that this file carries on. */
+    resume?: Saved;
+  };
+  const planRuntime = new Map<string, PlanRuntime>();
+  const planBusy = new Set<string>();
+  const bump = (slug: string, change: Partial<PlanState>) => {
+    const old = plans[slug];
+    if (!old) return;
+    plans = { ...plans, [slug]: { ...old, ...change, rev: old.rev + 1 } };
+    emit();
+  };
+
+  /** The files of a pick are classified (nothing is sent), then hashed one at a time and asked about. */
+  async function plan(slug: string, picked: Picked[], hiddenNow = 0) {
     if (picked.length === 0 && hiddenNow === 0) return;
+    const before = plans[slug];
+    if (!before) {
+      plans = {
+        ...plans,
+        [slug]: { slug, files: [], rev: 0, step: "opening", done: 0, of: 0, hidden: 0 },
+      };
+    }
+    bump(slug, { step: "opening" });
+    const skipped = { n: hiddenNow };
+    const entries = await expand(picked.map(toEntry), skipped);
+    const current = plans[slug];
+    if (!current) return; // cancelled while the ZIPs were opened
+    const stopped = saved();
+    const taken = new Set<string>();
+    for (const e of entries) {
+      const key = `p${++counter}`;
+      const verdict: Verdict = e.refused
+        ? e.refused.why === "too_large"
+          ? "too_large"
+          : "not_opened"
+        : verdictOf({ name: e.name, path: e.path, bytes: e.size });
+      const again =
+        verdict === "read"
+          ? stopped.find(
+              (x) =>
+                x.slug === slug &&
+                x.name === e.name &&
+                x.size === e.size &&
+                x.lastModified === e.lastModified &&
+                !taken.has(x.uploadId),
+            )
+          : undefined;
+      if (again) taken.add(again.uploadId);
+      current.files.push({
+        key,
+        name: e.name,
+        path: e.path,
+        bytes: e.size,
+        verdict,
+        ...(e.refused?.detail ? { detail: e.refused.detail } : {}),
+        pages: null,
+        out: false,
+      });
+      planRuntime.set(key, {
+        source: e.source,
+        lastModified: e.lastModified,
+        file: e.file,
+        ...(again ? { resume: again, sha256: again.sha256 } : {}),
+      });
+    }
+    bump(slug, { hidden: current.hidden + skipped.n, step: "hashing" });
+    // Everything picked carries on an upload a reload stopped: no preflight, the drop goes on.
+    const all = plans[slug]?.files ?? [];
+    if (
+      all.length > 0 &&
+      all.every((f) => f.verdict !== "read" || planRuntime.get(f.key)?.resume)
+    ) {
+      if (all.some((f) => planRuntime.get(f.key)?.resume)) {
+        start(slug);
+        return;
+      }
+    }
+    void planLoop(slug);
+  }
+
+  const wantsHash = (slug: string) =>
+    plans[slug]?.files.find(
+      (f) =>
+        f.verdict === "read" &&
+        !f.out &&
+        planRuntime.has(f.key) &&
+        planRuntime.get(f.key)?.sha256 === undefined &&
+        !planRuntime.get(f.key)?.failed,
+    );
+
+  async function planLoop(slug: string) {
+    if (planBusy.has(slug)) return;
+    planBusy.add(slug);
+    try {
+      const waiting: { key: string; sha256: string }[] = [];
+      const ask = async () => {
+        const list = waiting.splice(0);
+        if (list.length === 0) return;
+        let have = new Set<string>();
+        try {
+          for (let at = 0; at < list.length; at += SEEN_MAX_HASHES) {
+            const hashes = [...new Set(list.slice(at, at + SEEN_MAX_HASHES).map((x) => x.sha256))];
+            const reply = await retrying(() => api.seen(slug, hashes));
+            have = new Set([...have, ...reply.seen.map((x) => x.sha256)]);
+          }
+        } catch {
+          // The Brain says "seen" again when the file is sent.
+        }
+        const current = plans[slug];
+        if (!current) return;
+        for (const { key, sha256 } of list) {
+          const f = current.files.find((x) => x.key === key);
+          if (f && have.has(sha256)) f.verdict = "seen";
+        }
+        bump(slug, {});
+      };
+      for (;;) {
+        const f = wantsHash(slug);
+        const current = plans[slug];
+        if (!f || !current) break;
+        const rt = planRuntime.get(f.key) as PlanRuntime;
+        const of = current.files.filter(
+          (x) => x.verdict === "read" && !planRuntime.get(x.key)?.resume,
+        ).length;
+        const done = current.files.filter((x) =>
+          x.verdict !== "read"
+            ? false
+            : planRuntime.get(x.key)?.sha256 !== undefined && !planRuntime.get(x.key)?.resume,
+        ).length;
+        if (done % 25 === 0) bump(slug, { done, of });
+        try {
+          const kind = kindOfName(f.name);
+          const hashed = await hashAndPages(rt.source, kind === "pdf");
+          rt.sha256 = hashed.sha256;
+          f.pages = hashed.pages;
+          if ((kind === "docx" || kind === "pptx") && rt.source.kind === "blob") {
+            f.pages = await officePages(rt.source.blob, kind);
+          }
+          waiting.push({ key: f.key, sha256: hashed.sha256 });
+          if (waiting.length >= SEEN_MAX_HASHES) await ask();
+        } catch {
+          rt.failed = true;
+        }
+      }
+      await ask();
+    } finally {
+      planBusy.delete(slug);
+    }
+    const current = plans[slug];
+    if (!current) return;
+    if (wantsHash(slug)) {
+      void planLoop(slug);
+      return;
+    }
+    bump(slug, { step: "ready", done: current.of, of: current.of });
+  }
+
+  /** Takes files out of the plan (or puts them back): the counts change at once. */
+  function takeOut(slug: string, keys: string[], out: boolean) {
+    const current = plans[slug];
+    if (!current) return;
+    const set = new Set(keys);
+    for (const f of current.files) if (set.has(f.key)) f.out = out;
+    bump(slug, {});
+    if (!out && wantsHash(slug)) {
+      bump(slug, { step: "hashing" });
+      void planLoop(slug);
+    }
+  }
+  function takeOutFolder(slug: string, folder: string, out: boolean) {
+    const current = plans[slug];
+    if (!current) return;
+    const depth = commonDepth(current.files);
+    takeOut(
+      slug,
+      current.files.filter((f) => folderAt(f.path, depth) === folder).map((f) => f.key),
+      out,
+    );
+  }
+
+  /** The person does not start: nothing was sent, and no drop was made. */
+  function cancel(slug: string) {
+    const current = plans[slug];
+    if (!current) return;
+    for (const f of current.files) planRuntime.delete(f.key);
+    const rest = { ...plans };
+    delete rest[slug];
+    plans = rest;
+    emit();
+  }
+
+  /** One drop is one batch. A drop has no limit on its files. Make the drop's row with the estimate, then send. */
+  function start(slug: string, hint?: string) {
+    const current = plans[slug];
+    if (!current || current.step === "opening") return;
     const batch = crypto.randomUUID();
     changedAt = Date.now();
     stalled = false;
-    hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + hiddenNow };
-    const entries = await expand(slug, picked.map(toEntry));
-    const stopped = saved();
+    hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + current.hidden };
     const fresh: Item[] = [];
-    const forgotten = new Set<string>();
-    for (const e of entries) {
-      const key = `f${++counter}`;
-      const item: Item = {
-        key,
+    let pagesSum = 0;
+    for (const f of current.files) {
+      const rt = planRuntime.get(f.key);
+      planRuntime.delete(f.key);
+      if (f.out || !rt) continue;
+      const base = {
+        key: `f${++counter}`,
         slug,
-        name: e.name,
-        path: e.path,
-        file: e.file,
+        name: f.name,
+        path: f.path,
+        file: rt.file,
         batch,
-        phase: e.refused ? "refused" : "hashing",
-        bytes: e.size,
-        dateDoubted: doubted(e.lastModified),
-        ...(e.refused ? { why: e.refused.why, detail: e.refused.detail } : {}),
+        bytes: f.bytes,
+        dateDoubted: doubted(rt.lastModified),
       };
-      const rt: Runtime = {
-        source: e.source,
-        lastModified: e.lastModified,
+      if (f.verdict === "seen") {
+        fresh.push({ ...base, phase: "seen" });
+        continue;
+      }
+      if (f.verdict !== "read") {
+        const why: Why =
+          f.verdict === "too_large"
+            ? "too_large"
+            : f.verdict === "never"
+              ? "never"
+              : f.verdict === "unsupported"
+                ? "unsupported"
+                : "not_opened";
+        fresh.push({ ...base, phase: "refused", why, ...(f.detail ? { detail: f.detail } : {}) });
+        continue;
+      }
+      const run: Runtime = {
+        source: rt.source,
+        lastModified: rt.lastModified,
         stage: "idle",
         queue: [],
         out: 0,
@@ -273,28 +513,24 @@ export function createUploadStore(options: Options = {}) {
         resume: false,
         gaps: 0,
       };
-      // The same file as an upload that a reload stopped: only its missing parts go.
-      const again = e.refused
-        ? undefined
-        : stopped.find(
-            (s) =>
-              s.slug === slug &&
-              s.name === e.name &&
-              s.size === e.size &&
-              s.lastModified === e.lastModified &&
-              !forgotten.has(s.uploadId),
-          );
-      if (again) {
-        forgotten.add(again.uploadId);
-        rt.uploadId = again.uploadId;
-        rt.sha256 = again.sha256;
-        rt.resume = true;
-        item.phase = "waiting";
-        item.batch = again.batch;
+      const item: Item = { ...base, phase: "waiting" };
+      if (rt.sha256 !== undefined) run.sha256 = rt.sha256;
+      if (rt.resume) {
+        run.uploadId = rt.resume.uploadId;
+        run.resume = true;
+        item.batch = rt.resume.batch;
       }
-      if (!e.refused || again) runtime.set(key, rt);
+      if (rt.failed) {
+        item.phase = "failed";
+        item.code = "no_answer";
+      }
+      runtime.set(item.key, run);
+      pagesSum += pagesOfFile(f);
       fresh.push(item);
     }
+    const rest = { ...plans };
+    delete rest[slug];
+    plans = rest;
     // The stopped lines that were picked again give way to the new ones.
     items = [
       ...items.filter(
@@ -306,16 +542,24 @@ export function createUploadStore(options: Options = {}) {
       ),
       ...fresh,
     ];
-    const toSend = fresh.filter((i) => !i.why && i.batch === batch);
+    const toSend = fresh.filter((i) => runtime.has(i.key) && i.batch === batch);
     if (toSend.length > 0) {
-      const total = toSend.reduce((n, i) => n + i.bytes, 0);
+      const body: { batch_id: string; hint?: string; files: number; bytes: number; pages: number } =
+        {
+          batch_id: batch,
+          files: toSend.length,
+          bytes: toSend.reduce((n, i) => n + i.bytes, 0),
+          pages: pagesSum,
+        };
+      const said = hint?.trim();
+      if (said) body.hint = said.slice(0, 200);
       batches.set(
         batch,
-        api.makeBatch(slug, { batch_id: batch, files: toSend.length, bytes: total }).then(
+        api.makeBatch(slug, body).then(
           () => true,
           (cause: unknown) => {
             const archived = failureCode(cause) === "brain_archived";
-            for (const i of items.filter((x) => x.batch === batch && !x.why)) {
+            for (const i of items.filter((x) => x.batch === batch && runtime.has(x.key))) {
               runtime.delete(i.key);
               patch(
                 i.key,
@@ -339,7 +583,7 @@ export function createUploadStore(options: Options = {}) {
    * path, the ZIP's name and the member's folder. A member that cannot be opened is listed, with its reason.
    * A ZIP that cannot be read at all goes as the file it is.
    */
-  async function expand(slug: string, entries: Entry[]): Promise<Entry[]> {
+  async function expand(entries: Entry[], skipped: { n: number }): Promise<Entry[]> {
     const out: Entry[] = [];
     for (const e of entries) {
       if (e.refused || !/\.zip$/i.test(e.name) || !e.file) {
@@ -362,7 +606,7 @@ export function createUploadStore(options: Options = {}) {
         const why = check(m);
         // A hidden name is left out, as it is for any dropped folder (an unsafe path is listed, below).
         if (why === null && parts.some((p) => p.startsWith("."))) {
-          hidden = { ...hidden, [slug]: (hidden[slug] ?? 0) + 1 };
+          skipped.n += 1;
           continue;
         }
         const folder = [e.path, e.name, ...parts.slice(0, -1)].filter((p) => p !== "").join("/");
@@ -839,7 +1083,11 @@ export function createUploadStore(options: Options = {}) {
       opt = { ...opt, ...next };
       startPolling();
     },
-    add,
+    plan,
+    start,
+    cancel,
+    takeOut,
+    takeOutFolder,
     retry,
     retryAll,
     refresh,
@@ -849,6 +1097,8 @@ export function createUploadStore(options: Options = {}) {
       items = [];
       hidden = {};
       counts = {};
+      plans = {};
+      planRuntime.clear();
       stalled = false;
       runtime.clear();
       batches.clear();
