@@ -28,11 +28,13 @@ import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createData } from "../data/index.js";
+import { trustedDate } from "../data/records.js";
 import { readNeverLoad, underNeverLoad } from "../exam/folders.js";
 import { folderStore, nodePool, storageDir } from "../platform/node.js";
 import type { FileStore } from "../platform/types.js";
 import { rawKey } from "../storage-keys.js";
 
+export { trustedDate };
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 500;
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
@@ -40,19 +42,6 @@ const USAGE = "usage: pnpm file:keep <brain-slug> <file-or-folder> [--passages-o
 
 type Found = { full: string; path: string | null; name: string; bytes: number; mtime: Date };
 type Walk = { files: Found[]; hidden: number; links: number; exam: number };
-
-const EARLIEST = Date.UTC(1980, 0, 1);
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * The file's own date, or null when it cannot be one: before 1980 (an epoch or zero time from
- * unzipping or copying) or more than a day after now (a wrong clock). A null date tells the
- * reader the file has none, so it never starts a claim in 1970 or 2100.
- */
-export function trustedDate(at: Date, now: Date): Date | null {
-  const t = at.getTime();
-  return Number.isNaN(t) || t < EARLIEST || t > now.getTime() + DAY_MS ? null : at;
-}
 
 async function walk(target: string, never: readonly string[][]): Promise<Walk> {
   const out: Walk = { files: [], hidden: 0, links: 0, exam: 0 };

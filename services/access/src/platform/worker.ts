@@ -6,6 +6,7 @@
 // least pg 8.16.3; the catalog in pnpm-workspace.yaml holds a newer one.
 
 import pg from "pg";
+import { NEVER_LOAD_LIST } from "../never-load-list.js";
 import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
 import type { Team } from "../teams.js";
@@ -84,7 +85,31 @@ export const webCrypto: Crypto = {
     );
     return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
   },
+  // DigestStream is the Worker's own: it hashes as the pieces pass and holds none of them.
+  sha256Stream: async (body) => {
+    const Digest = (
+      globalThis.crypto as unknown as {
+        DigestStream?: new (
+          algorithm: string,
+        ) => WritableStream<Uint8Array> & {
+          digest: Promise<ArrayBuffer>;
+        };
+      }
+    ).DigestStream;
+    if (!Digest) {
+      // Not on a Worker (tests on Node): the one place a whole copy is made.
+      const whole = await new Response(body).arrayBuffer();
+      return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", whole)));
+    }
+    const digest = new Digest("SHA-256");
+    await body.pipeTo(digest);
+    return hex(new Uint8Array(await digest.digest));
+  },
 };
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * A "pool" through Hyperdrive. Hyperdrive keeps the real connections; a Worker makes a new
@@ -165,6 +190,7 @@ export function workerPlatform(options: {
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
     assets: bindingAssets(options.assets),
     files: r2Store(options.files),
+    neverLoad: NEVER_LOAD_LIST,
     log,
     ...(options.teams ? { teams: options.teams } : {}),
   };

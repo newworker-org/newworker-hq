@@ -32,6 +32,8 @@ export interface Crypto {
   randomToken(): string;
   /** The SHA-256 of a text, as 64 small hex letters. */
   sha256Hex(text: string): Promise<string>;
+  /** The SHA-256 of a stream, read once piece by piece (never held whole), as 64 small hex letters. */
+  sha256Stream(body: ReadableStream<Uint8Array>): Promise<string>;
 }
 
 /**
@@ -108,6 +110,12 @@ export interface Platform {
   assets: Assets;
   /** Kept files: the folder on Node, R2 on the Worker. */
   files: FileStore;
+  /**
+   * The folders the load never takes (config/exam-folders.yaml), as their names. The upload call
+   * refuses a dropped path that holds one. Node reads the file; the Worker has the generated copy in
+   * src/never-load-list.ts, which a test pins to the file.
+   */
+  neverLoad: readonly (readonly string[])[];
   /** One line for the service's log. Never a token, a cookie or a password. */
   log: (line: string) => void;
   /**

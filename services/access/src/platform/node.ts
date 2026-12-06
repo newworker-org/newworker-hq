@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { CORE_SCHEMA, load } from "js-yaml";
 import pg from "pg";
+import { readNeverLoad } from "../exam/folders.js";
 import { readCard, WORKER_NAME } from "../model/cards.js";
 import type { Settings } from "../settings.js";
 import { isPlainKey } from "../storage-keys.js";
@@ -42,6 +43,16 @@ export function folderCards(folder: string): Cards {
 export const nodeCrypto: Crypto = {
   randomToken: () => randomBytes(32).toString("base64url"),
   sha256Hex: async (text) => createHash("sha256").update(text, "utf8").digest("hex"),
+  sha256Stream: async (body) => {
+    const hash = createHash("sha256");
+    const reader = body.getReader();
+    for (;;) {
+      const piece = await reader.read();
+      if (piece.done) break;
+      hash.update(piece.value);
+    }
+    return hash.digest("hex");
+  },
 };
 
 /**
@@ -198,6 +209,7 @@ export function nodePlatform(options: {
     accessKeys: options.settings.access ? remoteAccessKeys(options.settings.access) : null,
     assets: folderAssets(options.pageFolder),
     files: folderStore(options.storageFolder),
+    neverLoad: readNeverLoad(),
     log,
     ...(options.teams ? { teams: options.teams } : {}),
   };

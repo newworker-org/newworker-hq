@@ -244,3 +244,16 @@
   height: 12px;
   border: 1px solid var(--color-grey-5);
 }
+
+/* New bilgi has landed: the Map answers once, small, then holds (design/README.md, section 6). */
+@keyframes nw-stir {
+  40% {
+    transform: scale(1.012);
+  }
+}
+@utility map-stir {
+  animation: nw-stir var(--nw-panel) var(--nw-ease) 1;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}

@@ -35,7 +35,24 @@ export type KeptFile = {
   fileDate: Date | null;
   /** True: read into passages only. The record service starts no Reader after it (meta.passages_only). */
   passagesOnly?: boolean;
+  /** The screen said what the file is (C2: "transcript"). Written with sorted_by = 'hand'. */
+  docKind?: "transcript";
+  /** The signed-in person who dropped it. Null from the command line. */
+  createdBy?: string | null;
 };
+
+const EARLIEST = Date.UTC(1980, 0, 1);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The file's own date, or null when it cannot be one: before 1980 (an epoch or zero time from
+ * unzipping or copying) or more than a day after now (a wrong clock). A null date tells the
+ * reader the file has none, so it never starts a claim in 1970 or 2100.
+ */
+export function trustedDate(at: Date, now: Date): Date | null {
+  const t = at.getTime();
+  return Number.isNaN(t) || t < EARLIEST || t > now.getTime() + DAY_MS ? null : at;
+}
 
 export type KeepResult =
   | { kept: true; recordId: string; taskId: string }
@@ -63,8 +80,10 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
     if (file.passagesOnly === true) meta.passages_only = "yes";
     const rows = await tx.query<{ id: string }>(
       `insert into record (brain_id, kind, origin, title, path, bytes, sha256, storage_key,
-                           sensitivity, state, batch_id, meta, file_date)
-       values ($1, 'file', 'upload', $2, $3, $4, $5, $6, 3, 'received', $7, $8, $9)
+                           sensitivity, state, batch_id, meta, file_date, doc_kind, sorted_by,
+                           created_by)
+       values ($1, 'file', 'upload', $2, $3, $4, $5, $6, 3, 'received', $7, $8, $9, $10,
+               case when $10::text is null then null else 'hand' end, $11)
        on conflict (brain_id, sha256) do nothing
        returning id`,
       [
@@ -77,6 +96,8 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
         file.batchId,
         JSON.stringify(meta),
         file.fileDate,
+        file.docKind ?? null,
+        file.createdBy ?? null,
       ],
     );
     const recordId = rows[0]?.id;
@@ -97,5 +118,34 @@ export async function keepFile(tx: Tx, file: KeptFile): Promise<KeepResult> {
     const taskId = tasks[0]?.id;
     if (!taskId) throw new Error("The parser's task was not written.");
     return { kept: true, recordId, taskId };
+  });
+}
+
+export type BatchFile = {
+  id: string;
+  name: string;
+  state: string;
+  doc_kind: string | null;
+  claims: number;
+  needs_you: boolean;
+};
+
+/** The files of one drop in this Brain, oldest first, with the facts written from each. */
+export async function batchFiles(tx: Tx, brainId: string, batchId: string): Promise<BatchFile[]> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<Omit<BatchFile, "claims"> & { claims: string }>(
+      `select r.id, r.title as name, r.state, r.doc_kind,
+              (select count(*) from claim c
+                where c.brain_id = r.brain_id and c.record_id = r.id
+                  and c.state = 'live') as claims,
+              exists (select 1 from queue_item q
+                       where q.brain_id = r.brain_id and q.record_id = r.id
+                         and q.kind = 'sort' and q.state = 'open') as needs_you
+         from record r
+        where r.brain_id = $1 and r.batch_id = $2
+        order by r.fetched_at, r.id`,
+      [brainId, batchId],
+    );
+    return rows.map((r) => ({ ...r, claims: Number(r.claims) }));
   });
 }

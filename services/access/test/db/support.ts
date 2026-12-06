@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { buildApp } from "../../src/app.js";
 import { createData } from "../../src/data/index.js";
+import { NEVER_LOAD_LIST } from "../../src/never-load-list.js";
 import { nodeCrypto, nodePool } from "../../src/platform/node.js";
 import type { Platform } from "../../src/platform/types.js";
 import type { Settings } from "../../src/settings.js";
@@ -54,6 +55,7 @@ export function harness(settings: Settings, parts: Partial<Platform> = {}) {
     accessKeys: null,
     assets: noAssets,
     files: noFiles,
+    neverLoad: NEVER_LOAD_LIST,
     log: (line) => logs.push(line),
     ...parts,
   };

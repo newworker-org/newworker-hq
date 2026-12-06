@@ -1,0 +1,213 @@
+// "Ekle": the panel that takes files and a folder into a Brain and shows each file on its four
+// steps (Geldi, Okundu, Ayrıldı, Anlaşıldı). It sits on the Map, at the right. Its state is the
+// hook's (useUpload), so it stays while the panel is shut.
+
+import { X } from "lucide-react";
+import { useRef } from "react";
+import { button } from "../ui/bits.js";
+import { Alive } from "./Alive.js";
+import { fromList } from "./collect.js";
+import { STEPS, whereIs } from "./steps.js";
+import type { Item, Upload } from "./useUpload.js";
+
+/** How many lines the list draws before it says "…ve N dosya daha" (design/README.md, section 7). */
+export const SHOWN = 50;
+
+function Steps({ item, stalled }: { item: Item; stalled: boolean }) {
+  const at = whereIs(item, stalled);
+  return (
+    <ol aria-label="Adımlar" className="mt-1.5 flex gap-3">
+      {STEPS.map((name, n) => {
+        const done = n < at.done;
+        const now = at.working === n;
+        return (
+          <li
+            key={name}
+            data-step={name}
+            data-state={done ? "done" : now ? "now" : "next"}
+            className={`flex items-center gap-1.5 text-[12px] ${done ? "text-paper" : "text-grey-5"}`}
+          >
+            {now ? (
+              <Alive className="live-blink" />
+            ) : (
+              <span
+                aria-hidden="true"
+                className={`block size-[9px] flex-none ${done ? "bg-paper" : "border border-grey-4"}`}
+              />
+            )}
+            {name}
+            <span className="sr-only">{done ? ": tamam" : now ? ": şimdi" : ": sırada"}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Line({ item, retry, stalled }: { item: Item; retry: () => void; stalled: boolean }) {
+  const at = whereIs(item, stalled);
+  return (
+    <li data-file={item.name} className="border-t border-grey-2 px-3 py-2.5 first:border-t-0">
+      <div className="flex items-baseline justify-between gap-3">
+        <span
+          className="min-w-0 truncate text-[13px]"
+          title={item.path ? `${item.path}/${item.name}` : item.name}
+        >
+          {item.name}
+        </span>
+        {item.path !== "" && (
+          <span className="max-w-[45%] flex-none truncate text-[12px] text-grey-5">
+            {item.path}
+          </span>
+        )}
+      </div>
+      {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} /> : null}
+      {at.note !== null && (
+        <p
+          className={`mt-1.5 flex items-center gap-2 text-[12px] ${at.needsYou ? "text-paper" : "text-grey-6"}`}
+        >
+          {at.needsYou && <Alive />}
+          {at.note}
+          {at.retry && (
+            <button type="button" className={`${button()} ml-auto`} onClick={retry}>
+              TEKRAR DENE
+            </button>
+          )}
+        </p>
+      )}
+    </li>
+  );
+}
+
+export function EklePanel({
+  upload,
+  name,
+  onClose,
+}: {
+  upload: Upload;
+  name: string;
+  onClose: () => void;
+}) {
+  const files = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
+  const { items } = upload;
+  const failed = items.filter((i) => i.phase === "failed").length;
+  // What needs a person comes first, so it is never lost below the 50th line.
+  const urgent = (i: Item) =>
+    i.phase === "failed" || i.phase === "refused" || i.line?.state === "needs_you" ? 0 : 1;
+  const shown = [...items].sort((x, y) => urgent(x) - urgent(y)).slice(0, SHOWN);
+  const finished = items.filter((i) => i.line?.state === "read").length;
+  const picked = (list: FileList | null, input: HTMLInputElement | null) => {
+    const found = fromList(list);
+    upload.add(found.picked, found.hidden);
+    if (input) input.value = "";
+  };
+  return (
+    <section
+      aria-label="Ekle"
+      className="absolute top-3 right-gutter z-20 flex max-h-[calc(100%-132px)] w-[min(380px,calc(100%-32px))] flex-col border border-grey-3 bg-grey-1"
+    >
+      <header className="flex items-center justify-between gap-3 border-b border-grey-2 px-3 py-2">
+        <h2 className="text-[14px] font-medium">Ekle · {name}</h2>
+        <button
+          type="button"
+          aria-label="Kapat"
+          onClick={onClose}
+          className="flex size-7 cursor-pointer items-center justify-center text-grey-5 hover:bg-grey-2 hover:text-paper"
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="grid gap-2 px-3 py-3">
+        <p className="leading-normal text-grey-6">
+          Dosyaları ya da bir klasörü haritaya bırak. Her dosya dört adımdan geçer.
+        </p>
+        <div className="flex gap-2">
+          <button type="button" className={button(true)} onClick={() => files.current?.click()}>
+            DOSYA SEÇ
+          </button>
+          <button type="button" className={button()} onClick={() => folder.current?.click()}>
+            KLASÖR SEÇ
+          </button>
+          <input
+            ref={files}
+            type="file"
+            multiple
+            hidden
+            aria-label="Dosya seç"
+            onChange={(e) => picked(e.target.files, files.current)}
+          />
+          <input
+            ref={folder}
+            type="file"
+            multiple
+            hidden
+            aria-label="Klasör seç"
+            // biome-ignore lint/suspicious/noExplicitAny: webkitdirectory is not in React's types
+            {...({ webkitdirectory: "" } as any)}
+            onChange={(e) => picked(e.target.files, folder.current)}
+          />
+        </div>
+      </div>
+      {items.length > 0 && (
+        <>
+          <div className="flex items-center justify-between gap-3 border-t border-grey-2 px-3 py-2 text-[12px] text-grey-6">
+            <span role="status">
+              <b className="font-medium text-paper">{items.length}</b> dosya ·{" "}
+              <b className="font-medium text-paper">{finished}</b> anlaşıldı
+              {upload.claims > 0 && (
+                <>
+                  {" · "}
+                  <b className="font-medium text-paper">{upload.claims}</b> bilgi
+                </>
+              )}
+              {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
+            </span>
+            {failed > 1 && (
+              <button
+                type="button"
+                className="cursor-pointer text-paper hover:text-grey-6"
+                onClick={upload.retryAll}
+              >
+                Tümünü tekrar dene ({failed})
+              </button>
+            )}
+            {upload.stalled && (
+              <button
+                type="button"
+                className="cursor-pointer text-paper hover:text-grey-6"
+                onClick={upload.refresh}
+              >
+                Yenile
+              </button>
+            )}
+            {!upload.moving && (
+              <button
+                type="button"
+                className="cursor-pointer text-grey-5 hover:text-paper"
+                onClick={upload.clear}
+              >
+                Temizle
+              </button>
+            )}
+          </div>
+          <ul aria-label="Dosyalar" className="min-h-0 overflow-y-auto">
+            {shown.map((item) => (
+              <Line
+                key={item.key}
+                item={item}
+                stalled={upload.stalled}
+                retry={() => upload.retry(item.key)}
+              />
+            ))}
+            {items.length > SHOWN && (
+              <li className="border-t border-grey-2 px-3 py-2.5 text-[12px] text-grey-5">
+                …ve {items.length - SHOWN} dosya daha
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
