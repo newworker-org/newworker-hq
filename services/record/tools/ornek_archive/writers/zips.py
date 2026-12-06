@@ -1,7 +1,10 @@
 """ZIP files whose members are written to a temporary file first, then streamed in."""
 
+import os
 import shutil
+import tempfile
 import zipfile
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -12,8 +15,10 @@ from .common import Out, as_io
 def write_zip(out: Out, spec: FileSpec, tmp: Path, make_member: "MemberWriter") -> list[FileResult]:
     results: list[FileResult] = []
     with zipfile.ZipFile(as_io(out), "w") as zf:
-        for index, member in enumerate(spec.members):
-            temp = tmp / f"{abs(hash_name(spec.path))}-{index}"
+        for member in spec.members:
+            handle, name = tempfile.mkstemp(dir=tmp, prefix="member-")  # unique in every process
+            os.close(handle)
+            temp = Path(name)
             result = make_member(member, temp)
             results.append(result)
             when: datetime = member.file_date
@@ -26,15 +31,5 @@ def write_zip(out: Out, spec: FileSpec, tmp: Path, make_member: "MemberWriter") 
             temp.unlink()
     return results
 
-
-def hash_name(name: str) -> int:
-    """A stable number from a name (not hash(): that changes between runs)."""
-    value = 0
-    for char in name:
-        value = (value * 131 + ord(char)) % 2_147_483_647
-    return value
-
-
-from collections.abc import Callable  # noqa: E402
 
 MemberWriter = Callable[[FileSpec, Path], FileResult]

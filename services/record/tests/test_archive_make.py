@@ -1,5 +1,6 @@
 """Same seed, same bytes; another seed, other bytes; the key's own rules; the plans; refusals."""
 
+import hashlib
 import json
 import shutil
 import tracemalloc
@@ -9,6 +10,7 @@ from typing import Any
 
 import pytest
 import yaml
+from archive_helpers import member_bytes
 from ornek_archive import ArchiveError, check_out, make, verify
 from ornek_archive.__main__ import main
 from ornek_archive.expect import REPO, never_load_names
@@ -62,6 +64,49 @@ def test_parallel_jobs_change_no_byte(ornek_ci_archive: Any, tmp_path: Path) -> 
     out, first = ornek_ci_archive
     second = make(tmp_path / "jobs", "ci", 1, None, 3)
     _same_but_for_encrypted(first, second)
+
+
+def test_two_companies_in_parallel_change_no_byte(tmp_path: Path) -> None:
+    parallel = make(tmp_path / "par", "ci", 1, 2, 4)
+    serial = make(tmp_path / "ser", "ci", 1, 2, 1)
+    assert len(parallel.companies) == 2
+    _same_but_for_encrypted(parallel, serial)
+    zips = 0
+    for root, manifest in ((tmp_path / "par", parallel), (tmp_path / "ser", serial)):
+        for entry in manifest.files:
+            for member in entry.members:
+                if member.kind == "zip":
+                    continue
+                zips += 1
+                data = member_bytes(root / entry.path, member.path)
+                assert hashlib.sha256(data).hexdigest() == member.sha256, (entry.path, member.path)
+    assert zips
+
+
+def test_zip_members_never_share_a_temporary_file(tmp_path: Path) -> None:
+    """Two companies each have an inner ZIP of the same name: their temporary files must differ."""
+    from datetime import datetime
+
+    from ornek_archive.model import FileResult, FileSpec
+    from ornek_archive.writers.sink import Sink
+    from ornek_archive.writers.zips import write_zip
+
+    when = datetime(2025, 1, 1, 9, 0)
+    member = FileSpec("same.txt", "txt", "c1", when, "m1")
+    outer = FileSpec("İç Arşiv 0001.zip", "zip", "c1", when, "z1", members=(member,))
+    seen: list[Path] = []
+
+    def make_member(spec: FileSpec, temp: Path) -> FileResult:
+        seen.append(temp)
+        temp.write_bytes(b"x")
+        return FileResult(spec.path, 1, "", 1, True, [])
+
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    for n in range(2):
+        with Sink(tmp_path / f"out{n}.zip") as sink:
+            write_zip(sink, outer, tmp, make_member)
+    assert len(set(seen)) == 2
 
 
 def test_another_seed_other_bytes_same_counts(ornek_ci_archive: Any, tmp_path: Path) -> None:
