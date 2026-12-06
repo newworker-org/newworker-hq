@@ -343,10 +343,14 @@ Every shape is in `api.ts`. New error code: `409 too_late` (an undo after its 30
 | `GET changes?state=&before=&limit=<1..50>` | `200 { sets }`, newest first (`change_set_brain`) | `400`. `404` |
 | `GET changes/:id` | `200 { set, by_action, examples }`: counts by action and the first 10 lines | `404` |
 | `GET changes/:id/lines?after=<n>&limit=<1..200>` | `200 { lines, next }`, keyed by the line's number | `400`. `404` |
+| `POST changes/:id/approve` | `202 { task_id }`: the set goes `approved`, then `applying`, and a task applies it in pages of `CHANGE_PAGE` (500) lines, each page one piece of work (`data.md`, "Change sets"). Who approved and when are kept (`decided_by`, `decided_at`). Reply shape `taskStarted` | `404`. `409 already_decided` (the set is not `proposed`, or a person already decided it). `409 brain_archived`. `403 cross_site` |
+| `POST changes/:id/dismiss` | `200 { set }` with the set `dismissed`. Nothing was applied, so nothing is put back; its waiting new facts become `rejected`. Reply shape `changeDismissReply` | `404`. `409 already_decided`. `409 brain_archived` |
+| `POST changes/:id/undo` | `202 { task_id }`: the set goes `undoing`, and a task puts every line back in pages of 500. A set is undone once. Reply shape `taskStarted` | `404`. `409 already_decided` (the set is not `applied`, or it was undone already). `409 too_late` (after `undo_until`, 30 days from `applied_at`). `409 brain_archived` |
 | `POST files/:id/remove` | `202 { change_set_id, task_id }`: applied at once, with no proposal | `404`. `409` (the file is already removed or a set is busy) |
 | `POST files/:id/resort` with `{ hint }` | `202 { task_id }`: the Sorter reads the file again with the hint | `400`. `404` |
 
 - A set is applied and undone in pages of 500 lines, each page one piece of work. A fix has at most 2,000 lines.
+- A `fix` proposal is approved in Bekleyen, not on a page of its own: it is a `queue_item` of kind `approve` with `payload { change_set_id }` and `points_at.type = 'change_set'`. `POST /api/queue/:id/decide` with `approve` does what `POST changes/:id/approve` does (and `dismiss`, what `POST changes/:id/dismiss` does), in one piece of work with closing the item. A `remove_file` is applied at once by the person's own action and has no item.
 - A set is approved once and undone once. An undo is taken for 30 days after it was applied (`undo_until`); after that, `409 too_late`.
 
 ## Later phases

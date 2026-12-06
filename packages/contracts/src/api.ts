@@ -1320,6 +1320,10 @@ export const changeLinesReply = z.object({
   lines: z.array(changeLine),
   next: z.number().int().min(1).nullable(),
 });
+/** POST changes/:id/approve and POST changes/:id/undo: `202 { task_id }`, the task that applies or undoes the set in pages. */
+export const changeStarted = taskStarted;
+/** POST changes/:id/dismiss: `200 { set }` with the set `dismissed`. */
+export const changeDismissReply = z.object({ set: changeSetView });
 /** A set is applied and undone in pages of this many lines, each page one piece of work. */
 export const CHANGE_PAGE = CHANGE_SET_PAGE_LINES;
 /** The most lines of a fix: more are cut into more sets or refused. */

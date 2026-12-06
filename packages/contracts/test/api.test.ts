@@ -64,6 +64,8 @@ import {
   queueQuery,
   REJECT_REASONS,
   removeReply,
+  changeStarted,
+  changeDismissReply,
   replaceBody,
   reportsReply,
   researchBody,
@@ -1129,6 +1131,16 @@ describe("rubrics, grades, gold cases and change sets (migration 0023)", () => {
     expect(changeLinesQuery.safeParse({ after: "500", limit: "200" }).success).toBe(true);
     expect(changeLinesQuery.safeParse({ limit: "201" }).success).toBe(false);
     expect(changeLinesQuery.safeParse({ after: "-1" }).success).toBe(false);
+  });
+  it("approve and undo answer with a task, dismiss with the set", () => {
+    expect(changeStarted.safeParse({ task_id: id(7) }).success).toBe(true);
+    expect(changeStarted.safeParse({}).success).toBe(false);
+    expect(changeDismissReply.safeParse({ set: { ...set, state: "dismissed" } }).success).toBe(
+      true,
+    );
+    expect(changeDismissReply.safeParse({ set: { ...set, state: "finished" } }).success).toBe(
+      false,
+    );
   });
   it("a file is removed or sorted again with one call, and a new version is an upload that replaces", () => {
     expect(removeReply.safeParse({ change_set_id: id(1), task_id: id(2) }).success).toBe(true);
