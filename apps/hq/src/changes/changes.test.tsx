@@ -1,0 +1,706 @@
+// The change screens (B10D). fetch answers with invented replies (Örnek names), each parsed through the
+// contract's own shape first. jsdom has no IntersectionObserver: a stand-in says which rows are in view.
+
+import {
+  brainReply,
+  changeLinesReply,
+  changeRead,
+  changeSetView,
+  changesReply,
+  claimSheet,
+  decideReply,
+  queueLine,
+  queueReply,
+  recordSheet,
+} from "@hq/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeQueryClient } from "../api/queries.js";
+import { FactSheet } from "../sheets/FactSheet.js";
+import { SourceSheet } from "../sheets/SourceSheet.js";
+import { PanelProvider } from "../shell/panel.js";
+import { brain } from "../test/fixtures.js";
+import { answerWith, open, type Replies, signedIn } from "../test/open.js";
+import { HOLD, resetHolds } from "../waiting/hold.js";
+import { ChangeCard } from "./ChangeCard.js";
+import { ChangeLines } from "./ChangeLines.js";
+import { ChangesList } from "./ChangesList.js";
+import { FileActions } from "./FileActions.js";
+import { TellForm } from "./TellForm.js";
+import { canUndo, stateWord } from "./words.js";
+
+const SLUG = "ornek-danismanlik";
+const base = `/api/brains/${SLUG}`;
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const SET = uuid(300);
+const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
+const day = (n: number) => new Date(NOW + n * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+const made = day(-1);
+
+type SetRest = Partial<ReturnType<typeof changeSetView.parse>>;
+const set = (rest: SetRest = {}) =>
+  changeSetView.parse({
+    id: SET,
+    kind: "fix",
+    state: "proposed",
+    record_id: null,
+    new_record_id: null,
+    lines: 812,
+    made_at: made,
+    decided_at: null,
+    applied_at: null,
+    undo_until: null,
+    undone_at: null,
+    note: null,
+    ...rest,
+  });
+const line = (n: number, action: "retire" | "replace" = "replace") => ({
+  n,
+  claim_id: uuid(10_000 + n),
+  action,
+  new_claim_id: action === "replace" ? uuid(20_000 + n) : null,
+  before_state: "live",
+  state: "waiting",
+});
+const read = (s: ReturnType<typeof set>, examples = 10, by = { retire: 0, replace: s.lines }) =>
+  changeRead.parse({
+    set: s,
+    by_action: by,
+    examples: Array.from({ length: examples }, (_, i) => line(i + 1)),
+  });
+
+const claim = (id: string) =>
+  claimSheet.parse({
+    claim: {
+      id,
+      kind: "fact",
+      short: "Örnek bilgi",
+      body: `Örnek söz ${id.slice(-5)}`,
+      state: "live",
+      trust: "draft",
+      section_code: "M",
+      true_from: null,
+      true_to: null,
+      quote: null,
+      passage: null,
+      source: null,
+      check_verdict: null,
+      marks: 0,
+    },
+  });
+/** One reply for any fact the card asks for. */
+const claimReplies = (): Replies => {
+  const out: Replies = {};
+  for (let n = 1; n <= 2000; n++) {
+    out[`GET ${base}/claims/${uuid(10_000 + n)}`] = [200, claim(uuid(10_000 + n))];
+    out[`GET ${base}/claims/${uuid(20_000 + n)}`] = [200, claim(uuid(20_000 + n))];
+  }
+  return out;
+};
+const ownBrain = brainReply.parse(brain);
+const withBrain = (replies: Replies = {}): Replies => ({
+  ...signedIn,
+  [`GET ${base}`]: [200, ownBrain],
+  ...replies,
+});
+
+// A stand-in that tells which elements are in view: those the test lets in.
+const view = vi.hoisted(() => ({ allow: (_el: Element): boolean => true }));
+beforeEach(() => {
+  HOLD.ms = 0;
+  sessionStorage.clear();
+  view.allow = () => true;
+  class Watch {
+    constructor(private cb: (e: { isIntersecting: boolean; target: Element }[]) => void) {}
+    observe(el: Element) {
+      this.cb([{ isIntersecting: view.allow(el), target: el }]);
+    }
+    disconnect() {}
+    unobserve() {}
+  }
+  vi.stubGlobal("IntersectionObserver", Watch);
+});
+afterEach(() => {
+  HOLD.ms = 10_000;
+  resetHolds();
+  sessionStorage.clear();
+});
+
+const factReads = (calls: { call: string }[]) =>
+  calls.filter((c) => c.call.startsWith(`GET ${base}/claims/`)).length;
+
+/** Draws a part inside what it needs (the query cache and the side panel), with fetch answered from the table. */
+function show(ui: ReactElement, replies: Replies) {
+  const server = answerWith(withBrain(replies));
+  const queries = makeQueryClient();
+  render(
+    <QueryClientProvider client={queries}>
+      <PanelProvider>{ui}</PanelProvider>
+    </QueryClientProvider>,
+  );
+  return { ...server, queries, user: userEvent.setup() };
+}
+
+describe("the words of each state", () => {
+  const cases: [string, SetRest, string, boolean][] = [
+    ["Hazırlanıyor", { state: "proposed", lines: 0 }, "Hazırlanıyor", true],
+    ["Onay bekliyor", { state: "proposed" }, "Onay bekliyor", true],
+    ["Uygulanıyor", { state: "applying" }, "Uygulanıyor", true],
+    [
+      "Uygulandı",
+      { state: "applied", applied_at: day(-1), undo_until: day(29) },
+      "Uygulandı. 30 gün içinde geri alınabilir; son gün 4 Oca 2027.",
+      false,
+    ],
+    ["Geri alınıyor", { state: "undoing" }, "Geri alınıyor", true],
+    ["Geri alındı", { state: "undone" }, "Geri alındı", false],
+    ["Reddedildi", { state: "dismissed" }, "Reddedildi", false],
+    ["no_match", { state: "failed", note: "no_match" }, "Buna uyan bilgi bulunamadı.", false],
+    [
+      "too_many",
+      { state: "failed", note: "too_many" },
+      "Bu istek 2.000'den fazla bilgiye dokunuyor. Bir alan seçip daraltın.",
+      false,
+    ],
+    [
+      "unclear",
+      { state: "failed", note: "unclear" },
+      "Ne değişeceği anlaşılmadı. Yanlışı ve doğrusunu yazın.",
+      false,
+    ],
+    ["cap", { state: "failed", note: "cap" }, "Aylık sınır doldu; öneri hazırlanamadı.", false],
+    ["error", { state: "failed", note: "error" }, "Öneri hazırlanamadı.", false],
+    ["not_read", { state: "failed", note: "not_read" }, "Öneri hazırlanamadı.", false],
+    ["an unknown code", { state: "failed", note: "x" }, "Öneri hazırlanamadı.", false],
+  ];
+  it.each(cases)("%s", (_name, rest, words, live) => {
+    const s = set(rest);
+    const shown = stateWord(s, NOW);
+    expect(shown.word).toBe(words);
+    expect(shown.live).toBe(live);
+  });
+
+  it("Geri al stands only on an applied set before its last day", () => {
+    const applied = { state: "applied" as const, applied_at: day(-1) };
+    expect(canUndo(set({ ...applied, undo_until: day(29) }), NOW)).toBe(true);
+    expect(canUndo(set({ ...applied, undo_until: day(-1) }), NOW)).toBe(false);
+    expect(canUndo(set({ state: "undone", undo_until: day(29) }), NOW)).toBe(false);
+    expect(canUndo(set({ state: "applying" }), NOW)).toBe(false);
+  });
+});
+
+describe("the card", () => {
+  const getSet = `GET ${base}/changes/${SET}`;
+
+  it("a set of 2,000 lines shows counts and ten examples, and reads at most 20 facts", async () => {
+    const s = set({ lines: 2000, state: "proposed" });
+    const { calls } = show(<ChangeCard slug={SLUG} id={SET} />, {
+      [getSet]: [200, read(s, 10, { replace: 1500, retire: 500 })],
+      ...claimReplies(),
+    });
+    expect(await screen.findByText("1.500 bilgi değişecek")).toBeTruthy();
+    expect(screen.getByText("500 bilgi kaldırılacak")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Onay bekliyor");
+    const examples = within(screen.getByRole("list", { name: "Örnekler" }));
+    await waitFor(() => expect(examples.getAllByText(/^Örnek söz/)).toHaveLength(20));
+    expect(examples.getAllByRole("listitem")).toHaveLength(10);
+    expect(screen.getAllByText("Önce")).toHaveLength(10);
+    expect(screen.getAllByText("Sonra")).toHaveLength(10);
+    expect(screen.getByRole("button", { name: "Tümünü göster (2.000)" })).toBeTruthy();
+    expect(factReads(calls)).toBeLessThanOrEqual(20);
+  });
+
+  it("names the file of a file set from its note, and a retire example has nothing after it", async () => {
+    const s = set({
+      kind: "remove_file",
+      state: "applying",
+      lines: 3,
+      note: "Örnek fiyat listesi.pdf",
+    });
+    show(<ChangeCard slug={SLUG} id={SET} />, {
+      [getSet]: [
+        200,
+        changeRead.parse({
+          set: s,
+          by_action: { retire: 3, replace: 0 },
+          examples: [line(1, "retire")],
+        }),
+      ],
+      ...claimReplies(),
+    });
+    expect(await screen.findByRole("heading", { name: "Kaldırılan dosya" })).toBeTruthy();
+    expect(screen.getByText("Örnek fiyat listesi.pdf")).toBeTruthy();
+    expect(screen.getByText("Uygulanıyor")).toBeTruthy();
+    expect(screen.getByText("Yerine bir şey yok.")).toBeTruthy();
+  });
+
+  it("the full list reads only rows in view, 200 a page by next", async () => {
+    const page = (from: number, n: number, next: number | null) =>
+      changeLinesReply.parse({ lines: Array.from({ length: n }, (_, i) => line(from + i)), next });
+    // Only the first four rows are in view; the end mark is not.
+    view.allow = (el) =>
+      el.getAttribute("data-line") !== null && Number(el.getAttribute("data-line")) <= 4;
+    const { calls } = show(<ChangeLines slug={SLUG} id={SET} />, {
+      [`GET ${base}/changes/${SET}/lines?after=0&limit=200`]: [200, page(1, 200, 201)],
+      [`GET ${base}/changes/${SET}/lines?after=201&limit=200`]: [200, page(201, 200, 401)],
+      ...claimReplies(),
+    });
+    expect(await screen.findAllByRole("listitem")).toHaveLength(200);
+    await waitFor(() => expect(factReads(calls)).toBe(8));
+    expect(calls.filter((c) => c.call.includes("/lines?")).length).toBe(1);
+    // Daha fazla reads the next page by its cursor.
+    fireEvent.click(screen.getByRole("button", { name: "Daha fazla" }));
+    await waitFor(() => expect(calls.filter((c) => c.call.includes("/lines?")).length).toBe(2));
+    expect(factReads(calls)).toBe(8);
+  });
+
+  it("Geri al is on an applied set, sends the undo once and shows the refusal of a late one", async () => {
+    const s = set({ state: "applied", applied_at: day(-1), undo_until: day(29), lines: 3 });
+    let tries = 0;
+    const { count } = show(<ChangeCard slug={SLUG} id={SET} />, {
+      [getSet]: [200, read(s, 1)],
+      [`POST ${base}/changes/${SET}/undo`]: () => {
+        tries++;
+        return new Response(JSON.stringify({ error: "too_late" }), { status: 409 });
+      },
+      ...claimReplies(),
+    });
+    const undo = await screen.findByRole("button", { name: "Geri al" });
+    // Two presses in one breath.
+    fireEvent.click(undo);
+    fireEvent.click(undo);
+    expect(await screen.findByText("Geri alma süresi doldu.")).toBeTruthy();
+    expect(tries).toBe(1);
+    expect(count(`POST ${base}/changes/${SET}/undo`)).toBe(1);
+  });
+
+  it("has no Geri al after its last day, and none on an undone set", async () => {
+    const late = set({ state: "applied", applied_at: day(-40), undo_until: day(-10), lines: 3 });
+    show(<ChangeCard slug={SLUG} id={SET} />, {
+      [getSet]: [200, read(late, 1)],
+      ...claimReplies(),
+    });
+    await screen.findByText("Uygulandı.");
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+  });
+  it("has no Geri al on an undone set", async () => {
+    const undone = set({ state: "undone", applied_at: day(-5), undo_until: day(25), lines: 3 });
+    show(<ChangeCard slug={SLUG} id={SET} />, {
+      [getSet]: [200, read(undone, 1)],
+      ...claimReplies(),
+    });
+    await screen.findByText("Geri alındı");
+    expect(screen.queryByRole("button", { name: "Geri al" })).toBeNull();
+  });
+});
+
+describe("Değişiklikler", () => {
+  it("lists the sets newest first at rest, with Geri al while the days last", async () => {
+    const a = set({
+      id: uuid(301),
+      kind: "remove_file",
+      state: "applied",
+      note: "Örnek eski liste.pdf",
+      applied_at: day(-1),
+      undo_until: day(29),
+      lines: 4,
+    });
+    const b = set({ id: uuid(302), kind: "fix", state: "undone", lines: 9 });
+    const { calls } = show(<ChangesList slug={SLUG} />, {
+      [`GET ${base}/changes?limit=50`]: [200, changesReply.parse({ sets: [a, b] })],
+      [`GET ${base}/changes/${uuid(301)}`]: [
+        200,
+        changeRead.parse({ set: a, by_action: { retire: 4, replace: 0 }, examples: [] }),
+      ],
+      [`GET ${base}/changes/${uuid(302)}`]: [
+        200,
+        changeRead.parse({ set: b, by_action: { retire: 0, replace: 9 }, examples: [line(1)] }),
+      ],
+    });
+    const list = within(await screen.findByRole("list", { name: "Değişiklikler" }));
+    expect(list.getAllByRole("article")).toHaveLength(2);
+    expect(await list.findByText("Örnek eski liste.pdf")).toBeTruthy();
+    expect(list.getAllByRole("button", { name: "Geri al" })).toHaveLength(1);
+    expect(await list.findByText("4 bilgi kaldırıldı")).toBeTruthy();
+    // At rest: no examples are read.
+    expect(factReads(calls)).toBe(0);
+  });
+
+  it("says so when there is nothing yet", async () => {
+    show(<ChangesList slug={SLUG} />, { [`GET ${base}/changes?limit=50`]: [200, { sets: [] }] });
+    expect(await screen.findByText("Bu Beyinde henüz bir değişiklik yok.")).toBeTruthy();
+  });
+});
+
+describe("Bekleyen", () => {
+  const ITEM = uuid(1001);
+  const item = queueLine.parse({
+    id: ITEM,
+    kind: "approve",
+    title: "Düzeltme önerisi",
+    state: "open",
+    created_at: made,
+    brain: { slug: SLUG, name: "Örnek Danışmanlık" },
+    points_at: { type: "change_set", id: SET },
+  });
+  const FIRST = "GET /api/queue?state=open&limit=50";
+  const decide = `POST /api/queue/${ITEM}/decide`;
+
+  it("shows the set's card in place of the old line and sends Onayla once, then the sentence of a 409", async () => {
+    let sends = 0;
+    const { user } = open(
+      "/today",
+      withBrain({
+        [FIRST]: [200, queueReply.parse({ items: [item], next: null, next_id: null })],
+        [`GET ${base}/changes/${SET}`]: [
+          200,
+          read(set({ lines: 812 }), 10, { replace: 812, retire: 0 }),
+        ],
+        [decide]: () => {
+          sends++;
+          return new Response(JSON.stringify({ error: "already_decided" }), { status: 409 });
+        },
+        ...claimReplies(),
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Düzeltme önerisi/ }));
+    expect(await screen.findByText("812 bilgi değişecek")).toBeTruthy();
+    expect(screen.queryByText("Bu değişiklik daha sonra onaylanabilecek.")).toBeNull();
+    const onayla = screen.getByRole("button", { name: "Onayla" });
+    await user.dblClick(onayla);
+    expect(await screen.findByText("Bu iş zaten karara bağlandı.")).toBeTruthy();
+    expect(sends).toBe(1);
+    void decideReply;
+  });
+});
+
+describe("Düzelt: söyle", () => {
+  const changes = `GET ${base}/changes?limit=50`;
+  const post = `POST ${base}/changes`;
+
+  it("sends the words and the area, shows Düzeltici çalışıyor, then the card of its own set", async () => {
+    const old = set({ id: uuid(299), state: "applied", applied_at: day(-5), undo_until: day(25) });
+    const mine = set({ id: uuid(305), state: "proposed", lines: 0 });
+    let n = 0;
+    const done = set({ id: uuid(305), state: "proposed", lines: 3 });
+    const { calls, user } = show(<TellForm slug={SLUG} area="F" />, {
+      [changes]: () => {
+        n++;
+        // The first read is the list before the call; then the new set is being prepared; then it is ready.
+        const sets = n === 1 ? [old] : n === 2 ? [mine, old] : [done, old];
+        return new Response(JSON.stringify(changesReply.parse({ sets })), { status: 200 });
+      },
+      [post]: [202, { task_id: uuid(900) }],
+      [`GET ${base}/changes/${uuid(305)}`]: [200, read(done, 1)],
+      ...claimReplies(),
+    });
+    await user.type(
+      screen.getByLabelText(/Ne yanlış, doğrusu ne\?/),
+      "Örnek Kimya'nın yenileme günü 30 Mart, 31 Mart değil.",
+    );
+    await screen.findByRole("option", { name: "Fit" });
+    expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(await screen.findByText("Düzeltici çalışıyor.")).toBeTruthy();
+    expect(calls.find((c) => c.call === post)?.body).toEqual({
+      instruction: "Örnek Kimya'nın yenileme günü 30 Mart, 31 Mart değil.",
+      area: "F",
+    });
+    // Read every 2 seconds until its own set leaves Hazırlanıyor.
+    expect(await screen.findByText("Onay bekliyor", {}, { timeout: 7000 })).toBeTruthy();
+  }, 15_000);
+
+  it("counts the characters of the 4,000 and keeps what was typed through each refusal", async () => {
+    const text = "Örnek yanlış bilgi.";
+    const refusals: [number, unknown, string][] = [
+      [
+        400,
+        { error: "bad_request" },
+        "İstek kabul edilmedi. Metni kontrol edin; yazdığınız duruyor.",
+      ],
+      [409, { error: "brain_archived" }, "Bu Beyin arşivde."],
+      [
+        409,
+        { error: "too_many_fixes" },
+        "Bu Beyin için çok fazla düzeltme hazırlanıyor ya da bugün çok düzeltme istendi. Biri bitince ya da yarın yeniden deneyin. Yazdığınız duruyor.",
+      ],
+    ];
+    for (const [status, body, words] of refusals) {
+      const { user, unmount } = (() => {
+        const t = show(<TellForm slug={SLUG} />, {
+          [changes]: [200, { sets: [] }],
+          [post]: [status, body],
+        });
+        return { user: t.user, unmount: () => document.body.replaceChildren() };
+      })();
+      const field = screen.getByLabelText(/Ne yanlış, doğrusu ne\?/) as HTMLTextAreaElement;
+      await user.type(field, text);
+      expect(screen.getByText("19 / 4.000")).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(words);
+      expect(field.value).toBe(text);
+      // The button works again.
+      expect(screen.getByRole("button", { name: "Öneri iste" })).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it("sends nothing for an empty field", async () => {
+    const { user, calls } = show(<TellForm slug={SLUG} />, { [changes]: [200, { sets: [] }] });
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Önce ne yanlış olduğunu yazın.");
+    expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
+  });
+
+  it("a failed set shows the sentence of its code, and the typed text can be written again", async () => {
+    const old = set({ id: uuid(299), state: "dismissed" });
+    const failed = set({ id: uuid(306), state: "failed", lines: 0, note: "too_many" });
+    let n = 0;
+    const { user } = show(<TellForm slug={SLUG} />, {
+      [changes]: () => {
+        n++;
+        return new Response(
+          JSON.stringify(changesReply.parse({ sets: n === 1 ? [old] : [failed, old] })),
+        );
+      },
+      [post]: [202, { task_id: uuid(901) }],
+      [`GET ${base}/changes/${uuid(306)}`]: [
+        200,
+        changeRead.parse({ set: failed, by_action: { retire: 0, replace: 0 }, examples: [] }),
+      ],
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek her şey yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(
+      await screen.findByText(
+        "Bu istek 2.000'den fazla bilgiye dokunuyor. Bir alan seçip daraltın.",
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Yeni bir istek yaz" }));
+    expect((screen.getByLabelText(/Ne yanlış/) as HTMLTextAreaElement).value).toBe(
+      "Örnek her şey yanlış",
+    );
+  }, 10_000);
+
+  it("Esc lets go of the form", async () => {
+    const onCancel = vi.fn();
+    const { user } = show(<TellForm slug={SLUG} onCancel={onCancel} />, {});
+    await user.click(screen.getByLabelText(/Ne yanlış/));
+    await user.keyboard("{Escape}");
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the file actions", () => {
+  const FILE = uuid(400);
+  const target = <FileActions slug={SLUG} recordId={FILE} title="Örnek fiyat listesi.pdf" />;
+  const menu = async (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole("button", { name: "Dosya işlemleri" }));
+
+  it("keeps the three verbs and Değişiklikler under the dots, reached by the keyboard, and Esc lets go", async () => {
+    const { user } = show(target, {});
+    expect(screen.queryByRole("button", { name: "Kaldır" })).toBeNull();
+    await menu(user);
+    const names = within(screen.getByRole("list", { name: "Dosya işlemleri" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(names).toEqual(["Yeniden ayır", "Yeni sürüm", "Kaldır", "Değişiklikler"]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("list", { name: "Dosya işlemleri" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dosya işlemleri" }));
+  });
+
+  it("Kaldır asks first, then removes once and offers the change", async () => {
+    const remove = `POST ${base}/files/${FILE}/remove`;
+    const { user, count } = show(target, {
+      [remove]: [202, { change_set_id: SET, task_id: uuid(901) }],
+    });
+    await menu(user);
+    await user.click(screen.getByRole("button", { name: "Kaldır" }));
+    expect(
+      screen.getByText(
+        "Bu dosya ve bilgileri Beyinden kaldırılır. 30 gün içinde geri alabilirsiniz.",
+      ),
+    ).toBeTruthy();
+    expect(count(remove)).toBe(0);
+    // Vazgeç sends nothing.
+    await user.click(screen.getByRole("button", { name: "Vazgeç" }));
+    expect(count(remove)).toBe(0);
+    await menu(user);
+    await user.click(screen.getByRole("button", { name: "Kaldır" }));
+    const group = screen.getByRole("group", { name: "Kaldır" });
+    await user.dblClick(within(group).getByRole("button", { name: "Kaldır" }));
+    expect(
+      await screen.findByText("Dosya kaldırıldı. 30 gün içinde geri alabilirsiniz."),
+    ).toBeTruthy();
+    expect(count(remove)).toBe(1);
+    expect(screen.getByRole("button", { name: "Değişikliği aç" })).toBeTruthy();
+  });
+
+  it("Kaldır on a file that is busy shows its sentence", async () => {
+    const { user } = show(target, {
+      [`POST ${base}/files/${FILE}/remove`]: [409, { error: "already_decided" }],
+    });
+    await menu(user);
+    await user.click(screen.getByRole("button", { name: "Kaldır" }));
+    await user.click(
+      within(screen.getByRole("group", { name: "Kaldır" })).getByRole("button", { name: "Kaldır" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Bu dosya için bir değişiklik sürüyor ya da dosya zaten kaldırılmış.",
+    );
+  });
+
+  it("Yeniden ayır sends the area code as the hint", async () => {
+    const resort = `POST ${base}/files/${FILE}/resort`;
+    const { user, calls } = show(target, { [resort]: [202, { task_id: uuid(902) }] });
+    await menu(user);
+    await user.click(screen.getByRole("button", { name: "Yeniden ayır" }));
+    await user.click(screen.getByRole("button", { name: "Taşı" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Bir alan seçin.");
+    await user.selectOptions(screen.getByLabelText("Alan"), "F");
+    await user.click(screen.getByRole("button", { name: "Taşı" }));
+    expect(
+      await screen.findByText("Taşıma başladı. Bitince Değişiklikler'de görünür."),
+    ).toBeTruthy();
+    expect(calls.find((c) => c.call === resort)?.body).toEqual({ hint: "F" });
+  });
+
+  const choose = async (user: ReturnType<typeof userEvent.setup>, file: File) => {
+    await menu(user);
+    await user.click(screen.getByRole("button", { name: "Yeni sürüm" }));
+    fireEvent.change(screen.getByLabelText("Yeni dosya"), { target: { files: [file] } });
+  };
+
+  it("Yeni sürüm refuses a file over 50 MB before any call", async () => {
+    const { user, calls } = show(target, {});
+    const big = new File(["x"], "Örnek büyük.pdf");
+    Object.defineProperty(big, "size", { value: 50 * 1024 * 1024 + 1 });
+    await choose(user, big);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "50 MB'den büyük dosyada Yeni sürüm henüz yok.",
+    );
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
+  });
+
+  it("Yeni sürüm sends the file with `replaces` and says it is being read", async () => {
+    const NEW = uuid(401);
+    const sets = `GET ${base}/changes?limit=10`;
+    const { user, calls } = show(target, {
+      [`POST ${base}/files`]: [201, { id: NEW, state: "received" }],
+      [sets]: [
+        200,
+        changesReply.parse({
+          sets: [
+            set({
+              kind: "replace_file",
+              record_id: FILE,
+              new_record_id: NEW,
+              note: "Örnek fiyat listesi.pdf",
+              lines: 0,
+            }),
+          ],
+        }),
+      ],
+    });
+    await choose(user, new File(["Örnek"], "Örnek yeni.pdf"));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(
+      await screen.findByText("Yeni sürüm okunuyor; bitince öneri Bekleyen'e düşer."),
+    ).toBeTruthy();
+    const form = calls.find((c) => c.call === `POST ${base}/files`)?.body as FormData;
+    expect(form.get("replaces")).toBe(FILE);
+  });
+
+  it("says in plain words when the new file was kept as an ordinary file (no set names it)", async () => {
+    const { user } = show(target, {
+      [`POST ${base}/files`]: [201, { id: uuid(402), state: "received" }],
+      [`GET ${base}/changes?limit=10`]: [200, { sets: [] }],
+    });
+    await choose(user, new File(["Örnek"], "Örnek yeni.pdf"));
+    await user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(await screen.findByText(/sıradan bir dosya olarak duruyor/)).toBeTruthy();
+  });
+
+  it("says so when the file is one the Brain already has, and when the old file cannot be replaced", async () => {
+    const one = show(target, { [`POST ${base}/files`]: [200, { skipped: "seen" }] });
+    await choose(one.user, new File(["Örnek"], "Örnek yeni.pdf"));
+    await one.user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect(
+      await screen.findByText("Bu dosya Beyinde zaten var; yeni sürüm olarak eklenmedi."),
+    ).toBeTruthy();
+    document.body.replaceChildren();
+    const two = show(target, { [`POST ${base}/files`]: [400, { error: "bad_request" }] });
+    await choose(two.user, new File(["Örnek"], "Örnek yeni.pdf"));
+    await two.user.click(screen.getByRole("button", { name: "Gönder" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /şu an yeni sürümle değiştirilemez/,
+    );
+  });
+});
+
+describe("the sheets", () => {
+  const FACT = uuid(9001);
+  const RECORD = uuid(9101);
+  it("a fact sheet offers Düzelt: söyle beside Düzelt, opens the form with the fact's area, and Esc lets go", async () => {
+    const own = claimSheet.parse({
+      claim: { ...claim(FACT).claim, section_code: "F" },
+    });
+    const { user } = show(<FactSheet slug={SLUG} id={FACT} />, {
+      [`GET ${base}/claims/${FACT}`]: [200, own],
+    });
+    expect(await screen.findByRole("button", { name: "Düzelt" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Düzelt: söyle" }));
+    expect(screen.getByRole("form", { name: "Düzelt: söyle" })).toBeTruthy();
+    await screen.findByRole("option", { name: "Fit" });
+    expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("form", { name: "Düzelt: söyle" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Düzelt: söyle" })).toBeTruthy();
+  });
+
+  it("a source sheet of a file has the file actions in its head; a web page has none", async () => {
+    const file = recordSheet.parse({
+      record: {
+        id: RECORD,
+        title: "Örnek sözleşme.pdf",
+        kind: "file",
+        state: "read",
+        url: null,
+        path: null,
+        doc_date: null,
+        claims: [],
+        pages: [],
+      },
+    });
+    show(<SourceSheet slug={SLUG} id={RECORD} />, {
+      [`GET ${base}/records/${RECORD}`]: [200, file],
+    });
+    expect(await screen.findByRole("button", { name: "Dosya işlemleri" })).toBeTruthy();
+    document.body.replaceChildren();
+    const web = recordSheet.parse({
+      record: {
+        id: RECORD,
+        title: "Örnek sayfa",
+        kind: "web",
+        state: "read",
+        url: "https://example.com/",
+        path: null,
+        doc_date: null,
+        claims: [],
+        pages: [],
+      },
+    });
+    show(<SourceSheet slug={SLUG} id={RECORD} />, {
+      [`GET ${base}/records/${RECORD}`]: [200, web],
+    });
+    await screen.findByText("Örnek sayfa");
+    expect(screen.queryByRole("button", { name: "Dosya işlemleri" })).toBeNull();
+  });
+});

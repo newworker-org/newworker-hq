@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api } from "../api/client.js";
 import { recordQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
+import { FileActions } from "../changes/FileActions.js";
 import { usePanel } from "../shell/panel.js";
 import { joinPages, type SheetPage } from "./join.js";
 import { Fold, label, Marked, ReadOn, type ReadState, TrustMark, Waiting } from "./parts.js";
@@ -64,6 +65,7 @@ export function SourceSheet({ slug, id }: { slug: string; id: string }) {
             .join(" · ")}
         </p>
         {where !== null && <p className="num text-grey-5 break-all">{where}</p>}
+        {record.kind === "file" && <FileActions slug={slug} recordId={id} title={record.title} />}
       </header>
 
       <section aria-label={WORDS.claimsOf} className="grid gap-1 border-t border-grey-2 pt-3">

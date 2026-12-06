@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { brainQuery, claimQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
+import { TellForm } from "../changes/TellForm.js";
+import { TELL } from "../changes/words.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { FixForm } from "./FixForm.js";
@@ -24,6 +26,7 @@ export function FactSheet({
   const asked = useAsked(claimQuery(slug, id));
   const archived = useAsked(brainQuery(slug)).data?.brain.state === "archived";
   const [fixing, setFixing] = useState(false);
+  const [telling, setTelling] = useState(false);
   const claim = asked.data?.claim;
   // Focus goes back to Düzelt, the button that opened the form, when the form is let go of by
   // Vazgeç, Esc or Kaydet (a fix opens the new bilgi, whose own Düzelt takes it). Without this
@@ -124,9 +127,11 @@ export function FactSheet({
             panel.open("fact", { slug, id: next, replaces: claim.id });
           }}
         />
+      ) : telling ? (
+        <TellForm slug={slug} area={claim.section_code} onCancel={() => setTelling(false)} />
       ) : (
         canFix && (
-          <div>
+          <div className="flex flex-wrap gap-2">
             <button
               ref={fixButton}
               type="button"
@@ -134,6 +139,9 @@ export function FactSheet({
               className={button(true)}
             >
               {WORDS.fix}
+            </button>
+            <button type="button" onClick={() => setTelling(true)} className={button()}>
+              {TELL.open}
             </button>
           </div>
         )
