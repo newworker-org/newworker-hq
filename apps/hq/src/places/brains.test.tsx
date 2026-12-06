@@ -1,3 +1,4 @@
+import type { BrainCard } from "@hq/contracts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
@@ -35,16 +36,36 @@ describe("Brains", () => {
     ]);
     expect(table.queryByText(sample.own.name)).toBeNull();
     expect(table.queryByText("Örnek Arşiv")).toBeNull();
-    // Two things were one word: the table has no gap column, in the head or in the phone words.
-    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?|boşluk/i);
+    // The old "gaps" count is gone: the only such column is BOŞLUK, the Map's number.
+    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?/i);
     const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
     expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toEqual([
       "",
       "Örnek Enerji",
       "Energy",
       "17 bilgi",
+      "–",
       "Pzt 30 Kas",
     ]);
+  });
+
+  it("shows the card's holes in the BOŞLUK column, and a dash without the field", async () => {
+    const [a, b] = sample.brains.filter((x) => x.state === "target") as [BrainCard, BrainCard];
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [
+        200,
+        { brains: [{ ...a, holes: 1234 }, { ...b, holes: 0 }, sample.own] },
+      ],
+    });
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByRole("columnheader", { name: "BOŞLUK" })).toBeTruthy();
+    const cellsOf = (name: string) =>
+      Array.from(table.getByRole("link", { name }).closest("tr")?.cells ?? [], (c) => c.textContent);
+    expect(cellsOf(a.name)[4]).toBe("1.234 boşluk");
+    expect(cellsOf(b.name)[4]).toBe("0 boşluk");
+    expect(cellsOf("newworker")[4]).toBe("–");
+    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?/i);
   });
 
   it("writes a big number with the Turkish dot", async () => {

@@ -28,10 +28,11 @@ type BrainRow = {
   summary: string | null;
   created_at: Date;
   phase: Phase | null;
+  hold_level3: boolean;
 };
 
 const BRAIN_COLUMNS = `id, kind, slug, name, state, sector,
-  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase`;
+  to_char(next_meeting, 'YYYY-MM-DD') as next_meeting, summary, created_at, phase, hold_level3`;
 
 export type Counts = { claims: number; gaps: number; newest: Date | null };
 
@@ -67,7 +68,25 @@ export async function sectionCounts(
   return rows.map((r) => sectionCount.parse(r));
 }
 
-function card(row: BrainRow, counts: Counts): BrainCard {
+/**
+ * The open questions of a Brain's kind: those no live claim of the Brain answers. $1 is the Brain,
+ * $2 its kind. The Map lists them and the card counts them, from this one text, so they never drift.
+ */
+const HOLES_FROM = `from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
+      where q.brain_kind = $2
+        and not exists (select 1 from claim c
+                         where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code)`;
+
+/** How many holes the Map's `total.holes` gives for this Brain. The caller names the Brain. */
+export async function holeCount(tx: Tx, brainId: string, kind: BrainKind): Promise<number> {
+  const rows = await tx.query<{ n: number }>(`select count(*)::int as n ${HOLES_FROM}`, [
+    brainId,
+    kind,
+  ]);
+  return rows[0]?.n ?? 0;
+}
+
+function card(row: BrainRow, counts: Counts, holes?: number): BrainCard {
   return brainCard.parse({
     id: row.id,
     kind: row.kind,
@@ -79,6 +98,8 @@ function card(row: BrainRow, counts: Counts): BrainCard {
     next_meeting: row.next_meeting,
     claims: counts.claims,
     gaps: counts.gaps,
+    hold_level3: row.hold_level3,
+    ...(holes === undefined ? {} : { holes }),
     // The newest claim's moment, of any state, or the Brain's own when it has none.
     updated_at: (counts.newest ?? row.created_at).toISOString(),
   });
@@ -97,7 +118,11 @@ export async function brainCards(tx: Tx): Promise<BrainCard[]> {
   const brains = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain`);
   const cards: BrainCard[] = [];
   for (const row of brains) {
-    cards.push(card(row, await inBrain(tx, row.id, () => claimCounts(tx, row.id))));
+    const [counts, holes] = await inBrain(tx, row.id, async () => [
+      await claimCounts(tx, row.id),
+      await holeCount(tx, row.id, row.kind),
+    ]);
+    cards.push(card(row, counts, holes));
   }
   return cards.sort(brainOrder);
 }
@@ -112,7 +137,7 @@ export async function brainPage(tx: Tx, slug: string): Promise<BrainPage | null>
   const row = rows[0];
   if (!row) return null;
   return inBrain(tx, row.id, async () => ({
-    brain: card(row, await claimCounts(tx, row.id)),
+    brain: card(row, await claimCounts(tx, row.id), await holeCount(tx, row.id, row.kind)),
     summary: row.summary,
     sections: await sectionCounts(tx, row.id, row.kind),
   }));
@@ -159,11 +184,7 @@ export async function brainMap(
   perArea: number,
 ): Promise<Omit<MapReply, "brain">> {
   const holes = await tx.query<MapReply["holes"][number]>(
-    `select q.section_code, q.code as question_code, q.label
-       from question q join section s on s.brain_kind = q.brain_kind and s.code = q.section_code
-      where q.brain_kind = $2
-        and not exists (select 1 from claim c
-                         where c.brain_id = $1 and c.state = 'live' and c.question_code = q.code)
+    `select q.section_code, q.code as question_code, q.label ${HOLES_FROM}
       order by s.pos, s.code, q.pos, q.code`,
     [brainId, kind],
   );
