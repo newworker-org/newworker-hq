@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makeZip } from "../test/zip.js";
 import { EklePanel } from "./EklePanel.js";
 import { createUploadStore, type UploadStore, uploads } from "./queue.js";
 import { whereIs } from "./steps.js";
@@ -26,7 +27,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 
 /** What the scripted service does: per file name, how the one-call upload answers, and the lines it shows next. */
 const server = {
-  uploads: [] as { name: string; batch: string; path: string; modified: string }[],
+  uploads: [] as { name: string; batch: string; path: string; modified: string; size: number }[],
   active: 0,
   peak: 0,
   hold: false,
@@ -129,6 +130,7 @@ beforeEach(() => {
           batch: String(form.get("batch_id")),
           path: String(form.get("path")),
           modified: String(form.get("last_modified")),
+          size: file.size,
         });
         server.active += 1;
         server.peak = Math.max(server.peak, server.active);
@@ -692,4 +694,37 @@ describe("a drop of many files, and a big file in parts", () => {
     for (const go of server.release.splice(0)) go();
     await waitFor(() => expect(stepsOf("Örnek kapalı.txt")[0]).toBe("done"));
   });
+});
+
+describe("a ZIP dropped on the panel", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it("lists its members as files with their paths, sends the ones it can open, and says why for the rest", async () => {
+    const stored = bytes("Örnek saklanan içerik.");
+    const deflated = bytes("Örnek sıkıştırılan içerik. ".repeat(100));
+    const zip = makeZip([
+      { name: "Teklifler/bir.txt", data: stored, method: 0 },
+      { name: "Teklifler/2026/iki.txt", data: deflated },
+      { name: "gizli.txt", data: stored, encrypted: true },
+      { name: "iç.zip", data: stored },
+      { name: "../kaçak.txt", data: stored },
+      { name: ".saklı.txt", data: stored },
+    ]);
+    const user = userEvent.setup();
+    mount();
+    await user.upload(screen.getByLabelText("Dosya seç"), zip);
+    await waitFor(() => expect(server.uploads).toHaveLength(2), { timeout: 10_000 });
+    const sent = [...server.uploads].sort((a, b) => a.name.localeCompare(b.name));
+    expect(sent.map((u) => [u.name, u.path, u.size])).toEqual([
+      ["bir.txt", "Örnek.zip/Teklifler", stored.length],
+      ["iki.txt", "Örnek.zip/Teklifler/2026", deflated.length],
+    ]);
+    // every member of one ZIP is in one drop
+    expect(new Set(server.uploads.map((u) => u.batch)).size).toBe(1);
+    expect(await screen.findByText("Parolalı, açılmadı.")).toBeTruthy();
+    expect(screen.getByText("ZIP içinde ZIP açılmaz.")).toBeTruthy();
+    expect(screen.getByText("Güvenli olmayan yol, açılmadı.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("1 gizli dosya atlandı");
+    expect(screen.getByText("bir.txt")).toBeTruthy();
+  }, 20_000);
 });
