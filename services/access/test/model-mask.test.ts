@@ -135,6 +135,22 @@ describe("maskRequest: every place a provider reads as text", () => {
     expect(put.content[0]).toMatchObject({ text: `[[email-1]] ${EMAIL}` });
   });
 
+  it("sends a thinking block back as it came and does not read it for literals", () => {
+    const thinking = { type: "thinking", thinking: "Not: [[email-1]] yazılacak.", signature: "imza" };
+    const { request, back } = maskRequest(
+      base({
+        messages: [
+          { role: "user", content: `Mail ${EMAIL}` },
+          { role: "assistant", content: [thinking as never] },
+          { role: "user", content: "Devam." },
+        ],
+      }),
+    );
+    expect(request.messages[0]?.content).toBe("Mail [[email-1]]");
+    expect(request.messages[1]?.content).toEqual([thinking]);
+    expect([...back.keys()]).toEqual(["[[email-1]]"]);
+  });
+
   it("does not change its input", () => {
     const request = base({
       system: `S ${EMAIL}`,

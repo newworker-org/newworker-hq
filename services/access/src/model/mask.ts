@@ -11,6 +11,17 @@
 // like one) makes the numbering skip that number, so a placeholder the wrapper did not send is
 // never put back.
 //
+// A cost of that rule, with prompt caching: the numbers start again in each call, so a literal
+// that appears in a later turn (a placeholder the model wrote that the call did not send) moves
+// the numbers of every value of that kind met before it, the cached system prompt and earlier
+// turns included. The cached prefix then differs and each later turn misses the cache. Nothing
+// leaks. Numbering by first place, or skipping only the literals of the cached prefix, would not
+// help: the literal's number would then already belong to a value this call sends, so the model
+// would read one placeholder for two things and a reply naming it would get the value put back.
+// We keep the rule and pay the miss; it needs a literal whose number is within the count of
+// values of its kind, which only a model's own invention gives. (A thinking block is sent back
+// as it came and is neither masked nor read for literals.)
+//
 // Neighbouring text blocks of one list (the sentence blocks of a passage, cut at every line) are
 // read as one text joined by line breaks, so a value wrapped across two blocks is still found
 // whole. Its placeholder stands in the block where it starts and the rest of it is cut from the
