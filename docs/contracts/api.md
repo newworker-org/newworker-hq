@@ -90,7 +90,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 
 | Call | Success | Refusals |
 |---|---|---|
-| `GET map` | `200 MapReply` | none beyond the rules |
+| `GET map?per_area=<1..200>` | `200 MapReply`. `per_area` (contract PR 3, default 100) caps the things listed in each section; see "The Map at scale" below | `400 bad_request` (contract PR 3: `per_area` is not a whole number from 1 to 200). Otherwise none beyond the rules |
 | `GET card` | `200 { phase, card }`. `phase` is `Phase` or `null`. `card` is `CompanyCard` or `null`: `null` when none is stored, and also when the stored one does not have the shape below. That case goes to the service's log and is never a `500` | none beyond the rules |
 
 `MapReply` is:
@@ -111,6 +111,7 @@ The screen (`apps/hq`) talks only to the access service, under `/api`. Both side
 - `ties`: live `relation` claims between two different things that are not merged, one row per unordered pair, with `a < b` and `n` the number of such claims.
 - `holes`: the `question` rows of the Brain's kind that no live claim of the Brain answers (no live claim carries that `question_code`), in section and question order.
 - `total`: `claims` is every live claim of the Brain (the sum of the sections), `ties` is the sum of `n`, `holes` is the number of holes.
+- **The Map at scale (contract PR 3, from A1; every new field is optional, sent by the job that builds the read).** The client caps the drawing, not the reply: at 100,000 things the read would still send every thing and tie (about 10 MB). So `GET map?per_area=<1..200>` (default 100): `things` holds at most `per_area` things of each section, most claims first (then name, then id). Each `sections[]` entry gains `things` (every thing of the section that is not merged, listed or not) and `rest: { things, claims }` (the things left out and their summed live claims; `{ 0, 0 }` when none). `ties` lists only pairs whose two ends are both in `things`; a tie with an end left out is summed into `rest_ties: { a, section_code, n }[]`, where `a` is the listed end (or `rest:<code>` when both ends are left out) and `section_code` is the left-out end's section. `total` counts every live claim, tie and hole of the Brain, listed or not: `total.ties` is the sum of `n` over every tie, not over the list. The share page's `map` follows the same rule.
 
 `CompanyCard` is the company card of the research standard, section 7, as kept in `brain.card`:
 

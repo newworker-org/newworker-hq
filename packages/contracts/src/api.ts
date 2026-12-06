@@ -417,9 +417,14 @@ export const mapReply = z.object({
     phase: phase.nullable(),
   }),
   sections: z.array(
-    section
-      .pick({ code: true, name: true, color: true, pos: true, us_only: true })
-      .extend({ claims: count, holes: count }),
+    section.pick({ code: true, name: true, color: true, pos: true, us_only: true }).extend({
+      claims: count,
+      holes: count,
+      // Contract PR 3 (A1, the Map at scale): every thing of the section that is not merged, listed or not, and what the
+      // `per_area` cap left out of `things`. Optional: sent by the job that builds the read.
+      things: count.optional(),
+      rest: z.object({ things: count, claims: count }).optional(),
+    }),
   ),
   things: z.array(
     z.object({
@@ -435,6 +440,17 @@ export const mapReply = z.object({
   holes: z.array(
     z.object({ section_code: z.string(), question_code: z.string(), label: z.string() }),
   ),
+  // Contract PR 3 (A1): ties with an end left out of `things`, summed. `a` is the listed end, or `rest:<code>` when both
+  // ends are left out; `section_code` is the left-out end's section. `total.ties` counts every tie, listed or not.
+  rest_ties: z
+    .array(
+      z.object({
+        a: z.union([id, z.string().regex(/^rest:[A-Za-z0-9_-]+$/)]),
+        section_code: z.string(),
+        n: count.min(1),
+      }),
+    )
+    .optional(),
   total: z.object({ claims: count, ties: count, holes: count }),
 });
 export type MapReply = z.infer<typeof mapReply>;
@@ -1407,3 +1423,8 @@ export const storageReply = z.object({
   allowance_bytes: z.number().int().min(1),
   level: z.enum(STORAGE_LEVELS),
 });
+
+// The Map at scale (A1). GET map?per_area=<1..200>: at most this many things of each section, most claims first.
+export const MAP_PER_AREA_MAX = 200;
+export const MAP_PER_AREA_DEFAULT = 100;
+export const mapQuery = z.object({ per_area: pageSize(MAP_PER_AREA_MAX, MAP_PER_AREA_DEFAULT) });

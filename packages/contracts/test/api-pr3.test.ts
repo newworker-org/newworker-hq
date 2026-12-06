@@ -4,6 +4,10 @@ import {
   brainCard,
   claimSheet,
   countsReply,
+  MAP_PER_AREA_DEFAULT,
+  MAP_PER_AREA_MAX,
+  mapQuery,
+  mapReply,
   PII_KINDS,
   PII_PLACEHOLDER,
   piiPlaceholder,
@@ -291,5 +295,54 @@ describe("storage (change 20)", () => {
     expect(storageReply.safeParse({ ...ok, level: "almost" }).success).toBe(false);
     expect(storageReply.safeParse({ ...ok, used_bytes: -1 }).success).toBe(false);
     expect(storageReply.safeParse({ used_bytes: 1 }).success).toBe(false);
+  });
+});
+
+describe("the Map at scale (A1)", () => {
+  const map = {
+    brain: { slug: "ornek-a", name: "Örnek A", kind: "company", phase: "P2" },
+    sections: [
+      {
+        code: "B",
+        name: "Business",
+        color: "#C097E6",
+        pos: 1,
+        us_only: false,
+        claims: 5,
+        holes: 1,
+      },
+    ],
+    things: [],
+    ties: [],
+    holes: [],
+    total: { claims: 5, ties: 0, holes: 1 },
+  };
+  it("per_area is 1 to 200, 100 when left out", () => {
+    expect(MAP_PER_AREA_MAX).toBe(200);
+    expect(MAP_PER_AREA_DEFAULT).toBe(100);
+    expect(mapQuery.parse({})).toEqual({ per_area: 100 });
+    expect(mapQuery.parse({ per_area: "200" })).toEqual({ per_area: 200 });
+    expect(mapQuery.safeParse({ per_area: "0" }).success).toBe(false);
+    expect(mapQuery.safeParse({ per_area: "201" }).success).toBe(false);
+    expect(mapQuery.safeParse({ per_area: "x" }).success).toBe(false);
+  });
+  it("a Map of before still parses, and one with what was left out too", () => {
+    expect(mapReply.safeParse(map).success).toBe(true);
+    const more = {
+      ...map,
+      sections: [{ ...map.sections[0], things: 100000, rest: { things: 99900, claims: 4000 } }],
+      rest_ties: [
+        { a: id(1), section_code: "B", n: 12 },
+        { a: "rest:B", section_code: "P", n: 3 },
+      ],
+    };
+    expect(mapReply.safeParse(more).success).toBe(true);
+    expect(
+      mapReply.safeParse({ ...more, rest_ties: [{ a: "somewhere", section_code: "B", n: 1 }] })
+        .success,
+    ).toBe(false);
+    expect(
+      mapReply.safeParse({ ...more, rest_ties: [{ a: id(1), section_code: "B", n: 0 }] }).success,
+    ).toBe(false);
   });
 });
