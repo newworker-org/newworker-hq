@@ -52,7 +52,7 @@ function Harness({
 async function panel(ui: ReactNode) {
   const user = userEvent.setup();
   render(ui);
-  await user.click(screen.getByRole("button", { name: /^(Sıradaki|P\d'\w+ hazır|Son faz)/ }));
+  await user.click(screen.getByRole("button", { name: /^(Sıradaki|Sonraki faza hazır|Son faz)/ }));
   return { user, win: await screen.findByRole("dialog") };
 }
 
@@ -69,7 +69,7 @@ describe("the rules of a phase (phases.ts)", () => {
   it("the line says the first missing item, or that the next phase is ready", () => {
     expect(nextLine("P0", {})).toBe("Sıradaki: Dış Beyin onaylandı");
     const all: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
-    expect(nextLine("P1", all)).toBe("P2'ye hazır");
+    expect(nextLine("P1", all)).toBe("Sonraki faza hazır");
     expect(nextLine("P2", {})).toBe("Sıradaki: İlk paket geldi");
     expect(nextLine("P5", {})).toBe("Son faz");
   });
@@ -88,10 +88,10 @@ describe("the rules of a phase (phases.ts)", () => {
 describe("the phase panel", () => {
   it("shows the squares, the name and the first missing item; the panel lists the gate", async () => {
     const { win } = await panel(<Harness phase="P0" />);
-    expect(within(win).getByRole("heading", { name: "P0 Bulundu → P1 Görüşüldü" })).toBeTruthy();
+    expect(within(win).getByRole("heading", { name: "Bulundu → Görüşüldü" })).toBeTruthy();
     const items = within(win).getByRole("list", { name: "Geçiş listesi" });
     expect(within(items).getAllByRole("listitem")).toHaveLength(3);
-    expect(document.querySelector("[data-phase=P0]")?.textContent).toBe("P0 Bulundu");
+    expect(document.querySelector("[data-phase=P0]")?.textContent).toBe("Bulundu");
   });
 
   it("a system tick says where it came from; a hand item is ticked with the mark elle", async () => {
@@ -116,9 +116,9 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const full: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
     const { user, win } = await panel(<Harness phase="P1" start={full} move={move} />);
-    expect(screen.getByRole("button", { name: "P2'ye hazır", hidden: true })).toBeTruthy();
-    await user.click(within(win).getByRole("button", { name: "P2'ye geç" }));
-    const sure = await screen.findByRole("dialog", { name: /P1 Görüşüldü → P2 Açıldı/ });
+    expect(screen.getByRole("button", { name: "Sonraki faza hazır", hidden: true })).toBeTruthy();
+    await user.click(within(win).getByRole("button", { name: "Sonraki faza geç" }));
+    const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     // Leaving P1 ends the share link: the confirm says it.
     expect(within(sure).getByText("Paylaşım bağlantısı kapanır, hesaplar açılır.")).toBeTruthy();
     expect(within(sure).queryByRole("region", { name: "Eksik olanlar" })).toBeNull();
@@ -131,7 +131,7 @@ describe("the phase panel", () => {
     const start: Ticks = { "p1-hesap": system() };
     const { user, win } = await panel(<Harness phase="P1" start={start} move={move} />);
     await user.click(within(win).getByRole("button", { name: "Eksikle geç…" }));
-    const sure = await screen.findByRole("dialog", { name: /P1 Görüşüldü → P2 Açıldı/ });
+    const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     const missing = within(sure).getByRole("region", { name: "Eksik olanlar" });
     expect(
       within(missing)
@@ -154,10 +154,10 @@ describe("the phase panel", () => {
     const phases = within(win).getByRole("list", { name: "Fazlar" });
     expect(within(phases).getAllByRole("button")).toHaveLength(6);
     expect(
-      within(phases).getByRole("button", { name: "P3 Yükleniyor" }).hasAttribute("disabled"),
+      within(phases).getByRole("button", { name: "Yükleniyor" }).hasAttribute("disabled"),
     ).toBe(true);
-    await user.click(within(phases).getByRole("button", { name: "P1 Görüşüldü" }));
-    const sure = await screen.findByRole("dialog", { name: /P3 Yükleniyor → P1 Görüşüldü/ });
+    await user.click(within(phases).getByRole("button", { name: "Görüşüldü" }));
+    const sure = await screen.findByRole("dialog", { name: /Yükleniyor → Görüşüldü/ });
     expect(within(sure).getByText("Hiçbir şey silinmez.")).toBeTruthy();
     expect(within(sure).queryByRole("region", { name: "Eksik olanlar" })).toBeNull();
     await user.click(within(sure).getByRole("button", { name: "Geç" }));
@@ -169,7 +169,7 @@ describe("the phase panel", () => {
     const start: Ticks = { "p4-kabul": { by: "hand", note: "elle · ÖK · 5 Ara" } };
     const { user, win } = await panel(<Harness phase="P4" start={start} move={move} />);
     await user.click(within(win).getByRole("button", { name: "Eksikle geç…" }));
-    const sure = await screen.findByRole("dialog", { name: /P4 Sınanıyor → P5 Çalışıyor/ });
+    const sure = await screen.findByRole("dialog", { name: /Sınanıyor → Çalışıyor/ });
     expect(within(sure).getByText(/Sınav geçti/)).toBeTruthy();
     expect(sure.textContent).not.toMatch(/ikinci|onay/i);
     expect(within(sure).getByRole("button", { name: "Yine de geç" })).toBeTruthy();
@@ -185,7 +185,7 @@ describe("the phase panel", () => {
 
   it("with no call to read ticks and to move, only the squares and the name are drawn: no control that does nothing", () => {
     render(<Harness phase="P1" writable={false} />);
-    expect(document.querySelector("[data-phase=P1]")?.textContent).toBe("P1 Görüşüldü");
+    expect(document.querySelector("[data-phase=P1]")?.textContent).toBe("Görüşüldü");
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Sıradaki|hazır|Eksikle|Faz seç|sistem henüz/);
@@ -215,7 +215,7 @@ describe("in the app: phases and the card by scope", () => {
     expect(await bar().findByRole("button", { name: "Şirket kartı" })).toBeTruthy();
     const counts = await bar().findByRole("list", { name: "Kart alanları" });
     expect(counts.textContent).toMatch(/Bulundu \d+Bizden \d+Onaylı \d+/);
-    expect(document.querySelector("[data-phase]")?.textContent).toBe("P3 Yükleniyor");
+    expect(document.querySelector("[data-phase]")?.textContent).toBe("Yükleniyor");
     // The service has no call for ticks or a move, so no line and no button: only the squares.
     expect(bar().queryByRole("button", { name: /^Sıradaki:/ })).toBeNull();
   });
@@ -243,7 +243,7 @@ describe("in the app: phases and the card by scope", () => {
   it("a Brain at the start (P1) shows its phase to newworker too, with its own line", async () => {
     open("/brains/ornek-kimya", replies);
     await headingIs("Örnek Kimya");
-    expect(document.querySelector("[data-phase]")?.textContent).toBe("P1 Görüşüldü");
+    expect(document.querySelector("[data-phase]")?.textContent).toBe("Görüşüldü");
     expect(bar().queryByRole("button", { name: /^Sıradaki/ })).toBeNull();
   });
 

@@ -73,10 +73,11 @@ export function FactSheet({
           <dt className={label}>{WORDS.trueDuring}</dt>
           <dd className="num text-grey-6">{period(claim.true_from, claim.true_to)}</dd>
         </div>
-        {claim.check_verdict !== null && (
-          <div className="text-grey-6">{VERDICT_WORD[claim.check_verdict]}</div>
-        )}
-        <div className="num text-grey-5">{WORDS.marks(claim.marks)}</div>
+        {claim.check_verdict !== null &&
+          !(claim.check_verdict === "holds" && claim.trust === "checked") && (
+            <div className="text-grey-6">{VERDICT_WORD[claim.check_verdict]}</div>
+          )}
+        {claim.marks > 0 && <div className="num text-grey-5">{WORDS.marks(claim.marks)}</div>}
       </dl>
 
       {fixing ? (

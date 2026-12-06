@@ -15,7 +15,7 @@ import {
 const h1 = () => screen.getByRole("heading", { level: 1, hidden: true }).textContent;
 
 describe("Brains", () => {
-  it("groups the other Brains by state, never lists our own, and does not count archived ones", async () => {
+  it("groups the other Brains by state, lists our own first, and does not count archived ones", async () => {
     // The sample meetings are in 2026. In another year the rows would show the year.
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 26) });
     open("/brains");
@@ -27,10 +27,11 @@ describe("Brains", () => {
         .map((row) => (row.querySelector("a") ?? row)?.textContent),
     );
     expect(names).toEqual([
-      ["CUSTOMERS1", "Örnek Lojistik"],
-      ["PROSPECTS1", "Örnek Enerji"],
-      ["TARGETS2", "Örnek Danışmanlık", "Örnek Yapı"],
-      ["SECTOR BRAINS1", "Örnek Sektör"],
+      ["BİZİM BEYNİMİZ1", "newworker"],
+      ["MÜŞTERİLER1", "Örnek Lojistik"],
+      ["ADAYLAR1", "Örnek Enerji"],
+      ["HEDEFLER2", "Örnek Danışmanlık", "Örnek Yapı"],
+      ["SEKTÖR BEYİNLERİ1", "Örnek Sektör"],
     ]);
     expect(table.queryByText(sample.own.name)).toBeNull();
     expect(table.queryByText("Örnek Arşiv")).toBeNull();
@@ -39,14 +40,34 @@ describe("Brains", () => {
       "",
       "Örnek Enerji",
       "Energy",
-      "17 claims",
-      "5 gaps",
-      "Mon 30 Nov",
+      "17 bilgi",
+      "5 boşluk",
+      "Pzt 30 Kas",
     ]);
   });
 
-  it("says so when there is no other Brain", async () => {
+  it("writes a big number with the Turkish dot", async () => {
+    const enerji = sample.brains.find(
+      (b) => b.name === "Örnek Enerji",
+    ) as (typeof sample.brains)[number];
+    open("/brains", {
+      ...signedIn,
+      "GET /api/brains": [200, { brains: [{ ...enerji, claims: 23000 }] }],
+    });
+    const table = within(await screen.findByRole("table"));
+    const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
+    expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toContain("23.000 bilgi");
+  });
+
+  it("with only our own Brain the table shows that one row, and opens the Map", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [sample.own] }] });
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByRole("link", { name: "newworker" }).getAttribute("href")).toBe("/map");
+    expect(screen.queryByText("Henüz Beyin yok. Eklediğiniz Beyinler burada görünür.")).toBeNull();
+  });
+
+  it("says so when there is no Brain at all", async () => {
+    open("/brains", { ...signedIn, "GET /api/brains": [200, { brains: [] }] });
     expect(
       await screen.findByText("Henüz Beyin yok. Eklediğiniz Beyinler burada görünür."),
     ).toBeTruthy();
@@ -55,7 +76,7 @@ describe("Brains", () => {
 
   it("has its heading while it waits, then says it is loading", async () => {
     open("/brains", { ...signedIn, "GET /api/brains": hang });
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     expect(screen.queryByText("Yükleniyor.")).toBeNull();
     expect(await screen.findByText("Yükleniyor.")).toBeTruthy();
   });
@@ -117,15 +138,15 @@ describe("one Brain", () => {
       ...signedIn,
       "GET /api/brains/ornek-yok": [404, { error: "not_found" }],
     });
-    await headingIs("Not found");
-    const back = within(screen.getByRole("main")).getByRole("link", { name: "BRAINS" });
+    await headingIs("Bulunamadı");
+    const back = within(screen.getByRole("main")).getByRole("link", { name: "TÜM BEYİNLER" });
     expect(back.getAttribute("href")).toBe("/brains");
     expect(back.getAttribute("aria-current")).toBeNull();
   });
 
   it("an address that cannot be a slug is not found, and the HQ is not asked", async () => {
     const { calls } = open("/brains/a%2Fb");
-    await headingIs("Not found");
+    await headingIs("Bulunamadı");
     // Only what the frame asks on every page: who is there, and the strip's feed. Nothing about a
     // Brain.
     expect(calls.map((c) => c.call).sort()).toEqual([
@@ -163,18 +184,18 @@ describe("New Brain", () => {
     calls.filter((c) => c.call === "POST /api/brains");
 
   async function fill(user: ReturnType<typeof open>["user"]) {
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "NEW BRAIN" }));
-    await user.type(dialog.getByRole("textbox", { name: "NAME" }), "Örnek Sigorta");
-    await user.type(dialog.getByRole("textbox", { name: "SECTOR" }), " Insurance ");
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "YENİ BEYİN" }));
+    await user.type(dialog.getByRole("textbox", { name: "AD" }), "Örnek Sigorta");
+    await user.type(dialog.getByRole("textbox", { name: "SEKTÖR" }), " Insurance ");
     return dialog;
   }
 
   it("makes the Brain, asks for the list again, and opens the Brain", async () => {
     const { user, calls, count } = open("/brains", made);
     const dialog = await fill(user);
-    expect(dialog.getByRole("radio", { name: "COMPANY" })).toHaveProperty("checked", true);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
+    expect(dialog.getByRole("radio", { name: "ŞİRKET" })).toHaveProperty("checked", true);
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     await waitFor(() => expect(h1()).toBe("Örnek Sigorta"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(posts(calls).map((c) => c.body)).toEqual([
@@ -185,10 +206,10 @@ describe("New Brain", () => {
 
   it("sends the kind that was chosen, and leaves out an empty sector", async () => {
     const { user, calls } = open("/brains", made);
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.click(dialog.getByRole("radio", { name: "SECTOR BRAIN" }));
-    await user.type(dialog.getByRole("textbox", { name: "NAME" }), "Örnek Sigorta{Enter}");
+    await user.click(dialog.getByRole("radio", { name: "SEKTÖR BEYNİ" }));
+    await user.type(dialog.getByRole("textbox", { name: "AD" }), "Örnek Sigorta{Enter}");
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
     expect(posts(calls)[0]?.body).toEqual({ name: "Örnek Sigorta", kind: "sector" });
   });
@@ -197,14 +218,14 @@ describe("New Brain", () => {
     const slow = later();
     const { user, calls } = open("/brains", { ...made, "POST /api/brains": slow.reply });
     const dialog = await fill(user);
-    const create = dialog.getByRole("button", { name: "Create" });
+    const create = dialog.getByRole("button", { name: "Oluştur" });
     await user.dblClick(create);
     await user.keyboard("{Enter}");
-    expect(create.textContent).toBe("Creating");
+    expect(create.textContent).toBe("Oluşturuluyor");
     expect(create.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(create);
     await user.keyboard("{Escape}");
-    await user.click(dialog.getByRole("button", { name: "Close" }));
+    await user.click(dialog.getByRole("button", { name: "Kapat" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(posts(calls)).toHaveLength(1);
     slow.answer(201, { brain: sample.created });
@@ -215,13 +236,13 @@ describe("New Brain", () => {
     const slow = later();
     const { user, router, count } = open("/brains", { ...made, "POST /api/brains": slow.reply });
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     await router.navigate({ to: "/live" });
-    await screen.findByText("Live", { selector: "h1" });
+    await screen.findByText("Geçmiş", { selector: "h1" });
     slow.answer(201, { brain: sample.created });
     await new Promise((done) => setTimeout(done, 50));
     expect(router.state.location.pathname).toBe("/live");
-    expect(h1()).toBe("Live");
+    expect(h1()).toBe("Geçmiş");
     // The list is marked old all the same: Brains asks again when they come back.
     expect(count("GET /api/brains")).toBe(1);
     await jump(user, "Beyinler");
@@ -234,17 +255,17 @@ describe("New Brain", () => {
       "POST /api/brains": [409, { error: "slug_taken" }],
     });
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     const line = await dialog.findByRole("alert");
-    expect(line.textContent).toBe("That name is taken.");
-    const name = dialog.getByRole("textbox", { name: "NAME" });
+    expect(line.textContent).toBe("Bu ad kullanılıyor.");
+    const name = dialog.getByRole("textbox", { name: "AD" });
     expect(name.getAttribute("aria-describedby")).toBe(line.id);
     expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(dialog.getByRole("button", { name: "Create" }).getAttribute("aria-disabled")).toBe(
+    expect(dialog.getByRole("button", { name: "Oluştur" }).getAttribute("aria-disabled")).toBe(
       "false",
     );
     // The dialog stays open over Brains.
-    expect(h1()).toBe("Brains");
+    expect(h1()).toBe("Beyinler");
     await user.type(name, " 2");
     expect(dialog.queryByRole("alert")).toBeNull();
     expect(name.getAttribute("aria-invalid")).toBe("false");
@@ -253,40 +274,40 @@ describe("New Brain", () => {
   it("opens empty again after it was closed with an error in it", async () => {
     const { user } = open("/brains", { ...signedIn, "POST /api/brains": [500, "no"] });
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe("The HQ did not answer.");
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("HQ yanıt vermedi.");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(screen.getByRole("button", { name: "NEW BRAIN" }));
+    await user.click(screen.getByRole("button", { name: "YENİ BEYİN" }));
     const again = within(await screen.findByRole("dialog"));
     expect(again.queryByRole("alert")).toBeNull();
-    expect(again.getByRole("textbox", { name: "NAME" })).toHaveProperty("value", "");
+    expect(again.getByRole("textbox", { name: "AD" })).toHaveProperty("value", "");
   });
 
   it.each([
-    [[400, { error: "bad_request" }], "The HQ did not take that. Check the name and the sector."],
-    [[500, { error: "boom" }], "The HQ did not answer."],
-    [[404, { error: "not_found" }], "The HQ did not answer."],
+    [[400, { error: "bad_request" }], "HQ bunu kabul etmedi. Adı ve sektörü kontrol edin."],
+    [[500, { error: "boom" }], "HQ yanıt vermedi."],
+    [[404, { error: "not_found" }], "HQ yanıt vermedi."],
   ] as const)("a refusal %j says: %s", async (reply, words) => {
     const { user } = open("/brains", { ...signedIn, "POST /api/brains": reply });
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     expect((await dialog.findByRole("alert")).textContent).toBe(words);
-    expect(dialog.getByRole("textbox", { name: "NAME" })).toHaveProperty("value", "Örnek Sigorta");
+    expect(dialog.getByRole("textbox", { name: "AD" })).toHaveProperty("value", "Örnek Sigorta");
   });
 
   it("a 201 that cannot be read says it was made, and offers Brains instead of a second create", async () => {
     const { user, count } = open("/brains", { ...signedIn, "POST /api/brains": [201, "<html>"] });
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     expect((await dialog.findByRole("alert")).textContent).toBe(
-      "It was made, but the HQ's answer could not be read.",
+      "Beyin oluşturuldu, ama HQ'nun yanıtı okunamadı.",
     );
-    expect(dialog.queryByRole("button", { name: "Create" })).toBeNull();
+    expect(dialog.queryByRole("button", { name: "Oluştur" })).toBeNull();
     await waitFor(() => expect(count("GET /api/brains")).toBe(2));
-    await user.click(dialog.getByRole("link", { name: "BRAINS" }));
+    await user.click(dialog.getByRole("link", { name: "BEYİNLER" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(h1()).toBe("Brains");
+    expect(h1()).toBe("Beyinler");
   });
 
   it("a 401 on create leads to the sign-in screen, not to 'did not answer'", async () => {
@@ -295,19 +316,19 @@ describe("New Brain", () => {
       "POST /api/brains": [401, { error: "not_signed_in" }],
     });
     const dialog = await fill(user);
-    await user.click(dialog.getByRole("button", { name: "Create" }));
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
     expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText("The HQ did not answer.")).toBeNull();
+    expect(screen.queryByText("HQ yanıt vermedi.")).toBeNull();
   });
 
   it("asks for a name before it calls the HQ", async () => {
     const { user, calls } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByRole("textbox", { name: "NAME" }), "   ");
-    await user.click(dialog.getByRole("button", { name: "Create" }));
-    expect((await dialog.findByRole("alert")).textContent).toBe("Give it a name.");
+    await user.type(dialog.getByRole("textbox", { name: "AD" }), "   ");
+    await user.click(dialog.getByRole("button", { name: "Oluştur" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("Bir ad verin.");
     expect(posts(calls)).toHaveLength(0);
   });
 });

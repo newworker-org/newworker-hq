@@ -126,11 +126,11 @@ describe("signing out from the menu", () => {
   ])("when %s: says sign out did not work, and the page stays", async (_, online) => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(online);
     const { user } = open("/brains", { ...signedIn, "POST /api/sign-out": [500, "no"] });
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     await pressSignOut(user);
     expect((await screen.findByRole("alert")).textContent).toBe("Çıkış yapılamadı.");
     expect(screen.getByRole("banner")).toBeTruthy();
-    await headingIs("Brains");
+    await headingIs("Beyinler");
     // Opening the menu again takes the line away.
     await user.click(screen.getByRole("button", { name: sample.me.person.name }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
@@ -150,9 +150,9 @@ describe("the frame", () => {
     ["/?x=1", "Örnek Şirket", "Harita · HQ", "Harita"],
     ["/map", "Örnek Şirket", "Harita · HQ", "Harita"],
     ["/today", "Bugün", "Bugün · HQ", "Bugün"],
-    ["/brains", "Brains", "Brains · HQ", "Beyinler"],
-    ["/brains/", "Brains", "Brains · HQ", "Beyinler"],
-    ["/live", "Live", "Live · HQ", "Geçmiş"],
+    ["/brains", "Beyinler", "Beyinler · HQ", "Beyinler"],
+    ["/brains/", "Beyinler", "Beyinler · HQ", "Beyinler"],
+    ["/live", "Geçmiş", "Geçmiş · HQ", "Geçmiş"],
     ["/teams", "Ekipler", "Ekipler · HQ", "Ekipler"],
     ["/rules", "Kurallar", "Kurallar · HQ", "Kurallar"],
   ] as const;
@@ -213,11 +213,11 @@ describe("the frame", () => {
     "%s is no place: not found, no current mark, a way back",
     async (address) => {
       open(address);
-      await headingIs("Not found");
-      expect(document.title).toBe("Not found · HQ");
+      await headingIs("Bulunamadı");
+      expect(document.title).toBe("Bulunamadı · HQ");
       const marked = screen.getAllByRole("link").filter((a) => a.getAttribute("aria-current"));
       expect(marked).toEqual([]);
-      const back = within(screen.getByRole("main")).getByRole("link", { name: "BRAINS" });
+      const back = within(screen.getByRole("main")).getByRole("link", { name: "TÜM BEYİNLER" });
       expect(back.getAttribute("href")).toBe("/brains");
     },
   );
@@ -226,7 +226,7 @@ describe("the frame", () => {
     "%s is no place any more",
     async (address) => {
       open(address);
-      await headingIs("Not found");
+      await headingIs("Bulunamadı");
     },
   );
 
@@ -238,7 +238,7 @@ describe("the frame", () => {
     });
     expect(await heading()).not.toBe(document.activeElement);
     await jump(user, "Beyinler");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Brains"));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Beyinler"));
     expect(document.activeElement?.tagName).toBe("H1");
     await user.click(await screen.findByRole("link", { name: "Örnek Danışmanlık" }));
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Beyin"));
@@ -303,12 +303,12 @@ describe("a session that ends, and an HQ that stops answering, while a page is o
 
   it("/api/me fails later: the frame and what the person typed stay", async () => {
     const { user, replies, queries, count } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "NEW BRAIN" }));
-    await user.type(await screen.findByRole("textbox", { name: "NAME" }), "Örnek Sigorta");
+    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
+    await user.type(await screen.findByRole("textbox", { name: "AD" }), "Örnek Sigorta");
     replies["GET /api/me"] = [500, "no"];
     await queries.invalidateQueries({ queryKey: ["me"] });
     expect(count("GET /api/me")).toBe(2);
-    expect(screen.getByRole("textbox", { name: "NAME" })).toHaveProperty("value", "Örnek Sigorta");
+    expect(screen.getByRole("textbox", { name: "AD" })).toHaveProperty("value", "Örnek Sigorta");
     expect(screen.getByRole("banner", { hidden: true })).toBeTruthy();
   });
 

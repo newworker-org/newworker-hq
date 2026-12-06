@@ -164,7 +164,9 @@ describe("Aç and the thing sheet", () => {
     expect(within(panel).getByText("s. 4 – 6")).toBeTruthy();
     expect(within(panel).getByText("Madde 9. Taraflar anlaştı.")).toBeTruthy();
     expect(within(panel).getByText("05.03.2026 – bugüne kadar")).toBeTruthy();
-    expect(within(panel).getByText("Denetçi: tutuyor")).toBeTruthy();
+    // Denetlendi already says the checker holds it, so the verdict line is not said twice.
+    expect(within(panel).getAllByText("Denetlendi").length).toBeGreaterThan(0);
+    expect(within(panel).queryByText("Denetçi: tutuyor")).toBeNull();
     await page.user.click(within(panel).getByRole("button", { name: /Örnek sözleşme\.pdf/ }));
     expect(await within(panel).findByText("Örnek dördüncü sayfa.")).toBeTruthy();
     expect(within(panel).getByText("Örnek/sözleşme.pdf")).toBeTruthy();
@@ -205,6 +207,31 @@ describe("Aç and the thing sheet", () => {
     expect(
       await within(side()).findByRole("heading", { name: "Örnek Gıda", level: 3 }),
     ).toBeTruthy();
+  });
+
+  it("leaves the marks line out at no marks, and says tutmuyor and emin değil as they are", async () => {
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: [
+        200,
+        claim({ trust: "draft", check_verdict: "broken", marks: 0 }),
+      ],
+    });
+    const panel = side();
+    await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
+    expect(await within(panel).findByText("Denetçi: tutmuyor")).toBeTruthy();
+    expect(within(panel).queryByText(/işaret/)).toBeNull();
+  });
+
+  it("says emin değil when the checker is not sure", async () => {
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: [200, claim({ trust: "draft", check_verdict: "not_sure" })],
+    });
+    const panel = side();
+    await page.user.click(await within(panel).findByRole("button", { name: /Örnek bilgi 1/ }));
+    expect(await within(panel).findByText("Denetçi: emin değil")).toBeTruthy();
+    expect(within(panel).getByText("2 işaret")).toBeTruthy();
   });
 
   it("a thing with 10.000 bilgi on the Map and 200 in the reply says so, and shows 7 rows a kind", async () => {

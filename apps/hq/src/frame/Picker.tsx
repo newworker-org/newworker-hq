@@ -42,7 +42,7 @@ export function pickerRows(brains: readonly BrainCard[], text: string): Row[] {
     rows.push({
       type: "head",
       id: `h-${phase ?? "none"}`,
-      label: phase ? `${phase} ${PHASE_WORD[phase]}` : "Ortak ve sektör",
+      label: phase ? PHASE_WORD[phase] : "Ortak ve sektör",
       phase,
     });
     for (const brain of here) rows.push({ type: "brain", id: brain.id, brain });
