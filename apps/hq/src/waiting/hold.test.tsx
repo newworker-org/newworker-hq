@@ -89,6 +89,26 @@ describe("a decision on a line is held", () => {
     expect(document.querySelector(`[data-item="${guid(1001)}"]`)).not.toBeNull();
   });
 
+  it("the heading takes a held line off once, and gives it back at Geri al", async () => {
+    const { user } = open("/today", {
+      ...withQueue([line(1), line(2)], { [DECIDE(1)]: done(1) }),
+      [FIRST]: [
+        200,
+        queueReply.parse({ items: [line(1), line(2)], next: null, next_id: null, total: 12 }),
+      ],
+    });
+    const heading = (t: string) =>
+      waitFor(() => expect(document.querySelector("h1")?.textContent).toBe(t));
+    await heading("12 iş sizi bekliyor.");
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await heading("11 iş sizi bekliyor.");
+    await wait(2_000);
+    await heading("11 iş sizi bekliyor.");
+    await user.click(screen.getByRole("button", { name: "Geri al" }));
+    await heading("12 iş sizi bekliyor.");
+  });
+
   it("Reddet with a reason and a fix, then Geri al: both are still there", async () => {
     const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
     await user.click(await head(1));

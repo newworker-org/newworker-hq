@@ -64,6 +64,8 @@ export function whereIs(item: Item, stalled = false): Where {
         note: "Durdu: devam etmek için dosyayı yeniden seç.",
         stopped: true,
       };
+    case "halted":
+      return { ...rest, done: 0, note: "Durduruldu.", stopped: true };
     case "seen":
       return { ...rest, done: 0, note: "Zaten Beyinde, atlandı.", stopped: true };
     case "refused":

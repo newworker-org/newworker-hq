@@ -10,10 +10,10 @@ export type FrameKind = "own" | "public" | "customer";
 
 /** The phase words on screen (frame preview PNAME). */
 export const PHASE_WORD: Record<Phase, string> = {
-  P0: "Bulundu",
+  P0: "Aday",
   P1: "Görüşüldü",
   P2: "Açıldı",
-  P3: "Yükleniyor",
+  P3: "Veri yükleniyor",
   P4: "Sınanıyor",
   P5: "Çalışıyor",
 };
