@@ -53,7 +53,6 @@
 // the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
 
 import { ROUTING_JOBS, type RoutingJob } from "@hq/contracts";
-import type { RoundRoot } from "../data/rounds.js";
 import {
   type Data,
   type Hold,
@@ -67,6 +66,7 @@ import {
   type Warning,
   type WrittenStep,
 } from "../data/index.js";
+import type { RoundRoot } from "../data/rounds.js";
 import type { Cards, Clock, WorkerCard } from "../platform/types.js";
 import {
   attoToUsd,

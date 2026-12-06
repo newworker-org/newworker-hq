@@ -956,7 +956,9 @@ export function roundTests() {
           Math.min(...steps.filter((x) => x.verb === "found").map((x) => x.n)),
         );
         expect(
-          Object.values((reads1[0]?.message as { reads: Record<string, string[]> }).reads).flat(),
+          Object.values(
+            ((reads1[0]?.message ?? {}) as { reads: Record<string, string[]> }).reads,
+          ).flat(),
         ).toHaveLength(6);
         // The step's message holds keys and ids only: none of the question text.
         expect(JSON.stringify(m1)).not.toContain("ortakları");
