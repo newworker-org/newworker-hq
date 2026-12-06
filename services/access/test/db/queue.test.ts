@@ -1506,7 +1506,8 @@ describe("at scale", () => {
       true,
     );
     await asOwner("analyze queue_item", [], true);
-    for (const b of [bs[1], bs[2], third]) decided.push(await decideGroup(b as { id: string; slug: string }));
+    for (const b of [bs[1], bs[2], third])
+      decided.push(await decideGroup(b as { id: string; slug: string }));
     console.log(
       `groups of 3000 decided in ${decided.map((d) => `${d.took} ms with ${d.statements} statements`).join("; ")}`,
     );
