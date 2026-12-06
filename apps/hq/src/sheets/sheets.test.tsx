@@ -732,6 +732,7 @@ describe("who wrote the bilgi, what it replaced, and personal data", () => {
         ],
       },
     );
+    expect(within(side()).getByRole("button", { name: "Konu: Örnek Kimya" })).toBeTruthy();
     await page.user.click(within(side()).getByRole("button", { name: "Önceki hâli" }));
     await within(side()).findByText("Eski metin.");
     await page.user.click(within(side()).getByRole("button", { name: /^Geri/ }));
@@ -740,7 +741,6 @@ describe("who wrote the bilgi, what it replaced, and personal data", () => {
       within(side()).getByRole("button", { name: "Bu bilgi düzeltildi. Yeni hâli" }),
     );
     await within(side()).findByText("Daha yeni metin.");
-    expect(within(side()).getByRole("button", { name: "Konu: Örnek Kimya" })).toBeTruthy();
   });
 
   it("marks the spans on a source page and says the line once", async () => {
