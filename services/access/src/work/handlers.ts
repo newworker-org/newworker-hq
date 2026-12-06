@@ -6,6 +6,8 @@ import type { Data } from "../data/index.js";
 import { answerer } from "./answerer.js";
 import { changeApplyHandler } from "./change-apply.js";
 import { checker } from "./checker.js";
+import { duzelticiHandler } from "./duzeltici.js";
+import { type DuzelticiConfig, readDuzelticiConfig } from "./duzeltici-config.js";
 import { graderHandler, type Release } from "./grader.js";
 import { type GraderConfig, readGraderConfig } from "./grader-config.js";
 import { readSharedLocalParts } from "./match-config.js";
@@ -27,6 +29,7 @@ export function createHandlers(
   research = readResearchConfig(),
   grader: GraderConfig = readGraderConfig(),
   release: Release = {},
+  duzeltici: DuzelticiConfig = readDuzelticiConfig(),
 ): Record<string, Handler> {
   return {
     ...HANDLERS,
@@ -35,5 +38,6 @@ export function createHandlers(
     "research-plan": researchPlan(research),
     grader: graderHandler(data, grader, release),
     "change-apply": changeApplyHandler(data),
+    duzeltici: duzelticiHandler(data, duzeltici),
   };
 }

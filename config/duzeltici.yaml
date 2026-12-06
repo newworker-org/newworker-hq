@@ -1,0 +1,7 @@
+# The Düzeltici (workers/duzeltici.yaml; src/work/duzeltici.ts): the numbers of one run. No model is named here:
+# the card's job "check" picks it from config/models.yaml.
+facts_per_call: 20    # facts the judge sees in one call
+candidates_max: 4000  # more facts than this reached by the person's names and words: the set fails ("too_many")
+body_chars: 600       # a fact's statement is cut to this many characters before it is sent
+names_max: 5          # names the first call may give
+words_max: 12         # words the first call may give
