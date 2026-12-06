@@ -205,4 +205,4 @@ async def test_a_record_with_its_hash_set_is_checked_as_before(h: Harness) -> No
     assert await h.runner().run_once()
     row = await record_row(record)
     assert (row["state"], row["sha256"]) == ("failed", "1" * 64)
-    assert "its SHA-256 differs" in json.loads(row["meta"])["reason"]
+    assert json.loads(row["meta"])["reason"] == "hash_mismatch"

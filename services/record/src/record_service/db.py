@@ -24,6 +24,7 @@ from typing import Any, Literal, TypeGuard
 import asyncpg
 
 from .reading.wire import Reading
+from .reasons import code_of
 
 WORKERS = ("parser", "fetcher")
 """The record service's two workers. The database lets it take only their tasks."""
@@ -298,8 +299,13 @@ class Data:
         state: StepState,
         ms: int | None = None,
         error: str | None = None,
+        reason: str | None = None,
     ) -> int:
         """Writes one step, in a short piece of work of its own (events.md). Returns its n.
+
+        A step that failed, was skipped or was blocked gets a reason code (`run_step.reason`):
+        `reason` when given, else the code of its `error` words (reasons.py). The words stay in
+        `error`.
 
         The next number is one past the task's highest, read in the task's Brain: hq_ingest
         may read `task_id` and `n` of its own workers' steps there. The task's row is locked
@@ -308,6 +314,8 @@ class Data:
         names no Brain shows no steps; its numbers start at 1 and move up past any taken.
         """
         brain = task.brain_id if is_uuid(task.brain_id) else None
+        if reason is None and error and state != "ok":
+            reason = code_of(error, "failed")
         async with self._work(brain) as conn:
             await conn.execute("select 1 from public.task where id = $1 for update", task.id)
             # Only task_id and n may be read, and only in the Brain named: the database's rule
@@ -319,8 +327,8 @@ class Data:
                 added = await conn.execute(
                     """insert into public.run_step
                          (task_id, n, brain_id, worker, kind, verb, target, state, cost_usd,
-                          ms, error)
-                       values ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10)
+                          ms, error, reason)
+                       values ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, $11)
                        on conflict do nothing""",
                     task.id,
                     n,
@@ -332,6 +340,7 @@ class Data:
                     state,
                     ms,
                     error,
+                    reason,
                 )
                 if added == "INSERT 0 1":
                     return n
@@ -461,7 +470,8 @@ class Data:
                     )
             meta: dict[str, Any] = {}
             if reading.reason:
-                meta["reason"] = reading.reason
+                # A code, never the reader's words (those stay in the handover).
+                meta["reason"] = code_of(reading.reason, reading.state)
             if reading.state == "parsed" and reading.slow_pages:
                 meta["ocr_pages"] = list(reading.slow_pages)
             if reading.cut:
@@ -637,7 +647,7 @@ class Data:
                         where id = $1 and brain_id = $2 and state = any($4::text[])""",
                     record_id,
                     task.brain_id,
-                    code or reason,
+                    code or code_of(reason, "failed"),
                     list(READABLE),
                 )
 

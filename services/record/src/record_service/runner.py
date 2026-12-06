@@ -454,7 +454,11 @@ class Runner:
             return
         # A record with no SHA-256 and a stored copy is a file sent in parts (F1): its hash is
         # computed while the child reads it and checked after (`_write`), against the claim
-        # the stored object carries and against the Brain's other records.
+        # the stored object carries and against the Brain's other records. With no hash to
+        # check the copy by, its key must at least lie under its own Brain.
+        if not record.sha256 and not record.storage_key.startswith(f"brains/{record.brain_id}/"):
+            await self._fail(task, record.id, "the stored copy is not under this Brain")
+            return
 
         why = await self.data.beat(task, target, self.settings.lease_seconds)
         if why is not None:
@@ -542,7 +546,8 @@ class Runner:
         if record.sha256 is None and isinstance(outcome, Reading):
             computed = outcome.sha256
             if computed is None:
-                pass  # refused for its size before it was read: it keeps no hash
+                if outcome.state != "skipped":  # a skip for size is refused before any byte
+                    outcome = Failure("the reader gave no SHA-256 for the stored copy")
             elif claim is None:
                 self.log(f"task {task.id}: no hash claim on the stored copy")
             elif claim != computed:
@@ -581,6 +586,7 @@ class Runner:
                 state="failed",
                 ms=ms,
                 error=outcome.reason,
+                reason=outcome.code,
             )
             self.log(f"task {task.id}: failed: {outcome.reason}")
             return
