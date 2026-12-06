@@ -330,6 +330,25 @@ A drop has no limit on its files. A file over 50 MiB, up to 2 GiB, goes in parts
 - **What a screen may show of a drop** is the `tally` rows of its batch: `files`, `file:<state>`, `bytes`, `pages`, `facts`, `facts:live`, `facts:proposed`, `change:<kind>`, `area:<code>`, `spot`, `spot:right`, `spot:wrong`, `upload:sent`, `upload:sending`, `upload:kept`, `upload:seen`, `upload:refused:<reason>`, `upload:aborted`, `upload:failed` and `pii` (`data.md`, "Counts kept as work lands"). The kind `unread` of the review is the sum of the batch's refused uploads and its records `skipped`, `failed` and `needs_ocr`.
 - **The batch summary** is a `report` of scope `batch`, its `scope_key` the batch's id (never a room edition). Its body: `lead` is the first of three to five sentences, `notable` the rest, the other lists empty, every sentence with its facts, so its level is worked out as for every report. Each new edition while the drop runs is "şimdiye kadar"; the edition written when the batch is settled is frozen. The `reporter` (job `report`) writes it as a map then a reduce: a sum for each group, then a sum of the sums. B2b builds it.
 
+### Grades, gold cases, change sets (contract PR 2, changes 16, 20 to 24; tasks T4, B10, W5)
+
+Every shape is in `api.ts`. New error code: `409 too_late` (an undo after its 30 days). Fields added to replies that already exist are optional: `TaskTrace.task.grade` (`{ total, passed, card_n }`), `AnalysisWeek.graded` and `passed`, and `replaces` (the id of the file a new one stands in for) on `uploadFields` and `uploadStartBody`. The decide call of the Queue (C7) takes `fix` (`{ body, short? }`, what the worker should have written) only with a reason that has a fix (`decideBodyFor`); with `not_needed` or `keep_private` it is `400 bad_request`.
+
+| Call | Success | Refusals |
+|---|---|---|
+| `GET grades?worker=&before=&limit=<1..50>` | `200 { grades }`: newest first (`grade_brain`). A grade is `{ id, task_id, report_id, output_id, worker, card_n, total, passed, scores, created_at }`; `scores` is `[{ key, score: 0\|1\|2, why }]` | `400`. `404` |
+| `GET gold?worker=&before=&limit=<1..50>` | `200 { cases }`: the rejections kept as test cases, newest first (`gold_case_worker`) | `400`. `404` |
+| `POST gold/:id/retire` | `200 { case }`. A retired case stays and is no longer tested | `404` |
+| `POST changes` with `{ instruction, area? }` | `202 { task_id }`: the person's words kept as a typed note, and the Düzeltici's task | `400`. `409 brain_archived` |
+| `GET changes?state=&before=&limit=<1..50>` | `200 { sets }`, newest first (`change_set_brain`) | `400`. `404` |
+| `GET changes/:id` | `200 { set, by_action, examples }`: counts by action and the first 10 lines | `404` |
+| `GET changes/:id/lines?after=<n>&limit=<1..200>` | `200 { lines, next }`, keyed by the line's number | `400`. `404` |
+| `POST files/:id/remove` | `202 { change_set_id, task_id }`: applied at once, with no proposal | `404`. `409` (the file is already removed or a set is busy) |
+| `POST files/:id/resort` with `{ hint }` | `202 { task_id }`: the Sorter reads the file again with the hint | `400`. `404` |
+
+- A set is applied and undone in pages of 500 lines, each page one piece of work. A fix has at most 2,000 lines.
+- A set is approved once and undone once. An undo is taken for 30 days after it was applied (`undo_until`); after that, `409 too_late`.
+
 ## Later phases
 
 Anything not listed above gets its calls when its task starts. They are added to this page first.

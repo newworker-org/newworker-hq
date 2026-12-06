@@ -112,6 +112,20 @@ export const BRAIN_TYPE_STATES = ["proposed", "approved", "retired", "dismissed"
 export const UPLOAD_HOWS = ["one_call", "parts"] as const;
 export const UPLOAD_STATES = ["sending", "kept", "seen", "refused", "aborted", "failed"] as const;
 export const RECORD_PART_STATES = ["queued", "parsed", "needs_ocr", "failed"] as const;
+export const CHANGE_SET_KINDS = ["fix", "remove_file", "replace_file", "resort_file"] as const;
+export const CHANGE_SET_STATES = [
+  "proposed",
+  "approved",
+  "applying",
+  "applied",
+  "undoing",
+  "undone",
+  "dismissed",
+  "failed",
+] as const;
+export const CHANGE_LINE_ACTIONS = ["retire", "replace"] as const;
+export const CHANGE_LINE_STATES = ["waiting", "applied", "undone"] as const;
+export const GOLD_CASE_STATES = ["active", "retired"] as const;
 export const REPORT_SCOPES = ["brain", "group", "thing", "batch"] as const;
 /** 0017. What a worker makes that is not a report. Only the deck in v1. */
 export const OUTPUT_KINDS = ["deck"] as const;
@@ -515,6 +529,13 @@ export const CHECKED_VALUES: Readonly<Record<string, readonly string[]>> = {
   "claim.date_basis": CLAIM_DATE_BASES,
   "thing.kind": THING_KINDS,
   "report.scope": REPORT_SCOPES,
+  "gold_case.reason": REJECT_REASONS,
+  "gold_case.state": GOLD_CASE_STATES,
+  "change_set.kind": CHANGE_SET_KINDS,
+  "change_set.state": CHANGE_SET_STATES,
+  "change_set_line.action": CHANGE_LINE_ACTIONS,
+  "change_set_line.before_state": CLAIM_STATES,
+  "change_set_line.state": CHANGE_LINE_STATES,
   "upload.how": UPLOAD_HOWS,
   "upload.state": UPLOAD_STATES,
   "upload.reason": REASON_CODES,
@@ -640,3 +661,22 @@ export type UploadState = (typeof UPLOAD_STATES)[number];
 export type PiiKind = (typeof PII_KINDS)[number];
 /** How a screen filters the lines of a drop. */
 export const FILE_FILTERS = ["all", "waiting", "problems"] as const;
+
+// ---------- 0023. Rubrics and grades, gold cases, change sets (contract PR 2, part 6) ----------
+/** The most lines of one `fix` change set. A larger fix is cut by the Düzeltici into more sets, or refused. */
+export const CHANGE_SET_MAX_LINES = 2000;
+/** A set is applied and undone in pages of at most this many lines, each page one piece of work. */
+export const CHANGE_SET_PAGE_LINES = 500;
+/** How long after it is applied a set can be undone. */
+export const CHANGE_SET_UNDO_DAYS = 30;
+/** The first lines of a change set that its read shows as examples. */
+export const CHANGE_SET_EXAMPLES = 10;
+/** A rubric on a card: 2 to 12 items, a weight of 1 to 5, a key and a sentence of 300 characters at most. */
+export const RUBRIC_ITEMS_MIN = 2;
+export const RUBRIC_ITEMS_MAX = 12;
+export const RUBRIC_WEIGHT_MAX = 5;
+export const RUBRIC_SAYS_MAX = 300;
+/** What a grader says in words about one item: at most this many characters. */
+export const GRADE_WHY_MAX = 500;
+/** A grader's score for one item: 0 (not met), 1 (partly), 2 (met). */
+export const GRADE_SCORES = [0, 1, 2] as const;

@@ -2483,6 +2483,123 @@ select pg_temp.same('p400 the indexes of 0022 exist',
   'batch_brain, claim_passage, passage_part, task_one_follow_up, task_one_part, upload_batch, upload_open');
 rollback to savepoint probe_g5d;
 
+-- 6h-6. part 6 (0023): grades, gold cases, change sets, a removed file
+savepoint probe_g5e;
+select set_config('hq.all_brains', 'on', true) as _;
+insert into task (id, brain_id, worker, kind, trigger) values
+  ('00000000-0000-0000-0000-000000000601', '00000000-0000-0000-0000-00000000000a', 'grader', 'check', 'event'),
+  ('00000000-0000-0000-0000-000000000602', '00000000-0000-0000-0000-00000000000b', 'grader', 'check', 'event'),
+  ('00000000-0000-0000-0000-000000000603', '00000000-0000-0000-0000-00000000000a', 'grader', 'check', 'event'),
+  ('00000000-0000-0000-0000-000000000604', '00000000-0000-0000-0000-00000000000b', 'grader', 'check', 'event');
+insert into claim (id, brain_id, kind, section_code, short, body, origin, record_id, passage_id, about_id, seen_by, quote) values
+  ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-00000000000b', 'fact', 'B', 'b fact two', 'x', 'worker', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000f1', 'room', 'x');
+insert into report (id, brain_id, scope, scope_key, edition, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-000000000611', '00000000-0000-0000-0000-00000000000a', 'brain', '', 1, '{}', 1, 'reporter');
+insert into report (id, brain_id, scope, scope_key, edition, body, sensitivity, written_by) values
+  ('00000000-0000-0000-0000-000000000613', '00000000-0000-0000-0000-00000000000b', 'brain', '', 1, '{}', 1, 'reporter');
+insert into output (id, brain_id, kind, title, sensitivity) values
+  ('00000000-0000-0000-0000-000000000612', '00000000-0000-0000-0000-00000000000a', 'deck', 'Örnek deck', 1);
+insert into grade (id, brain_id, task_id, report_id, worker, card_n, grader_task_id, scores, total, passed) values
+  ('00000000-0000-0000-0000-000000000621', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000611', 'reporter', 1, '00000000-0000-0000-0000-000000000601', '[{"key": "item_a", "score": 2, "why": "Örnek"}]', 0.8, true),
+  ('00000000-0000-0000-0000-000000000622', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000073', null, 'reporter', 1, '00000000-0000-0000-0000-000000000602', '[]', 0, false);
+insert into gold_case (id, brain_id, worker, card_n, queue_item_id, claim_id, reason, fix, made_by) values
+  ('00000000-0000-0000-0000-000000000631', '00000000-0000-0000-0000-00000000000a', 'reader', 1, (select id from queue_item where title = 'Örnek A: two claims disagree'), '00000000-0000-0000-0000-0000000000c1', 'misread', '{"body": "Örnek"}', '00000000-0000-0000-0000-000000000091'),
+  ('00000000-0000-0000-0000-000000000632', '00000000-0000-0000-0000-00000000000b', 'reader', 1, (select id from queue_item where title = 'Örnek A: two claims disagree'), '00000000-0000-0000-0000-0000000000d1', 'outdated', null, '00000000-0000-0000-0000-000000000091');
+insert into change_set (id, brain_id, kind, instruction_record_id, lines) values
+  ('00000000-0000-0000-0000-000000000641', '00000000-0000-0000-0000-00000000000a', 'fix', '00000000-0000-0000-0000-0000000000a2', 1);
+insert into change_set (id, brain_id, kind, record_id) values
+  ('00000000-0000-0000-0000-000000000642', '00000000-0000-0000-0000-00000000000b', 'remove_file', '00000000-0000-0000-0000-0000000000b1');
+insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values
+  ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000641', 1, '00000000-0000-0000-0000-0000000000c1', 'retire', 'live'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-000000000642', 1, '00000000-0000-0000-0000-0000000000d1', 'retire', 'live');
+select set_config('hq.all_brains', 'off', true) as _;
+select pg_temp.same('p401 a Brain reads its own grades, gold cases, change sets and their lines, never another Brain''s, and with no Brain named none',
+  pg_temp.own_rows('grade') || ' | ' || pg_temp.own_rows('gold_case') || ' | ' || pg_temp.own_rows('change_set') || ' | ' || pg_temp.own_rows('change_set_line'),
+  '1 1 0 | 1 1 0 | 1 1 0 | 1 1 0');
+select pg_temp.same('p402 the record service and a share link read none of them',
+  pg_temp.no_access('x', 'grade') || ' ' || pg_temp.no_access('x', 'gold_case') || ' ' || pg_temp.no_access('x', 'change_set') || ' ' || pg_temp.no_access('x', 'change_set_line'),
+  'x: ok x: ok x: ok x: ok');
+select pg_temp.same('p403 the erase right reads and deletes them',
+  pg_temp.maint_works('x', 'grade', 2) || ' ' || pg_temp.maint_works('x', 'gold_case', 2) || ' ' ||
+  pg_temp.must_work('x', 'hq_maint', '', 'delete from change_set_line; delete from change_set', 2) || ' ' ||
+  pg_temp.peek('hq_maint', '', 'select count(*)::text from change_set_line'),
+  'x: ok x: ok x: ok 2');
+select pg_temp.must_work('p404 the access service adds a grade', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into grade (brain_id, task_id, output_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000612', 'deck', 1, '00000000-0000-0000-0000-000000000603', '[{"key": "item_a", "score": 1, "why": "Örnek"}]', 1, true)$q$);
+select pg_temp.all_fail('p405 a grade is never changed or deleted by the access service', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update grade set passed = false$q$, 'delete from grade']);
+select pg_temp.all_fail('p406 the scores are a list, the total is 0 to 1', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into grade (brain_id, task_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'deck', 1, '00000000-0000-0000-0000-000000000603', '{"key": "item_a"}', 0.5, true)$q$,
+        $q$insert into grade (brain_id, task_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'deck', 1, '00000000-0000-0000-0000-000000000603', '[]', 1.5, true)$q$,
+        $q$insert into grade (brain_id, task_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'deck', 1, '00000000-0000-0000-0000-000000000603', '[]', -0.1, true)$q$]);
+select pg_temp.must_fail('p407 one grader task gives one grade', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into grade (brain_id, task_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'reporter', 1, '00000000-0000-0000-0000-000000000601', '[]', 0.5, true)$q$);
+select pg_temp.all_fail('p408 a grade names the work, the grader and the report or output of its own Brain only', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into grade (brain_id, task_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000073', 'reporter', 1, '00000000-0000-0000-0000-000000000603', '[]', 0.5, true)$q$,
+        $q$insert into grade (brain_id, task_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', 'reporter', 1, '00000000-0000-0000-0000-000000000604', '[]', 0.5, true)$q$,
+        $q$insert into grade (brain_id, task_id, report_id, worker, card_n, grader_task_id, scores, total, passed) values (current_brain(), '00000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000613', 'reporter', 1, '00000000-0000-0000-0000-000000000603', '[]', 0.5, true)$q$]);
+select pg_temp.all_fail('p409 a rejection is kept once and with one of the five reasons', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into gold_case (brain_id, worker, card_n, queue_item_id, claim_id, reason, made_by) values (current_brain(), 'reader', 2, (select id from queue_item limit 1), '00000000-0000-0000-0000-0000000000c1', 'misread', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.must_fail('p410 a gold case with another reason is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into gold_case (brain_id, worker, card_n, queue_item_id, claim_id, reason, made_by) values (current_brain(), 'reader', 2, (select id from queue_item limit 1), '00000000-0000-0000-0000-0000000000c2', 'because', '00000000-0000-0000-0000-000000000091')$q$);
+select pg_temp.all_fail('p411 a gold case is kept for a fact, a file and a passage of its own Brain only', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into gold_case (brain_id, worker, card_n, queue_item_id, claim_id, reason, made_by) values (current_brain(), 'reader', 2, (select id from queue_item limit 1), '00000000-0000-0000-0000-0000000000d2', 'misread', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into gold_case (brain_id, worker, card_n, queue_item_id, claim_id, record_id, reason, made_by) values (current_brain(), 'reader', 2, (select id from queue_item limit 1), '00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000b1', 'misread', '00000000-0000-0000-0000-000000000091')$q$,
+        $q$insert into gold_case (brain_id, worker, card_n, queue_item_id, claim_id, passage_id, reason, made_by) values (current_brain(), 'reader', 2, (select id from queue_item limit 1), '00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-0000000000b3', 'misread', '00000000-0000-0000-0000-000000000091')$q$]);
+select pg_temp.must_work('p412 a gold case changes its state and nothing else', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update gold_case set state = 'retired'$q$);
+select pg_temp.all_fail('p413 and the access service changes nothing else of it, and never deletes it', '42501', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$update gold_case set worker = 'checker'$q$, $q$update gold_case set fix = null$q$, 'delete from gold_case']);
+select pg_temp.all_fail('p414 a fix has the person''s words, a file action its file, a replacement its new file, a fix at most 2,000 lines', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into change_set (brain_id, kind) values (current_brain(), 'fix')$q$,
+        $q$insert into change_set (brain_id, kind) values (current_brain(), 'remove_file')$q$,
+        $q$insert into change_set (brain_id, kind, record_id) values (current_brain(), 'replace_file', '00000000-0000-0000-0000-0000000000a2')$q$,
+        $q$insert into change_set (brain_id, kind, instruction_record_id, lines) values (current_brain(), 'fix', '00000000-0000-0000-0000-0000000000a2', 2001)$q$,
+        $q$insert into change_set (brain_id, kind, record_id, lines) values (current_brain(), 'resort_file', '00000000-0000-0000-0000-0000000000a2', -1)$q$,
+        $q$insert into change_set (brain_id, kind, record_id, state) values (current_brain(), 'resort_file', '00000000-0000-0000-0000-0000000000a2', 'finished')$q$]);
+select pg_temp.must_work('p415 a fix of exactly 2,000 lines is taken', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into change_set (brain_id, kind, instruction_record_id, lines) values (current_brain(), 'fix', '00000000-0000-0000-0000-0000000000a2', 2000)$q$);
+select pg_temp.all_fail('p416 a change set names files, the instruction and its task in its own Brain only', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into change_set (brain_id, kind, record_id) values (current_brain(), 'remove_file', '00000000-0000-0000-0000-0000000000b1')$q$,
+        $q$insert into change_set (brain_id, kind, record_id, new_record_id) values (current_brain(), 'replace_file', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000b1')$q$,
+        $q$insert into change_set (brain_id, kind, instruction_record_id) values (current_brain(), 'fix', '00000000-0000-0000-0000-0000000000b1')$q$,
+        $q$insert into change_set (brain_id, kind, record_id, task_id) values (current_brain(), 'remove_file', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000073')$q$]);
+select pg_temp.must_work('p417 a change set goes through its states: approved, applying, applied, undone', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update change_set set state = 'approved', decided_at = now() where id = '00000000-0000-0000-0000-000000000641';
+     update change_set set state = 'applying';
+     update change_set set state = 'applied', applied_at = now(), undo_until = now() + interval '30 days';
+     update change_set set state = 'undone', undone_at = now()$q$);
+select pg_temp.must_fail('p418 any other state is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a', $q$update change_set set state = 'gone'$q$);
+select pg_temp.all_fail('p419 a replace line has its new fact, a line number starts at 1, a line has a state a fact can be in', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000c2', 'replace', 'live')$q$,
+        $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 0, '00000000-0000-0000-0000-0000000000c2', 'retire', 'live')$q$,
+        $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000c2', 'retire', 'gone')$q$,
+        $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state, state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000c2', 'retire', 'live', 'lost')$q$]);
+select pg_temp.must_fail('p420 a fact is in a set once, and a line number once', '23505', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000c1', 'retire', 'live')$q$);
+select pg_temp.all_fail('p421 a line names its set and its facts in its own Brain only', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  array[$q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000642', 2, '00000000-0000-0000-0000-0000000000c2', 'retire', 'live')$q$,
+        $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000d1', 'retire', 'live')$q$,
+        $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, new_claim_id, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000c2', 'replace', '00000000-0000-0000-0000-0000000000d1', 'live')$q$]);
+select pg_temp.must_work('p422 a replace line with its new fact is taken, and its state goes waiting, applied, undone', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$insert into change_set_line (brain_id, set_id, n, claim_id, action, new_claim_id, before_state) values (current_brain(), '00000000-0000-0000-0000-000000000641', 2, '00000000-0000-0000-0000-0000000000c2', 'replace', '00000000-0000-0000-0000-0000000000c3', 'live');
+     update change_set_line set state = 'applied' where n = 2;
+     update change_set_line set state = 'undone' where n = 2$q$, 1);
+select pg_temp.all_fail('p423 the record service neither reads nor writes where a file was removed', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+  array['select removed_at from record', 'select removed_by from record', $q$update record set removed_at = now()$q$]);
+select pg_temp.all_fail('p424 a share link does not read it', '42501', 'hq_share', '', array['select removed_at from record', 'select removed_by from record'], 'good-token');
+select pg_temp.must_work('p425 a file is removed by a change set of its own Brain, with the time and the set together', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000641' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
+select pg_temp.must_fail('p426 the time without the set, or the set without the time, is refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update record set removed_at = now() where id = '00000000-0000-0000-0000-0000000000a2'$q$);
+select pg_temp.must_fail('p427 a file is not removed by another Brain''s set', '23503', 'hq_app', '00000000-0000-0000-0000-00000000000a',
+  $q$update record set removed_at = now(), removed_by = '00000000-0000-0000-0000-000000000642' where id = '00000000-0000-0000-0000-0000000000a2'$q$);
+select pg_temp.same('p428 the indexes of 0023 exist',
+  (select string_agg(indexname, ', ' order by indexname) from pg_indexes
+    where schemaname = 'public' and indexname in ('grade_task', 'grade_brain', 'gold_case_worker', 'change_set_brain', 'change_set_busy', 'grade_grader_task_id_key', 'gold_case_claim_id_key')),
+  'change_set_brain, change_set_busy, gold_case_claim_id_key, gold_case_worker, grade_brain, grade_grader_task_id_key, grade_task');
+rollback to savepoint probe_g5e;
+
 -- ---------- 7. the shape of the database ----------
 -- A table that carries brain_id is sealed (row rules on, and forced on the owner), or it is listed here with
 -- the reason. A new table with brain_id fails this probe until it is sealed or listed.
@@ -2499,7 +2616,7 @@ select pg_temp.same('p73 the knowledge tables are sealed, and each has a rule fo
     where c.relnamespace = 'public'::regnamespace and c.relrowsecurity and c.relforcerowsecurity
       and exists (select from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname
                     and p.roles = array[current_user::name] and p.qual like '%all_brains()%' and p.with_check like '%all_brains()%')),
-  'answer, answer_fact, ask_back_choice, batch, brain_type, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, team_message, thing, thing_match, upload, upload_part');
+  'answer, answer_fact, ask_back_choice, batch, brain_type, change_set, change_set_line, claim, claim_tie, clash_group, conversation, exam_mark, exam_question, exam_run, gold_case, grade, group_hint, mark, mark_undo, output, output_claim, passage, passage_word, phase_event, record, record_part, record_seen, report, report_claim, section_summary, tally, team_message, thing, thing_match, upload, upload_part');
 select pg_temp.same('p74 no row rule is open to every role',
   (select string_agg(tablename || '.' || policyname, ', ') from pg_policies where schemaname = 'public' and 'public' = any (roles)), null);
 select pg_temp.same('p75 every function of ours in public has the fixed search path',
@@ -2528,7 +2645,7 @@ select pg_temp.same('p79 nothing announces steps on a channel',
 select pg_temp.same('p80 every key that holds two rows in one Brain is in place',
   (select string_agg(conname, ', ' order by conname) from pg_constraint
     where connamespace = 'public'::regnamespace and contype = 'f' and (conname like '%same_brain' or conname = 'claim_passage_of_record')),
-  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain');
+  'answer_ask_back_pick_same_brain, answer_conversation_same_brain, answer_fact_answer_same_brain, answer_fact_claim_same_brain, answer_task_same_brain, ask_back_choice_answer_same_brain, ask_back_choice_thing_same_brain, change_set_instruction_same_brain, change_set_line_claim_same_brain, change_set_line_new_claim_same_brain, change_set_line_set_same_brain, change_set_new_record_same_brain, change_set_record_same_brain, change_set_task_same_brain, claim_about_same_brain, claim_checked_task_same_brain, claim_passage_of_record, claim_passage_same_brain, claim_record_same_brain, claim_replaces_same_brain, claim_tie_from_same_brain, claim_tie_to_same_brain, claim_to_same_brain, clash_group_record_a_same_brain, clash_group_record_b_same_brain, exam_mark_answer_same_brain, exam_mark_question_same_brain, exam_mark_run_same_brain, gold_case_claim_same_brain, gold_case_passage_same_brain, gold_case_record_same_brain, grade_grader_task_same_brain, grade_output_same_brain, grade_report_same_brain, grade_task_same_brain, group_hint_task_same_brain, group_hint_thing_same_brain, mark_answer_same_brain, mark_claim_same_brain, mark_undo_same_brain, output_claim_claim_same_brain, output_claim_output_same_brain, output_task_same_brain, passage_record_same_brain, passage_word_passage_same_brain, queue_item_group_same_brain, record_part_record_same_brain, record_part_task_same_brain, record_removed_by_same_brain, report_claim_claim_same_brain, report_claim_report_same_brain, share_link_report_same_brain, team_message_task_same_brain, thing_match_a_same_brain, thing_match_b_same_brain, thing_merged_same_brain, upload_batch_id_same_brain, upload_part_upload_same_brain, upload_record_id_same_brain');
 select pg_temp.same('p81 every rule that lets a share link read knowledge asks for its Brain and for level 2 or lower',
   (select string_agg(tablename, ', ' order by tablename) from pg_policies
     where schemaname = 'public' and roles = array['hq_share'::name] and cmd = 'SELECT'

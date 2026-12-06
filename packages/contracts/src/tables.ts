@@ -19,6 +19,10 @@ import {
   BRAIN_KINDS,
   BRAIN_STATES,
   BRAIN_TYPE_STATES,
+  CHANGE_LINE_ACTIONS,
+  CHANGE_LINE_STATES,
+  CHANGE_SET_KINDS,
+  CHANGE_SET_STATES,
   CHECK_VERDICTS,
   CLAIM_CHANGE_KINDS,
   CLAIM_DATE_BASES,
@@ -41,6 +45,7 @@ import {
   EXAM_QUESTION_KINDS,
   EXAMS,
   FLAG_REASONS,
+  GOLD_CASE_STATES,
   MARK_KINDS,
   OUTPUT_STATES,
   PERSON_ROLES,
@@ -213,6 +218,11 @@ export const record = z.object({
   // 0022. One line on what the file holds, written by the access service after the file is read. Its level is the record's.
   // The record service has no grant on it and a share link does not read it.
   summary: text.max(240).nullable(),
+  // 0023. A removed file (a change set of kind `remove_file`): when, and by which set. Both or neither. A removed file is read by
+  // no worker and no search; its facts are retired by the set's lines; undo clears both. The record service has no grant on
+  // them and a share link does not read them.
+  removed_at: timestamp.nullable(),
+  removed_by: uuid.nullable(),
 });
 
 /** One span of personal data in a passage's `body`: the kind and the offsets (start included, end not). */
@@ -563,6 +573,84 @@ export const recordSeen = z.object({
   record_id: uuid,
   level,
   areas: z.array(text).min(1),
+});
+
+/**
+ * 0023. What a grader task scored one final output at, against the rubric of the card that wrote it. `scores` is
+ * `[{ key, score: 0 | 1 | 2, why }]` (`gradeScores` in api.ts checks the shape), `total` the weighted share (0 to 1), `passed`
+ * whether it reached the card's pass mark. The grader runs in its own task (job `score`), so `grader_task_id` is one grade.
+ * Added only. Sealed.
+ */
+export const grade = z.object({
+  id: uuid,
+  brain_id: uuid,
+  task_id: uuid,
+  report_id: uuid.nullable(),
+  output_id: uuid.nullable(),
+  worker: text,
+  card_n: int,
+  grader_task_id: uuid,
+  scores: z.array(z.unknown()),
+  total: numeric,
+  passed: bool,
+  created_at: timestamp,
+});
+
+/**
+ * 0023. A rejection kept as a test of the worker that made the mistake. `fix` is `{ body, short? }`, what it should have written,
+ * or null when it should have written nothing. Only `state` changes after the row is made. Sealed.
+ */
+export const goldCase = z.object({
+  id: uuid,
+  brain_id: uuid,
+  worker: text,
+  card_n: int,
+  queue_item_id: uuid,
+  claim_id: uuid,
+  record_id: uuid.nullable(),
+  passage_id: uuid.nullable(),
+  reason: z.enum(REJECT_REASONS),
+  fix: jsonObject.nullable(),
+  made_by: uuid,
+  made_at: timestamp,
+  state: z.enum(GOLD_CASE_STATES),
+});
+
+/**
+ * 0023. Many changes to facts, approved once and undone once. Nothing is deleted: a line retires or replaces a fact, and undo puts
+ * it back. Sealed.
+ */
+export const changeSet = z.object({
+  id: uuid,
+  brain_id: uuid,
+  kind: z.enum(CHANGE_SET_KINDS),
+  state: z.enum(CHANGE_SET_STATES),
+  record_id: uuid.nullable(),
+  new_record_id: uuid.nullable(),
+  instruction_record_id: uuid.nullable(),
+  task_id: uuid.nullable(),
+  lines: int.min(0),
+  made_by: uuid.nullable(),
+  made_at: timestamp,
+  decided_by: uuid.nullable(),
+  decided_at: timestamp.nullable(),
+  applied_at: timestamp.nullable(),
+  undo_until: timestamp.nullable(),
+  undone_by: uuid.nullable(),
+  undone_at: timestamp.nullable(),
+  note: text.nullable(),
+});
+
+/** 0023. One line of a change set: one fact, retired or replaced. `before_state` is what undo puts back. Sealed. */
+export const changeSetLine = z.object({
+  brain_id: uuid,
+  set_id: uuid,
+  n: int.min(1),
+  claim_id: uuid,
+  action: z.enum(CHANGE_LINE_ACTIONS),
+  new_claim_id: uuid.nullable(),
+  before_state: z.enum(CLAIM_STATES),
+  state: z.enum(CHANGE_LINE_STATES),
 });
 
 /**
@@ -1155,6 +1243,10 @@ export const tables = {
   record_seen: recordSeen,
   tally,
   batch,
+  grade,
+  gold_case: goldCase,
+  change_set: changeSet,
+  change_set_line: changeSetLine,
   upload,
   upload_part: uploadPart,
   record_part: recordPart,
@@ -1210,6 +1302,10 @@ export type AnswerFact = z.infer<typeof answerFact>;
 export type RecordSeen = z.infer<typeof recordSeen>;
 export type Tally = z.infer<typeof tally>;
 export type Batch = z.infer<typeof batch>;
+export type Grade = z.infer<typeof grade>;
+export type GoldCase = z.infer<typeof goldCase>;
+export type ChangeSet = z.infer<typeof changeSet>;
+export type ChangeSetLine = z.infer<typeof changeSetLine>;
 export type Upload = z.infer<typeof upload>;
 export type UploadPart = z.infer<typeof uploadPart>;
 export type RecordPart = z.infer<typeof recordPart>;

@@ -5,6 +5,13 @@ import { z } from "zod";
 import { brain, person, piiSpan, reportBody, runStep, section } from "./tables.js";
 import {
   ASK_BACK_MAX_CHOICES,
+  CHANGE_LINE_ACTIONS,
+  CHANGE_LINE_STATES,
+  CHANGE_SET_EXAMPLES,
+  CHANGE_SET_KINDS,
+  CHANGE_SET_MAX_LINES,
+  CHANGE_SET_PAGE_LINES,
+  CHANGE_SET_STATES,
   CLAIM_KINDS,
   CLAIM_STATES,
   CLAIM_TRUST,
@@ -13,6 +20,9 @@ import {
   DECISIONS_OF,
   FILE_FILTERS,
   FLAG_REASONS,
+  GOLD_CASE_STATES,
+  GRADE_SCORES,
+  GRADE_WHY_MAX,
   MARK_KINDS,
   MAX_FILE_BYTES,
   OUTPUT_STATES,
@@ -27,6 +37,10 @@ import {
   RECORD_STATES,
   REJECT_REASONS,
   REPORT_SCOPES,
+  RUBRIC_ITEMS_MAX,
+  RUBRIC_ITEMS_MIN,
+  RUBRIC_SAYS_MAX,
+  RUBRIC_WEIGHT_MAX,
   SEEN_MAX_HASHES,
   SORT_REASONS,
   TALLY_KEY,
@@ -65,6 +79,7 @@ export const API_ERROR_CODES = [
   "never_load",
   "upload_closed",
   "parts_missing",
+  "too_late",
 ] as const;
 export const apiError = z.object({
   error: z.enum(API_ERROR_CODES),
@@ -459,6 +474,8 @@ export const uploadFields = z.object({
   /** The file's own modification time, in milliseconds since 1970: it feeds record.file_date. */
   last_modified: z.number().int().nonnegative(),
   doc_kind: z.literal("transcript").optional(),
+  /** Contract PR 2 (0023): this file is a new version of that record. After it is read, the Reader proposes a `replace_file` set. */
+  replaces: id.optional(),
 });
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const uploadReply = z.union([
@@ -682,6 +699,15 @@ export const taskTrace = z.object({
     handover: z.string().nullable(),
     brain: z.object({ slug, name: z.string() }).nullable(),
     steps: z.array(traceStep),
+    /** Contract PR 2 (0023): the grade of a final output, sent by T7. */
+    grade: z
+      .object({
+        total: z.number().min(0).max(1),
+        passed: z.boolean(),
+        scores: z.array(z.unknown()),
+      })
+      .nullable()
+      .optional(),
   }),
 });
 export const teamMessageView = z.object({
@@ -723,6 +749,9 @@ export const analysisWeek = z.object({
   well: count,
   stops: z.array(z.object({ station: z.string(), reason: z.string(), n: count })),
   cost_usd: money,
+  /** Contract PR 2 (0023): final outputs graded that week, and how many passed. Sent by T7. */
+  graded: count.optional(),
+  passed: count.optional(),
 });
 export const analysisReply = z.object({ weeks: z.array(analysisWeek) });
 export const ANALYSIS_WEEKS_MAX = 52;
@@ -769,6 +798,16 @@ export const decideBody = z.object({
   decision: z.enum(DECISION_WORDS),
   reason: z.enum(REJECT_REASONS).optional(),
   note: z.string().trim().max(2000).optional(),
+  /**
+   * Contract PR 2 (0023). What the worker should have written, on `dismiss` of a waiting fact or `wrong` on a spot check: it makes a
+   * gold case for the fact's worker in the same piece of work. Left out: the case says it should have written nothing.
+   */
+  fix: z
+    .object({
+      body: z.string().trim().min(1).max(4000),
+      short: z.string().trim().min(1).max(48).optional(),
+    })
+    .optional(),
 });
 /**
  * The decide body for one kind of item (api.md C7). `fact` is true for a waiting fact (kind `approve` with a claim: the
@@ -793,6 +832,9 @@ export const decideBodyFor = (kind: QueueItemKind, fact = kind === "approve") =>
     }
     if (!needs && body.reason !== undefined) {
       ctx.addIssue({ code: "custom", path: ["reason"], message: "a reason is not taken here" });
+    }
+    if (!needs && body.fix !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["fix"], message: "a fix is not taken here" });
     }
   });
 export const decideReply = z.object({ item: queueLine });
@@ -1108,6 +1150,8 @@ export const uploadStartBody = z.object({
   last_modified: z.number().int().nonnegative(),
   sha256: sha256Hex,
   doc_kind: z.literal("transcript").optional(),
+  /** Contract PR 2 (0023): this file is a new version of that record (see `uploadFields`). */
+  replaces: id.optional(),
 });
 export const uploadStartReply = z.union([
   z.object({ upload: uploadView }),
@@ -1134,3 +1178,153 @@ export const partsMissing = z.object({
   message: z.string().optional(),
   missing: z.array(z.number().int().min(1).max(R2_PARTS_MAX)).max(PARTS_MISSING_LISTED),
 });
+
+// Rubrics and grades (contract PR 2, part 6; migration 0023; task T7). docs/contracts/api.md, "Grades, gold cases, change sets".
+/**
+ * An optional rubric on the card of a final output (Araştırma's close, the Debriefer, the deck): the items a grader scores
+ * and the share of the weight that passes. A rubric changes with the card's version.
+ */
+export const cardRubric = z
+  .object({
+    pass: z.number().min(0).max(1),
+    items: z
+      .array(
+        z.object({
+          key: z.string().regex(/^[a-z_]{2,30}$/),
+          says: z.string().trim().min(1).max(RUBRIC_SAYS_MAX),
+          weight: z.number().int().min(1).max(RUBRIC_WEIGHT_MAX),
+        }),
+      )
+      .min(RUBRIC_ITEMS_MIN)
+      .max(RUBRIC_ITEMS_MAX),
+  })
+  .refine((r) => new Set(r.items.map((i) => i.key)).size === r.items.length, {
+    message: "a key once",
+  });
+/** What a grader writes for one item of the rubric. `score` is 0, 1 or 2. */
+export const gradeScores = z
+  .array(
+    z.object({
+      key: z.string().regex(/^[a-z_]{2,30}$/),
+      score: z.union(
+        GRADE_SCORES.map((n) => z.literal(n)) as [
+          z.ZodLiteral<0>,
+          z.ZodLiteral<1>,
+          z.ZodLiteral<2>,
+        ],
+      ),
+      why: z.string().max(GRADE_WHY_MAX),
+    }),
+  )
+  .min(RUBRIC_ITEMS_MIN)
+  .max(RUBRIC_ITEMS_MAX);
+export const gradeView = z.object({
+  id,
+  task_id: id,
+  report_id: id.nullable(),
+  output_id: id.nullable(),
+  worker: z.string(),
+  card_n: z.number().int().min(1),
+  total: z.number().min(0).max(1),
+  passed: z.boolean(),
+  scores: gradeScores,
+  created_at: moment,
+});
+/** GET grades?worker=&before=&limit=: newest first (`grade_brain`). */
+export const gradesQuery = z.object({
+  worker: z.string().min(1).max(60).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+export const gradesReply = z.object({ grades: z.array(gradeView) });
+
+// Gold cases (change 16; task T4).
+export const goldFix = z.object({
+  body: z.string().trim().min(1).max(4000),
+  short: z.string().trim().min(1).max(48).optional(),
+});
+export const goldView = z.object({
+  id,
+  worker: z.string(),
+  card_n: z.number().int().min(1),
+  queue_item_id: id,
+  claim_id: id,
+  record_id: id.nullable(),
+  passage_id: id.nullable(),
+  reason: z.enum(REJECT_REASONS),
+  /** What it should have written. Null: it should have written nothing. */
+  fix: goldFix.nullable(),
+  made_at: moment,
+  state: z.enum(GOLD_CASE_STATES),
+});
+/** GET gold?worker=&before=&limit=: newest first (`gold_case_worker`). */
+export const goldQuery = z.object({
+  worker: z.string().min(1).max(60).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+export const goldReply = z.object({ cases: z.array(goldView) });
+/** POST gold/:id/retire. A retired case stays and is no longer tested. */
+export const goldRetireReply = z.object({ case: goldView });
+
+// Change sets and file actions (change 24; task B10).
+export const changeSetView = z.object({
+  id,
+  kind: z.enum(CHANGE_SET_KINDS),
+  state: z.enum(CHANGE_SET_STATES),
+  record_id: id.nullable(),
+  new_record_id: id.nullable(),
+  lines: count,
+  made_at: moment,
+  decided_at: moment.nullable(),
+  applied_at: moment.nullable(),
+  /** Until when an undo is taken: `applied_at` plus 30 days. After it, `409 too_late`. */
+  undo_until: moment.nullable(),
+  undone_at: moment.nullable(),
+  note: z.string().nullable(),
+});
+export type ChangeSetView = z.infer<typeof changeSetView>;
+export const changeLine = z.object({
+  n: z.number().int().min(1),
+  claim_id: id,
+  action: z.enum(CHANGE_LINE_ACTIONS),
+  new_claim_id: id.nullable(),
+  before_state: z.enum(CLAIM_STATES),
+  state: z.enum(CHANGE_LINE_STATES),
+});
+/** POST changes: the person's words for the Düzeltici, and the area it may touch. The words are kept as a typed note record. */
+export const changesBody = z.object({
+  instruction: z.string().trim().min(1).max(4000),
+  area: z.string().min(1).max(8).optional(),
+});
+/** `202 { task_id }`: the task is the Düzeltici's (`taskStarted`). */
+/** GET changes?state=&before=&limit=: newest first (`change_set_brain`). */
+export const changesQuery = z.object({
+  state: z.enum(CHANGE_SET_STATES).optional(),
+  before: moment.optional(),
+  limit: pageSize(50),
+});
+export const changesReply = z.object({ sets: z.array(changeSetView) });
+/** GET changes/:id: the set, its counts by action and its first lines. */
+export const changeRead = z.object({
+  set: changeSetView,
+  by_action: z.object({ retire: count, replace: count }),
+  examples: z.array(changeLine).max(CHANGE_SET_EXAMPLES),
+});
+/** GET changes/:id/lines?after=<n>&limit=<1..200>: keyed by the line's number. */
+export const changeLinesQuery = z.object({
+  after: z.coerce.number().int().min(0).default(0),
+  limit: pageSize(200),
+});
+export const changeLinesReply = z.object({
+  lines: z.array(changeLine),
+  next: z.number().int().min(1).nullable(),
+});
+/** A set is applied and undone in pages of this many lines, each page one piece of work. */
+export const CHANGE_PAGE = CHANGE_SET_PAGE_LINES;
+/** The most lines of a fix: more are cut into more sets or refused. */
+export const CHANGE_LINES_MAX = CHANGE_SET_MAX_LINES;
+/** POST files/:id/remove: the set is applied at once, with no proposal. */
+export const removeReply = z.object({ change_set_id: id, task_id: id });
+/** POST files/:id/resort: a hint (an area code or a doc kind) for the Sorter to read the file again. */
+export const resortBody = z.object({ hint: z.string().trim().min(1).max(60) });

@@ -27,6 +27,8 @@ A card may also have `more_jobs: [sort, check]`: the other routing jobs it may c
 
 Version 1 of a card is the file. An edit made on the Agents page is a new row in `worker_card` with status `waiting`. It runs only after a person approves it in the Queue. The file in the repository is updated by a pull request, so the two never drift for long.
 
+A card may have a `rubric` (contract PR 2, migration 0023): `{ pass: 0..1, items: [{ key, says, weight }] }`, 2 to 12 items, a weight from 1 to 5, each `says` at most 300 characters, keys small letters and unique. A worker that makes a final output (a report or a deck) has one. The `grader` (job `score`) reads the output and the rubric and gives each item 0, 1 or 2 with a reason of at most 500 characters. The total is the weighted share; the output passed when the total reaches `pass`. The grade is kept as a `grade` row (`data.md`). The grader's task never changes the output.
+
 ## The loop
 
 1. Take the next due task (`for update skip locked`), set a lease.

@@ -10,6 +10,13 @@ import {
   brainCard,
   brainsReply,
   cardReply,
+  cardRubric,
+  changeLine,
+  changeLinesQuery,
+  changeRead,
+  changeSetView,
+  changesBody,
+  changesQuery,
   clashDecideBody,
   clashDecideReply,
   clashGroupReply,
@@ -23,6 +30,11 @@ import {
   fileLine,
   filesQuery,
   filesReply,
+  goldQuery,
+  goldReply,
+  gradeScores,
+  gradesQuery,
+  gradesReply,
   groupsReply,
   groupThingsQuery,
   groupThingsReply,
@@ -51,10 +63,12 @@ import {
   queueLine,
   queueQuery,
   REJECT_REASONS,
+  removeReply,
   replaceBody,
   reportsReply,
   researchBody,
   researchInput,
+  resortBody,
   SEEN_MAX_HASHES,
   seenBody,
   seenReply,
@@ -923,5 +937,207 @@ describe("drops and uploads (migration 0022)", () => {
     expect(piiSpans.safeParse([{ kind: "name", start: 0, end: 4 }]).success).toBe(false);
     expect(piiSpans.safeParse([{ kind: "phone", start: 5, end: 5 }]).success).toBe(false);
     expect(piiSpans.safeParse([{ kind: "phone", start: -1, end: 5 }]).success).toBe(false);
+  });
+});
+
+describe("rubrics, grades, gold cases and change sets (migration 0023)", () => {
+  const item = (n: number, over = {}) => ({
+    key: `item_${"abcdefghijklmnop"[n]}`,
+    says: "Örnek cümle.",
+    weight: 3,
+    ...over,
+  });
+  const items = (n: number) => Array.from({ length: n }, (_, i) => item(i));
+  it("a rubric has 2 to 12 items, each with a weight of 1 to 5, and a pass mark of 0 to 1", () => {
+    expect(cardRubric.safeParse({ pass: 0.7, items: items(2) }).success).toBe(true);
+    expect(cardRubric.safeParse({ pass: 0.7, items: items(12) }).success).toBe(true);
+    expect(cardRubric.safeParse({ pass: 0.7, items: items(1) }).success).toBe(false);
+    expect(cardRubric.safeParse({ pass: 0.7, items: items(13) }).success).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.7, items: [item(0, { weight: 0 }), item(1)] }).success,
+    ).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.7, items: [item(0, { weight: 6 }), item(1)] }).success,
+    ).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.7, items: [item(0, { weight: 1.5 }), item(1)] }).success,
+    ).toBe(false);
+    expect(cardRubric.safeParse({ pass: 1.1, items: items(2) }).success).toBe(false);
+    expect(cardRubric.safeParse({ pass: -0.1, items: items(2) }).success).toBe(false);
+    expect(cardRubric.safeParse({ pass: 0, items: items(2) }).success).toBe(true);
+  });
+  it("a rubric key is small letters and underscores, 2 to 30, once; a sentence is 300 characters at most", () => {
+    expect(
+      cardRubric.safeParse({ pass: 0.5, items: [item(0, { key: "A" }), item(1)] }).success,
+    ).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.5, items: [item(0, { key: "x".repeat(31) }), item(1)] })
+        .success,
+    ).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.5, items: [item(0, { key: "aa" }), item(1, { key: "aa" })] })
+        .success,
+    ).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.5, items: [item(0, { says: "x".repeat(300) }), item(1)] })
+        .success,
+    ).toBe(true);
+    expect(
+      cardRubric.safeParse({ pass: 0.5, items: [item(0, { says: "x".repeat(301) }), item(1)] })
+        .success,
+    ).toBe(false);
+    expect(
+      cardRubric.safeParse({ pass: 0.5, items: [item(0, { says: "" }), item(1)] }).success,
+    ).toBe(false);
+  });
+  it("a grade scores each item 0, 1 or 2, with its reason of 500 characters at most", () => {
+    const one = (o = {}) => ({ key: "item_a", score: 2, why: "Örnek", ...o });
+    expect(gradeScores.safeParse([one(), one({ key: "item_b", score: 0 })]).success).toBe(true);
+    expect(gradeScores.safeParse([one({ score: 1 }), one({ key: "item_b" })]).success).toBe(true);
+    expect(gradeScores.safeParse([one({ score: 3 }), one({ key: "item_b" })]).success).toBe(false);
+    expect(gradeScores.safeParse([one({ score: -1 }), one({ key: "item_b" })]).success).toBe(false);
+    expect(
+      gradeScores.safeParse([one({ why: "x".repeat(501) }), one({ key: "item_b" })]).success,
+    ).toBe(false);
+    expect(gradeScores.safeParse([one()]).success).toBe(false);
+    const view = {
+      id: id(1),
+      task_id: id(2),
+      report_id: id(3),
+      output_id: null,
+      worker: "reporter",
+      card_n: 2,
+      total: 0.8,
+      passed: true,
+      scores: [one(), one({ key: "item_b" })],
+      created_at: "2026-12-06T10:00:00Z",
+    };
+    expect(gradesReply.safeParse({ grades: [view] }).success).toBe(true);
+    expect(gradesReply.safeParse({ grades: [{ ...view, total: 1.2 }] }).success).toBe(false);
+    expect(gradesQuery.parse({}).limit).toBe(50);
+    expect(gradesQuery.safeParse({ limit: "51" }).success).toBe(false);
+  });
+  it("a gold case reads newest first, and a decision may carry what the worker should have written", () => {
+    expect(goldQuery.safeParse({ worker: "reader", limit: "50" }).success).toBe(true);
+    expect(goldQuery.safeParse({ limit: "0" }).success).toBe(false);
+    const view = {
+      id: id(1),
+      worker: "reader",
+      card_n: 1,
+      queue_item_id: id(2),
+      claim_id: id(3),
+      record_id: null,
+      passage_id: null,
+      reason: "misread",
+      fix: { body: "Örnek" },
+      made_at: "2026-12-06T10:00:00Z",
+      state: "active",
+    };
+    expect(
+      goldReply.safeParse({ cases: [view, { ...view, fix: null, state: "retired" }] }).success,
+    ).toBe(true);
+    expect(goldReply.safeParse({ cases: [{ ...view, reason: "because" }] }).success).toBe(false);
+    const fact = decideBodyFor("approve", true);
+    expect(
+      fact.safeParse({
+        decision: "dismiss",
+        reason: "misread",
+        fix: { body: "Örnek", short: "Örnek" },
+      }).success,
+    ).toBe(true);
+    expect(
+      fact.safeParse({ decision: "dismiss", reason: "misread", fix: { body: "" } }).success,
+    ).toBe(false);
+    expect(
+      fact.safeParse({
+        decision: "dismiss",
+        reason: "misread",
+        fix: { body: "x", short: "x".repeat(49) },
+      }).success,
+    ).toBe(false);
+    expect(fact.safeParse({ decision: "approve", fix: { body: "Örnek" } }).success).toBe(false);
+    expect(
+      decideBodyFor("score").safeParse({
+        decision: "wrong",
+        reason: "outdated",
+        fix: { body: "Örnek" },
+      }).success,
+    ).toBe(true);
+    expect(
+      decideBodyFor("score").safeParse({ decision: "right", fix: { body: "Örnek" } }).success,
+    ).toBe(false);
+    expect(decideBody.safeParse({ decision: "dismiss", reason: "misread" }).success).toBe(true);
+  });
+  const set = {
+    id: id(1),
+    kind: "fix",
+    state: "proposed",
+    record_id: null,
+    new_record_id: null,
+    lines: 3,
+    made_at: "2026-12-06T10:00:00Z",
+    decided_at: null,
+    applied_at: null,
+    undo_until: null,
+    undone_at: null,
+    note: null,
+  };
+  const line = {
+    n: 1,
+    claim_id: id(4),
+    action: "retire",
+    new_claim_id: null,
+    before_state: "live",
+    state: "waiting",
+  };
+  it("a change set is asked for with the person's words, and read with its counts and its first lines", () => {
+    expect(changesBody.safeParse({ instruction: "Örnek: eski fiyatları kaldır" }).success).toBe(
+      true,
+    );
+    expect(changesBody.safeParse({ instruction: "Örnek", area: "B" }).success).toBe(true);
+    expect(changesBody.safeParse({ instruction: "  " }).success).toBe(false);
+    expect(changesBody.safeParse({ instruction: "x".repeat(4001) }).success).toBe(false);
+    expect(changeSetView.safeParse(set).success).toBe(true);
+    expect(changeSetView.safeParse({ ...set, kind: "delete" }).success).toBe(false);
+    expect(changeSetView.safeParse({ ...set, state: "done" }).success).toBe(false);
+    const examples = Array.from({ length: 10 }, (_, i) => ({
+      ...line,
+      n: i + 1,
+      claim_id: id(i + 10),
+    }));
+    expect(
+      changeRead.safeParse({ set, by_action: { retire: 3, replace: 0 }, examples }).success,
+    ).toBe(true);
+    expect(
+      changeRead.safeParse({
+        set,
+        by_action: { retire: 3, replace: 0 },
+        examples: [...examples, line],
+      }).success,
+    ).toBe(false);
+    expect(changeLine.safeParse({ ...line, action: "replace", new_claim_id: id(5) }).success).toBe(
+      true,
+    );
+    expect(changeLine.safeParse({ ...line, before_state: "gone" }).success).toBe(false);
+    expect(changeLine.safeParse({ ...line, n: 0 }).success).toBe(false);
+  });
+  it("the lists of change sets and their lines are bounded and keyed", () => {
+    expect(changesQuery.safeParse({ state: "applied", limit: "50" }).success).toBe(true);
+    expect(changesQuery.safeParse({ limit: "51" }).success).toBe(false);
+    expect(changesQuery.safeParse({ state: "finished" }).success).toBe(false);
+    expect(changeLinesQuery.parse({})).toEqual({ after: 0, limit: 200 });
+    expect(changeLinesQuery.safeParse({ after: "500", limit: "200" }).success).toBe(true);
+    expect(changeLinesQuery.safeParse({ limit: "201" }).success).toBe(false);
+    expect(changeLinesQuery.safeParse({ after: "-1" }).success).toBe(false);
+  });
+  it("a file is removed or sorted again with one call, and a new version is an upload that replaces", () => {
+    expect(removeReply.safeParse({ change_set_id: id(1), task_id: id(2) }).success).toBe(true);
+    expect(resortBody.safeParse({ hint: "B" }).success).toBe(true);
+    expect(resortBody.safeParse({ hint: "" }).success).toBe(false);
+    const fields = { batch_id: id(1), path: "", last_modified: 1764000000000 };
+    expect(uploadFields.safeParse({ ...fields, replaces: id(9) }).success).toBe(true);
+    expect(uploadFields.safeParse({ ...fields, replaces: "x" }).success).toBe(false);
+    expect(uploadFields.safeParse(fields).success).toBe(true);
+    expect(apiError.safeParse({ error: "too_late" }).success).toBe(true);
   });
 });

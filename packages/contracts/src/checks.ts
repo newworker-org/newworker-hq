@@ -118,6 +118,24 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK ((page_from >= 1))",
     "CHECK (((page_to >= page_from) AND ((page_to - page_from) < 50)))",
   ],
+  // 0023. mirrored by grade, changeSet and changeSetLine in tables.ts: the scores are a list, the total is 0 to 1; a fix has its
+  // instruction, a file kind its file, a replacement its new file, a fix is at most 2,000 lines (CHANGE_SET_MAX_LINES);
+  // a replace line has its new fact
+  grade: [
+    "CHECK ((jsonb_typeof(scores) = 'array'::text))",
+    "CHECK (((total >= (0)::numeric) AND (total <= (1)::numeric)))",
+  ],
+  change_set: [
+    "CHECK (((kind = 'fix'::text) OR (record_id IS NOT NULL)))",
+    "CHECK (((kind <> 'fix'::text) OR (instruction_record_id IS NOT NULL)))",
+    "CHECK (((kind <> 'fix'::text) OR (lines <= 2000)))",
+    "CHECK ((lines >= 0))",
+    "CHECK (((kind <> 'replace_file'::text) OR (new_record_id IS NOT NULL)))",
+  ],
+  change_set_line: [
+    "CHECK ((n >= 1))",
+    "CHECK (((action <> 'replace'::text) OR (new_claim_id IS NOT NULL)))",
+  ],
   // 0006. mirrored by thingMatch in tables.ts and thingMatchProblems()
   thing_match: [
     "CHECK ((a_id <> b_id))",
@@ -175,6 +193,8 @@ export const EXPECTED_CHECKS: Readonly<Record<string, readonly string[]>> = {
     "CHECK (((sensitivity >= 1) AND (sensitivity <= 4)))",
     // 0022. mirrored by record.summary: one line of 240 characters at most
     "CHECK ((char_length(summary) <= 240))",
+    // 0023. a removed file has both its time and its change set, or neither
+    "CHECK (((removed_at IS NULL) = (removed_by IS NULL)))",
   ],
   // mirrored by the "level" type in tables.ts: 1 to 4. 0022: page_last is not before page, page_char is not below zero,
   // pii is a list
