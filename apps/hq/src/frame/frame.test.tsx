@@ -446,7 +446,7 @@ describe("a customer's Brain: card and pin", () => {
     localStorage.clear();
     const { user } = open("/brains/ornek-tekstil", replies);
     await headingIs("Örnek Tekstil");
-    const rail = () => within(screen.getByRole("navigation", { name: "Ekipler ve sabitler" }));
+    const rail = () => within(screen.getByRole("navigation", { name: "Sabitler" }));
     expect(rail().queryByRole("link", { name: "Örnek Tekstil" })).toBeNull();
     // Screen words are Archivo: the mono face is for codes and numbers.
     expect(banner().getByRole("button", { name: "Sabitle" }).className).not.toMatch(
