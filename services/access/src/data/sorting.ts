@@ -370,7 +370,7 @@ export type Written = {
   items: number;
   spots: number;
   /** The live facts that got their change_kind in this write. */
-  kinds: number;
+  kindIds: string[];
 };
 
 /**
@@ -394,7 +394,7 @@ export async function writeSort(
     await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
       `sorter:record:${page.recordId}`,
     ]);
-    const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0, kinds: 0 };
+    const out: Written = { moved: 0, movedIds: [], ties: 0, items: 0, spots: 0, kindIds: [] };
     if (page.waiting.length > 0) {
       const moved = await tx.query<{ id: string }>(
         // change_kind is written once, first answer wins (the column's trigger refuses a different
@@ -472,14 +472,14 @@ export async function writeSort(
     }
     if (page.live.length > 0) {
       // The live facts' kind, in the same piece of work. Only a fact with none yet: a rerun writes nothing.
-      const kinds = await tx.query(
+      const kinds = await tx.query<{ id: string }>(
         `update claim c set change_kind = x.kind
            from unnest($2::uuid[], $3::text[]) as x(id, kind)
           where c.brain_id = $1 and c.id = x.id and c.change_kind is null
           returning c.id`,
         [brainId, page.live.map((l) => l.id), page.live.map((l) => l.changeKind)],
       );
-      out.kinds = kinds.length;
+      out.kindIds = kinds.map((k) => k.id);
     }
     if (page.batchId !== null && page.live.length > 0) {
       // One batch's picks are made one record at a time, never two at once.

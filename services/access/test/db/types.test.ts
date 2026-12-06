@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seed } from "../../../../scripts/lib/seed.js";
 import { createData, type Data } from "../../src/data/index.js";
-import { keyOfLabel } from "../../src/data/types.js";
+import { hintKeyOf } from "../../src/data/types.js";
 import { nodePool } from "../../src/platform/node.js";
 import { matcherHandler } from "../../src/work/matcher.js";
 import { tick } from "../../src/work/run.js";
@@ -76,7 +76,7 @@ describe("types and groups (B5)", () => {
       `insert into group_hint (brain_id, thing_id, label, label_key, plural, task_id)
        values ($1, $2, $3, $4, $5, $6)
        on conflict (brain_id, thing_id) do update set label = excluded.label, label_key = excluded.label_key`,
-      [brain, thing, label, keyOfLabel(label).replace(/_/g, "-"), plural, taskId],
+      [brain, thing, label, hintKeyOf(label), plural, taskId],
       true,
     );
   }
@@ -299,6 +299,87 @@ describe("types and groups (B5)", () => {
       await matcherRun(sector);
       expect(await proposals(sector)).toHaveLength(1); // the same hints do make one in a company's Brain
     });
+
+    it("round trips a two-word label: the hint holds dashes, the proposal is one, a held key blocks it", async () => {
+      const brain = await newBrain();
+      const t = await matcherRun(brain);
+      const ids = [
+        await newThing(brain, "Örnek A"),
+        await newThing(brain, "Örnek B"),
+        await newThing(brain, "Örnek C"),
+      ];
+      // two spellings of one key fall in one group
+      await hint(brain, t, ids[0] as string, "Örnek Fon Türü", "Örnek Fon Türleri");
+      await hint(brain, t, ids[1] as string, "ÖRNEK  FON TÜRÜ", "Örnek Fon Türleri");
+      await hint(brain, t, ids[2] as string, "Örnek Fon Türü", "Örnek Fon Türleri");
+      const keys = await asOwner<{ label_key: string }>(
+        "select distinct label_key from group_hint where brain_id = $1",
+        [brain],
+        true,
+      );
+      expect(keys).toEqual([{ label_key: "ornek-fon-turu" }]);
+      // a thing_type key with underscores blocks it
+      await asOwner(
+        "insert into thing_type (pack, key, label, plural, area, base) values ('core', 'ornek_fon_turu', 'Örnek', 'Örnekler', 'Y', 'money')",
+        [],
+        true,
+      );
+      await matcherRun(brain);
+      expect(await proposals(brain)).toEqual([]);
+      await asOwner("delete from thing_type where key = 'ornek_fon_turu'", [], true);
+      // a held two-word label of this Brain blocks it too
+      await asOwner(
+        "insert into brain_type (brain_id, key, label, plural, area, base, state) values ($1, 'g_0000000001', 'Örnek Fon Türü', 'x', 'Y', 'money', 'retired')",
+        [brain],
+        true,
+      );
+      await matcherRun(brain);
+      expect(await proposals(brain)).toHaveLength(1);
+      expect((await proposals(brain))[0]?.state).toBe("retired");
+      await asOwner("delete from brain_type where brain_id = $1", [brain], true);
+      await matcherRun(brain);
+      const made = await proposals(brain);
+      expect(made).toHaveLength(1);
+      expect(made[0]?.state).toBe("proposed");
+    });
+
+    it("does not let 50 held groups starve a new one", async () => {
+      const brain = await newBrain();
+      const t = await matcherRun(brain);
+      // 52 groups of three, all held (turned down): they rank newest
+      await asOwner(
+        `insert into brain_type (brain_id, key, label, plural, area, base, state)
+         select $1, 'g_' || lpad(g::text, 10, '0'), 'Örnek Tür ' || g, 'Örnek Tür ' || g, 'Y', 'money', 'retired'
+           from generate_series(0, 51) g`,
+        [brain],
+        true,
+      );
+      await asOwner(
+        `with th as (
+           insert into thing (brain_id, kind, name, section_code)
+           select $1, 'project', 'Örnek ' || g || ' ' || n, 'D'
+             from generate_series(0, 51) g, generate_series(0, 2) n
+           returning id, name)
+         insert into group_hint (brain_id, thing_id, label, label_key, plural, task_id)
+         select $1, th.id, 'Örnek Tür ' || split_part(th.name, ' ', 2),
+                'ornek-tur-' || split_part(th.name, ' ', 2), 'x', $2 from th`,
+        [brain, t],
+        true,
+      );
+      // one new group, older than all of them
+      for (let n = 0; n < 3; n++) {
+        const id = await newThing(brain, `Örnek Yeni ${n}`);
+        await hint(brain, t, id, "Örnek Yeni Grup", "Örnek Yeni Gruplar");
+        await asOwner(
+          "update group_hint set created_at = now() - interval '1 day' where thing_id = $1",
+          [id],
+          true,
+        );
+      }
+      await matcherRun(brain);
+      const made = (await proposals(brain)).filter((p) => p.state === "proposed");
+      expect(made).toHaveLength(1);
+    }, 30_000);
 
     it("keeps one Brain's hints and types out of another's", async () => {
       const a = await newBrain();

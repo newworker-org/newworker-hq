@@ -158,6 +158,7 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
       // Write: a dry run decides and writes nothing but its steps.
       const here = newTally();
       let moved: Set<string> | null = null;
+      let kindWritten: Set<string> | null = null;
       const last = (page.facts[page.facts.length - 1] as { id: string }).id;
       if (task.dryRun) {
         for (const d of decisions) {
@@ -203,14 +204,17 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
         here.spots = written.spots;
         here.ties = written.ties;
         moved = new Set(written.movedIds);
+        kindWritten = new Set(written.kindIds);
       }
       // Reasons and kinds count the facts that waited in this write: a run taken again counts none twice.
       for (const d of decisions) {
         if (d.reasons.length > 0 && moved && !moved.has(d.claimId)) continue;
+        // A live fact counts its kind only if this write gave it (a rerun gives none).
+        const counted = d.reasons.length > 0 || !kindWritten || kindWritten.has(d.claimId);
         const first = d.reasons[0];
         if (first !== undefined) here.byReason[first] = (here.byReason[first] ?? 0) + 1;
         if (d.reasons.includes("not_compared")) here.notCompared += 1;
-        here.kinds[d.changeKind] = (here.kinds[d.changeKind] ?? 0) + 1;
+        if (counted) here.kinds[d.changeKind] = (here.kinds[d.changeKind] ?? 0) + 1;
       }
       add(run, here);
       await tools.step({

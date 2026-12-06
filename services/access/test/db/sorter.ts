@@ -623,6 +623,44 @@ export function sorterTests() {
       expect(await kindOf(fact)).toBe("new_thing");
     });
 
+    it("a rerun's step counts no kind that the write did not give, and the tally is read under the seal", async () => {
+      const batch = randomUUID();
+      const brain = await newBrain();
+      const src = await newRecord(brain, { batch });
+      const parent = await newParent(brain);
+      const yeni = await newThing(brain, "Örnek Yeni");
+      await plant(brain, src, {
+        thing: yeni,
+        section: "B",
+        checkedTask: parent,
+        body: "Örnek Yeni depo sayısı üçtür.",
+      });
+      const { name, handler } = await newSorter();
+      const first = await newSort(name, brain, src.rec, { parent });
+      await tick(deps(name, handler), first);
+      const second = await newSort(name, brain, src.rec);
+      await tick(deps(name, handler), second);
+      const text = async (t: string) => (await stepsOf(t)).map((x) => x.error ?? "").join("\n");
+      expect(await text(first)).toContain("new_thing 1");
+      expect(await text(second)).toContain("live 1");
+      expect(await text(second)).toContain("new_thing 0");
+      // the tally, read as the app does: its own role, the Brain named, in one transaction
+      const c = await pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("set local role hq_app");
+        await c.query("select set_config('hq.brain', $1, true)", [brain]);
+        const rows = await c.query(
+          "select key, n::text from tally_sum where batch_id = $1 and key like 'change:%'",
+          [batch],
+        );
+        expect(rows.rows.map((r) => [r.key, r.n])).toEqual([["change:new_thing", "1"]]);
+        await c.query("rollback");
+      } finally {
+        c.release();
+      }
+    });
+
     it("a fact about a company thing that a person was merged into waits as area_people", async () => {
       const brain = await newBrain();
       const src = await newRecord(brain);

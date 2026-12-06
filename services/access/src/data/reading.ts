@@ -2,7 +2,7 @@
 // the Brain for its own statements only (inBrain). SQL takes parameters only.
 
 import { inBrain, type Tx } from "./tx.js";
-import { keyOfLabel } from "./types.js";
+import { hintKeyOf } from "./types.js";
 
 export type RecordInfo = {
   title: string;
@@ -149,7 +149,7 @@ export async function writeGroupHint(
   hint: { thingId: string; label: string; plural: string | null },
 ): Promise<boolean> {
   const label = hint.label.trim().slice(0, 60);
-  const labelKey = keyOfLabel(label).replace(/_/g, "-");
+  const labelKey = hintKeyOf(label);
   if (label === "" || labelKey === "") return false;
   const plural = hint.plural?.trim().slice(0, 60) || null;
   return inBrain(tx, brainId, async () => {

@@ -43,15 +43,6 @@ export async function allowedTypes(tx: Tx, brainId: string): Promise<AllowedType
   );
 }
 
-/** The most often seen value, the first one seen on a tie. */
-function modal(values: string[]): string {
-  const n = new Map<string, number>();
-  for (const v of values) n.set(v, (n.get(v) ?? 0) + 1);
-  let best = values[0] ?? "";
-  for (const [v, c] of n) if (c > (n.get(best) ?? 0)) best = v;
-  return best;
-}
-
 /** A group's key from its label: lower-case ASCII letters, digits and "_" (the form config/types/ holds). */
 export function keyOfLabel(label: string): string {
   return label
@@ -66,6 +57,11 @@ export function keyOfLabel(label: string): string {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
 }
+
+/** The key a `group_hint` row holds: the folded label with single dashes (the table's check). */
+export const hintKeyOf = (label: string): string => keyOfLabel(label).replace(/_/g, "-");
+/** The type key (with "_") that a hint's key stands for. */
+export const typeKeyOfHint = (hintKey: string): string => hintKey.replace(/-/g, "_");
 
 /** Things with no type that the Reader gave the same new group name, at least this many, make a proposal. */
 export const GROUP_MIN = 3;
@@ -105,6 +101,14 @@ export async function proposeGroups(
     if (company.length === 0) return [];
     // The hints live in their sealed table (migration 0020). One row a group, in SQL: at least GROUP_MIN
     // untyped, unmerged things with one label_key, newest first, bounded (the index group_hint_key serves it).
+    // Held keys go in SQL before the limit, so the newest 50 are 50 real candidates, not groups already held.
+    const heldKeys = (
+      await tx.query<{ label: string }>("select label from brain_type where brain_id = $1", [
+        brainId,
+      ])
+    )
+      .map((r) => keyOfLabel(r.label))
+      .filter((k) => k !== "");
     const groups = await tx.query<{
       label_key: string;
       label: string;
@@ -124,27 +128,20 @@ export async function proposeGroups(
          from group_hint h
          join thing t on t.brain_id = h.brain_id and t.id = h.thing_id
         where h.brain_id = $1 and t.type_key is null and t.merged_into is null
+          and replace(h.label_key, '-', '_') <> all($4::text[])
+          and not exists (select 1 from thing_type tt where tt.key = replace(h.label_key, '-', '_'))
         group by h.label_key
        having count(*) >= $2
         order by max(h.created_at) desc, h.label_key
         limit 50`,
-      [brainId, GROUP_MIN, EXAMPLES_MAX],
+      [brainId, GROUP_MIN, EXAMPLES_MAX, heldKeys],
     );
-    const heldLabels = new Set(
-      (
-        await tx.query<{ label: string }>("select label from brain_type where brain_id = $1", [
-          brainId,
-        ])
-      ).map((r) => keyOfLabel(r.label)),
-    );
+    const heldLabels = new Set(heldKeys);
     const made: Proposed[] = [];
     for (const group of groups) {
       // The table keeps the key with dashes; the types and keyOfLabel use "_".
-      const key = group.label_key.replace(/-/g, "_");
+      const key = typeKeyOfHint(group.label_key);
       if (heldLabels.has(key)) continue;
-      // Any pack's key counts, not only this Brain's: a proposal must never block a pack for good.
-      const taken = await tx.query("select 1 from thing_type where key = $1", [key]);
-      if (taken.length > 0) continue;
       const label = group.label.trim();
       const plural = group.plural?.trim() || label;
       const area = group.section_code;
