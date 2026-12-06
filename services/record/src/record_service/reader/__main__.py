@@ -48,7 +48,7 @@ def report(name: str, found: ReadResult, passages: int) -> str:
     for number, passage in enumerate(found.passages[:passages], start=1):
         lines += [
             "",
-            f"Passage {number}: page {passage.page}, "
+            f"Passage {number}: {'no page' if passage.page is None else f'page {passage.page}'}, "
             f"characters {passage.start_char:,} to {passage.end_char:,}",
             f"  where: {_safe(passage.context)}",
             f"  text:  {_safe(passage.body, 240)}",

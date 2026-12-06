@@ -4,7 +4,7 @@
 // Cloudflare starts a container only through a Durable Object, and stops it a while after
 // that Durable Object last heard from anyone (developers.cloudflare.com/containers/api/
 // durable-object-container/, read 2026-11-27). The runner inside takes its work from the
-// database, so nobody ever calls it. Instead a Cron Trigger calls the one Durable Object every
+// database, so nobody ever calls it. Instead a Cron Trigger calls each of three Durable Objects every
 // few minutes (the schedule is in wrangler.jsonc). The Durable Object starts the container when
 // it is not running, and sets how long it may stay up without a call (RECORD_AWAKE_MINUTES).
 // As long as that is longer than the time between two calls, the runner never stops.
@@ -29,6 +29,7 @@ export const RUNNER_SETTINGS = [
   "HQ_RECORD_LEASE_SECONDS",
   "HQ_RECORD_MAX_ATTEMPTS",
   "HQ_RECORD_POLL_SECONDS",
+  "HQ_RECORD_WORKERS",
 ] as const;
 
 /** Of these, the runner does not start without the first six (settings.py). */
@@ -87,6 +88,7 @@ export function awakeMs(env: Record<string, unknown>): number {
 export async function keepRunning(
   state: StateLike,
   env: Record<string, unknown>,
+  workers?: string,
 ): Promise<"started" | "running"> {
   const container = state.container;
   if (!container) throw new Error("This Durable Object has no container (wrangler.jsonc).");
@@ -94,7 +96,8 @@ export async function keepRunning(
   let did: "started" | "running" = "running";
   if (!container.running) {
     // The runner needs the Internet: the database (Neon) and R2 are reached by address.
-    container.start({ env: runnerEnv(env), enableInternet: true });
+    const own = workers ? { ...env, HQ_RECORD_WORKERS: workers } : env;
+    container.start({ env: runnerEnv(own), enableInternet: true });
     did = "started";
   }
   // Set on every call: a new copy of this Durable Object (after a deploy) starts without it.
@@ -102,5 +105,16 @@ export async function keepRunning(
   return did;
 }
 
-/** The name of the one Durable Object. One runner in the container (docs/deploy.md). */
-export const RUNNER_NAME = "runner";
+/**
+ * The three Durable Objects, one for each container, and whose tasks each runner takes
+ * (HQ_RECORD_WORKERS). One takes both kinds. The fetcher keeps its pace for each site in one
+ * process, so only that one fetches; the others read files only (docs/deploy.md).
+ */
+export const RUNNERS = [
+  { name: "runner", workers: "parser,fetcher" },
+  { name: "runner-2", workers: "parser" },
+  { name: "runner-3", workers: "parser" },
+] as const;
+
+/** The first runner's name. */
+export const RUNNER_NAME = RUNNERS[0].name;

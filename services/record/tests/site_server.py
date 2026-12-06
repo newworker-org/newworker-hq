@@ -87,6 +87,7 @@ UNTITLED = (
 )
 SHORT = page("Örnek Kısa", "<main><p>Merhaba.</p></main>")
 PDF = build_pdf([[Line("Örnek Rapor 2026"), Line(PARAGRAPHS[0]), Line(PARAGRAPHS[1])]])
+LONG_PDF = build_pdf([[Line(f"Örnek Uzun Rapor {i}"), Line(PARAGRAPHS[0])] for i in range(1, 61)])
 ZIP = b"PK\x03\x04" + b"\x14\x00\x06\x00" * 40 + b"word/document.xml"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 ROBOTS = (
@@ -134,6 +135,7 @@ def _routes(site: Site) -> dict[str, Any]:
         "/gizli": html(HOME),
         "/ozel": html(HOME),
         "/rapor.pdf": (200, {"Content-Type": "application/pdf"}, PDF),
+        "/uzun.pdf": (200, {"Content-Type": "application/pdf"}, LONG_PDF),
         "/resim.png": (200, {"Content-Type": "image/png"}, PNG),
         "/ikili": (200, {"Content-Type": "application/octet-stream"}, PNG),
         "/yok": (404, {"Content-Type": "text/html"}, b"yok"),

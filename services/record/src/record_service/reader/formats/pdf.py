@@ -19,7 +19,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from pypdf import PageObject, PdfReader, apply_configuration
 from pypdf.errors import DependencyError, LimitReachedError, PyPdfError
@@ -569,7 +569,12 @@ def _blocks(
     return blocks
 
 
-def read_pdf(path: Path, limits: Limits, clock: Clock) -> Draft:
+def read_pdf(
+    path: Path, limits: Limits, clock: Clock, pages: tuple[int, int] | None = None
+) -> Draft:
+    """The pages of a PDF. `pages` is a range, (first, last), 1-based and inclusive: only
+    those pages are read, and they keep their place in the whole file (page 51 is page 51).
+    The file is read from disk as the pages are asked for; it is never held whole."""
     # pypdf's own limits stay on. One thing is switched off: it may hand picture data
     # to a "jbig2dec" program when the machine has one. A file must not start a program.
     # The walk through the list of pages stops soon after the page limit, so a file that
@@ -579,7 +584,30 @@ def read_pdf(path: Path, limits: Limits, clock: Clock) -> Draft:
         disable_legacy_handling=True,
         page_tree_maximum_entries=limits.max_pages * 2 + 100,
     ):
-        return _read(path, limits, clock)
+        return _read(path, limits, clock, pages)
+
+
+def pdf_page_count(path: Path, limits: Limits) -> int:
+    """The pages a PDF has, without reading any text. 0 when it cannot be opened (a password,
+    damage) or is too long: it is then read whole, which says why."""
+    with (
+        apply_configuration(
+            jbig2dec_binary=None,
+            disable_legacy_handling=True,
+            page_tree_maximum_entries=limits.max_pages * 2 + 100,
+        ),
+        path.open("rb") as stream,
+    ):
+        try:
+            reader = PdfReader(stream, strict=False)
+            if reader.is_encrypted and not reader.decrypt(""):
+                return 0
+            if _stated_pages(reader) > limits.max_pages:
+                return 0
+            count = len(reader.pages)
+        except Exception:
+            return 0
+    return count if 0 < count <= limits.max_pages else 0
 
 
 def _stated_pages(reader: PdfReader) -> int:
@@ -591,9 +619,17 @@ def _stated_pages(reader: PdfReader) -> int:
         return 0
 
 
-def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
+def _read(path: Path, limits: Limits, clock: Clock, pages: tuple[int, int] | None = None) -> Draft:
+    with path.open("rb") as stream:
+        return _read_from(stream, limits, clock, pages)
+
+
+def _read_from(
+    stream: BinaryIO, limits: Limits, clock: Clock, wanted: tuple[int, int] | None
+) -> Draft:
     try:
-        reader = PdfReader(path, strict=False)
+        # A stream, not the path: given a path pypdf reads the whole file into memory.
+        reader = PdfReader(stream, strict=False)
         if reader.is_encrypted:
             # Many PDFs are locked against editing only and open without a password.
             try:
@@ -619,11 +655,14 @@ def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
     if count > limits.max_pages:
         raise Skip(f"too large: {count:,} pages, the limit is {limits.max_pages:,}")
 
+    first, last = (1, count) if wanted is None else (wanted[0], min(wanted[1], count))
+    if first > last:
+        raise Skip(f"damaged: this PDF has {count:,} pages, fewer than the range asked for")
     pages: list[list[_Line]] = []
     slow: list[int] = []
     failed = 0
     letters = 0
-    for number in range(1, count + 1):
+    for number in range(first, last + 1):
         clock.check()
         try:
             page = reader.pages[number - 1]
@@ -641,7 +680,7 @@ def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
         if letters > limits.max_chars:
             raise Skip(f"too large: more than {limits.max_chars:,} characters of text")
         pages.append(lines)
-    if failed == count:
+    if failed == last - first + 1:
         raise Skip("damaged: no page of this PDF can be read")
 
     sizes: Counter[float] = Counter()
@@ -664,7 +703,7 @@ def _read(path: Path, limits: Limits, clock: Clock) -> Draft:
     title, author, day = _facts(reader)
     drafts: list[PageDraft] = []
     notices = 0
-    for number, lines in enumerate(pages, start=1):
+    for number, lines in enumerate(pages, start=first):
         kept, left_out = split_notices(_blocks(lines, body, levels, bold_level, compounds))
         notices += left_out
         drafts.append(PageDraft(number, tuple(kept)))
