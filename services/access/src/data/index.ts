@@ -529,12 +529,18 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     ) =>
       work(pool, async (tx) => {
         const own = await inBrain(tx, brainId, () =>
-          tx.query<{ bytes: string }>(
-            "select bytes::text from upload where brain_id = $1 and id = $2",
+          tx.query<{ bytes: string; state: string }>(
+            "select bytes::text, state from upload where brain_id = $1 and id = $2",
             [brainId, uploadId],
           ),
         );
-        if (own[0] !== undefined && !(await roomFor(tx, brainId, Number(own[0].bytes), allowance)))
+        // Only an upload still sending is asked for room: a finish repeated after the file was kept
+        // goes on to keepFinished, which answers `closed`, and the route answers as the first did.
+        if (
+          own[0] !== undefined &&
+          own[0].state === "sending" &&
+          !(await roomFor(tx, brainId, Number(own[0].bytes), allowance))
+        )
           return { full: true as const };
         return up.keepFinished(tx, brainId, uploadId, fileDate);
       }),
