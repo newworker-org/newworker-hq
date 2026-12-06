@@ -169,7 +169,7 @@ type Runtime = {
   sha256?: string;
   uploadId?: string;
   total?: number;
-  stage: "idle" | "starting" | "parts" | "finishing";
+  stage: "idle" | "starting" | "parts" | "finishing" | "tell";
   /** Part numbers still to send, in order, and how many are out. */
   queue: number[];
   out: number;
@@ -608,6 +608,21 @@ export function createUploadStore(options: Options = {}) {
       };
       if (f.verdict === "seen") {
         fresh.push({ ...base, phase: "seen" });
+        // The Brain is still told of it, without its bytes, so the drop counts it (Tekrar) and lists it.
+        // An empty file has no hash worth telling.
+        if (rt.sha256 !== undefined && f.bytes > 0) {
+          runtime.set(base.key, {
+            source: rt.source,
+            lastModified: rt.lastModified,
+            sha256: rt.sha256,
+            stage: "tell",
+            queue: [],
+            out: 0,
+            done: new Set(),
+            resume: false,
+            gaps: 0,
+          });
+        }
         continue;
       }
       // A kind the screen thinks the reader cannot take is still sent: the service decides what it can read,
@@ -665,14 +680,16 @@ export function createUploadStore(options: Options = {}) {
       ),
       ...fresh,
     ];
-    const toSend = fresh.filter((i) => runtime.has(i.key) && i.batch === batch);
+    // A file the Brain already had is told to it too: it needs the drop's row, though it sends no byte.
+    const told = fresh.filter((i) => i.phase === "seen" && runtime.has(i.key));
+    const toSend = fresh.filter((i) => runtime.has(i.key) && i.batch === batch && i.phase !== "seen");
     // Files a reload stopped carry on in the batch they began in: they are sent, so nothing "was not sent".
     const resumed = fresh.filter((i) => runtime.has(i.key) && i.batch !== batch).length;
-    if (toSend.length > 0) {
+    if (toSend.length + told.length > 0) {
       const body: { batch_id: string; hint?: string; files: number; bytes: number; pages: number } =
         {
           batch_id: batch,
-          files: toSend.length,
+          files: toSend.length + told.length,
           bytes: toSend.reduce((n, i) => n + i.bytes, 0),
           pages: pagesSum,
         };
@@ -705,12 +722,12 @@ export function createUploadStore(options: Options = {}) {
     // Files a reload stopped say "Devam ediyor" while they go (see `said`), and only when no new file goes
     // with them; the line leaves when the last one is sent.
     const goingOn = fresh.filter((i) => runtime.has(i.key) && i.batch !== batch).map((i) => i.key);
-    if (resumed > 0 && toSend.length === 0) resumedKeys.set(slug, goingOn);
+    if (resumed > 0 && toSend.length + told.length === 0) resumedKeys.set(slug, goingOn);
     else resumedKeys.delete(slug);
-    if (resumed > 0 && toSend.length === 0) {
+    if (resumed > 0 && toSend.length + told.length === 0) {
       const { [slug]: _gone, ...left } = nothing;
       nothing = left;
-    } else if (toSend.length === 0) {
+    } else if (toSend.length + told.length === 0) {
       nothing = { ...nothing, [slug]: nothingWords(current.files) };
     } else if (nothing[slug] !== undefined) {
       const { [slug]: _gone, ...left } = nothing;
@@ -917,6 +934,10 @@ export function createUploadStore(options: Options = {}) {
     for (const item of items) {
       const rt = runtime.get(item.key);
       if (!rt) continue;
+      if (item.phase === "seen" && rt.stage === "tell") {
+        rt.stage = "idle";
+        return { key: item.key, run: () => tell(item.key, rt) };
+      }
       if (item.phase === "waiting" && rt.stage === "idle") {
         // A file over 50 MiB, or one that was started before a reload, goes in parts. An empty file and
         // every other file go in one call.
@@ -975,6 +996,56 @@ export function createUploadStore(options: Options = {}) {
     runtime.delete(key);
     if ("skipped" in reply) patch(key, { phase: "seen" });
     else patch(key, { phase: "kept", id: reply.id });
+  }
+
+  /**
+   * A file the preflight found in the Brain is still told to it, with no byte, so the drop counts it. The Brain
+   * says "seen" and the line stays as it is. If it says it is no longer there (the file was removed meanwhile),
+   * the file goes on in parts like any other. A failed call leaves the line "seen": the file is in the Brain.
+   */
+  async function tell(key: string, rt: Runtime) {
+    const item = itemOf(key);
+    if (!item) return;
+    try {
+      if (!(await ready(item.batch))) return;
+      const started = await retrying(() =>
+        api.startUpload(item.slug, {
+          batch_id: item.batch,
+          name: item.name,
+          path: item.path,
+          bytes: item.bytes,
+          last_modified: rt.lastModified,
+          sha256: rt.sha256 as string,
+        }),
+      );
+      // Cleared or stopped while the call was out.
+      if (runtime.get(key) !== rt) {
+        if (!("skipped" in started)) void api.abortUpload(item.slug, started.upload.id).catch(() => {});
+        return;
+      }
+      if ("skipped" in started) {
+        runtime.delete(key);
+        return;
+      }
+      rt.uploadId = started.upload.id;
+      rt.total = started.upload.parts ?? 1;
+      rt.done = new Set(started.upload.done);
+      save({
+        slug: item.slug,
+        uploadId: started.upload.id,
+        batch: item.batch,
+        name: item.name,
+        path: item.path,
+        size: item.bytes,
+        lastModified: rt.lastModified,
+        sha256: rt.sha256 as string,
+        at: Date.now(),
+      });
+      patch(key, { phase: "sending", inParts: true });
+      toParts(key);
+    } catch {
+      if (runtime.get(key) === rt) runtime.delete(key);
+    }
   }
 
   async function startParts(key: string) {
