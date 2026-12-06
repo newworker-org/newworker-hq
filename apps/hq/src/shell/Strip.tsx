@@ -21,6 +21,8 @@ import { Deck, hour, RUNNING_MS } from "./Deck.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 import { glide } from "./room.js";
+import { isWaitNote, useWait } from "./wait.js";
+import { waitingWords } from "./waitWords.js";
 import { useZone } from "./zone.js";
 
 export { hour, RUNNING_MS };
@@ -43,47 +45,38 @@ function Line({ step }: { step: LiveStep }) {
   );
 }
 
-/** True while the newest step is younger than RUNNING_MS. It turns false by itself. */
-function useRunning(newest: LiveStep | undefined): boolean {
-  const [now, setNow] = useState(() => Date.now());
-  const at = newest ? new Date(newest.at).getTime() : null;
-  useEffect(() => {
-    setNow(Date.now());
-    if (at === null) return;
-    const left = at + RUNNING_MS - Date.now();
-    if (left <= 0) return;
-    const timer = setTimeout(() => setNow(Date.now()), left + 50);
-    return () => clearTimeout(timer);
-  }, [at]);
-  return at !== null && now - at < RUNNING_MS;
-}
-
 /**
  * What the strip and the deck show. In a customer's Onlar view they are that customer's own: only the
  * steps of the Brain on screen, never another Brain's names or work.
  */
-function useShown(): readonly LiveStep[] | undefined {
+function useShown(): { steps: readonly LiveStep[] | undefined; only: string | undefined } {
   const { steps } = useLiveState();
   const path = useLocation({ select: (l) => l.pathname });
   const ownSlug = useQuery(meQuery).data?.own_brain?.slug;
   const slug = scopeSlug(path, ownSlug);
   const [view] = useView(slug);
+  const only = slug !== null && view === "their" ? slug : undefined;
   return useMemo(
-    () => (slug !== null && view === "their" ? steps?.filter((s) => s.brain_slug === slug) : steps),
-    [steps, slug, view],
+    () => ({
+      steps: only === undefined ? steps : steps?.filter((s) => s.brain_slug === only),
+      only,
+    }),
+    [steps, only],
   );
 }
 
 export function Strip() {
-  const steps = useShown();
+  const { steps, only } = useShown();
   const { pin } = useKeyboard();
   const [mode, setMode] = useZone("deck");
   const pinned = mode === "pin";
   const setPinned = (on: boolean) => setMode(on ? "pin" : "tuck");
   const [pointed, setPointed] = useState(false);
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const newest = steps?.[0];
-  const running = useRunning(newest);
+  const { failed } = useLiveState();
+  // A wait note is not a line of work: the newest line is the newest step that is not one.
+  const newest = steps?.find((s) => !isWaitNote(s));
+  const { running, reason } = useWait(only);
   const grown = pinned || pointed;
 
   // Esc lets go of a deck the pointer has grown. A deck kept Sabit is a choice that stays: Esc never
@@ -131,7 +124,7 @@ export function Strip() {
         } ${grown ? "h-[calc(8*var(--spacing-row)+1px)] border-t max-rail:h-auto" : "h-0"}`}
       >
         <div inert={!grown} className="h-full">
-          <Deck steps={steps ?? []} />
+          <Deck steps={steps ?? []} failed={failed} />
         </div>
       </div>
       <div
@@ -140,7 +133,7 @@ export function Strip() {
         <button
           type="button"
           aria-pressed={pinned}
-          aria-label={running ? "Canlı şerit: çalışıyor" : "Canlı şerit: sakin"}
+          aria-label={`Canlı şerit: ${running ? "çalışıyor" : reason ? "sırada" : "sakin"}`}
           onClick={() => setPinned(!pinned)}
           className="-mx-2 flex h-7 flex-none cursor-pointer items-center gap-2 px-2 hover:bg-grey-2"
         >
@@ -150,7 +143,11 @@ export function Strip() {
           />
         </button>
         <p className="flex min-w-0 flex-1 items-center gap-3" aria-live="off">
-          {newest ? (
+          {reason === "offline" ? (
+            <span className="text-grey-6">{waitingWords("offline")}</span>
+          ) : !running && reason ? (
+            <span className="text-grey-6">{waitingWords(reason)}</span>
+          ) : newest ? (
             // A new line pops in: the key is its number, so each one is a new box.
             <span
               key={newest.seq}

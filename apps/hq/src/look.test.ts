@@ -310,7 +310,7 @@ describe("the source", () => {
       "ask/Working.tsx:232",
       "frame/BrainBar.tsx:21",
       "frame/Picker.tsx:212",
-      "shell/FrameRail.tsx:111",
+      "shell/FrameRail.tsx:114",
       "ui/bits.tsx:31",
       // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
       "upload/Alive.tsx:3",

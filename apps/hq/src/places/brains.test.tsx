@@ -41,7 +41,6 @@ describe("Brains", () => {
       "Örnek Enerji",
       "Energy",
       "17 bilgi",
-      "5 boşluk",
       "Pzt 30 Kas",
     ]);
   });
@@ -152,6 +151,7 @@ describe("one Brain", () => {
     expect(calls.map((c) => c.call).sort()).toEqual([
       "GET /api/live",
       "GET /api/me",
+      "GET /api/queue?state=open",
       "GET /api/teams",
     ]);
   });

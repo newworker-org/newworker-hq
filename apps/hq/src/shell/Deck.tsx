@@ -12,9 +12,11 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { stepWords, workerWord } from "../ui/words.js";
 import type { LiveStep } from "./liveFeed.js";
+import { isWaitNote, RUNNING_MS, waitOf } from "./wait.js";
+import { waitingWords } from "./waitWords.js";
 import { ZoneButton } from "./ZoneButton.js";
 
-export const RUNNING_MS = 15_000;
+export { RUNNING_MS };
 /** The lines a tab shows. */
 export const DECK_LINES = 7;
 
@@ -58,7 +60,12 @@ export function workingNow(steps: readonly LiveStep[], now: number): LiveStep[] 
   const seen = new Set<string>();
   const rows: LiveStep[] = [];
   for (const step of steps) {
-    if (now - new Date(step.at).getTime() >= RUNNING_MS || seen.has(step.task_id)) continue;
+    if (
+      isWaitNote(step) ||
+      now - new Date(step.at).getTime() >= RUNNING_MS ||
+      seen.has(step.task_id)
+    )
+      continue;
     seen.add(step.task_id);
     rows.push(step);
   }
@@ -74,16 +81,28 @@ export function stopped(steps: readonly LiveStep[]): LiveStep[] {
   }
   return steps.filter(
     (s) =>
-      (s.state === "failed" || s.state === "blocked") && (doneAgain.get(s.task_id) ?? 0) < s.seq,
+      !isWaitNote(s) &&
+      (s.state === "failed" || s.state === "blocked") &&
+      (doneAgain.get(s.task_id) ?? 0) < s.seq,
   );
 }
 
-export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; now?: number }) {
+export function Deck({
+  steps,
+  now = Date.now(),
+  failed = null,
+}: {
+  steps: readonly LiveStep[];
+  now?: number;
+  /** Why the last ask of the feed failed, or null. */
+  failed?: unknown;
+}) {
   const [tab, setTab] = useState<Tab>("now");
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const working = workingNow(steps, now);
   const stops = stopped(steps);
+  const { reason } = waitOf(steps, now, failed);
   const count: Record<Tab, number | null> = { now: working.length, stops: null };
   const move = (event: KeyboardEvent) => {
     const at = TABS.findIndex(([key]) => key === tab);
@@ -117,7 +136,12 @@ export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; 
         ))}
       </ol>
     );
-  const empty = (words: string) => <p className="px-gutter py-2 text-grey-5">{words}</p>;
+  const empty = (words: string, more?: string) => (
+    <div className="px-gutter py-2 text-grey-5">
+      <p>{words}</p>
+      {more && <p>{more}</p>}
+    </div>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -156,7 +180,9 @@ export function Deck({ steps, now = Date.now() }: { steps: readonly LiveStep[]; 
         aria-labelledby={`${id}-${tab}`}
         className="min-h-0 flex-1 overflow-auto [scrollbar-color:var(--color-grey-2)_transparent] [scrollbar-width:thin]"
       >
-        {tab === "now" && (rows(working) ?? empty("Şu an çalışan bir iş yok."))}
+        {tab === "now" &&
+          (rows(working) ??
+            empty("Şu an çalışan bir iş yok.", reason ? waitingWords(reason) : undefined))}
         {tab === "stops" && (rows(stops, true) ?? empty("Durmuş ya da olmamış bir iş yok."))}
       </div>
     </div>

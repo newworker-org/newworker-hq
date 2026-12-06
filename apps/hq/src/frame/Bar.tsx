@@ -138,7 +138,11 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           </div>
         </div>
         <div className="flex flex-none items-center gap-2 max-rail:ml-auto">
-          <Counts parts={parts} className="max-bar:hidden" />
+          <Counts
+            parts={parts}
+            to={slug ? `/brains/${slug}/today` : "/today"}
+            className="max-bar:hidden"
+          />
           {kind === "customer" && <Switch view={view} onView={pickView} />}
           <GitList />
           <button
@@ -158,7 +162,11 @@ export function Bar({ children, lead }: { children: ReactNode; lead?: ReactNode 
           aria-label="Menü"
           className="absolute inset-x-0 z-30 max-h-[70vh] overflow-auto border-b border-grey-3 bg-night pb-2 bar:hidden"
         >
-          <Counts parts={parts} className="px-4 py-3" />
+          <Counts
+            parts={parts}
+            to={slug ? `/brains/${slug}/today` : "/today"}
+            className="px-4 py-3"
+          />
           {brain && scope.type === "brain" && (
             <div className="flex items-center gap-3 px-4 pb-3">
               <BrainBits brain={brain} their={view === "their"} menu />
