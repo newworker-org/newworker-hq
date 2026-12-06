@@ -1,0 +1,214 @@
+// Phases: the ticks on a company Brain's gate and the moves of its phase (migrations 0015 and 0019).
+// Ticks and moves are rows of phase_event, only added. The phase itself is brain.phase.
+
+import { PHASE_GATES, PHASES, type Phase, type PhaseGateItem } from "@hq/contracts";
+import { inBrain, type Tx } from "./tx.js";
+
+type Who = { id: string; name: string };
+export type PhaseSource = { code: string; id: string };
+export type ItemView = {
+  id: string;
+  auto: boolean;
+  exam: boolean;
+  tick: { by: Who | null; at: string; source: PhaseSource | null } | null;
+};
+export type MoveView = {
+  id: string;
+  at: string;
+  from: Phase;
+  to: Phase;
+  missing: string[];
+  by: Who | null;
+  note: string | null;
+};
+export type PhaseView = { phase: Phase; items: ItemView[]; moves: MoveView[] };
+
+type Latest = {
+  item: string;
+  kind: "tick" | "untick";
+  at: string;
+  person_id: string | null;
+  person_name: string | null;
+  source: PhaseSource | null;
+};
+
+const gateOf = (phase: Phase): readonly PhaseGateItem[] =>
+  (PHASE_GATES as Record<string, readonly PhaseGateItem[]>)[phase] ?? [];
+
+/** The latest tick or untick of each named item (index phase_event_item), in one keyed read. */
+async function latestOf(tx: Tx, brainId: string, items: string[]): Promise<Map<string, Latest>> {
+  if (items.length === 0) return new Map();
+  const rows = await tx.query<Latest>(
+    `select e.item, e.kind, to_char(e.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,
+            e.person_id::text, p.name as person_name, e.source
+       from unnest($2::text[]) as w(item)
+       cross join lateral (select item, kind, at, id, person_id, source
+                             from phase_event
+                            where brain_id = $1 and kind <> 'move' and item = w.item
+                            order by at desc, id desc limit 1) e
+       left join person p on p.id = e.person_id`,
+    [brainId, items],
+  );
+  return new Map(rows.map((r) => [r.item, r]));
+}
+
+function viewOf(item: PhaseGateItem, latest: Latest | undefined): ItemView {
+  const tick =
+    latest?.kind === "tick"
+      ? {
+          by:
+            latest.person_id === null
+              ? null
+              : { id: latest.person_id, name: latest.person_name ?? "" },
+          at: latest.at,
+          source: latest.source,
+        }
+      : null;
+  return { id: item.id, auto: item.auto, exam: item.exam, tick };
+}
+
+/** GET phase. Null: no such Brain, our own Brain, or a Brain with no phase. */
+export async function phaseView(tx: Tx, slug: string): Promise<PhaseView | null> {
+  const found = await brainOf(tx, slug);
+  if (found === null || found.kind === "own" || found.phase === null) return null;
+  const { id, phase } = found;
+  return inBrain(tx, id, async () => {
+    const gate = gateOf(phase);
+    const latest = await latestOf(
+      tx,
+      id,
+      gate.map((i) => i.id),
+    );
+    const moves = await tx.query<{
+      id: string;
+      at: string;
+      from: Phase;
+      to: Phase;
+      missing: string[];
+      person_id: string | null;
+      person_name: string | null;
+      note: string | null;
+    }>(
+      `select e.id::text, to_char(e.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,
+              e.from_phase as "from", e.to_phase as "to", e.missing,
+              e.person_id::text, p.name as person_name, e.note
+         from phase_event e left join person p on p.id = e.person_id
+        where e.brain_id = $1 and e.kind = 'move'
+        order by e.at desc, e.id desc limit 20`,
+      [id],
+    );
+    return {
+      phase,
+      items: gate.map((i) => viewOf(i, latest.get(i.id))),
+      moves: moves.map((m) => ({
+        id: m.id,
+        at: m.at,
+        from: m.from,
+        to: m.to,
+        missing: m.missing,
+        by: m.person_id === null ? null : { id: m.person_id, name: m.person_name ?? "" },
+        note: m.note,
+      })),
+    };
+  });
+}
+
+async function brainOf(tx: Tx, slug: string, lock = false) {
+  const rows = await tx.query<{ id: string; kind: string; state: string; phase: Phase | null }>(
+    `select id::text, kind, state, phase from brain where slug = $1${lock ? " for update" : ""}`,
+    [slug],
+  );
+  return rows[0] ?? null;
+}
+
+export type TickResult = "not_found" | "archived" | { item: ItemView };
+
+/** One tick or untick row by a person, only for an item of a gate (a hand item: the route's body check holds that). */
+export async function tickItem(
+  tx: Tx,
+  slug: string,
+  personId: string,
+  input: { item: string; on: boolean; note?: string | undefined },
+): Promise<TickResult> {
+  const found = await brainOf(tx, slug, true);
+  if (found === null || found.kind === "own" || found.phase === null) return "not_found";
+  if (found.state === "archived") return "archived";
+  const def = PHASE_GATE_ITEMS_OF.find((i) => i.id === input.item);
+  if (def === undefined) throw new Error(`unknown phase item ${input.item}`);
+  return inBrain(tx, found.id, async () => {
+    const before = (await latestOf(tx, found.id, [input.item])).get(input.item);
+    const ticked = before?.kind === "tick";
+    if (ticked !== input.on) {
+      await tx.query(
+        `insert into phase_event (brain_id, at, kind, item, person_id, note)
+         values ($1, clock_timestamp(), $2, $3, $4, $5)`,
+        [found.id, input.on ? "tick" : "untick", input.item, personId, input.note ?? null],
+      );
+    }
+    const after = (await latestOf(tx, found.id, [input.item])).get(input.item);
+    return { item: viewOf(def, after) };
+  });
+}
+
+const PHASE_GATE_ITEMS_OF: readonly PhaseGateItem[] = Object.values(PHASE_GATES).flat();
+
+export type MoveResult = "not_found" | "archived" | "same" | { phase: Phase; missing: string[] };
+
+/** Sets brain.phase and writes the move row in one piece of work. The Brain row is locked first. */
+export async function movePhase(
+  tx: Tx,
+  slug: string,
+  personId: string,
+  input: { to: Phase; note?: string | undefined },
+): Promise<MoveResult> {
+  const found = await brainOf(tx, slug, true);
+  if (found === null || found.kind === "own" || found.phase === null) return "not_found";
+  if (found.state === "archived") return "archived";
+  const from = found.phase;
+  if (input.to === from) return "same";
+  return inBrain(tx, found.id, async () => {
+    let missing: string[] = [];
+    const a = PHASES.indexOf(from);
+    const b = PHASES.indexOf(input.to);
+    if (b > a) {
+      const crossed = PHASES.slice(a, b).flatMap((p) => gateOf(p));
+      const latest = await latestOf(
+        tx,
+        found.id,
+        crossed.map((i) => i.id),
+      );
+      missing = crossed.filter((i) => latest.get(i.id)?.kind !== "tick").map((i) => i.id);
+    }
+    await tx.query("update brain set phase = $2 where id = $1", [found.id, input.to]);
+    await tx.query(
+      `insert into phase_event (brain_id, at, kind, from_phase, to_phase, missing, person_id, note)
+       values ($1, clock_timestamp(), 'move', $2, $3, $4::text[], $5, $6)`,
+      [found.id, from, input.to, missing, personId, input.note ?? null],
+    );
+    return { phase: input.to, missing };
+  });
+}
+
+/**
+ * A tick by the system for an auto item, with where it came from. Nothing is written when the item is
+ * already ticked. Later jobs call this; no route does.
+ */
+export async function systemTick(
+  tx: Tx,
+  brainId: string,
+  item: string,
+  source: PhaseSource,
+): Promise<boolean> {
+  const def = PHASE_GATE_ITEMS_OF.find((i) => i.id === item);
+  if (def === undefined || !def.auto) throw new Error(`${item} is not an item the system ticks`);
+  return inBrain(tx, brainId, async () => {
+    const before = (await latestOf(tx, brainId, [item])).get(item);
+    if (before?.kind === "tick") return false;
+    await tx.query(
+      `insert into phase_event (brain_id, at, kind, item, person_id, source)
+       values ($1, clock_timestamp(), 'tick', $2, null, $3::jsonb)`,
+      [brainId, item, JSON.stringify(source)],
+    );
+    return true;
+  });
+}

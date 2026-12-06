@@ -3,16 +3,21 @@
 // ticks ("elle"), the move to the next phase, the picker (any phase, backwards too, nothing is
 // deleted) and the confirm window that lists what is missing. The rules are in phases.ts.
 //
-// What the screen can read and write is a PhaseSource. The service has no call for ticks or for a
-// move yet (docs/contracts/api.md, "Phase 3"), so the app's source is empty. A control that does
-// nothing is never drawn (design/README.md 9a): with no source the bar shows the six squares and the
-// phase's name as plain text, and nothing else. The panel, the line, the boxes, the picker and the
+// What the screen can read and write is a PhaseSource. The app's source is usePhaseSource: the
+// service's GET phase, POST phase/ticks and POST phase/move (docs/contracts/api.md, "Phases"). A
+// control that does nothing is never drawn (design/README.md 9a): while the phase read has not
+// arrived or has failed, the bar shows the six squares and the phase's name as plain text, and
+// nothing else. The panel, the line, the boxes, the picker and the
 // move appear only when the source has both `tick` and `move`.
 
 import { Dialog } from "@base-ui/react/dialog";
 import type { BrainCard, Phase } from "@hq/contracts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { api } from "../api/client.js";
+import { phaseQuery } from "../api/queries.js";
 import { Icon } from "../shell/icons.js";
+import { trDay } from "../ui/dates.js";
 import { PHASE_FILL, PHASE_LIST, PHASE_TEXT, PHASE_WORD } from "./kind.js";
 import {
   GATES,
@@ -23,21 +28,22 @@ import {
   nextLine,
   nextPhase,
   phaseName,
+  type Tick,
   type Ticks,
   toPhase,
 } from "./phases.js";
 
 export type PhaseSource = {
   ticks: Ticks;
-  /** Hand tick on or off. Absent while the service has no call for it (then nothing of the panel is drawn). */
+  /** Hand tick on or off. Absent while the phase has not been read (then nothing of the panel is drawn). */
   tick?: (item: GateItem, on: boolean) => void | Promise<void>;
-  /** The move, with the items it leaves open. Absent while the service has no call for it (then nothing of the panel is drawn). */
+  /** The move, with the items it leaves open. Absent while the phase has not been read (then nothing of the panel is drawn). */
   move?: (to: Phase, skipped: GateItem[]) => void | Promise<void>;
 };
 
 const NONE: PhaseSource = { ticks: {} };
 const SourceContext = createContext<PhaseSource>(NONE);
-/** Gives the screen below it a source of ticks and moves: tests, and the service's own calls when they exist. */
+/** Gives the screen below it a source of ticks and moves: tests. The bar builds its own with usePhaseSource. */
 export function PhaseSourceProvider({
   source,
   children,
@@ -46,6 +52,48 @@ export function PhaseSourceProvider({
   children: ReactNode;
 }) {
   return <SourceContext.Provider value={source}>{children}</SourceContext.Provider>;
+}
+
+/**
+ * The app's source of ticks and moves, from the service. While the phase read has not arrived or has
+ * failed it has no `tick` and no `move`, so the bar shows only the squares and the name. A write that
+ * fails changes nothing on screen: the box shows what the service says after the read is asked again.
+ */
+export function usePhaseSource(brain: BrainCard): PhaseSource {
+  const queries = useQueryClient();
+  const read = useQuery(phaseQuery(brain.slug));
+  const items = read.data?.items;
+  if (items === undefined) return NONE;
+  const ticks: Record<string, Tick> = {};
+  for (const item of items) {
+    if (item.tick === null) continue;
+    ticks[item.id] = {
+      by: item.tick.by ? "hand" : "system",
+      note: item.tick.by
+        ? `elle · ${item.tick.by.name} · ${trDay(item.tick.at)}`
+        : `sistem · ${trDay(item.tick.at)}`,
+    };
+  }
+  const refetch = () => queries.invalidateQueries({ queryKey: phaseQuery(brain.slug).queryKey });
+  return {
+    ticks,
+    tick: async (item, on) => {
+      try {
+        await api.tick(brain.slug, { item: item.id, on });
+      } catch {
+        // The box shows what the service says after the read below.
+      }
+      await refetch();
+    },
+    move: async (to) => {
+      try {
+        await api.move(brain.slug, { to });
+      } catch {
+        // The phase shown is the one the service answers with, below.
+      }
+      await queries.invalidateQueries({ queryKey: ["brains"] });
+    },
+  };
 }
 
 /** Six squares, filled up to the phase, in the phase's colour. */

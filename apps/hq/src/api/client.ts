@@ -19,14 +19,19 @@ import {
   markReply,
   meReply,
   monthReply,
+  type moveBody,
+  moveReply,
   type newBrain,
   newBrainReply,
+  phaseReply,
   pickReply,
   signOutReply,
   slug as slugShape,
   startersReply,
   stepsReply,
   teamsReply,
+  type tickBody,
+  tickReply,
   turnsReply,
   uploadReply,
 } from "@hq/contracts";
@@ -166,6 +171,19 @@ export const api = {
   card: async (slug: string) => {
     brainSlug(slug);
     return ask(cardReply, `/brains/${slug}/card`);
+  },
+  // The phase gate and its moves, and the two writes (api.md, "Phases"). Only newworker's people see them.
+  phase: async (slug: string) => {
+    brainSlug(slug);
+    return ask(phaseReply, `/brains/${slug}/phase`);
+  },
+  tick: async (slug: string, body: z.input<typeof tickBody>) => {
+    brainSlug(slug);
+    return ask(tickReply, `/brains/${slug}/phase/ticks`, { method: "POST", body });
+  },
+  move: async (slug: string, body: z.input<typeof moveBody>) => {
+    brainSlug(slug);
+    return ask(moveReply, `/brains/${slug}/phase/move`, { method: "POST", body });
   },
   // The frame's count line: live facts and how many of them are checked.
   counts: async (slug: string) => {

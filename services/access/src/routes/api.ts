@@ -23,8 +23,11 @@ import {
   markReply,
   meReply,
   monthReply,
+  moveBody,
+  moveReply,
   newBrain,
   newBrainReply,
+  phaseReply,
   pickBody,
   pickReply,
   researchBody,
@@ -36,6 +39,8 @@ import {
   taskStarted,
   teamsReply,
   teamTasksReply,
+  tickBody,
+  tickReply,
   todayReply,
   turnsReply,
   uploadFields,
@@ -285,6 +290,37 @@ export function apiRoutes(platform: Platform, data: Data) {
       else platform.log(`GET /api/brains/${slug}/card: the stored card has the wrong shape`);
     }
     return c.json(cardReply.parse({ phase: row.phase, card }));
+  });
+
+  // ---------- Phases (api.md, "Phases"; migration 0019) ----------
+  api.get("/brains/:slug/phase", async (c) => {
+    const slug = slugOf(c);
+    const view = slug === null ? null : await data.phaseView(slug);
+    if (view === null) return notFound(c);
+    return c.json(phaseReply.parse(view));
+  });
+
+  api.post("/brains/:slug/phase/ticks", small, async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const asked = tickBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const done = await data.tickItem(slug, c.get("person").id, asked.data);
+    if (done === "not_found") return notFound(c);
+    if (done === "archived") return c.json({ error: "brain_archived" }, 409);
+    return c.json(tickReply.parse(done));
+  });
+
+  api.post("/brains/:slug/phase/move", small, async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const asked = moveBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const done = await data.movePhase(slug, c.get("person").id, asked.data);
+    if (done === "not_found") return notFound(c);
+    if (done === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (done === "same") return badRequest(c);
+    return c.json(moveReply.parse(done));
   });
 
   // ---------- Upload from the screen (api.md, "Upload from the screen"; C2) ----------

@@ -10,7 +10,7 @@
 // set_config('hq.share_token_sha256', $1, true). That is a second pool and a second "work"
 // function of its own, beside this one, and comes with the Share task (SH1 on docs/board.md).
 
-import type { BrainState, Person, PersonRole } from "@hq/contracts";
+import type { BrainState, Person, PersonRole, Phase } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
@@ -136,6 +136,7 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
+import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
 import {
   findOrMakeThing,
   findThing,
@@ -373,6 +374,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
     brainMap: (slug: string) => work(pool, (tx) => brainMapOf(tx, slug)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
+
+    // ---------- Phases (migration 0019; B1c) ----------
+    phaseView: (slug: string) => work(pool, (tx) => phaseView(tx, slug)),
+    tickItem: (
+      slug: string,
+      personId: string,
+      input: { item: string; on: boolean; note?: string | undefined },
+    ) => work(pool, (tx) => tickItem(tx, slug, personId, input)),
+    movePhase: (slug: string, personId: string, input: { to: Phase; note?: string | undefined }) =>
+      work(pool, (tx) => movePhase(tx, slug, personId, input)),
+    /** The one call later jobs make to tick an auto item. Nothing calls it yet. */
+    systemTick: (brainId: string, item: string, source: { code: string; id: string }) =>
+      work(pool, (tx) => systemTick(tx, brainId, item, source)),
 
     ownKeysOf: (brainId: string) =>
       work(pool, (tx) =>
