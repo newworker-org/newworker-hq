@@ -11,7 +11,13 @@ import { findIdentifiers } from "../src/model/finders.js";
 import { MaskFull, maskRequest, unmaskReply } from "../src/model/mask.js";
 import type { ModelReply, ModelRequest } from "../src/model/provider.js";
 import { readLoopCard } from "../src/work/card.js";
-import { searchResultBlock, sendPassages } from "../src/work/passages.js";
+import {
+  type Citation,
+  citedQuote,
+  searchResultBlock,
+  sendPassages,
+  sourceOf,
+} from "../src/work/passages.js";
 import { reply } from "./support/model.js";
 
 const IBAN = "TR140000000123456789012345";
@@ -238,6 +244,63 @@ describe("unmaskReply", () => {
       input: { to: EMAIL, more: [CARD, { x: "[[email-9]]" }] },
     });
     expect(input).toEqual(copy);
+  });
+});
+
+describe("unmaskReply: citations of a sentence that held a value", () => {
+  const passages = () =>
+    sendPassages([
+      {
+        id: "pid-cite",
+        recordId: "rec",
+        recordTitle: "Örnek belge.pdf",
+        recordDate: "2026-05-04",
+        body:
+          `Örnek Ali ödemeyi ${IBAN} numaralı hesaba bu hafta yaptı. ` +
+          "Örnek Can ödemenin alındığını ayrıca yazılı olarak bildirdi.",
+        anchors: ["a"],
+        score: 1,
+      },
+    ]);
+
+  // The answerer's real round: the passage goes out masked, the provider cites the masked
+  // sentence, the reply comes back through unmaskReply and the citation is checked.
+  it("puts the value back in cited_text, so the citation check finds the sentence", () => {
+    const sent = passages();
+    const p = sent[0];
+    if (!p) throw new Error("no passage");
+    const { request, back } = maskRequest(
+      base({ messages: [{ role: "user", content: [searchResultBlock(p)] }] }),
+    );
+    const outBlock = (
+      (request.messages[0]?.content ?? []) as unknown as {
+        content: { text: string }[];
+      }[]
+    )[0];
+    const seen = outBlock?.content[0]?.text ?? "";
+    expect(seen).toContain("[[iban-1]]");
+    const citation: Citation = {
+      type: "search_result_location",
+      search_result_index: p.index,
+      source: sourceOf(p),
+      start_block_index: 0,
+      end_block_index: 1,
+      cited_text: seen,
+    };
+    const answer = reply("m", {}, "Örnek Ali ödemeyi [[iban-1]] hesabına yaptı.");
+    (answer.content[0] as unknown as { citations: Citation[] }).citations = [citation];
+
+    // As it came, the citation is refused: the provider's copy holds the placeholder.
+    expect(citedQuote(sent, citation)).toMatchObject({ ok: false });
+
+    const out = unmaskReply(answer, back);
+    const [put] = (out.content[0] as unknown as { citations: Citation[] }).citations;
+    expect(put?.cited_text).toBe(p.blocks[0]);
+    const checked = citedQuote(sent, put as Citation);
+    expect(checked).toMatchObject({ ok: true });
+    expect(checked.ok && checked.text).toContain(IBAN);
+    // The reply as it came is unchanged.
+    expect((answer.content[0] as unknown as { citations: Citation[] }).citations[0]).toBe(citation);
   });
 });
 

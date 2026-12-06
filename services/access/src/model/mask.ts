@@ -222,7 +222,10 @@ export function maskRequest(request: ModelRequest): {
   return { request: mapRequest(request, mask), back };
 }
 
-/** The reply with each placeholder the call sent put back to its value, in text and tool input. */
+/**
+ * The reply with each placeholder the call sent put back to its value: in each text block's text
+ * and in the cited_text of its citations, and in every string of a tool call's input.
+ */
 export function unmaskReply(reply: ModelReply, back: Map<string, string>): ModelReply {
   if (back.size === 0) return structuredClone(reply);
   const putAll = (text: string) =>
@@ -232,7 +235,19 @@ export function unmaskReply(reply: ModelReply, back: Map<string, string>): Model
     out.content = out.content.map((block) => {
       if (!isObj(block)) return block;
       if (block.type === "text" && typeof block.text === "string") {
-        return { ...block, text: putAll(block.text) };
+        // A citation's cited_text is what the provider saw: code compares it with our passage.
+        const citations = Array.isArray(block.citations)
+          ? block.citations.map((c) =>
+              isObj(c) && typeof c.cited_text === "string"
+                ? { ...c, cited_text: putAll(c.cited_text) }
+                : c,
+            )
+          : block.citations;
+        return {
+          ...block,
+          text: putAll(block.text),
+          ...("citations" in block ? { citations } : {}),
+        };
       }
       if (block.type === "tool_use" && "input" in block) {
         return { ...block, input: mapDeep(block.input, putAll) };
