@@ -28,6 +28,9 @@ const replies = {
   ],
   "GET /api/brains/ornek-kimya": [200, { ...sample.brain, brain: pub }],
   "GET /api/brains/ornek-tekstil": [200, { ...sample.brain, brain: cust }],
+  // Bugün is Bekleyen (waiting/): nothing waits.
+  "GET /api/queue?state=open&limit=50": [200, { items: [], next: null }],
+  "GET /api/queue?state=open&brain=ornek-tekstil&limit=50": [200, { items: [], next: null }],
 } as const;
 
 const bar = () => document.querySelector("[data-brain-bar]") as HTMLElement;
@@ -81,13 +84,13 @@ describe("the tabs follow the scope", () => {
     expect(document.body.textContent).not.toMatch(/Durdur|DURDUR|\$/);
   });
 
-  it("Bugün and Harita are two places: Bugün says what will be there, the page's name follows the tab, and Harita is the Map", async () => {
+  it("Bugün and Harita are two places: Bugün is the waiting list, the page's name follows the tab, and Harita is the Map", async () => {
     const { user, router } = open("/", replies);
     await headingIs("Örnek Şirket");
     await user.click(banner().getByRole("link", { name: "Bugün" }));
-    await headingIs("Bugün");
+    await headingIs("Sizi bekleyen iş yok.");
     expect(router.state.location.pathname).toBe("/today");
-    expect(screen.getByText("Bugün yapılan işler ve sizi bekleyenler burada olacak.")).toBeTruthy();
+    await headingIs("Sizi bekleyen iş yok.");
     expect(document.title).toBe("Bugün · HQ");
     expect(banner().getByRole("link", { name: "Bugün" }).getAttribute("aria-current")).toBe("page");
     await user.click(banner().getByRole("link", { name: "Harita" }));
@@ -96,7 +99,7 @@ describe("the tabs follow the scope", () => {
     expect(document.title).toBe("Harita · HQ");
     // The mark opens Harita too (its address is Home).
     await user.click(banner().getByRole("link", { name: "Bugün" }));
-    await headingIs("Bugün");
+    await headingIs("Sizi bekleyen iş yok.");
     await user.click(banner().getByRole("link", { name: "HQ, ana sayfa" }));
     await headingIs("Örnek Şirket");
     expect(banner().getByRole("link", { name: "Harita" }).getAttribute("aria-current")).toBe(
@@ -142,13 +145,12 @@ describe("the tabs follow the scope", () => {
     );
     expect(screen.queryByRole("button", { name: /Beyin seç/ })).toBeNull();
     expect(banner().getByText("Örnek Tekstil")).toBeTruthy();
-    // Beyin is the Map. Bugün of theirs has no page yet and opens the place that says so.
+    // Beyin is the Map. Bugün of theirs is the waiting list of that Brain.
     expect(banner().getByRole("link", { name: "Beyin" }).getAttribute("href")).toBe(
       "/brains/ornek-tekstil",
     );
     await user.click(banner().getByRole("link", { name: "Bugün" }));
-    await headingIs("Bugün");
-    expect(screen.getByText("Bugün yapılan işler ve sizi bekleyenler burada olacak.")).toBeTruthy();
+    await headingIs("Sizi bekleyen iş yok.");
     expect(router.state.location.pathname).toBe("/brains/ornek-tekstil/today");
     // Back to Biz, where there is no Bugün: the bar goes to the Map.
     await user.click(banner().getByRole("button", { name: "Biz" }));
