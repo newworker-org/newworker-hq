@@ -269,7 +269,6 @@ Contract PR 2, written by task G5 and approved by esad on 6 Dec 2026. The shapes
 - **Every list read is bounded and keyed.** It has a `limit` and a key to go on from (`before`, `after`, or an opaque cursor), never an offset, and the index that serves it is named. A cursor is text the screen only sends back and never reads. A bad cursor is `400 bad_request`.
 - **Counts come from `tally_sum`** (`data.md`, part 4 of this contract), never from counting a Brain's or a drop's rows on load.
 - **Fields added to a reply that already exists are optional**, so a screen or a service built before this contract still parses it. Every such field names the job that sends it.
-- **Storage allowance per package: to be set.** esad has not given the number. There is no limit and no error code for it in this contract.
 
 ### Sırada: tasks that wait
 
