@@ -12,7 +12,9 @@ export function refreshAfterDecision(queries: QueryClient, slug: string | null):
     queryKey: ["queue"],
     predicate: (q) => {
       const which = q.queryKey[1];
-      return q.queryKey.length === 2 && typeof which === "object" && which !== null && !("kind" in which);
+      return (
+        q.queryKey.length === 2 && typeof which === "object" && which !== null && !("kind" in which)
+      );
     },
   });
   if (slug !== null) void queries.invalidateQueries({ queryKey: ["brains", slug] });

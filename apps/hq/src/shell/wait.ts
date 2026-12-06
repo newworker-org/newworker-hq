@@ -16,7 +16,11 @@ export const WAIT_FRESH_MS = 10 * 60_000;
 const LOOK = 500;
 
 /** `until` is the first moment (ms) the answer can change by itself, or null when only a new step can. */
-export type Wait = { running: boolean; reason: WaitReason | "offline" | null; until: number | null };
+export type Wait = {
+  running: boolean;
+  reason: WaitReason | "offline" | null;
+  until: number | null;
+};
 
 /** A step the loop wrote to say a task waits. Only these three reasons count. */
 export function isWaitNote(step: LiveStep): boolean {
@@ -37,7 +41,8 @@ const young = (step: LiveStep, now: number, ms: number) => now - new Date(step.a
  * too old to say anything.
  */
 export function waitOf(steps: readonly LiveStep[], now: number, failed: unknown = null): Wait {
-  if (failed !== null && failed !== undefined) return { running: false, reason: "offline", until: null };
+  if (failed !== null && failed !== undefined)
+    return { running: false, reason: "offline", until: null };
   let running = false;
   let reason: WaitReason | null = null;
   let workedAt = 0;
@@ -63,9 +68,10 @@ export function waitOf(steps: readonly LiveStep[], now: number, failed: unknown 
     if (running && decided) break;
   }
   // The answer changes when the newest working step ages out, or when the reason's note does.
-  const ends = [running ? workedAt + RUNNING_MS : null, reason ? noteAt + WAIT_FRESH_MS : null].filter(
-    (n): n is number => n !== null,
-  );
+  const ends = [
+    running ? workedAt + RUNNING_MS : null,
+    reason ? noteAt + WAIT_FRESH_MS : null,
+  ].filter((n): n is number => n !== null);
   return { running, reason, until: ends.length ? Math.min(...ends) : null };
 }
 

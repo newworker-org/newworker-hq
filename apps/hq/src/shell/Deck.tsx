@@ -188,10 +188,7 @@ export function Deck({
             // Offline the strip already says the lost line, and "no work" is a claim the screen cannot know.
             (reason === "offline"
               ? empty(waitingWords("offline"))
-              : empty(
-                  "Şu an çalışan bir iş yok.",
-                  reason ? waitingWords(reason) : undefined,
-                )))}
+              : empty("Şu an çalışan bir iş yok.", reason ? waitingWords(reason) : undefined)))}
         {tab === "stops" && (rows(stops, true) ?? empty("Durmuş ya da olmamış bir iş yok."))}
       </div>
     </div>

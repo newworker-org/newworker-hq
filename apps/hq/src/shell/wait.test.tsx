@@ -159,9 +159,16 @@ describe("the strip", () => {
     at(10);
     open(
       "/brains/ornek-danismanlik",
-      feed(note(0, "cap", { brain_slug: "ornek-baska", at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })),
+      feed(
+        note(0, "cap", {
+          brain_slug: "ornek-baska",
+          at: new Date(2026, 10, 27, 14, 0, 8).toISOString(),
+        }),
+      ),
     );
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Canlı şerit: sakin" })).toBeTruthy());
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Canlı şerit: sakin" })).toBeTruthy(),
+    );
     expect(strip().querySelector("p[aria-live]")?.textContent).not.toContain("Sırada");
   });
 
