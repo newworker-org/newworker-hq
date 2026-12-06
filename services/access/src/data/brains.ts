@@ -156,6 +156,7 @@ export async function brainMap(
   tx: Tx,
   brainId: string,
   kind: BrainKind,
+  perArea: number,
 ): Promise<Omit<MapReply, "brain">> {
   const holes = await tx.query<MapReply["holes"][number]>(
     `select q.section_code, q.code as question_code, q.label
@@ -166,15 +167,20 @@ export async function brainMap(
       order by s.pos, s.code, q.pos, q.code`,
     [brainId, kind],
   );
-  const sections = (await sectionCounts(tx, brainId, kind)).map((s) => ({
-    code: s.code,
-    name: s.name,
-    color: s.color,
-    pos: s.pos,
-    us_only: s.us_only,
-    claims: s.claims,
-    holes: holes.filter((h) => h.section_code === s.code).length,
-  }));
+  const counted = await sectionCounts(tx, brainId, kind);
+  const codes = counted.map((s) => s.code);
+  // Every thing that is not merged, with its live claims, ranked in its section: most claims,
+  // then name, then id. Used by the three reads below; it holds no values, they are parameters.
+  const ranked = `ranked as (
+      select t.id, t.name, t.section_code, t.kind, count(c.id)::int as claims,
+             max(c.created_at) as latest,
+             row_number() over (partition by t.section_code
+                                order by count(c.id) desc, t.name, t.id) as rk
+        from thing t
+        left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
+       where t.brain_id = $1 and t.merged_into is null and t.section_code = any($2::text[])
+       group by t.id
+    )`;
   const things = await tx.query<{
     id: string;
     name: string;
@@ -183,47 +189,98 @@ export async function brainMap(
     claims: number;
     latest: Date | null;
   }>(
-    `select t.id::text, t.name, t.section_code, t.kind,
-            count(c.id)::int as claims, max(c.created_at) as latest
-       from thing t
-       left join claim c on c.brain_id = t.brain_id and c.about_id = t.id and c.state = 'live'
-      where t.brain_id = $1 and t.merged_into is null
-      group by t.id
-      order by count(c.id) desc, t.name, t.id`,
-    [brainId],
+    `with ${ranked}
+     select id::text, name, section_code, kind, claims, latest
+       from ranked where rk <= $3
+      order by claims desc, name, id`,
+    [brainId, codes, perArea],
   );
-  const ties = await tx.query<MapReply["ties"][number]>(
-    `select least(c.about_id, c.to_id)::text as a, greatest(c.about_id, c.to_id)::text as b,
-            count(*)::int as n
-       from claim c
-       join thing x on x.brain_id = c.brain_id and x.id = c.about_id and x.merged_into is null
-       join thing y on y.brain_id = c.brain_id and y.id = c.to_id and y.merged_into is null
-      where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.about_id <> c.to_id
-      group by 1, 2
-      order by 1, 2`,
-    [brainId],
+  const totals = await tx.query<{
+    section_code: string;
+    things: number;
+    rest_things: number;
+    rest_claims: number;
+  }>(
+    `with ${ranked}
+     select section_code, count(*)::int as things,
+            (count(*) filter (where rk > $3))::int as rest_things,
+            (coalesce(sum(claims) filter (where rk > $3), 0))::int as rest_claims
+       from ranked group by section_code`,
+    [brainId, codes, perArea],
   );
+  const tied = await tx.query<{ a: string; b: string | null; section_code: string | null; n: number }>(
+    `with ${ranked},
+     pairs as (
+       select x.rk <= $3 as lx, y.rk <= $3 as ly,
+              x.id as xi, y.id as yi, x.section_code as xs, y.section_code as ys
+         from claim c
+         join ranked x on x.id = c.about_id
+         join ranked y on y.id = c.to_id
+        where c.brain_id = $1 and c.state = 'live' and c.kind = 'relation' and c.about_id <> c.to_id
+     ), shaped as (
+       select case when lx and ly then least(xi, yi)::text
+                   when lx then xi::text
+                   when ly then yi::text
+                   else 'rest:' || least(xs, ys) end as a,
+              case when lx and ly then greatest(xi, yi)::text end as b,
+              case when lx and ly then null
+                   when lx then ys
+                   when ly then xs
+                   else greatest(xs, ys) end as section_code
+         from pairs
+     )
+     select a, b, section_code, count(*)::int as n
+       from shaped group by a, b, section_code
+      order by a, b nulls last, section_code`,
+    [brainId, codes, perArea],
+  );
+  const bySection = new Map(totals.map((r) => [r.section_code, r]));
+  const sections = counted.map((s) => {
+    const r = bySection.get(s.code);
+    return {
+      code: s.code,
+      name: s.name,
+      color: s.color,
+      pos: s.pos,
+      us_only: s.us_only,
+      claims: s.claims,
+      holes: holes.filter((h) => h.section_code === s.code).length,
+      things: r?.things ?? 0,
+      rest: { things: r?.rest_things ?? 0, claims: r?.rest_claims ?? 0 },
+    };
+  });
+  const ties: MapReply["ties"] = [];
+  const restTies: NonNullable<MapReply["rest_ties"]> = [];
+  for (const t of tied) {
+    if (t.b !== null) ties.push({ a: t.a, b: t.b, n: t.n });
+    else restTies.push({ a: t.a, section_code: t.section_code ?? "", n: t.n });
+  }
   return {
     sections,
     things: things.map(({ latest, ...t }) => ({ ...t, latest_at: latest?.toISOString() ?? null })),
     ties,
+    rest_ties: restTies,
     holes,
     total: {
       claims: sections.reduce((n, s) => n + s.claims, 0),
-      ties: ties.reduce((n, t) => n + t.n, 0),
+      ties: tied.reduce((n, t) => n + t.n, 0),
       holes: holes.length,
     },
   };
 }
 
 /** The Map of the Brain with this slug, or null when there is none. */
-export async function brainMapOf(tx: Tx, slug: string): Promise<MapReply | null> {
+export async function brainMapOf(
+  tx: Tx,
+  slug: string,
+  perArea: number,
+): Promise<MapReply | null> {
   const rows = await tx.query<BrainRow>(`select ${BRAIN_COLUMNS} from brain where slug = $1`, [
     slug,
   ]);
   const row = rows[0];
   if (!row) return null;
-  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind));
+  const map = await inBrain(tx, row.id, () => brainMap(tx, row.id, row.kind, perArea));
   return { brain: { slug: row.slug, name: row.name, kind: row.kind, phase: row.phase }, ...map };
 }
 
