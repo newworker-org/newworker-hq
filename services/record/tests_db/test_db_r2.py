@@ -24,10 +24,13 @@ NOTE = (
 
 
 @pytest.fixture(autouse=True)
-def own_temp(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def own_temp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Path]:
     """Downloads and reading folders go to a temporary folder of this test's own, so a test
     can see it is empty. Under the system's own one, and enterable by others: a root runner's
     child reads as another user, and must reach its reading folder (reading/isolate.py)."""
+    tmp_path_factory.getbasetemp()  # made before the temporary folder moves
     folder = Path(tempfile.mkdtemp(prefix="hq-test-"))
     folder.chmod(0o711)
     monkeypatch.setattr(tempfile, "tempdir", str(folder))

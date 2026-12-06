@@ -2,17 +2,18 @@
 // that owns the record service's container. Why and how: keep.ts. A Worker's entry may export
 // only its handlers and its Durable Object classes, so nothing else is exported here.
 
-import { type HostEnv, keepRunning, RUNNER_NAME, type StateLike } from "./keep.js";
+import { type HostEnv, keepRunning, RUNNERS, type StateLike } from "./keep.js";
 
-/** The one Durable Object, which owns the one container. */
+/** A Durable Object, which owns one container. There are three (keep.ts RUNNERS). */
 export class RecordRunner {
   constructor(
     private readonly state: StateLike,
     private readonly env: HostEnv,
   ) {}
 
-  async fetch(): Promise<Response> {
-    const did = await keepRunning(this.state, this.env);
+  async fetch(request: Request): Promise<Response> {
+    const workers = new URL(request.url).searchParams.get("workers") ?? undefined;
+    const did = await keepRunning(this.state, this.env, workers);
     console.log(`record runner: ${did}`);
     return new Response(did);
   }
@@ -20,9 +21,16 @@ export class RecordRunner {
 
 export default {
   async scheduled(_controller: unknown, env: HostEnv): Promise<void> {
-    const runner = env.RECORD_RUNNER.get(env.RECORD_RUNNER.idFromName(RUNNER_NAME));
-    const answer = await runner.fetch("https://record-runner/keep");
-    if (!answer.ok)
-      throw new Error(`The file reader could not be kept running (${answer.status}).`);
+    // Each one is asked, whatever the others answer; then the first failure is raised.
+    const answers = await Promise.allSettled(
+      RUNNERS.map(async ({ name, workers }) => {
+        const runner = env.RECORD_RUNNER.get(env.RECORD_RUNNER.idFromName(name));
+        const answer = await runner.fetch(`https://record-runner/keep?workers=${workers}`);
+        if (!answer.ok)
+          throw new Error(`The file reader ${name} could not be kept running (${answer.status}).`);
+      }),
+    );
+    const failed = answers.find((a): a is PromiseRejectedResult => a.status === "rejected");
+    if (failed) throw failed.reason;
   },
 };

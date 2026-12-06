@@ -54,7 +54,14 @@ so the runner's start removes one that a killed runner left behind."""
 
 CALL_SECONDS = 120.0
 """The most one call to R2 may take, from start to the last byte. Well under the age at
-which the runner's start removes a reading folder (twice the kill timer plus a minute)."""
+which the runner's start removes a reading folder (twice the kill timer plus a minute).
+It is the floor: a download of a known size gets more (`seconds_for`)."""
+DOWNLOAD_BYTES_PER_SECOND = 8 * 1024 * 1024
+"""What a download of a big file is expected to manage at the least: 8 MB a second. Each wait
+for the network still has SOCKET_SECONDS, so a stalled server is cut long before."""
+CLAIM_HEADER = "x-amz-meta-sha256"
+"""The answer header that carries the SHA-256 the browser claimed for a file sent in parts
+(F1 sets it as the object's custom metadata `sha256`)."""
 SOCKET_SECONDS = 30.0
 """The most one wait for the network may take inside a call."""
 
@@ -73,6 +80,20 @@ class R2Settings:
     read (runner.main)."""
     region: str = "auto"
     """R2's own region name. Its S3 page says "auto"."""
+
+
+def seconds_for(size: int | None, floor: float = CALL_SECONDS) -> float:
+    """The time limit of one download: the floor, plus the file's size at 8 MB a second."""
+    return floor + (max(size, 0) / DOWNLOAD_BYTES_PER_SECOND if size else 0.0)
+
+
+@dataclass(frozen=True, slots=True)
+class Copy:
+    """A downloaded copy: where it is, and the SHA-256 the object claims for itself (R2's
+    custom metadata `sha256`), or None when it names none."""
+
+    path: Path
+    claim: str | None
 
 
 def _hmac(key: bytes, text: str) -> bytes:
@@ -260,11 +281,21 @@ class R2Storage:
     def local_copy(self, key: str) -> Iterator[Path]:
         """Downloads the object to a private temporary file, for as long as the block runs.
         The folder is the runner's alone (0700), and it is removed after, whatever happens."""
+        with self.copy_of(key) as copy:
+            yield copy.path
+
+    @contextmanager
+    def copy_of(self, key: str, size: int | None = None) -> Iterator[Copy]:
+        """Like local_copy, and also the object's claim (the header `x-amz-meta-sha256`), from
+        the same call. `size` is the file's size when it is known: it lengthens the time
+        limit (8 MB a second on top of CALL_SECONDS). The body streams to the file; it is
+        never held in memory."""
         check_key(key)
-        deadline = _Deadline(self.call_seconds, self.socket_seconds)
+        deadline = _Deadline(seconds_for(size, self.call_seconds), self.socket_seconds)
         folder = Path(tempfile.mkdtemp(prefix=READ_FOLDER_PREFIX))
         try:
             path = folder / "raw"
+            claim: str | None = None
             connection, answer = self._send(
                 "GET",
                 key,
@@ -277,6 +308,8 @@ class R2Storage:
                     raise StorageError("the stored copy is missing")
                 if answer.status != 200:
                     raise StorageUnavailable(f"R2 answered {answer.status} to a read")
+                given = answer.getheader(CLAIM_HEADER)
+                claim = given.strip().lower() if given and given.strip() else None
                 handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(handle, "wb") as file:
                     while True:
@@ -295,7 +328,7 @@ class R2Storage:
                 ) from None
             finally:
                 connection.close()
-            yield path
+            yield Copy(path, claim)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 

@@ -19,7 +19,14 @@ import pytest
 from fake_r2 import BUCKET, KEY_ID, SECRET, FakeR2, fake_r2
 
 from record_service import runner
-from record_service.r2 import READ_FOLDER_PREFIX, R2Settings, R2Storage, sign
+from record_service.r2 import (
+    CALL_SECONDS,
+    READ_FOLDER_PREFIX,
+    R2Settings,
+    R2Storage,
+    seconds_for,
+    sign,
+)
 from record_service.reading.isolate import clear_stale_folders, read_in_child
 from record_service.reading.wire import Reading
 from record_service.settings import ReadLimits, RunnerSettings, SettingsError, read_settings
@@ -395,9 +402,9 @@ def test_the_child_reads_the_downloaded_copy_with_no_r2_setting_and_no_network(
     r2.objects[key] = "Örnek Rapor\n\nÖrnek A.Ş. İzmir'de yeni bir depo açtı.\n".encode()
 
     async def go() -> object:
-        async with runner._copy_of(store, key) as path:
+        async with runner._copy_of(store, key) as copy:
             return await read_in_child(
-                path,
+                copy.path,
                 mime="text/plain",
                 name="örnek.txt",
                 file_date=None,
@@ -466,6 +473,35 @@ def test_a_read_cancelled_while_the_copy_comes_leaves_no_copy(r2: FakeR2, own_te
     assert left_in(own_temp) == []
 
 
+# ---------- the claim of a file sent in parts ----------
+
+
+def test_the_claim_comes_with_the_copy_in_one_call(r2: FakeR2, own_temp: Path) -> None:
+    key = f"brains/{BRAIN}/up/{RECORD}"
+    r2.objects[key] = b"Ornek"
+    r2.claims[key] = SHA.upper()  # the reader lower-cases it
+    store = R2Storage(r2.settings())
+    with store.copy_of(key) as copy:
+        assert copy.claim == SHA
+        assert copy.path.read_bytes() == b"Ornek"
+    assert r2.seen == [("GET", f"/{BUCKET}/{key}")]
+    assert left_in(own_temp) == []
+
+
+def test_an_object_with_no_claim_gives_none(r2: FakeR2) -> None:
+    r2.objects[raw_key(BRAIN, SHA)] = b"Ornek"
+    with R2Storage(r2.settings()).copy_of(raw_key(BRAIN, SHA)) as copy:
+        assert copy.claim is None
+
+
+def test_a_big_file_gets_more_time_than_the_floor() -> None:
+    assert seconds_for(None) == CALL_SECONDS
+    assert seconds_for(0) == CALL_SECONDS
+    assert seconds_for(8 * 1024 * 1024 * 100) == CALL_SECONDS + 100
+    assert seconds_for(2 * 1024**3) == CALL_SECONDS + 256
+    assert seconds_for(1000, floor=5) == pytest.approx(5.0001, abs=0.001)
+
+
 def ticks_during(work: Callable[[], object]) -> int:
     """How often a 20 ms tick ran on the event loop while `work` (a coroutine) ran."""
 
@@ -518,3 +554,31 @@ def test_a_copy_a_killed_runner_left_is_removed_at_the_next_start(own_temp: Path
 def test_the_runner_settings_type_still_takes_a_folder() -> None:
     plain = RunnerSettings(database_url="x", storage_dir=Path("/srv"))
     assert plain.r2 is None and not plain.production
+
+
+# ---------- the raw copy kept for the ranges of one file ----------
+
+
+def test_the_raw_copy_is_kept_for_the_next_range_of_the_same_file_and_dropped_for_another(
+    r2: FakeR2, own_temp: Path
+) -> None:
+    store = R2Storage(r2.settings())
+    first, second = raw_key(BRAIN, SHA), raw_key(BRAIN, "b" * 64)
+    r2.objects[first] = b"Ornek bir"
+    r2.objects[second] = b"Ornek iki"
+
+    async def go() -> None:
+        cache = runner.RawCache(store)
+        one = await cache.get(first, 9)
+        again = await cache.get(first, 9)
+        assert again is one and one.path.read_bytes() == b"Ornek bir"
+        assert len(left_in(own_temp)) == 1
+        other = await cache.get(second, 9)  # a different file: the first copy goes
+        assert other.path.read_bytes() == b"Ornek iki"
+        assert not one.path.exists() and len(left_in(own_temp)) == 1
+        await cache.drop()
+        assert left_in(own_temp) == []
+        await cache.drop()  # dropping nothing is fine
+
+    asyncio.run(go())
+    assert [method for method, _ in r2.seen] == ["GET", "GET"]  # one download for each file

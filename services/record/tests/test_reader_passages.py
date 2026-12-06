@@ -51,6 +51,7 @@ def test_offsets_gaps_overlaps_and_pages_hold_for_any_blocks(seed: int) -> None:
         assert text[passage.start_char : passage.end_char] == passage.body
         assert passage.start_char >= at and text[at : passage.start_char].strip() == ""
         assert len(passage.body) <= limits.cap_chars
+        assert passage.page is not None
         page = pages[passage.page - 1]
         assert page.start_char <= passage.start_char and passage.end_char <= page.end_char
         at = passage.end_char

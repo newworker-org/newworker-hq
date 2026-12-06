@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import sys
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -139,6 +140,35 @@ class Harness:
         )
         return str(row["id"])
 
+    async def drop_in_parts(
+        self,
+        brain_id: str,
+        name: str,
+        content: bytes,
+        *,
+        store: Any = None,
+        meta: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
+        """What the end of a parts upload leaves (F1's finish): the file under
+        brains/<brain id>/up/<upload id>, and a record with its SHA-256 empty. Returns the
+        record's id and the stored key."""
+        key = f"brains/{brain_id}/up/{uuid.uuid4()}"
+        source = self.store.root.parent / f"in-{secrets.token_hex(4)}"
+        source.write_bytes(content)
+        (store or self.store).put_file(key, source)
+        row = await one(
+            """insert into record (brain_id, kind, origin, title, bytes, sha256, storage_key,
+                                   sensitivity, state, meta)
+               values ($1, 'file', 'upload', $2, $3, null, $4, 3, 'received', $5::jsonb)
+               returning id::text""",
+            brain_id,
+            name,
+            len(content),
+            key,
+            json.dumps({"file_name": name, **(meta or {})}),
+        )
+        return str(row["id"]), key
+
     async def placeholder(self, brain_id: str, url: str) -> str:
         """What the access service writes for an address a worker wants read: a record of kind
         web, origin crawl, with its url, waiting (contract worker.md)."""
@@ -172,6 +202,12 @@ class Harness:
 
 @asynccontextmanager
 async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
+    # The tests share one database: a task an earlier test left waiting would be taken by this one.
+    await owner(
+        """update task set state = 'done', lease_until = null
+            where state in ('queued', 'running') and worker in ('parser', 'fetcher')
+                  and brain_id in (select id from brain where name like 'Örnek %')"""
+    )
     pool = await connect(RECORD_URL)
     try:
         store = LocalStorage(tmp_path / "store")
