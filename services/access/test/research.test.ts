@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { withOurFields } from "../src/data/research.js";
+import { withOurFields as fieldsOf } from "../src/data/research.js";
 import { cardText, ROUND_QUESTIONS_MARK } from "../src/work/reader-ends.js";
 import {
   parseResearchConfig,
@@ -56,7 +56,37 @@ describe("the Reader's round part", () => {
   });
 });
 
+const withOurFields = (stored: unknown, fields: Record<string, string | null>) => {
+  const card = fieldsOf(stored, fields);
+  if (card === "unreadable") throw new Error("the card was unreadable");
+  return card;
+};
+
 describe("the card fields a round starts with", () => {
+  it("never replaces a stored card that does not read: it says so", () => {
+    expect(fieldsOf({ title: "Örnek", tags: null }, { Marka: "Örnek" })).toBe("unreadable");
+    expect(fieldsOf("not a card", { Marka: "Örnek" })).toBe("unreadable");
+  });
+  it("keeps keys it does not know, and skips an empty label", () => {
+    const stored = {
+      title: null,
+      tags: [],
+      updated_by: "Örnek",
+      groups: [
+        { key: "who", fields: [{ label: "Unvan", value: "A", state: "found", source: "s1" }] },
+        { key: "shape", fields: [] },
+        { key: "what", fields: [] },
+        { key: "run", fields: [] },
+      ],
+      voice: null,
+      for_us: [],
+    };
+    const card = withOurFields(stored, { unvan: "B", "  ": "x" }) as Record<string, unknown>;
+    expect(card.updated_by).toBe("Örnek");
+    const first = (card.groups as { fields: Record<string, unknown>[] }[])[0]?.fields[0];
+    expect(first).toEqual({ label: "Unvan", value: "B", state: "ours", source: "s1" });
+    expect(JSON.stringify(card)).not.toContain('"x"');
+  });
   it("starts a card when there is none", () => {
     const card = withOurFields(null, { Marka: "Örnek" });
     expect(card.title).toBeNull();

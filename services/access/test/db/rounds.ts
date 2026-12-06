@@ -1485,6 +1485,43 @@ export function roundTests() {
         expect(started?.title).toBeNull();
         expect(started?.groups).toHaveLength(4);
       });
+      it("a stored card that does not read is left as it is and no round starts; two starts at once lose no field", async () => {
+        const bad = await newBrain();
+        const broken = { title: "Örnek", tags: null, extra: { keep: true } };
+        await owner("update brain set card = $2::jsonb where id = $1", [
+          bad.id,
+          JSON.stringify(broken),
+        ]);
+        const out = await post(bad.slug, { depth: "light", card: { Marka: "Örnek" } });
+        expect(out.status).toBe(409);
+        expect((out.json as { error: string }).error).toBe("card_unreadable");
+        const stored = await owner<{ card: unknown }>("select card from brain where id = $1", [
+          bad.id,
+        ]);
+        expect(stored[0]?.card).toEqual(broken);
+        expect(
+          await owner("select 1 from task where brain_id = $1 and worker = 'research-plan'", [
+            bad.id,
+          ]),
+        ).toHaveLength(0);
+        // A start without card fields does not touch the card, so it starts.
+        expect((await post(bad.slug, { depth: "light" })).status).toBe(202);
+
+        const two = await newBrain();
+        const both = await Promise.all([
+          post(two.slug, { depth: "light", card: { "Örnek bir": "1" } }),
+          post(two.slug, { depth: "light", card: { "Örnek iki": "2" } }),
+        ]);
+        expect(both.map((r) => r.status)).toEqual([202, 202]);
+        const card = (
+          await owner<{ card: { groups: { fields: { label: string }[] }[] } }>(
+            "select card from brain where id = $1",
+            [two.id],
+          )
+        )[0]?.card;
+        const labels = card?.groups.flatMap((g) => g.fields.map((f) => f.label)) ?? [];
+        expect(labels.sort()).toEqual(["Örnek bir", "Örnek iki"]);
+      });
     });
 
     // ---------- the seal ----------

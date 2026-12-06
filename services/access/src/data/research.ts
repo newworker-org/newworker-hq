@@ -28,6 +28,8 @@ export type StartedRound =
   | { kind: "started"; taskId: string }
   | { kind: "not_found" }
   | { kind: "archived" }
+  /** The stored card does not read as a company card: it is never replaced, so the round does not start. */
+  | { kind: "card_unreadable" }
   | { kind: "no_room" };
 
 const emptyCard = (): CompanyCard => ({
@@ -42,19 +44,29 @@ const same = (a: string, b: string) =>
   a.trim().toLocaleLowerCase("tr") === b.trim().toLocaleLowerCase("tr");
 
 /**
- * The card with these fields written in as ours. A label that matches a field in any group
- * (trimmed, case folded) gets the value and the state "ours", unless that field is confirmed: a
- * confirmed field is never overwritten. Any other label becomes a new field of the group "who".
- * A null value changes nothing. W6 arranges the card.
+ * The card with these fields written in as ours. Null: there is no card yet, a new one starts.
+ * Null is returned as "unreadable" (the string) when a card is stored that does not read as a
+ * company card: it is never replaced, so a confirmed field in it is never lost.
+ *
+ * A label that matches a field in any group (trimmed, case folded) gets the value and the state
+ * "ours", unless that field is confirmed: a confirmed field is never overwritten. Any other label
+ * becomes a new field of the group "who". A null value, or a label that is empty once trimmed,
+ * changes nothing. The stored JSON is changed in place, so a key this code does not know stays
+ * as it is. W6 arranges the card.
  */
-export function withOurFields(stored: unknown, fields: Record<string, string | null>): CompanyCard {
-  const parsed = companyCard.safeParse(stored);
-  const card: CompanyCard = parsed.success ? structuredClone(parsed.data) : emptyCard();
+export function withOurFields(
+  stored: unknown,
+  fields: Record<string, string | null>,
+): CompanyCard | "unreadable" {
+  let card: CompanyCard;
+  if (stored === null || stored === undefined) card = emptyCard();
+  else if (companyCard.safeParse(stored).success) card = structuredClone(stored) as CompanyCard;
+  else return "unreadable";
   for (const key of CARD_GROUPS) {
     if (!card.groups.some((g) => g.key === key)) card.groups.push({ key, fields: [] });
   }
   for (const [label, value] of Object.entries(fields)) {
-    if (value === null) continue;
+    if (value === null || label.trim() === "") continue;
     let field: CardField | undefined;
     for (const group of card.groups) {
       field = group.fields.find((f) => same(f.label, label));
@@ -88,8 +100,8 @@ export async function startRound(
     lockWaitMs: number;
   },
 ): Promise<StartedRound> {
-  const brains = await tx.query<{ id: string; state: string; card: unknown }>(
-    "select id::text, state, card from brain where slug = $1",
+  const brains = await tx.query<{ id: string; state: string }>(
+    "select id::text, state from brain where slug = $1",
     [slug],
   );
   const brain = brains[0];
@@ -117,6 +129,20 @@ export async function startRound(
   );
   if (!fits[0]?.fits) return { kind: "no_room" };
 
+  // The card is read under the same lock as it is written: two starts, or a start beside the close
+  // of a round, each see the other's card and neither loses a field. A card that is stored and does
+  // not read is never replaced: the round does not start, and nothing has been written yet.
+  let newCard: CompanyCard | null = null;
+  if (input.body.card !== undefined) {
+    const held = await tx.query<{ card: unknown }>(
+      "select card from brain where id = $1 for update",
+      [brain.id],
+    );
+    const card = withOurFields(held[0]?.card ?? null, input.body.card);
+    if (card === "unreadable") return { kind: "card_unreadable" };
+    newCard = card;
+  }
+
   // The note: a record of kind note, origin typed, level 2, its text in passages like any parsed text.
   let noteId: string | null = null;
   if (input.body.note !== undefined) {
@@ -142,11 +168,10 @@ export async function startRound(
     });
   }
 
-  if (input.body.card !== undefined) {
-    const card = withOurFields(brain.card, input.body.card);
+  if (newCard !== null) {
     await tx.query("update brain set card = $2::jsonb where id = $1", [
       brain.id,
-      JSON.stringify(card),
+      JSON.stringify(newCard),
     ]);
   }
 

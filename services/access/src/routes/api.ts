@@ -466,6 +466,15 @@ export function apiRoutes(platform: Platform, data: Data) {
     if (started.kind === "not_found") return notFound(c);
     if (started.kind === "archived") return c.json({ error: "brain_archived" }, 409);
     if (started.kind === "no_room") return c.json({ error: "budget_reached" }, 429);
+    if (started.kind === "card_unreadable") {
+      return c.json(
+        {
+          error: "card_unreadable",
+          reason: "the Brain's card does not read as a company card; it was left as it is",
+        },
+        409,
+      );
+    }
     return c.json(taskStarted.parse({ task_id: started.taskId }), 202);
   });
 
