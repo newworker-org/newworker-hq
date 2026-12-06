@@ -205,6 +205,7 @@ import {
 } from "./runs.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
+import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
@@ -408,6 +409,22 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- Phase 3: the Map and the frame (migration 0015) ----------
     brainMap: (slug: string) => work(pool, (tx) => brainMapOf(tx, slug)),
     brainCompanyCard: (slug: string) => work(pool, (tx) => brainCardOf(tx, slug)),
+    // ---------- The sheets behind a dot, and the fix by hand (C3; data/sheets.ts). Null: not found ----------
+    sheets: {
+      thing: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, (tx) => sheets.thingSheet(tx, slug, id, view)),
+      claim: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, (tx) => sheets.claimSheet(tx, slug, id, view)),
+      record: (slug: string, id: string, view: AskerView | null = null) =>
+        work(pool, (tx) => sheets.recordSheet(tx, slug, id, view)),
+      replace: (
+        slug: string,
+        id: string,
+        personId: string,
+        input: sheets.Replace,
+        view: AskerView | null = null,
+      ) => work(pool, (tx) => sheets.replaceClaim(tx, slug, id, personId, input, view)),
+    },
 
     // ---------- Phases (migration 0019; B1c) ----------
     phaseView: (slug: string) => work(pool, (tx) => phaseView(tx, slug)),

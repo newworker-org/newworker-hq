@@ -15,8 +15,16 @@ import { createContext, type ReactNode, useContext, useMemo, useReducer } from "
 export type PanelPayloads = {
   /** The typed question. The conversation itself is built in A1. */
   conversation: { text: string };
-  /** A fact, by its id. The fact panel is built in batch 3. */
-  fact: { id: string };
+  /** A fact (bilgi), by its Brain and its id (C3: GET claims/:id). */
+  fact: { slug: string; id: string };
+  /** A thing, as a dot on the Map opens it (GET things/:id). */
+  thing: {
+    slug: string;
+    id: string /** The thing's own name: the panel's title. */;
+    name?: string;
+  };
+  /** A source record (GET records/:id). */
+  source: { slug: string; id: string };
   /** "Ayrıntılar" of an answer, by the answer's id. */
   details: { about: string };
   /** A numbered mark or chip of an answer: its source line (the proof). */

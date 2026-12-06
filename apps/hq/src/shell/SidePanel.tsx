@@ -21,9 +21,15 @@ import { useZone } from "./zone.js";
 export const SIDE_REST_MS = 200;
 export const SIDE_LEAVE_MS = 300;
 
+/** A thing is titled with its own name, when the opener knows it. */
+const titleOf = (e: PanelEntry) =>
+  e.kind === "thing" && e.payload.name ? e.payload.name : TITLES[e.kind];
+
 const TITLES: Record<PanelEntry["kind"], string> = {
   conversation: "Konuşma",
   fact: "Bilgi",
+  thing: "Konu",
+  source: "Kaynak",
   details: "Ayrıntılar",
   proof: "Kaynak",
 };
@@ -33,6 +39,8 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "conversation":
       return null;
     case "fact":
+    case "thing":
+    case "source":
       return <p className="leading-normal text-grey-6">Bilgi sayfası daha yapılmadı.</p>;
     case "details":
       return <DetailsView about={entry.payload.about} />;
@@ -175,12 +183,12 @@ export function SidePanel() {
                     onClick={back}
                     className="num mr-3 flex h-7 cursor-pointer items-center gap-1.5 px-1.5 text-grey-6 hover:bg-grey-2"
                   >
-                    <span aria-hidden="true">←</span> {TITLES[before.kind]}
+                    <span aria-hidden="true">←</span> {titleOf(before)}
                     <span className="sr-only"> (geri)</span>
                   </button>
                 )}
                 <h2 className="lbl flex-1 truncate text-grey-6">
-                  {current === null ? "Sor" : TITLES[current.kind]}
+                  {current === null ? "Sor" : titleOf(current)}
                 </h2>
                 <ZoneButton zone="side" />
                 <button

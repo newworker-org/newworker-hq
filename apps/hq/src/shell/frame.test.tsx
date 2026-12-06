@@ -415,7 +415,7 @@ function Two() {
         type="button"
         onClick={() => {
           panel.open("conversation", { text: "Ne kadar?" });
-          panel.open("fact", { id: "F-1" });
+          panel.open("fact", { slug: "ornek-sirket", id: "F-1" });
         }}
       >
         Aç

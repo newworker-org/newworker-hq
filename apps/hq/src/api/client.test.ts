@@ -136,3 +136,22 @@ it("reads the company card from GET /api/brains/:slug/card and refuses a reply o
   expect(error).toBeInstanceOf(ApiFailure);
   expect((error as ApiFailure).code).toBe("bad_reply");
 });
+
+it("the sheet calls refuse a bad slug or id without calling fetch", async () => {
+  const { calls } = answerWith({});
+  const id = "6a9539ee-c602-4a53-99dc-9cf526dd1514";
+  const body = { body: "Örnek cümle." };
+  for (const call of [
+    () => api.thing("..", id),
+    () => api.thing("ornek-yapi", "../me"),
+    () => api.claim("a/b", id),
+    () => api.claim("ornek-yapi", "not-an-id"),
+    () => api.record("Ornek", id),
+    () => api.record("ornek-yapi", id.slice(1)),
+    () => api.replaceClaim("a?b", id, body),
+    () => api.replaceClaim("ornek-yapi", "1/2", body),
+  ]) {
+    expect(await failure(call())).toMatchObject({ code: "not_found", status: null });
+  }
+  expect(calls).toEqual([]);
+});

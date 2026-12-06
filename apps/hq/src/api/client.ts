@@ -12,6 +12,7 @@ import {
   brainReply,
   brainsReply,
   cardReply,
+  claimSheet,
   type clashDecideBody,
   clashDecideReply,
   clashGroupReply,
@@ -37,12 +38,16 @@ import {
   pickReply,
   type QueueItemKind,
   queueReply,
+  recordSheet,
+  type replaceBody,
+  replaceReply,
   seenReply,
   signOutReply,
   slug as slugShape,
   startersReply,
   stepsReply,
   teamsReply,
+  thingSheet,
   type tickBody,
   tickReply,
   turnsReply,
@@ -235,6 +240,26 @@ export const api = {
   counts: async (slug: string) => {
     brainSlug(slug);
     return ask(countsReply, `/brains/${slug}/counts`);
+  },
+  // The sheets behind a dot, and the fix by hand (C3).
+  thing: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(thingSheet, `/brains/${slug}/things/${anId(id)}`);
+  },
+  claim: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(claimSheet, `/brains/${slug}/claims/${anId(id)}`);
+  },
+  record: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(recordSheet, `/brains/${slug}/records/${anId(id)}`);
+  },
+  replaceClaim: async (slug: string, id: string, body: z.input<typeof replaceBody>) => {
+    brainSlug(slug);
+    return ask(replaceReply, `/brains/${slug}/claims/${anId(id)}/replace`, {
+      method: "POST",
+      body,
+    });
   },
   // A tap on a question back: the choice is stored, nothing else. The next turn is the engine's (api.md).
   pick: async (slug: string, answerId: string, n: number) => {

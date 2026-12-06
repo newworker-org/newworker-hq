@@ -87,6 +87,7 @@ import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
 import { queueRoutes } from "./queue.js";
+import { sheetRoutes } from "./sheets.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
 
@@ -318,6 +319,7 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(cardReply.parse({ phase: row.phase, card }));
   });
 
+  api.route("/", sheetRoutes(platform, data));
   // ---------- Phases (api.md, "Phases"; migration 0019) ----------
   api.get("/brains/:slug/phase", async (c) => {
     const slug = slugOf(c);
