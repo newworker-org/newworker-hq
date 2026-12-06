@@ -13,6 +13,16 @@
 // The order makes a deadlock rare, not impossible, so the callers run every piece of work through `workAgain`.
 
 import { CHANGE_SET_PAGE_LINES, CHANGE_SET_UNDO_DAYS } from "@hq/contracts";
+import {
+  CAPITALS,
+  fold,
+  foldSql,
+  LATIN_FROM,
+  LATIN_TO,
+  latinSql,
+  SMALLS,
+  unmark,
+} from "../work/fold.js";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
 import { writeAudit } from "./audit.js";
@@ -20,13 +30,16 @@ import { holdTask } from "./loop.js";
 import { type NewStep, writeStep } from "./money.js";
 import { carryTies, lockOpenItems, type TiePair, uncarryClash } from "./ties.js";
 import { inBrain, type Tx } from "./tx.js";
+import { wordQueries } from "./word-query.js";
 
 export type ChangeRefusalCode =
   | "not_found"
   | "already_decided"
   | "too_late"
   | "brain_archived"
-  | "busy";
+  | "busy"
+  /** POST changes: too many fixes preparing, or started today, in this Brain. */
+  | "too_many_fixes";
 
 /** A refusal the route answers. Thrown, so a piece of work that wrote something rolls back. */
 export class ChangeRefusal extends Error {
@@ -970,4 +983,564 @@ export async function refusedChange<T>(
     if (cause instanceof ChangeRefusal) return { refused: cause.code };
     throw cause;
   }
+}
+
+// ---------- the Düzeltici (B10B) ----------
+//
+// POST changes writes the person's words as a typed note, a `fix` set (`proposed`, no lines, no item) and the
+// Düzeltici's task. The task reads candidates by key, and writes its proposal in one last piece of work: new facts
+// `proposed`, the lines, and the one open item, all or none. A fix that cannot be proposed ends `failed` with one fixed
+// code in `note`. The person's words live in the sealed note record only: ids, codes and numbers go everywhere else.
+
+export const DUZELTICI = "duzeltici";
+/** The words a failed fix may carry in `note`: fixed codes, never a person's words. */
+export const FIX_FAILURES = ["no_match", "too_many", "unclear", "cap", "error"] as const;
+export type FixFailure = (typeof FIX_FAILURES)[number];
+const NOTE_PASSAGE_CHARS = 4000;
+const NIL = "00000000-0000-0000-0000-000000000000";
+
+/** The bounds of one Brain's fixes (config/duzeltici.yaml). */
+export type FixLimits = { preparingMax: number; aDayMax: number };
+
+/** POST changes. One piece of work. `bad_request`: the area is no section of this Brain's kind. */
+export async function startFix(
+  tx: Tx,
+  slug: string,
+  personId: string,
+  body: { instruction: string; area?: string },
+  limits: FixLimits,
+): Promise<{ task_id: string } | { bad_request: true }> {
+  const brain = await brainOf(tx, slug);
+  if (brain === null) throw new ChangeRefusal("not_found");
+  if (brain.state === "archived") throw new ChangeRefusal("brain_archived");
+  return inBrain(tx, brain.id, async () => {
+    if (body.area !== undefined) {
+      const known = await tx.query(
+        `select 1 from section s join brain b on b.kind = s.brain_kind where b.id = $1 and s.code = $2`,
+        [brain.id, body.area],
+      );
+      if (known.length === 0) return { bad_request: true as const };
+    }
+    // At most so many sets preparing at once and so many started a day, for this Brain (config/duzeltici.yaml). A
+    // lock on the Brain's fixes makes two requests at the same moment count one after the other.
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `change:fix:start:${brain.id}`,
+    ]);
+    const counted = await tx.query<{ preparing: number; today: number }>(
+      `select count(*) filter (where state = 'proposed' and lines = 0)::int as preparing,
+              count(*) filter (where made_at > now() - interval '1 day')::int as today
+         from change_set where brain_id = $1 and kind = 'fix'`,
+      [brain.id],
+    );
+    if ((counted[0]?.preparing ?? 0) >= limits.preparingMax)
+      throw new ChangeRefusal("too_many_fixes");
+    if ((counted[0]?.today ?? 0) >= limits.aDayMax) throw new ChangeRefusal("too_many_fixes");
+    const card = await tx.query<{ usd: string | null }>(
+      "select card->'budget'->>'usd' as usd from worker_card where worker = $1 and status = 'current'",
+      [DUZELTICI],
+    );
+    const budgetUsd = card[0]?.usd;
+    if (!budgetUsd) throw new Error("the Düzeltici has no current card (run pnpm workers:sync)");
+    // The person's words, kept as a typed note exactly as a research note is (data/research.ts): level 2, its text in passages.
+    const made = await tx.query<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, sensitivity, state, created_by)
+       values ($1, 'note', 'typed', 'Düzeltme isteği', 2, 'parsed', $2) returning id::text`,
+      [brain.id, personId],
+    );
+    const noteId = made[0]?.id;
+    if (!noteId) throw new Error("the instruction note was not written");
+    const letters = Array.from(body.instruction);
+    for (let at = 0, page = 1; at < letters.length; at += NOTE_PASSAGE_CHARS, page += 1) {
+      const text = letters.slice(at, at + NOTE_PASSAGE_CHARS).join("");
+      await tx.query(
+        `insert into passage (record_id, brain_id, page, start_char, end_char, body, sensitivity)
+         values ($1, $2, $3, $4, $5, $6, 2)`,
+        [noteId, brain.id, page, at, at + Array.from(text).length, text],
+      );
+    }
+    const sets = await tx.query<{ id: string }>(
+      `insert into change_set (brain_id, kind, state, instruction_record_id, lines, made_by)
+       values ($1, 'fix', 'proposed', $2, 0, $3) returning id::text`,
+      [brain.id, noteId, personId],
+    );
+    const setId = sets[0]?.id;
+    if (!setId) throw new Error("the change set was not written");
+    const input: Record<string, string> = { change_set_id: setId };
+    if (body.area !== undefined) input.area = body.area;
+    const tasks = await tx.query<{ id: string }>(
+      `insert into task (brain_id, worker, kind, trigger, asked_by, input, budget_usd, state, dedupe)
+       values ($1, $2, 'manual', 'ask', $3, $4::jsonb, $5::numeric, 'queued', $6) returning id::text`,
+      [brain.id, DUZELTICI, personId, JSON.stringify(input), budgetUsd, `change:fix:${setId}`],
+    );
+    const taskId = tasks[0]?.id;
+    if (!taskId) throw new Error("the Düzeltici's task was not written");
+    await tx.query(
+      "update change_set set task_id = $3::uuid where brain_id = $1 and id = $2::uuid",
+      [brain.id, setId, taskId],
+    );
+    await writeAudit(tx, personId, "change.propose", `change_set:${setId}`, { task: taskId });
+    return { task_id: taskId };
+  });
+}
+
+export type FixToDo = {
+  state: string;
+  lines: number;
+  taskId: string | null;
+  instruction: { recordId: string; passages: { id: string; body: string }[] };
+};
+
+/** What the Düzeltici's task starts from: the set's state and the person's words. Null: no such fix in this Brain. */
+export async function fixToDo(tx: Tx, brainId: string, setId: string): Promise<FixToDo | null> {
+  if (!UUID.test(setId)) return null;
+  return inBrain(tx, brainId, async () => {
+    const sets = await tx.query<{
+      state: string;
+      lines: number;
+      task_id: string | null;
+      instruction_record_id: string | null;
+    }>(
+      `select state, lines, task_id::text, instruction_record_id::text from change_set
+        where brain_id = $1 and id = $2::uuid and kind = 'fix'`,
+      [brainId, setId],
+    );
+    const set = sets[0];
+    if (!set?.instruction_record_id) return null;
+    const passages = await tx.query<{ id: string; body: string }>(
+      `select id::text, body from passage where brain_id = $1 and record_id = $2::uuid order by page limit 2`,
+      [brainId, set.instruction_record_id],
+    );
+    return {
+      state: set.state,
+      lines: set.lines,
+      taskId: set.task_id,
+      instruction: { recordId: set.instruction_record_id, passages },
+    };
+  });
+}
+
+/** A fact the person's names and words reached, as the judge is shown it (and as the proposal needs it). */
+export type FixCandidate = {
+  id: string;
+  kind: string;
+  body: string;
+  quote: string | null;
+  thing: string | null;
+  section: string;
+  /** The fact's own level (claim.sensitivity). A call judges facts of one level only. */
+  level: number;
+  aboutId: string | null;
+  toId: string | null;
+  relation: string | null;
+  passageId: string | null;
+  recordId: string | null;
+  trueFrom: string | null;
+  trueTo: string | null;
+  trust: string;
+  origin: string;
+  seenBy: string;
+};
+
+/** The statements of the candidate read, exported so a test can explain them. Parameters only. */
+const THING_SEEN = `t.brain_id = $1 and t.sensitivity <= $2 and t.section_code = any($3::text[])`;
+const WORD_QUERY = wordQueries("w.word", latinSql("w.word", 10, 11), null);
+/**
+ * The things one name reaches, with their merge group. The first pass is exact: the name, its plain letters, or an
+ * other name of the thing. Close spelling is a second pass that runs only for a name the first pass did not find
+ * (review of B10B, 5): "Örnek Ltd." never reaches "Örnek Yapı Ltd." when "Örnek Ltd." is there.
+ */
+const groupSql = (fuzzy: boolean) => `with recursive hit as (
+               select t.id from thing t
+                where ${THING_SEEN}
+                  and exists (select 1 from unnest($4::text[]) as n(name)
+                               where ${foldSql("t.name", 5, 6)} = n.name
+                                  or ${latinSql(foldSql("t.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}${
+                                    fuzzy
+                                      ? `
+                                  or (${foldSql("t.name", 5, 6)} % n.name
+                                      and similarity(${foldSql("t.name", 5, 6)}, n.name) >= 0.45)`
+                                      : ""
+                                  }
+                                  or exists (select 1 from unnest(t.aliases) as a(name)
+                                              where ${foldSql("a.name", 5, 6)} = n.name
+                                                 or ${latinSql(foldSql("a.name", 5, 6), 7, 8)} = ${latinSql("n.name", 7, 8)}${
+                                                   fuzzy
+                                                     ? `
+                                                 or (${foldSql("a.name", 5, 6)} % n.name
+                                                     and similarity(${foldSql("a.name", 5, 6)}, n.name) >= 0.45)`
+                                                     : ""
+                                                 }))),
+             up as (
+               select t.id, t.merged_into from thing t where t.id in (select id from hit)
+               union
+               select t.id, t.merged_into from thing t join up on t.id = up.merged_into where ${THING_SEEN}),
+             roots as (
+               select id from up where not exists (select 1 from up u where u.id = up.merged_into)),
+             down as (
+               select id from roots
+               union
+               select t.id from thing t join down d on t.merged_into = d.id where ${THING_SEEN})
+             select id::text from down`;
+export const CANDIDATE_EXACT_SQL = groupSql(false);
+export const CANDIDATE_GROUP_SQL = groupSql(true);
+export const CANDIDATE_PAGE_SQL = `with q as materialized (
+         select w.i, ${WORD_QUERY.ex} as ex, ${WORD_QUERY.pl} as pl
+           from unnest($7::text[]) with ordinality as w(word, i))
+       select c.id::text, c.kind, c.body, c.quote, t.name as thing, c.section_code as section, c.sensitivity as level,
+              c.about_id::text, c.to_id::text, c.relation, c.passage_id::text, c.record_id::text,
+              c.true_from::text, c.true_to::text, c.trust, c.origin, c.seen_by
+         from claim c
+         left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+              and t.sensitivity <= $2 and t.section_code = any($3::text[])
+        where c.brain_id = $1 and c.id > $5::uuid and c.state = 'live' and c.kind = any($6::text[])
+          and c.sensitivity <= $2 and c.section_code = any($3::text[])
+          and ($4::text is null or c.section_code = $4)
+          and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                            and r.removed_at is not null)
+          and case when $12::boolean
+                   then (c.about_id = any($8::uuid[]) or c.to_id = any($8::uuid[]))
+                        and ($13::boolean or exists (select 1 from q where c.words @@ q.ex or c.words_plain @@ q.pl))
+                   else exists (select 1 from q where c.words @@ q.ex or c.words_plain @@ q.pl) end
+        order by c.id
+        limit $9::int`;
+
+/** The most facts one candidate page gives. The read asks for one more to know whether a page is left. */
+export const CANDIDATE_PAGE = 500;
+
+/**
+ * Live facts of these kinds in the asker's view that the names or the words reach, keyed by id (`claim_brain_id_key`),
+ * after `after`. Names reach things (by name, other name, or close spelling) and their merge group; words reach the
+ * full-text lists of a fact. Names and words are parameters, never SQL text. `more`: a page is left.
+ */
+export async function changeCandidates(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  input: {
+    names: string[];
+    words: string[];
+    area: string | null;
+    kinds: string[];
+    after: string | null;
+  },
+): Promise<{ facts: FixCandidate[]; more: boolean }> {
+  return inBrain(tx, brainId, async () => {
+    await tx.query("select set_config('jit', 'off', true)");
+    const names = input.names.map(fold);
+    // Names first, one at a time: the exact read, and close spelling only for a name it did not find.
+    const group = new Set<string>();
+    for (const name of names) {
+      const args = [
+        brainId,
+        view.level,
+        view.sections,
+        [name],
+        CAPITALS,
+        SMALLS,
+        LATIN_FROM,
+        LATIN_TO,
+      ];
+      let found = await tx.query<{ id: string }>(CANDIDATE_EXACT_SQL, args);
+      if (found.length === 0) found = await tx.query<{ id: string }>(CANDIDATE_GROUP_SQL, args);
+      for (const f of found) group.add(f.id);
+    }
+    const words = [...new Set(input.words.flatMap((w) => unmark(fold(w)).split(/\s+/)))].filter(
+      (w) => w.length > 0,
+    );
+    const named = names.length > 0;
+    const argsOf = (limit: number, whole: boolean, after: string) => [
+      brainId,
+      view.level,
+      view.sections,
+      input.area,
+      after,
+      input.kinds,
+      words,
+      [...group],
+      limit,
+      LATIN_FROM,
+      LATIN_TO,
+      // Words narrow, they do not widen: a person who names a thing gets that thing's facts, and the words choose
+      // among them; words alone reach the Brain, bounded by the candidate cap. When none of the thing's facts holds
+      // a word (stems differ), the thing's facts are all kept: the words never reach past the thing.
+      named,
+      whole,
+    ];
+    let whole = words.length === 0;
+    if (named && !whole) {
+      const probe = await tx.query(CANDIDATE_PAGE_SQL, argsOf(1, false, NIL));
+      whole = probe.length === 0;
+    }
+    const rows = await tx.query<{
+      id: string;
+      kind: string;
+      body: string;
+      quote: string | null;
+      thing: string | null;
+      section: string;
+      level: number;
+      about_id: string | null;
+      to_id: string | null;
+      relation: string | null;
+      passage_id: string | null;
+      record_id: string | null;
+      true_from: string | null;
+      true_to: string | null;
+      trust: string;
+      origin: string;
+      seen_by: string;
+    }>(CANDIDATE_PAGE_SQL, argsOf(CANDIDATE_PAGE + 1, whole, input.after ?? NIL));
+    return {
+      more: rows.length > CANDIDATE_PAGE,
+      facts: rows.slice(0, CANDIDATE_PAGE).map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        body: r.body,
+        quote: r.quote,
+        thing: r.thing,
+        section: r.section,
+        level: r.level,
+        aboutId: r.about_id,
+        toId: r.to_id,
+        relation: r.relation,
+        passageId: r.passage_id,
+        recordId: r.record_id,
+        trueFrom: r.true_from,
+        trueTo: r.true_to,
+        trust: r.trust,
+        origin: r.origin,
+        seenBy: r.seen_by,
+      })),
+    };
+  });
+}
+
+/** The words of these passages, inside the asker's view, a removed file's left out. A passage the asker may not see is not in the answer. */
+export async function passageWords(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  ids: string[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ id: string; body: string }>(
+      `select p.id::text, p.body from passage p
+        where p.brain_id = $1 and p.id = any($2::uuid[]) and p.sensitivity <= $3
+          and not exists (select 1 from record r where r.brain_id = p.brain_id and r.id = p.record_id
+                            and r.removed_at is not null)`,
+      [brainId, ids, view.level],
+    );
+    return new Map(rows.map((r) => [r.id, r.body]));
+  });
+}
+
+/** One line of a proposal: the old fact, and for a replacement the new fact's words and proof. */
+export type ProposedLine = {
+  claimId: string;
+  action: "retire" | "replace";
+  /** What the lines are ordered by: a fact a person confirmed or wrote by hand first, then its area, then its id. */
+  person: boolean;
+  section: string;
+  /** The old fact's own level: a new fact keeps at least this level (it is written as `sensitivity_stated`). */
+  level: number;
+  next?: {
+    body: string;
+    short: string;
+    quote: string;
+    passageId: string;
+    recordId: string;
+    trueFrom: string | null;
+    trueTo: string | null;
+  };
+};
+
+export type FixWritten = {
+  written: boolean;
+  lines: number;
+  replaced: number;
+  retired: number;
+  left: number;
+};
+
+/**
+ * The last piece of work of a run: the new facts (`proposed`, each resting on its passage), the lines, the count and
+ * the one open item, all or none. Under the set's advisory lock and row lock, and the task's row (holdTask), so a run
+ * taken again writes nothing twice. A fact that is no longer live, or is out of the asker's view, loses its line.
+ */
+export async function writeProposal(
+  tx: Tx,
+  brainId: string,
+  by: { taskId: string; attempts: number; workerVersion: number },
+  setId: string,
+  view: AskerView,
+  lines: ProposedLine[],
+): Promise<FixWritten> {
+  if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) {
+    throw new Error("the task is no longer this runner's: no proposal was written");
+  }
+  const none: FixWritten = {
+    written: false,
+    lines: 0,
+    replaced: 0,
+    retired: 0,
+    left: lines.length,
+  };
+  return inBrain(tx, brainId, async () => {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `change:fix:${setId}`,
+    ]);
+    const sets = await tx.query<{
+      state: string;
+      lines: number;
+      instruction_record_id: string | null;
+      made_by: string | null;
+    }>(
+      `select state, lines, instruction_record_id::text, made_by::text from change_set
+        where brain_id = $1 and id = $2::uuid and kind = 'fix' for no key update`,
+      [brainId, setId],
+    );
+    const set = sets[0];
+    if (set?.state !== "proposed" || set.lines !== 0 || !set.instruction_record_id) return none;
+    // No line to keep: the set ends here, in this piece of work, so it is never left "being prepared".
+    const noMatch = async () => {
+      await tx.query(
+        `update change_set set state = 'failed', note = 'no_match'
+          where brain_id = $1 and id = $2::uuid and kind = 'fix' and state = 'proposed' and lines = 0`,
+        [brainId, setId],
+      );
+      return none;
+    };
+    if (lines.length === 0) return await noMatch();
+    // The old facts, locked in id order, still live and still inside the asker's view.
+    const held = await tx.query<{ id: string; state: string }>(
+      `select c.id::text, c.state from claim c
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live'
+          and c.sensitivity <= $3 and c.section_code = any($4::text[])
+          and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                            and r.removed_at is not null)
+        order by c.id for no key update of c`,
+      [brainId, lines.map((l) => l.claimId), view.level, view.sections],
+    );
+    const live = new Set(held.map((h) => h.id));
+    const kept = lines
+      .filter((l) => live.has(l.claimId))
+      .sort(
+        (a, b) =>
+          Number(b.person) - Number(a.person) ||
+          (a.section < b.section ? -1 : a.section > b.section ? 1 : 0) ||
+          (a.claimId < b.claimId ? -1 : a.claimId > b.claimId ? 1 : 0),
+      );
+    if (kept.length === 0) return await noMatch();
+    const made = kept.filter((l) => l.action === "replace");
+    const newIds = new Map<string, string>();
+    if (made.length > 0) {
+      const next = (l: ProposedLine) => l.next as NonNullable<ProposedLine["next"]>;
+      const inserted = await tx.query<{ id: string; replaces: string }>(
+        `insert into claim (brain_id, kind, about_id, to_id, relation, section_code, question_code, short, body,
+                            grade, likelihood, seen_by, origin, record_id, passage_id, task_id, worker,
+                            worker_version, true_from, true_to, date_basis, sensitivity_stated, quote, trust,
+                            state, replaces)
+         select o.brain_id, o.kind, o.about_id, o.to_id, o.relation, o.section_code, o.question_code, x.short, x.body,
+                o.grade, o.likelihood, o.seen_by, 'worker', x.record_id, x.passage_id, $2::uuid, $3, $4::int,
+                x.true_from, x.true_to, case when x.true_from is not null then 'stated' end,
+                greatest(o.sensitivity_stated, x.level),
+                x.quote, 'draft', 'proposed', o.id
+           from unnest($5::uuid[], $6::text[], $7::text[], $8::text[], $9::uuid[], $10::uuid[], $11::date[], $12::date[],
+                    $13::smallint[])
+                as x(old_id, body, short, quote, record_id, passage_id, true_from, true_to, level)
+           join claim o on o.brain_id = $1 and o.id = x.old_id
+         returning id::text, replaces::text`,
+        [
+          brainId,
+          by.taskId,
+          DUZELTICI,
+          by.workerVersion,
+          made.map((l) => l.claimId),
+          made.map((l) => next(l).body),
+          made.map((l) => next(l).short),
+          made.map((l) => next(l).quote),
+          made.map((l) => next(l).recordId),
+          made.map((l) => next(l).passageId),
+          made.map((l) => next(l).trueFrom),
+          made.map((l) => next(l).trueTo),
+          made.map((l) => l.level),
+        ],
+      );
+      for (const r of inserted) newIds.set(r.replaces, r.id);
+      if (newIds.size !== made.length) throw new Error("a new fact was not written");
+    }
+    await tx.query(
+      `insert into change_set_line (brain_id, set_id, n, claim_id, action, new_claim_id, before_state)
+       select $1, $2::uuid, x.n, x.claim_id, x.action, x.new_id, 'live'
+         from unnest($3::int[], $4::uuid[], $5::text[], $6::uuid[]) as x(n, claim_id, action, new_id)`,
+      [
+        brainId,
+        setId,
+        kept.map((_, i) => i + 1),
+        kept.map((l) => l.claimId),
+        kept.map((l) => l.action),
+        kept.map((l) => newIds.get(l.claimId) ?? null),
+      ],
+    );
+    await tx.query(
+      "update change_set set lines = $3::int where brain_id = $1 and id = $2::uuid and lines = 0",
+      [brainId, setId, kept.length],
+    );
+    await tx.query(
+      `insert into queue_item (brain_id, kind, title, payload, record_id, task_id, worker)
+       values ($1, 'approve', 'Düzeltme önerisi', $2::jsonb, $3::uuid, $4::uuid, $5)`,
+      [
+        brainId,
+        JSON.stringify({ change_set_id: setId }),
+        set.instruction_record_id,
+        by.taskId,
+        DUZELTICI,
+      ],
+    );
+    return {
+      written: true,
+      lines: kept.length,
+      replaced: made.length,
+      retired: kept.length - made.length,
+      left: lines.length - kept.length,
+    };
+  });
+}
+
+/**
+ * Ends a fix that cannot be proposed: `failed`, one fixed code in `note`, no item. Only a fix with no lines yet, and
+ * only for the task that is still this runner's (holdTask): a runner that lost its lease changes nothing.
+ */
+export async function failFix(
+  tx: Tx,
+  brainId: string,
+  by: { taskId: string; attempts: number; ended?: boolean },
+  setId: string,
+  code: FixFailure,
+): Promise<boolean> {
+  if (!UUID.test(setId)) return false;
+  if (by.ended) {
+    // The run has ended (failed or stopped by this runner): its row says so, with the same attempts. A task a later
+    // runner has taken has other attempts, or is running again.
+    const ours = await tx.query(
+      "select 1 from task where id = $1 and attempts = $2 and state in ('failed', 'stopped') for share",
+      [by.taskId, by.attempts],
+    );
+    if (ours.length !== 1) return false;
+  } else if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return false;
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query(
+      `update change_set set state = 'failed', note = $3
+        where brain_id = $1 and id = $2::uuid and kind = 'fix' and state = 'proposed' and lines = 0
+        returning id`,
+      [brainId, setId, code],
+    );
+    return rows.length === 1;
+  });
+}
+
+/** The asker's view as a task of the Düzeltici sees it (level 4 and every area until wave 5, as Ask). */
+export async function fixView(tx: Tx, brainId: string): Promise<AskerView> {
+  return askedAsOf(tx, brainId);
 }
