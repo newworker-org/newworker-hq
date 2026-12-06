@@ -25,9 +25,15 @@ if (!process.env.DATABASE_URL || !process.env.ACCESS_DATABASE_URL) {
 }
 
 const own = await createScratchDatabase(databaseUrl());
-await migrate(own.url);
-await seed(own.url);
-await ensureLogins(own.url);
+try {
+  await migrate(own.url);
+  await seed(own.url);
+  await ensureLogins(own.url);
+} catch (e) {
+  // afterAll is not registered yet: drop the database here, or it stays until dropStale.
+  await own.drop();
+  throw e;
+}
 Object.assign(process.env, { DATABASE_URL: own.url, ...loginUrls(own.url) });
 
 afterAll(async () => {
