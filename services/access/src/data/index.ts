@@ -143,7 +143,7 @@ import {
   recordInfo,
   sectionsOfBrain,
 } from "./reading.js";
-import { brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
+import { batchFiles, brainBySlug, type KeptFile, keepFile, seenBefore } from "./records.js";
 import {
   REPLACE_WORKER,
   replaceFacts,
@@ -367,6 +367,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => seenBefore(tx, brainId, sha256)),
 
     keepFile: (file: KeptFile) => work(pool, (tx) => keepFile(tx, file)),
+    batchFiles: (brainId: string, batchId: string) =>
+      work(pool, (tx) => batchFiles(tx, brainId, batchId)),
     keepLookup: (record: LookupRecord) => work(pool, (tx) => keepLookup(tx, record)),
     queueFetches: (input: { brainId: string; foundBy: string; addresses: FetchAddress[] }) =>
       work(pool, (tx) => queueFetches(tx, input)),

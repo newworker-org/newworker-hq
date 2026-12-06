@@ -276,6 +276,15 @@ describe("the source", () => {
     );
   }
 
+  it("lets only the Ekle panel and the Brain place use the shared yellow square (upload/Alive)", () => {
+    const users = linesWith(
+      /from\s+["'][^"']*upload\/Alive(\.js)?["']|from\s+["']\.\/Alive(\.js)?["']/,
+    )
+      .map((at) => at.replace(/:\d+$/, ""))
+      .sort();
+    expect(users).toEqual(["places/Brain.tsx", "upload/EklePanel.tsx"]);
+  });
+
   it("never changes the case of text, by CSS or by code", () => {
     expect(files.length).toBeGreaterThan(15);
     expect(linesWith(/text-transform|textTransform/)).toEqual([]);
@@ -303,6 +312,8 @@ describe("the source", () => {
       "frame/Picker.tsx:208",
       "shell/FrameRail.tsx:109",
       "ui/bits.tsx:31",
+      // Ekle (B2): the one square for "alive now" and "needs you" in the upload panel and its button.
+      "upload/Alive.tsx:3",
     ]);
   });
 

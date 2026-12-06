@@ -2,7 +2,9 @@
 // Home ("Bugün" until page 5b builds it) is our own Brain, in the same frame.
 
 import type { BrainCard } from "@hq/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
+import { type DragEvent, useEffect, useRef, useState } from "react";
 import { brainQuery, brainsQuery, useAsked, useBrainMap } from "../api/queries.js";
 import { AskBar } from "../frame/AskBar.js";
 import { frameKind } from "../frame/kind.js";
@@ -11,6 +13,10 @@ import { BrainMapView } from "../map/BrainMapView.js";
 import type { MapView } from "../map/types.js";
 import { button, H1, middle, Page, useTitle } from "../ui/bits.js";
 import { Empty, Unready } from "../ui/states.js";
+import { Alive } from "../upload/Alive.js";
+import { fromDrop } from "../upload/collect.js";
+import { EklePanel } from "../upload/EklePanel.js";
+import { useUpload } from "../upload/useUpload.js";
 
 export function NotFound() {
   return (
@@ -49,17 +55,82 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const view: MapView = frameKind(brain) === "customer" ? chosen : "our";
   const asked = useBrainMap(brain.slug);
   const map = asked.data;
+  const upload = useUpload(brain.slug);
+  // Back in a Brain with a drop in hand: the panel shows again.
+  const [panel, setPanel] = useState(upload.items.length > 0);
+  const [over, setOver] = useState(false);
+  const [stirring, setStirring] = useState(false);
+  const queries = useQueryClient();
+  const canAdd = brain.state !== "archived";
+
+  // New bilgi has landed: ask for the Map again, and let it answer once (no loop).
+  const seen = useRef(upload.claims);
+  useEffect(() => {
+    if (upload.claims > seen.current) {
+      void queries.invalidateQueries({ queryKey: ["brains", brain.slug] });
+      setStirring(true);
+    }
+    seen.current = upload.claims;
+  }, [upload.claims, queries, brain.slug]);
+
+  const carries = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const drop = (e: DragEvent) => {
+    if (!canAdd || !carries(e)) return;
+    e.preventDefault();
+    setOver(false);
+    setPanel(true);
+    void fromDrop(e.dataTransfer).then((found) => upload.add(found.picked, found.hidden));
+  };
   useTitle(brain.kind === "own" ? "Harita" : brain.name);
   return (
     <div className="flex h-full flex-col">
       <H1 className="sr-only">{brain.name}</H1>
-      <div className="relative min-h-0 flex-1">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target; the same is done by the Ekle button */}
+      <div
+        className="relative min-h-0 flex-1"
+        onDragOver={(e) => {
+          if (!canAdd || !carries(e)) return;
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        }}
+        onDrop={drop}
+      >
         {map === undefined ? (
           <div data-middle="" className={`${middle} p-gutter`}>
             <Unready asked={asked} />
           </div>
         ) : (
-          <BrainMapView map={map} view={view} />
+          <div
+            data-stirring={stirring ? "" : undefined}
+            onAnimationEnd={() => setStirring(false)}
+            className="h-full data-[stirring]:map-stir"
+          >
+            <BrainMapView map={map} view={view} />
+          </div>
+        )}
+        {canAdd && !panel && (
+          <button
+            type="button"
+            onClick={() => setPanel(true)}
+            className={`${button(true)} absolute top-3 right-gutter z-20`}
+          >
+            EKLE
+            {upload.moving && <Alive className="live-blink ml-2" />}
+          </button>
+        )}
+        {panel && <EklePanel upload={upload} name={brain.name} onClose={() => setPanel(false)} />}
+        {over && (
+          <div
+            data-drop=""
+            className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center border border-paper"
+          >
+            <p className="bg-night px-4 py-2 text-[17px] font-medium">
+              Bırak, {brain.name} Beynine eklensin.
+            </p>
+          </div>
         )}
         <AskBar slug={brain.slug} name={brain.name} />
       </div>

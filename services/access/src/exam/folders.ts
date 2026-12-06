@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import { underNeverLoadNames } from "../never-load.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const shape = z.object({ never_load: z.array(z.string().min(1)).min(1) });
@@ -40,17 +41,7 @@ export function realPath(path: string): string {
 
 /** The listed folder that this path is in or is, as its names, or null. */
 export function underNeverLoad(path: string, list: readonly string[][]): string | null {
-  const names = realPath(path)
-    .split(sep)
-    .filter((n) => n !== "")
-    .map((n) => n.toLocaleLowerCase("tr"));
-  for (const folder of list) {
-    if (folder.length === 0) continue;
-    for (let i = 0; i + folder.length <= names.length; i++) {
-      if (folder.every((part, j) => names[i + j] === part)) return folder.join("/");
-    }
-  }
-  return null;
+  return underNeverLoadNames(realPath(path).split(sep), list);
 }
 
 /** Whether a path exists. Used so a command can say "nothing there" before it says "refused". */
