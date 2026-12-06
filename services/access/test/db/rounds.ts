@@ -844,7 +844,7 @@ export function roundTests() {
           new_claims: 6,
           gaps_left: 31,
         });
-        const cost1 = Number((checked1?.message as unknown as { cost_usd: string }).cost_usd);
+        const cost1 = Number(((checked1?.message ?? {}) as { cost_usd?: string }).cost_usd);
         expect(cost1).toBeGreaterThan(0);
 
         // A hole closed: its claim has the code. A gap closed: a live claim ties "closes" to it.
@@ -1062,7 +1062,7 @@ export function roundTests() {
         expect(after).toEqual({ ...before, queuedSteps: 1 });
         // The queued step holds the pages the first take queued: ids of its placeholders.
         const queued = (await stepsOf(root)).find((s) => s.verb === "queued");
-        const reads = (queued?.message as unknown as { reads: Record<string, string[]> }).reads;
+        const reads = ((queued?.message ?? {}) as { reads: Record<string, string[]> }).reads;
         expect(Object.values(reads).flat()).toHaveLength(6);
       });
 
