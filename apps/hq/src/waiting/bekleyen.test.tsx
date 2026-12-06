@@ -13,11 +13,23 @@ import {
 } from "@hq/contracts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, later, open, type Replies, signedIn } from "../test/open.js";
 import { DecideForm } from "./DecideForm.js";
+import { HOLD, resetHolds } from "./hold.js";
 import { DECISION_WORD } from "./words.js";
+
+// These tests are about what a decision does, not about the 10 seconds before it is sent (hold.test.tsx).
+beforeEach(() => {
+  HOLD.ms = 0;
+  sessionStorage.clear();
+});
+afterEach(() => {
+  HOLD.ms = 10_000;
+  resetHolds();
+  sessionStorage.clear();
+});
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
@@ -757,14 +769,15 @@ describe("clash groups, the second round", () => {
   });
 
   it("a line pointed at shows its fact's short line; a line taken out reads its fact only when asked", async () => {
-    const all = lines(3);
+    // Five lines: the first three are the group's examples (read at once), the others are read on demand.
+    const all = lines(5);
     const { user, calls } = open(
       "/today",
       withQueue({
         [FIRST]: [200, page(all)],
-        [GROUP]: [200, { group: view(3), items: all }],
+        [GROUP]: [200, { group: view(5), items: all }],
         ...Object.fromEntries(
-          [0, 1, 2].map((n) => [
+          [0, 1, 2, 3, 4].map((n) => [
             `GET /api/brains/ornek-lojistik/claims/${guid(5000 + n)}`,
             [200, claimOf(n)] as const,
           ]),
@@ -773,19 +786,19 @@ describe("clash groups, the second round", () => {
     );
     const claimCalls = () => calls.filter((c) => c.call.includes("/claims/")).length;
     await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
-    expect(claimCalls()).toBe(0);
-    await user.hover(screen.getAllByRole("button", { name: "Ayrı karar ver" })[1] as HTMLElement);
-    expect(await screen.findByText("Örnek bilgi 1")).toBeTruthy();
-    expect(claimCalls()).toBe(1);
-    // Take all three out: their forms stand, and no fact is read until one is asked for.
-    for (let i = 0; i < 3; i++) {
+    await waitFor(() => expect(claimCalls()).toBe(3));
+    await user.hover(screen.getAllByRole("button", { name: "Ayrı karar ver" })[3] as HTMLElement);
+    expect(await screen.findByText("Örnek bilgi 3")).toBeTruthy();
+    expect(claimCalls()).toBe(4);
+    // Take all five out: their forms stand, and no further fact is read until one is asked for.
+    for (let i = 0; i < 5; i++) {
       fireEvent.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     }
-    expect(screen.getAllByRole("group", { name: "Karar" }).length).toBe(3);
-    expect(claimCalls()).toBe(1);
-    await user.click(screen.getAllByRole("button", { name: "Bilgiyi göster" })[2] as HTMLElement);
-    expect(await screen.findByText("Örnek bilgi 2 sözü.")).toBeTruthy();
-    expect(claimCalls()).toBe(2);
+    expect(screen.getAllByRole("group", { name: "Karar" }).length).toBe(5);
+    expect(claimCalls()).toBe(4);
+    await user.click(screen.getAllByRole("button", { name: "Bilgiyi göster" })[4] as HTMLElement);
+    expect(await screen.findByText("Örnek bilgi 4 sözü.")).toBeTruthy();
+    expect(claimCalls()).toBe(5);
   });
 });
 

@@ -108,6 +108,8 @@ export async function ask<T>(
     /** The raw bytes of a part: fetch sets the Content-Length from the blob. */
     raw?: Blob;
     limitMs?: number;
+    /** A call that must outlive the page (a decision held while the person leaves). */
+    keepalive?: boolean;
   },
 ): Promise<T> {
   let reply: Response;
@@ -121,6 +123,7 @@ export async function ask<T>(
       // A redirect is Cloudflare sending the page to its sign-in. It is never followed.
       redirect: "manual",
       signal: limit.signal,
+      ...(send?.keepalive ? { keepalive: true } : {}),
       headers: {
         accept: "application/json",
         // A form sets its own content type, with the boundary.
@@ -362,8 +365,12 @@ export const api = {
     if (which.limit !== undefined) q.set("limit", String(which.limit));
     return ask(queueReply, `/queue?${q}`);
   },
-  decide: (id: string, body: z.input<typeof decideBody>) =>
-    ask(decideReply, `/queue/${anId(id)}/decide`, { method: "POST", body }),
+  decide: (id: string, body: z.input<typeof decideBody>, opts: { keepalive?: boolean } = {}) =>
+    ask(decideReply, `/queue/${anId(id)}/decide`, {
+      method: "POST",
+      body,
+      ...(opts.keepalive ? { keepalive: true } : {}),
+    }),
   clashGroup: async (slug: string, id: string) => {
     brainSlug(slug);
     return ask(clashGroupReply, `/brains/${slug}/clash-groups/${anId(id)}`);
@@ -373,11 +380,17 @@ export const api = {
     const q = after === undefined ? "" : `?after=${encodeURIComponent(after)}`;
     return ask(clashItemsReply, `/brains/${slug}/clash-groups/${anId(id)}/items${q}`);
   },
-  decideGroup: async (slug: string, id: string, body: z.input<typeof clashDecideBody>) => {
+  decideGroup: async (
+    slug: string,
+    id: string,
+    body: z.input<typeof clashDecideBody>,
+    opts: { keepalive?: boolean } = {},
+  ) => {
     brainSlug(slug);
     return ask(clashDecideReply, `/brains/${slug}/clash-groups/${anId(id)}/decide`, {
       method: "POST",
       body,
+      ...(opts.keepalive ? { keepalive: true } : {}),
     });
   },
   // Change sets and the file actions (B10): the Düzeltici's proposals, approve, dismiss, undo, Kaldır.

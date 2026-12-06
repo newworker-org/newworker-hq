@@ -20,6 +20,11 @@ const root = createRootRoute({ component: Gate, notFoundComponent: NotFound });
 const at = <const P extends string>(path: P, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => root, path, component });
 
+/** The open line of Bekleyen lives in the address too: ?is=<id of a line or a clash group>. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isOf = (search: Record<string, unknown>): string | undefined =>
+  typeof search.is === "string" && UUID.test(search.is) ? search.is : undefined;
+
 /** The filters of Bekleyen live in the address: ?tur=<kind>, and on /today ?beyin=<slug>. */
 const kindOf = (search: Record<string, unknown>): KindFilter | undefined =>
   KIND_FILTERS.find((k) => k !== "all" && k === search.tur);
@@ -31,9 +36,10 @@ const brainTab = createRoute({
   getParentRoute: () => root,
   path: "brains/$slug/$tab",
   component: BrainSoon,
-  validateSearch: (search: Record<string, unknown>): { tur?: KindFilter } => {
+  validateSearch: (search: Record<string, unknown>): { tur?: KindFilter; is?: string } => {
     const tur = kindOf(search);
-    return tur ? { tur } : {};
+    const is = isOf(search);
+    return { ...(tur ? { tur } : {}), ...(is ? { is } : {}) };
   },
 });
 
@@ -41,13 +47,16 @@ const today = createRoute({
   getParentRoute: () => root,
   path: "today",
   component: () => <Bekleyen />,
-  validateSearch: (search: Record<string, unknown>): { tur?: KindFilter; beyin?: string } => {
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { tur?: KindFilter; beyin?: string; is?: string } => {
     const tur = kindOf(search);
     const beyin =
       typeof search.beyin === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(search.beyin)
         ? search.beyin
         : undefined;
-    return { ...(tur ? { tur } : {}), ...(beyin ? { beyin } : {}) };
+    const is = isOf(search);
+    return { ...(tur ? { tur } : {}), ...(beyin ? { beyin } : {}), ...(is ? { is } : {}) };
   },
 });
 
