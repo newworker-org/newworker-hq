@@ -84,14 +84,22 @@ function sources(dir: string): string[] {
 }
 
 describe("a tip never promises a dead key", () => {
-  it("every keys of a <Tip> is a frame key, `,`, `/`, `Esc`, or the key of a verb that has a useVerb call", () => {
-    const files = sources(join(import.meta.dirname));
+  it("every literal keys of a tip or a header button in the app is a frame key, `,`, `/`, `Esc`, or the key of a verb that has a useVerb call", () => {
+    // All of apps/hq/src, not only the shell: the tips of ask/ and ui/ are the ones that went dead.
+    const files = sources(join(import.meta.dirname, ".."));
     const text = files.map((f) => readFileSync(f, "utf8")).join("\n");
     const handled = new Set([...text.matchAll(/useVerb\(\s*"([\w-]+)"/g)].map((m) => m[1]));
     const allowed = new Set<string>([",", "/", "Esc", ...FRAME_KEYS.map((k) => k.key)]);
     for (const v of VERBS) if (handled.has(v.id)) allowed.add(v.key);
-    const promised = [...text.matchAll(/<Tip\b[^>]*?\bkeys="([^"]+)"/g)].map((m) => m[1] as string);
-    expect(promised.length).toBeGreaterThan(0);
+    // Every literal keys="x" on any element (a pass-through prop is a literal where it is given).
+    const promised = [...text.matchAll(/\bkeys="([^"]+)"/g)].map((m) => m[1] as string);
+    // A <Tip keys={...}> that is not a literal hides its key from this scan: only the one known
+    // pass-through (the header button of the conversation) may do it.
+    const hidden = [...text.matchAll(/<Tip\b[^>]*?\bkeys=\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(hidden).toEqual(["keys"]);
+    // Pin the reach: if the scan shrinks back to one folder, these fail.
+    expect(promised).toEqual(expect.arrayContaining(["k", "c", "Esc", "/", ","]));
+    expect(handled.has("keep")).toBe(true);
     expect(promised.filter((k) => !allowed.has(k))).toEqual([]);
   });
 });
