@@ -22,6 +22,8 @@ routes:
   # A web search through the money wrapper (config/web-search.yaml). The same small model as "read" today, so nothing
   # changes in cost. The price of the search itself is claude.usd_per_search in that file, with its date.
   search: claude-haiku-5-5
+  # The Düzeltici's fix (contract PR 3). The model `check` names today, so nothing changes in cost; its own route lets a fix be routed and capped on its own.
+  fix: claude-haiku-5-5
   # Search by meaning. Runs on our own machine (infra/meaning/), not at the provider.
   meaning: bge-m3
 

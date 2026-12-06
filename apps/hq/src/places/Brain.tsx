@@ -57,7 +57,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
   const map = asked.data;
   const upload = useUpload(brain.slug);
   // Back in a Brain with a drop in hand: the panel shows again.
-  const [panel, setPanel] = useState(upload.items.length > 0);
+  const [panel, setPanel] = useState(upload.items.length > 0 || upload.planned !== null);
   const [over, setOver] = useState(false);
   const [stirring, setStirring] = useState(false);
   const queries = useQueryClient();
@@ -79,7 +79,7 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
     e.preventDefault();
     setOver(false);
     setPanel(true);
-    void fromDrop(e.dataTransfer).then((found) => upload.add(found.picked, found.hidden));
+    void fromDrop(e.dataTransfer).then((found) => upload.plan(found.picked, found.hidden));
   };
   useTitle(brain.kind === "own" ? "Harita" : brain.name);
   return (
@@ -121,7 +121,14 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             {upload.moving && <Alive className="live-blink ml-2" />}
           </button>
         )}
-        {panel && <EklePanel upload={upload} name={brain.name} onClose={() => setPanel(false)} />}
+        {panel && (
+          <EklePanel
+            upload={upload}
+            name={brain.name}
+            slug={brain.slug}
+            onClose={() => setPanel(false)}
+          />
+        )}
         {over && (
           <div
             data-drop=""
