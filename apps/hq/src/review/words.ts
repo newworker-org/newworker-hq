@@ -48,7 +48,10 @@ export const W = {
   pii: (n: number) => `${n.toLocaleString("tr-TR")} bölümde kişisel veri bulundu, gizli tutuluyor.`,
   liveNoWait: (n: number) => `${n.toLocaleString("tr-TR")} bilgi onay beklemeden Beyne girdi.`,
   lookAtFiles: "Tek tek bakmak için Dosyalar'da bir dosyayı aç.",
-  moreWaiting: (n: number) => `Bekleyen'de ${n.toLocaleString("tr-TR")} bilgi daha var`,
+  /** The drop's own number: facts of this drop that still wait for a decision and are not listed above. */
+  moreWaiting: (n: number) =>
+    `Bu yüklemeden ${n.toLocaleString("tr-TR")} bilgi daha onay bekliyor.`,
+  openWaiting: "Bekleyen'de aç",
   totalUpdates: (n: number) => `Toplam ${n.toLocaleString("tr-TR")} güncelleme.`,
   before: "Önce",
   after: "Sonra",
@@ -82,6 +85,23 @@ export const KINDS = [
   { key: "upload:seen", word: "Tekrar" },
   { key: "unread", word: "Okunamayan" },
 ] as const;
+
+/** The kind of a document in plain Turkish (a test holds this map to the contract's DOC_KINDS). */
+export const DOC_KIND_WORD: Record<string, string> = {
+  report: "Rapor",
+  web_page: "Web sayfası",
+  long_document: "Uzun belge",
+  meeting_note: "Toplantı notu",
+  transcript: "Görüşme dökümü",
+  offer: "Teklif",
+  invoice: "Fatura",
+  contract: "Sözleşme",
+  cv: "Özgeçmiş",
+  sheet: "Tablo",
+  structured: "Yapılandırılmış veri",
+  mail: "E-posta",
+  other: "Diğer",
+};
 
 /** The state of a file in one word (steps.ts has Geldi, Okundu, Ayrıldı, Anlaşıldı). */
 export const STATE_WORD: Record<string, string> = {

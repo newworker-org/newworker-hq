@@ -128,11 +128,24 @@ export function sentence(t: Tally): string {
   const parts: string[] = [];
   if (t.read > 0) parts.push(`${num(t.read)} okunacak (yaklaşık ${num(t.pages)} sayfa)`);
   if (t.seen > 0) parts.push(`${num(t.seen)} zaten Beyinde`);
-  if (t.unsupported > 0) parts.push(`${num(t.unsupported)} desteklenmeyen`);
+  if (t.unsupported > 0) parts.push(`${num(t.unsupported)} desteklenmeyen olabilir`);
   if (t.never > 0) parts.push(`${num(t.never)} yasak klasörde`);
   if (t.tooLarge > 0) parts.push(`${num(t.tooLarge)} çok büyük`);
   if (t.notOpened > 0) parts.push(`${num(t.notOpened)} açılamayan`);
   return `${num(t.total)} dosya, ${sizeWords(t.bytes)}: ${parts.join(", ")}.`;
+}
+
+/**
+ * The files the screen holds back by the rule of the brief (a forbidden folder, too large, not opened): they are
+ * not sent, so no drop counts them and the review will not list them. Null when there are none.
+ */
+export function heldBack(t: Tally): string | null {
+  const n = t.never + t.tooLarge + t.notOpened;
+  if (n === 0) return null;
+  const base = `${num(n)} dosya gönderilmeyecek ve incelemede görünmeyecek.`;
+  return t.unsupported > 0
+    ? `${base} Desteklenmeyen olabilir diyenler yine de gönderilir; Beyin karar verir.`
+    : base;
 }
 
 /** The ending a Turkish number takes after an apostrophe, in "%18'i": by how the number is said. */

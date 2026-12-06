@@ -216,7 +216,12 @@ export function EklePanel({
           onTakeOutFolder={upload.takeOutFolder}
         />
       )}
-      {items.length === 0 && !upload.planned && <LastDrops slug={slug} />}
+      {upload.nothing !== null && !upload.planned && (
+        <p role="status" className="border-t border-grey-2 px-3 py-2 text-[13px] text-grey-6">
+          {upload.nothing}
+        </p>
+      )}
+      {upload.lastBatch === null && !upload.planned && <LastDrops slug={slug} />}
       {items.length > 0 && !upload.planned && upload.lastBatch !== null && (
         <p className="border-t border-grey-2 px-3 py-2 text-[13px]">
           <ReviewLink slug={slug} batch={upload.lastBatch}>

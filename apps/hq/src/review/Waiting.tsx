@@ -14,18 +14,23 @@ import { rank, WAITING_MAX, type WaitRow } from "./rank.js";
 import { W } from "./words.js";
 
 const READ = 50;
+/** The least time between two re-reads of the lists while the drop runs. */
+export const waitingTiming = { readMs: 30_000 };
 
 export function Waiting({
   slug,
   madeAt,
   counts,
   batchKey,
+  running = false,
 }: {
   slug: string;
   madeAt: string;
   counts: Counts;
   /** The key of the batch query, read again after a decision. */
   batchKey: readonly unknown[];
+  /** The drop is still being read: the two lists are read again when the counts change. */
+  running?: boolean;
 }) {
   const queries = useQueryClient();
   const clash = useQuery(queueQuery({ brain: slug, kind: "clash", limit: READ }));
@@ -37,6 +42,44 @@ export function Waiting({
   const [notice, setNotice] = useState<string | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  // While the drop runs the page reads the two lists again when the counts of waiting facts or clashes change,
+  // at most once in 30 s. At rest it reads nothing by itself.
+  const watched = `${count(counts, "facts:proposed")}|${count(counts, "change:clash")}`;
+  const lastWatched = useRef(watched);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRead = useRef(0);
+  lastRead.current = Math.max(clash.dataUpdatedAt, approve.dataUpdatedAt);
+  const readAgain = useRef(() => {});
+  readAgain.current = () => {
+    void clash.refetch();
+    void approve.refetch();
+  };
+  useEffect(() => {
+    if (!running || lastWatched.current === watched) {
+      lastWatched.current = watched;
+      return;
+    }
+    lastWatched.current = watched;
+    if (pending.current !== null) return;
+    const wait = Math.max(0, waitingTiming.readMs - (Date.now() - lastRead.current));
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      readAgain.current();
+    }, wait);
+  }, [watched, running]);
+  useEffect(
+    () => () => {
+      if (pending.current !== null) clearTimeout(pending.current);
+    },
+    [],
+  );
+  // When the drop comes to rest its counts are final: one last read.
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) readAgain.current();
+    wasRunning.current = running;
+  }, [running]);
 
   const all = useMemo(
     () => rank(clash.data?.items ?? [], approve.data?.items ?? [], madeAt),
@@ -96,7 +139,6 @@ export function Waiting({
     0,
   );
   const rest = Math.max(0, count(counts, "facts:proposed") - facts);
-  const hasClash = live.some((r) => r.type === "group" || r.line.kind === "clash");
   const total = rows.length;
   const opened = pinned ?? hot;
   const heading =
@@ -184,14 +226,14 @@ export function Waiting({
         </ul>
       )}
       {rest > 0 && (
-        <p>
+        <p className="flex flex-wrap gap-x-2 text-grey-6">
+          <span>{W.moreWaiting(rest)}</span>
           <Link
             to="/brains/$slug/$tab"
             params={{ slug, tab: "today" }}
-            search={hasClash ? { tur: "clash" } : {}}
             className="text-paper underline hover:text-grey-6"
           >
-            {W.moreWaiting(rest)}
+            {W.openWaiting}
           </Link>
         </p>
       )}

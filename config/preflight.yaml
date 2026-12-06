@@ -48,16 +48,20 @@ not_read:
   - sqlite
 
 # Bytes in one page, by kind of file. Used when a file's own page count is not found (a PDF whose page tree is
-# hidden, a spreadsheet, a text file). A FIRST MEASURE for P1 to replace: made on 6 Dec 2026 from the files
-# that P0's generator writes (pnpm archive:make --size ci, services/record/tools/ornek_archive/), total bytes
-# over total pages for each kind: pdf_text 322,815 B over 75 pages, docx 12,512 over 5, pptx 2,982 over 2,
-# xlsx 17,274 over 7, txt, md, csv and html 5,868 over 14. The numbers are rounded.
+# hidden, a spreadsheet, a text file). FIRST NUMBERS for P1 to replace.
+# pdf: 4300 was measured on 6 Dec 2026 from the PDFs that P0's generator writes (pnpm archive:make --size ci,
+# services/record/tools/ornek_archive/): 322,815 B over 75 pages.
+# text: 3000 is a page of plain text, about 3,000 characters (a typed page). It is NOT measured. The first
+# measure (450, from 5,868 B over 14 "pages") was wrong: the generator gives every small text file one page, so
+# that figure counted files, not pages, and made 78 MB of small text files 183,000 pages.
+# docx, pptx and xlsx: from 5, 2 and 7 generated files that also count one page each, so they share that doubt.
+# A Word or PowerPoint file says its pages itself (docProps/app.xml), so these are a last fallback.
 bytes_per_page:
   pdf: 4300
   docx: 2500
   pptx: 1500
   xlsx: 2500
-  text: 450
+  text: 3000
 
 # What a page costs in time and in dollars. NOT MEASURED: they stay null until P1 measures them on staging,
 # and while one is null the screen shows no line that needs it. Never fill them in by guessing.

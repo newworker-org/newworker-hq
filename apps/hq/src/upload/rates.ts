@@ -50,7 +50,7 @@ export const RATES: Rates = {
     "db",
     "sqlite",
   ],
-  bytes_per_page: { pdf: 4300, docx: 2500, pptx: 1500, xlsx: 2500, text: 450 },
+  bytes_per_page: { pdf: 4300, docx: 2500, pptx: 1500, xlsx: 2500, text: 3000 },
   seconds_per_page: { value: null, measured_on: null, source: null },
   usd_per_page: { value: null, measured_on: null, source: null },
   readers: 3,

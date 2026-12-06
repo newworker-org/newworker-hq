@@ -5,6 +5,7 @@ import {
   batchRead,
   claimSheet,
   clashGroupReply,
+  DOC_KINDS,
   decideReply,
   filesReply,
   queueLine,
@@ -12,9 +13,11 @@ import {
   recordSheet,
 } from "@hq/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { later, open, type Replies, signedIn } from "../test/open.js";
-import { SORTER_TITLES } from "./words.js";
+import { FAST_MS, GIVE_UP_MS, readEvery, SETTLED_FOR_MS, SLOW_MS } from "./Review.js";
+import { waitingTiming } from "./Waiting.js";
+import { DOC_KIND_WORD, SORTER_TITLES } from "./words.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const SLUG = "ornek-danismanlik";
@@ -217,10 +220,10 @@ describe("the review of a big drop that still runs", () => {
     const mine = ours(calls);
     expect(mine.slice(0, 3).sort()).toEqual([APPROVE, BATCH_CALL, CLASH].sort());
     expect(mine.findIndex((c) => c.includes("clash-groups"))).toBeGreaterThanOrEqual(3);
-    // the rest of the waiting facts is a link to Bugün
-    const more = await screen.findByRole("link", { name: /Bekleyen'de .* bilgi daha var/ });
-    expect(more.getAttribute("href")).toContain("/brains/ornek-danismanlik/today");
-    expect(more.getAttribute("href")).toContain("tur=clash");
+    // the rest of the waiting facts of this drop is said as its own count, with a plain link to Bekleyen
+    expect(await screen.findByText(/Bu yüklemeden .* bilgi daha onay bekliyor\./)).toBeTruthy();
+    const more = await screen.findByRole("link", { name: "Bekleyen'de aç" });
+    expect(more.getAttribute("href")).toBe("/brains/ornek-danismanlik/today");
     expect(screen.getByText(/Seni bekleyen: \d+\+?/)).toBeTruthy();
   });
 
@@ -308,6 +311,21 @@ describe("the states of the head", () => {
     expect(screen.getByText("6 Ara 2026")).toBeTruthy();
   });
 
+  it("a drop at rest with no frozen edition never shows Şimdiye kadar or the live mark", async () => {
+    open(
+      address,
+      withApi({
+        [BATCH_CALL]: [200, read(BIG, { settled: true, summary: summary(false) })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Son özet 14:32")).toBeTruthy();
+    expect(screen.queryByText("Şimdiye kadar")).toBeNull();
+    expect(screen.queryByText("Bitti")).toBeNull();
+    expect(document.querySelector(".live-blink")).toBeNull();
+  });
+
   it("the first minute: no summary yet, the counts and one line", async () => {
     open(
       address,
@@ -365,6 +383,140 @@ describe("the states of the head", () => {
       }),
     );
     expect(await screen.findByText("Seni bekleyen bir şey yok.")).toBeTruthy();
+  });
+});
+
+describe("when the page reads the drop again", () => {
+  const at = (settled: boolean, frozen: boolean) => ({ settled, summary: { frozen } });
+  it("every 3 s while it runs; at rest 3 s, then 30 s, then never; a frozen edition ends it", () => {
+    expect(readEvery(at(false, false), null)).toBe(FAST_MS);
+    expect(readEvery(at(true, false), 0)).toBe(FAST_MS);
+    expect(readEvery(at(true, false), SETTLED_FOR_MS)).toBe(SLOW_MS);
+    expect(readEvery(at(true, false), GIVE_UP_MS - 1)).toBe(SLOW_MS);
+    expect(readEvery(at(true, false), GIVE_UP_MS)).toBe(false);
+    expect(readEvery(at(true, true), 0)).toBe(false);
+    expect(readEvery({ settled: true, summary: null }, GIVE_UP_MS)).toBe(false);
+  });
+});
+
+describe("Seni bekleyen while the drop runs", () => {
+  afterEach(() => {
+    waitingTiming.readMs = 30_000;
+  });
+  const lists = (calls: { call: string }[]) => calls.filter((c) => c.call === CLASH).length;
+
+  it("reads the two lists again when the counts of waiting facts change, and not at rest", async () => {
+    waitingTiming.readMs = 0;
+    let reads = 0;
+    const { calls } = open(
+      address,
+      withApi({
+        [BATCH_CALL]: () => {
+          reads += 1;
+          return json(
+            200,
+            read({ ...BIG, "facts:proposed": reads === 1 ? 5 : 9 }, { summary: summary(false) }),
+          );
+        },
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    await screen.findByText("Şimdiye kadar");
+    expect(lists(calls)).toBe(1);
+    await waitFor(() => expect(lists(calls)).toBeGreaterThanOrEqual(2), { timeout: 6000 });
+  }, 10_000);
+
+  it("at rest the lists are read once", async () => {
+    waitingTiming.readMs = 0;
+    const { calls } = open(
+      address,
+      withApi({
+        [BATCH_CALL]: [200, read(BIG, { settled: true, summary: summary(true) })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    await screen.findByText("Bitti");
+    await new Promise((r) => setTimeout(r, 3600));
+    expect(lists(calls)).toBe(1);
+  }, 10_000);
+
+  it("names this drop's own count and links to Bekleyen with no filter", async () => {
+    const { clashes, singles } = bigQueue();
+    open(
+      address,
+      withApi({
+        [BATCH_CALL]: [200, read(BIG, { settled: true, summary: summary(true) })],
+        [CLASH]: [200, page([...clashes, ...singles], at(1))],
+        [APPROVE]: [200, page([])],
+        [`GET /api/brains/${SLUG}/clash-groups/${G}`]: [200, groupReply(300, clashes.slice(0, 10))],
+      }),
+    );
+    expect(await screen.findByText(/Bu yüklemeden .* bilgi daha onay bekliyor\./)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Bekleyen'de aç" });
+    expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/today`);
+  });
+});
+
+describe("the sentences behind Devamı", () => {
+  const proto = HTMLElement.prototype;
+  const saved = ["clientHeight", "scrollHeight", "offsetTop"].map(
+    (k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const,
+  );
+  afterEach(() => {
+    for (const [k, d] of saved) {
+      if (d) Object.defineProperty(proto, k, d);
+      else delete (proto as unknown as Record<string, unknown>)[k];
+    }
+  });
+
+  it("are out of the tab order and hidden from screen readers until Devamı is pressed", async () => {
+    Object.defineProperty(proto, "clientHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.tagName === "P" && this.className.includes("line-clamp") ? 60 : 0;
+      },
+    });
+    Object.defineProperty(proto, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.tagName === "P" && this.className.includes("line-clamp") ? 200 : 0;
+      },
+    });
+    Object.defineProperty(proto, "offsetTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        const i = this.dataset?.sentence;
+        return i === undefined ? 0 : Number(i) * 40;
+      },
+    });
+    const { user } = open(
+      address,
+      withApi({
+        [BATCH_CALL]: [200, read(BIG, { settled: true, summary: summary(true) })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    await screen.findByRole("button", { name: /depoları ve fiyat listeleri/ });
+    // the third sentence starts below the third line
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /İki fiyat listesi/ })).toBeNull(),
+    );
+    const hidden = screen.getByText("İki fiyat listesi birbiriyle çelişiyor.");
+    expect(hidden.getAttribute("tabindex")).toBe("-1");
+    expect(hidden.closest("[aria-hidden='true']")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Devamı" }));
+    const shown = await screen.findByRole("button", { name: /İki fiyat listesi/ });
+    expect(shown.getAttribute("tabindex")).toBeNull();
+  });
+});
+
+describe("the words of a document kind", () => {
+  it("every kind of the contract has Turkish words, and no more", () => {
+    expect(Object.keys(DOC_KIND_WORD).sort()).toEqual([...DOC_KINDS].sort());
+    for (const w of Object.values(DOC_KIND_WORD)) expect(w).not.toMatch(/_/);
   });
 });
 

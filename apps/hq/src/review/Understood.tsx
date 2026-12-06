@@ -36,12 +36,27 @@ export function Understood({ slug, summary }: { slug: string; summary: ReportVie
   const [all, setAll] = useState(false);
   const [over, setOver] = useState(false);
   const [opened, setOpened] = useState<number | null>(null);
+  // The sentences that start below the third line while the text is folded: out of the tab order and hidden
+  // from screen readers until "Devamı" opens them.
+  const [cut, setCut] = useState<ReadonlySet<number>>(new Set());
   const box = useRef<HTMLParagraphElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new summary is measured again
   useLayoutEffect(() => {
     const el = box.current;
-    if (el === null || all) return;
-    const measure = () => setOver(overflows(el));
+    if (el === null) return;
+    if (all) {
+      setCut((old) => (old.size === 0 ? old : new Set()));
+      return;
+    }
+    const measure = () => {
+      setOver(overflows(el));
+      const next = new Set<number>();
+      el.querySelectorAll<HTMLElement>("[data-sentence]").forEach((span) => {
+        if (el.clientHeight > 0 && span.offsetTop >= el.clientHeight)
+          next.add(Number(span.dataset.sentence));
+      });
+      setCut((old) => (old.size === next.size && [...next].every((i) => old.has(i)) ? old : next));
+    };
     measure();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     watch?.observe(el);
@@ -60,14 +75,19 @@ export function Understood({ slug, summary }: { slug: string; summary: ReportVie
       <h2 className="lbl text-grey-5">{W.understood}</h2>
       <p
         ref={box}
-        className={`max-w-[62ch] text-[15px] leading-[1.55] ${all ? "" : "line-clamp-3"}`}
+        className={`relative max-w-[62ch] text-[15px] leading-[1.55] ${all ? "" : "line-clamp-3"}`}
       >
         {lines.map((line, i) => (
-          <span key={`${line.claims.join("+")}${line.text}`}>
+          <span
+            key={`${line.claims.join("+")}${line.text}`}
+            data-sentence={i}
+            aria-hidden={!all && cut.has(i) ? true : undefined}
+          >
             {line.claims.length > 0 ? (
               <button
                 type="button"
                 aria-expanded={line.claims.length > 1 ? opened === i : undefined}
+                tabIndex={!all && cut.has(i) ? -1 : undefined}
                 title={W.facts(line.claims.length)}
                 className="cursor-pointer text-left underline decoration-grey-4 underline-offset-4 hover:decoration-paper"
                 onClick={() => pick(i, line)}

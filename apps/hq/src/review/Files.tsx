@@ -10,7 +10,7 @@ import { api, failureCode } from "../api/client.js";
 import { usePanel } from "../shell/panel.js";
 import { Failed, Loading } from "../ui/states.js";
 import { reasonWords } from "../upload/steps.js";
-import { STATE_WORD, W } from "./words.js";
+import { DOC_KIND_WORD, STATE_WORD, W } from "./words.js";
 
 type FileLine = z.infer<typeof fileLine>;
 type Filter = "all" | "waiting" | "problems";
@@ -94,7 +94,9 @@ export function Files({
                   <span className={f.needs_you ? "text-paper" : "text-grey-6"}>
                     {f.needs_you ? STATE_WORD.needs_you : (STATE_WORD[f.state] ?? f.state)}
                   </span>
-                  <span className="truncate text-grey-5">{f.doc_kind ?? ""}</span>
+                  <span className="truncate text-grey-5">
+                    {f.doc_kind ? (DOC_KIND_WORD[f.doc_kind] ?? "Diğer") : ""}
+                  </span>
                   <span className="num text-grey-5 desk:text-right">
                     {f.claims.toLocaleString("tr-TR")} bilgi
                   </span>

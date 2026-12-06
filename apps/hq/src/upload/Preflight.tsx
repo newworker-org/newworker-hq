@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { meQuery, monthQuery, useAsked } from "../api/queries.js";
 import { button } from "../ui/bits.js";
-import { estimate, folders, num, type PlanFile, sentence, tally } from "./preflight.js";
+import { estimate, folders, heldBack, num, type PlanFile, sentence, tally } from "./preflight.js";
 import type { PlanState } from "./queue.js";
 import { RATES, type Rates } from "./rates.js";
 
@@ -13,10 +13,10 @@ const PAGE = 50;
 const reasonWord: Record<PlanFile["verdict"], string> = {
   read: "okunacak",
   seen: "zaten Beyinde",
-  unsupported: "desteklenmeyen",
-  never: "yasak klasörde",
-  too_large: "çok büyük",
-  not_opened: "açılamayan",
+  unsupported: "desteklenmeyen olabilir",
+  never: "yasak klasörde, gönderilmez",
+  too_large: "çok büyük, gönderilmez",
+  not_opened: "açılamayan, gönderilmez",
 };
 
 function Estimates({ pages, rates }: { pages: number; rates: Rates }) {
@@ -43,11 +43,14 @@ function FileList({
   files: readonly PlanFile[];
   onTakeOut: (keys: string[], out: boolean) => void;
 }) {
-  const [shown, setShown] = useState(PAGE);
+  // 50 lines at a time: a list on screen never draws more than 50, however many files the pick holds.
+  const [from, setFrom] = useState(0);
+  const start = Math.min(from, Math.max(0, Math.floor((files.length - 1) / PAGE) * PAGE));
+  const end = Math.min(files.length, start + PAGE);
   return (
     <div>
       <ul aria-label="Dosya listesi" className="border-t border-grey-2">
-        {files.slice(0, shown).map((f) => (
+        {files.slice(start, end).map((f) => (
           <li
             key={f.key}
             className="flex items-baseline gap-2 border-b border-grey-2 py-1.5 first:border-t-0"
@@ -72,10 +75,28 @@ function FileList({
           </li>
         ))}
       </ul>
-      {files.length > shown && (
-        <button type="button" className={`${button()} mt-2`} onClick={() => setShown(shown + PAGE)}>
-          Daha fazla ({num(files.length - shown)})
-        </button>
+      {files.length > PAGE && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={`${button()} disabled:cursor-default disabled:text-grey-5`}
+            disabled={start === 0}
+            onClick={() => setFrom(Math.max(0, start - PAGE))}
+          >
+            Önceki {PAGE}
+          </button>
+          <span className="num text-grey-5">
+            {num(start + 1)}–{num(end)} / {num(files.length)}
+          </span>
+          <button
+            type="button"
+            className={`${button()} disabled:cursor-default disabled:text-grey-5`}
+            disabled={end >= files.length}
+            onClick={() => setFrom(start + PAGE)}
+          >
+            Sonraki {PAGE}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -116,6 +137,7 @@ export function Preflight({
           Hazırlanıyor: {num(plan.done)} / {num(plan.of)} dosya
         </p>
       )}
+      {ready && heldBack(t) !== null && <p className="leading-normal">{heldBack(t)}</p>}
       {ready && <Estimates pages={t.pages} rates={rates} />}
       {t.out > 0 && <p className="text-grey-5">{num(t.out)} dosya çıkarıldı.</p>}
       {plan.hidden > 0 && <p className="text-grey-5">{num(plan.hidden)} gizli dosya atlandı.</p>}

@@ -25,6 +25,23 @@ import { W } from "./words.js";
 export const FAST_MS = 3000;
 export const SLOW_MS = 30_000;
 export const SETTLED_FOR_MS = 10 * 60 * 1000;
+/** A drop at rest is read for this long to catch its last edition; then the page stops asking. */
+export const GIVE_UP_MS = 60 * 60 * 1000;
+
+/**
+ * How long until the page reads the drop again, or false for never. While the drop runs: every 3 s. At rest
+ * (`rested` is how long it has been at rest): every 3 s for 10 minutes, every 30 s until an hour, then never.
+ * A frozen last edition ends it at once.
+ */
+export function readEvery(
+  data: { settled: boolean; summary: { frozen: boolean } | null },
+  rested: number | null,
+): number | false {
+  if (data.summary?.frozen) return false;
+  if (!data.settled || rested === null) return FAST_MS;
+  if (rested >= GIVE_UP_MS) return false;
+  return rested >= SETTLED_FOR_MS ? SLOW_MS : FAST_MS;
+}
 
 const two = (x: number) => String(x).padStart(2, "0");
 const clock = (iso: string) => {
@@ -46,13 +63,9 @@ export function Review() {
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
-      if (data.summary?.frozen) return false;
-      if (!data.settled) {
-        settledAt.current = null;
-        return FAST_MS;
-      }
-      settledAt.current ??= Date.now();
-      return Date.now() - settledAt.current >= SETTLED_FOR_MS ? SLOW_MS : FAST_MS;
+      if (!data.settled) settledAt.current = null;
+      else settledAt.current ??= Date.now();
+      return readEvery(data, settledAt.current === null ? null : Date.now() - settledAt.current);
     },
   });
   const data = read.data;
@@ -87,7 +100,8 @@ export function Review() {
   }
 
   const { counts, summary, settled } = data;
-  const running = !settled || (summary !== null && !summary.frozen);
+  // "Şimdiye kadar" and the live mark belong to a drop that is still being read, never to one at rest.
+  const running = !settled;
   const facts = n(counts, "facts");
   const key = batchQuery(slug, batch).queryKey;
   return (
@@ -128,9 +142,11 @@ export function Review() {
                 <span className="text-paper">{W.soFar}</span>
                 {summary && <span className="num">{W.lastSummary(clock(summary.written_at))}</span>}
               </>
-            ) : (
+            ) : summary?.frozen ? (
               <span className="text-paper">{W.done}</span>
-            )}
+            ) : summary ? (
+              <span className="num">{W.lastSummary(clock(summary.written_at))}</span>
+            ) : null}
             <span className="num text-grey-5">{dayOf(data.batch.made_at)}</span>
           </p>
         </div>
@@ -154,7 +170,13 @@ export function Review() {
         {tab === "ozet" ? (
           <div className="grid gap-gutter">
             <Added slug={slug} counts={counts} />
-            <Waiting slug={slug} madeAt={data.batch.made_at} counts={counts} batchKey={key} />
+            <Waiting
+              slug={slug}
+              madeAt={data.batch.made_at}
+              counts={counts}
+              batchKey={key}
+              running={running}
+            />
             <Changes slug={slug} summary={summary} counts={counts} />
             <Spot slug={slug} madeAt={data.batch.made_at} counts={counts} batchKey={key} />
           </div>

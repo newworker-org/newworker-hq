@@ -70,8 +70,10 @@ export function useUpload(slug: string) {
       (folder: string, out: boolean) => store.takeOutFolder(slug, folder, out),
       [store, slug],
     ),
-    /** The drop that was started last: its id, for the link to its review. */
-    lastBatch: items.length > 0 ? (items[items.length - 1] as Item).batch : null,
+    /** The last drop the Brain made a row for: its id, for the link to its review. Null when none was made. */
+    lastBatch: all.made[slug] ?? null,
+    /** Why the last start sent nothing (no drop was made), or null. */
+    nothing: all.nothing[slug] ?? null,
     retry: store.retry,
     retryAll: useCallback(() => store.retryAll(slug), [store, slug]),
     refresh: store.refresh,

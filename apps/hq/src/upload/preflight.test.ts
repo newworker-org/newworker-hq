@@ -12,6 +12,7 @@ import {
   accusative,
   estimate,
   folders,
+  heldBack,
   type PlanFile,
   sentence,
   sizeWords,
@@ -128,6 +129,40 @@ const file = (n: number, rest: Partial<PlanFile> = {}): PlanFile => ({
   ...rest,
 });
 
+describe("the page estimate of small text files", () => {
+  it("78,4 MB over 1,150 small text files is about 26,000 pages, not 183,000", () => {
+    const files: PlanFile[] = [];
+    for (let i = 0; i < 1150; i++)
+      files.push(
+        file(i, {
+          name: `Örnek ${i}.txt`,
+          pages: null,
+          bytes: Math.round((78.4 * 1024 * 1024) / 1150),
+        }),
+      );
+    const t = tally(files);
+    expect(t.pages).toBeGreaterThan(20_000);
+    expect(t.pages).toBeLessThan(30_000);
+    expect(t.pages).toBe(1150 * Math.ceil(Math.round((78.4 * 1024 * 1024) / 1150) / 3000));
+  });
+  it("a one-line text file is one page, and a 1 MB table is hundreds of pages, not thousands", () => {
+    expect(tally([file(1, { name: "Örnek a.txt", pages: null, bytes: 40 })]).pages).toBe(1);
+    expect(
+      tally([file(2, { name: "Örnek b.csv", pages: null, bytes: 1024 * 1024 })]).pages,
+    ).toBeLessThan(400);
+  });
+});
+
+describe("the held-back sentence", () => {
+  it("names the files that will not be sent, and is null when none are held back", () => {
+    expect(heldBack(tally([file(1)]))).toBeNull();
+    const t = tally([file(1, { verdict: "never" }), file(2, { verdict: "unsupported" })]);
+    expect(heldBack(t)).toMatch(
+      /^1 dosya gönderilmeyecek ve incelemede görünmeyecek\. Desteklenmeyen olabilir/,
+    );
+  });
+});
+
 describe("the plan's sentence", () => {
   it("1,240 files with 52 seen, 6 unknown, 2 under exam/ and 1 over 2 GB", () => {
     const files: PlanFile[] = [];
@@ -140,7 +175,7 @@ describe("the plan's sentence", () => {
     const t = tally(files);
     expect(t.read).toBe(1179);
     expect(sentence(t)).toMatch(
-      /^1\.240 dosya, [\d,.]+ [MG]B: 1\.179 okunacak \(yaklaşık 47\.160 sayfa\), 52 zaten Beyinde, 6 desteklenmeyen, 2 yasak klasörde, 1 çok büyük\.$/,
+      /^1\.240 dosya, [\d,.]+ [MG]B: 1\.179 okunacak \(yaklaşık 47\.160 sayfa\), 52 zaten Beyinde, 6 desteklenmeyen olabilir, 2 yasak klasörde, 1 çok büyük\.$/,
     );
   });
 

@@ -160,6 +160,10 @@ export type Snapshot = {
   counts: Record<string, Record<string, number>>;
   /** The drop each Brain is preparing: nothing of it is sent until the person starts it. */
   plans: Record<string, PlanState>;
+  /** The last drop of each Brain whose row the Brain made (its review exists), by slug. */
+  made: Record<string, string>;
+  /** Why the last start sent nothing, by slug: no drop was made. */
+  nothing: Record<string, string>;
 };
 
 /** A drop before it is sent. `files` is shared and changes in place; `rev` says when. */
@@ -195,6 +199,16 @@ type Entry = {
   refused?: { why: Why; detail?: string };
 };
 
+/** Why a start sent nothing, in plain words. */
+function nothingWords(files: readonly PlanFile[]): string {
+  const left = files.filter((f) => !f.out);
+  if (left.length === 0)
+    return "Hiçbir dosya gönderilmedi: hepsini çıkardın. Bir yükleme yapılmadı.";
+  if (left.every((f) => f.verdict === "seen"))
+    return "Hiçbir dosya gönderilmedi: hepsi zaten Beyinde. Yeni bir yükleme yapılmadı.";
+  return "Hiçbir dosya gönderilmedi: kalanlar zaten Beyinde ya da ekranda geri çevrildi. Yeni bir yükleme yapılmadı.";
+}
+
 export function createUploadStore(options: Options = {}) {
   let opt = { pollMs: POLL_MS, backoffMs: BACKOFF_MS, slowMs: SLOW_MS, ...options };
   let items: Item[] = [];
@@ -202,6 +216,11 @@ export function createUploadStore(options: Options = {}) {
   let stalled = false;
   let counts: Record<string, Record<string, number>> = {};
   let plans: Record<string, PlanState> = {};
+  let made: Record<string, string> = {};
+  let nothing: Record<string, string> = {};
+  /** Picks of a Brain whose ZIPs are still being opened: the plan is not ready while there is one. */
+  const opening = new Map<string, number>();
+  const isOpening = (slug: string) => (opening.get(slug) ?? 0) > 0;
   let changedAt = Date.now();
   let counter = 0;
   let inflight = 0;
@@ -209,13 +228,22 @@ export function createUploadStore(options: Options = {}) {
   const runtime = new Map<string, Runtime>();
   const batches = new Map<string, Promise<boolean>>();
   const listeners = new Set<() => void>();
-  let snapshot: Snapshot = { items, hidden, stalled, anyMoving: false, counts, plans };
+  let snapshot: Snapshot = {
+    items,
+    hidden,
+    stalled,
+    anyMoving: false,
+    counts,
+    plans,
+    made,
+    nothing,
+  };
   const partBytes = () => opt.partBytes ?? UPLOAD_PART_BYTES;
   const oneCall_ = () => opt.oneCallBytes ?? MAX_UPLOAD_BYTES;
 
   const anyMoving = () => !stalled && items.some(moving);
   const emit = () => {
-    snapshot = { items, hidden, stalled, anyMoving: anyMoving(), counts, plans };
+    snapshot = { items, hidden, stalled, anyMoving: anyMoving(), counts, plans, made, nothing };
     for (const l of listeners) l();
     startPolling();
   };
@@ -248,7 +276,7 @@ export function createUploadStore(options: Options = {}) {
       id: undefined,
     });
   }
-  snapshot = { items, hidden, stalled, anyMoving: false, counts, plans };
+  snapshot = { items, hidden, stalled, anyMoving: false, counts, plans, made, nothing };
 
   // ---------- adding a drop ----------
   const toEntry = ({ file, path }: Picked): Entry => {
@@ -294,11 +322,21 @@ export function createUploadStore(options: Options = {}) {
         [slug]: { slug, files: [], rev: 0, step: "opening", done: 0, of: 0, hidden: 0 },
       };
     }
+    if (nothing[slug] !== undefined) {
+      const { [slug]: _gone, ...left } = nothing;
+      nothing = left;
+    }
     bump(slug, { step: "opening" });
     const skipped = { n: hiddenNow };
-    const entries = await expand(picked.map(toEntry), skipped);
+    opening.set(slug, (opening.get(slug) ?? 0) + 1);
+    let entries: Entry[];
+    try {
+      entries = await expand(picked.map(toEntry), skipped);
+    } finally {
+      opening.set(slug, (opening.get(slug) ?? 1) - 1);
+    }
     const current = plans[slug];
-    if (!current) return; // cancelled while the ZIPs were opened
+    if (!current) return; // the person said "Vazgeç" while the ZIPs were opened
     const stopped = saved();
     const taken = new Set<string>();
     for (const e of entries) {
@@ -341,6 +379,7 @@ export function createUploadStore(options: Options = {}) {
     // Everything picked carries on an upload a reload stopped: no preflight, the drop goes on.
     const all = plans[slug]?.files ?? [];
     if (
+      !isOpening(slug) &&
       all.length > 0 &&
       all.every((f) => f.verdict !== "read" || planRuntime.get(f.key)?.resume)
     ) {
@@ -426,6 +465,8 @@ export function createUploadStore(options: Options = {}) {
       void planLoop(slug);
       return;
     }
+    // Another pick is still opening: its files are not in the plan yet, so the plan is not ready.
+    if (isOpening(slug)) return;
     bump(slug, { step: "ready", done: current.of, of: current.of });
   }
 
@@ -436,7 +477,7 @@ export function createUploadStore(options: Options = {}) {
     const set = new Set(keys);
     for (const f of current.files) if (set.has(f.key)) f.out = out;
     bump(slug, {});
-    if (!out && wantsHash(slug)) {
+    if (!out && wantsHash(slug) && !isOpening(slug)) {
       bump(slug, { step: "hashing" });
       void planLoop(slug);
     }
@@ -466,7 +507,7 @@ export function createUploadStore(options: Options = {}) {
   /** One drop is one batch. A drop has no limit on its files. Make the drop's row with the estimate, then send. */
   function start(slug: string, hint?: string) {
     const current = plans[slug];
-    if (!current || current.step === "opening") return;
+    if (!current || current.step === "opening" || isOpening(slug)) return;
     const batch = crypto.randomUUID();
     changedAt = Date.now();
     stalled = false;
@@ -491,15 +532,11 @@ export function createUploadStore(options: Options = {}) {
         fresh.push({ ...base, phase: "seen" });
         continue;
       }
-      if (f.verdict !== "read") {
+      // A kind the screen thinks the reader cannot take is still sent: the service decides what it can read,
+      // and counts what it refuses (the review's Okunamayan). Only what the screen holds back by rule stays home.
+      if (f.verdict !== "read" && f.verdict !== "unsupported") {
         const why: Why =
-          f.verdict === "too_large"
-            ? "too_large"
-            : f.verdict === "never"
-              ? "never"
-              : f.verdict === "unsupported"
-                ? "unsupported"
-                : "not_opened";
+          f.verdict === "too_large" ? "too_large" : f.verdict === "never" ? "never" : "not_opened";
         fresh.push({ ...base, phase: "refused", why, ...(f.detail ? { detail: f.detail } : {}) });
         continue;
       }
@@ -525,7 +562,7 @@ export function createUploadStore(options: Options = {}) {
         item.code = "no_answer";
       }
       runtime.set(item.key, run);
-      pagesSum += pagesOfFile(f);
+      if (f.verdict === "read") pagesSum += pagesOfFile(f);
       fresh.push(item);
     }
     const rest = { ...plans };
@@ -556,7 +593,11 @@ export function createUploadStore(options: Options = {}) {
       batches.set(
         batch,
         api.makeBatch(slug, body).then(
-          () => true,
+          () => {
+            made = { ...made, [slug]: batch };
+            emit();
+            return true;
+          },
           (cause: unknown) => {
             const archived = failureCode(cause) === "brain_archived";
             for (const i of items.filter((x) => x.batch === batch && runtime.has(x.key))) {
@@ -572,6 +613,12 @@ export function createUploadStore(options: Options = {}) {
           },
         ),
       );
+    }
+    if (toSend.length === 0) {
+      nothing = { ...nothing, [slug]: nothingWords(current.files) };
+    } else if (nothing[slug] !== undefined) {
+      const { [slug]: _gone, ...left } = nothing;
+      nothing = left;
     }
     emit();
     void hashLoop();
@@ -1098,6 +1145,9 @@ export function createUploadStore(options: Options = {}) {
       hidden = {};
       counts = {};
       plans = {};
+      made = {};
+      nothing = {};
+      opening.clear();
       planRuntime.clear();
       stalled = false;
       runtime.clear();
