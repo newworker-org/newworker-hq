@@ -49,7 +49,11 @@ function Line({ step }: { step: LiveStep }) {
  * What the strip and the deck show. In a customer's Onlar view they are that customer's own: only the
  * steps of the Brain on screen, never another Brain's names or work.
  */
-function useShown(): { steps: readonly LiveStep[] | undefined; only: string | undefined } {
+function useShown(): {
+  steps: readonly LiveStep[] | undefined;
+  only: string | undefined;
+  scope: string | undefined;
+} {
   const { steps } = useLiveState();
   const path = useLocation({ select: (l) => l.pathname });
   const ownSlug = useQuery(meQuery).data?.own_brain?.slug;
@@ -60,13 +64,14 @@ function useShown(): { steps: readonly LiveStep[] | undefined; only: string | un
     () => ({
       steps: only === undefined ? steps : steps?.filter((s) => s.brain_slug === only),
       only,
+      scope: slug ?? undefined,
     }),
-    [steps, only],
+    [steps, only, slug],
   );
 }
 
 export function Strip() {
-  const { steps, only } = useShown();
+  const { steps, only, scope } = useShown();
   const { pin } = useKeyboard();
   const [mode, setMode] = useZone("deck");
   const pinned = mode === "pin";
@@ -76,7 +81,9 @@ export function Strip() {
   const { failed } = useLiveState();
   // A wait note is not a line of work: the newest line is the newest step that is not one.
   const newest = steps?.find((s) => !isWaitNote(s));
-  const { running, reason } = useWait(only);
+  // Inside a Brain the reason is that Brain's own; in the all-Brains view it is named once.
+  const wait = useWait(only, scope);
+  const { running, reason } = wait;
   const grown = pinned || pointed;
 
   // Esc lets go of a deck the pointer has grown. A deck kept Sabit is a choice that stays: Esc never
@@ -124,7 +131,7 @@ export function Strip() {
         } ${grown ? "h-[calc(8*var(--spacing-row)+1px)] border-t max-rail:h-auto" : "h-0"}`}
       >
         <div inert={!grown} className="h-full">
-          <Deck steps={steps ?? []} failed={failed} />
+          <Deck steps={steps ?? []} failed={failed} wait={wait} />
         </div>
       </div>
       <div
