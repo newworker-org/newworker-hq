@@ -279,7 +279,7 @@ describe("tally: counts kept by the database, at scale", () => {
         ])
       ).rows[0].s,
     );
-    // The erase right deletes it, and the bytes go back.
+    // A delete of the files (as the owner here; p474 of the seal probes runs it as the erase role) takes the bytes back.
     await owner(
       "delete from record where brain_id = $1 and title like 'Örnek %dosya' and batch_id is null",
       [brain],

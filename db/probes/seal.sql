@@ -2816,7 +2816,7 @@ select pg_temp.same('p464 a Brain starts with the switch off',
   'ornek-a:false ornek-b:false ornek-c:false');
 select pg_temp.must_work('p465 the access service sets it', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$update brain set hold_level3 = true where id = current_brain()$q$);
-select pg_temp.all_fail('p466 the record service and a share link cannot read it', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
+select pg_temp.all_fail('p466 the record service cannot read or set it', '42501', 'hq_ingest', '00000000-0000-0000-0000-00000000000a',
   array['select hold_level3 from brain', $q$update brain set hold_level3 = true$q$]);
 select pg_temp.must_fail('p467 a share link cannot read it', '42501', 'hq_share', '', 'select hold_level3 from brain', 'good-token');
 select pg_temp.same('p468 a step takes the reason held_back, and still refuses a word that is not in the list',
@@ -2847,7 +2847,7 @@ select pg_temp.same('p470 a record with a stored copy of 1,000 bytes adds 1,000 
 select pg_temp.same('p471 the other Brain is not touched',
   (select count(*)::text from tally_sum where brain_id = '00000000-0000-0000-0000-00000000000b' and key = 'storage:bytes' and n = 1000), '0');
 update record set bytes = 1500 where id = '00000000-0000-0000-0000-000000000731';
-select pg_temp.same('p472 a file that grows moves the count, and a copy that is set later is counted then',
+select pg_temp.same('p472 a file that grows moves the count',
   (select coalesce(sum(n), 0)::bigint - current_setting('probe.storage0')::bigint from tally_sum
     where brain_id = '00000000-0000-0000-0000-00000000000a' and batch_id is null and key = 'storage:bytes')::text, '1500');
 update record set storage_key = 'brains/ornek/raw/ornek-732' where id = '00000000-0000-0000-0000-000000000732';
