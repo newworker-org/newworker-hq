@@ -14,6 +14,7 @@ import { BUILT } from "../frame/built.js";
 import { Icon } from "./icons.js";
 import { type Pin, type PinKind, usePins } from "./pins.js";
 import { TEAMS } from "./teams.js";
+import { useWait } from "./wait.js";
 
 /** Pointer rest before it opens, and leave before it closes (ms). */
 export const REST_MS = 200;
@@ -52,11 +53,11 @@ export function usePinnedRail(): boolean {
   );
 }
 
-/** What a team holds, said in words for a screen reader: "Araştırma, 2 çalışıyor, 1 bekliyor". */
+/** What a team holds, said in words for a screen reader: "Araştırma, 2 açık iş, 1 bekliyor". */
 export function teamLabel(name: string, working: number | null, waits: number | null): string {
   if (working === null || waits === null) return name;
   if (working === 0 && waits === 0) return `${name}, boşta`;
-  return [name, working > 0 ? `${working} çalışıyor` : "", waits > 0 ? `${waits} bekliyor` : ""]
+  return [name, working > 0 ? `${working} açık iş` : "", waits > 0 ? `${waits} bekliyor` : ""]
     .filter(Boolean)
     .join(", ");
 }
@@ -79,6 +80,8 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   // What each team holds now. Until the teams route answers, the numbers are left out.
   const held = useQuery(teamsQuery).data?.teams;
   const { pins } = usePins();
+  // The yellow corner is a worker at work now: open tasks alone do not light it.
+  const { running } = useWait();
   const navigate = useNavigate();
   const shown = BUILT.teams ? TEAMS : [];
   const item =
@@ -105,7 +108,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
             >
               <span aria-hidden="true" data-team={team.mark} className={`${box} num font-medium`}>
                 {team.mark}
-                {working > 0 && (
+                {working > 0 && running && (
                   <i
                     data-working=""
                     className="absolute -top-px -right-px block size-[7px] bg-yellow"
@@ -124,7 +127,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
                     {working === 0 && waits === 0
                       ? "Boşta"
                       : [
-                          working > 0 ? `${working} çalışıyor` : "",
+                          working > 0 ? `${working} açık iş` : "",
                           waits > 0 ? `${waits} bekliyor` : "",
                         ]
                           .filter(Boolean)

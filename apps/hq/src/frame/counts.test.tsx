@@ -12,12 +12,19 @@ import { countParts } from "./Counts.js";
 const line = () => document.querySelector("[data-counts]")?.textContent;
 const f = (n: number) => n.toLocaleString("tr-TR");
 const total = sampleMap.total;
-const teams = {
-  teams: [
-    { key: "a", mark: "AR", name: "Araştırma", working: 1, waiting_for_person: 2, stopped: 0 },
-    { key: "b", mark: "SU", name: "Sunum", working: 0, waiting_for_person: 1, stopped: 0 },
-  ],
-};
+/** A queue reply of n items, from the invented ones. `next` set means more wait. */
+const queue = (n: number, next: string | null = null) => ({
+  items: Array.from({ length: n }, (_, i) => ({
+    id: `00000000-0000-4000-8000-0000000${String(i).padStart(5, "0")}`,
+    kind: "approve",
+    title: "Örnek madde",
+    state: "open",
+    created_at: "2026-11-27T10:00:00Z",
+    brain: null,
+    points_at: null,
+  })),
+  next,
+});
 
 describe("what the count readout is made of", () => {
   it("bilgi, bağ and boşluk come from the Map's totals, bekliyor from the teams, and nothing else is shown", () => {
@@ -35,31 +42,70 @@ describe("what the count readout is made of", () => {
     ).toEqual(["bilgi", "bağ", "boşluk"]);
   });
 
-  it("in newworker's scope: the three of our own Brain's Map and what teams hold for a person", async () => {
-    open("/", { ...signedIn, "GET /api/teams": [200, teams] });
+  it("on the Map of the newworker scope: our own Brain's three and the open items of every Brain", async () => {
+    const { calls } = open("/", { ...signedIn, "GET /api/queue?state=open": [200, queue(13)] });
     await headingIs("Örnek Şirket");
     await waitFor(() =>
       expect(line()).toBe(
-        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 3 bekliyor`,
+        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 13 bekliyor`,
       ),
     );
+    expect(calls.some((c) => c.call === "GET /api/queue?state=open")).toBe(true);
   });
 
-  it("until the teams route answers there is no bekliyor, and no money anywhere", async () => {
+  it("more than a page of open items says 50+", async () => {
+    open("/map", {
+      ...signedIn,
+      "GET /api/queue?state=open": [200, queue(50, "2026-11-27T10:00:00Z")],
+    });
+    await headingIs("Örnek Şirket");
+    await waitFor(() => expect(line()).toMatch(/50\+ bekliyor$/));
+  });
+
+  it("on the other pages of the newworker scope: no bilgi, bağ or boşluk, only bekliyor", async () => {
+    open("/brains", { ...signedIn, "GET /api/queue?state=open": [200, queue(13)] });
+    await headingIs("Beyinler");
+    await waitFor(() => expect(line()).toBe("13 bekliyor"));
+  });
+
+  it("on Bugün the heading says what waits, so the bar does not", async () => {
+    open("/today", { ...signedIn, "GET /api/queue?state=open": [200, queue(13)] });
+    await headingIs("Bugün");
+    await new Promise((done) => setTimeout(done, 200));
+    expect(line()).toBeUndefined();
+  });
+
+  it("a failed queue read leaves the bar whole: no bekliyor, no error text", async () => {
+    open("/", { ...signedIn, "GET /api/queue?state=open": [500, { error: "x" }] });
+    await headingIs("Örnek Şirket");
+    await waitFor(() =>
+      expect(line()).toBe(
+        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk`,
+      ),
+    );
+    expect(line()).not.toMatch(/bekliyor/);
+    expect(document.body.textContent).not.toMatch(/hata|alınamadı|error/i);
+  });
+
+  it("until the queue answers there is no bekliyor, and no money anywhere", async () => {
     open("/", signedIn);
     await headingIs("Örnek Şirket");
     await waitFor(() => expect(line()).toMatch(/boşluk$/));
     expect(line()).not.toMatch(/bekliyor|\$/);
   });
 
-  it("inside a Brain: the Brain's own three, and no bekliyor (no count of waits for one Brain yet)", async () => {
-    open("/brains/ornek-danismanlik", { ...signedIn, "GET /api/teams": [200, teams] });
+  it("inside a Brain: the Brain's own three, and the open items of that Brain asked with brain=<slug>", async () => {
+    const { calls } = open("/brains/ornek-danismanlik", {
+      ...signedIn,
+      "GET /api/queue?state=open&brain=ornek-danismanlik": [200, queue(4)],
+    });
     await headingIs(sample.brain.brain.name);
     await waitFor(() =>
       expect(line()).toBe(
-        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk`,
+        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 4 bekliyor`,
       ),
     );
+    expect(calls.some((c) => c.call === "GET /api/queue?state=open")).toBe(false);
   });
 
   it("in a customer's Brain Onlar counts without what is ours alone, and Biz counts all of it", async () => {
@@ -94,10 +140,9 @@ describe("what the count readout is made of", () => {
     }
   });
 
-  it("counts are the same text on every place of the scope", async () => {
+  it("a page that is not the Map shows no Map numbers", async () => {
     open("/live", signedIn);
     await headingIs("Geçmiş");
-    await waitFor(() => expect(screen.getByText("bilgi", { exact: false })).toBeTruthy());
-    expect(line()).toMatch(/^[\d.]+ bilgi/);
+    expect(line()).toBeUndefined();
   });
 });

@@ -35,13 +35,14 @@ describe("Brains", () => {
     ]);
     expect(table.queryByText(sample.own.name)).toBeNull();
     expect(table.queryByText("Örnek Arşiv")).toBeNull();
+    // Two things were one word: the table has no gap column, in the head or in the phone words.
+    expect(screen.getByRole("table").textContent).not.toMatch(/gaps?|boşluk/i);
     const row = table.getByRole("link", { name: "Örnek Enerji" }).closest("tr");
     expect(Array.from(row?.cells ?? [], (c) => c.textContent)).toEqual([
       "",
       "Örnek Enerji",
       "Energy",
       "17 bilgi",
-      "5 boşluk",
       "Pzt 30 Kas",
     ]);
   });
@@ -152,6 +153,7 @@ describe("one Brain", () => {
     expect(calls.map((c) => c.call).sort()).toEqual([
       "GET /api/live",
       "GET /api/me",
+      "GET /api/queue?state=open",
       "GET /api/teams",
     ]);
   });

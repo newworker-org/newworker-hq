@@ -157,8 +157,12 @@ const groupReply = (openCount: number, items: unknown[] = []) =>
 const withApi = (replies: Replies = {}): Replies => ({ ...signedIn, ...replies });
 const address = `/brains/${SLUG}/uploads/${BATCH}`;
 const claimCall = (id: string) => `GET /api/brains/${SLUG}/claims/${id}`;
+// The bar's own count of open items (a queue read with no kind) is not the review's.
 const ours = (calls: { call: string }[]) =>
-  calls.filter((c) => /\/batches\/|\/queue|clash-groups/.test(c.call)).map((c) => c.call);
+  calls
+    .filter((c) => /\/batches\/|\/queue|clash-groups/.test(c.call))
+    .filter((c) => !/\/queue\?state=open(&brain=[^&]*)?$/.test(c.call))
+    .map((c) => c.call);
 
 const bigQueue = () => {
   const clashes = Array.from({ length: 50 }, (_, i) =>
