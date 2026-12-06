@@ -381,7 +381,7 @@ The thing sheet reads at most 200 live facts and the source sheet at most 10,000
 
 | Call | Success | Refusals |
 |---|---|---|
-| `POST privacy` with `{ hold_level3 }` (a boolean) | `200 { hold_level3 }`: sets the Brain's switch (`brain.hold_level3`) and writes one `audit` line, `brain.hold_level3`, with `{ on }` only. Setting what is already set writes the line again and answers `200` | `400 bad_request`. `404`. `409 brain_archived` |
+| `POST privacy` with `{ hold_level3 }` (a boolean) | `200 { hold_level3 }`: sets the Brain's switch (`brain.hold_level3`) and writes one `audit` line, `brain.hold_level3`, with `{ on }` only. Setting what is already set writes the line again and answers `200` | `400 bad_request`. `403 not_allowed` (only a person of level 4 may set it; turning it off sends level 3 text to a provider again). `404`. `409 brain_archived` |
 
 `BrainCard` gains `hold_level3` (optional, sent by the switch's job). The rules the switch sets are in `events.md`, "Personal data and the model". A step it skips has the reason `held_back`.
 
