@@ -33,6 +33,8 @@ export const RECORD_SHEET_PASSAGES = 10_000;
 type ThingSheetReply = z.infer<typeof thingShape>;
 type ClaimSheetReply = z.infer<typeof claimShape>;
 
+type ClaimPii = NonNullable<NonNullable<ClaimSheetReply["claim"]["passage"]>["pii"]>;
+
 type Brain = { id: string; state: string };
 
 async function brainOf(tx: Tx, slug: string): Promise<Brain | null> {
@@ -171,6 +173,9 @@ type ClaimRow = {
   body: string;
   state: ClaimSheetReply["claim"]["state"];
   trust: ClaimSheetReply["claim"]["trust"];
+  origin: NonNullable<ClaimSheetReply["claim"]["origin"]>;
+  replaces_id: string | null;
+  about_id: string | null;
   section_code: string;
   true_from: string | null;
   true_to: string | null;
@@ -194,7 +199,8 @@ export async function claimSheet(
   return inBrain(tx, brain.id, async () => {
     const v = await viewOf(tx, brain.id, view);
     const rows = await tx.query<ClaimRow>(
-      `select c.id::text, c.kind, c.short, c.body, c.state, c.trust, c.section_code,
+      `select c.id::text, c.kind, c.short, c.body, c.state, c.trust, c.origin,
+              c.replaces::text as replaces_id, c.about_id::text as about_id, c.section_code,
               to_char(c.true_from, 'YYYY-MM-DD') as true_from,
               to_char(c.true_to, 'YYYY-MM-DD') as true_to,
               c.quote, c.check_verdict, c.record_id::text, c.passage_id::text
@@ -209,6 +215,45 @@ export async function claimSheet(
       "select count(*)::int as n from mark where brain_id = $1 and claim_id = $2",
       [brain.id, id],
     );
+
+    // The older fact this one stands in for, only when the asker may open it.
+    const older = c.replaces_id
+      ? ((
+          await tx.query<{ id: string }>(
+            `select c.id::text from claim c
+              where c.brain_id = $1 and c.id = $2 and ${CLAIM_SEEN("$3", "$4")}`,
+            [brain.id, c.replaces_id, v.level, v.sections],
+          )
+        )[0] ?? null)
+      : null;
+    // The newest fact that replaced this one (index claim_replaced_by), only when the asker may open it.
+    const newer =
+      (
+        await tx.query<{ id: string }>(
+          `select c.id::text from claim c
+            where c.brain_id = $1 and c.replaces = $2 and ${CLAIM_SEEN("$3", "$4")}
+            order by c.created_at desc, c.id desc limit 1`,
+          [brain.id, id, v.level, v.sections],
+        )
+      )[0] ?? null;
+    // The thing it is about, by the rule of the thing sheet.
+    const aboutRow = c.about_id
+      ? ((
+          await tx.query<{
+            id: string;
+            name: string;
+            sensitivity: number;
+            section_code: string;
+            kind: string;
+          }>(
+            `select t.id::text, t.name, t.sensitivity::int, t.section_code, t.kind
+               from thing t where t.brain_id = $1 and t.id = $2`,
+            [brain.id, c.about_id],
+          )
+        )[0] ?? null)
+      : null;
+    const about =
+      aboutRow && thingSeen(aboutRow, v) ? { id: aboutRow.id, name: aboutRow.name } : null;
 
     const source = c.record_id
       ? ((
@@ -229,8 +274,9 @@ export async function claimSheet(
               page_last: number | null;
               body: string;
               context: string | null;
+              pii: ClaimPii | null;
             }>(
-              `select p.id::text, p.page, p.page_last, p.body, p.context
+              `select p.id::text, p.page, p.page_last, p.body, p.context, p.pii
                  from passage p
                  join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
                 where p.brain_id = $1 and p.id = $2 and ${PASSAGE_SEEN}`,
@@ -239,11 +285,17 @@ export async function claimSheet(
           )[0] ?? null)
         : null;
 
-    const { record_id: _r, passage_id: _p, ...claim } = c;
+    const { record_id: _r, passage_id: _p, replaces_id: _rp, about_id: _a, ...claim } = c;
+    const shown = passage
+      ? (({ pii, ...rest }) => (pii && pii.length > 0 ? { ...rest, pii } : rest))(passage)
+      : null;
     return {
       claim: {
         ...claim,
-        passage,
+        replaces: older ? older.id : null,
+        replaced_by: newer ? newer.id : null,
+        about,
+        passage: shown,
         source: source as ClaimSheetReply["claim"]["source"],
         marks: marks[0]?.n ?? 0,
       },
@@ -286,12 +338,13 @@ export async function recordSheet(tx: Tx, slug: string, id: string, view: AskerV
       page: number | null;
       page_last: number | null;
       body: string;
+      pii: ClaimPii | null;
     }>(
-      `select page, page_last, body
-         from (select page, page_last, body,
+      `select page, page_last, body, pii
+         from (select page, page_last, body, pii,
                       sum(char_length(body)) over (order by page nulls last, start_char nulls last, id) as run,
                       ord
-                 from (select p.page, p.page_last, p.body, p.start_char, p.id,
+                 from (select p.page, p.page_last, p.body, p.pii, p.start_char, p.id,
                               row_number() over (order by p.page nulls last, p.start_char nulls last, p.id) as ord
                          from passage p
                          join record_seen s on s.brain_id = p.brain_id and s.record_id = p.record_id
@@ -302,15 +355,39 @@ export async function recordSheet(tx: Tx, slug: string, id: string, view: AskerV
         order by ord`,
       [brain.id, id, v.level, v.sections],
     );
-    const pages: { page: number | null; page_last: number | null; text: string }[] = [];
+    // Spans are offsets in code points (the record service counts Python string indexes), so a passage
+    // joined after others is shifted by the code-point length of what comes before it.
+    const pages: {
+      page: number | null;
+      page_last: number | null;
+      text: string;
+      pii?: ClaimPii;
+      at: number;
+    }[] = [];
     for (const p of passages) {
       const last = pages[pages.length - 1];
+      let page = last;
       if (last && last.page === p.page) {
         last.text += `\n\n${p.body}`;
+        last.at += 2;
         if (p.page_last !== null) last.page_last = Math.max(last.page_last ?? 0, p.page_last);
-      } else pages.push({ page: p.page, page_last: p.page_last, text: p.body });
+      } else {
+        page = { page: p.page, page_last: p.page_last, text: p.body, at: 0 };
+        pages.push(page);
+      }
+      if (page) {
+        if (p.pii && p.pii.length > 0) {
+          const shift = page.at;
+          page.pii = [
+            ...(page.pii ?? []),
+            ...p.pii.map((s) => ({ ...s, start: s.start + shift, end: s.end + shift })),
+          ];
+        }
+        page.at += Array.from(p.body).length;
+      }
     }
-    return { record: { ...record, claims, pages } };
+    const out = pages.map(({ at: _at, ...rest }) => rest);
+    return { record: { ...record, claims, pages: out } };
   });
 }
 

@@ -315,8 +315,8 @@ describe("the bilgi sheet and the fix by hand", () => {
     expect(within(panel).queryByRole("button", { name: "Kaydet" })).toBeNull();
     // the Brain's queries were asked for again (the thing sheet's key sits under ["brains", slug])
     expect(page.count(`${base}/claims/${FACT}`)).toBe(2);
-    // "eskisi" goes back to the old bilgi
-    await page.user.click(within(panel).getByRole("button", { name: "eskisi" }));
+    // "Önceki hâli" goes back to the old bilgi
+    await page.user.click(within(panel).getByRole("button", { name: "Önceki hâli" }));
     expect(await within(panel).findByText(BODY)).toBeTruthy();
   });
 
@@ -665,6 +665,116 @@ describe("the source sheet", () => {
     ]);
     await within(side()).findByText(big);
     expect(within(side()).queryByText(/kayıt daha uzun/)).toBeNull();
+  });
+});
+
+describe("who wrote the bilgi, what it replaced, and personal data", () => {
+  const PHONE_BODY = "😀 Arayın: 0555 000 00 00 lütfen.";
+  const withPii = claim({
+    passage: {
+      id: uuid(7002),
+      page: 2,
+      body: PHONE_BODY,
+      context: "Başka bir metin.",
+      pii: [{ kind: "phone", start: 10, end: 24 }],
+    },
+  });
+  const via = async (c: ReturnType<typeof claim>, more: Replies = {}) => {
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: [200, c],
+      [`${base}/records/${RECORD}`]: [200, record],
+      ...more,
+    });
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await within(side()).findByText(BODY);
+    return page;
+  };
+
+  it("marks the spans of a passage and says who may see them", async () => {
+    await via(withPii);
+    const mark = await within(side()).findByText("0555 000 00 00");
+    expect(mark.tagName).toBe("MARK");
+    expect(
+      within(side()).getByText("Kişisel veri içerir: yalnızca 3. düzey ve üstü görür."),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of personal data when the passage has no span", async () => {
+    await via(claim());
+    expect(within(side()).queryByText(/Kişisel veri/)).toBeNull();
+  });
+
+  it("says Elle düzeltildi from origin hand on a fresh read", async () => {
+    await via(claim({ origin: "hand", trust: "draft" }));
+    expect(within(side()).getByText("Elle düzeltildi")).toBeTruthy();
+    expect(within(side()).queryByText("Onaysız")).toBeNull();
+  });
+
+  it("opens the older bilgi, the newer one and the thing it is about", async () => {
+    const OLD = uuid(9003);
+    const NEWER = uuid(9004);
+    const page = await via(
+      claim({
+        origin: "hand",
+        replaces: OLD,
+        replaced_by: NEWER,
+        about: { id: kimya.id, name: "Örnek Kimya" },
+      }),
+      {
+        [`${base}/claims/${OLD}`]: [
+          200,
+          claim({ id: OLD, short: "Eski hali", body: "Eski metin." }),
+        ],
+        [`${base}/claims/${NEWER}`]: [
+          200,
+          claim({ id: NEWER, short: "Daha yeni", body: "Daha yeni metin." }),
+        ],
+      },
+    );
+    await page.user.click(within(side()).getByRole("button", { name: "Önceki hâli" }));
+    await within(side()).findByText("Eski metin.");
+    await page.user.click(within(side()).getByRole("button", { name: /^Geri/ }));
+    await within(side()).findByText(BODY);
+    await page.user.click(
+      within(side()).getByRole("button", { name: "Bu bilgi düzeltildi. Yeni hâli" }),
+    );
+    await within(side()).findByText("Daha yeni metin.");
+    expect(within(side()).getByRole("button", { name: "Konu: Örnek Kimya" })).toBeTruthy();
+  });
+
+  it("marks the spans on a source page and says the line once", async () => {
+    const withMarks = recordSheet.parse({
+      record: {
+        ...record.record,
+        pages: [
+          {
+            page: 1,
+            text: "Örnek e-posta: ornek@ornek.test.",
+            pii: [{ kind: "email", start: 15, end: 31 }],
+          },
+          { page: 2, text: "Örnek ikinci sayfa." },
+        ],
+      },
+    });
+    const page = await openThing({
+      [`${base}/things/${kimya.id}`]: [200, thing([{ ...ref(1), id: FACT }])],
+      [`${base}/claims/${FACT}`]: [200, claim()],
+      [`${base}/records/${RECORD}`]: [200, withMarks],
+    });
+    await page.user.click(await within(side()).findByRole("button", { name: /Örnek bilgi 1/ }));
+    await page.user.click(
+      await within(side()).findByRole("button", { name: /Örnek sözleşme\.pdf/ }),
+    );
+    const mark = await within(side()).findByText("ornek@ornek.test");
+    expect(mark.tagName).toBe("MARK");
+    expect(within(side()).getAllByText(/Kişisel veri içerir/)).toHaveLength(1);
+  });
+
+  it("never says personal data is hidden or masked", async () => {
+    await via(withPii);
+    const text = side().textContent ?? "";
+    expect(text).not.toMatch(/gizli|maskel/i);
   });
 });
 

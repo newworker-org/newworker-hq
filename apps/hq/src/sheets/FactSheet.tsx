@@ -39,11 +39,14 @@ export function FactSheet({
   }, [ready, fixing]);
   if (claim === undefined) return <Waiting asked={asked} />;
 
-  // A bilgi a person has just written by a fix is theirs, not "Onaysız". A later read cannot know it
-  // until contract need 2 (`origin` on the claim sheet); until then TRUST_WORD says it.
-  const trustWord = replaces !== undefined ? WORDS.edited : TRUST_WORD[claim.trust];
+  // A bilgi a person wrote by a fix is theirs, not "Onaysız": the read says it (`origin`), so a reload
+  // shows the same. `replaces` (the prop) covers the moment right after Kaydet.
+  const edited = claim.origin === "hand" || replaces !== undefined;
+  const trustWord = edited ? WORDS.edited : TRUST_WORD[claim.trust];
+  const older = claim.replaces ?? replaces ?? null;
   const state = STATE_WORD[claim.state];
   const { passage, source } = claim;
+  const spans = passage?.pii !== undefined && passage.pii.length > 0 ? passage.pii : undefined;
   const canFix = claim.state === "live" && !archived;
 
   return (
@@ -55,16 +58,39 @@ export function FactSheet({
           {trustWord}
         </span>
         {state !== undefined && <b className="font-medium text-paper">{state}</b>}
-        {replaces !== undefined && (
-          <>
-            <button
-              type="button"
-              onClick={() => panel.open("fact", { slug, id: replaces })}
-              className="cursor-pointer underline hover:text-paper"
-            >
-              {WORDS.old}
-            </button>
-          </>
+        {older !== null && (
+          <button
+            type="button"
+            onClick={() => panel.open("fact", { slug, id: older })}
+            className="cursor-pointer underline hover:text-paper"
+          >
+            {WORDS.old}
+          </button>
+        )}
+        {claim.replaced_by != null && (
+          <button
+            type="button"
+            onClick={() => panel.open("fact", { slug, id: claim.replaced_by as string })}
+            className="cursor-pointer underline hover:text-paper"
+          >
+            {WORDS.replacedBy}
+          </button>
+        )}
+        {claim.about != null && (
+          <button
+            type="button"
+            aria-label={`${WORDS.about}: ${claim.about.name}`}
+            onClick={() =>
+              panel.open("thing", {
+                slug,
+                id: (claim.about as { id: string }).id,
+                name: (claim.about as { name: string }).name,
+              })
+            }
+            className="cursor-pointer underline hover:text-paper"
+          >
+            {claim.about.name}
+          </button>
         )}
       </div>
 
@@ -123,10 +149,13 @@ export function FactSheet({
               <span className="num text-grey-5">{WORDS.page(passage.page, passage.page_last)}</span>
             )}
             <span className={label}>{WORDS.around}</span>
+            {/* The spans count into the body, so a passage with a span is shown by its body. */}
             <Cut
-              text={passage.context ?? passage.body}
+              text={spans === undefined ? (passage.context ?? passage.body) : passage.body}
+              spans={spans}
               className="text-name leading-normal text-grey-6"
             />
+            {spans !== undefined && <p className="text-num text-grey-5">{WORDS.personal}</p>}
           </div>
         )}
         {passage === null && (claim.quote === null || claim.quote === "") && (
