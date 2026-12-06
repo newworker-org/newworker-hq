@@ -324,3 +324,29 @@ export async function startFollowUps(
   }
   return round;
 }
+
+/**
+ * The oldest due task of these workers (the ones that call a model), or null: the task a "waiting" note is written on
+ * (src/work/loop.ts, waitNotes). Reads only; the task is not taken. Served by task_due.
+ */
+export async function dueModelTask(
+  tx: Tx,
+  workers: string[],
+): Promise<{ id: string; worker: string } | null> {
+  if (workers.length === 0) return null;
+  const rows = await tx.query<{ id: string; worker: string }>(
+    `select id::text, worker from task
+      where state = 'queued' and wake_at <= now() and worker = any($1::text[])
+      order by wake_at, id limit 1`,
+    [workers],
+  );
+  return rows[0] ?? null;
+}
+
+/** The worker of one task, or null when there is no such task. */
+export async function taskWorker(tx: Tx, id: string): Promise<string | null> {
+  const rows = await tx.query<{ worker: string }>("select worker from task where id = $1::uuid", [
+    id,
+  ]);
+  return rows[0]?.worker ?? null;
+}

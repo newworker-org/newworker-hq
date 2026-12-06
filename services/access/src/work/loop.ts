@@ -3,7 +3,7 @@
 // src/data/follow-ups.ts). The loop itself is src/work/run.ts, which runs this round first in
 // every tick. Nothing calls a tick on the live site's timer yet.
 
-import { UPLOAD_ABORT_DAYS } from "@hq/contracts";
+import { type ReasonCode, UPLOAD_ABORT_DAYS } from "@hq/contracts";
 import type { Data, FundRound } from "../data/index.js";
 import { findOwner, HEAD_CHARS, TAIL_CHARS } from "../load/owner.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
@@ -258,4 +258,76 @@ export async function reviewRound(deps: {
     );
   }
   return queued;
+}
+
+const waitLast = new WeakMap<object, Map<string, number>>();
+/** At most one waiting note for each reason in this many milliseconds. */
+export const WAIT_NOTE_MS = 300_000;
+
+/** What a person reads in the note's `error`: fixed English, no Brain words (events.md, "A step"). */
+const WAIT_WORDS = {
+  model_down: "waiting: no model key",
+  cap: "waiting: the run's cap is reached",
+  no_room: "waiting: the month has no room",
+} as const;
+
+/**
+ * Task A3A: the loop says why work waits. One note (kind "note", verb "skipped", state "skipped", the reason) on one task
+ * that waits for that reason, at most once for each reason in WAIT_NOTE_MS, so the live strip can say "Sırada" and why
+ * instead of a mark that blinks for good. For "model_down" and "cap" the task is the oldest due task of a worker that
+ * calls a model (`workers`); for "no_room" it is `task`, a follow-up the month has no room for. The task is not taken,
+ * not leased and not changed. No task: no note. Never throws: a failure is logged.
+ */
+export async function waitNotes(
+  deps: {
+    data: Pick<Data, "dueModelTask" | "taskWorker" | "writeStep">;
+    clock: Clock;
+    log: (line: string) => void;
+  },
+  input: { reason: keyof typeof WAIT_WORDS; workers: string[]; task?: string },
+): Promise<boolean> {
+  try {
+    const now = deps.clock.now();
+    const last = waitLast.get(deps.data) ?? new Map<string, number>();
+    waitLast.set(deps.data, last);
+    if (now.getTime() - (last.get(input.reason) ?? Number.NEGATIVE_INFINITY) < WAIT_NOTE_MS) {
+      return false;
+    }
+    let task: { id: string; worker: string } | null = null;
+    if (input.reason === "no_room") {
+      const worker = input.task ? await deps.data.taskWorker(input.task) : null;
+      task = input.task && worker ? { id: input.task, worker } : null;
+    } else {
+      task = await deps.data.dueModelTask(input.workers);
+    }
+    if (!task) return false;
+    last.set(input.reason, now.getTime());
+    await deps.data.writeStep({
+      taskId: task.id,
+      worker: task.worker,
+      workerVersion: null,
+      kind: "note",
+      verb: "skipped",
+      target: null,
+      state: "skipped",
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      tokensCacheRead: null,
+      tokensCacheWrite: null,
+      tokensCacheWrite1h: null,
+      costUsd: "0",
+      ms: null,
+      error: WAIT_WORDS[input.reason],
+      message: null,
+      at: now,
+      reason: input.reason satisfies ReasonCode,
+    });
+    return true;
+  } catch (cause) {
+    deps.log(
+      `waiting note failed, the next tick tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    return false;
+  }
 }
