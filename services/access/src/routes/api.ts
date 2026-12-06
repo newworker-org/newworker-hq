@@ -27,6 +27,7 @@ import {
   liveReply,
   MAX_FILE_BYTES,
   MAX_UPLOAD_BYTES,
+  mapQuery,
   mapReply,
   markBody,
   markReply,
@@ -302,7 +303,9 @@ export function apiRoutes(platform: Platform, data: Data) {
   // ---------- Phase 3: the Map and the frame (api.md; migration 0015) ----------
   api.get("/brains/:slug/map", async (c) => {
     const slug = slugOf(c);
-    const map = slug === null ? null : await data.brainMap(slug);
+    const query = mapQuery.safeParse(c.req.query());
+    if (!query.success) return c.json({ error: "bad_request" }, 400);
+    const map = slug === null ? null : await data.brainMap(slug, query.data.per_area);
     if (map === null) return notFound(c);
     return c.json(mapReply.parse(map));
   });

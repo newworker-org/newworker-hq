@@ -1,6 +1,6 @@
 // The two sides of a clash: the new bilgi beside the old one, each with when it was true, its file and
 // the file's date. Read with what the service gives today: the new fact's sheet and the files' sheets.
-// The older fact's own words wait for contract need 1 (`other_claim_ids` on a queue line).
+// The older fact is the first of the line's `other_claim_ids`.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -13,12 +13,8 @@ import { W } from "./words.js";
 
 export type FileRef = { id: string; title: string };
 
-/**
- * The older facts a clash line stands against, as ids. Contract need 1: the field is not in the contract's
- * parse yet, so today this is always []. When it lands the compare view fills with no other change.
- */
-export const olderIdsOf = (line: QueueLine): string[] =>
-  (line as QueueLine & { other_claim_ids?: string[] }).other_claim_ids ?? [];
+/** The older facts a clash line stands against, as ids. */
+export const olderIdsOf = (line: QueueLine): string[] => line.other_claim_ids ?? [];
 
 const claimIdOf = (line: QueueLine): string =>
   line.points_at?.type === "claim" ? line.points_at.id : "";

@@ -81,4 +81,58 @@ describe("summarise", () => {
     expect(stats.pairs / (stats.passes * placed.things.length)).toBeLessThan(64);
     expect(placed.dots.n).toBeLessThan(MAX_DOTS + 2000);
   }, 120_000);
+
+  it("builds the rest balls and their ties from the server's rest and rest_ties", () => {
+    const base = sampleMap;
+    const [s1, s2] = base.sections;
+    const t1 = base.things.find((t) => t.section_code === s1?.code);
+    const t2 = base.things.find((t) => t.section_code === s2?.code);
+    if (!s1 || !s2 || !t1 || !t2) throw new Error("the sample needs two areas with things");
+    const map = {
+      ...base,
+      sections: base.sections.map((s) =>
+        s.code === s1.code
+          ? { ...s, things: 9, rest: { things: 7, claims: 21 } }
+          : s.code === s2.code
+            ? { ...s, things: 5, rest: { things: 2, claims: 5 } }
+            : { ...s, things: 3, rest: { things: 0, claims: 0 } },
+      ),
+      ties: [],
+      rest_ties: [
+        { a: t1.id, section_code: s1.code, n: 2 },
+        { a: t1.id, section_code: s1.code, n: 1 },
+        { a: t2.id, section_code: s1.code, n: 4 },
+        { a: `rest:${s2.code}`, section_code: s1.code, n: 5 },
+        { a: `rest:${s1.code}`, section_code: s1.code, n: 6 },
+        // An end that has no ball (no such area) is dropped, not kept as a tie to nothing.
+        { a: t1.id, section_code: "NO_SUCH_AREA", n: 9 },
+        { a: "rest:NO_SUCH_AREA", section_code: s1.code, n: 8 },
+      ],
+    } as MapReply;
+    const out = summarise(map);
+    const balls = out.things.filter((t) => t.rest);
+    expect(balls).toHaveLength(2);
+    expect(balls.find((t) => t.section_code === s1.code)).toMatchObject({
+      id: `rest:${s1.code}`,
+      section_code: s1.code,
+      claims: 21,
+      rest: 7,
+      latest_at: null,
+    });
+    expect(out.things.filter((t) => t.section_code === s1.code).at(-1)?.id).toBe(`rest:${s1.code}`);
+    const n = (a: string, b: string) => out.ties.find((t) => t.a === a && t.b === b)?.n;
+    const [x, y] = [t1.id, `rest:${s1.code}`].sort() as [string, string];
+    expect(n(x, y)).toBe(3);
+    const [p, q] = [t2.id, `rest:${s1.code}`].sort() as [string, string];
+    expect(n(p, q)).toBe(4);
+    const [u, v] = [`rest:${s2.code}`, `rest:${s1.code}`].sort() as [string, string];
+    expect(n(u, v)).toBe(5);
+    expect(out.ties).toHaveLength(3);
+  });
+
+  it("without rest and rest_ties it sums as before", () => {
+    const map = bigBrain(2, 120);
+    expect("rest_ties" in map).toBe(false);
+    expect(summarise(map).things.length).toBe(2 * (HUBS_PER_AREA + 1));
+  });
 });
