@@ -16,7 +16,10 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "shared", include: ["test/**/*.test.ts", ...OWN_DATABASE.map((f) => `!${f}`)] },
+        test: {
+          name: "shared",
+          include: ["test/**/*.test.ts", ...OWN_DATABASE.map((f) => `!${f}`)],
+        },
       },
       {
         extends: true,
