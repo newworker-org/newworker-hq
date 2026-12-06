@@ -93,10 +93,21 @@ def test_a_file_over_the_size_limit_is_refused_before_it_is_read(
         file.truncate(50 * 1024 * 1024 + 1)  # one byte over the contract's 50 MB
     monkeypatch.setattr(Path, "open", lambda *a, **k: pytest.fail("the file was opened"))
     monkeypatch.setattr(Path, "read_bytes", lambda *a, **k: pytest.fail("the file was read"))
-    found = read_file(path)
+    found = read_file(path, limits=Limits(max_bytes=50 * 1024 * 1024))
     assert found.state == "skipped"
     assert found.reason == "too large: 50.0 MB, the limit is 50 MB"
     assert found.sha256 is None and found.bytes == 50 * 1024 * 1024 + 1
+
+
+def test_a_big_file_that_is_not_a_pdf_is_refused_and_a_pdf_is_not(tmp_path: Path) -> None:
+    """Only a PDF is read from the file. The other kinds are held whole in memory."""
+    limits = Limits(max_whole_bytes=64)
+    text = read(tmp_path, "büyük.txt", b"x" * 65, limits)
+    assert text.state == "skipped"
+    assert (text.reason or "").startswith("too large: ")
+    page = build_pdf([[Line("Örnek metin sayfası. " * 10)]])
+    assert len(page) > 64
+    assert read(tmp_path, "büyük.pdf", page, limits).state == "parsed"
 
 
 def test_a_file_at_the_size_limit_is_read(tmp_path: Path) -> None:

@@ -14,7 +14,7 @@ from . import detect as kinds
 from .ai_addressed import MAX_LINES, merge, scan, scan_html
 from .formats.html import decode_html, read_html
 from .formats.ooxml import Kind, Package
-from .formats.pdf import read_pdf
+from .formats.pdf import pdf_page_count, read_pdf
 from .formats.sheets import read_sheets
 from .formats.slides import read_slides
 from .formats.table import read_csv
@@ -22,7 +22,7 @@ from .formats.text import read_markdown, read_text
 from .formats.word import read_word
 from .lang import guess_lang
 from .passages import Draft, assemble
-from .result import Clock, DateBasis, Limits, Page, Passage, ReadResult, Skip, State
+from .result import Clock, DateBasis, Limits, Page, PageCount, Passage, ReadResult, Skip, State
 from .tidy import one_line
 
 _SNIFF = 8192
@@ -58,6 +58,48 @@ def _title(draft: Draft, file_name: str) -> str:
     return stem
 
 
+def _hash_of(path: Path) -> tuple[str, bytes, bytes]:
+    """The SHA-256 of a file, and its first and last 8 KB, in one pass."""
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        head = file.read(_SNIFF)
+        digest.update(head)
+        tail = head
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+            tail = (tail + chunk)[-_SNIFF:]
+    return digest.hexdigest(), head, tail
+
+
+def count_pages(
+    path: Path,
+    *,
+    mime: str | None = None,
+    name: str | None = None,
+    limits: Limits | None = None,
+) -> PageCount:
+    """The SHA-256 of a file, what kind it is and, for a PDF, the page count it states. Nothing
+    is read for text. Never raises: a file that is not a PDF this reader can open gives 0 pages,
+    and is then read whole, which says why it cannot be read."""
+    limits = limits or Limits()
+    size = 0
+    sha256: str | None = None
+    kind = kinds.UNKNOWN
+    pages = 0
+    try:
+        facts = path.stat()
+        size = facts.st_size
+        if not path.is_file() or size > limits.max_bytes or size == 0:
+            return PageCount(0, kind, None, size)
+        sha256, head, tail = _hash_of(path)
+        kind = kinds.detect(head, tail, name or path.name, mime)
+        if kind == kinds.PDF:
+            pages = pdf_page_count(path, limits)
+    except Exception:  # a count is a hint: whatever goes wrong, the whole read says why
+        pages = 0
+    return PageCount(pages, kind, sha256, size)
+
+
 def read_file(
     path: Path,
     *,
@@ -66,8 +108,13 @@ def read_file(
     limits: Limits | None = None,
     file_date: date | None = None,
     web: bool = False,
+    pages: tuple[int, int] | None = None,
 ) -> ReadResult:
     """Read one file. Never raises for a bad file: the result says `skipped` and why.
+
+    `pages` is a range of a long PDF, (first, last), 1-based and inclusive: only those pages
+    are read, numbered by their place in the whole file. The page count in the result is the
+    range's own. Only a PDF has ranges.
 
     `mime` is what the sender said the file is and `name` is its original file name. Both are
     hints. `name` also opens the context line when the file states no title of its own.
@@ -132,15 +179,7 @@ def read_file(
                 f"too large: {size / 1_048_576:.1f} MB, the limit is "
                 f"{limits.max_bytes / 1_048_576:g} MB"
             )
-        digest = hashlib.sha256()
-        with path.open("rb") as file:
-            head = file.read(_SNIFF)
-            digest.update(head)
-            tail = head
-            while chunk := file.read(1024 * 1024):
-                digest.update(chunk)
-                tail = (tail + chunk)[-_SNIFF:]
-        sha256 = digest.hexdigest()
+        sha256, head, tail = _hash_of(path)
         if size == 0:
             raise Skip("empty: the file has no content")
         kind = kinds.detect(head, tail, shown_name, mime)
@@ -153,6 +192,14 @@ def read_file(
             return result("needs_ocr", "a picture: its text needs text recognition (OCR)")
         if kind in _NOT_READ:
             raise Skip(f"a kind we do not read: {_NOT_READ[kind]}")
+        if kind != kinds.PDF and size > limits.max_whole_bytes:
+            # Only a PDF is read from the file. The rest is held whole in memory.
+            raise Skip(
+                f"too large: {size / 1_048_576:.1f} MB, the limit for this kind is "
+                f"{limits.max_whole_bytes / 1_048_576:g} MB"
+            )
+        if pages is not None and kind != kinds.PDF:
+            raise Skip("a kind we do not read in ranges: only a PDF")
 
         if kind in _OFFICE:
             # The gate: zip bombs, DTDs and parts too large for a library stop here.
@@ -175,7 +222,7 @@ def read_file(
                 ai.extend(found_ai)
             draft = read_html(raw_page, limits, clock, web)
         elif kind == kinds.PDF:
-            draft = read_pdf(path, limits, clock)
+            draft = read_pdf(path, limits, clock, pages)
         elif kind == kinds.CSV:
             draft = read_csv(path.read_bytes(), limits, clock)
         elif kind == kinds.MARKDOWN:

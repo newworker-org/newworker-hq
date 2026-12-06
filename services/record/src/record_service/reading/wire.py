@@ -61,6 +61,44 @@ class Reading:
         return self.text[passage.start_char : passage.end_char]
 
 
+@dataclass(frozen=True, slots=True)
+class Counted:
+    """The child's answer to a count: the pages a PDF states, and the hash and kind of the file."""
+
+    pages_count: int
+    mime: str
+    sha256: str | None
+    bytes: int
+
+
+def to_count_wire(found: Any) -> dict[str, Any]:
+    """In the child: the reader's PageCount as plain JSON values."""
+    return {
+        "pages_count": found.pages_count,
+        "mime": found.mime,
+        "sha256": found.sha256,
+        "bytes": found.bytes,
+    }
+
+
+def from_count_wire(raw: object) -> Counted:
+    """In the runner: checks the child's count."""
+    if not isinstance(raw, dict):
+        raise BadAnswer("the count is not an object")
+    data = cast(dict[str, object], raw)
+    sha = data.get("sha256")
+    if sha is not None and (
+        not isinstance(sha, str) or len(sha) != 64 or set(sha) - set("0123456789abcdef")
+    ):
+        raise BadAnswer("the SHA-256 is not 64 small hex letters")
+    return Counted(
+        pages_count=_int(data.get("pages_count"), "the page count"),
+        mime=_text(data.get("mime"), "the kind"),
+        sha256=sha,
+        bytes=_int(data.get("bytes"), "the size"),
+    )
+
+
 def to_wire(result: Any) -> dict[str, Any]:
     """In the child: the reader's ReadResult as plain JSON values."""
     return {
