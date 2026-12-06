@@ -10,7 +10,8 @@ import { check, readZip } from "./zip.js";
 const bytes = (text: string) => new TextEncoder().encode(text);
 const hex = (b: ArrayBuffer) =>
   Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
-const shaText = async (t: Uint8Array) => hex(await crypto.subtle.digest("SHA-256", t));
+const shaText = async (t: Uint8Array) =>
+  hex(await crypto.subtle.digest("SHA-256", t as BufferSource));
 
 const source = (zip: Blob, m: Awaited<ReturnType<typeof readZip>>[number]): Source =>
   m.method === 0
