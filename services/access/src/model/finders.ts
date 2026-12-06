@@ -26,14 +26,14 @@ export type Found = { kind: PiiKind; start: number; end: number };
 export const MAX_SPANS = 500;
 
 // Python's white space: the characters of `\s` in a str pattern, and of `str.isspace()`.
-const WS_CHARS =
+export const WS_CHARS =
   "\\t\\n\\x0b\\x0c\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const WS = `[${WS_CHARS}]`;
 const WS_LINE = `[${WS_CHARS.replace("\\n", "").replace("\\r", "")}]`;
 const WS_ALL = new RegExp(WS, "gu");
 const WS_ONE = new RegExp(`^${WS}$`, "u");
 /** Python's `"".join(text.split())`. */
-const compactOf = (text: string) => text.replace(WS_ALL, "");
+export const compactOf = (text: string) => text.replace(WS_ALL, "");
 
 const ALNUM = /[\p{L}\p{N}]/u;
 const isSpace = (c: string) => WS_ONE.test(c);

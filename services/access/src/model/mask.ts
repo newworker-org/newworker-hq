@@ -26,6 +26,11 @@
 // read as one text joined by line breaks, so a value wrapped across two blocks is still found
 // whole. Its placeholder stands in the block where it starts and the rest of it is cut from the
 // blocks it runs into; every block keeps its place, so citations by block index still hold.
+// A block that would then go out with no text (it lies wholly inside the value, or holds only the
+// value's tail) is never sent empty, because a provider refuses an empty text block: it gets a
+// stand-in, `[[<kind>-<n>+<m>]]`, the m-th piece of that value. The reply puts a stand-in back to
+// its own piece, and a placeholder followed by its own stand-ins (a citation of the blocks the
+// value runs across) to the value once, so the text comes back as it was.
 //
 // What is masked is every string a provider reads as text: the system prompt, message text, the
 // text and content of tool results, a text document, and every string inside a tool call we
@@ -33,7 +38,7 @@
 
 import type { PiiKind } from "@hq/contracts";
 import { PII_PLACEHOLDER, PII_PLACEHOLDER_MAX, piiPlaceholder } from "@hq/contracts";
-import { findIdentifiers } from "./finders.js";
+import { compactOf, findIdentifiers, WS_CHARS } from "./finders.js";
 import type { ModelReply, ModelRequest } from "./provider.js";
 
 /** More values of one kind in one call than there are placeholder numbers. */
@@ -152,14 +157,24 @@ function mapRequest(request: ModelRequest, fn: Fn): ModelRequest {
 /** The joint between two neighbouring texts when the finders read them as one. */
 const JOINT = "\n";
 
+const KINDS = PII_PLACEHOLDER.source.slice(
+  PII_PLACEHOLDER.source.indexOf("("),
+  PII_PLACEHOLDER.source.indexOf(")") + 1,
+);
+/** A stand-in: the m-th piece of the value of `[[<kind>-<n>]]`, for a block that held only it. */
+const STAND_IN = `\\[\\[${KINDS}-([1-9][0-9]{0,3})\\+([1-9][0-9]{0,3})\\]\\]`;
+const standIn = (placeholder: string, m: number) => `${placeholder.slice(0, -2)}+${m}]]`;
+
 export function maskRequest(request: ModelRequest): {
   request: ModelRequest;
   back: Map<string, string>;
 } {
   // First pass: the placeholders the text already holds, whose numbers are never used.
   const written = new Map<string, Set<number>>();
+  const writtenStandIns = new Set<string>();
   mapRequest(request, (texts) => {
     for (const text of texts) {
+      for (const m of text.matchAll(new RegExp(STAND_IN, "g"))) writtenStandIns.add(m[0]);
       for (const m of text.matchAll(new RegExp(PII_PLACEHOLDER))) {
         const kind = m[1] as string;
         const set = written.get(kind) ?? new Set<number>();
@@ -193,6 +208,26 @@ export function maskRequest(request: ModelRequest): {
     return placeholder;
   };
 
+  // The stand-ins of each placeholder: its pieces, each with its own number.
+  const piecesOf = new Map<string, Map<string, string>>(); // placeholder -> piece -> stand-in
+  const lastPiece = new Map<string, number>();
+  const standInFor = (placeholder: string, piece: string): string => {
+    const pieces = piecesOf.get(placeholder) ?? new Map<string, string>();
+    piecesOf.set(placeholder, pieces);
+    let made = pieces.get(piece);
+    if (made === undefined) {
+      let m = (lastPiece.get(placeholder) ?? 0) + 1;
+      while (writtenStandIns.has(standIn(placeholder, m))) m++;
+      lastPiece.set(placeholder, m);
+      if (m > PII_PLACEHOLDER_MAX)
+        throw new MaskFull(placeholder.slice(2).split("-")[0] as PiiKind);
+      made = standIn(placeholder, m);
+      pieces.set(piece, made);
+      back.set(made, piece);
+    }
+    return made;
+  };
+
   // The texts of one run are read joined by a line break. Each value found goes back as a
   // placeholder in the text where it starts; the rest of it is cut from the texts it runs into.
   const mask: Fn = (texts) => {
@@ -213,6 +248,10 @@ export function maskRequest(request: ModelRequest): {
     };
     const parts: string[][] = texts.map(() => []);
     const from = texts.map(() => 0); // how far each text is copied, in its own offsets
+    // The last value cut from each text that it does not start in, and where.
+    const tail: ({ placeholder: string; cutFrom: number; cutTo: number } | undefined)[] = texts.map(
+      () => undefined,
+    );
     for (const f of found) {
       const placeholder = placeholderFor(f.kind, joined.slice(f.start, f.end));
       const first = owner(f.start);
@@ -224,10 +263,21 @@ export function maskRequest(request: ModelRequest): {
         const cutTo = Math.max(0, Math.min(text.length, f.end - base));
         (parts[k] as string[]).push(text.slice(from[k], cutFrom));
         if (k === first) (parts[k] as string[]).push(placeholder);
+        else tail[k] = { placeholder, cutFrom, cutTo };
         from[k] = Math.max(from[k] as number, cutTo);
       }
     }
-    return texts.map((text, k) => (parts[k] as string[]).join("") + text.slice(from[k]));
+    return texts.map((text, k) => {
+      const out = (parts[k] as string[]).join("") + text.slice(from[k]);
+      const cut = tail[k];
+      // Nothing but white space is left: the block held only a piece of a value. A text that
+      // came blank is sent as it came.
+      if (cut === undefined || compactOf(out) !== "" || compactOf(text) === "") return out;
+      const piece = text.slice(cut.cutFrom, cut.cutTo);
+      return (
+        text.slice(0, cut.cutFrom) + standInFor(cut.placeholder, piece) + text.slice(cut.cutTo)
+      );
+    });
   };
 
   return { request: mapRequest(request, mask), back };
@@ -239,8 +289,21 @@ export function maskRequest(request: ModelRequest): {
  */
 export function unmaskReply(reply: ModelReply, back: Map<string, string>): ModelReply {
   if (back.size === 0) return structuredClone(reply);
+  // A placeholder followed by its own stand-ins is the value once; then each stand-in left is its
+  // piece, and each placeholder its value.
+  const run = new RegExp(
+    `(${PII_PLACEHOLDER.source})((?:[${WS_CHARS}]*\\[\\[\\2-\\3\\+[1-9][0-9]{0,3}\\]\\])+)`,
+    "g",
+  );
   const putAll = (text: string) =>
-    text.replace(new RegExp(PII_PLACEHOLDER), (whole) => back.get(whole) ?? whole);
+    text
+      .replace(run, (whole, placeholder: string, _k, _n, rest: string) =>
+        [...rest.matchAll(new RegExp(STAND_IN, "g"))].every((m) => back.has(m[0]))
+          ? placeholder
+          : whole,
+      )
+      .replace(new RegExp(STAND_IN, "g"), (whole) => back.get(whole) ?? whole)
+      .replace(new RegExp(PII_PLACEHOLDER), (whole) => back.get(whole) ?? whole);
   const out = structuredClone(reply) as unknown as Obj;
   if (Array.isArray(out.content)) {
     out.content = out.content.map((block) => {

@@ -236,6 +236,111 @@ describe("maskRequest: a value split across two neighbouring blocks", () => {
   });
 });
 
+describe("maskRequest: no block goes out empty", () => {
+  const T = (text: string) => ({ type: "text" as const, text });
+  const run = (...texts: string[]) => {
+    const { request, back } = maskRequest(
+      base({ messages: [{ role: "user", content: texts.map(T) }] }),
+    );
+    const out = ((request.messages[0]?.content ?? []) as { text?: string }[]).map(
+      (b) => b.text ?? "",
+    );
+    for (const text of out) expect(text.trim()).not.toBe("");
+    const json = JSON.stringify(request);
+    for (const group of ["0001", "2345", "6789", "0123"]) expect(json).not.toContain(group);
+    return { out, back };
+  };
+  // A reply that cites blocks `from` to `to` of what went out, joined as a provider may join them.
+  const cite = (out: string[], back: Map<string, string>, from: number, to: number, joint = "") => {
+    const answer = reply("m", {}, "Örnek.");
+    (answer.content[0] as unknown as { citations: Citation[] }).citations = [
+      { type: "search_result_location", cited_text: out.slice(from, to).join(joint) },
+    ];
+    const put = unmaskReply(answer, back);
+    return (put.content[0] as unknown as { citations: Citation[] }).citations[0]?.cited_text;
+  };
+  const fold = (t: string | undefined) => (t ?? "").replace(/\s+/gu, "");
+
+  it("three blocks, the middle one wholly inside the value", () => {
+    const texts = ["Hesap TR14 0000", "0001 2345", "6789 0123 45 son."];
+    const { out, back } = run(...texts);
+    expect(out).toEqual(["Hesap [[iban-1]]", "[[iban-1+1]]", " son."]);
+    expect(back.get("[[iban-1]]")).toBe("TR14 0000\n0001 2345\n6789 0123 45");
+    expect(back.get("[[iban-1+1]]")).toBe("0001 2345");
+    // A citation of all three comes back as the three were; of the middle alone, as it was.
+    for (const joint of ["", " ", "\n"]) {
+      expect(fold(cite(out, back, 0, 3, joint))).toBe(fold(texts.join("")));
+    }
+    expect(cite(out, back, 1, 2)).toBe("0001 2345");
+  });
+
+  it("two blocks, the second only the value's tail", () => {
+    const texts = ["Hesap TR14 0000 0001 2345", "6789 0123 45"];
+    const { out, back } = run(...texts);
+    expect(out).toEqual(["Hesap [[iban-1]]", "[[iban-1+1]]"]);
+    expect(back.get("[[iban-1+1]]")).toBe("6789 0123 45");
+    expect(fold(cite(out, back, 0, 2, "\n"))).toBe(fold(texts.join("")));
+    expect(cite(out, back, 1, 2)).toBe("6789 0123 45");
+  });
+
+  it("four blocks, two wholly inside and a tail, each its own piece", () => {
+    const texts = ["Hesap TR14", "0000 0001", "2345 6789", "0123 45"];
+    const { out, back } = run(...texts);
+    expect(out).toEqual(["Hesap [[iban-1]]", "[[iban-1+1]]", "[[iban-1+2]]", "[[iban-1+3]]"]);
+    expect(fold(cite(out, back, 0, 4, " "))).toBe(fold(texts.join("")));
+    expect(fold(cite(out, back, 2, 4, " "))).toBe(fold("2345 6789 0123 45"));
+  });
+
+  it("a tail with white space after it keeps the white space", () => {
+    const { out, back } = run("Hesap TR14 0000 0001 2345", "6789 0123 45 \t");
+    expect(out).toEqual(["Hesap [[iban-1]]", "[[iban-1+1]] \t"]);
+    expect(back.get("[[iban-1+1]]")).toBe("6789 0123 45");
+  });
+
+  it("leaves the layouts that had text left as they were", () => {
+    // Two blocks with text after the tail; at a block edge; a value whole in the second block.
+    expect(run("Hesap TR14 0000 0001 2345", "6789 0123 45 Örnek Ali.").out).toEqual([
+      "Hesap [[iban-1]]",
+      " Örnek Ali.",
+    ]);
+    expect(run("Hesap TR14 0000 0001 2345 6789 0123 45", "Örnek Ali.").out).toEqual([
+      "Hesap [[iban-1]]",
+      "Örnek Ali.",
+    ]);
+    expect(run("Hesap:", "TR14 0000 0001 2345 6789 0123 45").out).toEqual(["Hesap:", "[[iban-1]]"]);
+  });
+
+  it("a block between two others that is not text is not joined", () => {
+    const { request } = maskRequest(
+      base({
+        messages: [
+          {
+            role: "user",
+            content: [
+              T("Hesap TR14 0000 0001 2345"),
+              { type: "image", source: { type: "url", url: "https://ornek.example/a.png" } },
+              T("6789 0123 45"),
+            ],
+          },
+        ],
+      }),
+    );
+    const out = request.messages[0]?.content as { text?: string }[];
+    expect(out[0]?.text).toBe("Hesap TR14 0000 0001 2345");
+    expect(out[2]?.text).toBe("6789 0123 45");
+  });
+
+  it("skips a stand-in number the request already holds, and never puts that literal back", () => {
+    const { out, back } = run("Hesap TR14 0000 0001 2345", "6789 0123 45", "Not [[iban-1+1]].");
+    expect(out).toEqual(["Hesap [[iban-1]]", "[[iban-1+2]]", "Not [[iban-1+1]]."]);
+    expect(back.has("[[iban-1+1]]")).toBe(false);
+    const answer = reply("m", {}, "[[iban-1+1]] ve [[iban-1+2]]");
+    expect(unmaskReply(answer, back).content[0]).toMatchObject({
+      text: "[[iban-1+1]] ve 6789 0123 45",
+    });
+  });
+});
+
 describe("unmaskReply", () => {
   const answer = (): ModelReply => {
     const made = reply("m", {}, "Mail [[email-1]], kart [[card-1]], bilinmeyen [[phone-7]].");
