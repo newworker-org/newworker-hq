@@ -136,3 +136,18 @@ describe("the bar with the service behind it", () => {
     expect(bar().queryByRole("button", { name: /^Sıradaki|hazır/ })).toBeNull();
   });
 });
+
+describe("the public Brain's bar has one control for the phase dialog (M17)", () => {
+  it("Sıradaki is the one button with a dialog; Dış Beyin is plain text and opens nothing", async () => {
+    const { user } = open("/brains/ornek-tekstil", replies);
+    await headingIs("Örnek Tekstil");
+    const next = await screen.findByRole("button", { name: /^Sıradaki/ });
+    const openers = Array.from(document.querySelectorAll('[aria-haspopup="dialog"]'));
+    expect(openers).toEqual([next]);
+    const chip = screen.getByText("Dış Beyin");
+    expect(chip.closest("button")).toBeNull();
+    expect(chip.className).not.toMatch(/border|px-/);
+    await user.click(chip);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

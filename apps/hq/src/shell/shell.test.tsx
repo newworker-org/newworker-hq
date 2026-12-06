@@ -153,8 +153,6 @@ describe("the frame", () => {
     ["/brains", "Brains", "Brains · HQ", "Beyinler"],
     ["/brains/", "Brains", "Brains · HQ", "Beyinler"],
     ["/live", "Live", "Live · HQ", "Geçmiş"],
-    ["/teams", "Ekipler", "Ekipler · HQ", "Ekipler"],
-    ["/rules", "Kurallar", "Kurallar · HQ", "Kurallar"],
   ] as const;
 
   it.each(places)(
@@ -170,17 +168,15 @@ describe("the frame", () => {
         .getAllByRole("link")
         .filter((a) => a.getAttribute("aria-current") === "page");
       expect(marked.map((a) => a.textContent || a.getAttribute("aria-label"))).toContain(name);
-      // The mark leads home, and is the current place only on Home.
+      // The mark leads to Bugün, and is the current place only there.
       const mark = bar.getByRole("link", { name: "HQ, ana sayfa" });
-      expect(mark.getAttribute("aria-current") === "page").toBe(
-        address.startsWith("/?") || address === "/",
-      );
+      expect(mark.getAttribute("aria-current") === "page").toBe(address === "/today");
       expect(screen.getByRole("main")).toBeTruthy();
       expect(document.title).toBe(tab);
     },
   );
 
-  it("the bar's row of places is newworker's six, at 44 px; search and the person on the right", async () => {
+  it("the bar's row of places is newworker's four (Ekipler and Kurallar are not built), at 44 px; search and the person on the right", async () => {
     open("/brains");
     const banner = await screen.findByRole("banner");
     expect(banner.firstElementChild?.className).toContain("h-bar");
@@ -189,9 +185,7 @@ describe("the frame", () => {
       ["Bugün", "/today"],
       ["Beyinler", "/brains"],
       ["Harita", "/map"],
-      ["Ekipler", "/teams"],
       ["Geçmiş", "/live"],
-      ["Kurallar", "/rules"],
     ]);
     // No ask field, no Sor and no key button in the top bar: search (Git) and the account mark.
     expect(within(banner).queryByRole("textbox")).toBeNull();
@@ -203,10 +197,12 @@ describe("the frame", () => {
   it.each([
     ["/teams", "Ekipler"],
     ["/rules", "Kurallar"],
-  ])("%s is a quiet page until its set comes", async (address, name) => {
+  ])("%s answers a typed address, says so, and no tab leads to it", async (address, name) => {
     open(address);
     await headingIs(name);
     expect(screen.getByText(`${name} sonraki sette.`)).toBeTruthy();
+    const row = within(screen.getByRole("navigation", { name: "Yerler" }));
+    expect(row.queryByRole("link", { name })).toBeNull();
   });
 
   it.each(["/nowhere", "/BRAINS", "/live/extra"])(

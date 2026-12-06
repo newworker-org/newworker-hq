@@ -17,7 +17,7 @@ export type Verb = {
 export const VERBS: readonly Verb[] = [
   { id: "ask", name: "Sor", key: ",", group: "shared" },
   { id: "sources", name: "Kaynaklar", key: "s", group: "shared" },
-  { id: "keep", name: "Kaydet", key: "k", group: "shared" },
+  { id: "keep", name: "Sakla", key: "k", group: "shared" },
   { id: "copy", name: "Kopyala", key: "c", group: "shared" },
   { id: "flag", name: "Yanlış işaretle", key: "w", group: "shared" },
   { id: "fix", name: "Düzelt", key: "e", group: "shared" },
@@ -49,7 +49,7 @@ export const FRAME_KEYS = [
 
 /** `g` and then a letter goes to a place that exists today. Letters are the first of the name. (call) */
 export const PLACES = [
-  { id: "home", name: "Bugün", to: "/", key: "h" },
+  { id: "home", name: "Bugün", to: "/today", key: "h" },
   { id: "brains", name: "Beyinler", to: "/brains", key: "b" },
   { id: "live", name: "Geçmiş", to: "/live", key: "c" },
   { id: "ask", name: "Konuşma", to: "/ask", key: "s" },

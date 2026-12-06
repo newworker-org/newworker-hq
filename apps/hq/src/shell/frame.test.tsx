@@ -231,8 +231,8 @@ describe("Git", () => {
     const { user } = open("/live");
     await headingIs("Live");
     await openGit(user);
-    await user.type(field(), ">kayd");
-    expect(options()).toEqual(["KaydetEYLEMk"]);
+    await user.type(field(), ">sakl");
+    expect(options()).toEqual(["SaklaEYLEMk"]);
     await user.clear(field());
     await user.type(field(), ">");
     expect(options()).toHaveLength(7);
@@ -279,23 +279,21 @@ describe("Git", () => {
 });
 
 describe("the keys", () => {
-  it("? opens the key map: every verb and its key on one screen; Esc closes it", async () => {
+  it("? opens the key map: the frame keys, and no verb a screen has not taken; Esc closes it", async () => {
     const { user } = open("/brains");
     await headingIs("Brains");
     await user.keyboard("?");
     const map = await screen.findByRole("dialog", { name: "Tuşlar" });
     const text = map.textContent ?? "";
     for (const [name, key] of [
-      ["Sor", ","],
-      ["Kaynaklar", "s"],
-      ["Kaydet", "k"],
-      ["Yanlış işaretle", "w"],
-      ["Rapor hazırla", "Shift+r"],
-      ["Durdur", "."],
+      ["Tuşlar", "?"],
+      ["Git", "/"],
+      ["Bugün", "gh"],
     ]) {
       expect(text).toContain(`${name}${key}`);
     }
-    expect(within(map).getByText("DAHA")).toBeTruthy();
+    expect(text).not.toContain("Rapor hazırla");
+    expect(within(map).queryByText("DAHA")).toBeNull();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -330,10 +328,9 @@ describe("the keys", () => {
     await headingIs("Brains");
     await user.keyboard("gc");
     await headingIs("Live");
+    // Bugün is where g h goes (it said Bugün and went to the Map).
     await user.keyboard("gh");
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
-    );
+    await headingIs("Bugün");
     await user.keyboard("gb");
     await headingIs("Brains");
     // A letter with no place goes nowhere, and does not wait for the next key.
@@ -503,7 +500,7 @@ describe("a verb's key calls what the page gave it", () => {
     return userEvent.setup();
   }
 
-  it("k runs Kaydet; the same key typed into a text field does not", async () => {
+  it("k runs Sakla; the same key typed into a text field does not", async () => {
     const run = vi.fn();
     const user = show(run);
     await user.click(await screen.findByRole("textbox", { name: "Metin" }));
