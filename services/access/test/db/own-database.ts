@@ -3,12 +3,13 @@
 // server as the database it was given. It runs in the file's own worker before the file is
 // loaded, so support.ts and the file read the new addresses. When the file ends, the drift
 // check of 0012 runs over the Brains it left, as scripts/check-db.ts does for the shared one,
-// and the database is dropped.
+// and the database is dropped: a file that leaves a connection open fails here, after 15 s.
 //
-// Why: these files change rows that every other file reads (the month's cap, model routes and
-// prices) and assert sums and sweeps over every task. Beside other files in one database they
-// failed by chance: a cap of 0 refused another file's calls, another file's steps moved a month
-// sum, another file's sweep released a hold that was half made.
+// Why: these files change rows every other file reads, assert sums over every task, or run the
+// loop's rounds over every Brain (the rule is at the head of vitest.config.ts). Beside other
+// files in one database they failed by chance: a cap of 0 refused another file's calls, another
+// file's steps moved a month sum, another file's sweep released a hold that was half made, and a
+// first tick waited for the owner round over every record other files had left.
 
 import { afterAll, expect } from "vitest";
 import { createScratchDatabase, databaseUrl } from "../../../../scripts/lib/db.js";

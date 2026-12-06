@@ -289,7 +289,11 @@ beforeAll(async () => {
     [JSON.stringify(CARD)],
   );
 });
-afterAll(() => h.end());
+afterAll(async () => {
+  await h.end();
+  // Its own pool too: an idle connection left open keeps this file's database from being dropped.
+  await pool.end();
+});
 
 // =====================================================================================================
 
