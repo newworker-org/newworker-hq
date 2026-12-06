@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import json
+import random
 import sys
 import zipfile
 from dataclasses import replace
@@ -27,6 +28,7 @@ from db_support import (
     steps_of,
     task_row,
 )
+from ornek_archive import pii
 from pdf_builder import Line, Picture, build_pdf
 
 from record_service.db import Data, LeaseLost
@@ -543,3 +545,87 @@ async def test_a_task_that_names_no_brain_fails(h: Harness) -> None:
         "Could not read the file: this task names no Brain.",
     )
     assert (await record_row(record))["state"] == "received"
+
+
+def _staff_line() -> tuple[str, dict[str, str]]:
+
+    values = {
+        "tc_kimlik": pii.tckn_spaced(pii.TCKN_POOL[3]),
+        "iban": pii.iban_spaced(pii.make_iban(random.Random(5))),
+        "phone": "0528 123 45 67",
+        "email": "ali.veli@örnek-gıda.example",
+        "plate": "34 QX 1234",
+    }
+    line = (
+        f"Örnek personel kaydı: Ali Veli, T.C. {values['tc_kimlik']}, IBAN {values['iban']}, "
+        f"telefon {values['phone']}, e-posta {values['email']}, araç plakası {values['plate']}."
+    )
+    return line, values
+
+
+@in_db
+async def test_personal_data_is_marked_at_intake_and_lifts_its_passage_to_level_3(
+    h: Harness,
+) -> None:
+    line, values = _staff_line()
+    content = f"{line}\n\n{NOTE}".encode()
+    brain = await h.brain()
+    batch = (
+        await one(
+            "insert into batch (id, brain_id) values (gen_random_uuid(), $1) returning id::text",
+            brain,
+        )
+    )["id"]
+    record = await h.drop(brain, "örnek-personel.txt", content)
+    await owner(
+        """update record set sensitivity = 2, sorted_by = 'hand', batch_id = $2::text::uuid
+            where id = $1""",
+        record,
+        batch,
+    )
+    task_id = await h.task(brain, record)
+    assert await h.runner().run_once()
+
+    assert (await record_row(record))["sensitivity"] == 2
+    rows = await owner(
+        """select body, pii, sensitivity from passage where record_id = $1 order by start_char""",
+        record,
+    )
+    assert len(rows) > 1
+    with_values, *others = rows
+    assert all(r["pii"] is None and r["sensitivity"] == 2 for r in others)
+    assert with_values["sensitivity"] == 3
+    spans = json.loads(with_values["pii"])
+    assert [s["kind"] for s in spans] == ["tc_kimlik", "iban", "phone", "email", "plate"]
+    for s in spans:
+        assert with_values["body"][s["start"] : s["end"]] == values[s["kind"]]
+
+    counted = await owner(
+        "select n from tally_sum where brain_id = $1 and batch_id = $2::text::uuid and key = 'pii'",
+        brain,
+        batch,
+    )
+    assert [r["n"] for r in counted] == [1]
+
+    handover = (await task_row(task_id))["handover"]
+    assert handover == f"Read 1 page into {len(rows)} passages. 1 with personal data."
+    seen = [handover, *[str(dict(s)) for s in await steps_of(task_id)]]
+    seen.append(str((await record_row(record))["meta"]))
+    for value in values.values():
+        assert all(value not in text for text in seen)
+
+    # Read twice, the spans stay as they were.
+    again = await h.task(brain, record)
+    assert await h.runner().run_once()
+    assert (await task_row(again))["state"] == "done"
+    after = await owner("select pii from passage where record_id = $1 order by start_char", record)
+    assert [json.loads(r["pii"]) if r["pii"] else None for r in after] == [
+        spans,
+        *[None] * len(others),
+    ]
+    counted = await owner(
+        "select n from tally_sum where brain_id = $1 and batch_id = $2::text::uuid and key = 'pii'",
+        brain,
+        batch,
+    )
+    assert [r["n"] for r in counted] == [1]

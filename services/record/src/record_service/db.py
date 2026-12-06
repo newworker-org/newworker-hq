@@ -23,6 +23,7 @@ from typing import Any, Literal, TypeGuard
 
 import asyncpg
 
+from .reader.personal import Span, as_json
 from .reading.wire import Reading
 
 WORKERS = ("parser", "fetcher")
@@ -375,8 +376,13 @@ class Data:
         follow_ups: Sequence[str] = (),
         extra_meta: dict[str, Any] | None = None,
         title: str | None = None,
+        pii: Sequence[Sequence[Span]] = (),
     ) -> tuple[WriteOutcome, list[str]]:
         """Writes what the reader found and ends the task as done, in one transaction.
+
+        `pii` holds the personal-data spans of each passage, aligned with `reading.passages`
+        (empty: none found); each passage's spans go to `passage.pii`, and the database makes a
+        passage with a span level 3 or more.
 
         The passages are written only when the record waits to be read and has none yet. So
         a record read twice never has its passages twice. The record's level is not touched:
@@ -387,6 +393,8 @@ class Data:
         workers whose task was started.
         Raises LeaseLost, and writes nothing, when the task is no longer ours.
         """
+        if pii and len(pii) != len(reading.passages):
+            raise ValueError("pii must hold one list of spans for each passage")
         brain = _brain_of(task)
         async with self._work(brain) as conn:
             found = await conn.fetchrow(
@@ -417,16 +425,18 @@ class Data:
                     chunk = reading.passages[at : at + _CHUNK]
                     await conn.execute(
                         """insert into public.passage
-                             (record_id, page, start_char, end_char, body, context)
-                           select $1, page, start_char, end_char, body, context
-                             from unnest($2::int[], $3::int[], $4::int[], $5::text[], $6::text[])
-                                  as p (page, start_char, end_char, body, context)""",
+                             (record_id, page, start_char, end_char, body, context, pii)
+                           select $1, page, start_char, end_char, body, context, pii::jsonb
+                             from unnest($2::int[], $3::int[], $4::int[], $5::text[], $6::text[],
+                                         $7::text[])
+                                  as p (page, start_char, end_char, body, context, pii)""",
                         record_id,
                         [p.page for p in chunk],
                         [p.start_char for p in chunk],
                         [p.end_char for p in chunk],
                         [reading.body(p) for p in chunk],
                         [p.context or None for p in chunk],
+                        [as_json(pii[at + i]) if pii else None for i in range(len(chunk))],
                     )
             meta: dict[str, Any] = {}
             if reading.reason:
