@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { readCard } from "../src/model/cards.js";
+import { readLoopCard } from "../src/work/card.js";
 
 const FOLDER = join(import.meta.dirname, "..", "..", "..", "workers");
 const files = readdirSync(FOLDER).filter((f) => f.endsWith(".yaml"));
@@ -48,5 +49,37 @@ describe("worker cards in workers/", () => {
       load(readFileSync(join(FOLDER, "model-try.yaml"), "utf8"), { schema: CORE_SCHEMA }),
     );
     expect(card).toMatchObject({ worker: "model-try", budgetUsd: "0.01", keepMessages: false });
+  });
+});
+
+describe("the rubric on a card (T7)", () => {
+  const base = { worker: "ornek", budget: { usd: 0.5, seconds: 60 }, keep_messages: false };
+  const items = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      key: `item_${"abcdefghijklmnop"[i]}`,
+      says: "Örnek soru.",
+      weight: 2,
+    }));
+  const read = (rubric?: unknown) =>
+    readLoopCard("ornek", { ...base, ...(rubric === undefined ? {} : { rubric }) });
+
+  it("reads a good rubric", () => {
+    const card = read({ pass: 0.7, items: items(3) });
+    expect(card.rubric?.pass).toBe(0.7);
+    expect(card.rubric?.items.map((i) => i.key)).toEqual(["item_a", "item_b", "item_c"]);
+  });
+
+  it("reads null when a card has none", () => expect(read().rubric).toBeNull());
+
+  it("refuses 1 item, 13 items, weight 0, a repeated key and a says of 301 characters", () => {
+    expect(() => read({ pass: 0.5, items: items(1) })).toThrow(/not a card/);
+    expect(() => read({ pass: 0.5, items: items(13) })).toThrow(/not a card/);
+    expect(() => read({ pass: 0.5, items: [{ ...items(2)[0], weight: 0 }, items(2)[1]] })).toThrow(
+      /not a card/,
+    );
+    expect(() => read({ pass: 0.5, items: [items(2)[0], items(2)[0]] })).toThrow(/a key once/);
+    expect(() =>
+      read({ pass: 0.5, items: [{ ...items(2)[0], says: "x".repeat(301) }, items(2)[1]] }),
+    ).toThrow(/not a card/);
   });
 });

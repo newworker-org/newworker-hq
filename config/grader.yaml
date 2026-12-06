@@ -1,0 +1,4 @@
+# The grader (workers/grader.yaml; src/work/grader.ts): how much of the work it is given.
+max_facts: 200          # cited facts of a report, or facts of a meeting, given to the grader
+max_source_chars: 60000 # the meeting's own text
+max_tokens: 4000        # of the grader's answer
