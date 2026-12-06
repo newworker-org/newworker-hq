@@ -393,7 +393,7 @@ Storage: 50 GB a Brain (`STORAGE_ALLOWANCE_BYTES`), a warning from 80%, new file
 |---|---|---|
 | `GET storage` | `200 { used_bytes, allowance_bytes, level }`: `used_bytes` from `tally_sum` (`storage:bytes`); `allowance_bytes` is `STORAGE_ALLOWANCE_BYTES`; `level` is `warn` from 80% of the allowance, `full` from 100%, else `ok`. The upload panel shows the warning | `404` |
 
-`POST files` and `POST uploads` refuse a file that would take the Brain past its allowance: `409 storage_full`, checked on the file's `bytes` against `used_bytes` before anything is stored. Files already on the way are not counted until they are kept, so a drop may pass the allowance by what is in flight. Pages a worker fetches are counted and never refused. The handlers and the screen line are the storage job's.
+`POST files` and `POST uploads` refuse a file when `used_bytes + bytes > STORAGE_ALLOWANCE_BYTES`: `409 storage_full`, checked on the file's `bytes` against `used_bytes` before anything is stored. A file that exactly fills the allowance is taken, and `level` then reads `full`. **Removing a file frees no space:** a removed file keeps its stored copy and keeps counting until the Brain is erased, so a full Brain takes no new file short of erasure, and the screen never promises "remove files to make room". Files already on the way are not counted until they are kept, so a drop may pass the allowance by what is in flight. Pages a worker fetches are counted and never refused. The handlers and the screen line are the storage job's.
 
 ## Later phases
 
