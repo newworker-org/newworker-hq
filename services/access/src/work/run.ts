@@ -59,7 +59,14 @@ import { createSearcher, type QueueAnswer, type SearchAnswer } from "../search/i
 import type { SearchOptions } from "../search/types.js";
 import { startBeat } from "./beat.js";
 import { type LoopCard, readLoopCard } from "./card.js";
-import { abortRound, compactAfterTask, ownerRound, queueFollowUps, tallyRound } from "./loop.js";
+import {
+  abortRound,
+  compactAfterTask,
+  ownerRound,
+  queueFollowUps,
+  reviewRound,
+  tallyRound,
+} from "./loop.js";
 import { type ReadingTools, readingTools } from "./reading-tools.js";
 import { type RoundTools, roundTools } from "./round-tools.js";
 import { PLAIN_SEARCH, type SearchConfig } from "./search-setting.js";
@@ -397,6 +404,7 @@ export async function tick(
     await ownerRound(deps);
     await tallyRound(deps);
     await abortRound(deps);
+    await reviewRound(deps);
     // A tapped question back gets its next turn (config/ask.yaml, off). Never on a tick that takes one named task:
     // that is the exam's way, and its path stays as it was.
     if (!only)

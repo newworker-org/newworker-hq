@@ -1,0 +1,17 @@
+# The upload review (job B2b; workers/reporter.yaml; services/access/src/work/batch-report.ts).
+# Read by services/access/src/work/review-config.ts. No model is named here: the card's job "report"
+# picks it from config/models.yaml. A number here stays only if our own exam and the first run say so.
+sample_files: 300        # files of a drop read for one edition, by key from a start point that changes each edition
+facts_per_file: 6        # facts taken from each sampled file
+map_facts: 150           # facts in one map call, cut evenly across the files
+map_areas: 12            # map calls at most; the areas with the fewest facts are joined into one past this
+sentences: {min: 3, max: 5}   # the edition's sentences; fewer than min and no edition is written
+updates: 10              # the most important updates written into "changed"
+updates_per_file: 3      # at most this many of them from one file
+step_factor: 4           # a running edition is due at 1, 4, 16, 64 ... live facts (each four times the last)
+round_seconds: 60        # the loop looks at the drops this often
+look_back_days: 7        # only drops made in this many days that have no frozen edition
+final_tries: 3           # the last edition is queued at most this many times (an hour apart)
+fact_chars: 400          # a fact longer than this is cut when it is sent
+map_tokens: 3000         # the cap of a map reply (thinking counts against it)
+reduce_tokens: 4000      # the cap of the reduce reply

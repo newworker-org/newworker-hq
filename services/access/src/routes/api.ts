@@ -511,7 +511,8 @@ export function apiRoutes(platform: Platform, data: Data) {
     const brain = await brainOf(c);
     const id = c.req.param("id");
     if (brain === null || !ID.safeParse(id).success) return notFound(c);
-    const read = await data.readBatch(brain.id, id);
+    // null: the asker of v1 (level 4, every area) until wave 5; a summary above the asker's level is hidden.
+    const read = await data.readBatch(brain.id, id, null);
     if (read === null) return notFound(c);
     const summary = read.summary;
     return c.json(

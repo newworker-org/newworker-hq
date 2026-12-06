@@ -4,6 +4,7 @@
 
 import type { Data } from "../data/index.js";
 import { answerer } from "./answerer.js";
+import { reporterHandler } from "./batch-report.js";
 import { checker } from "./checker.js";
 import { graderHandler, type Release } from "./grader.js";
 import { type GraderConfig, readGraderConfig } from "./grader-config.js";
@@ -12,6 +13,7 @@ import { matcherHandler } from "./matcher.js";
 import { reader } from "./reader.js";
 import { readResearchConfig } from "./research-config.js";
 import { researchPlan } from "./research-plan.js";
+import { type ReviewConfig, readReviewConfig } from "./review-config.js";
 import type { Handler } from "./run.js";
 import { sorterHandler } from "./sorter.js";
 import { readSorterConfig, type SorterConfig } from "./sorter-config.js";
@@ -26,6 +28,7 @@ export function createHandlers(
   research = readResearchConfig(),
   grader: GraderConfig = readGraderConfig(),
   release: Release = {},
+  review: ReviewConfig = readReviewConfig(),
 ): Record<string, Handler> {
   return {
     ...HANDLERS,
@@ -33,5 +36,6 @@ export function createHandlers(
     sorter: sorterHandler(data, sorter),
     "research-plan": researchPlan(research),
     grader: graderHandler(data, grader, release),
+    reporter: reporterHandler(data, review),
   };
 }

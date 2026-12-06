@@ -5,6 +5,8 @@
 
 import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contracts";
 import { UPLOAD_PART_BYTES } from "@hq/contracts";
+import type { AskerView } from "./answer.js";
+import { askedAsOf } from "./ask.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type BatchRow = {
@@ -105,10 +107,16 @@ export function settledOf(counts: Record<string, number>): boolean {
   );
 }
 
+/**
+ * The drop, its counts and its newest summary. A report is read only when its level is at most the asker's
+ * (api.md): above it the summary is null and the counts stay. `view` null is the asker of v1 (level 4, every
+ * area) until wave 5, as the sheets read it.
+ */
 export async function readBatch(
   tx: Tx,
   brainId: string,
   batchId: string,
+  view: AskerView | null = null,
 ): Promise<{
   batch: BatchRow;
   counts: Record<string, number>;
@@ -127,15 +135,24 @@ export async function readBatch(
     );
     const counts: Record<string, number> = {};
     for (const r of rows) counts[r.key] = Number(r.n);
-    const reports = await tx.query<Omit<ReportView, "written_at"> & { written_at: string }>(
-      `select id, scope, scope_key, edition, room, frozen, written_by, body,
+    const reports = await tx.query<
+      Omit<ReportView, "written_at"> & { written_at: string; sensitivity: number }
+    >(
+      `select id, scope, scope_key, edition, room, frozen, written_by, body, sensitivity,
               to_char(written_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as written_at
          from report
         where brain_id = $1 and scope = 'batch' and scope_key = $2 and not room
         order by edition desc limit 1`,
       [brainId, batchId],
     );
-    return { batch: batchOf(batch), counts, summary: reports[0] ?? null };
+    const report = reports[0];
+    let summary: (Omit<ReportView, "written_at"> & { written_at: string }) | null = null;
+    if (report) {
+      const { sensitivity, ...shown } = report;
+      const asked = view ?? (await askedAsOf(tx, brainId));
+      if (sensitivity <= asked.level) summary = shown;
+    }
+    return { batch: batchOf(batch), counts, summary };
   });
 }
 
