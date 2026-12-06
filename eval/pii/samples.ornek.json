@@ -608,6 +608,28 @@
     ]
   },
   {
+    "note": "Örnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two",
+    "text": "Ödeme yapılan banka hesabının numarası TR14 0000 0001 2345\n6789 0123 45 Örnek Ali adına açılmış vadesiz hesaptır.",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 39,
+        "end": 71
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two",
+    "text": "Örnek Can ile bu sabah görüşüldü, numarası 0528 123\n45 67 olarak yazıldı ve dönüşü bekleniyor.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 43,
+        "end": 57
+      }
+    ]
+  },
+  {
     "note": "No identifiers at all",
     "text": "Örnek rapor: 2025 yılında 10 kalem, 34 adet, 12 TL.",
     "spans": []

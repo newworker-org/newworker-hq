@@ -10537,6 +10537,366 @@
     "spans": [{ "kind": "card", "start": 5, "end": 24 }]
   },
   {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two",
+    "text": "\u00d6deme yap\u0131lan banka hesab\u0131n\u0131n numaras\u0131 TR14 0000 0001 2345\n6789 0123 45 \u00d6rnek Ali ad\u0131na a\u00e7\u0131lm\u0131\u015f vadesiz hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+0009]",
+    "text": "\u00d6deme\tyap\u0131lan\tbanka\thesab\u0131n\u0131n\tnumaras\u0131\tTR14\t0000\t0001\t2345\n6789\t0123\t45\t\u00d6rnek\tAli\tad\u0131na\ta\u00e7\u0131lm\u0131\u015f\tvadesiz\thesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+000A]",
+    "text": "\u00d6deme\nyap\u0131lan\nbanka\nhesab\u0131n\u0131n\nnumaras\u0131\nTR14\n0000\n0001\n2345\n6789\n0123\n45\n\u00d6rnek\nAli\nad\u0131na\na\u00e7\u0131lm\u0131\u015f\nvadesiz\nhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+000B]",
+    "text": "\u00d6deme\u000byap\u0131lan\u000bbanka\u000bhesab\u0131n\u0131n\u000bnumaras\u0131\u000bTR14\u000b0000\u000b0001\u000b2345\n6789\u000b0123\u000b45\u000b\u00d6rnek\u000bAli\u000bad\u0131na\u000ba\u00e7\u0131lm\u0131\u015f\u000bvadesiz\u000bhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+000C]",
+    "text": "\u00d6deme\fyap\u0131lan\fbanka\fhesab\u0131n\u0131n\fnumaras\u0131\fTR14\f0000\f0001\f2345\n6789\f0123\f45\f\u00d6rnek\fAli\fad\u0131na\fa\u00e7\u0131lm\u0131\u015f\fvadesiz\fhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+000D]",
+    "text": "\u00d6deme\ryap\u0131lan\rbanka\rhesab\u0131n\u0131n\rnumaras\u0131\rTR14\r0000\r0001\r2345\n6789\r0123\r45\r\u00d6rnek\rAli\rad\u0131na\ra\u00e7\u0131lm\u0131\u015f\rvadesiz\rhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+001C]",
+    "text": "\u00d6deme\u001cyap\u0131lan\u001cbanka\u001chesab\u0131n\u0131n\u001cnumaras\u0131\u001cTR14\u001c0000\u001c0001\u001c2345\n6789\u001c0123\u001c45\u001c\u00d6rnek\u001cAli\u001cad\u0131na\u001ca\u00e7\u0131lm\u0131\u015f\u001cvadesiz\u001chesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+001D]",
+    "text": "\u00d6deme\u001dyap\u0131lan\u001dbanka\u001dhesab\u0131n\u0131n\u001dnumaras\u0131\u001dTR14\u001d0000\u001d0001\u001d2345\n6789\u001d0123\u001d45\u001d\u00d6rnek\u001dAli\u001dad\u0131na\u001da\u00e7\u0131lm\u0131\u015f\u001dvadesiz\u001dhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+001E]",
+    "text": "\u00d6deme\u001eyap\u0131lan\u001ebanka\u001ehesab\u0131n\u0131n\u001enumaras\u0131\u001eTR14\u001e0000\u001e0001\u001e2345\n6789\u001e0123\u001e45\u001e\u00d6rnek\u001eAli\u001ead\u0131na\u001ea\u00e7\u0131lm\u0131\u015f\u001evadesiz\u001ehesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+001F]",
+    "text": "\u00d6deme\u001fyap\u0131lan\u001fbanka\u001fhesab\u0131n\u0131n\u001fnumaras\u0131\u001fTR14\u001f0000\u001f0001\u001f2345\n6789\u001f0123\u001f45\u001f\u00d6rnek\u001fAli\u001fad\u0131na\u001fa\u00e7\u0131lm\u0131\u015f\u001fvadesiz\u001fhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+0085]",
+    "text": "\u00d6deme\u0085yap\u0131lan\u0085banka\u0085hesab\u0131n\u0131n\u0085numaras\u0131\u0085TR14\u00850000\u00850001\u00852345\n6789\u00850123\u008545\u0085\u00d6rnek\u0085Ali\u0085ad\u0131na\u0085a\u00e7\u0131lm\u0131\u015f\u0085vadesiz\u0085hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+00A0]",
+    "text": "\u00d6deme\u00a0yap\u0131lan\u00a0banka\u00a0hesab\u0131n\u0131n\u00a0numaras\u0131\u00a0TR14\u00a00000\u00a00001\u00a02345\n6789\u00a00123\u00a045\u00a0\u00d6rnek\u00a0Ali\u00a0ad\u0131na\u00a0a\u00e7\u0131lm\u0131\u015f\u00a0vadesiz\u00a0hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+1680]",
+    "text": "\u00d6deme\u1680yap\u0131lan\u1680banka\u1680hesab\u0131n\u0131n\u1680numaras\u0131\u1680TR14\u16800000\u16800001\u16802345\n6789\u16800123\u168045\u1680\u00d6rnek\u1680Ali\u1680ad\u0131na\u1680a\u00e7\u0131lm\u0131\u015f\u1680vadesiz\u1680hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2000]",
+    "text": "\u00d6deme\u2000yap\u0131lan\u2000banka\u2000hesab\u0131n\u0131n\u2000numaras\u0131\u2000TR14\u20000000\u20000001\u20002345\n6789\u20000123\u200045\u2000\u00d6rnek\u2000Ali\u2000ad\u0131na\u2000a\u00e7\u0131lm\u0131\u015f\u2000vadesiz\u2000hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2001]",
+    "text": "\u00d6deme\u2001yap\u0131lan\u2001banka\u2001hesab\u0131n\u0131n\u2001numaras\u0131\u2001TR14\u20010000\u20010001\u20012345\n6789\u20010123\u200145\u2001\u00d6rnek\u2001Ali\u2001ad\u0131na\u2001a\u00e7\u0131lm\u0131\u015f\u2001vadesiz\u2001hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2002]",
+    "text": "\u00d6deme\u2002yap\u0131lan\u2002banka\u2002hesab\u0131n\u0131n\u2002numaras\u0131\u2002TR14\u20020000\u20020001\u20022345\n6789\u20020123\u200245\u2002\u00d6rnek\u2002Ali\u2002ad\u0131na\u2002a\u00e7\u0131lm\u0131\u015f\u2002vadesiz\u2002hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2003]",
+    "text": "\u00d6deme\u2003yap\u0131lan\u2003banka\u2003hesab\u0131n\u0131n\u2003numaras\u0131\u2003TR14\u20030000\u20030001\u20032345\n6789\u20030123\u200345\u2003\u00d6rnek\u2003Ali\u2003ad\u0131na\u2003a\u00e7\u0131lm\u0131\u015f\u2003vadesiz\u2003hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2004]",
+    "text": "\u00d6deme\u2004yap\u0131lan\u2004banka\u2004hesab\u0131n\u0131n\u2004numaras\u0131\u2004TR14\u20040000\u20040001\u20042345\n6789\u20040123\u200445\u2004\u00d6rnek\u2004Ali\u2004ad\u0131na\u2004a\u00e7\u0131lm\u0131\u015f\u2004vadesiz\u2004hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2005]",
+    "text": "\u00d6deme\u2005yap\u0131lan\u2005banka\u2005hesab\u0131n\u0131n\u2005numaras\u0131\u2005TR14\u20050000\u20050001\u20052345\n6789\u20050123\u200545\u2005\u00d6rnek\u2005Ali\u2005ad\u0131na\u2005a\u00e7\u0131lm\u0131\u015f\u2005vadesiz\u2005hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2006]",
+    "text": "\u00d6deme\u2006yap\u0131lan\u2006banka\u2006hesab\u0131n\u0131n\u2006numaras\u0131\u2006TR14\u20060000\u20060001\u20062345\n6789\u20060123\u200645\u2006\u00d6rnek\u2006Ali\u2006ad\u0131na\u2006a\u00e7\u0131lm\u0131\u015f\u2006vadesiz\u2006hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2007]",
+    "text": "\u00d6deme\u2007yap\u0131lan\u2007banka\u2007hesab\u0131n\u0131n\u2007numaras\u0131\u2007TR14\u20070000\u20070001\u20072345\n6789\u20070123\u200745\u2007\u00d6rnek\u2007Ali\u2007ad\u0131na\u2007a\u00e7\u0131lm\u0131\u015f\u2007vadesiz\u2007hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2008]",
+    "text": "\u00d6deme\u2008yap\u0131lan\u2008banka\u2008hesab\u0131n\u0131n\u2008numaras\u0131\u2008TR14\u20080000\u20080001\u20082345\n6789\u20080123\u200845\u2008\u00d6rnek\u2008Ali\u2008ad\u0131na\u2008a\u00e7\u0131lm\u0131\u015f\u2008vadesiz\u2008hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2009]",
+    "text": "\u00d6deme\u2009yap\u0131lan\u2009banka\u2009hesab\u0131n\u0131n\u2009numaras\u0131\u2009TR14\u20090000\u20090001\u20092345\n6789\u20090123\u200945\u2009\u00d6rnek\u2009Ali\u2009ad\u0131na\u2009a\u00e7\u0131lm\u0131\u015f\u2009vadesiz\u2009hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+200A]",
+    "text": "\u00d6deme\u200ayap\u0131lan\u200abanka\u200ahesab\u0131n\u0131n\u200anumaras\u0131\u200aTR14\u200a0000\u200a0001\u200a2345\n6789\u200a0123\u200a45\u200a\u00d6rnek\u200aAli\u200aad\u0131na\u200aa\u00e7\u0131lm\u0131\u015f\u200avadesiz\u200ahesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2028]",
+    "text": "\u00d6deme\u2028yap\u0131lan\u2028banka\u2028hesab\u0131n\u0131n\u2028numaras\u0131\u2028TR14\u20280000\u20280001\u20282345\n6789\u20280123\u202845\u2028\u00d6rnek\u2028Ali\u2028ad\u0131na\u2028a\u00e7\u0131lm\u0131\u015f\u2028vadesiz\u2028hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2029]",
+    "text": "\u00d6deme\u2029yap\u0131lan\u2029banka\u2029hesab\u0131n\u0131n\u2029numaras\u0131\u2029TR14\u20290000\u20290001\u20292345\n6789\u20290123\u202945\u2029\u00d6rnek\u2029Ali\u2029ad\u0131na\u2029a\u00e7\u0131lm\u0131\u015f\u2029vadesiz\u2029hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+202F]",
+    "text": "\u00d6deme\u202fyap\u0131lan\u202fbanka\u202fhesab\u0131n\u0131n\u202fnumaras\u0131\u202fTR14\u202f0000\u202f0001\u202f2345\n6789\u202f0123\u202f45\u202f\u00d6rnek\u202fAli\u202fad\u0131na\u202fa\u00e7\u0131lm\u0131\u015f\u202fvadesiz\u202fhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+205F]",
+    "text": "\u00d6deme\u205fyap\u0131lan\u205fbanka\u205fhesab\u0131n\u0131n\u205fnumaras\u0131\u205fTR14\u205f0000\u205f0001\u205f2345\n6789\u205f0123\u205f45\u205f\u00d6rnek\u205fAli\u205fad\u0131na\u205fa\u00e7\u0131lm\u0131\u015f\u205fvadesiz\u205fhesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+3000]",
+    "text": "\u00d6deme\u3000yap\u0131lan\u3000banka\u3000hesab\u0131n\u0131n\u3000numaras\u0131\u3000TR14\u30000000\u30000001\u30002345\n6789\u30000123\u300045\u3000\u00d6rnek\u3000Ali\u3000ad\u0131na\u3000a\u00e7\u0131lm\u0131\u015f\u3000vadesiz\u3000hesapt\u0131r.",
+    "spans": [{ "kind": "iban", "start": 39, "end": 71 }]
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+180E]",
+    "text": "\u00d6deme\u180eyap\u0131lan\u180ebanka\u180ehesab\u0131n\u0131n\u180enumaras\u0131\u180eTR14\u180e0000\u180e0001\u180e2345\n6789\u180e0123\u180e45\u180e\u00d6rnek\u180eAli\u180ead\u0131na\u180ea\u00e7\u0131lm\u0131\u015f\u180evadesiz\u180ehesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+200B]",
+    "text": "\u00d6deme\u200byap\u0131lan\u200bbanka\u200bhesab\u0131n\u0131n\u200bnumaras\u0131\u200bTR14\u200b0000\u200b0001\u200b2345\n6789\u200b0123\u200b45\u200b\u00d6rnek\u200bAli\u200bad\u0131na\u200ba\u00e7\u0131lm\u0131\u015f\u200bvadesiz\u200bhesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+200C]",
+    "text": "\u00d6deme\u200cyap\u0131lan\u200cbanka\u200chesab\u0131n\u0131n\u200cnumaras\u0131\u200cTR14\u200c0000\u200c0001\u200c2345\n6789\u200c0123\u200c45\u200c\u00d6rnek\u200cAli\u200cad\u0131na\u200ca\u00e7\u0131lm\u0131\u015f\u200cvadesiz\u200chesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+200D]",
+    "text": "\u00d6deme\u200dyap\u0131lan\u200dbanka\u200dhesab\u0131n\u0131n\u200dnumaras\u0131\u200dTR14\u200d0000\u200d0001\u200d2345\n6789\u200d0123\u200d45\u200d\u00d6rnek\u200dAli\u200dad\u0131na\u200da\u00e7\u0131lm\u0131\u015f\u200dvadesiz\u200dhesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+2060]",
+    "text": "\u00d6deme\u2060yap\u0131lan\u2060banka\u2060hesab\u0131n\u0131n\u2060numaras\u0131\u2060TR14\u20600000\u20600001\u20602345\n6789\u20600123\u206045\u2060\u00d6rnek\u2060Ali\u2060ad\u0131na\u2060a\u00e7\u0131lm\u0131\u015f\u2060vadesiz\u2060hesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+FEFF]",
+    "text": "\u00d6deme\ufeffyap\u0131lan\ufeffbanka\ufeffhesab\u0131n\u0131n\ufeffnumaras\u0131\ufeffTR14\ufeff0000\ufeff0001\ufeff2345\n6789\ufeff0123\ufeff45\ufeff\u00d6rnek\ufeffAli\ufeffad\u0131na\ufeffa\u00e7\u0131lm\u0131\u015f\ufeffvadesiz\ufeffhesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Ali: IBAN wrapped after a long line, so a passage's sentence blocks cut it in two [U+00AD]",
+    "text": "\u00d6deme\u00adyap\u0131lan\u00adbanka\u00adhesab\u0131n\u0131n\u00adnumaras\u0131\u00adTR14\u00ad0000\u00ad0001\u00ad2345\n6789\u00ad0123\u00ad45\u00ad\u00d6rnek\u00adAli\u00adad\u0131na\u00ada\u00e7\u0131lm\u0131\u015f\u00advadesiz\u00adhesapt\u0131r.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two",
+    "text": "\u00d6rnek Can ile bu sabah g\u00f6r\u00fc\u015f\u00fcld\u00fc, numaras\u0131 0528 123\n45 67 olarak yaz\u0131ld\u0131 ve d\u00f6n\u00fc\u015f\u00fc bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+0009]",
+    "text": "\u00d6rnek\tCan\tile\tbu\tsabah\tg\u00f6r\u00fc\u015f\u00fcld\u00fc,\tnumaras\u0131\t0528\t123\n45\t67\tolarak\tyaz\u0131ld\u0131\tve\td\u00f6n\u00fc\u015f\u00fc\tbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+000A]",
+    "text": "\u00d6rnek\nCan\nile\nbu\nsabah\ng\u00f6r\u00fc\u015f\u00fcld\u00fc,\nnumaras\u0131\n0528\n123\n45\n67\nolarak\nyaz\u0131ld\u0131\nve\nd\u00f6n\u00fc\u015f\u00fc\nbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+000B]",
+    "text": "\u00d6rnek\u000bCan\u000bile\u000bbu\u000bsabah\u000bg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u000bnumaras\u0131\u000b0528\u000b123\n45\u000b67\u000bolarak\u000byaz\u0131ld\u0131\u000bve\u000bd\u00f6n\u00fc\u015f\u00fc\u000bbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+000C]",
+    "text": "\u00d6rnek\fCan\file\fbu\fsabah\fg\u00f6r\u00fc\u015f\u00fcld\u00fc,\fnumaras\u0131\f0528\f123\n45\f67\folarak\fyaz\u0131ld\u0131\fve\fd\u00f6n\u00fc\u015f\u00fc\fbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+000D]",
+    "text": "\u00d6rnek\rCan\rile\rbu\rsabah\rg\u00f6r\u00fc\u015f\u00fcld\u00fc,\rnumaras\u0131\r0528\r123\n45\r67\rolarak\ryaz\u0131ld\u0131\rve\rd\u00f6n\u00fc\u015f\u00fc\rbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+001C]",
+    "text": "\u00d6rnek\u001cCan\u001cile\u001cbu\u001csabah\u001cg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u001cnumaras\u0131\u001c0528\u001c123\n45\u001c67\u001colarak\u001cyaz\u0131ld\u0131\u001cve\u001cd\u00f6n\u00fc\u015f\u00fc\u001cbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+001D]",
+    "text": "\u00d6rnek\u001dCan\u001dile\u001dbu\u001dsabah\u001dg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u001dnumaras\u0131\u001d0528\u001d123\n45\u001d67\u001dolarak\u001dyaz\u0131ld\u0131\u001dve\u001dd\u00f6n\u00fc\u015f\u00fc\u001dbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+001E]",
+    "text": "\u00d6rnek\u001eCan\u001eile\u001ebu\u001esabah\u001eg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u001enumaras\u0131\u001e0528\u001e123\n45\u001e67\u001eolarak\u001eyaz\u0131ld\u0131\u001eve\u001ed\u00f6n\u00fc\u015f\u00fc\u001ebekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+001F]",
+    "text": "\u00d6rnek\u001fCan\u001file\u001fbu\u001fsabah\u001fg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u001fnumaras\u0131\u001f0528\u001f123\n45\u001f67\u001folarak\u001fyaz\u0131ld\u0131\u001fve\u001fd\u00f6n\u00fc\u015f\u00fc\u001fbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+0085]",
+    "text": "\u00d6rnek\u0085Can\u0085ile\u0085bu\u0085sabah\u0085g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u0085numaras\u0131\u00850528\u0085123\n45\u008567\u0085olarak\u0085yaz\u0131ld\u0131\u0085ve\u0085d\u00f6n\u00fc\u015f\u00fc\u0085bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+00A0]",
+    "text": "\u00d6rnek\u00a0Can\u00a0ile\u00a0bu\u00a0sabah\u00a0g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u00a0numaras\u0131\u00a00528\u00a0123\n45\u00a067\u00a0olarak\u00a0yaz\u0131ld\u0131\u00a0ve\u00a0d\u00f6n\u00fc\u015f\u00fc\u00a0bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+1680]",
+    "text": "\u00d6rnek\u1680Can\u1680ile\u1680bu\u1680sabah\u1680g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u1680numaras\u0131\u16800528\u1680123\n45\u168067\u1680olarak\u1680yaz\u0131ld\u0131\u1680ve\u1680d\u00f6n\u00fc\u015f\u00fc\u1680bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2000]",
+    "text": "\u00d6rnek\u2000Can\u2000ile\u2000bu\u2000sabah\u2000g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2000numaras\u0131\u20000528\u2000123\n45\u200067\u2000olarak\u2000yaz\u0131ld\u0131\u2000ve\u2000d\u00f6n\u00fc\u015f\u00fc\u2000bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2001]",
+    "text": "\u00d6rnek\u2001Can\u2001ile\u2001bu\u2001sabah\u2001g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2001numaras\u0131\u20010528\u2001123\n45\u200167\u2001olarak\u2001yaz\u0131ld\u0131\u2001ve\u2001d\u00f6n\u00fc\u015f\u00fc\u2001bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2002]",
+    "text": "\u00d6rnek\u2002Can\u2002ile\u2002bu\u2002sabah\u2002g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2002numaras\u0131\u20020528\u2002123\n45\u200267\u2002olarak\u2002yaz\u0131ld\u0131\u2002ve\u2002d\u00f6n\u00fc\u015f\u00fc\u2002bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2003]",
+    "text": "\u00d6rnek\u2003Can\u2003ile\u2003bu\u2003sabah\u2003g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2003numaras\u0131\u20030528\u2003123\n45\u200367\u2003olarak\u2003yaz\u0131ld\u0131\u2003ve\u2003d\u00f6n\u00fc\u015f\u00fc\u2003bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2004]",
+    "text": "\u00d6rnek\u2004Can\u2004ile\u2004bu\u2004sabah\u2004g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2004numaras\u0131\u20040528\u2004123\n45\u200467\u2004olarak\u2004yaz\u0131ld\u0131\u2004ve\u2004d\u00f6n\u00fc\u015f\u00fc\u2004bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2005]",
+    "text": "\u00d6rnek\u2005Can\u2005ile\u2005bu\u2005sabah\u2005g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2005numaras\u0131\u20050528\u2005123\n45\u200567\u2005olarak\u2005yaz\u0131ld\u0131\u2005ve\u2005d\u00f6n\u00fc\u015f\u00fc\u2005bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2006]",
+    "text": "\u00d6rnek\u2006Can\u2006ile\u2006bu\u2006sabah\u2006g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2006numaras\u0131\u20060528\u2006123\n45\u200667\u2006olarak\u2006yaz\u0131ld\u0131\u2006ve\u2006d\u00f6n\u00fc\u015f\u00fc\u2006bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2007]",
+    "text": "\u00d6rnek\u2007Can\u2007ile\u2007bu\u2007sabah\u2007g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2007numaras\u0131\u20070528\u2007123\n45\u200767\u2007olarak\u2007yaz\u0131ld\u0131\u2007ve\u2007d\u00f6n\u00fc\u015f\u00fc\u2007bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2008]",
+    "text": "\u00d6rnek\u2008Can\u2008ile\u2008bu\u2008sabah\u2008g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2008numaras\u0131\u20080528\u2008123\n45\u200867\u2008olarak\u2008yaz\u0131ld\u0131\u2008ve\u2008d\u00f6n\u00fc\u015f\u00fc\u2008bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2009]",
+    "text": "\u00d6rnek\u2009Can\u2009ile\u2009bu\u2009sabah\u2009g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2009numaras\u0131\u20090528\u2009123\n45\u200967\u2009olarak\u2009yaz\u0131ld\u0131\u2009ve\u2009d\u00f6n\u00fc\u015f\u00fc\u2009bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+200A]",
+    "text": "\u00d6rnek\u200aCan\u200aile\u200abu\u200asabah\u200ag\u00f6r\u00fc\u015f\u00fcld\u00fc,\u200anumaras\u0131\u200a0528\u200a123\n45\u200a67\u200aolarak\u200ayaz\u0131ld\u0131\u200ave\u200ad\u00f6n\u00fc\u015f\u00fc\u200abekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2028]",
+    "text": "\u00d6rnek\u2028Can\u2028ile\u2028bu\u2028sabah\u2028g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2028numaras\u0131\u20280528\u2028123\n45\u202867\u2028olarak\u2028yaz\u0131ld\u0131\u2028ve\u2028d\u00f6n\u00fc\u015f\u00fc\u2028bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2029]",
+    "text": "\u00d6rnek\u2029Can\u2029ile\u2029bu\u2029sabah\u2029g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2029numaras\u0131\u20290528\u2029123\n45\u202967\u2029olarak\u2029yaz\u0131ld\u0131\u2029ve\u2029d\u00f6n\u00fc\u015f\u00fc\u2029bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+202F]",
+    "text": "\u00d6rnek\u202fCan\u202file\u202fbu\u202fsabah\u202fg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u202fnumaras\u0131\u202f0528\u202f123\n45\u202f67\u202folarak\u202fyaz\u0131ld\u0131\u202fve\u202fd\u00f6n\u00fc\u015f\u00fc\u202fbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+205F]",
+    "text": "\u00d6rnek\u205fCan\u205file\u205fbu\u205fsabah\u205fg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u205fnumaras\u0131\u205f0528\u205f123\n45\u205f67\u205folarak\u205fyaz\u0131ld\u0131\u205fve\u205fd\u00f6n\u00fc\u015f\u00fc\u205fbekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+3000]",
+    "text": "\u00d6rnek\u3000Can\u3000ile\u3000bu\u3000sabah\u3000g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u3000numaras\u0131\u30000528\u3000123\n45\u300067\u3000olarak\u3000yaz\u0131ld\u0131\u3000ve\u3000d\u00f6n\u00fc\u015f\u00fc\u3000bekleniyor.",
+    "spans": [{ "kind": "phone", "start": 43, "end": 57 }]
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+180E]",
+    "text": "\u00d6rnek\u180eCan\u180eile\u180ebu\u180esabah\u180eg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u180enumaras\u0131\u180e0528\u180e123\n45\u180e67\u180eolarak\u180eyaz\u0131ld\u0131\u180eve\u180ed\u00f6n\u00fc\u015f\u00fc\u180ebekleniyor.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+200B]",
+    "text": "\u00d6rnek\u200bCan\u200bile\u200bbu\u200bsabah\u200bg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u200bnumaras\u0131\u200b0528\u200b123\n45\u200b67\u200bolarak\u200byaz\u0131ld\u0131\u200bve\u200bd\u00f6n\u00fc\u015f\u00fc\u200bbekleniyor.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+200C]",
+    "text": "\u00d6rnek\u200cCan\u200cile\u200cbu\u200csabah\u200cg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u200cnumaras\u0131\u200c0528\u200c123\n45\u200c67\u200colarak\u200cyaz\u0131ld\u0131\u200cve\u200cd\u00f6n\u00fc\u015f\u00fc\u200cbekleniyor.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+200D]",
+    "text": "\u00d6rnek\u200dCan\u200dile\u200dbu\u200dsabah\u200dg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u200dnumaras\u0131\u200d0528\u200d123\n45\u200d67\u200dolarak\u200dyaz\u0131ld\u0131\u200dve\u200dd\u00f6n\u00fc\u015f\u00fc\u200dbekleniyor.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+2060]",
+    "text": "\u00d6rnek\u2060Can\u2060ile\u2060bu\u2060sabah\u2060g\u00f6r\u00fc\u015f\u00fcld\u00fc,\u2060numaras\u0131\u20600528\u2060123\n45\u206067\u2060olarak\u2060yaz\u0131ld\u0131\u2060ve\u2060d\u00f6n\u00fc\u015f\u00fc\u2060bekleniyor.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+FEFF]",
+    "text": "\u00d6rnek\ufeffCan\ufeffile\ufeffbu\ufeffsabah\ufeffg\u00f6r\u00fc\u015f\u00fcld\u00fc,\ufeffnumaras\u0131\ufeff0528\ufeff123\n45\ufeff67\ufeffolarak\ufeffyaz\u0131ld\u0131\ufeffve\ufeffd\u00f6n\u00fc\u015f\u00fc\ufeffbekleniyor.",
+    "spans": []
+  },
+  {
+    "note": "\u00d6rnek Can: phone wrapped after a long line, so a passage's sentence blocks cut it in two [U+00AD]",
+    "text": "\u00d6rnek\u00adCan\u00adile\u00adbu\u00adsabah\u00adg\u00f6r\u00fc\u015f\u00fcld\u00fc,\u00adnumaras\u0131\u00ad0528\u00ad123\n45\u00ad67\u00adolarak\u00adyaz\u0131ld\u0131\u00adve\u00add\u00f6n\u00fc\u015f\u00fc\u00adbekleniyor.",
+    "spans": []
+  },
+  {
     "note": "No identifiers at all",
     "text": "\u00d6rnek rapor: 2025 y\u0131l\u0131nda 10 kalem, 34 adet, 12 TL.",
     "spans": []

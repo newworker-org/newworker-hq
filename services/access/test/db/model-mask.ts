@@ -9,12 +9,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
-import { findIdentifiers } from "../../src/model/finders.js";
 import { createModel } from "../../src/model/index.js";
 import type { ModelReply } from "../../src/model/provider.js";
 import { nodePool } from "../../src/platform/node.js";
 import { readWebSearchConfig, toolPricesOf } from "../../src/search/config.js";
 import { createSearcher } from "../../src/search/index.js";
+import {
+  type Citation,
+  citedQuote,
+  searchResultBlock,
+  sendPassages,
+} from "../../src/work/passages.js";
 import { FakeModel, fakeCards, reply } from "../support/model.js";
 import { TestClock } from "../support/platform.js";
 import { ACCESS_URL, asOwner, unique } from "./support.js";
@@ -228,18 +233,33 @@ export function maskTests() {
     });
 
     it("events.md: no identifier in a passage's pii reaches a provider request; the reply's placeholders are put back before a fact is checked", async () => {
-      // The spans the record service writes for this body: code points, as personal.py counts them.
-      const body = `Örnek Fatma 😀 kart ${CARD}, ${EMAIL}, ${IBAN}, tel ${PHONE}. Tamam.`;
-      const samples = JSON.parse(
-        readFileSync(join(REPO, "eval", "pii", "samples.ornek.json"), "utf8"),
-      ) as { text: string }[];
-      expect(samples.length).toBeGreaterThan(0);
-      const spans = findIdentifiers(body).map((f) => ({
-        kind: f.kind,
-        start: Array.from(body.slice(0, f.start)).length,
-        end: Array.from(body.slice(0, f.end)).length,
-      }));
-      expect(spans.map((s) => s.kind)).toEqual(["card", "email", "iban", "phone"]);
+      // The planted passage and its pii are the sample file's, which is personal.py's own answer
+      // (the record service's test holds the file to it): every sample of a value, one a line,
+      // its spans shifted by where it stands. Code points, as the record service counts them.
+      type Sample = {
+        note: string;
+        text: string;
+        spans: { kind: string; start: number; end: number }[];
+      };
+      const samples = (
+        JSON.parse(
+          readFileSync(join(REPO, "eval", "pii", "samples.ornek.json"), "utf8"),
+        ) as Sample[]
+      ).filter((s) => s.note.startsWith("Örnek") && s.spans.length > 0);
+      expect(samples.length).toBeGreaterThan(30);
+      let body = "";
+      const spans: Sample["spans"] = [];
+      for (const sample of samples) {
+        if (body !== "") body += "\n";
+        const at = Array.from(body).length;
+        for (const s of sample.spans) spans.push({ ...s, start: s.start + at, end: s.end + at });
+        body += sample.text;
+      }
+      const values = spans.map((s) => Array.from(body).slice(s.start, s.end).join(""));
+      expect(new Set(spans.map((s) => s.kind))).toEqual(
+        new Set(["iban", "tc_kimlik", "phone", "email", "plate", "card"]),
+      );
+
       const record = (
         await owner<{ id: string }>(
           `insert into record (brain_id, kind, origin, title, state, sensitivity)
@@ -256,21 +276,96 @@ export function maskTests() {
       )[0]?.id as string;
       const read = (await data.passagesOf(brain, record)).find((p) => p.id === passageId);
       expect(read?.body).toBe(body);
-      const values = spans.map((s) => Array.from(body).slice(s.start, s.end).join(""));
 
+      // As the answerer sends it: one search_result, one text block a sentence, cut at each line.
+      const sent = sendPassages([
+        {
+          id: passageId,
+          recordId: record,
+          recordTitle: "Örnek kayıt",
+          recordDate: null,
+          body: read?.body ?? "",
+          anchors: ["a"],
+          score: 1,
+        },
+      ]);
+      const passage = sent[0];
+      if (!passage) throw new Error("no passage");
+      // The two samples wrapped after a long line: the sentence blocks cut each value in two.
+      expect(passage.blocks.some((b) => b.endsWith("numarası TR14 0000 0001 2345"))).toBe(true);
+      expect(passage.blocks.some((b) => b.endsWith("numarası 0528 123"))).toBe(true);
+
+      // The provider cites every block that held a value, with the text it saw.
+      fake.intercept = (request) => {
+        const results = (request.messages[0]?.content ?? []) as unknown as {
+          type: string;
+          source: string;
+          content: { text: string }[];
+        }[];
+        const r = results.find((b) => b.type === "search_result");
+        const pieces = (r?.content ?? []).flatMap((block, k) =>
+          /\[\[[a-z_]+-[0-9]+\]\]/.test(block.text)
+            ? [
+                {
+                  type: "text",
+                  text: `Kaynakta: ${block.text}`,
+                  citations: [
+                    {
+                      type: "search_result_location",
+                      search_result_index: 0,
+                      source: r?.source,
+                      start_block_index: k,
+                      end_block_index: k + 1,
+                      cited_text: block.text,
+                    },
+                  ],
+                },
+              ]
+            : [],
+        );
+        return {
+          ...reply(request.model, fake.usage, ""),
+          content: pieces,
+        } as unknown as ModelReply;
+      };
       const taskId = await newTask();
-      fake.script = () => "Alıntı: e-posta [[email-1]], kart [[card-1]].";
-      const answer = await model().ask(askOf(taskId, read?.body ?? ""));
+      const answer = await model().ask(
+        askOf(taskId, "", {
+          messages: [
+            {
+              role: "user",
+              content: [searchResultBlock(passage), { type: "text", text: "Örnek soru?" }],
+            },
+          ],
+        }),
+      );
       expect(answer.ok).toBe(true);
-      // First half: no span's value left, in the request or the count.
-      const sent = JSON.stringify([fake.sent[0], fake.counted[0]]);
-      for (const value of values) expect(sent).not.toContain(value);
-      // Second half: the put-back text holds the passage's own words, so a quote is found in it.
+
+      // First half: no span's value, nor a piece of one, in the request or the count.
+      const seen = JSON.stringify([fake.sent[0], fake.counted[0]]);
+      for (const value of values) {
+        expect(seen).not.toContain(JSON.stringify(value).slice(1, -1));
+        for (const piece of value.split(/[\s.-]+/u).filter((x) => x.length >= 4)) {
+          expect(seen, value).not.toContain(piece);
+        }
+      }
+
+      // Second half: before a fact is checked, the values are back; every citation is found in
+      // the passage letter for letter, and its quote holds the value.
       if (!answer.ok) return;
-      const text = (answer.message.content[0] as { text: string }).text;
-      expect(text).toBe(`Alıntı: e-posta ${EMAIL}, kart ${CARD}.`);
-      expect(body).toContain(EMAIL);
-      expect(text).not.toMatch(/\[\[/);
+      const blocks = answer.message.content as unknown as {
+        text: string;
+        citations: Citation[];
+      }[];
+      expect(blocks.length).toBeGreaterThan(0);
+      const quoted: string[] = [];
+      for (const block of blocks) {
+        expect(block.text).not.toMatch(/\[\[/);
+        const checked = citedQuote(sent, block.citations[0] as Citation);
+        expect(checked, block.text).toMatchObject({ ok: true });
+        if (checked.ok) quoted.push(checked.text);
+      }
+      for (const value of values) expect(quoted.join("\n")).toContain(value);
     });
 
     describe("a web search whose query holds an identifier", () => {
