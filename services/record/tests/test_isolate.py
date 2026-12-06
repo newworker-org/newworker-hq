@@ -53,6 +53,7 @@ def read(
     command: tuple[str, ...] = CHILD,
     limits: ReadLimits | None = None,
     name: str | None = None,
+    pages: tuple[int, int] | None = None,
     user: tuple[int, int] | None | Literal["auto"] = None,
 ) -> Reading | Failure:
     """Most tests here are about the child's filter and limits, so the child reads as the
@@ -67,6 +68,7 @@ def read(
             limits=limits or ReadLimits(),
             command=command,
             user=user,
+            pages=pages,
         )
     )
 
@@ -1000,3 +1002,24 @@ def test_as_root_two_reads_at_once_cannot_see_each_other(tmp_path: Path) -> None
     assert isinstance(first, Reading) and isinstance(second, Reading), (first, second)
     assert "other_list=EACCES" in (second.title or "")
     assert "other_file=EACCES" in (second.title or "")
+
+
+# ---------- a count, and a range of pages ----------
+
+
+def test_the_child_counts_the_pages_of_a_pdf_without_reading_its_text(tmp_path: Path) -> None:
+    from pdf_builder import Line, build_pdf
+
+    from record_service.reading.isolate import count_in_child
+    from record_service.reading.wire import Counted
+
+    path = tmp_path / "uzun.pdf"
+    path.write_bytes(build_pdf([[Line(f"Örnek sayfa {i}")] for i in range(1, 76)]))
+    counted = asyncio.run(count_in_child(path, mime=None, name=path.name, limits=ReadLimits()))
+    assert isinstance(counted, Counted)
+    assert (counted.pages_count, counted.mime) == (75, "application/pdf")
+    assert counted.sha256 == read_file(path).sha256 and counted.bytes == path.stat().st_size
+    ranged = read(path, pages=(51, 75))
+    assert isinstance(ranged, Reading)
+    assert [page for page in {p.page for p in ranged.passages}] == list(range(51, 76))
+    assert ranged.pages_count == 25 and ranged.sha256 == counted.sha256

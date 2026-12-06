@@ -38,10 +38,12 @@
       "scheduling_policy": "default",
       "image": "./Dockerfile",
       "image_build_context": "../..",
-      // 1/4 vCPU, 1 GiB memory, 4 GB disk. HQ_READ_MEMORY_MB below fits the child in it.
-      "instance_type": "basic",
-      // One runner, one container: the runner clears every reading folder when it starts.
-      "max_instances": 1,
+      // standard-1: 1/2 vCPU, 4 GiB memory, 8 GB disk (pricing page, read 2026-12-06).
+      // HQ_READ_MEMORY_MB below fits the child in it.
+      "instance_type": "standard-1",
+      // Three containers, one Durable Object each (keep.ts RUNNERS). One runner in each: it
+      // clears every reading folder when it starts.
+      "max_instances": 3,
       "constraints": { "jurisdiction": "eu" }
     }
   ],
@@ -56,8 +58,8 @@
     "HQ_ENV": "production",
     "R2_BUCKET": "hq-files",
     "HQ_WORKERS_DIR": "/app/workers",
-    // The reading child's memory cap: 768 MB, so the runner and the child fit in 1 GiB.
-    "HQ_READ_MEMORY_MB": "768",
+    // The reading child's memory cap: 3072 MB, so the runner and the child fit in 4 GiB.
+    "HQ_READ_MEMORY_MB": "3072",
     "RECORD_AWAKE_MINUTES": "15"
   },
 
@@ -80,8 +82,8 @@
           "scheduling_policy": "default",
           "image": "./Dockerfile",
           "image_build_context": "../..",
-          "instance_type": "basic",
-          "max_instances": 1,
+          "instance_type": "standard-1",
+          "max_instances": 3,
           "constraints": { "jurisdiction": "eu" }
         }
       ],
@@ -93,7 +95,7 @@
         "HQ_ENV": "production",
         "R2_BUCKET": "hq-files-staging",
         "HQ_WORKERS_DIR": "/app/workers",
-        "HQ_READ_MEMORY_MB": "768",
+        "HQ_READ_MEMORY_MB": "3072",
         "RECORD_AWAKE_MINUTES": "15"
       },
       "observability": { "enabled": true }

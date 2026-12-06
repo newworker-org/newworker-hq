@@ -149,6 +149,25 @@ async def test_a_pdf_keeps_its_page_numbers_dates_and_the_pages_still_to_recogni
     assert (row["doc_date"], row["doc_date_basis"]) == (date(2025, 3, 12), "stated")
     assert json.loads(row["meta"])["ocr_pages"] == [2]
     assert {p["page"] for p in await passages_of(record)} == {1, 3}
+    # Each passage keeps where it starts in its page's text (page_last stays empty: none crosses).
+    where = await owner(
+        "select page, page_last, page_char, start_char from passage where record_id = $1", record
+    )
+    assert all(w["page_last"] is None and w["page_char"] is not None for w in where)
+    first_of_page_three = min((w for w in where if w["page"] == 3), key=lambda w: w["start_char"])
+    assert first_of_page_three["page_char"] == 0
+
+
+@in_db
+async def test_a_text_file_has_passages_with_no_page(h: Harness) -> None:
+    brain = await h.brain()
+    record = await h.drop(brain, "örnek-rapor.txt", NOTE.encode())
+    await h.task(brain, record)
+    assert await h.runner().run_once()
+    rows = await owner(
+        "select page, page_last, page_char from passage where record_id = $1", record
+    )
+    assert rows and {tuple(r) for r in rows} == {(None, None, None)}
 
 
 @in_db
@@ -198,13 +217,14 @@ async def test_a_date_in_the_record_s_meta_is_not_the_file_s_own_date(h: Harness
 
 
 @pytest.mark.parametrize(
-    ("name", "content", "state", "reason", "handover"),
+    ("name", "content", "state", "reason", "code", "handover"),
     [
         (
             "tarama.png",
             PNG,
             "needs_ocr",
             "a picture: its text needs text recognition (OCR)",
+            "needs_ocr",
             "No text to read yet: a picture: its text needs text recognition (OCR). "
             "It waits for text recognition.",
         ),
@@ -213,13 +233,14 @@ async def test_a_date_in_the_record_s_meta_is_not_the_file_s_own_date(h: Harness
             zip_bytes(),
             "skipped",
             "a kind we do not read: a zip file",
+            "unsupported",
             "Not read: a kind we do not read: a zip file.",
         ),
     ],
     ids=["needs_ocr", "skipped"],
 )
 def test_each_reader_state_maps_to_the_record(
-    tmp_path: Path, name: str, content: bytes, state: str, reason: str, handover: str
+    tmp_path: Path, name: str, content: bytes, state: str, reason: str, code: str, handover: str
 ) -> None:
     @in_db
     async def go(h: Harness) -> None:
@@ -229,13 +250,15 @@ def test_each_reader_state_maps_to_the_record(
         assert await h.runner().run_once()
         row = await record_row(record)
         assert row["state"] == state
-        assert json.loads(row["meta"])["reason"] == reason
+        assert json.loads(row["meta"])["reason"] == code  # a code; the words stay in the handover
         assert row["text_key"] is None
         assert await passages_of(record) == []
         task = await task_row(task_id)
         assert (task["state"], task["handover"]) == ("done", handover)
         steps = await steps_of(task_id)
         assert [(s["verb"], s["state"], s["error"]) for s in steps] == [("read", "skipped", reason)]
+        reasons = await owner("select reason from run_step where task_id = $1", task_id)
+        assert [r["reason"] for r in reasons] == [code]
 
     go(tmp_path)
 
@@ -346,17 +369,25 @@ async def test_a_failed_record_with_no_passages_is_read_again(h: Harness) -> Non
 
 
 @in_db
-async def test_a_record_with_no_sha256_is_not_read(h: Harness) -> None:
-    """Its storage key could name another Brain's copy: nothing would show it."""
+async def test_a_record_with_no_sha256_must_keep_its_copy_under_its_own_brain(h: Harness) -> None:
+    """A file sent in parts has no hash to check its copy by, so its key must at least lie
+    under its own Brain: a key naming another Brain's copy is not read."""
     brain = await h.brain()
-    record = await h.drop(brain, "örnek.txt", NOTE.encode())
-    await owner("update record set sha256 = null where id = $1", record)
-    task_id = await h.task(brain, record)
+    other = await h.brain()
+    record, _ = await h.drop_in_parts(other, "örnek.txt", NOTE.encode())
+    stolen = await one("select storage_key from record where id = $1", record)
+    mine = await h.drop(brain, "örnek.txt", NOTE.encode())
+    await owner(
+        "update record set storage_key = $2, sha256 = null where id = $1",
+        mine,
+        stolen["storage_key"],
+    )
+    task_id = await h.task(brain, mine)
     assert await h.runner().run_once()
-    row = await record_row(record)
+    row = await record_row(mine)
     assert row["state"] == "failed"
-    assert json.loads(row["meta"])["reason"] == "the record has no SHA-256 to check its copy by"
-    assert await passages_of(record) == []
+    assert json.loads(row["meta"])["reason"] == "other"
+    assert await passages_of(mine) == []
     assert (await task_row(task_id))["state"] == "failed"
 
 
@@ -369,7 +400,7 @@ async def test_a_reader_answer_with_no_sha256_is_not_written(h: Harness) -> None
     assert await h.runner(child=fake("no_sha")).run_once()
     row = await record_row(record)
     assert row["state"] == "failed"
-    assert json.loads(row["meta"])["reason"] == "the reader gave no SHA-256 for the stored copy"
+    assert json.loads(row["meta"])["reason"] == "other"
     assert await passages_of(record) == []
     assert (await task_row(task_id))["state"] == "failed"
 
@@ -399,18 +430,20 @@ async def test_a_lost_lease_kills_the_child_and_leaves_the_record_alone(h: Harne
 
 
 @pytest.mark.parametrize(
-    ("which", "limits", "reason"),
+    ("which", "limits", "reason", "code"),
     [
         (
             "sleeps",
             ReadLimits(timeout_seconds=1),
             "reading took longer than 1 second, so it was stopped",
+            "timeout",
         ),
-        ("aborts", ReadLimits(), "the reader crashed (SIGABRT)"),
+        ("aborts", ReadLimits(), "the reader crashed (SIGABRT)", "damaged"),
         pytest.param(
             "eats_memory",
             ReadLimits(memory_bytes=300 * 1024**2),
             "reading needed more memory than the cap of 300 MB",
+            "too_large",
             marks=pytest.mark.skipif(
                 not sys.platform.startswith("linux"), reason="RLIMIT_AS is Linux only"
             ),
@@ -419,7 +452,7 @@ async def test_a_lost_lease_kills_the_child_and_leaves_the_record_alone(h: Harne
     ids=["kill timer", "crash", "memory cap"],
 )
 def test_a_child_that_dies_fails_the_record_with_a_plain_reason(
-    tmp_path: Path, which: str, limits: ReadLimits, reason: str
+    tmp_path: Path, which: str, limits: ReadLimits, reason: str, code: str
 ) -> None:
     @in_db
     async def go(h: Harness) -> None:
@@ -429,7 +462,7 @@ def test_a_child_that_dies_fails_the_record_with_a_plain_reason(
         assert await h.runner(child=fake(which), read=limits).run_once()
         row = await record_row(record)
         assert row["state"] == "failed"
-        assert json.loads(row["meta"]) == {"file_name": "örnek.txt", "reason": reason}
+        assert json.loads(row["meta"]) == {"file_name": "örnek.txt", "reason": code}
         assert await passages_of(record) == []
         task = await task_row(task_id)
         assert (task["state"], task["handover"]) == (
@@ -479,7 +512,7 @@ async def test_a_stored_copy_that_is_not_the_kept_file_fails(h: Harness) -> None
     await h.task(brain, record)
     assert await h.runner().run_once()
     meta = json.loads((await record_row(record))["meta"])
-    assert meta["reason"] == "the stored copy is not the file that was kept (its SHA-256 differs)"
+    assert meta["reason"] == "hash_mismatch"
     assert await passages_of(record) == []
 
 
@@ -492,7 +525,7 @@ async def test_a_missing_stored_copy_fails_with_a_plain_reason(h: Harness) -> No
     row = await record_row(record)
     assert (row["state"], json.loads(row["meta"])["reason"]) == (
         "failed",
-        "the stored copy is missing",
+        "other",
     )
     assert (await task_row(task_id))["state"] == "failed"
 

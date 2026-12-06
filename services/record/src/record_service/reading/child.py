@@ -85,7 +85,7 @@ from .confine import (
     drop_bounding_set,
     drop_capabilities,
 )
-from .wire import to_wire
+from .wire import to_count_wire, to_wire
 
 EXIT_BAD_JOB = 2
 EXIT_OUT_OF_MEMORY = 3
@@ -138,7 +138,11 @@ def shut_network() -> None:
     socket.socketpair = refuse
 
 
-def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    reader: Reader | None = None,
+    counter: Reader | None = None,
+) -> int:
     args = sys.argv[1:] if argv is None else argv
     try:
         job_arg, answer_arg = args
@@ -152,6 +156,11 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
         mime = job.get("mime")
         name = job.get("name")
         web = job.get("web") is True
+        count_only = job.get("count_only") is True
+        given_pages = job.get("pages")
+        pages = None if given_pages is None else (int(given_pages[0]), int(given_pages[1]))
+        if pages is not None and not 1 <= pages[0] <= pages[1]:
+            raise ValueError("the page range is not a range")
         file_date = date.fromisoformat(job["file_date"]) if job.get("file_date") else None
         given = job.get("user")
         user = None if given is None else (int(given[0]), int(given[1]))
@@ -169,9 +178,10 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
             return EXIT_NOT_CLOSED_OFF
         if reader is None:
             try:
-                from ..reader import read_file
+                from ..reader import count_pages, read_file
 
                 reader = read_file
+                counter = counter or count_pages
             except (ImportError, OSError) as error:
                 print(
                     f"user {uid} cannot load the reader's code ({type(error).__name__}): "
@@ -194,15 +204,27 @@ def main(argv: list[str] | None = None, reader: Reader | None = None) -> int:
         print("this system cannot close the child off: it reads unconfined", file=sys.stderr)
     try:
         if reader is None:
-            from ..reader import read_file
+            from ..reader import count_pages, read_file
 
             reader = read_file
-        # Only a fetched page asks for its main text: a reader that does not know it is not asked.
-        if web:
-            result = reader(path, mime=mime, name=name, file_date=file_date, web=True)
+            counter = counter or count_pages
+        if count_only:
+            # Only the hash, the kind and the page count: no text is read.
+            if counter is None:
+                from ..reader import count_pages
+
+                counter = count_pages
+            answer = json.dumps(to_count_wire(counter(path, mime=mime, name=name)))
         else:
-            result = reader(path, mime=mime, name=name, file_date=file_date)
-        answer = json.dumps(to_wire(result), ensure_ascii=False)
+            # Only a fetched page asks for its main text, and only a range of a long PDF for
+            # its pages: a reader that does not know them is not asked.
+            extra: dict[str, Any] = {}
+            if web:
+                extra["web"] = True
+            if pages is not None:
+                extra["pages"] = pages
+            result = reader(path, mime=mime, name=name, file_date=file_date, **extra)
+            answer = json.dumps(to_wire(result), ensure_ascii=False)
         with open(answer_fd, "w", encoding="utf-8") as out:  # an fd: no file is opened
             out.write(answer)
     except MemoryError:

@@ -58,6 +58,10 @@ class RunnerSettings:
     """HQ_ENV=production."""
     fetch: FetchConfig = FetchConfig()
     """How the fetcher reads the web: config/fetch.yaml (HQ_FETCH_CONFIG)."""
+    workers: tuple[str, ...] = ("parser", "fetcher")
+    """Whose tasks this runner takes (HQ_RECORD_WORKERS). With up to three containers, one takes
+    both, and the others take `parser` only: the fetcher's pace for each site is kept in one
+    process, so one runner fetches (docs/deploy.md)."""
 
 
 def repository_root() -> Path | None:
@@ -206,6 +210,24 @@ def r2_settings(env: Mapping[str, str]) -> R2Settings | None:
     )
 
 
+RECORD_WORKERS = ("parser", "fetcher")
+
+
+def record_workers(env: Mapping[str, str]) -> tuple[str, ...]:
+    """HQ_RECORD_WORKERS: a comma-separated list of the record service's workers, `parser` and
+    `fetcher`, each at most once. Not set: both."""
+    raw = env.get("HQ_RECORD_WORKERS", "").strip()
+    if not raw:
+        return RECORD_WORKERS
+    named = [name.strip() for name in raw.split(",")]
+    if not all(name in RECORD_WORKERS for name in named) or len(set(named)) != len(named):
+        raise SettingsError(
+            f"HQ_RECORD_WORKERS is {raw!r}. It names `parser`, `fetcher` or both, "
+            "separated by a comma."
+        )
+    return tuple(named)
+
+
 def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
     env = os.environ if env is None else env
     url = env.get("RECORD_DATABASE_URL", "").strip()
@@ -232,4 +254,5 @@ def read_settings(env: Mapping[str, str] | None = None) -> RunnerSettings:
         r2=r2_settings(env),
         production=env.get("HQ_ENV", "").strip() == "production",
         fetch=fetch,
+        workers=record_workers(env),
     )
