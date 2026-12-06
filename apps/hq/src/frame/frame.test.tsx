@@ -189,11 +189,7 @@ describe("the tabs follow the scope", () => {
     expect(router.state.location.pathname).toBe("/brains");
   });
 
-  it.each([
-    ["teams", "teams"],
-    ["rules", "rules"],
-    ["live", "brainHistory"],
-  ] as const)(
+  it.each(["teams", "rules", "live"] as const)(
     "a Brain's %s is not built: no tab, and its typed address is the not-found page with a way to Bugün",
     async (tab) => {
       open(`/brains/ornek-tekstil/${tab}`, replies);
