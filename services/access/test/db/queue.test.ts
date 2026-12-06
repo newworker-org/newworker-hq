@@ -1246,8 +1246,6 @@ describe("older facts and the true total", () => {
   });
 
   it("total without a Brain adds every Brain and the items with none", async () => {
-    const before = await read("?limit=1");
-    const before1 = await read("?limit=1&kind=clash");
     const b1 = await brain();
     const b2 = await brain();
     await item(b1.id, { kind: "promise" });
@@ -1256,11 +1254,23 @@ describe("older facts and the true total", () => {
     await item(b2.id, { kind: "promise" });
     await item(b1.id, { kind: "clash", brainless: true });
     await item(b1.id, { kind: "promise", brainless: true });
-    // Other test files may write at the same time, so the rise is what is checked, never the whole.
-    expect((await read("?limit=1")).total).toBeGreaterThanOrEqual((before.total ?? 0) + 6);
-    expect((await read("?limit=1&kind=clash")).total).toBeGreaterThanOrEqual(
-      (before1.total ?? 0) + 2,
-    );
+    // Other test files write at the same time, so the answer is compared with a recount from the rows taken
+    // either side of it; a write that lands between the two makes it try again.
+    const same = async (kind: string | null) => {
+      for (let tries = 0; tries < 8; tries++) {
+        const recount = () =>
+          row<{ n: number }>(
+            "select count(*)::int as n from queue_item where state = 'open' and ($1::text is null or kind = $1::text)",
+            [kind],
+          );
+        const was = (await recount()).n;
+        const total = (await read(`?limit=1${kind === null ? "" : `&kind=${kind}`}`)).total;
+        if (was === (await recount()).n && total === was) return true;
+      }
+      return false;
+    };
+    expect(await same(null)).toBe(true);
+    expect(await same("clash")).toBe(true);
   });
 
   it("5,000 open items in a Brain and 200 with none: the total is right and the unbrained count uses its index", async () => {
