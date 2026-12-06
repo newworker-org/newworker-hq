@@ -28,15 +28,9 @@ export function changeApplyHandler(data: Data, clock: () => number = Date.now): 
     };
     if (what === "fill") {
       // A Yeni sürüm waits until its new file is at rest, then writes its lines and its one item (data/file-actions.ts).
-      let filled: Awaited<ReturnType<Data["changes"]["fill"]>>;
-      try {
-        filled = await data.changes.fill(brainId, setId, by);
-      } catch {
-        return {
-          handover: "The look at the new file stopped; the run comes back.",
-          later: { seconds: LATER_SECONDS },
-        };
-      }
+      // Deadlocks are run again inside the call; anything else (a lost task, a constraint, a bug) is the task's
+      // failure, so it is counted and shows in Sorunlar, never "later" for ever.
+      const filled = await data.changes.fill(brainId, setId, by);
       if (filled.state === "waiting")
         return {
           handover: "The new file is not read yet.",

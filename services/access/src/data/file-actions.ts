@@ -88,6 +88,24 @@ export async function startReplace(
   return { change_set_id: setId, task_id: taskId };
 }
 
+/** `startReplace` for a caller whose check of the old file ran without a lock: if the file stopped being replaceable
+ * in between, the new file stays an ordinary file (no set) and the upload still succeeds. Answers whether a set was made. */
+export async function startReplaceOrKeep(
+  tx: Tx,
+  brainId: string,
+  oldId: string,
+  newId: string,
+  personId: string | null,
+): Promise<boolean> {
+  try {
+    await startReplace(tx, brainId, oldId, newId, personId);
+    return true;
+  } catch (e) {
+    if (e instanceof ChangeRefusal) return false;
+    throw e;
+  }
+}
+
 export type Fill =
   /** The new file is not at rest yet (or the set is not ours to fill): come back later. */
   | { state: "waiting" }
@@ -271,11 +289,11 @@ export async function resortFile(
     // One write (the state of each old fact is read by key, not joined: a join of the two lists is a nested loop):
     // a full copy of each fact in the new area (state proposed, replaces the old), one replace line each.
     // The old facts are locked in id order first; the copy keeps the proof, the trust, the dates and the keys.
-    await tx.query(
+    const wrote = await tx.query<{ n: number }>(
       `with locked as (
          select c.* from claim c
           where c.brain_id = $1 and c.record_id = $2::uuid and c.state in ('live', 'proposed') and c.section_code <> $3
-          order by c.id for no key update of c),
+          order by c.id limit $6::int for no key update of c),
        news as (
          insert into claim (brain_id, kind, about_id, to_id, relation, section_code, question_code, short, body,
                             grade, likelihood, seen_by, origin, record_id, passage_id, task_id, worker,
@@ -287,9 +305,12 @@ export async function resortFile(
                 (select q.code from question q join brain b on b.kind = q.brain_kind
                   where b.id = o.brain_id and q.code = o.question_code and q.section_code = $3),
                 o.short, o.body, o.grade, o.likelihood,
-                case when $4::boolean then 'us' else o.seen_by end,
+                case when $4::boolean
+                          or (select s.us_only from section s join brain b on b.kind = s.brain_kind
+                               where b.id = o.brain_id and s.code = o.section_code)
+                     then 'us' else o.seen_by end,
                 o.origin, o.record_id, o.passage_id, o.task_id, o.worker, o.worker_version, o.created_by, o.due,
-                'proposed', o.id, o.true_from, o.true_to, o.date_basis, o.sensitivity_stated, o.quote, o.trust,
+                'proposed', o.id, o.true_from, o.true_to, o.date_basis, greatest(o.sensitivity_stated, o.sensitivity), o.quote, o.trust,
                 o.checked_by_worker, o.checked_by_version, o.checked_task_id, o.checked_at, o.check_verdict,
                 o.confirmed_by, o.confirmed_at, o.key_kind, o.key_value
            from locked o
@@ -300,9 +321,12 @@ export async function resortFile(
                 (select l.state from claim l where l.brain_id = $1 and l.id = x.replaces)
            from news x
          returning 1)
-       update change_set set lines = (select count(*) from made)::int where brain_id = $1 and id = $5::uuid`,
-      [brainId, recordId, hint, area.us_only, setId],
+       update change_set set lines = (select count(*) from made)::int where brain_id = $1 and id = $5::uuid
+       returning lines as n`,
+      [brainId, recordId, hint, area.us_only, setId, RESORT_MAX_FACTS + 1],
     );
+    // A Reader may have added facts after the count above: more than the cap rolls the whole write back.
+    if ((wrote[0]?.n ?? 0) > RESORT_MAX_FACTS) throw new ChangeRefusal("busy");
     const taskId = await queueApplier(
       tx,
       brainId,

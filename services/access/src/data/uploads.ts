@@ -7,7 +7,7 @@ import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contr
 import { UPLOAD_PART_BYTES } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
-import { replacesOk, startReplace } from "./file-actions.js";
+import { replacesOk, startReplaceOrKeep } from "./file-actions.js";
 import { inBrain, type Tx } from "./tx.js";
 
 export type BatchRow = {
@@ -428,7 +428,7 @@ export async function keepFinished(
     // A new version (B10C): its set is written in this piece of work. If the old file cannot be replaced any more
     // (removed, or a set is busy on it since the upload began), the file is kept as an ordinary file.
     if (u.replaces !== null && (await replacesOk(tx, brainId, u.replaces)))
-      await startReplace(tx, brainId, u.replaces, recordId, u.made_by);
+      await startReplaceOrKeep(tx, brainId, u.replaces, recordId, u.made_by);
     return { kept: true, recordId, state: "received" };
   });
 }

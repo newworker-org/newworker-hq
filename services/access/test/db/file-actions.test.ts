@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { apiError, changeStarted, uploadReply, uploadStartReply } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { startReplaceOrKeep } from "../../src/data/file-actions.js";
+import { inBrain, work } from "../../src/data/tx.js";
 import { folderStore } from "../../src/platform/node.js";
 import { changeApplyHandler } from "../../src/work/change-apply.js";
 import { tick } from "../../src/work/run.js";
@@ -419,6 +421,8 @@ describe("Yeni sürüm", () => {
     expect(await itemsOf(set.id)).toHaveLength(1);
     expect((await setOf(set.id)).lines).toBe(3);
 
+    // A fact written to the old file after the fill (a rerun) is swept by the last page too.
+    const late = await claim(f.b.id, f.old, "live");
     // Approve in Bekleyen: the old facts retire, the old file is hidden, the new file's facts stay as they are.
     const decided = await decideQueue(items[0]?.id as string, "approve");
     expect(decided.status, JSON.stringify(decided.json)).toBeLessThan(300);
@@ -426,14 +430,23 @@ describe("Yeni sürüm", () => {
     const seesOld = async () => ({
       passages: (await h.data.passagesOf(f.b.id, f.old.rec)).length,
       sheet: (await h.call(`${base(f.b)}/records/${f.old.rec}`)).status,
+      // The Ask search (word search) reads the old file's passage only while the file is not removed.
+      ask: (
+        await h.data.findPassages(
+          f.b.id,
+          { level: 3, sections: ["I", "B", "D", "N", "P", "Y", "H", "F"] },
+          { words: ["sözcüğü"] },
+        )
+      ).passages.filter((x) => x.recordId === f.old.rec).length,
     });
-    expect(await seesOld()).toEqual({ passages: 1, sheet: 200 });
+    expect(await seesOld()).toEqual({ passages: 1, sheet: 200, ask: 1 });
     await run(f.b, set.id, "apply");
     expect((await setOf(set.id)).state).toBe("applied");
     expect((await removedOf(f.old.rec)).removed_by).toBe(set.id);
-    expect(await seesOld()).toEqual({ passages: 0, sheet: 404 });
+    expect(await seesOld()).toEqual({ passages: 0, sheet: 404, ask: 0 });
     for (const c of f.claims)
       expect(await claimOf(c)).toMatchObject({ state: "rejected", retired_reason: "change_set" });
+    expect((await claimOf(late)).state).toBe("rejected");
     for (const c of news) expect((await claimOf(c)).state).toBe("live");
     expect((await itemsOf(set.id))[0]?.state).toBe("done");
     await noDrift(f.b.id);
@@ -443,7 +456,7 @@ describe("Yeni sürüm", () => {
     await run(f.b, set.id, "undo");
     expect((await setOf(set.id)).state).toBe("undone");
     expect(await removedOf(f.old.rec)).toEqual({ removed_at: null, removed_by: null });
-    expect(await seesOld()).toEqual({ passages: 1, sheet: 200 });
+    expect(await seesOld()).toEqual({ passages: 1, sheet: 200, ask: 1 });
     const back = await Promise.all(f.claims.map((c) => claimOf(c)));
     expect(back.map((x) => x.state).sort()).toEqual(["live", "live", "proposed"]);
     for (const c of news) expect((await claimOf(c)).state).toBe("live");
@@ -610,6 +623,25 @@ describe("Yeni sürüm", () => {
     ).toBe(0);
   });
 
+  it("a file that stopped being replaceable between the check and the lock is kept as an ordinary file: no throw, no set", async () => {
+    const f = await oldFile(1);
+    const fresh = await record(f.b.id, "Örnek yeni sürüm");
+    await asOwner(
+      "insert into change_set (brain_id, kind, state, record_id) values ($1, 'remove_file', 'proposed', $2)",
+      [f.b.id, f.old.rec],
+      true,
+    );
+    const made = await work(h.pool, (tx) =>
+      inBrain(tx, f.b.id, () => startReplaceOrKeep(tx, f.b.id, f.old.rec, fresh.rec, me)),
+    );
+    expect(made).toBe(false);
+    expect(
+      await rows("select 1 from change_set where brain_id = $1 and kind = 'replace_file'", [
+        f.b.id,
+      ]),
+    ).toHaveLength(0);
+  });
+
   it("two uploads that replace one file at once: one is kept as a version, the other is refused", async () => {
     const f = await oldFile(1);
     const out = await meet(
@@ -774,7 +806,9 @@ describe("Yeniden ayır", () => {
       retired_reason: "change_set",
     });
     expect((await claimOf(newOf(f.live))).state).toBe("live");
-    expect((await claimOf(newOf(f.proposed))).state).toBe("live");
+    // A fact nobody reviewed stays proposed when it moves.
+    expect((await claimOf(newOf(f.proposed))).state).toBe("proposed");
+    expect((await claimOf(f.proposed)).state).toBe("superseded");
     // Facts of the area already, and a rejected one, are not in the set.
     expect((await claimOf(f.already)).state).toBe("live");
     expect((await claimOf(f.rejected)).state).toBe("rejected");
@@ -788,6 +822,94 @@ describe("Yeniden ayır", () => {
       retired_reason: "undone",
     });
     await noDrift(f.b.id);
+  });
+
+  it("a moved proposed fact stays proposed, its open item and clash tie follow it, undo points them back", async () => {
+    const f = await file();
+    const other = await claim(f.b.id, f.src, "live", { section: "D" });
+    const item = await asOwner<{ id: string }>(
+      `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id)
+       values ($1, 'clash', 'Örnek başlık', $2::jsonb, $3, $4) returning id::text`,
+      [f.b.id, JSON.stringify({ other_claim_ids: [other] }), f.proposed, f.src.rec],
+      true,
+    );
+    const itemId = item[0]?.id as string;
+    await asOwner(
+      "insert into claim_tie (brain_id, from_id, to_id, tie) values ($1, $2, $3, 'clashes')",
+      [f.b.id, f.proposed, other],
+      true,
+    );
+    const itemOf = () =>
+      row<{ state: string; claim_id: string; payload: Record<string, unknown> }>(
+        "select state, claim_id::text, payload from queue_item where id = $1",
+        [itemId],
+      );
+    const orphans = () =>
+      row<{ n: number }>(
+        `select count(*)::int as n from claim c where c.brain_id = $1 and c.state = 'proposed' and c.section_code = 'D'
+            and c.record_id = $2 and c.id <> $3
+            and not exists (select 1 from queue_item q where q.claim_id = c.id and q.state = 'open')`,
+        [f.b.id, f.src.rec, other],
+      );
+    expect((await resort(f, "D")).status).toBe(202);
+    const set = await row<{ id: string }>(
+      "select id::text from change_set where brain_id = $1 and kind = 'resort_file'",
+      [f.b.id],
+    );
+    const lines = await linesOf(set.id);
+    const copy = lines.find((l) => l.claim_id === f.proposed)?.new_claim_id as string;
+    await run(f.b, set.id, "apply");
+    expect((await claimOf(copy)).state).toBe("proposed");
+    expect((await claimOf(f.proposed)).state).toBe("superseded");
+    expect(await itemOf()).toMatchObject({ state: "open", claim_id: copy });
+    expect((await itemOf()).payload).toMatchObject({
+      moved_by_set: set.id,
+      moved_from: f.proposed,
+    });
+    expect(
+      await rows("select 1 from claim_tie where from_id = $1 and to_id = $2 and tie = 'clashes'", [
+        copy,
+        other,
+      ]),
+    ).toHaveLength(1);
+    // No proposed fact of the move is left without an open item.
+    expect((await orphans()).n).toBe(0);
+    expect((await undo(f.b, set.id)).status).toBe(202);
+    await run(f.b, set.id, "undo");
+    expect((await claimOf(f.proposed)).state).toBe("proposed");
+    expect(await claimOf(copy)).toMatchObject({ state: "rejected", retired_reason: "undone" });
+    const back = await itemOf();
+    expect(back).toMatchObject({ state: "open", claim_id: f.proposed });
+    expect(back.payload).not.toHaveProperty("moved_by_set");
+    expect(back.payload).not.toHaveProperty("moved_from");
+    await noDrift(f.b.id);
+  });
+
+  it("a moved fact never drops below the old level and never widens who sees it", async () => {
+    const f = await file();
+    const personal = await claim(f.b.id, f.src, "live", { section: "P" });
+    await asOwner("update claim set seen_by = 'room' where id = $1", [f.live], true);
+    expect((await resort(f, "B")).status).toBe(202);
+    const set = await row<{ id: string }>(
+      "select id::text from change_set where brain_id = $1 and kind = 'resort_file'",
+      [f.b.id],
+    );
+    const lv = (id: string) =>
+      row<{ sensitivity: number }>("select sensitivity from claim where id = $1", [id]);
+    const copy = (await linesOf(set.id)).find((l) => l.claim_id === personal)
+      ?.new_claim_id as string;
+    expect((await lv(copy)).sensitivity).toBeGreaterThanOrEqual((await lv(personal)).sensitivity);
+    expect((await lv(personal)).sensitivity).toBeGreaterThanOrEqual(3);
+    // Out of an area that is ours only into an open one: seen by us stays seen by us.
+    const g = await file();
+    const hidden = await claim(g.b.id, g.src, "live", { section: "H", seen: "us" });
+    expect((await resort(g, "B")).status).toBe(202);
+    const s2 = await row<{ id: string }>(
+      "select id::text from change_set where brain_id = $1 and kind = 'resort_file'",
+      [g.b.id],
+    );
+    const moved = (await linesOf(s2.id)).find((l) => l.claim_id === hidden)?.new_claim_id as string;
+    expect((await claimOf(moved)).seen_by).toBe("us");
   });
 
   it("into an area that is ours only: the copies are seen by us, never widened", async () => {

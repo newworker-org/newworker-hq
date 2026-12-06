@@ -708,6 +708,7 @@ export async function applyPage(
     const moves = new Map<string, Wanted>();
     const gone: string[] = [];
     const pairs: TiePair[] = [];
+    const carried: TiePair[] = [];
     const before: string[] = [];
     let skipped = 0;
     for (const l of lines) {
@@ -719,6 +720,16 @@ export async function applyPage(
         // The new fact is no longer proposed (its file was removed, a later set retired it): taking the old fact away
         // would leave nothing in its place, and an undo could not bring it back. The line does nothing.
         skipped += 1;
+      } else if (
+        LIVE.has(was) &&
+        l.action === "replace" &&
+        set.kind === "resort_file" &&
+        was === "proposed"
+      ) {
+        // A moved fact nobody has reviewed stays proposed: its open items follow it (below), the old one steps aside.
+        moves.set(l.claim_id, { id: l.claim_id, state: "superseded", reason: "change_set", was });
+        carried.push({ old: l.claim_id, new: l.new_claim_id ?? "" });
+        pairs.push({ old: l.claim_id, new: l.new_claim_id ?? "" });
       } else if (LIVE.has(was)) {
         gone.push(l.claim_id);
         if (l.action === "retire") {
@@ -746,6 +757,25 @@ export async function applyPage(
       }
     }
     await moveFacts(tx, brainId, [...moves.values()]);
+    if (carried.length > 0) {
+      // The open items of a moved proposed fact follow it (ids only in the payload); a clash item keeps its ties.
+      await tx.query(
+        `with p as (select * from unnest($3::uuid[], $4::uuid[]) as p(old_id, new_id)),
+              ties as (
+                insert into claim_tie (brain_id, from_id, to_id, tie)
+                select $1, p.new_id, t.to_id, 'clashes'
+                  from p join claim_tie t on t.from_id = p.old_id and t.tie = 'clashes'
+                 where t.to_id <> p.new_id
+                on conflict do nothing
+                returning 1)
+         update queue_item q
+            set claim_id = p.new_id,
+                payload = q.payload || jsonb_build_object('moved_by_set', $2::text, 'moved_from', p.old_id::text)
+           from p
+          where q.brain_id = $1 and q.state = 'open' and q.claim_id = p.old_id`,
+        [brainId, setId, carried.map((p) => p.old), carried.map((p) => p.new)],
+      );
+    }
     await tx.query(
       `update change_set_line l set state = 'applied', before_state = x.before_state
          from unnest($3::int[], $4::text[]) as x(n, before_state)
@@ -777,7 +807,7 @@ async function finishApply(
   recordId: string | null,
   by?: PageBy,
 ): Promise<PageResult> {
-  if (kind === "remove_file" && recordId) {
+  if ((kind === "remove_file" || kind === "replace_file") && recordId) {
     // A fact written while the file was being removed: a line for it, and the next page moves it.
     const added = await tx.query<{ n: number }>(
       `with top as (select coalesce(max(n), 0) as m from change_set_line where brain_id = $1 and set_id = $2::uuid),
@@ -888,6 +918,7 @@ export async function undoPage(
     const now = facts.length > 0 ? await lockFacts(tx, brainId, facts) : new Map<string, FactNow>();
     const moves = new Map<string, Wanted>();
     const back: TiePair[] = [];
+    const movedBack: TiePair[] = [];
     const restored: string[] = [];
     let left = 0;
     // A fact whose file was removed since stays as it is: putting it back would show a removed file in every read.
@@ -909,9 +940,10 @@ export async function undoPage(
         } else left += 1;
       } else {
         const nw = l.new_claim_id ? now.get(l.new_claim_id) : undefined;
+        const movedProposed = set.kind === "resort_file" && l.before_state === "proposed";
         if (
           l.new_claim_id &&
-          nw?.state === "live" &&
+          nw?.state === (movedProposed ? "proposed" : "live") &&
           old?.state === "superseded" &&
           old.reason === "change_set"
         ) {
@@ -925,14 +957,27 @@ export async function undoPage(
             id: l.new_claim_id,
             state: "rejected",
             reason: "undone",
-            was: "live",
+            was: movedProposed ? "proposed" : "live",
           });
+          if (movedProposed) movedBack.push({ old: l.claim_id, new: l.new_claim_id });
           back.push({ old: l.claim_id, new: l.new_claim_id });
           restored.push(l.claim_id);
         } else left += 1;
       }
     }
     await moveFacts(tx, brainId, [...moves.values()]);
+    if (movedBack.length > 0) {
+      // The items that followed a moved proposed fact go back with it (before the rest are closed below).
+      await tx.query(
+        `with p as (select * from unnest($3::uuid[], $4::uuid[]) as p(old_id, new_id))
+         update queue_item q
+            set claim_id = p.old_id, payload = q.payload - 'moved_by_set' - 'moved_from'
+           from p
+          where q.brain_id = $1 and q.state = 'open' and q.claim_id = p.new_id
+            and q.payload->>'moved_by_set' = $2 and q.payload->>'moved_from' = p.old_id::text`,
+        [brainId, setId, movedBack.map((p) => p.old), movedBack.map((p) => p.new)],
+      );
+    }
     // An item that waits on a new fact this undo rejected is closed (a spot check, a clash that waited on it), with
     // the mark the apply uses. Its time is after the apply, so no undo opens it again.
     const rejectedNew = [...moves.values()].filter((m) => m.state === "rejected").map((m) => m.id);
