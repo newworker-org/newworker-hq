@@ -182,6 +182,7 @@ import {
 } from "./runs.js";
 import { type FetchAddress, keepLookup, type LookupRecord, queueFetches } from "./search.js";
 import { brainsForDrift, seenDrift } from "./seen-drift.js";
+import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
 import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
@@ -946,6 +947,43 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => endTask(tx, taskId, state, handover)),
     writeBeat: (beat: Parameters<typeof writeBeat>[1]) => work(pool, (tx) => writeBeat(tx, beat)),
     endBeat: (worker: string, taskId: string) => work(pool, (tx) => endBeat(tx, worker, taskId)),
+
+    // ---------- the Sorter (src/data/sorting.ts) ----------
+    sorting: {
+      /** One page of a record's new facts and the older facts to judge them against, in one piece of work. */
+      read: (
+        brainId: string,
+        input: {
+          recordId: string;
+          parentTaskId: string | null;
+          after: string | null;
+          page: number;
+          readPerFact: number;
+        },
+      ) =>
+        work(pool, async (tx) => {
+          const page = await sortPage(tx, brainId, input);
+          const older = await sortCandidates(
+            tx,
+            brainId,
+            input.recordId,
+            page.facts,
+            input.readPerFact,
+          );
+          return { ...page, older: older.rows, groups: older.groups };
+        }),
+      /** One page, all or none, under the record's lock (see writeSort). */
+      write: (
+        brainId: string,
+        by: Parameters<typeof writeSort>[2],
+        page: Parameters<typeof writeSort>[3],
+        pick: Parameters<typeof writeSort>[4],
+        limits: Parameters<typeof writeSort>[5],
+      ) => work(pool, (tx) => writeSort(tx, brainId, by, page, pick, limits)),
+      /** A Sorter task that waits to be taken, for pnpm engine:sort. Answers its id. */
+      queue: (brainId: string, recordId: string, budgetUsd: string) =>
+        work(pool, (tx) => queueSort(tx, brainId, recordId, budgetUsd)),
+    },
   };
 }
 

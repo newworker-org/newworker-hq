@@ -1,0 +1,122 @@
+// config/sorter.yaml, read and checked (job B3, the Sorter). Node code: read by the loop and the
+// command line, passed into the handler, and never part of src/app.ts (a Worker has no file system).
+// A file that is not the right shape throws, so a broken rule never reads as "no rule".
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CHECK_VERDICTS, CLAIM_DATE_BASES } from "@hq/contracts";
+import { CORE_SCHEMA, load } from "js-yaml";
+import { z } from "zod";
+
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
+export const SORTER_CONFIG = join(REPO_ROOT, "config", "sorter.yaml");
+const SECTIONS_FILE = join(REPO_ROOT, "config", "sections.yaml");
+
+const BRAIN_KINDS = ["company", "own", "sector"] as const;
+export type BrainKind = (typeof BRAIN_KINDS)[number];
+
+const areas = z
+  .object({ people: z.array(z.string().min(1)), money: z.array(z.string().min(1)) })
+  .strict();
+const count = (max: number) => z.number().int().min(1).max(max);
+
+const shape = z
+  .object({
+    risky_areas: z.object({ company: areas, own: areas, sector: areas }).strict(),
+    low_confidence: z
+      .object({
+        verdicts: z.array(z.enum(CHECK_VERDICTS)),
+        date_bases: z.array(z.enum(CLAIM_DATE_BASES)),
+      })
+      .strict(),
+    compare: z
+      .object({
+        read_per_fact: count(200),
+        overlap_min: z.number().min(0).max(1),
+        max_candidates: count(20),
+        facts_per_call: count(100),
+      })
+      .strict(),
+    spot_check: z
+      .object({ one_in: count(1000), per_batch: count(1000), per_record: count(1000) })
+      .strict(),
+    page: count(5000),
+  })
+  .strict();
+
+export type AreaSets = { people: ReadonlySet<string>; money: ReadonlySet<string> };
+
+export type SorterConfig = {
+  riskyAreas: Record<BrainKind, AreaSets>;
+  lowConfidence: { verdicts: ReadonlySet<string>; dateBases: ReadonlySet<string> };
+  compare: {
+    readPerFact: number;
+    overlapMin: number;
+    maxCandidates: number;
+    factsPerCall: number;
+  };
+  spotCheck: { oneIn: number; perBatch: number; perRecord: number };
+  page: number;
+};
+
+/** The codes of config/sections.yaml, by kind of Brain. */
+export function readSectionCodes(file = SECTIONS_FILE): Record<string, string[]> {
+  const parsed = load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA });
+  const out: Record<string, string[]> = {};
+  for (const [kind, list] of Object.entries(
+    z.record(z.string(), z.array(z.object({ code: z.string() }).passthrough())).parse(parsed),
+  )) {
+    out[kind] = list.map((s) => s.code);
+  }
+  return out;
+}
+
+/**
+ * The parsed file. Throws on a missing key, an unknown key, a wrong type, a number that is not a
+ * whole number of at least 1, or an area code that config/sections.yaml does not have for that kind of Brain.
+ */
+export function parseSorterConfig(
+  parsed: unknown,
+  sections: Record<string, string[]> = readSectionCodes(),
+): SorterConfig {
+  const c = shape.parse(parsed);
+  const riskyAreas = {} as Record<BrainKind, AreaSets>;
+  for (const kind of BRAIN_KINDS) {
+    const known = new Set(sections[kind] ?? []);
+    const entry = c.risky_areas[kind];
+    for (const code of [...entry.people, ...entry.money]) {
+      if (!known.has(code)) {
+        throw new Error(
+          `config/sorter.yaml: area "${code}" is not a section of a ${kind} Brain in config/sections.yaml`,
+        );
+      }
+    }
+    riskyAreas[kind] = { people: new Set(entry.people), money: new Set(entry.money) };
+  }
+  return {
+    riskyAreas,
+    lowConfidence: {
+      verdicts: new Set(c.low_confidence.verdicts),
+      dateBases: new Set(c.low_confidence.date_bases),
+    },
+    compare: {
+      readPerFact: c.compare.read_per_fact,
+      overlapMin: c.compare.overlap_min,
+      maxCandidates: c.compare.max_candidates,
+      factsPerCall: c.compare.facts_per_call,
+    },
+    spotCheck: {
+      oneIn: c.spot_check.one_in,
+      perBatch: c.spot_check.per_batch,
+      perRecord: c.spot_check.per_record,
+    },
+    page: c.page,
+  };
+}
+
+export function readSorterConfig(file = SORTER_CONFIG, sectionsFile = SECTIONS_FILE): SorterConfig {
+  return parseSorterConfig(
+    load(readFileSync(file, "utf8"), { schema: CORE_SCHEMA }),
+    readSectionCodes(sectionsFile),
+  );
+}

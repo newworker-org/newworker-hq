@@ -1,10 +1,10 @@
 // Task E4b: the whole chain on the real cards. One parsed record gives a Reader task, which gives
-// a Checker task, which gives a Matcher task. The cards are the files in workers/, written into
+// a Checker task, which gives a Matcher task and a Sorter task (job B3). The cards are the files in workers/, written into
 // worker_card by the code of "pnpm workers:sync". The model is the fake one, the data "Örnek".
 //
 // Like loop.ts, this is not a test file of its own: its model calls write steps with a cost, and
 // the month's cap is owned by model.test.ts. It must run last there: it makes the real cards of
-// "reader", "checker" and "matcher" current, and the tests before it use cards of their own.
+// "reader", "checker", "matcher" and "sorter" current, and the tests before it use cards of their own.
 
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +32,7 @@ const TWO =
   "Örnek Yapı Anonim Şirketi, vergi no 1234567890, yeni bir taşıma sözleşmesi imzaladı. Sözleşme bir yıllık.";
 
 export function chainTests() {
-  describe("the chain on the real cards: Reader, Checker, Matcher (E4b)", () => {
+  describe("the chain on the real cards: Reader, Checker, Matcher, Sorter (E4b)", () => {
     let pool: ReturnType<typeof nodePool>;
     let data: Data;
     let deps: LoopDeps;
@@ -179,9 +179,16 @@ export function chainTests() {
       );
       const check = await tick(deps, checkTask?.id);
       expect(check).toMatchObject({ kind: "ran", state: "done" });
-      const [matchTask] = await childOf(checkTask?.id ?? "");
+      // Two follow-ups start on claims.checked: the Matcher and the Sorter (picked by worker, never by position).
+      const followUps = await childOf(checkTask?.id ?? "");
+      expect(followUps.map((t) => t.worker).sort()).toEqual(["matcher", "sorter"]);
+      const matchTask = followUps.find((t) => t.worker === "matcher");
+      const sortTask = followUps.find((t) => t.worker === "sorter");
       // The Matcher calls no model: its card names no job, and its task starts with no money.
       expect(matchTask).toMatchObject({ worker: "matcher", state: "queued", budget_usd: "0" });
+      // The Sorter's card names a job, so its task starts with the card's money.
+      expect(sortTask).toMatchObject({ worker: "sorter", state: "queued" });
+      expect(Number(sortTask?.budget_usd)).toBeGreaterThan(0);
       expect(logs.filter((l) => l.includes("no follow-up"))).toEqual([]);
 
       // 3. The Matcher: the same tax number merges the two companies alone.
@@ -191,6 +198,24 @@ export function chainTests() {
       expect(match.kind === "ran" && match.why).toMatch(/^Merged 1,/);
       expect(fake.sent).toHaveLength(sentBefore);
       expect(fake.sent).toHaveLength(2);
+
+      // 3b. The Sorter: both facts are about companies in area B, with no older fact from another record,
+      // so no model call is made and both stay live as onaysız.
+      const sort = await tick(deps, sortTask?.id);
+      expect(sort).toMatchObject({ kind: "ran", state: "done" });
+      expect(sort.kind === "ran" && sort.why).toMatch(
+        /^Sorted 2 facts in 1 pages: live 2, waiting 0/,
+      );
+      expect(fake.sent).toHaveLength(2);
+      const sorted = await asOwner<{ state: string; trust: string }>(
+        "select state, trust from claim where record_id = $1 and kind = 'fact'",
+        [record],
+        true,
+      );
+      expect(sorted).toEqual([
+        { state: "live", trust: "checked" },
+        { state: "live", trust: "checked" },
+      ]);
 
       const after = await asOwner<{ trust: string }>(
         "select trust from claim where record_id = $1 and kind = 'fact'",

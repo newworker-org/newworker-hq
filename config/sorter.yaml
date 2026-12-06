@@ -1,0 +1,24 @@
+# The Sorter's rules (job B3; workers/sorter.yaml). Read by services/access/src/work/sorter-config.ts.
+# No model is named here: the card's job "sort" picks it from config/models.yaml.
+# The areas whose facts always wait for a person, by kind of Brain (config/sections.yaml holds the codes).
+risky_areas:
+  company: {people: [P], money: ["Y"]}
+  own: {people: [R], money: ["Y"]}
+  sector: {people: [], money: []}
+# A fact waits as low confidence when its Checker verdict or its date basis is one of these.
+low_confidence:
+  verdicts: [not_sure]
+  date_bases: [file]
+# Choosing the older facts a new fact is compared with.
+compare:
+  read_per_fact: 20     # read at most this many per fact, newest first
+  overlap_min: 0.3      # share of words two statements must share (replace/candidates.ts, wordOverlap)
+  max_candidates: 5     # sent to the model per fact, best overlap first
+  facts_per_call: 20    # new facts in one call
+# The spot check.
+spot_check:
+  one_in: 10            # about one in this many live onaysız facts
+  per_batch: 10         # at most this many in one upload batch
+  per_record: 2         # at most this many from one record
+# Facts read in one page. Each page is read, decided and written on its own.
+page: 500
