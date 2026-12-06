@@ -2781,6 +2781,23 @@ select pg_temp.must_fail('p460 a file name with a slash is refused', '23514', 'h
   $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000701', 'Örnek/teklif.pdf', 1, 'one_call')$q$);
 select pg_temp.must_fail('p461 a file name with a control character is still refused', '23514', 'hq_app', '00000000-0000-0000-0000-00000000000a',
   $q$insert into upload (brain_id, batch_id, name, bytes, how) values (current_brain(), '00000000-0000-0000-0000-000000000701', E'Örnek\nteklif.pdf', 1, 'one_call')$q$);
+select set_config('hq.all_brains', 'on', true) as _;
+insert into record (id, brain_id, kind, origin, title, sensitivity, state) values
+  ('00000000-0000-0000-0000-000000000741', '00000000-0000-0000-0000-00000000000a', 'note', 'typed', 'Örnek eski dosya', 1, 'read');
+insert into upload (id, brain_id, batch_id, name, bytes, how, replaces) values
+  ('00000000-0000-0000-0000-000000000742', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-000000000701', 'Örnek yeni.pdf', 1, 'one_call', '00000000-0000-0000-0000-000000000741');
+select set_config('hq.all_brains', 'off', true) as _;
+set local role hq_maint;
+delete from record where id = '00000000-0000-0000-0000-000000000741';
+set constraints all immediate;
+reset role;
+select set_config('hq.all_brains', 'on', true) as _;
+select pg_temp.same('p475 the erase of a removed record that a newer upload names passes, and the upload stays with no replaces',
+  (select count(*)::text || ' ' || coalesce(replaces::text, 'null') from upload where id = '00000000-0000-0000-0000-000000000742' group by replaces),
+  '1 null');
+select pg_temp.same('p476 the key of replaces has its own index',
+  (select indexname from pg_indexes where schemaname = 'public' and indexname = 'upload_replaces'), 'upload_replaces');
+select set_config('hq.all_brains', 'off', true) as _;
 rollback to savepoint probe_g6a;
 
 -- 6i-6. change 6 (0025): the keys of the bounded sheet and queue reads
