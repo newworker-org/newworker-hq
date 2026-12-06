@@ -605,12 +605,10 @@ export function createBrainMap(
       const o = project(at(t.dot));
       if (o) dots.push({ x: o.x, y: o.y, r: sizeOf(t.dot) / 2 });
     }
-    const boxes = fitLabels(wants, room(), dots);
+    const boxes = fitLabels(wants, room(), dots, V.sel >= 0 ? 1 : 8);
     const shownAt = new Map(owners.map((L, i) => [L, boxes[i] ?? null]));
-    let things = 0;
     for (const L of labels) {
-      let box = shownAt.get(L) ?? null;
-      if (box && L.dot !== undefined && ++things > (V.sel >= 0 ? 1 : 8)) box = null;
+      const box = shownAt.get(L) ?? null;
       if (box) {
         L.el.setAttribute("x", String(Math.round(box.x)));
         L.el.setAttribute("y", String(Math.round(box.y + LABEL_H - 3)));

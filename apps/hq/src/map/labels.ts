@@ -51,9 +51,17 @@ const onDot = (b: Box, d: Dot) => {
 };
 
 /** A box for each want, in order, or null where there is no free place. */
-export function fitLabels(wants: Want[], room: Room, dots: Dot[]): (Box | null)[] {
+export function fitLabels(
+  wants: Want[],
+  room: Room,
+  dots: Dot[],
+  maxThings = Infinity,
+): (Box | null)[] {
   const done: Box[] = [];
+  let things = 0;
   return wants.map((want) => {
+    // Past the cap a thing's label is not tried at all.
+    if (want.kind === "thing" && things >= maxThings) return null;
     const free = (b: Box) => inside(b, room) && !done.some((d) => meets(b, d));
     let found: Box | null = null;
     if (want.kind === "area") {
@@ -62,7 +70,7 @@ export function fitLabels(wants: Want[], room: Room, dots: Dot[]): (Box | null)[
         for (const dy of [0, -STEP, STEP]) {
           const y = Math.min(Math.max(want.y - LABEL_H / 2 + dy, room.top), room.bottom - LABEL_H);
           const b = { x, y, w: want.w, h: LABEL_H };
-          if (free(b)) {
+          if (free(b) && !dots.some((d) => onDot(b, d))) {
             found = b;
             break;
           }
@@ -80,7 +88,10 @@ export function fitLabels(wants: Want[], room: Room, dots: Dot[]): (Box | null)[
         }
       }
     }
-    if (found) done.push(found);
+    if (found) {
+      done.push(found);
+      if (want.kind === "thing") things++;
+    }
     return found;
   });
 }

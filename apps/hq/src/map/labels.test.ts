@@ -76,4 +76,31 @@ describe("fitLabels", () => {
     ]);
     expect(both).toEqual([null]);
   });
+
+  it("gives a box to at most maxThings thing labels, the first that fit, and skips the rest", () => {
+    const wants = Array.from({ length: 12 }, (_, i) => ({
+      kind: "thing" as const,
+      x: 150,
+      y: 40 + i * 30,
+      w: 60,
+      side: 10,
+    }));
+    const out = fitLabels(wants, room, [], 8);
+    expect(out.filter(Boolean).length).toBe(8);
+    expect(out.slice(0, 8).every(Boolean)).toBe(true);
+    expect(out.slice(8).every((b) => b === null)).toBe(true);
+    expect(fitLabels(wants, room, [], 1).filter(Boolean).length).toBe(1);
+  });
+
+  it("keeps an area label off a hub dot: it moves, or hides", () => {
+    const w = { kind: "area" as const, x: 400, y: 200, w: 80, side: 0 };
+    const dot = { x: 400, y: 200, r: 6 };
+    const [b] = fitLabels([w], room, [dot]);
+    if (b) {
+      const nx = Math.min(Math.max(dot.x, b.x), b.x + b.w);
+      const ny = Math.min(Math.max(dot.y, b.y), b.y + b.h);
+      expect((nx - dot.x) ** 2 + (ny - dot.y) ** 2).toBeGreaterThanOrEqual((dot.r + 2) ** 2);
+    }
+    expect(b === null || b.y !== 200 - 7).toBe(true);
+  });
 });
