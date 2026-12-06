@@ -3,7 +3,13 @@
 // bound to the task's Brain, and to the round the task is the root of.
 
 import type { Data } from "../data/index.js";
-import type { Candidate, KeptLookup, RoundCounts, RoundQuestion } from "../data/rounds.js";
+import type {
+  Candidate,
+  KeptLookup,
+  PlannedQueries,
+  RoundCounts,
+  RoundQuestion,
+} from "../data/rounds.js";
 
 export type RoundTools = {
   /** The Brain's name and stored card, as stored (the handler reads its shape). */
@@ -15,6 +21,10 @@ export type RoundTools = {
   ownGaps(input: { limit: number; gapMaxLevel: number }): Promise<Candidate[]>;
   /** The keys, among these questions, that are closed now. */
   closed(questions: RoundQuestion[]): Promise<Set<string>>;
+  /** Keeps a pass's planned queries in the Brain (once a pass) and returns what is kept. */
+  keepPlan(pass: number, queries: PlannedQueries): Promise<{ id: string; queries: PlannedQueries }>;
+  /** The queries of a pass's plan record. */
+  readPlan(recordId: string): Promise<PlannedQueries>;
   /** The kept lookups of these queries. */
   lookups(titles: string[]): Promise<KeptLookup[]>;
   /**
@@ -63,6 +73,14 @@ export function roundTools(args: {
     async closed(questions) {
       await ready();
       return data.roundClosed(args.brainId(), questions);
+    },
+    async keepPlan(pass, queries) {
+      await ready();
+      return data.roundPlanKeep(args.brainId(), taskId, pass, queries);
+    },
+    async readPlan(recordId) {
+      await ready();
+      return data.roundPlanRead(args.brainId(), recordId);
     },
     async lookups(titles) {
       await ready();

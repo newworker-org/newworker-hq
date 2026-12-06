@@ -155,6 +155,7 @@ import {
 } from "./replace.js";
 import { listRounds, startRound } from "./research.js";
 import {
+  type PlannedQueries,
   roundCandidates,
   roundClosed,
   roundCounts,
@@ -162,6 +163,8 @@ import {
   roundOf,
   roundOpenTasks,
   roundOwnGaps,
+  roundPlanKeep,
+  roundPlanRead,
   roundQuestionsOfTask,
   roundQuestionTexts,
   roundRecords,
@@ -411,6 +414,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => roundClosed(tx, brainId, questions)),
     roundLookups: (brainId: string, titles: string[]) =>
       work(pool, (tx) => roundLookups(tx, brainId, titles)),
+    roundPlanKeep: (brainId: string, rootId: string, pass: number, queries: PlannedQueries) =>
+      work(pool, (tx) => roundPlanKeep(tx, brainId, rootId, pass, queries)),
+    roundPlanRead: (brainId: string, recordId: string) =>
+      work(pool, (tx) => roundPlanRead(tx, brainId, recordId)),
     roundRecords: (brainId: string, ids: string[]) =>
       work(pool, (tx) => roundRecords(tx, brainId, ids)),
     roundOpenTasks: (rootId: string) => work(pool, (tx) => roundOpenTasks(tx, rootId)),

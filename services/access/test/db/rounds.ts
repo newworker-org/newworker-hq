@@ -1156,6 +1156,60 @@ export function roundTests() {
     // ---------- taken twice ----------
 
     describe("taken twice", () => {
+      it("no run_step of a round holds a query or a question; the queries live in a record of the Brain, and a take killed between the record and the step writes no second one", async () => {
+        const { id: brain } = await newBrain();
+        const gap = await askGap(brain, "Örnek A.Ş.'nin gizlisoru ortakları kimdir?");
+        const root = await newRound(brain);
+        behave.queries = (key, step) => [`Örnek gizlisorgu ${key} ${step} bir`];
+        let killed = false;
+        const plan = researchPlan(config);
+        const dying: Handler = (task, card, tools) =>
+          plan(task, card, {
+            ...tools,
+            step: async (s) => {
+              if (s.verb === "queued" && s.target === "round pass 1" && !killed) {
+                killed = true;
+                throw new Error("the runner was killed");
+              }
+              return tools.step(s);
+            },
+          });
+        await wake(root);
+        await take({ "research-plan": dying }, root);
+        expect(killed).toBe(true);
+        const records = () =>
+          owner<{ n: number }>(
+            "select count(*)::int as n from record where brain_id = $1 and meta->>'round_plan' = 'true'",
+            [brain],
+          );
+        expect(Number((await records())[0]?.n)).toBe(1);
+        await owner(
+          "update task set state = 'queued', wake_at = now(), lease_until = null where id = $1",
+          [root],
+        );
+        expect(await runRound(root)).toBe("done");
+        // One plan record a pass, never two for the same pass.
+        const perPass = await owner<{ pass: string; n: number }>(
+          "select meta->>'pass' as pass, count(*)::int as n from record where brain_id = $1 and meta->>'round_plan' = 'true' group by 1",
+          [brain],
+        );
+        expect(perPass.every((r) => Number(r.n) === 1)).toBe(true);
+        // No step of any task of the round holds a planted query word or a question's text.
+        const all = await owner<{ message: unknown; target: string | null }>(
+          `select s.message, s.target from run_step s join task t on t.id = s.task_id
+            where t.brain_id = $1`,
+          [brain],
+        );
+        expect(all.length).toBeGreaterThan(0);
+        for (const row of all) {
+          const text = JSON.stringify(row.message ?? null);
+          expect(text).not.toContain("gizlisorgu");
+          expect(text).not.toContain("gizlisoru");
+          expect(text).not.toContain("Örnek A.Ş.");
+        }
+        expect(gap).toBeTruthy();
+      });
+
       it("a take killed after the searches and the queueing, before its reads step, plans nothing again, runs no query and queues no address again", async () => {
         const { id: brain } = await newBrain();
         const root = await newRound(brain);
@@ -1190,7 +1244,7 @@ export function roundTests() {
           readsSteps: readsSteps(await stepsOf(root)).length,
           plans: fake.sent.filter((r) => lastUser(r).startsWith("STEP: PLAN")).length,
           lookups: await num(
-            "select count(*)::int as n from record where brain_id = $1 and origin = 'lookup'",
+            "select count(*)::int as n from record where brain_id = $1 and origin = 'lookup' and meta->>'round_plan' is null",
             [brain],
           ),
           placeholders: await num(

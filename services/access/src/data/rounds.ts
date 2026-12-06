@@ -495,3 +495,58 @@ export async function roundRecords(
     ),
   );
 }
+
+/** What a pass's plan record holds, in the Brain: per question key, the queries planned for it. */
+export type PlannedQueries = Record<string, { q: string; lang: string; country: string }[]>;
+
+const planTitle = (rootId: string, pass: number) => `round plan ${rootId} pass ${pass}`;
+
+/**
+ * Keeps the queries a pass planned inside the Brain, before any search, as a lookup record with no
+ * text (its meta holds them). A step is not sealed and its message holds ids only. When the pass
+ * has its record already (a cut-off take wrote it), that one is kept and its queries are returned:
+ * a record is never written twice.
+ */
+export async function roundPlanKeep(
+  tx: Tx,
+  brainId: string,
+  rootId: string,
+  pass: number,
+  queries: PlannedQueries,
+): Promise<{ id: string; queries: PlannedQueries }> {
+  return inBrain(tx, brainId, async () => {
+    const title = planTitle(rootId, pass);
+    const there = await tx.query<{ id: string; queries: unknown }>(
+      `select id::text, meta->'queries' as queries from record
+        where brain_id = $1 and kind = 'web' and origin = 'lookup' and title = $2 limit 1`,
+      [brainId, title],
+    );
+    const old = there[0];
+    if (old) return { id: old.id, queries: (old.queries ?? {}) as PlannedQueries };
+    const rows = await tx.query<{ id: string }>(
+      `insert into record (brain_id, kind, origin, title, sensitivity, state, meta)
+       values ($1, 'web', 'lookup', $2, 1, 'received', $3::jsonb)
+       returning id::text`,
+      [brainId, title, JSON.stringify({ round_plan: true, task: rootId, pass, queries })],
+    );
+    const id = rows[0]?.id;
+    if (!id) throw new Error("the plan record was not written");
+    return { id, queries };
+  });
+}
+
+/** The queries a pass's plan record holds. Empty when the record is not in this Brain. */
+export async function roundPlanRead(
+  tx: Tx,
+  brainId: string,
+  recordId: string,
+): Promise<PlannedQueries> {
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{ queries: unknown }>(
+      `select meta->'queries' as queries from record
+        where brain_id = $1 and id = $2 and origin = 'lookup' and meta->>'round_plan' = 'true'`,
+      [brainId, recordId],
+    );
+    return (rows[0]?.queries ?? {}) as PlannedQueries;
+  });
+}

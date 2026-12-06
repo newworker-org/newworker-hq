@@ -66,8 +66,9 @@ const queryRecord = z.object({ q: z.string(), lang: z.string(), country: z.strin
 
 /**
  * What a pass's plan step holds, written right after PLAN or NEXT and before any search: the
- * questions as keys, codes and claim ids (never their text) and the queries chosen for them. A
- * take that is killed later reads this step and does not plan again.
+ * questions as keys, codes and claim ids (never their text) and the id of the record, in the
+ * Brain, that holds the queries chosen for them. A take that is killed later reads this step and
+ * does not plan again.
  */
 const passMessage = z.object({
   pass: z.number().int(),
@@ -79,8 +80,8 @@ const passMessage = z.object({
       claim_id: z.string().optional(),
     }),
   ),
-  /** Per question: the queries to run. */
-  queries: z.record(z.string(), z.array(queryRecord)).default({}),
+  /** The record in the Brain that holds the pass's queries (never the queries themselves). */
+  plan_record_id: z.string(),
 });
 /** What the pass's second step holds, written once its pages are queued: record ids only. */
 const readsMessage = z.object({
@@ -327,10 +328,17 @@ export function researchPlan(config: ResearchConfig): Handler {
       // The plan is written first: a take cut off from here on reads it back and plans nothing
       // again, and a Reader that starts under this round finds its questions before any fetcher.
       if (!passes.some((p) => p.pass === pass)) {
+        // The queries stay in the Brain; the step names their record. A record a cut-off take
+        // wrote already is the one kept, and its queries are the ones run.
+        const kept = await round.keepPlan(
+          pass,
+          Object.fromEntries(planned.map((p) => [p.key, p.queries])),
+        );
+        for (const p of planned) p.queries = kept.queries[p.key] ?? p.queries;
         const planMessage = {
           pass,
           questions: planned.map(({ queries: _q, ...rest }) => rest),
-          queries: Object.fromEntries(planned.map((p) => [p.key, p.queries])),
+          plan_record_id: kept.id,
         };
         await tools.step({
           verb: "queued",
@@ -502,9 +510,10 @@ export function researchPlan(config: ResearchConfig): Handler {
           (t) => [t.key, t.text] as const,
         ),
       );
+      const kept = await round.readPlan(pending.plan_record_id);
       const planned: Planned[] = pending.questions.map((q) => ({
         ...q,
-        queries: pending.queries[q.key] ?? [],
+        queries: kept[q.key] ?? [],
       }));
       return searchAndPick(pending.pass, planned, texts);
     }
