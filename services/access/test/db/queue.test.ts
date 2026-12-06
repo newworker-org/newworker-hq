@@ -1416,8 +1416,8 @@ describe("at scale", () => {
       .join("\n");
     expect(plan2).toMatch(/queue_open/);
 
-    // A group of 3,000, decided in one call. A write cannot be timed twice, so three Brains each
-    // get a group of their own and the fastest decide is held to the 3 s: other test files run
+    // A group of 3,000, decided in one call. A write cannot be timed twice, so three Brains, each
+    // with 3,000 open items, get a group of their own and the fastest decide is held to the 3 s: other test files run
     // beside this one, and their work only ever adds to a single reading.
     const decideGroup = async (b: { id: string; slug: string }) => {
       const a = await record(b.id, "Örnek A");
@@ -1494,8 +1494,19 @@ describe("at scale", () => {
       return { took, statements };
     };
     const decided: { took: number; statements: number }[] = [];
-    for (const b of [bs[1], bs[2], await brain()])
-      decided.push(await decideGroup(b as { id: string; slug: string }));
+    // The third Brain carries the same 3,000 open items as the two planted ones, so all three
+    // decides run under the same conditions.
+    const third = await brain();
+    await asOwner(
+      `insert into queue_item (brain_id, kind, title, created_at)
+       select $1, (array['promise','spend','answer'])[1 + g % 3], 'Örnek',
+              '2033-01-01T00:00:00Z'::timestamptz + g * interval '1 second' + 3 * interval '1 millisecond'
+         from generate_series(1, 3000) g`,
+      [third.id],
+      true,
+    );
+    await asOwner("analyze queue_item", [], true);
+    for (const b of [bs[1], bs[2], third]) decided.push(await decideGroup(b as { id: string; slug: string }));
     console.log(
       `groups of 3000 decided in ${decided.map((d) => `${d.took} ms with ${d.statements} statements`).join("; ")}`,
     );
