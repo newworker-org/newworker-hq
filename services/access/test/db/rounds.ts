@@ -532,7 +532,14 @@ export function roundTests() {
            values ($1, 'ornek-loose', 'research', 'hand', 'running', 1) returning id::text`,
           [brain],
         );
-        fake.waitsMs = 60;
+        // Every call that is let through stays on its way until all three are sent (the two of the
+        // round that fit and the loose one), so the holds are all in before any is given back.
+        // A wait of fixed length made the test depend on how fast the runner reserved: on a slow
+        // one the first call was done and its hold returned before the third reserved, and all four fit.
+        fake.during = async () => {
+          const until = Date.now() + 10_000;
+          while (fake.sent.length < 3 && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+        };
         const m = createModel({
           data,
           provider: fake,
@@ -571,7 +578,7 @@ export function roundTests() {
         );
         expect(items).toHaveLength(1);
         // A second refusal, from another task of the round, adds no second item.
-        fake.waitsMs = 0;
+        fake.during = null;
         // Everything the round may spend is held now: the next call, from any task, is refused.
         await owner("update task set held_usd = 0.0025 where id = $1", [fetcher]);
         const second = await child(brain, root, "fetcher");
