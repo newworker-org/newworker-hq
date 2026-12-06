@@ -10,7 +10,7 @@
 // set_config('hq.share_token_sha256', $1, true). That is a second pool and a second "work"
 // function of its own, beside this one, and comes with the Share task (SH1 on docs/board.md).
 
-import type { BrainState, Person, PersonRole } from "@hq/contracts";
+import type { BrainState, Person, PersonRole, Phase } from "@hq/contracts";
 import type { DbPool } from "../platform/types.js";
 import type { Mark } from "../replace/types.js";
 import type { MatchAction, MatchInput } from "../work/match.js";
@@ -68,6 +68,19 @@ import {
 } from "./end-dates.js";
 import { staleFileRecords } from "./file-sync.js";
 import { type FundRound, fundFollowUps } from "./follow-ups.js";
+import {
+  cardVersion,
+  type GradesPage,
+  giveUpGrade,
+  gradeOfGrader,
+  gradeOfTask,
+  listGrades,
+  queueGrade,
+  readGradeInput,
+  readMeeting,
+  readReport,
+  writeGrade,
+} from "./grades.js";
 import { passagesOf, type WorkerClaim, writeClaims } from "./knowledge.js";
 import { extraPassages, linksSeenBy } from "./links.js";
 import { replaceWordPassages, scanRecords } from "./links-scan.js";
@@ -136,6 +149,15 @@ import {
   startSession,
   switchOffPerson,
 } from "./people.js";
+import { movePhase, phaseView, systemTick, tickItem } from "./phases.js";
+import {
+  clashGroup,
+  clashItems,
+  decideGroup,
+  decideItem,
+  QueueRefusal,
+  queueList,
+} from "./queue.js";
 import {
   findOrMakeThing,
   findThing,
@@ -187,7 +209,7 @@ import * as sheets from "./sheets.js";
 import { queueSort, sortCandidates, sortPage, writeSort } from "./sorting.js";
 import { teamCounts, teamTasks } from "./teams.js";
 import { recordsWithoutFact, writeTitleFacts } from "./title-facts.js";
-import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work } from "./tx.js";
+import { asLogin, inBrain, POOL_WAIT_MS, PoolWaitEnded, type Tx, work, workAgain } from "./tx.js";
 import { allowedTypes, proposeGroups } from "./types.js";
 import * as up from "./uploads.js";
 import { endBeat, endTask, type NewTask, ownBrainId, startTask, writeBeat } from "./work.js";
@@ -272,6 +294,18 @@ async function inBrainOf<T>(
   const rows = await tx.query<{ id: string }>("select id::text from brain where slug = $1", [slug]);
   const id = rows[0]?.id;
   return id === undefined ? null : inBrain(tx, id, () => run(id));
+}
+
+/** A decision's refusal as a value (the work already rolled back); anything else passes on. */
+async function refused<T>(
+  run: Promise<T>,
+): Promise<{ ok: T } | { refused: QueueRefusal["code"]; message?: string }> {
+  try {
+    return { ok: await run };
+  } catch (cause) {
+    if (cause instanceof QueueRefusal) return { refused: cause.code, message: cause.detail };
+    throw cause;
+  }
 }
 
 /**
@@ -391,6 +425,19 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         view: AskerView | null = null,
       ) => work(pool, (tx) => sheets.replaceClaim(tx, slug, id, personId, input, view)),
     },
+
+    // ---------- Phases (migration 0019; B1c) ----------
+    phaseView: (slug: string) => work(pool, (tx) => phaseView(tx, slug)),
+    tickItem: (
+      slug: string,
+      personId: string,
+      input: { item: string; on: boolean; note?: string | undefined },
+    ) => work(pool, (tx) => tickItem(tx, slug, personId, input)),
+    movePhase: (slug: string, personId: string, input: { to: Phase; note?: string | undefined }) =>
+      work(pool, (tx) => movePhase(tx, slug, personId, input)),
+    /** The one call later jobs make to tick an auto item. Nothing calls it yet. */
+    systemTick: (brainId: string, item: string, source: { code: string; id: string }) =>
+      work(pool, (tx) => systemTick(tx, brainId, item, source)),
 
     ownKeysOf: (brainId: string) =>
       work(pool, (tx) =>
@@ -577,6 +624,28 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     /** GET /api/teams/:team/tasks: one page of a team's tasks, newest first. */
     teamTasks: (workers: string[], page: Parameters<typeof teamTasks>[2]) =>
       work(pool, (tx) => teamTasks(tx, workers, page)),
+
+    // ---------- Bekleyen and the clash groups (src/data/queue.ts) ----------
+    queue: {
+      /** GET /api/queue. Null: no Brain with this slug. */
+      list: (filter: Parameters<typeof queueList>[1]) => work(pool, (tx) => queueList(tx, filter)),
+      /** POST /api/queue/:id/decide. A refusal comes back as { refused }, and nothing was written. */
+      decide: (id: string, personId: string, body: Parameters<typeof decideItem>[3]) =>
+        refused(workAgain(pool, (tx) => decideItem(tx, id, personId, body))),
+      group: (slug: string, id: string) => work(pool, (tx) => clashGroup(tx, slug, id)),
+      groupItems: (
+        slug: string,
+        id: string,
+        after: Parameters<typeof clashItems>[3],
+        limit: number,
+      ) => work(pool, (tx) => clashItems(tx, slug, id, after, limit)),
+      decideGroup: (
+        slug: string,
+        id: string,
+        personId: string,
+        body: Parameters<typeof decideGroup>[4],
+      ) => refused(workAgain(pool, (tx) => decideGroup(tx, slug, id, personId, body))),
+    },
 
     // ---------- the month's money, for the top bar ----------
     /** The month's steps' cost and its cap. "month" is the wrapper's own window (monthWindow). */
@@ -1065,6 +1134,46 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       /** A Sorter task that waits to be taken, for pnpm engine:sort. Answers its id. */
       queue: (brainId: string, recordId: string, budgetUsd: string) =>
         work(pool, (tx) => queueSort(tx, brainId, recordId, budgetUsd)),
+    },
+
+    // ---------- grades (src/data/grades.ts; task T7) ----------
+    grades: {
+      /** A grader task for one graded output; the same output twice answers the first task's id. */
+      queue: (brainId: string, input: Parameters<typeof queueGrade>[2]) =>
+        work(pool, (tx) => queueGrade(tx, brainId, input)),
+      /** The same, inside a piece of work the producer already has open (its output and its grade task are one). */
+      queueIn: queueGrade,
+      readInput: readGradeInput,
+      cardVersion: (worker: string, n: number) => work(pool, (tx) => cardVersion(tx, worker, n)),
+      readReport: (brainId: string, reportId: string, maxFacts: number) =>
+        work(pool, (tx) => readReport(tx, brainId, reportId, maxFacts)),
+      readMeeting: (
+        brainId: string,
+        recordId: string,
+        taskId: string,
+        limits: Parameters<typeof readMeeting>[4],
+      ) => work(pool, (tx) => readMeeting(tx, brainId, recordId, taskId, limits)),
+      ofGrader: (brainId: string, graderTaskId: string) =>
+        work(pool, (tx) => gradeOfGrader(tx, brainId, graderTaskId)),
+      ofTask: (brainId: string, taskId: string) =>
+        work(pool, (tx) => gradeOfTask(tx, brainId, taskId)),
+      /** The grade, its note step and the producer's hook, in one piece of work. */
+      write: (
+        brainId: string,
+        by: Parameters<typeof writeGrade>[2],
+        grade: Parameters<typeof writeGrade>[3],
+        release: Parameters<typeof writeGrade>[4],
+      ) => work(pool, (tx) => writeGrade(tx, brainId, by, grade, release)),
+      /** A grader task that ended with no grade: one "not graded" step and the producer's release with no grade. */
+      giveUp: (
+        brainId: string,
+        by: Parameters<typeof giveUpGrade>[2],
+        target: string,
+        why: string,
+        release: Parameters<typeof giveUpGrade>[5],
+      ) => work(pool, (tx) => giveUpGrade(tx, brainId, by, target, why, release)),
+      /** GET grades: newest first. Null: no Brain with this slug. */
+      list: (slug: string, page: GradesPage) => work(pool, (tx) => listGrades(tx, slug, page)),
     },
   };
 }

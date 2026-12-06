@@ -196,6 +196,7 @@ describe("config/teams.yaml", () => {
       "matcher",
       "research-close",
       "reporter",
+      "grader",
     ]);
     expect(research?.steps.find((s) => s.id === "close")?.loop).toEqual({
       to: "plan",

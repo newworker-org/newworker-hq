@@ -5,6 +5,8 @@
 import type { Data } from "../data/index.js";
 import { answerer } from "./answerer.js";
 import { checker } from "./checker.js";
+import { graderHandler, type Release } from "./grader.js";
+import { type GraderConfig, readGraderConfig } from "./grader-config.js";
 import { readSharedLocalParts } from "./match-config.js";
 import { matcherHandler } from "./matcher.js";
 import { reader } from "./reader.js";
@@ -22,11 +24,14 @@ export function createHandlers(
   shared: ReadonlySet<string> = readSharedLocalParts(),
   sorter: SorterConfig = readSorterConfig(),
   research = readResearchConfig(),
+  grader: GraderConfig = readGraderConfig(),
+  release: Release = {},
 ): Record<string, Handler> {
   return {
     ...HANDLERS,
     matcher: matcherHandler(data, shared),
     sorter: sorterHandler(data, sorter),
     "research-plan": researchPlan(research),
+    grader: graderHandler(data, grader, release),
   };
 }

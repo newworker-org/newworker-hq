@@ -436,36 +436,55 @@ export async function writeSort(
         out.ties = ties.length;
       }
       if (mine.length > 0) {
-        const items = await tx.query(
-          `insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker)
-           select $1, x.kind, x.title, x.payload, x.claim_id, $3::uuid, $4::uuid, $5
-             from jsonb_to_recordset($2::jsonb)
+        // A clash item belongs to the open group of its pair of files: this record and the record of the first
+        // older fact it clashes with. Two statements, so the second reads the groups a parallel run committed
+        // (one snapshot for both would leave its items with no group). Two facts of one file clash inside it: no group.
+        const rows = JSON.stringify(
+          mine.map((w) => ({
+            kind: w.kind,
+            title: w.title,
+            claim_id: w.claimId,
+            payload: {
+              claim_id: w.claimId,
+              record_id: page.recordId,
+              task_id: by.taskId,
+              reasons: w.reasons,
+              other_claim_ids: w.otherIds.slice(0, 5),
+              area: w.area,
+            },
+          })),
+        );
+        const fresh = `x as (
+             select * from jsonb_to_recordset($2::jsonb)
                as x(kind text, title text, payload jsonb, claim_id uuid)
-            where not exists (select 1 from queue_item q
-                               where q.claim_id = x.claim_id and q.state = 'open'
-                                 and q.kind <> 'score')
+              where not exists (select 1 from queue_item q
+                                 where q.claim_id = x.claim_id and q.state = 'open'
+                                   and q.kind <> 'score'))`;
+        await tx.query(
+          `with ${fresh},
+           pairs as (
+             select distinct least($3::uuid, o.record_id) as a, greatest($3::uuid, o.record_id) as b
+               from x join claim o on o.brain_id = $1 and o.id = (x.payload->'other_claim_ids'->>0)::uuid
+              where x.kind = 'clash' and o.record_id is not null and o.record_id <> $3::uuid)
+           insert into clash_group (brain_id, record_a, record_b)
+           select $1::uuid, a, b from pairs
+           on conflict do nothing`,
+          [brainId, rows, page.recordId],
+        );
+        const items = await tx.query(
+          `with ${fresh},
+           pairs as (
+             select distinct x.claim_id, least($3::uuid, o.record_id) as a, greatest($3::uuid, o.record_id) as b
+               from x join claim o on o.brain_id = $1 and o.id = (x.payload->'other_claim_ids'->>0)::uuid
+              where x.kind = 'clash' and o.record_id is not null and o.record_id <> $3::uuid)
+           insert into queue_item (brain_id, kind, title, payload, claim_id, record_id, task_id, worker, group_id)
+           select $1, x.kind, x.title, x.payload, x.claim_id, $3::uuid, $4::uuid, $5,
+                  (select g.id from pairs p join clash_group g
+                      on g.brain_id = $1 and g.record_a = p.a and g.record_b = p.b and g.state = 'open'
+                    where p.claim_id = x.claim_id limit 1)
+             from x
            returning id`,
-          [
-            brainId,
-            JSON.stringify(
-              mine.map((w) => ({
-                kind: w.kind,
-                title: w.title,
-                claim_id: w.claimId,
-                payload: {
-                  claim_id: w.claimId,
-                  record_id: page.recordId,
-                  task_id: by.taskId,
-                  reasons: w.reasons,
-                  other_claim_ids: w.otherIds.slice(0, 5),
-                  area: w.area,
-                },
-              })),
-            ),
-            page.recordId,
-            by.taskId,
-            by.worker,
-          ],
+          [brainId, rows, page.recordId, by.taskId, by.worker],
         );
         out.items = items.length;
       }

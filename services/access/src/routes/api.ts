@@ -21,6 +21,8 @@ import {
   countsReply,
   filesQuery,
   filesReply,
+  gradesQuery,
+  gradesReply,
   LIVE_CURSOR,
   liveReply,
   MAX_FILE_BYTES,
@@ -30,12 +32,15 @@ import {
   markReply,
   meReply,
   monthReply,
+  moveBody,
+  moveReply,
   newBrain,
   newBrainReply,
   PARTS_MISSING_LISTED,
   partParams,
   partReply,
   partsMissing,
+  phaseReply,
   pickBody,
   pickReply,
   REASON_CODES,
@@ -50,6 +55,8 @@ import {
   taskStarted,
   teamsReply,
   teamTasksReply,
+  tickBody,
+  tickReply,
   todayReply,
   turnsReply,
   UPLOAD_ABORT_DAYS,
@@ -79,6 +86,7 @@ import { slugFromName } from "../slug.js";
 import { startersOf } from "../starters.js";
 import { rawKey, upKey } from "../storage-keys.js";
 import { readLoopCard } from "../work/card.js";
+import { queueRoutes } from "./queue.js";
 import { sheetRoutes } from "./sheets.js";
 
 export { isTurnTaken, withTurnRetry } from "../data/turn-retry.js";
@@ -266,6 +274,8 @@ export function apiRoutes(platform: Platform, data: Data) {
     return c.json(teamTasksReply.parse(taskLines(rows, next, seesMoney(c.get("person").role))));
   });
 
+  api.route("/", queueRoutes(platform, data));
+
   // ---------- Phase 2: Ask and the frame (api.md; migration 0013) ----------
   // A slug or an id that cannot name a row answers 404, like one that names nothing.
   const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
@@ -310,6 +320,36 @@ export function apiRoutes(platform: Platform, data: Data) {
   });
 
   api.route("/", sheetRoutes(platform, data));
+  // ---------- Phases (api.md, "Phases"; migration 0019) ----------
+  api.get("/brains/:slug/phase", async (c) => {
+    const slug = slugOf(c);
+    const view = slug === null ? null : await data.phaseView(slug);
+    if (view === null) return notFound(c);
+    return c.json(phaseReply.parse(view));
+  });
+
+  api.post("/brains/:slug/phase/ticks", small, async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const asked = tickBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const done = await data.tickItem(slug, c.get("person").id, asked.data);
+    if (done === "not_found") return notFound(c);
+    if (done === "archived") return c.json({ error: "brain_archived" }, 409);
+    return c.json(tickReply.parse(done));
+  });
+
+  api.post("/brains/:slug/phase/move", small, async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const asked = moveBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!asked.success) return badRequest(c);
+    const done = await data.movePhase(slug, c.get("person").id, asked.data);
+    if (done === "not_found") return notFound(c);
+    if (done === "archived") return c.json({ error: "brain_archived" }, 409);
+    if (done === "same") return badRequest(c);
+    return c.json(moveReply.parse(done));
+  });
 
   // ---------- Upload from the screen (api.md, "Upload from the screen"; C2) ----------
   // One file per call: the same Keep step as "pnpm file:keep" (data.keepFile), with the bytes
@@ -1040,6 +1080,41 @@ export function apiRoutes(platform: Platform, data: Data) {
       if (brain) void tapped.call(platform.asks, brain.id, answerId);
     }
     return c.json(pickReply.parse({ ask_back: tap.ask_back }), 200);
+  });
+
+  // ---------- Phase 5: grades (api.md, "Grades, gold cases, change sets") ----------
+  // Newest first, from the index grade_brain. The grade rows are added once and never changed.
+  api.get("/brains/:slug/grades", async (c) => {
+    const slug = slugOf(c);
+    if (slug === null) return notFound(c);
+    const worker = one(c, "worker");
+    const before = one(c, "before");
+    const limit = one(c, "limit");
+    if (worker === null || before === null || limit === null) return badRequest(c);
+    const asked = gradesQuery.safeParse({ worker, before, limit });
+    if (!asked.success) return badRequest(c);
+    const grades = await data.grades.list(slug, {
+      worker: asked.data.worker ?? null,
+      before: asked.data.before ? new Date(asked.data.before) : null,
+      limit: asked.data.limit,
+    });
+    if (grades === null) return notFound(c);
+    return c.json(
+      gradesReply.parse({
+        grades: grades.map((g) => ({
+          id: g.id,
+          task_id: g.taskId,
+          report_id: g.reportId,
+          output_id: g.outputId,
+          worker: g.worker,
+          card_n: g.cardN,
+          total: g.total,
+          passed: g.passed,
+          scores: g.scores,
+          created_at: (g.createdAt as Date).toISOString(),
+        })),
+      }),
+    );
   });
 
   api.all("*", (c) => c.json({ error: "not_found" }, 404));

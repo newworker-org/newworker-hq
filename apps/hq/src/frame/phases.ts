@@ -7,10 +7,9 @@
 // written in Geçmiş, and the missing items follow the Brain as open items), and so is a move
 // backwards (nothing is deleted). The exam gate (P4 to P5) needs no second founder (esad, 5 Dec).
 //
-// The words are the preview's. The ticks, the hand ticks and the move itself have no call in the
-// service yet (docs/contracts/api.md, "Phase 3": GET card is the only read, and there is no write),
-// so the screen reads them from a PhaseSource (PhasePanel.tsx) that is empty until the contract has
-// them. Nothing here is invented as data.
+// The words are the preview's. The ticks, the hand ticks and the move itself are the service's
+// (docs/contracts/api.md, "Phases"); the screen reads and writes them through a PhaseSource
+// (PhasePanel.tsx, usePhaseSource). Nothing here is invented as data.
 
 import type { Phase } from "@hq/contracts";
 import { PHASE_LIST, PHASE_WORD } from "./kind.js";

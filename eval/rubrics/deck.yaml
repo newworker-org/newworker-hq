@@ -1,0 +1,10 @@
+pass: 0.75
+items:
+  - {key: sourced, weight: 5, says: "Every figure and every statement about the company rests on a checked fact of the Brain."}
+  - {key: room_safe, weight: 5, says: "Nothing a prospect may not see: no personal data, no internal note, nothing of our prices or plans beyond the offer."}
+  - {key: no_invention, weight: 4, says: "No invented client, figure, quote or result."}
+  - {key: company_first, weight: 3, says: "It is about this company's work and its open questions, not a general pitch."}
+  - {key: dated_figures, weight: 3, says: "Each figure carries its date and its source line."}
+  - {key: one_message, weight: 2, says: "Each page says one thing, in an order that goes from what we know of them to what we would build."}
+  - {key: turkish, weight: 2, says: "Clear Turkish with the house words (Beyin, ajan ekipleri); no English jargon."}
+  - {key: fits_slots, weight: 2, says: "No slot overflows or stays empty; titles are short."}

@@ -13,8 +13,14 @@ import {
   brainsReply,
   cardReply,
   claimSheet,
+  type clashDecideBody,
+  clashDecideReply,
+  clashGroupReply,
+  clashItemsReply,
   conversationsReply,
   countsReply,
+  type decideBody,
+  decideReply,
   filesReply,
   LIVE_CURSOR,
   liveReply,
@@ -22,11 +28,16 @@ import {
   markReply,
   meReply,
   monthReply,
+  type moveBody,
+  moveReply,
   type newBrain,
   newBrainReply,
   partReply,
   partsMissing,
+  phaseReply,
   pickReply,
+  type QueueItemKind,
+  queueReply,
   recordSheet,
   type replaceBody,
   replaceReply,
@@ -37,6 +48,8 @@ import {
   stepsReply,
   teamsReply,
   thingSheet,
+  type tickBody,
+  tickReply,
   turnsReply,
   uploadFinishReply,
   uploadGetReply,
@@ -136,6 +149,19 @@ export async function ask<T>(
 
 export type NewBrain = z.input<typeof newBrain>;
 
+/** The Queue's query (contract queueQuery); `state` is always open. */
+export type QueueFilter = {
+  brain?: string;
+  kind?: QueueItemKind;
+  before?: string;
+  before_id?: string;
+  limit?: number;
+};
+const brainSlugOf = (slug: string): string => {
+  brainSlug(slug);
+  return slug;
+};
+
 export const api = {
   me: () => ask(meReply, "/me"),
   signOut: () => ask(signOutReply, "/sign-out", { method: "POST" }),
@@ -196,6 +222,19 @@ export const api = {
   card: async (slug: string) => {
     brainSlug(slug);
     return ask(cardReply, `/brains/${slug}/card`);
+  },
+  // The phase gate and its moves, and the two writes (api.md, "Phases"). Only newworker's people see them.
+  phase: async (slug: string) => {
+    brainSlug(slug);
+    return ask(phaseReply, `/brains/${slug}/phase`);
+  },
+  tick: async (slug: string, body: z.input<typeof tickBody>) => {
+    brainSlug(slug);
+    return ask(tickReply, `/brains/${slug}/phase/ticks`, { method: "POST", body });
+  },
+  move: async (slug: string, body: z.input<typeof moveBody>) => {
+    brainSlug(slug);
+    return ask(moveReply, `/brains/${slug}/phase/move`, { method: "POST", body });
   },
   // The frame's count line: live facts and how many of them are checked.
   counts: async (slug: string) => {
@@ -304,6 +343,34 @@ export const api = {
   undoMark: async (slug: string, markId: string) => {
     brainSlug(slug);
     return ask(markReply, `/brains/${slug}/marks/${anId(markId)}/undo`, { method: "POST" });
+  },
+  // Bekleyen (C7) and the clash groups. `which` keys are the contract's query names.
+  queue: (which: QueueFilter = {}) => {
+    const q = new URLSearchParams({ state: "open" });
+    if (which.brain !== undefined) q.set("brain", brainSlugOf(which.brain));
+    if (which.kind !== undefined) q.set("kind", which.kind);
+    if (which.before !== undefined) q.set("before", which.before);
+    if (which.before_id !== undefined) q.set("before_id", anId(which.before_id));
+    if (which.limit !== undefined) q.set("limit", String(which.limit));
+    return ask(queueReply, `/queue?${q}`);
+  },
+  decide: (id: string, body: z.input<typeof decideBody>) =>
+    ask(decideReply, `/queue/${anId(id)}/decide`, { method: "POST", body }),
+  clashGroup: async (slug: string, id: string) => {
+    brainSlug(slug);
+    return ask(clashGroupReply, `/brains/${slug}/clash-groups/${anId(id)}`);
+  },
+  clashItems: async (slug: string, id: string, after?: string) => {
+    brainSlug(slug);
+    const q = after === undefined ? "" : `?after=${encodeURIComponent(after)}`;
+    return ask(clashItemsReply, `/brains/${slug}/clash-groups/${anId(id)}/items${q}`);
+  },
+  decideGroup: async (slug: string, id: string, body: z.input<typeof clashDecideBody>) => {
+    brainSlug(slug);
+    return ask(clashDecideReply, `/brains/${slug}/clash-groups/${anId(id)}/decide`, {
+      method: "POST",
+      body,
+    });
   },
 };
 

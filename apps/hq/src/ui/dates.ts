@@ -32,3 +32,9 @@ const AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", 
 export function monthName(month: string): string {
   return AYLAR[Number(month.slice(5, 7)) - 1] ?? month;
 }
+
+/** "3 Ara": the day of a moment in the browser's own time, with the Turkish month. */
+export function trDay(moment: string): string {
+  const at = new Date(moment);
+  return `${at.getDate()} ${AYLAR[at.getMonth()]}`;
+}

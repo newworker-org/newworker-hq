@@ -1,0 +1,9 @@
+pass: 0.7
+items:
+  - {key: complete, weight: 5, says: "Every need, ask, promise, objection and decision said in the meeting is written; none is left out."}
+  - {key: quoted, weight: 5, says: "Each item rests on a quote that is in the meeting text and says what the item says."}
+  - {key: no_invention, weight: 4, says: "Nothing is added that the meeting does not say; a promise only when someone promised it."}
+  - {key: right_kind, weight: 3, says: "Each item has the right kind; a summary or past history is not written as something said in the room."}
+  - {key: who_said, weight: 3, says: "It says whether the client or we said it; our own decision is never written as the client's."}
+  - {key: next_step, weight: 2, says: "The next step and who owns it are written when the meeting names them."}
+  - {key: one_each, weight: 1, says: "One item for each thing said; no item twice."}
