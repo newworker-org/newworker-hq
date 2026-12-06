@@ -20,17 +20,27 @@ import { refuseWhenRunFull, refuseWithoutRun, stopIfNotTaken, tick } from "../wo
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** The record id (the first word that is not a flag or the Brain's slug), the slug and where `--brain` stands. */
+export function readArgs(args: string[]): {
+  recordId: string | undefined;
+  slug: string | undefined;
+  at: number;
+} {
+  const at = args.indexOf("--brain");
+  const slug = at >= 0 ? args[at + 1] : undefined;
+  const recordId = args.filter(
+    (a, i) => a !== "--no-run" && (at < 0 || (i !== at && i !== at + 1)),
+  )[0];
+  return { recordId, slug, at };
+}
+
 export async function engineSort(
   env: NodeJS.ProcessEnv,
   args: string[],
   say: (line: string) => void,
   provider?: (apiKey: string) => ModelProvider,
 ): Promise<number> {
-  const at = args.indexOf("--brain");
-  const slug = at >= 0 ? args[at + 1] : undefined;
-  const recordId = args.filter(
-    (a, i) => a !== "--brain" && a !== "--no-run" && i !== at + 1 && at !== i,
-  )[0];
+  const { recordId, slug, at } = readArgs(args);
   if (!recordId || !UUID.test(recordId) || (at >= 0 && !slug)) {
     say("Use: pnpm engine:sort <record id> [--brain <slug>] [--no-run]");
     return 2;
