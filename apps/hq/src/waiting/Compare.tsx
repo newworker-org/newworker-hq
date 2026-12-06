@@ -1,6 +1,6 @@
 // The two sides of a clash: the new bilgi beside the old one, each with when it was true, its file and
 // the file's date. Read with what the service gives today: the new fact's sheet and the files' sheets.
-// The older fact's own words wait for contract need 1 (`other_claim_ids` on a queue line).
+// The older fact is the first of the line's `other_claim_ids`.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
