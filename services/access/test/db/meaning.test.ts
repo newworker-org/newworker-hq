@@ -1,5 +1,7 @@
 // 0009 and V1a: the meaning door of the money wrapper, the fill command's work, and the stale rule.
 // The fake meaning provider only: no model is downloaded. Made-up "Örnek" text only.
+// It prices the meaning model and takes its route away for a moment, which refuses every other
+// file's meaning calls, so it runs in a database of its own (OWN_DATABASE in vitest.config.ts).
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
