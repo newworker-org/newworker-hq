@@ -57,7 +57,7 @@ const cut = (text: string, n: number) => {
 };
 
 const normalQuery = (q: string) => q.trim().replace(/\s+/g, " ");
-const sameQuery = (q: string) => normalQuery(q).toLocaleLowerCase("tr");
+const sameQuery = (q: string) => normalQuery(q).toLocaleLowerCase("tr-TR");
 
 type Query = { q: string; lang: string; country: string };
 type Planned = RoundQuestion & { queries: Query[] };

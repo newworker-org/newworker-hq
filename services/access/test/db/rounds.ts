@@ -1155,6 +1155,33 @@ export function roundTests() {
     // ---------- skips ----------
 
     describe("what a round skips", () => {
+      it("finds a query run before in another case, the Turkish way, and by its exact title for an older record", async () => {
+        const { id: brain } = await newBrain();
+        await data.keepLookup({
+          id: crypto.randomUUID(),
+          brainId: brain,
+          title: "Örnek IŞIK  İstanbul faaliyet raporu",
+          textKey: null,
+          meta: {},
+        });
+        await owner(
+          `insert into record (brain_id, kind, origin, title, sensitivity, state)
+           values ($1, 'web', 'lookup', 'Örnek eski kayıt', 1, 'parsed')`,
+          [brain],
+        );
+        const found = await data.roundLookups(brain, [
+          "örnek ışık istanbul FAALİYET raporu",
+          "Örnek eski kayıt",
+          "Örnek hiç yok",
+        ]);
+        expect(found.map((f) => f.title).sort()).toEqual([
+          "Örnek IŞIK  İstanbul faaliyet raporu",
+          "Örnek eski kayıt",
+        ]);
+        // Not the English way: "I" is not "i" in Turkish.
+        expect(await data.roundLookups(brain, ["örnek isik istanbul faaliyet raporu"])).toEqual([]);
+      });
+
       it("an address the Brain has, a query run before, LinkedIn and Instagram, an invented address, a key not in the candidates, a gap above gap_max_level", async () => {
         const { id: brain } = await newBrain();
         const high = await askGap(brain, "Örnek gizli soru", 3);

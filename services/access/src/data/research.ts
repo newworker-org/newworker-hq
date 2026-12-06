@@ -41,7 +41,7 @@ const emptyCard = (): CompanyCard => ({
 });
 
 const same = (a: string, b: string) =>
-  a.trim().toLocaleLowerCase("tr") === b.trim().toLocaleLowerCase("tr");
+  a.trim().toLocaleLowerCase("tr-TR") === b.trim().toLocaleLowerCase("tr");
 
 /**
  * The card with these fields written in as ours. Null: there is no card yet, a new one starts.

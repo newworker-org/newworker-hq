@@ -16,6 +16,13 @@ export type LookupRecord = {
   meta: Record<string, unknown>;
 };
 
+/**
+ * A query in the one form it is compared in: spaces folded, Turkish lower case ("I" is "ı", "İ" is
+ * "i"). A lookup keeps it as meta.query_key, so the same query in another case is found and not
+ * paid twice.
+ */
+export const queryKey = (q: string) => q.trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR");
+
 /** Writes the lookup record of one query: kind web, origin lookup, level 1. Returns its id. */
 export async function keepLookup(tx: Tx, record: LookupRecord): Promise<string> {
   return inBrain(tx, record.brainId, async () => {
@@ -29,7 +36,7 @@ export async function keepLookup(tx: Tx, record: LookupRecord): Promise<string> 
         record.title,
         record.textKey === null ? "received" : "parsed",
         record.textKey,
-        JSON.stringify(record.meta),
+        JSON.stringify({ ...record.meta, query_key: queryKey(record.title) }),
       ],
     );
     const id = rows[0]?.id;
@@ -44,6 +51,11 @@ export type QueuedFetch = { url: string; recordId: string; taskId: string };
 export type KnownFetch = { url: string; recordId: string; foundBy: string | null };
 
 /**
+ * NOTE: the stored address is matched through an expression (the fragment and closing slashes cut
+ * off), and no index serves it: G5 adds the index on record (brain_id, url). From now on W4 stores
+ * the compared form (keptKey) in url, so a follow-up can drop the expression and read
+ * "url = any($2)" once the older rows are normalized.
+ *
  * The "web" records of this Brain that have one of these addresses, whatever their state: pages
  * read, tried, waiting, and the lookups' own placeholders. A keyed read of only the batch's
  * addresses (url = any(...)); a stored address is matched without its fragment and its closing slashes and then
@@ -129,9 +141,9 @@ export async function queueFetches(
       have.set(key, { recordId: "", foundBy: input.foundBy });
       const records = await tx.query<{ id: string }>(
         `insert into record (brain_id, kind, origin, title, url, sensitivity, state, meta)
-         values ($1, 'web', 'crawl', $2, $2, 1, 'received', $3::jsonb)
+         values ($1, 'web', 'crawl', $2, $3, 1, 'received', $4::jsonb)
          returning id`,
-        [input.brainId, url, JSON.stringify({ found_by_task: input.foundBy })],
+        [input.brainId, url, key, JSON.stringify({ found_by_task: input.foundBy })],
       );
       const recordId = records[0]?.id;
       if (!recordId) throw new Error("the placeholder record was not written");

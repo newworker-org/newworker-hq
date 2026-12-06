@@ -12,6 +12,7 @@
 // because it is not below this root.
 
 import type { BrainKind } from "@hq/contracts";
+import { queryKey } from "./search.js";
 import { inBrain, type Tx } from "./tx.js";
 
 /** The worker of a round's root task. */
@@ -295,7 +296,7 @@ export type KeptLookup = {
   }[];
 };
 
-/** The lookup records of these queries (title and kind), by key. Nothing else of the Brain is read. */
+/** The lookup records of these queries (title and kind), found by the query in any case (meta.query_key), or by its exact title for an older record. Nothing else of the Brain is read. */
 export async function roundLookups(
   tx: Tx,
   brainId: string,
@@ -311,8 +312,9 @@ export async function roundLookups(
     }>(
       `select title, id::text, meta->>'task' as task, meta->'results' as results
          from record
-        where brain_id = $1 and kind = 'web' and origin = 'lookup' and title = any($2::text[])`,
-      [brainId, titles],
+        where brain_id = $1 and kind = 'web' and origin = 'lookup'
+          and (meta->>'query_key' = any($3::text[]) or title = any($2::text[]))`,
+      [brainId, titles, titles.map(queryKey)],
     );
     return rows.map((r) => ({
       title: r.title,
