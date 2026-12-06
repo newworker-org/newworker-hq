@@ -45,8 +45,9 @@ function fromServer(map: MapReply): SummedMap {
     });
   }
   const sum = new Map<string, { a: string; b: string; n: number }>();
+  const drawn = new Set(things.map((t) => t.id));
   const add = (x: string, y: string, n: number) => {
-    if (x === y) return;
+    if (x === y || !drawn.has(x) || !drawn.has(y)) return;
     const a = x < y ? x : y;
     const b = x < y ? y : x;
     const key = `${a}\u0000${b}`;

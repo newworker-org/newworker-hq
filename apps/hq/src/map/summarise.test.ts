@@ -93,7 +93,9 @@ describe("summarise", () => {
       sections: base.sections.map((s) =>
         s.code === s1.code
           ? { ...s, things: 9, rest: { things: 7, claims: 21 } }
-          : { ...s, things: 3, rest: { things: 0, claims: 0 } },
+          : s.code === s2.code
+            ? { ...s, things: 5, rest: { things: 2, claims: 5 } }
+            : { ...s, things: 3, rest: { things: 0, claims: 0 } },
       ),
       ties: [],
       rest_ties: [
@@ -102,12 +104,15 @@ describe("summarise", () => {
         { a: t2.id, section_code: s1.code, n: 4 },
         { a: `rest:${s2.code}`, section_code: s1.code, n: 5 },
         { a: `rest:${s1.code}`, section_code: s1.code, n: 6 },
+        // An end that has no ball (no such area) is dropped, not kept as a tie to nothing.
+        { a: t1.id, section_code: "NO_SUCH_AREA", n: 9 },
+        { a: "rest:NO_SUCH_AREA", section_code: s1.code, n: 8 },
       ],
-    } as unknown as MapReply;
+    } as MapReply;
     const out = summarise(map);
     const balls = out.things.filter((t) => t.rest);
-    expect(balls).toHaveLength(1);
-    expect(balls[0]).toMatchObject({
+    expect(balls).toHaveLength(2);
+    expect(balls.find((t) => t.section_code === s1.code)).toMatchObject({
       id: `rest:${s1.code}`,
       section_code: s1.code,
       claims: 21,

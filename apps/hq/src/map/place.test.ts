@@ -1,6 +1,7 @@
 // @vitest-environment node
 // One test per placement rule of the approved Map (preview/hq-map-1/NOTES.md, version 2).
 
+import { mapReply } from "@hq/contracts";
 import { describe, expect, it } from "vitest";
 import { bigBrain } from "./bigbrain.js";
 import {
@@ -17,7 +18,6 @@ import {
 } from "./place.js";
 import { sampleMap } from "./sample.js";
 import { summarise } from "./summarise.js";
-import { mapReply } from "@hq/contracts";
 import type { MapReply } from "./types.js";
 
 const len = (v: Vec) => Math.hypot(v[0], v[1], v[2]);
