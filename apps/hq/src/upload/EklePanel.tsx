@@ -12,7 +12,7 @@ import { Alive } from "./Alive.js";
 import { fromList } from "./collect.js";
 import { Preflight } from "./Preflight.js";
 import { STEPS, whereIs } from "./steps.js";
-import type { Item, Upload } from "./useUpload.js";
+import { type Item, stoppable, type Upload } from "./useUpload.js";
 
 /** A link to a drop's review. Where the panel stands with no router (a test), it is a plain link. */
 function ReviewLink({ slug, batch, children }: { slug: string; batch: string; children: string }) {
@@ -87,7 +87,17 @@ function Steps({ item, stalled }: { item: Item; stalled: boolean }) {
   );
 }
 
-function Line({ item, retry, stalled }: { item: Item; retry: () => void; stalled: boolean }) {
+function Line({
+  item,
+  retry,
+  stop,
+  stalled,
+}: {
+  item: Item;
+  retry: () => void;
+  stop: () => void;
+  stalled: boolean;
+}) {
   const at = whereIs(item, stalled);
   return (
     <li data-file={item.name} className="border-t border-grey-2 px-3 py-2.5 first:border-t-0">
@@ -102,6 +112,16 @@ function Line({ item, retry, stalled }: { item: Item; retry: () => void; stalled
           <span className="max-w-[45%] flex-none truncate text-[12px] text-grey-5">
             {item.path}
           </span>
+        )}
+        {stoppable(item) && (
+          <button
+            type="button"
+            aria-label={`Durdur: ${item.name}`}
+            className="flex-none cursor-pointer text-[12px] text-paper hover:text-grey-6"
+            onClick={stop}
+          >
+            Durdur
+          </button>
         )}
       </div>
       {!at.stopped || at.done > 0 ? <Steps item={item} stalled={stalled} /> : null}
@@ -243,6 +263,15 @@ export function EklePanel({
               )}
               {upload.hidden > 0 && ` · ${upload.hidden} gizli dosya atlandı`}
             </span>
+            {items.some(stoppable) && (
+              <button
+                type="button"
+                className="cursor-pointer text-paper hover:text-grey-6"
+                onClick={() => upload.stop()}
+              >
+                Durdur
+              </button>
+            )}
             {failed > 1 && (
               <button
                 type="button"
@@ -278,6 +307,7 @@ export function EklePanel({
                 item={item}
                 stalled={upload.stalled}
                 retry={() => upload.retry(item.key)}
+                stop={() => upload.stop(item.key)}
               />
             ))}
             {items.length > SHOWN && (

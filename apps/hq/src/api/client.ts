@@ -355,10 +355,11 @@ export const api = {
       limitMs: UPLOAD_TIME_LIMIT_MS,
     });
   },
-  abortUpload: async (slug: string, upload: string) => {
+  abortUpload: async (slug: string, upload: string, opts: { keepalive?: boolean } = {}) => {
     brainSlug(slug);
     return ask(uploadGetReply, `/brains/${slug}/uploads/${anId(upload)}/abort`, {
       method: "POST",
+      ...(opts.keepalive ? { keepalive: true } : {}),
     });
   },
   batches: async (slug: string, limit?: number) => {
