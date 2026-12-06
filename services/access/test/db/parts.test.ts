@@ -270,7 +270,7 @@ describe("a file in parts", () => {
       sensitivity: 3,
       state: "received",
       batch_id: batch,
-      meta: { file_name: "buyuk.bin" },
+      meta: { file_name: "buyuk.bin", sha256_claim: sha(file) },
       doc_kind: null,
       sorted_by: null,
     });
@@ -514,7 +514,7 @@ describe("a file in parts", () => {
     expect(all.files.map((f) => f.name)).toEqual(["yeni-ad-1.bin", "yeni-ad-2.bin"]);
     expect(new Set(all.files.map((f) => f.id)).size).toBe(2);
     expect(all.files.map((f) => f.id)).not.toContain(rec[0]?.id);
-    expect(all.files.every((f) => f.reason === undefined && !f.needs_you)).toBe(true);
+    expect(all.files.every((f) => f.reason === "seen" && !f.needs_you)).toBe(true);
     const problems = filesReply.parse(
       (await req(me, "GET", `${x.slug}/files?batch=${batch}&filter=problems`)).json,
     );
