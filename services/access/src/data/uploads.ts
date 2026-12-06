@@ -388,7 +388,12 @@ export async function keepFinished(
     const u = locked[0];
     if (!u || u.state !== "sending" || u.storage_key === null)
       return { kept: false, why: "closed" };
-    const meta = { file_name: u.name };
+    // The hash the browser sent is kept as a claim for the record service to check, never as
+    // the record's own sha256.
+    const meta =
+      u.sha256 !== null && /^[0-9a-f]{64}$/.test(u.sha256)
+        ? { file_name: u.name, sha256_claim: u.sha256 }
+        : { file_name: u.name };
     const rows = await tx.query<{ id: string }>(
       `insert into record (brain_id, kind, origin, title, path, bytes, sha256, storage_key,
                            sensitivity, state, batch_id, meta, file_date, doc_kind, sorted_by,
@@ -526,7 +531,8 @@ export async function dropLines(
         )
       ).length > 0;
     // A seen line is this drop's own file: it takes the earlier record's state, and nothing else
-    // of it (not its id, reason, claims or waiting), so two seen lines never share an id.
+    // of it (not its id, claims or waiting), so two seen lines never share an id. It carries the
+    // reason `seen`.
     const problems = `(u.state in ('refused', 'failed', 'aborted')
                       or (u.state <> 'seen' and (r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')))`;
     const recordProblems = `(r.state in ('failed', 'skipped', 'needs_ocr') or r.meta ? 'reason')`;
@@ -539,7 +545,7 @@ export async function dropLines(
                   coalesce(r.doc_kind, u.doc_kind) as doc_kind,
                   case when r.id is null or u.state = 'seen' then 0 else ${CLAIMS} end as claims,
                   case when r.id is null or u.state = 'seen' then false else ${NEEDS_YOU} end as needs_you,
-                  case when u.state = 'seen' then null else coalesce(u.reason, r.meta ->> 'reason') end as reason,
+                  case when u.state = 'seen' then 'seen' else coalesce(u.reason, r.meta ->> 'reason') end as reason,
                   coalesce(r.bytes, u.bytes)::text as bytes, r.pages, r.summary,
                   u.made_at::text as made_key, u.id::text as sort_id
              from upload u

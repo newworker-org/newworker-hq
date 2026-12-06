@@ -206,3 +206,25 @@ async def test_a_record_with_its_hash_set_is_checked_as_before(h: Harness) -> No
     row = await record_row(record)
     assert (row["state"], row["sha256"]) == ("failed", "1" * 64)
     assert json.loads(row["meta"])["reason"] == "hash_mismatch"
+
+
+@in_db
+async def test_a_parts_file_is_checked_against_the_claim_on_its_record(h: Harness) -> None:
+    content = NOTE.encode()
+    sha = hashlib.sha256(content).hexdigest()
+    brain = await h.brain()
+    # No R2 header (a plain store): the claim is on the record's meta.
+    right, _ = await h.drop_in_parts(brain, "örnek-doğru.txt", content, meta={"sha256_claim": sha})
+    wrong, _ = await h.drop_in_parts(
+        brain, "örnek-yanlış.txt", content + b" ", meta={"sha256_claim": sha}
+    )
+    await h.task(brain, right)
+    await h.task(brain, wrong)
+    runner = h.runner()
+    assert await runner.run_once()
+    assert await runner.run_once()
+    ok = await record_row(right)
+    assert (ok["state"], ok["sha256"]) == ("parsed", sha)
+    bad = await record_row(wrong)
+    assert (bad["state"], bad["sha256"]) == ("failed", None)
+    assert json.loads(bad["meta"])["reason"] == "hash_mismatch"

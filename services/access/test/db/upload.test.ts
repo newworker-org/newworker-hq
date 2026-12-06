@@ -373,6 +373,31 @@ describe("POST /api/brains/:slug/files", () => {
     expect(lines[2]?.record_id).toBe(kept.json.id);
   });
 
+  it("a seen line says `seen`, a kept line has no reason, and `problems` leaves the seen line out; a one-call record has no hash claim", async () => {
+    const brainX = await brain();
+    const batch = randomUUID();
+    const kept = await send(me, brainX.slug, { text: "Örnek görüldü", name: "ilk.txt", batch });
+    const seen = await send(me, brainX.slug, { text: "Örnek görüldü", name: "tekrar.txt", batch });
+    expect([kept.status, seen.status]).toEqual([201, 200]);
+    const all = filesReply.parse(
+      (await me.call(`/api/brains/${brainX.slug}/files?batch=${batch}`)).json,
+    ).files;
+    expect(all.map((f) => [f.name, f.reason])).toEqual([
+      ["ilk.txt", undefined],
+      ["tekrar.txt", "seen"],
+    ]);
+    const problems = filesReply.parse(
+      (await me.call(`/api/brains/${brainX.slug}/files?batch=${batch}&filter=problems`)).json,
+    ).files;
+    expect(problems).toEqual([]);
+    const metas = await asOwner<{ meta: Record<string, unknown> }>(
+      "select meta from record where brain_id = $1",
+      [brainX.id],
+      true,
+    );
+    expect(metas.map((m) => "sha256_claim" in m.meta)).toEqual([false]);
+  });
+
   it("a batch id of another Brain is refused before anything is kept", async () => {
     const other = await brain();
     const batch = randomUUID();
