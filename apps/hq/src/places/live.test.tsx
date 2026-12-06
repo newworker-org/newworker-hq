@@ -129,14 +129,7 @@ describe("Live", () => {
     const heads = within(screen.getByRole("table")).getAllByRole("columnheader");
     expect(heads.map((th) => th.textContent)).toEqual(["SAAT", "BEYİN", "AJAN", "ADIM", "MALİYET"]);
     expect(rows()).toEqual([
-      [
-        "",
-        "14:00:03",
-        "Örnek Danışmanlık",
-        "Ajan",
-        "yazıldı · Annual report 20252 bilgi",
-        "$0.42",
-      ],
+      ["", "14:00:03", "Örnek Danışmanlık", "Ajan", "yazıldı · Annual report 20252 bilgi", "$0.42"],
       ["", "14:00:02", "Örnek Şirket", "Model denemesi", "okundu", "$0.000007"],
       ["", "14:00:01", "Örnek Şirket", "Model denemesi", "sıraya alındı", ""],
     ]);
