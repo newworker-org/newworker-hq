@@ -109,10 +109,21 @@ export function BrainPlace({ brain }: { brain: BrainCard }) {
             onAnimationEnd={() => setStirring(false)}
             className="h-full data-[stirring]:map-stir"
           >
-            <BrainMapView map={map} view={view} />
+            <BrainMapView
+              map={map}
+              view={view}
+              end={
+                canAdd && !panel ? (
+                  <button type="button" onClick={() => setPanel(true)} className={button(true)}>
+                    EKLE
+                    {upload.moving && <Alive className="live-blink ml-2" />}
+                  </button>
+                ) : undefined
+              }
+            />
           </div>
         )}
-        {canAdd && !panel && (
+        {canAdd && !panel && map === undefined && (
           <button
             type="button"
             onClick={() => setPanel(true)}

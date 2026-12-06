@@ -1,0 +1,97 @@
+// Where the labels of the Map go, on the screen. Pure: the drawing part gives it points and widths
+// and gets back boxes, so it is tested without WebGL. No label lies on an earlier label, on a hub
+// dot, or outside the room the Map has (the groups panel and a side panel are not in it).
+
+export type Box = { x: number; y: number; w: number; h: number };
+export type Room = { left: number; right: number; top: number; bottom: number };
+export type Want = {
+  kind: "area" | "thing";
+  /** The screen point: the area's centre, or the ball's centre. */
+  x: number;
+  y: number;
+  /** The label's width in px. */
+  w: number;
+  /** A thing: the ball's radius in px. */
+  side: number;
+};
+export type Dot = { x: number; y: number; r: number };
+
+/** The height of a label's box, in px. */
+export const LABEL_H = 14;
+const APART = 4;
+const STEP = 18;
+
+/** The text, or its longest start that with "…" measures at most max px. */
+export function cut(text: string, max: number, measure: (s: string) => number): string {
+  if (measure(text) <= max) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(`${text.slice(0, mid).trimEnd()}…`) <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return `${text.slice(0, lo).trimEnd()}…`;
+}
+
+const inside = (b: Box, r: Room) =>
+  b.x >= r.left && b.x + b.w <= r.right && b.y >= r.top && b.y + b.h <= r.bottom;
+
+const meets = (a: Box, b: Box) =>
+  a.x < b.x + b.w + APART &&
+  a.x + a.w + APART > b.x &&
+  a.y < b.y + b.h + APART &&
+  a.y + a.h + APART > b.y;
+
+const onDot = (b: Box, d: Dot) => {
+  const nx = Math.min(Math.max(d.x, b.x), b.x + b.w);
+  const ny = Math.min(Math.max(d.y, b.y), b.y + b.h);
+  const r = d.r + 2;
+  return (nx - d.x) ** 2 + (ny - d.y) ** 2 < r * r;
+};
+
+/** A box for each want, in order, or null where there is no free place. */
+export function fitLabels(
+  wants: Want[],
+  room: Room,
+  dots: Dot[],
+  maxThings = Infinity,
+): (Box | null)[] {
+  const done: Box[] = [];
+  let things = 0;
+  return wants.map((want) => {
+    // Past the cap a thing's label is not tried at all.
+    if (want.kind === "thing" && things >= maxThings) return null;
+    const free = (b: Box) => inside(b, room) && !done.some((d) => meets(b, d));
+    let found: Box | null = null;
+    if (want.kind === "area") {
+      if (want.w <= room.right - room.left) {
+        const x = Math.min(Math.max(want.x - want.w / 2, room.left), room.right - want.w);
+        for (const dy of [0, -STEP, STEP]) {
+          const y = Math.min(Math.max(want.y - LABEL_H / 2 + dy, room.top), room.bottom - LABEL_H);
+          const b = { x, y, w: want.w, h: LABEL_H };
+          if (free(b) && !dots.some((d) => onDot(b, d))) {
+            found = b;
+            break;
+          }
+        }
+      }
+    } else {
+      const y = want.y - LABEL_H / 2;
+      const right = want.x + want.side * 0.75 + 4;
+      const left = want.x - want.side * 0.75 - 4 - want.w;
+      for (const x of right + want.w > room.right ? [left, right] : [right, left]) {
+        const b = { x, y, w: want.w, h: LABEL_H };
+        if (free(b) && !dots.some((d) => onDot(b, d))) {
+          found = b;
+          break;
+        }
+      }
+    }
+    if (found) {
+      done.push(found);
+      if (want.kind === "thing") things++;
+    }
+    return found;
+  });
+}
