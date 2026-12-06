@@ -64,6 +64,12 @@ export const W = {
   showAll: "Tümünü göster",
   separate: "Ayrı karar ver",
   back: "Gruba geri koy",
+  groupDecided: "karara bağlandı",
+  groupDecidedNote: (n: number) =>
+    `Bu grup karara bağlandı. Açık kalan ${n.toLocaleString("tr-TR")} iş tek tek karara bağlanır.`,
+  showFact: "Bilgiyi göster",
+  moreNone: "Yeni iş çıkmadı. Daha fazlası olabilir, tekrar deneyin.",
+  othersOwn: (n: number) => `${n.toLocaleString("tr-TR")} işi siz yazdınız; başka biri onaylamalı.`,
   readFailed: "Bilgi okunamadı.",
   reading: "Okunuyor.",
   fromTo: "doğru olduğu tarih",
@@ -74,7 +80,11 @@ export const W = {
 
 /** "N iş sizi bekliyor." with N the loaded count, and a plus while more wait on the next page. */
 export const heading = (n: number, more: boolean): string =>
-  n === 0 && !more ? W.empty : `${n.toLocaleString("tr-TR")}${more ? "+" : ""} iş sizi bekliyor.`;
+  n === 0
+    ? more
+      ? W.moreLoading
+      : W.empty
+    : `${n.toLocaleString("tr-TR")}${more ? "+" : ""} iş sizi bekliyor.`;
 
 /** The sentence of each refusal. Null: this code has none of its own. */
 export function refusal(code: FailureCode): string {

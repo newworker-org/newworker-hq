@@ -29,12 +29,6 @@ const TRUST: Record<string, string> = {
   confirmed: "Onaylı",
 };
 
-/**
- * The name of the thing goes into the panel's payload as the sheet's title. The payload type of the
- * panel (B4's) may not list `name` yet: a value that is not a fresh literal is taken as it is.
- */
-const named = <T extends object>(payload: T): T => payload;
-
 const dayWord = (day: string) => `${trDay(day)} ${day.slice(0, 4)}`;
 
 /** The fact a line is about: its words cut at three lines, when it was true, its trust, its quote and its source. */
@@ -80,7 +74,7 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
         <button
           type="button"
           className={button()}
-          onClick={() => panel.open("fact", named({ slug, id: claim.id, name: line.title }))}
+          onClick={() => panel.open("fact", { slug, id: claim.id })}
         >
           {W.openFact}
         </button>
@@ -90,7 +84,7 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
             className={button()}
             onClick={() => {
               const source = claim.source;
-              if (source) panel.open("source", named({ slug, id: source.id, name: source.title }));
+              if (source) panel.open("source", { slug, id: source.id });
             }}
           >
             {W.openSource}
@@ -100,7 +94,7 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
           <button
             type="button"
             className={button()}
-            onClick={() => panel.open("source", named({ slug, id: older.id, name: older.title }))}
+            onClick={() => panel.open("source", { slug, id: older.id })}
           >
             {W.openOlder}
           </button>
@@ -118,15 +112,20 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
 export function ItemBody({
   line,
   onGone,
+  withFact = true,
 }: {
   line: QueueLine;
   onGone: (id: string, notice?: string) => void;
+  /** False: the fact is not read (a line taken out of a group reads it only when the person asks). */
+  withFact?: boolean;
 }) {
   const queries = useQueryClient();
   const slug = line.brain?.slug ?? null;
   const [message, setMessage] = useState<string | null>(null);
   const fact = isFactItem(line);
   const changeSet = line.points_at?.type === "change_set";
+  // One decision, one call: the form stays locked from the press until the line has left or the error shows.
+  const sent = useRef(false);
   const decide = useMutation({
     mutationFn: (body: DecideBody) => api.decide(line.id, body),
     onSuccess: () => {
@@ -140,21 +139,26 @@ export function ItemBody({
         onGone(line.id, refusal(code));
         return;
       }
+      sent.current = false;
       setMessage(error instanceof ApiFailure ? refusal(code) : refusal("no_answer"));
     },
   });
   return (
     <div className="grid gap-3">
-      {slug !== null && line.points_at?.type === "claim" && <Fact line={line} slug={slug} />}
+      {withFact && slug !== null && line.points_at?.type === "claim" && (
+        <Fact line={line} slug={slug} />
+      )}
       {changeSet ? (
         <p className="leading-normal text-grey-6">{CHANGE_SET_SOON}</p>
       ) : (
         <DecideForm
           kind={line.kind}
           fact={fact}
-          busy={decide.isPending}
+          busy={decide.isPending || decide.isSuccess}
           message={message}
           onSend={(body) => {
+            if (sent.current) return;
+            sent.current = true;
             setMessage(null);
             decide.mutate(body);
           }}
@@ -189,6 +193,10 @@ export function Item({
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // A line that is leaving does not open again under a pointer that was resting on it.
+  useEffect(() => {
+    if (leaving) clearTimeout(timer.current);
+  }, [leaving]);
   const panelId = `item-${line.id}`;
   return (
     <li

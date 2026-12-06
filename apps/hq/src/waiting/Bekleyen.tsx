@@ -13,12 +13,18 @@ import { Failed, Loading } from "../ui/states.js";
 import { ClashGroup } from "./ClashGroup.js";
 import { Item, LEAVE_MS } from "./Item.js";
 import type { ClashGroupData, QueueLine, QueuePage } from "./types.js";
-import { FILTER_WORD, heading, KIND_FILTERS, type KindFilter, W } from "./words.js";
+import { FILTER_WORD, heading, KIND_FILTERS, type KindFilter, refusal, W } from "./words.js";
 
 const PAGE = 50;
 /** For "Diğer" the service has no kind for it: pages are read until 50 lines are left or there are no more (at most this many reads). */
 const OTHER_READS = 8;
 const WITH_CHIP = ["clash", "approve", "score"];
+/** One press of "Daha fazla" reads on, at most this many pages, until it has something new to show. */
+const MORE_READS = 6;
+
+/** What a line adds to the screen: its own row, or the row of its clash group. */
+const rowKey = (l: QueueLine): string =>
+  l.kind === "clash" && l.group_id ? `g:${l.group_id}` : l.id;
 
 type Cursor = { before: string; before_id?: string } | null;
 
@@ -55,6 +61,43 @@ const chip = (on: boolean) =>
     on ? "border-paper bg-grey-2 text-paper" : "border-grey-2 text-grey-5 hover:bg-grey-2"
   }`;
 
+/** The row after the leaving one (else the one before), to take the focus; none: the heading. */
+export function nextFocus(rowIds: string[], leavingNow: ReadonlySet<string>): string | null {
+  const rowEl = rowIds
+    .map((id) => document.querySelector(`[data-item="${id}"],[data-group="${id}"]`))
+    .find((el) => el !== null);
+  if (!rowEl) return null;
+  const all = Array.from(document.querySelectorAll("[data-item],[data-group]"));
+  const away = (el: Element) =>
+    el === rowEl ||
+    leavingNow.has(el.getAttribute("data-item") ?? "") ||
+    rowIds.includes(el.getAttribute("data-item") ?? el.getAttribute("data-group") ?? "");
+  const at = all.indexOf(rowEl);
+  const pick =
+    all.slice(at + 1).find((el) => !away(el)) ??
+    all
+      .slice(0, at)
+      .reverse()
+      .find((el) => !away(el));
+  return pick ? (pick.getAttribute("data-item") ?? pick.getAttribute("data-group")) : null;
+}
+export function settleFocus(
+  target: string | null,
+  lost: boolean,
+  focusQuiet: (el: HTMLElement | null) => boolean,
+) {
+  if (!lost) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && document.contains(active)) return;
+  const head =
+    target === null
+      ? null
+      : document.querySelector<HTMLElement>(
+          `[data-item="${target}"] > button,[data-group="${target}"] > button`,
+        );
+  if (!focusQuiet(head)) focusQuiet(document.querySelector<HTMLElement>("h1"));
+}
+
 type Row =
   | { type: "line"; line: QueueLine }
   | { type: "group"; id: string; slug: string; lines: QueueLine[] };
@@ -81,13 +124,34 @@ export function Bekleyen({ brain }: { brain?: string }) {
   // Lines the person decided in this visit: they leave (180 ms) and are then kept out of the list.
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  // Groups decided in this visit, and the lines each one left open (decided on their own later).
-  const [released, setReleased] = useState<ReadonlyMap<string, QueueLine[]>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [hot, setHot] = useState<string | null>(null);
+  const [moreNote, setMoreNote] = useState(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const reading = useRef(false);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  // The newest values for the code that runs later (timers, reads in the background).
+  const now = useRef({
+    lines: [] as QueueLine[],
+    gone: new Set<string>() as ReadonlySet<string>,
+    leaving: new Set<string>() as ReadonlySet<string>,
+    opened: null as string | null,
+    list: null as unknown as typeof list,
+    key: "",
+  });
+  // A focus the code sets itself must not pin a line.
+  const quietFocus = useRef(false);
+  const focusQuiet = useCallback((el: HTMLElement | null) => {
+    if (!el) return false;
+    quietFocus.current = true;
+    el.focus();
+    quietFocus.current = false;
+    return true;
+  }, []);
+  const pin = useCallback((id: string) => {
+    if (!quietFocus.current) setPinned(id);
+  }, []);
 
   // A new choice is a new list: what was decided before does not carry over, the lists are fresh.
   const filterKey = `${slug ?? ""}|${kind}`;
@@ -96,7 +160,10 @@ export function Bekleyen({ brain }: { brain?: string }) {
     setSeen(filterKey);
     setPinned(null);
     setHot(null);
+    setMoreNote(false);
   }
+  now.current.list = list;
+  now.current.key = filterKey;
 
   const lines = useMemo(() => {
     const seenIds = new Set<string>();
@@ -130,16 +197,105 @@ export function Bekleyen({ brain }: { brain?: string }) {
     groupKeys.map(([id], i) => [id, groupReads[i]?.data]),
   );
 
-  const leave = useCallback((ids: string[], notice?: string) => {
-    if (notice !== undefined) setNotice(notice);
-    else setNotice(null);
-    setLeaving((now) => new Set([...now, ...ids]));
-    timers.current.push(
-      setTimeout(() => {
-        setGone((now) => new Set([...now, ...ids]));
-        setLeaving((now) => new Set([...now].filter((id) => !ids.includes(id))));
-      }, LEAVE_MS),
-    );
+  now.current.lines = lines;
+  now.current.gone = gone;
+  now.current.leaving = leaving;
+
+  /**
+   * Read the list again in the background, page by page from the same places, and take out the lines
+   * that came back closed. It never adds a line and never moves one: the lines under the pointer stay.
+   */
+  const refreshing = useRef<{ promise: Promise<void> | null; again: boolean }>({
+    promise: null,
+    again: false,
+  });
+  const quietRefresh = useCallback((): Promise<void> => {
+    const state = refreshing.current;
+    if (state.promise) {
+      state.again = true;
+      return state.promise;
+    }
+    const run = async () => {
+      do {
+        state.again = false;
+        const key = now.current.key;
+        const params = (now.current.list.data?.pageParams ?? [null]) as Cursor[];
+        const before = now.current.lines.map((l) => l.id);
+        const fresh = new Set<string>();
+        for (const at of params) {
+          const page = await readPage(slug, kind, at);
+          for (const l of page.items) fresh.add(l.id);
+        }
+        if (key !== now.current.key) return;
+        const closed = before.filter((id) => !fresh.has(id) && !now.current.leaving.has(id));
+        if (closed.length > 0) setGone((g) => new Set([...g, ...closed]));
+      } while (state.again);
+    };
+    state.promise = run().finally(() => {
+      state.promise = null;
+    });
+    return state.promise;
+  }, [slug, kind]);
+
+  /**
+   * Lines leave: they slide off (180 ms) and are then kept out. `row` is the row they sat in when
+   * the whole row goes: nothing stays pinned, the list is not greyed, and focus moves on.
+   */
+  const leave = useCallback(
+    (ids: string[], said?: string, row?: string) => {
+      setNotice(said ?? null);
+      setLeaving((n) => new Set([...n, ...ids]));
+      const rowIds = row ? [row, ...ids] : [];
+      const active = document.activeElement;
+      const inRow =
+        row !== undefined &&
+        active instanceof Element &&
+        rowIds.some((id) =>
+          document.querySelector(`[data-item="${id}"],[data-group="${id}"]`)?.contains(active),
+        );
+      const target = row !== undefined ? nextFocus(rowIds, now.current.leaving) : null;
+      if (row !== undefined) {
+        setPinned((p) => (p !== null && rowIds.includes(p) ? null : p));
+        setHot((h) => (h !== null && rowIds.includes(h) ? null : h));
+      }
+      timers.current.push(
+        setTimeout(() => {
+          setGone((n) => new Set([...n, ...ids]));
+          setLeaving((n) => new Set([...n].filter((id) => !ids.includes(id))));
+          timers.current.push(
+            setTimeout(() => settleFocus(target, inRow || row !== undefined, focusQuiet), 0),
+          );
+        }, LEAVE_MS),
+      );
+      void quietRefresh();
+    },
+    [quietRefresh, focusQuiet],
+  );
+
+  const readMore = useCallback(async () => {
+    if (reading.current) return;
+    reading.current = true;
+    setMoreNote(false);
+    try {
+      const seenKeys = new Set(
+        now.current.lines.filter((l) => !now.current.gone.has(l.id)).map(rowKey),
+      );
+      let found = false;
+      let rest = true;
+      for (let i = 0; i < MORE_READS && !found && rest; i++) {
+        const res = await now.current.list.fetchNextPage();
+        if (res.isError) return;
+        rest = res.hasNextPage;
+        for (const p of res.data?.pages ?? []) {
+          for (const l of p.items) {
+            if (!now.current.gone.has(l.id) && !seenKeys.has(rowKey(l))) found = true;
+          }
+        }
+      }
+      if (!found && rest) setMoreNote(true);
+    } finally {
+      reading.current = false;
+    }
   }, []);
 
   const rows = (() => {
@@ -153,42 +309,49 @@ export function Bekleyen({ brain }: { brain?: string }) {
         continue;
       }
       const data = groups.get(gid);
-      const asLines = released.has(gid) || data?.group.state === "decided";
-      if (asLines) {
-        if (!made.has(gid)) {
-          made.add(gid);
-          for (const extra of released.get(gid) ?? []) {
-            if (!lines.some((l) => l.id === extra.id) && !gone.has(extra.id)) {
-              out.push({ type: "line", line: extra });
-            }
-          }
-        }
-        if (!gone.has(line.id)) out.push({ type: "line", line });
-        continue;
-      }
       if (made.has(gid)) continue;
       made.add(gid);
       const mine = lines.filter((l) => l.group_id === gid && !gone.has(l.id));
-      if (mine.length > 0 && data?.group.open !== 0) {
+      if ((mine.length > 0 || (data?.group.open ?? 0) > 0) && data?.group.open !== 0) {
         out.push({ type: "group", id: gid, slug: slugOf, lines: mine });
       }
     }
     return out;
   })();
 
-  const shown = rows.reduce((n, r) => n + (r.type === "line" ? 1 : r.lines.length), 0);
+  // What is open: a folded group counts its open count from the group read, not its loaded lines.
+  const shown = rows.reduce(
+    (n, r) => n + (r.type === "line" ? 1 : (groups.get(r.id)?.group.open ?? r.lines.length)),
+    0,
+  );
   const more = list.hasNextPage;
   const opened = pinned ?? hot;
+  now.current.opened = opened;
+
+  // No empty list over a "more": read on until something is there.
+  useEffect(() => {
+    if (list.data && shown === 0 && more && !list.isFetching) void readMore();
+  }, [list.data, shown, more, list.isFetching, readMore]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      const open = now.current.opened;
       setPinned(null);
       setHot(null);
+      // Esc from inside an open line returns to that line.
+      const row = open
+        ? document.querySelector(`[data-item="${open}"],[data-group="${open}"]`)
+        : null;
+      const active = document.activeElement;
+      if (row && active instanceof Element && row.contains(active) && active.closest("button")) {
+        const head = row.querySelector<HTMLElement>(":scope > button");
+        if (head && head !== active) focusQuiet(head);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [focusQuiet]);
 
   const setKind = (next: KindFilter) =>
     void navigate({
@@ -261,8 +424,8 @@ export function Bekleyen({ brain }: { brain?: string }) {
                   dim={opened !== null && opened !== row.line.id}
                   leaving={leaving.has(row.line.id)}
                   onPoint={setHot}
-                  onPin={setPinned}
-                  onGone={(id, said) => leave([id], said)}
+                  onPin={pin}
+                  onGone={(id, said) => leave([id], said, id)}
                 />
               ) : (
                 <ClashGroup
@@ -276,18 +439,32 @@ export function Bekleyen({ brain }: { brain?: string }) {
                   leaving={row.lines.every((l) => leaving.has(l.id))}
                   gone={gone}
                   onPoint={setHot}
-                  onPin={setPinned}
+                  onPin={pin}
                   onGone={(id, said) => leave([id], said)}
-                  onGroupDecided={(gid, kept, said) => {
+                  onGroupDecided={(gid, kept, others) => {
                     const keep = new Set(kept.map((k) => k.id));
                     const closing = lines
                       .filter((l) => l.group_id === gid && !keep.has(l.id))
                       .map((l) => l.id);
-                    if (kept.length > 0) {
-                      setReleased((now) => new Map(now).set(gid, kept));
-                      setGone((now) => new Set([...now, ...closing]));
-                      setNotice(said ?? null);
-                    } else leave(closing, said);
+                    if (kept.length + others === 0) {
+                      leave(closing, undefined, gid);
+                      return;
+                    }
+                    // The service left some lines open (taken out, or facts the person wrote): the group
+                    // stays one line, now decided, and those lines are decided one by one inside it.
+                    setNotice(others > 0 ? W.othersOwn(others) : null);
+                    setPinned((p) => (p === gid ? null : p));
+                    setHot((h) => (h === gid ? null : h));
+                    focusQuiet(
+                      document.querySelector<HTMLElement>(`[data-group="${gid}"] > button`),
+                    );
+                    setGone((n) => new Set([...n, ...closing]));
+                    void quietRefresh();
+                  }}
+                  onGroupConflict={() => {
+                    // Someone else decided it first: the group read comes again and shows what is still open.
+                    setNotice(refusal("already_decided"));
+                    void quietRefresh();
                   }}
                 />
               ),
@@ -299,10 +476,15 @@ export function Bekleyen({ brain }: { brain?: string }) {
                 type="button"
                 disabled={list.isFetchingNextPage}
                 className="lbl inline-flex h-7 cursor-pointer items-center border border-grey-2 px-2.5 text-paper hover:bg-grey-2 disabled:cursor-default disabled:text-grey-5"
-                onClick={() => void list.fetchNextPage()}
+                onClick={() => void readMore()}
               >
                 {list.isFetchingNextPage ? W.moreLoading : W.more}
               </button>
+              {moreNote && (
+                <p role="status" className="pt-2 leading-normal text-grey-6">
+                  {W.moreNone}
+                </p>
+              )}
             </div>
           )}
         </div>
