@@ -306,11 +306,10 @@ export function mergeFound(
   let keptOurs = 0;
   let keptConfirmed = 0;
   for (const k of kept.fields) {
-    let field: CardField | undefined;
-    for (const g of card.groups) {
-      field = g.fields.find((f) => fold(f.label) === fold(k.label));
-      if (field) break;
-    }
+    // A label is matched inside its own group only: a who value never lands in a group a share link shows, even
+    // when an older card keeps that label in another group.
+    const own = card.groups.find((g) => g.key === k.group);
+    const field: CardField | undefined = own?.fields.find((f) => fold(f.label) === fold(k.label));
     if (field) {
       if (field.state === "confirmed") keptConfirmed += 1;
       else if (field.state === "ours") keptOurs += 1;
@@ -321,9 +320,7 @@ export function mergeFound(
       }
       continue;
     }
-    card.groups
-      .find((g) => g.key === k.group)
-      ?.fields.push({ label: k.label, value: k.value, state: "found" });
+    own?.fields.push({ label: k.label, value: k.value, state: "found" });
     fields += 1;
   }
   if (card.title === null && kept.title !== null) card.title = kept.title;

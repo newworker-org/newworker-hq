@@ -351,6 +351,33 @@ describe("mergeFound", () => {
     expect(stored.groups).toHaveLength(1);
   });
 
+  it("matches a label inside its own group only: a who value never lands in shape (review 2, finding 2)", () => {
+    const older: CompanyCard = {
+      title: null,
+      tags: [],
+      groups: [{ key: "shape", fields: [{ label: "Yönetim", value: null, state: "found" }] }],
+      voice: null,
+      for_us: [],
+    };
+    const m = mergeFound(
+      older,
+      {
+        title: null,
+        tags: [],
+        voice: null,
+        fields: [{ group: "who", label: "Yönetim", value: "Örnek Kişi" }],
+      },
+      8,
+    );
+    if (m === "unreadable") throw new Error("unreadable");
+    expect(m.card.groups.find((g) => g.key === "shape")?.fields).toEqual([
+      { label: "Yönetim", value: null, state: "found" },
+    ]);
+    expect(m.card.groups.find((g) => g.key === "who")?.fields).toEqual([
+      { label: "Yönetim", value: "Örnek Kişi", state: "found" },
+    ]);
+  });
+
   it("writes the title and voice when there are none, and refuses a card of another shape", () => {
     const m = mergeFound(null, { title: "Örnek", tags: [], fields: [], voice: "söz" }, 8);
     if (m === "unreadable") throw new Error("unreadable");
