@@ -2,9 +2,10 @@
 // real database, through the real app with a signed-in founder. Made-up "Örnek" data only. It prints its times.
 //
 // Its budgets are wall-clock times (a page in 100 ms, a group of 3,000 in 3 s), so it runs alone: in the project
-// "alone" of vitest.config.ts, after every other database file has finished, one file at a time. Beside the other
-// files the decide waited for no lock, it waited for the processor: 1.3 to 2.1 s alone, 3.6 to 4.1 s with the whole
-// suite running beside it on four cores (Dec 2026).
+// "alone" of vitest.config.ts, after every other database file has finished, one file at a time, in a database of its
+// own. Beside the other files the decide waited for no lock, it waited for the processor: 1.6 to 1.9 s alone, 3.0 to
+// 4.1 s with the whole suite running beside it on four cores (Dec 2026). In a database of its own the Brains below and
+// the seed's one are every Brain there is, so the list of every Brain pages over them, not over what other files left.
 
 import { clashDecideReply, queueReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
