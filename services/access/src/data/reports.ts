@@ -20,6 +20,12 @@ export type ScopeKey = { scope: ReportScope; key: string };
 export const REPORTER = "reporter";
 /** Task tries for one edition number (config/reports.yaml `tries_per_edition`, which B6B adds). */
 export const TRIES_PER_EDITION = 3;
+/**
+ * Only a try that ended `failed` uses one up. A try that ended `done` without writing the edition (no facts yet, the
+ * scope gone, an edition written meanwhile) still holds its dedupe, so the next try takes a later `k`: this many
+ * more `k` are looked at beyond `tries`.
+ */
+const SPENT_SLACK = 20;
 /** The most editions one read lists: the newest ones (the contract does not page them). */
 export const EDITIONS_MAX = 1000;
 /** The longest a group key is. */
@@ -206,6 +212,14 @@ async function reporterBudget(tx: Tx): Promise<string> {
 export const reportDedupe = (brainId: string, at: ScopeKey, edition: number, k: number): string =>
   `report:${brainId}:${at.scope}:${at.key === "" ? "-" : at.key}:${edition}:${k}`;
 
+/** The try with the highest `k` (the dedupe ends in it). */
+const newestOf = <T extends { dedupe: string }>(tasks: T[]): T | undefined =>
+  tasks.reduce<T | undefined>(
+    (best, t) => (best === undefined || kOf(t.dedupe) > kOf(best.dedupe) ? t : best),
+    undefined,
+  );
+const kOf = (dedupe: string): number => Number(dedupe.slice(dedupe.lastIndexOf(":") + 1));
+
 const OPEN_STATES = new Set(["queued", "running", "waiting"]);
 
 /**
@@ -227,12 +241,12 @@ export async function queueReport(
   },
 ): Promise<{ taskId: string; created: boolean }> {
   const at: ScopeKey = { scope: input.scope, key: input.key };
-  const dedupes = Array.from({ length: input.tries }, (_, i) =>
+  const dedupes = Array.from({ length: input.tries + SPENT_SLACK }, (_, i) =>
     reportDedupe(brainId, at, input.edition, i + 1),
   );
   const read = () =>
     tx.query<{ id: string; dedupe: string; state: string }>(
-      "select id::text, dedupe, state from task where dedupe = any($1::text[]) order by dedupe",
+      "select id::text, dedupe, state from task where dedupe = any($1::text[])",
       [dedupes],
     );
   const used = await read();
@@ -240,9 +254,11 @@ export async function queueReport(
   if (open) return { taskId: open.id, created: false };
   const taken = new Set(used.map((t) => t.dedupe));
   const next = dedupes.find((d) => !taken.has(d));
-  if (next === undefined) {
-    // Every try is used and none is open: the newest one's failure is in Sorunlar. Nothing is written.
-    const newest = used[used.length - 1];
+  const failed = used.filter((t) => t.state === "failed").length;
+  if (failed >= input.tries || next === undefined) {
+    // Every try failed (or the family is full) and none is open: the newest failure is in Sorunlar. Nothing is
+    // written.
+    const newest = newestOf(used.filter((t) => t.state === "failed")) ?? newestOf(used);
     if (!newest) throw new Error("no try of the edition was found");
     return { taskId: newest.id, created: false };
   }
@@ -356,7 +372,7 @@ export async function groupsOf(tx: Tx, brainId: string): Promise<GroupLine[]> {
     tx.query<{ key: string; n: string }>(
       `select key, sum(n)::text as n from tally_sum
         where brain_id = $1 and batch_id is null and key like 'group:%'
-        group by key limit $2`,
+        group by key order by key limit $2`,
       [brainId, TALLY_ROWS_MAX],
     ),
   );
