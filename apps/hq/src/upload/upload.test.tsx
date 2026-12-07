@@ -445,6 +445,9 @@ describe("the Ekle panel", () => {
     );
     expect(document.querySelector(".live-blink")).not.toBeNull();
     feed.state = { steps: undefined, failed: null };
+    // This queue stops asking, so it does not count polls in the tests that follow.
+    cleanup();
+    store.reset();
   });
 
   it("says 'seni bekliyor' for a file the Sorter is unsure of, and stops asking", async () => {
@@ -1393,6 +1396,7 @@ describe("the preflight", () => {
     await waitFor(() => expect(server.finished).toHaveLength(1));
     expect(server.parts.length).toBeGreaterThan(0);
     expect(server.uploads).toHaveLength(0);
+    store.reset();
   });
 
   it("an empty file the Brain has is not told: it has no hash worth telling", async () => {
