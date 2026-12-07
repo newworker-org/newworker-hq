@@ -286,13 +286,17 @@ def _all_spans(body: str) -> list[Span]:
 #      into a card and a leftover.
 #   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
 #      joins the winner it overlaps, so no character any finder marked is left out.
-#   3. It runs again over the text with every value found blanked, until a pass finds nothing.
-#      A pass that still finds something after MAX_PASSES passes marks the whole text.
-# The same steps, in the same order and with the same windows (counted in characters), are in
-# the access service's copy (finders.ts); eval/pii/parity.ornek.json holds the two equal.
+#   3. Where a value it found touches a character that is not white space, blanking the value
+#      gives that character a boundary it did not have. So it runs again, with every value found
+#      blanked, over the text around those values, until a pass finds none that touches. If
+#      MAX_PASSES passes still find one, the whole text is one value.
+# The places it cuts at are only those where a value of some kind may end and another start:
+# each kind has its head (where it may begin) and its length, so a page of plain numbers stays
+# quick. The same steps, in the same order and with the same windows (counted in characters),
+# are in the access service's copy (finders.ts); eval/pii/parity.ornek.json holds the two equal.
 
 MAX_PASSES = 8
-"""Passes over one text before the whole text is marked. Each pass marks at least one value."""
+"""Passes over one text before the whole text is marked."""
 _LONGEST = 254
 """The longest e-mail address the touching search looks for (the longest a mail system takes)."""
 _NEAR = 48
@@ -300,6 +304,9 @@ _NEAR = 48
 _FAR = _LONGEST + 2
 _LOCAL = 65
 """An e-mail starts at most 64 characters before its @."""
+_AROUND = 600
+"""A later pass looks again only this far around each value of the pass before that touched a
+character that is not white space: only there did blanking give a value a new boundary."""
 _LONGEST_RUN = 8
 """Values in a run of touching values, each whole on its own, taken in one pass."""
 _BLANK = "\u2022"
@@ -312,9 +319,137 @@ _KIND_ORDER: dict[str, int] = {
     "plate": 4,
     "card": 5,
 }
-# A place between a character that is not white space and one a value other than an e-mail may
-# start with.
-_JOIN = re.compile(r"(?<=\S)(?=[0-9A-Z+(])")
+_DIGIT = re.compile(r"[0-9]")
+_SPACE = re.compile(r"\s")
+_AT = re.compile(r"@")
+_IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
+_PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
+# A card written whole, and the first group of a card in groups (1 to 6 digits, then a separator
+# and a digit), each starting with a digit that starts a card number.
+_CARD_WHOLE = re.compile(r"(?<![0-9])[234569][0-9]{12}")
+_CARD_GROUP = re.compile(r"(?<![0-9])[234569][0-9]{0,5}(?=(?:-|[^\S\r\n])[0-9])")
+# The characters a phone and an IBAN are written in.
+_PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
+_IBAN_CHARS = re.compile(r"[A-Z0-9\s]*")
+_TC_AT = re.compile(
+    r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
+)
+
+
+def _is_card_sep(c: str) -> bool:
+    return c == "-" or (c.isspace() and c not in "\r\n")
+
+
+def _card_after(body: str, p: int) -> bool:
+    """A card may start at p: 13 digits or more whole, or groups of 1 to 6 digits split by one
+    separator holding 13 digits or more (the last group may run on into the next value)."""
+    if body[p] not in "234569":
+        return False
+    n = len(body)
+    end = p
+    while end < n and _is_digit(body[end]):
+        end += 1
+    if end - p >= 13:
+        return True
+    if end - p > 6 or end >= n or not _is_card_sep(body[end]):
+        return False
+    sep = body[end]
+    total, groups = end - p, 1
+    while groups < _MAX_GROUPS and end < n and body[end] == sep:
+        start = end + 1
+        end = start
+        while end < n and _is_digit(body[end]):
+            end += 1
+        if end == start:
+            return False
+        total += min(end - start, 6)
+        groups += 1
+        if total >= 13:
+            return True
+        if end - start > 6:
+            return False
+    return False
+
+
+def _digits_in_stretch(body: str, at: int, chars: re.Pattern[str], longest: int) -> int:
+    """The digits in the stretch of `chars` that starts at `at`, at most `longest` long."""
+    stretch = chars.match(body, at, min(len(body), at + longest))
+    return 0 if stretch is None else len(_DIGIT.findall(stretch.group()))
+
+
+# Where a value with its own start may end: as far from its head as a value of its kind is long.
+# A head is the start of its finder's pattern, with the same boundary before it. A T.C. number
+# ends 11 or 14 on (only one that touches what follows is looked at), a plate 8 to 10. A phone
+# and an IBAN end 11 to 20 and 15 to 43 on, never past the stretch of the characters they are
+# written in that starts at the head, and a phone needs 10 digits in it. A card: _card_ends.
+_HEADS: tuple[tuple[re.Pattern[str], re.Pattern[str] | None, int, int, int], ...] = (
+    # (head, the characters of the stretch, shortest, longest, digits it needs)
+    (re.compile(r"(?<![^\W_]|\+)(?=[1-9][0-9]{10}\S)"), None, 11, 11, 0),
+    (
+        re.compile(
+            r"(?<![^\W_]|\+)(?=[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}\S)"
+        ),
+        None,
+        14,
+        14,
+        0,
+    ),
+    (
+        re.compile(r"(?<![^\W_]|\+)(?=\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5])"),
+        _PHONE_CHARS,
+        11,
+        20,
+        10,
+    ),
+    (re.compile(r"(?<!\w)(?=(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z])"), None, 8, 10, 0),
+    (re.compile(r"(?<![^\W_])(?=[A-Z]{2}[0-9]{2})"), _IBAN_CHARS, 15, 43, 0),
+)
+
+
+def _ends(body: str) -> set[int]:
+    """Every place where a value with its own start may end (see _HEADS and _card_ends)."""
+    out = _card_ends(body)
+    for head, stretch, shortest, longest, digits in _HEADS:
+        for m in head.finditer(body):
+            at = m.start()
+            last = at + longest
+            if stretch is not None:
+                found = stretch.match(body, at, last)
+                last = at if found is None else found.end()
+                if digits and len(_DIGIT.findall(body, at, last)) < digits:
+                    continue
+            out.update(range(at + shortest, last + 1))
+    return out
+
+
+def _card_ends(body: str) -> set[int]:
+    """Where a card with its own start may end. Either 13 to 19 digits from the start of a run of
+    digits that starts with 2, 3, 4, 5, 6 or 9 (a card written whole). Or 1 to 6 digits into a
+    run that follows a separator (a dash, or white space within a line) after a chain of groups
+    of 1 to 6 digits split by that same separator, at most 7 groups in all, where one group of the
+    chain starts with 2, 3, 4, 5, 6 or 9 and holds, with the groups after it, 13 to 19 digits."""
+    out: set[int] = set()
+    for m in _CARD_WHOLE.finditer(body):
+        run = _DIGITS.match(body, m.start())
+        end = m.start() if run is None else run.end()
+        out.update(range(m.start() + 13, min(m.start() + 19, end) + 1))
+    n = len(body)
+    for m in _CARD_GROUP.finditer(body):
+        total, at = m.end() - m.start(), m.end()
+        sep = body[at]
+        for _ in range(_MAX_GROUPS - 1):
+            if at >= n or body[at] != sep:
+                break
+            run = _DIGITS.match(body, at + 1)
+            if run is None:
+                break
+            a, b = run.start(), run.end()
+            out.update(range(a + max(1, 13 - total), a + min(6, b - a, 19 - total) + 1))
+            total += b - a
+            if b - a > 6 or total >= 19:
+                break
+            at = b
+    return out
 
 
 def _is_digit(c: str) -> bool:
@@ -328,92 +463,68 @@ def _is_cap(c: str) -> bool:
 def _touching(body: str) -> list[Span]:
     """Values that touch another value (see 1. above), in the order they were found."""
     n = len(body)
-    ats = [i for i, c in enumerate(body) if c == "@"]
-    if not ats and sum(1 for c in body if _is_digit(c)) < 4:
+    has_at = "@" in body
+    if not has_at and sum(map(body.count, "0123456789")) < 4:
         return []
-    # Counts before each place (digits, capitals), the last @, white space and dot before each
-    # place, the first @ and white space at or after it, and where each run of digits starts.
-    digits = [0] * (n + 1)
-    caps = [0] * (n + 1)
-    last_at = [-1] * (n + 1)
-    last_ws = [-1] * (n + 1)
-    last_dot = [-1] * (n + 1)
-    run_start = [0] * n
-    for i, c in enumerate(body):
-        digit = _is_digit(c)
-        digits[i + 1] = digits[i] + (1 if digit else 0)
-        caps[i + 1] = caps[i] + (1 if _is_cap(c) else 0)
-        last_at[i + 1] = i if c == "@" else last_at[i]
-        last_ws[i + 1] = i if c.isspace() else last_ws[i]
-        last_dot[i + 1] = i if c == "." else last_dot[i]
-        run_start[i] = run_start[i - 1] if digit and i > 0 and _is_digit(body[i - 1]) else i
-    next_at = [n] * (n + 1)
-    next_ws = [n] * (n + 1)
-    for i in range(n - 1, -1, -1):
-        next_at[i] = i if body[i] == "@" else next_at[i + 1]
-        next_ws[i] = i if body[i].isspace() else next_ws[i + 1]
-
-    def digit_in(a: int, b: int) -> bool:
-        return digits[min(n, b)] > digits[max(0, a)]
-
-    def cap_in(a: int, b: int) -> bool:
-        return caps[min(n, b)] > caps[max(0, a)]
 
     def mail_end(p: int) -> bool:
         """An e-mail may end at p: a letter before p, an @ at most 254 before it with no white
         space between, and a dot between the two."""
         left = body[p - 1]
-        at = last_at[p]
-        return (
-            (not left.isascii() or left.isalpha())
-            and at >= 0
-            and p - at <= _LONGEST
-            and last_ws[p] < at
-            and last_dot[p - 1] > at
-        )
+        if not has_at or (left.isascii() and not left.isalpha()):
+            return False
+        at = body.rfind("@", max(0, p - _LONGEST), p)
+        return at >= 0 and not _SPACE.search(body, at, p) and body.find(".", at + 1, p - 1) >= 0
 
     def mail_start(p: int) -> bool:
         """An e-mail may start at p: an @ after p, at most 64 on, with no white space between."""
-        at = next_at[p]
-        return p < at < n and at - p < _LOCAL and next_ws[p] > at
-
-    def left_ok(p: int, cut: bool) -> bool:
-        """A value may end at p. A value with its own start (not `cut`) that ends in a digit ends
-        in a run of digits as long as the end of a value is: 1 to 7 (its last groups) or 10 to 19
-        (a value written whole), unless it may be an IBAN, which starts with two capitals. A value
-        after a cut (the next in a run of values that touch) may start inside a run of digits."""
-        left = body[p - 1]
-        if _is_digit(left):
-            length = p - run_start[p - 1]
-            return cut or length <= 7 or 10 <= length <= 19 or cap_in(p - _NEAR, p)
-        if _is_cap(left) and digit_in(p - _NEAR, p):
-            return True
-        return mail_end(p)
+        if not has_at or body[p] == "@":
+            return False
+        at = body.find("@", p, p + _LOCAL)
+        return at > p and not _SPACE.search(body, p, at)
 
     def right_ok(p: int) -> bool:
-        """A value may start at p."""
+        """A value may start at p: the head of a value of some kind stands there (without the
+        boundary before it, which the cut gives), or an e-mail may start there."""
         right = body[p]
+        if _card_after(body, p):
+            return True
+        if right in "0+(" and _digits_in_stretch(body, p, _PHONE_CHARS, 20) >= 10:
+            return True
+        if _TC_AT.match(body, p) or _PLATE_HEAD.match(body, p) or _IBAN_HEAD.match(body, p):
+            return True
+        return mail_start(p)
+
+    # Where a value with its own start may end (see _HEADS).
+    ends = _ends(body)
+
+    def cut_ok(p: int) -> bool:
+        """The next value of a run may start at p, after one that ends there."""
+        left = body[p - 1]
         return (
-            _is_digit(right)
-            or ((_is_cap(right) or right in "+(") and digit_in(p, p + _NEAR))
-            or mail_start(p)
+            not left.isspace()
+            and not body[p].isspace()
+            and (_is_digit(left) or _is_cap(left) or mail_end(p))
+            and right_ok(p)
         )
 
-    # The places to look at, between two characters that are not white space: `points`, where a
-    # value with its own start may end and another may start, and `cuts`, where the next value of
-    # a run may start. Each is before a digit, a capital, + or (, or at most 64 before an @.
-    candidates = {m.start() for m in _JOIN.finditer(body)}
-    for a in ats:
-        candidates.update(range(max(1, a - _LOCAL + 1, last_ws[a] + 1), a))
-    cuts: set[int] = set()
-    points: list[int] = []
-    for p in sorted(candidates):
-        if not 0 < p < n or body[p - 1].isspace() or body[p].isspace() or not right_ok(p):
-            continue
-        if left_ok(p, True):
-            cuts.add(p)
-            if left_ok(p, False):
-                points.append(p)
+    # The places to look at, between two characters that are not white space, where a value with
+    # its own start may end and another may start: where a head reaches, or an e-mail may end.
+    candidates = set(ends)
+    if has_at:
+        for m in _AT.finditer(body):
+            last = min(n, m.start() + _LONGEST)
+            space = _SPACE.search(body, m.start(), last)
+            candidates.update(range(m.start() + 2, (space.start() if space else last) + 1))
+    points = [
+        p
+        for p in sorted(candidates)
+        if 0 < p < n
+        and not body[p - 1].isspace()
+        and not body[p].isspace()
+        and right_ok(p)
+        and (p in ends or mail_end(p))
+    ]
     if not points:
         return []
 
@@ -456,7 +567,7 @@ def _touching(body: str) -> list[Span]:
             found = None
             reach = _LONGEST if mail_start(p) else _NEAR
             for q in range(p + 1, min(n - 1, p + reach) + 1):
-                if q not in cuts:
+                if not cut_ok(q):
                     continue
                 first = whole(p, q)
                 if first is None:
@@ -525,20 +636,49 @@ def find(body: str) -> list[Span]:
     plate, card). Values that touch with no space between them are found too (see "Values that
     touch" above).
     """
+    n = len(body)
+    found = _one_pass(body)
+    spans = list(found)
     work = body
-    spans: list[Span] = []
-    for _ in range(MAX_PASSES):
-        found = _one_pass(work)
-        if not found:
+    touched = [s for s in found if _touches(work, s)]
+    for _ in range(MAX_PASSES - 1):
+        if not touched:
             break
-        spans.extend(found)
         work = _blanked(work, found)
-    else:
-        if _one_pass(work):
-            first = min(spans, key=lambda s: s.start)
-            return [Span(first.kind, 0, len(body))]
+        found = []
+        for low, high in _around(touched, n):
+            for s in _one_pass(work[low:high]):
+                if (low > 0 and s.start == 0) or (high < n and s.end == high - low):
+                    continue
+                found.append(Span(s.kind, low + s.start, low + s.end))
+        spans.extend(found)
+        touched = [s for s in found if _touches(work, s)]
+    if touched:
+        first = min(spans, key=lambda s: s.start)
+        return [Span(first.kind, 0, n)]
     spans.sort(key=lambda s: s.start)
     return spans[:MAX_SPANS]
+
+
+def _around(spans: Sequence[Span], n: int) -> list[tuple[int, int]]:
+    """The stretches of text within _AROUND of the spans, merged where they meet."""
+    out: list[tuple[int, int]] = []
+    for s in sorted(spans, key=lambda s: s.start):
+        low, high = max(0, s.start - _AROUND), min(n, s.end + _AROUND)
+        if out and low <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], high))
+        else:
+            out.append((low, high))
+    return out
+
+
+def _touches(body: str, span: Span) -> bool:
+    """The span touches a character that is not white space: blanking it gives that character a
+    boundary it did not have, so the next pass may find more."""
+    before = span.start - 1
+    return (before >= 0 and not body[before].isspace()) or (
+        span.end < len(body) and not body[span.end].isspace()
+    )
 
 
 def _blanked(body: str, spans: Sequence[Span]) -> str:
