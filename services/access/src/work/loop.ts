@@ -5,9 +5,11 @@
 
 import { type ReasonCode, UPLOAD_ABORT_DAYS } from "@hq/contracts";
 import type { Data, FundRound } from "../data/index.js";
+import { reportDedupe, type ScopeKey } from "../data/reports.js";
 import { findOwner, HEAD_CHARS, TAIL_CHARS } from "../load/owner.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Clock, FileStore } from "../platform/types.js";
+import { type ReportConfig, readReportConfig } from "./report-config.js";
 import { type ReviewConfig, readReviewConfig } from "./review-config.js";
 import { finalKey, readKey, stepKey, stepOf } from "./review-rules.js";
 
@@ -257,6 +259,87 @@ export async function reviewRound(deps: {
   } catch (cause) {
     deps.log(
       `review round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+  return queued;
+}
+
+const reportLast = new WeakMap<object, number>();
+const HOUR_MS = 60 * 60_000;
+
+/**
+ * The reports' round (job B6B; config/reports.yaml), every `round_seconds`, never throwing (a failure is one log line).
+ * For each Brain that is not archived: the first edition of the whole Brain once it holds `first_at` live bilgi, and a
+ * rewrite of a scope that has an edition when `rewrite_after` new live bilgi landed since its newest edition and
+ * `rest_hours` have passed. A group or a thing gets its first edition only when a person asks. At most `auto_per_day`
+ * editions a Brain in 24 hours; the month is asked first, as POST reports asks it; an edition number is tried once
+ * (a failed one shows in Sorunlar, and a person can ask again).
+ */
+export async function reportRound(deps: {
+  data: Pick<Data, "brainsForDrift" | "reports">;
+  clock: Clock;
+  log: (line: string) => void;
+  config?: ReportConfig;
+}): Promise<number> {
+  const config = deps.config ?? readReportConfig();
+  const now = deps.clock.now().getTime();
+  if (now - (reportLast.get(deps.data) ?? Number.NEGATIVE_INFINITY) < config.roundSeconds * 1000)
+    return 0;
+  reportLast.set(deps.data, now);
+  let queued = 0;
+  try {
+    for (const b of await deps.data.brainsForDrift()) {
+      try {
+        const state = await deps.data.reports.round(b.id, config.roundScopes, config.autoPerDay);
+        if (state.archived) continue;
+        let auto = state.auto;
+        const queueIt = async (at: ScopeKey, edition: number): Promise<void> => {
+          if (auto >= config.autoPerDay) return;
+          if (await deps.data.reports.dedupeTaken(reportDedupe(b.id, at, edition, 1))) return;
+          if (!(await deps.data.reports.scopeState(b.id, at)).exists) return;
+          const month = monthWindow(deps.clock.now());
+          if (!(await deps.data.reports.monthRoom(month, MONTH_LOCK_WAIT_MS))) {
+            deps.log(`reports: the month has no room; ${at.scope} of Brain ${b.id} waits`);
+            return;
+          }
+          const made = await deps.data.reports.queue(b.id, {
+            scope: at.scope,
+            key: at.key,
+            edition,
+            trigger: "schedule",
+            askedBy: null,
+            tries: 1,
+          });
+          if (made.created) {
+            auto += 1;
+            queued += 1;
+            deps.log(`reports: edition ${edition} of the ${at.scope} report of Brain ${b.id} queued`);
+          }
+        };
+        if (!state.hasBrain && state.live >= config.firstAt) {
+          await queueIt({ scope: "brain", key: "" }, 1);
+        }
+        for (const s of state.scopes) {
+          if (auto >= config.autoPerDay) break;
+          if (now - s.writtenAt.getTime() < config.restHours * HOUR_MS) continue;
+          const at: ScopeKey = { scope: s.scope, key: s.key };
+          const fresh = await deps.data.reports.newSince(
+            b.id,
+            at,
+            s.writtenAt,
+            config.rewriteAfter,
+          );
+          if (fresh >= config.rewriteAfter) await queueIt(at, s.edition + 1);
+        }
+      } catch (cause) {
+        deps.log(
+          `reports of Brain ${b.id} failed, the next round tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      }
+    }
+  } catch (cause) {
+    deps.log(
+      `report round failed, the next one tries again: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
   }
   return queued;

@@ -26,6 +26,7 @@ export const OWN_DATABASE = [
   "test/db/phases.test.ts",
   "test/db/reports.test.ts",
   "test/db/review.test.ts",
+  "test/db/scope-report.test.ts",
   "test/db/types.test.ts",
 ];
 

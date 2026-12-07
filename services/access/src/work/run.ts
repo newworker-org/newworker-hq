@@ -78,6 +78,7 @@ import {
   compactAfterTask,
   ownerRound,
   queueFollowUps,
+  reportRound,
   reviewRound,
   tallyRound,
   waitNotes,
@@ -512,6 +513,7 @@ async function tickWith(
     await tallyRound(deps);
     await abortRound(deps);
     await reviewRound(deps);
+    await reportRound(deps);
     // A tapped question back gets its next turn (config/ask.yaml, off). Never on a tick that takes one named task:
     // that is the exam's way, and its path stays as it was.
     if (!only)

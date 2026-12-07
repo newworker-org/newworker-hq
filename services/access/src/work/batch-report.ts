@@ -12,6 +12,7 @@
 import type { Data } from "../data/index.js";
 import { newFence } from "./grader-rules.js";
 import { readReply } from "./reply.js";
+import { type ReportConfig, readReportConfig } from "./report-config.js";
 import type { ReviewConfig } from "./review-config.js";
 import {
   type AreaSum,
@@ -33,24 +34,25 @@ import {
   sumLines,
 } from "./review-rules.js";
 import type { Handler, Tools } from "./run.js";
+import { scopeReport } from "./scope-report.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** One model call and its text. Null when the reply is cut or empty (a failed step says so); a refusal throws. */
-async function askOnce(
+export async function askOnce(
   tools: Pick<Tools, "ask" | "step">,
   system: string,
   content: string,
   maxTokens: number,
   target: string,
-  level: 1 | 2 | 3 | 4,
+  level?: 1 | 2 | 3 | 4,
 ): Promise<string | null> {
   const answer = await tools.ask({
     target,
     system,
     messages: [{ role: "user", content }],
     maxTokens,
-    level,
+    ...(level === undefined ? {} : { level }),
     effort: "low",
   });
   // The wrapper wrote its own step. A refusal (a cap, the month) would refuse the next call too.
@@ -77,11 +79,16 @@ const REASON = {
   changed: "the sample changed while the calls ran; the next edition takes it",
 } as const;
 
-export function reporterHandler(data: Data, config: ReviewConfig): Handler {
+export function reporterHandler(
+  data: Data,
+  config: ReviewConfig,
+  reports: ReportConfig = readReportConfig(),
+): Handler {
+  const scoped = scopeReport(data, reports);
   return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a reporter task needs a Brain");
     const brainId = task.brainId;
-    if (task.input.scope !== "batch") throw new Error("B6 builds this scope");
+    if (task.input.scope !== "batch") return scoped(task, card, tools);
     const batchId = task.input.batch_id;
     if (typeof batchId !== "string" || !UUID.test(batchId)) {
       throw new Error("the task names no drop (input.batch_id)");

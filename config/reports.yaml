@@ -1,0 +1,22 @@
+# The reports of a Brain, a group and a thing (job B6B; workers/reporter.yaml; services/access/src/work/scope-report.ts).
+# Read by services/access/src/work/report-config.ts. No model is named here: the card's job "report" picks it from
+# config/models.yaml. A number here stays only if our own exam and the first run say so.
+facts_per_group: 150   # facts sent in one map call
+groups: 12             # map calls at most; past this the smallest groups are joined into one ("Diğer")
+sentences: {min: 3, max: 6}   # the edition's sentences (lead and notable); fewer than min and no edition is written
+next_max: 3            # next steps kept
+people_max: 4          # sentences of the people group kept in "people"
+changed: 10            # code lines: what changed since the last edition
+changed_per_file: 3    # at most this many of them from one record
+gaps: 10               # code lines: open gaps (Bilmediklerimiz)
+line_chars: 240        # a code line's text is cut here
+fact_chars: 400        # a fact longer than this is cut when it is sent
+map_tokens: 3000       # the cap of a map reply (thinking counts against it)
+reduce_tokens: 4000    # the cap of the reduce reply
+rewrite_after: 20      # new live bilgi in a scope since its newest edition (api.md)
+first_at: 20           # live bilgi a Brain needs before its first whole-Brain edition is written by itself
+rest_hours: 6          # no edition of a scope by itself sooner than this after the last one
+auto_per_day: 6        # editions the round starts in one Brain in 24 hours, at most
+round_seconds: 600     # the loop looks at the scopes this often
+round_scopes: 200      # scopes the round looks at in one Brain
+tries_per_edition: 3   # task tries for one edition number
