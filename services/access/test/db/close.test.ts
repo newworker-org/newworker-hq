@@ -857,7 +857,9 @@ describe("the close's edition and its grade (W6B)", () => {
   /** The close, then the reporter, then the close again, then the grader: as the loop takes them. */
   async function closeToGrade(brain: string, id: string) {
     await waits(id);
-    await runEach((await reporterTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id));
+    await runEach(
+      (await reporterTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id),
+    );
     await again(id);
     expect(await run(id)).toMatchObject({ state: "done" });
     await runEach((await graderTasks(brain)).filter((t) => t.state === "queued").map((t) => t.id));

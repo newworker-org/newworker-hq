@@ -299,7 +299,9 @@ export function roundTests() {
           });
         }
         if (user.startsWith("STEP group")) {
-          return JSON.stringify({ sentences: [{ text: "Örnek grup cümlesi.", refs: [lineRefs[0]] }] });
+          return JSON.stringify({
+            sentences: [{ text: "Örnek grup cümlesi.", refs: [lineRefs[0]] }],
+          });
         }
         if (user.startsWith("STEP report")) {
           const refs = [...fenced.matchAll(/\[((?:F\d+(?:, )?)+)\]/g)].flatMap((m) =>
@@ -1209,10 +1211,10 @@ export function roundTests() {
               [worker],
             );
             for (const n of was) {
-              await owner("update worker_card set status = 'current' where worker = $1 and n = $2", [
-                worker,
-                n,
-              ]);
+              await owner(
+                "update worker_card set status = 'current' where worker = $1 and n = $2",
+                [worker, n],
+              );
             }
           }
         }
