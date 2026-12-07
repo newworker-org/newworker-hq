@@ -1,6 +1,7 @@
 // Seni bekleyen (R7): at most ten decisions, ranked, a clash group once. Pure.
 
 import type { QueueLine } from "../waiting/types.js";
+import { parts } from "../waiting/words.js";
 import { APPROVE_ORDER } from "./words.js";
 
 export const WAITING_MAX = 10;
@@ -12,8 +13,9 @@ export type WaitRow =
 const newest = (a: QueueLine, b: QueueLine) =>
   b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
 
-const titleRank = (title: string): number => {
-  const at = APPROVE_ORDER.indexOf(title);
+/** A line's fixed title is its stored one: the area part of a packed title (`short US area`), else the whole title. */
+const titleRank = (line: QueueLine): number => {
+  const at = APPROVE_ORDER.indexOf(parts(line).area ?? line.title);
   return at < 0 ? APPROVE_ORDER.length : at;
 };
 
@@ -49,7 +51,7 @@ export function rank(
   for (const line of single.sort(newest)) rows.push({ type: "line", line });
   const rest = approve
     .filter((l) => mine(l) && l.points_at?.type !== "change_set")
-    .sort((a, b) => titleRank(a.title) - titleRank(b.title) || newest(a, b));
+    .sort((a, b) => titleRank(a) - titleRank(b) || newest(a, b));
   for (const line of rest) rows.push({ type: "line", line });
   return rows;
 }

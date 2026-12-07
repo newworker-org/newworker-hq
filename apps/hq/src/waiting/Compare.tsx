@@ -131,11 +131,17 @@ export function Compare({
 }
 
 /**
- * The two files of a single clash line: the new one is its fact's source, the old one is the group's
- * other record. No group (both facts in one file): no old file is named.
+ * The two files of a single clash line: the new one is the source of the new fact (`newClaimId`, the line's own
+ * unless the files' dates turn it round), the old one is the group's other record. No group (both facts in one
+ * file): no old file is named.
  */
-export function useClashFiles(slug: string | null, line: QueueLine, wanted = true) {
-  const claimId = claimIdOf(line);
+export function useClashFiles(
+  slug: string | null,
+  line: QueueLine,
+  wanted = true,
+  newClaimId: string = claimIdOf(line),
+) {
+  const claimId = newClaimId;
   const on = wanted && slug !== null && line.kind === "clash" && claimId !== "";
   const claim = useQuery({ ...claimQuery(slug ?? "", claimId), enabled: on });
   const group = useQuery({
@@ -155,18 +161,92 @@ const otherRecord = (data: ClashGroupData | undefined, newId: string): FileRef |
   data?.group.records.find((r) => r.id !== newId);
 
 /**
+ * A single clash line's sides, by the files' dates as the service decides it (data/queue.ts, `orient`): the newest
+ * file among the line's own fact and its older facts is new; with a date missing or equal the line's own way holds.
+ */
+export function useOrientedLine(slug: string | null, line: QueueLine, wanted = true) {
+  const own = claimIdOf(line);
+  const older = olderIdsOf(line);
+  const on = wanted && slug !== null && line.kind === "clash" && own !== "" && older.length > 0;
+  const { pairs, pending } = useOrientedPairs(slug ?? "", on ? [line] : [], 1);
+  const pair = pairs[0];
+  return pair
+    ? { newId: pair.newId, olderIds: pair.olderIds, pending }
+    : { newId: own, olderIds: older, pending };
+}
+
+/** One clash of two facts: the newer source on the new side, whichever way round the item was written. */
+export type Pair = { newId: string; olderIds: string[] };
+
+/**
+ * The service's rule (data/queue.ts, `orient`): an older fact is new only when its file is dated after the own fact's
+ * (both dates known); among several the newest, then the first listed; else the own fact stays new.
+ */
+export function newestOf(own: string, older: string[], dayOf: (id: string) => string | null): Pair {
+  const mine = dayOf(own);
+  let top: string | null = null;
+  let best: string | null = mine;
+  for (const id of older) {
+    const d = dayOf(id);
+    if (mine !== null && d !== null && best !== null && d > best) {
+      top = id;
+      best = d;
+    }
+  }
+  return top === null
+    ? { newId: own, olderIds: older }
+    : { newId: top, olderIds: [own, ...older.filter((id) => id !== top)] };
+}
+
+/**
+ * The example pairs of a group. A pair of facts is one clash whichever fact the item was written for, and the
+ * fact whose file is the newer (by the file's date) stands on the new side; with no dates the item's own way holds.
+ */
+export function useOrientedPairs(slug: string, lines: QueueLine[], max = 3) {
+  const seen = new Set<string>();
+  const raw: { x: string; rest: string[] }[] = [];
+  for (const l of lines) {
+    const x = claimIdOf(l);
+    if (x === "") continue;
+    const older = olderIdsOf(l);
+    const key = [x, older[0] ?? ""].sort().join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    raw.push({ x, rest: older });
+    if (raw.length >= max) break;
+  }
+  const ids = [...new Set(raw.flatMap((r) => [r.x, ...r.rest]))];
+  const claims = useQueries({ queries: ids.map((id) => claimQuery(slug, id)) });
+  const sourceOf = new Map<string, string>();
+  ids.forEach((id, i) => {
+    const src = claims[i]?.data?.claim.source;
+    if (src) sourceOf.set(id, src.id);
+  });
+  const recIds = [...new Set(sourceOf.values())];
+  const recs = useQueries({ queries: recIds.map((id) => recordQuery(slug, id)) });
+  const dayOf = (claimId: string): string | null => {
+    const rec = sourceOf.get(claimId);
+    return rec === undefined ? null : (recs[recIds.indexOf(rec)]?.data?.record.doc_date ?? null);
+  };
+  const pairs: Pair[] = raw.map(({ x, rest }) => newestOf(x, rest, dayOf));
+  const pending = claims.some((r) => r.isPending) || recs.some((r) => r.isPending);
+  return { pairs, pending };
+}
+
+/**
  * What a group's example pairs say about its two files. `pending`: a fact is still being read (the
  * buttons wait). `mixed`: the new facts come from both files, so the buttons keep the plain words.
  */
 export function useExampleFiles(
   slug: string,
   data: ClashGroupData | undefined,
-  lines: QueueLine[],
+  newIds: string[],
+  waiting = false,
 ) {
   const reads = useQueries({
-    queries: lines.map((l) => claimQuery(slug, claimIdOf(l))),
+    queries: newIds.map((id) => claimQuery(slug, id)),
   });
-  const pending = reads.some((r) => r.isPending);
+  const pending = waiting || reads.some((r) => r.isPending);
   const sources = new Map<string, FileRef>();
   for (const r of reads) {
     const s = r.data?.claim.source;

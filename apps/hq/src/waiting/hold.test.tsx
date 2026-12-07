@@ -374,7 +374,7 @@ describe("a clash group decision is held the same way", () => {
 
   it("is sent after 10 seconds with the same except as at the press; Geri al gives back the lines taken out", async () => {
     const { user, calls } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));
     await user.click(choice("Yenisi geçsin"));
@@ -402,9 +402,7 @@ describe("a clash group decision is held the same way", () => {
   });
   it("a pointer resting on a group row and then leaving the screen never calls onPoint late", async () => {
     open("/today", replies());
-    const row = (await screen.findByRole("button", { name: /Çelişki: / })).closest(
-      "li",
-    ) as HTMLElement;
+    const row = (await screen.findByRole("button", { name: /\d iş/ })).closest("li") as HTMLElement;
     const ids: unknown[] = [];
     const set = globalThis.setTimeout;
     const clear = globalThis.clearTimeout;
@@ -433,7 +431,7 @@ describe("a clash group decision is held the same way", () => {
 
   it("a line whose own decision is held goes back to the group with that hold taken back: nothing of it is sent", async () => {
     const { user, calls } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     const own = within(screen.getByRole("group", { name: "Karar" }));
     await user.click(own.getAllByRole("button")[0] as HTMLElement);
@@ -451,7 +449,7 @@ describe("a clash group decision is held the same way", () => {
       JSON.stringify({ decision: "take_new", left: true, at: Date.now() }),
     );
     const first = open("/today", replies());
-    await first.user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await first.user.click(await screen.findByRole("button", { name: /\d iş/ }));
     expect(await screen.findByText(/Bu karar kaydedilmedi/)).toBeTruthy();
     expect(JSON.parse(sessionStorage.getItem(gkey) ?? "null").unsent).toBe(true);
     cleanup();
@@ -465,13 +463,13 @@ describe("a clash group decision is held the same way", () => {
       "/today",
       withQueue(lines, { [GROUP]: [200, clashGroupReply.parse({ group: decided, items: [] })] }),
     );
-    await second.user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await second.user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await waitFor(() => expect(sessionStorage.getItem(gkey)).toBeNull());
     expect(screen.queryByText(/Bu karar kaydedilmedi/)).toBeNull();
   });
   it("while a line taken out has its own hold, the group's buttons are off and its Geri al stays", async () => {
     const { user, calls } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     await user.click(screen.getAllByRole("button", { name: "Ayrı karar ver" })[0] as HTMLElement);
     await waitFor(() => expect(choice("Yenisi geçsin").disabled).toBe(false));
     const own = within(screen.getByRole("group", { name: "Karar" }));
