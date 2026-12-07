@@ -149,6 +149,9 @@ export function ClashGroup({
   const key = groupId;
   const holdKey = `group:${groupId}`;
   const [timer] = useState<{ id?: ReturnType<typeof setTimeout> }>({});
+  // The pointer-rest timer must not outlive the row: it would call onPoint on a screen that is gone.
+  // (The 10 second hold is not this timer: it lives in hold.ts and, by brief A2, outlives the row.)
+  useEffect(() => () => clearTimeout(timer.id), [timer]);
   useEffect(() => {
     if (leaving) clearTimeout(timer.id);
   }, [leaving, timer]);
