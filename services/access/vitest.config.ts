@@ -27,6 +27,14 @@ export const OWN_DATABASE = [
   "test/db/types.test.ts",
 ];
 
+// A file whose assertions are wall-clock budgets on heavy work runs alone instead: after every other file of the
+// run has finished (sequence.groupOrder 1), one file at a time, in the shared database. Beside the other files its
+// time measured the machine, not the code: the decide of a group of 3,000 waited for no lock, it waited for the
+// processor (1.3 to 2.1 s alone, 3.6 to 4.1 s beside the whole suite on four cores, against a budget of 3 s).
+// A budget that keeps three times its measure with the whole suite beside it may stay where it is. A file joins
+// this list when its measure under load comes within half of its budget, and holds only what needs the quiet.
+export const ALONE = ["test/db/queue-scale.test.ts"];
+
 export default defineConfig({
   test: {
     projects: [
@@ -34,7 +42,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "shared",
-          include: ["test/**/*.test.ts", ...OWN_DATABASE.map((f) => `!${f}`)],
+          include: ["test/**/*.test.ts", ...[...OWN_DATABASE, ...ALONE].map((f) => `!${f}`)],
         },
       },
       {
@@ -43,6 +51,16 @@ export default defineConfig({
           name: "own-database",
           include: OWN_DATABASE,
           setupFiles: ["test/db/own-database.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "alone",
+          include: ALONE,
+          fileParallelism: false,
+          maxWorkers: 1,
+          sequence: { groupOrder: 1 },
         },
       },
     ],
