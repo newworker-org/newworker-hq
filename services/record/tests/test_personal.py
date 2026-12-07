@@ -61,15 +61,24 @@ def test_an_iban_with_wrong_check_digits_or_a_wrong_turkish_length_is_refused() 
     broken = p0.break_iban(TR_IBAN)
     assert texts(f"Örnek {broken} {grouped(broken)}") == []
     assert len(TR_IBAN) == 26
-    # 25 and 27 characters, each with right check digits for its own length
+    # 25 and 27 characters, each with right check digits for its own length: a TR IBAN is 26,
+    # and the first 26 of the 27 fail the check.
     assert texts(iban("TR", "0" * 21)) == []
-    assert texts(iban("TR", "0" * 23)) == []
+    long = iban("TR", "1" * 23)
+    assert texts(long) == []
     assert texts(iban("TR", "0" * 22)) == [("iban", iban("TR", "0" * 22))]
+    # An order number of 26 digits, glued to nothing or to letters, is not an IBAN.
+    assert texts("Sipariş 12345678901234567890123456 son.") == []
+    assert texts("SiparişNo12345678901234567890123456x") == []
 
 
-def test_an_iban_inside_a_longer_run_is_not_found() -> None:
-    assert texts(f"x{TR_IBAN}") == []
-    assert texts(f"{TR_IBAN}7") == []
+def test_an_iban_glued_to_a_word_or_a_number_is_found_by_its_length() -> None:
+    assert texts(f"x{TR_IBAN}") == [("iban", TR_IBAN)]
+    assert texts(f"IBAN{TR_IBAN}") == [("iban", TR_IBAN)]
+    assert texts(f"{TR_IBAN}7") == [("iban", TR_IBAN)]
+    assert texts(f"{TR_IBAN}1250") == [("iban", TR_IBAN)]
+    assert texts(f"{grouped(TR_IBAN)} 12.500,00 TL") == [("iban", grouped(TR_IBAN))]
+    assert texts(f"{grouped(TR_IBAN)}TL") == [("iban", grouped(TR_IBAN))]
 
 
 @pytest.mark.parametrize("form", [lambda v: v, p0.tckn_spaced])
@@ -88,7 +97,6 @@ def test_a_tc_kimlik_in_a_longer_run_or_inside_an_iban_is_not_its_own_span() -> 
     assert texts(f"1{good}") == []
     assert texts(f"{good}5") == []
     assert texts(f"+{good}") == []
-    assert texts(f"A{good}") == []
     # An IBAN whose digits hold a valid T.C. shape gives the iban span only.
     inside = iban("TR", "00000" + "0" + good + "00000")
     assert len(inside) == 26
@@ -138,7 +146,8 @@ def test_an_email_is_found_with_unicode_domains_and_loses_a_trailing_dot_or_comm
 
 def test_a_badly_dotted_email_is_refused() -> None:
     assert texts("a..b@ornek.example") == []
-    assert texts(".ab@ornek.example") == []
+    # A dot before the first part is not part of the address.
+    assert texts(".ab@ornek.example") == [("email", "ab@ornek.example")]
     assert texts("ab.@ornek.example") == []
     assert texts("ab@ornek..example") == []
     assert texts("ab@ornek") == []
@@ -274,7 +283,7 @@ def test_an_iban_after_a_shape_like_token_or_after_another_iban_is_found() -> No
 
 def test_an_iban_needs_a_real_country_code_and_its_length() -> None:
     assert texts(iban("AB", "0" * 20)) == []  # not a country
-    assert texts(iban("DE", "0" * 19)) == []  # wrong length for DE
+    assert texts(iban("DE", "1" * 19)) == []  # wrong length for DE
     assert texts(iban("GB", "0" * 18)) == [("iban", iban("GB", "0" * 18))]
     rng = random.Random(7)
     codes = [f"AB{rng.randrange(10)}2026{rng.randrange(10**9):09d}" for _ in range(5000)]
@@ -345,16 +354,19 @@ def test_a_card_that_fails_luhn_or_has_the_wrong_length_is_refused() -> None:
     assert texts(f"Örnek {short} {grouped(short)} {long} {grouped(long)}") == []
 
 
-def test_a_card_with_mixed_separators_a_line_break_or_glued_characters_is_refused() -> None:
+def test_a_card_with_mixed_separators_a_line_break_or_a_digit_touching_is_refused() -> None:
     assert texts("Örnek 4111 1111-1111 1111") == []
     assert texts("Örnek 4111 1111\n1111 1111") == []
     assert texts("Örnek 4111-1111\n1111-1111") == []
-    assert texts(f"Örnek A{CARD16}") == []
-    assert texts(f"Örnek {CARD16}B") == []
-    assert texts(f"Örnek _{CARD16}") == []
     assert texts(f"Örnek +{CARD16}") == []
-    assert texts(f"Örnek -{CARD16}") == []
+    assert texts(f"Örnek 7{CARD16}") == []
     assert texts(f"Örnek {CARD16}7") == []
+
+
+def test_a_card_glued_to_letters_or_a_sign_is_found() -> None:
+    for body in (f"A{CARD16}", f"{CARD16}B", f"_{CARD16}", f"-{CARD16}", f"Kart{CARD16}son"):
+        assert texts(body) == [("card", CARD16)]
+    assert texts(f"Kart{grouped(CARD16)}son") == [("card", grouped(CARD16))]
 
 
 def test_a_card_does_not_change_what_the_other_finders_mark() -> None:

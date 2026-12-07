@@ -410,14 +410,36 @@
     "spans": []
   },
   {
-    "note": "Refusal: a digit run glued to letters",
+    "note": "Örnek: a card glued to letters on either side",
     "text": "Kod A4111111111111111 4111111111111111B x_4111111111111111 son.",
-    "spans": []
+    "spans": [
+      {
+        "kind": "card",
+        "start": 5,
+        "end": 21
+      },
+      {
+        "kind": "card",
+        "start": 22,
+        "end": 38
+      },
+      {
+        "kind": "card",
+        "start": 42,
+        "end": 58
+      }
+    ]
   },
   {
-    "note": "Refusal: a sign or dash before the run",
+    "note": "Örnek: a card after a dash is found, after a plus sign it is not",
     "text": "Kod +4111111111111111 -4111111111111111 son.",
-    "spans": []
+    "spans": [
+      {
+        "kind": "card",
+        "start": 23,
+        "end": 39
+      }
+    ]
   },
   {
     "note": "Two kinds in one text: e-mail and card",
@@ -632,6 +654,205 @@
   {
     "note": "No identifiers at all",
     "text": "Örnek rapor: 2025 yılında 10 kalem, 34 adet, 12 TL.",
+    "spans": []
+  },
+  {
+    "note": "Glued: a phone after a word",
+    "text": "Örnek Can Tel05281234567 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 13,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Glued: a phone after a sign, a word after it",
+    "text": "Örnek Can GSM:05281234567ara",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 25
+      }
+    ]
+  },
+  {
+    "note": "Glued: an IBAN in groups, then an amount",
+    "text": "Örnek Ali TR14 0000 0001 2345 6789 0123 45 12.500,00 TL",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 10,
+        "end": 42
+      }
+    ]
+  },
+  {
+    "note": "Glued: a compact IBAN, then digits",
+    "text": "Örnek Ali TR1400000001234567890123451250",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 10,
+        "end": 36
+      }
+    ]
+  },
+  {
+    "note": "Glued: an IBAN after a word",
+    "text": "Örnek Ali IBANTR140000000123456789012345TL",
+    "spans": [
+      {
+        "kind": "iban",
+        "start": 14,
+        "end": 40
+      }
+    ]
+  },
+  {
+    "note": "Glued: a phone and its extension after a slash",
+    "text": "Örnek Can 0299 123 45 67/123",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 10,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Glued: a phone and its extension after a word",
+    "text": "Örnek Can 02991234567dahili123",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 10,
+        "end": 21
+      }
+    ]
+  },
+  {
+    "note": "Glued: an e-mail, then a dash",
+    "text": "Örnek Efe efe@ornek.example- yaz",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 10,
+        "end": 27
+      }
+    ]
+  },
+  {
+    "note": "Glued: an e-mail, then a word",
+    "text": "Örnek Efe efe@ornek.exampleTel",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 10,
+        "end": 30
+      }
+    ]
+  },
+  {
+    "note": "Glued: an e-mail, then a phone",
+    "text": "Örnek Efe efe@ornek.example05281234567",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 10,
+        "end": 27
+      },
+      {
+        "kind": "phone",
+        "start": 27,
+        "end": 38
+      }
+    ]
+  },
+  {
+    "note": "Glued: an e-mail after a long word",
+    "text": "Örnek xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxefe@ornek.example",
+    "spans": [
+      {
+        "kind": "email",
+        "start": 15,
+        "end": 93
+      }
+    ]
+  },
+  {
+    "note": "Glued: a T.C. number between letters",
+    "text": "Örnek Ayşe TC10000000146ara",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 13,
+        "end": 24
+      }
+    ]
+  },
+  {
+    "note": "Glued: a T.C. number in groups between letters",
+    "text": "Örnek Ayşe No100 000 002 14x",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 13,
+        "end": 27
+      }
+    ]
+  },
+  {
+    "note": "Glued: a card number after a word",
+    "text": "Örnek Kart4111111111111111son.",
+    "spans": [
+      {
+        "kind": "card",
+        "start": 10,
+        "end": 26
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: an order number of 26 digits",
+    "text": "Örnek Sipariş No12345678901234567890123456 son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: an IBAN with a wrong check, glued",
+    "text": "Örnek Ali IBANTR1500000001234567890123451250",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a 10-digit amount glued to its currency",
+    "text": "Örnek Tutar1234567890TL",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a phone glued to a digit",
+    "text": "Örnek Can Tel105281234567 ara.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a T.C. number glued to a digit",
+    "text": "Örnek Ayşe TC110000000146ara",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a T.C. number with a wrong check, glued",
+    "text": "Örnek Ayşe TC10000000147ara",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a card with a wrong check, glued",
+    "text": "Örnek Kart4111111111111112son.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a card glued to a digit",
+    "text": "Örnek Kart74111111111111111son.",
     "spans": []
   }
 ]
