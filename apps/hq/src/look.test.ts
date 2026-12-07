@@ -326,7 +326,7 @@ describe("the source", () => {
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
       "places/NewBrain.tsx:106",
       // The same dialog backdrop, in the research start window.
-      "research/StartWindow.tsx:410",
+      "research/StartWindow.tsx:413",
     ]);
   });
 

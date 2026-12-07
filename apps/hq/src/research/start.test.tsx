@@ -4,8 +4,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RESEARCH_QUESTIONS } from "@hq/contracts";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { notifyManager, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeQueryClient } from "../api/queries.js";
@@ -385,8 +385,7 @@ describe("where it opens", () => {
 });
 
 describe("at scale", () => {
-  it("draws a card of 1,000 fields and checks 8 rows in under 50 ms", async () => {
-    const queries = makeQueryClient();
+  it("checks a card of 1,000 fields against 8 rows and presses in under 50 ms", async () => {
     const fields = Array.from({ length: 1000 }, (_, i) => ({
       label: `Alan ${i}`,
       value: `Değer ${i}`,
@@ -396,25 +395,48 @@ describe("at scale", () => {
       key,
       fields: fields.slice(k * 250, k * 250 + 250),
     }));
-    queries.setQueryData(["brains", BRAIN, "card"], {
+    const big = {
       phase: null,
       card: { title: "Örnek", tags: [], groups, voice: null, for_us: [] },
-    });
-    const t0 = performance.now();
-    const { user } = window_(ok, here, queries);
+    };
+    // Drawn first with an empty card, the 8 rows typed: only what follows is measured.
+    const { user, calls, queries } = window_(ok, here, holding(card([])));
     await screen.findByLabelText(/WEB ADRESİ/);
-    const drawn = performance.now() - t0;
     for (let i = 0; i < 8; i++) {
       await user.click(screen.getByRole("button", { name: "Alan ekle" }));
     }
     const labels = screen.getAllByLabelText("Alan");
-    const t1 = performance.now();
+    const values = screen.getAllByLabelText("Değer");
     for (const [i, box] of labels.entries()) {
-      await user.type(box, i % 2 ? "Alan 3" : `Yeni ${i}`);
+      fireEvent.change(box, { target: { value: i % 2 ? `Alan ${i * 3}` : `Yeni ${i}` } });
+      fireEvent.change(values[i] as HTMLElement, { target: { value: `v${i}` } });
     }
-    const typed = performance.now() - t1;
-    console.log(`start window: drawn ${drawn.toFixed(1)} ms, 8 rows typed ${typed.toFixed(1)} ms`);
-    expect(drawn).toBeLessThan(50 + 400); // jsdom's own mount and the first query are in this
-    expect(screen.getAllByText("Onaylı alan: değişmez.").length).toBeGreaterThan(0);
+    const start = screen.getByRole("button", { name: "BAŞLAT" });
+    // The card's arrival is drawn at once, inside the measure, not on the next timer.
+    notifyManager.setScheduler((run) => run());
+    const t0 = performance.now();
+    act(() => {
+      queries.setQueryData(["brains", BRAIN, "card"], big);
+    });
+    const checked = performance.now() - t0;
+    const t1 = performance.now();
+    act(() => {
+      fireEvent.click(start);
+    });
+    const pressed = performance.now() - t1;
+    notifyManager.setScheduler((run) => setTimeout(run, 0));
+    console.log(
+      `start window: confirmed check ${checked.toFixed(1)} ms, press ${pressed.toFixed(1)} ms`,
+    );
+    expect(screen.getAllByText("Onaylı alan: değişmez.")).toHaveLength(4);
+    expect(checked + pressed).toBeLessThan(50);
+    await waitFor(() =>
+      expect(sent(calls, RESEARCH)).toEqual([
+        {
+          depth: "standard",
+          card: { "Yeni 0": "v0", "Yeni 2": "v2", "Yeni 4": "v4", "Yeni 6": "v6" },
+        },
+      ]),
+    );
   });
 });

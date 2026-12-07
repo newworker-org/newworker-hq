@@ -75,10 +75,13 @@ function Form({
   const { confirmed, known } = useMemo(() => {
     const confirmed = new Set<string>();
     let known: string | null = null;
+    const web = fold(WEB_LABEL);
     for (const group of card?.groups ?? []) {
       for (const f of group.fields) {
-        if (f.state === "confirmed") confirmed.add(fold(f.label));
-        if (fold(f.label) === fold(WEB_LABEL) && f.value) known = f.value;
+        // Folded once a field: a card may hold a thousand.
+        const label = fold(f.label);
+        if (f.state === "confirmed") confirmed.add(label);
+        if (label === web && f.value) known = f.value;
       }
     }
     return { confirmed, known };
