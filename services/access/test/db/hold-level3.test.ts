@@ -436,6 +436,17 @@ describe("work of the loop while a Brain holds level 3 back", () => {
       },
     ]);
 
+    // 49 more ticks while held: still idle, still one note (once per reason per Brain, not every tick).
+    for (let i = 0; i < 49; i++) {
+      expect(await tick(loopDeps())).toMatchObject({ kind: "idle" });
+    }
+    expect(runs).toEqual([]);
+    const after50 = await owner<{ reason: string }>(
+      "select reason from run_step s join task t on t.id = s.task_id where t.brain_id = $1 and s.kind = 'note'",
+      [b.id],
+    );
+    expect(after50).toEqual([{ reason: "held_back" }]);
+
     // Off, taken; the switch goes on inside the run: the call is held back and the task waits again.
     await setSwitch(b.id, false);
     flipOn = id;
