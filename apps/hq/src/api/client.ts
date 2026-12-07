@@ -54,10 +54,8 @@ import {
   removeReply,
   type replaceBody,
   replaceReply,
-  type reportAsk,
   reportReply,
   reportsReply,
-  taskStarted as reportTaskStarted,
   type resortBody,
   seenReply,
   signOutReply,
@@ -278,10 +276,6 @@ export const api = {
   report: async (slug: string, id: string) => {
     brainSlug(slug);
     return ask(reportReply, `/brains/${slug}/reports/${anId(id)}`);
-  },
-  askReport: async (slug: string, body: z.input<typeof reportAsk>) => {
-    brainSlug(slug);
-    return ask(reportTaskStarted, `/brains/${slug}/reports`, { method: "POST", body });
   },
   groups: async (slug: string) => {
     brainSlug(slug);

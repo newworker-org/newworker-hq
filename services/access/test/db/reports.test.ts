@@ -15,6 +15,7 @@ import {
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { REPORTS_SQL, reportsOf } from "../../src/data/reports.js";
+import { MONTH_LOCK_WAIT_MS, monthWindow } from "../../src/model/index.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
 
@@ -145,8 +146,29 @@ async function plant(brainId: string, p: Plant) {
 }
 
 const get = (slug: string, path: string) => h.call(`/api/brains/${slug}/${path}`);
-const ask = (slug: string, body: unknown) =>
-  h.call(`/api/brains/${slug}/reports`, { method: "POST", body });
+// POST reports is not wired in B6A (the writer is B6B's: a task for these scopes would only fail), so the ask is
+// called on the data module, as the route will. It answers the shape of the route's reply.
+const ask = async (slug: string, body: { scope: string; key?: string }) => {
+  const started = await h.data.reports.ask(slug, {
+    scope: body.scope,
+    key: body.key,
+    personId: me,
+    month: monthWindow(h.clock.now()),
+    lockWaitMs: MONTH_LOCK_WAIT_MS,
+  });
+  const status = {
+    started: 202,
+    bad: 400,
+    not_found: 404,
+    archived: 409,
+    no_room: 429,
+  }[started.kind];
+  const json =
+    started.kind === "started"
+      ? { task_id: started.taskId }
+      : { error: { archived: "brain_archived", no_room: "budget_reached" }[started.kind] ?? started.kind };
+  return { status, json };
+};
 const tasksOf = (brainId: string) =>
   asOwner<{ id: string; state: string; input: Record<string, unknown>; dedupe: string }>(
     "select id::text, state, input, dedupe from task where brain_id = $1 and worker = 'reporter' order by dedupe",
@@ -194,8 +216,6 @@ describe("the scope check", () => {
     const b = await made();
     await type(b.id, "orn_kisi", "role");
     const p = await thing(b.id, "orn_kisi");
-    const tx = { query: async () => [] };
-    void tx;
     // The route's asker is level 4; a view of level 2 sees no such thing.
     expect(await h.data.reports.list(b.slug, "thing", p, { level: 2, sections: ["B"] })).toBeNull();
     expect(
@@ -321,7 +341,46 @@ describe("the ask", () => {
     expect(await tasksOf(b.id)).toHaveLength(3);
   });
 
-  it("refuses: bad scope 400, unknown group 404, archived 409, no room 429, no card 500", async () => {
+  it("only failed tries use the three up: done without writing does not count, a newer edition is not blocked", async () => {
+    const b = await made();
+    await type(b.id, "orn_grup");
+    const g = { scope: "group", key: "orn_grup" };
+    const settle = async (id: string, state: string) =>
+      asOwner("update task set state = $2 where id = $1", [id, state], true);
+    // Two tries end done without writing: they hold their dedupes (1, 2) but use no try.
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const id = taskStarted.parse((await ask(b.slug, g)).json).task_id;
+      ids.push(id);
+      await settle(id, "done");
+    }
+    // Three more fail (k = 3, 4, 5): now the three tries are spent.
+    for (let i = 0; i < 3; i++) {
+      const r = await ask(b.slug, g);
+      expect(r.status).toBe(202);
+      const id = taskStarted.parse(r.json).task_id;
+      expect(ids).not.toContain(id);
+      ids.push(id);
+      await settle(id, "failed");
+    }
+    expect((await tasksOf(b.id)).map((t) => t.dedupe.split(":").pop())).toEqual(
+      ["1", "2", "3", "4", "5"],
+    );
+    // Blocked: the newest failed try's id, nothing written.
+    const blocked = await ask(b.slug, g);
+    expect(taskStarted.parse(blocked.json).task_id).toBe(ids[4]);
+    expect(await tasksOf(b.id)).toHaveLength(5);
+    // A newer edition (the first was written) is not blocked.
+    await plant(b.id, { scope: "group", key: "orn_grup", edition: 1 });
+    const fresh = await ask(b.slug, g);
+    expect(fresh.status).toBe(202);
+    const rows = await tasksOf(b.id);
+    expect(rows).toHaveLength(6);
+    expect(rows.at(-1)?.input.edition).toBe(2);
+    expect(taskStarted.parse(fresh.json).task_id).toBe(rows.at(-1)?.id);
+  });
+
+  it("refuses: bad scope 400, unknown group 404, archived 409, no room 429, no card throws (the route will answer 500)", async () => {
     const b = await made();
     expect((await ask(b.slug, { scope: "brain", key: "x" })).status).toBe(400);
     expect((await ask(b.slug, { scope: "batch" })).status).toBe(400);
@@ -346,8 +405,7 @@ describe("the ask", () => {
       "update worker_card set status = 'retired' where worker = 'reporter' and status = 'current'",
     );
     try {
-      const r = await ask(b.slug, { scope: "brain" });
-      expect(r.status).toBe(500);
+      await expect(ask(b.slug, { scope: "brain" })).rejects.toThrow(/no current card/);
       expect(await tasksOf(b.id)).toHaveLength(0);
     } finally {
       await asOwner(
@@ -421,15 +479,25 @@ describe("at scale", () => {
         true,
       );
     }
+    // Other Brains and scopes beside it, so that a scan of the whole table is not the cheaper plan.
+    const other = await made();
+    await asOwner(
+      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, written_by)
+       select $1, 'group', 'orn_x' || (g % 300), g, false,
+              '{"lead":{"text":"Örnek","claims":[]},"notable":[],"people":[],"changed":[],"gaps":[],"next":[]}'::jsonb,
+              1, 'reporter'
+         from generate_series(1, 30000) g`,
+      [other.id],
+      true,
+    );
     await asOwner("analyze report", [], true);
-    // The table is small, so the planner may prefer a scan; with scans off the index it would use shows.
+    // The plan the planner really takes, with its normal settings, on analyzed data.
     const client = new pg.Client({ connectionString: OWNER_URL });
     await client.connect();
     let plan: { "QUERY PLAN": string }[];
     try {
       await client.query("begin");
       await client.query("set local hq.all_brains = 'on'");
-      await client.query("set local enable_seqscan = off");
       plan = (await client.query(`explain ${REPORTS_SQL}`, [b.id, "group", "orn_buyuk", 4, 1000]))
         .rows;
       await client.query("rollback");
@@ -437,9 +505,12 @@ describe("at scale", () => {
       await client.end();
     }
     const text = plan.map((r) => r["QUERY PLAN"]).join("\n");
-    // report_one_edition holds the same columns as report_latest, and the planner may take either: both are keyed.
-    expect(text).toMatch(/Index Scan on (report_latest|report_one_edition)/);
-    expect(text).not.toMatch(/Seq Scan on report /);
+    // report_one_edition holds the same columns as report_latest, and the planner may take either, as an index scan
+    // or a bitmap scan: both are keyed. What must never happen is a scan of the whole table.
+    expect(text).toMatch(
+      /(Bitmap )?Index (Only )?Scan (on|using) (report_latest|report_one_edition)|Bitmap Index Scan on (report_latest|report_one_edition)/,
+    );
+    expect(text).not.toMatch(/Seq Scan on report\b/);
 
     const key = "orn_buyuk";
     const type_ = await asOwner<{ n: string }>(
