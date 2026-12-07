@@ -78,9 +78,7 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
       })),
       config,
     );
-    const textOf = new Map(
-      calls.flatMap((c) => c.items.map((i) => [i.ref, i.fact.text] as const)),
-    );
+    const textOf = new Map(calls.flatMap((c) => c.items.map((i) => [i.ref, i.fact.text] as const)));
     // The facts about people are a group of their own; when it is the scope's only group it goes to the reduce like any.
     const onlyPeople = calls.every((c) => c.people);
 
@@ -173,7 +171,11 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
 
     const idOf = new Map(calls.flatMap((c) => c.items.map((i) => [i.ref, i.fact.id] as const)));
     const body = scopeBody({ sentences, people, next, changed, gaps }, idOf);
-    const seen = [...idOf.values(), ...changed.flatMap((l) => l.claims), ...gaps.flatMap((l) => l.claims)];
+    const seen = [
+      ...idOf.values(),
+      ...changed.flatMap((l) => l.claims),
+      ...gaps.flatMap((l) => l.claims),
+    ];
     const links = linksOf(seen, body);
     const counts = {
       calls: calledGroups + 1,

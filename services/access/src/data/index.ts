@@ -523,11 +523,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         since: Date,
         limits: { limit: number; perRecord: number; chars: number },
       ) => work(pool, (tx) => reports.scopeChanged(tx, brainId, at, since, limits)),
-      gaps: (
-        brainId: string,
-        at: reports.ScopeKey,
-        limits: { limit: number; chars: number },
-      ) => work(pool, (tx) => reports.scopeGaps(tx, brainId, at, limits)),
+      gaps: (brainId: string, at: reports.ScopeKey, limits: { limit: number; chars: number }) =>
+        work(pool, (tx) => reports.scopeGaps(tx, brainId, at, limits)),
       write: (brainId: string, edition: reports.ScopeEdition) =>
         workAgain(pool, (tx) => reports.writeScopeEdition(tx, brainId, edition)),
       round: (brainId: string, limit: number, autoLimit: number) =>
@@ -537,10 +534,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       dedupeTaken: (dedupe: string) => work(pool, (tx) => reports.dedupeTaken(tx, dedupe)),
       monthRoom: (month: MonthWindow, lockWaitMs: number) =>
         workAgain(pool, (tx) => reports.monthRoom(tx, month, lockWaitMs)),
-      queue: (
-        brainId: string,
-        input: Parameters<typeof reports.queueReport>[2],
-      ) => workAgain(pool, (tx) => reports.queueReport(tx, brainId, input)),
+      queue: (brainId: string, input: Parameters<typeof reports.queueReport>[2]) =>
+        workAgain(pool, (tx) => reports.queueReport(tx, brainId, input)),
     },
 
     // ---------- Phases (migration 0019; B1c) ----------

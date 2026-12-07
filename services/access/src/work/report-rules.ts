@@ -19,7 +19,7 @@ import {
   type Sentence,
 } from "./review-rules.js";
 
-export { fenceFor, type Body, type Line, type MapCall, type Sentence };
+export { type Body, fenceFor, type Line, type MapCall, type Sentence };
 
 /** The group of the facts about people: its sentences become `people`. */
 export const PEOPLE_GROUP = "~people";

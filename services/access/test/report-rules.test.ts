@@ -22,7 +22,13 @@ import {
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const config = readReportConfig();
-const fact = (n: number, grp: string, label: string | null, body = `Örnek bilgi ${n}`, sensitivity = 2) => ({
+const fact = (
+  n: number,
+  grp: string,
+  label: string | null,
+  body = `Örnek bilgi ${n}`,
+  sensitivity = 2,
+) => ({
   id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
   recordId: null,
   grp,
@@ -43,7 +49,7 @@ describe("the groups", () => {
       config,
     );
     expect(calls).toHaveLength(3);
-    expect(calls.map((c) => c.items.map((i) => i.ref)).flat()).toEqual(["F1", "F2", "F3", "F4"]);
+    expect(calls.flatMap((c) => c.items.map((i) => i.ref))).toEqual(["F1", "F2", "F3", "F4"]);
     expect(calls.filter((c) => c.people)).toHaveLength(1);
     expect(calls.find((c) => c.people)?.level).toBe(3);
     expect(calls.find((c) => !c.people)?.level).toBe(2);
@@ -91,7 +97,9 @@ describe("readReport", () => {
   });
   it("is null when the reply is not the fixed form, and has an empty next when it has none", () => {
     expect(readReport("not json", given)).toBeNull();
-    expect(readReport(JSON.stringify({ sentences: [{ text: "Bir.", refs: ["F1"] }] }), given)?.next).toEqual([]);
+    expect(
+      readReport(JSON.stringify({ sentences: [{ text: "Bir.", refs: ["F1"] }] }), given)?.next,
+    ).toEqual([]);
   });
 });
 

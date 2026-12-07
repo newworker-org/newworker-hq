@@ -478,11 +478,7 @@ export type ScopeState = {
 const TOP_VIEW: AskerView = { level: 4, sections: [] };
 
 /** What a reporter task needs to know before it asks anything. */
-export async function scopeState(
-  tx: Tx,
-  brainId: string,
-  at: ScopeKey,
-): Promise<ScopeState> {
+export async function scopeState(tx: Tx, brainId: string, at: ScopeKey): Promise<ScopeState> {
   const found = await scopeOf(tx, brainId, at.scope, at.key, TOP_VIEW);
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ newest: number; previous_at: Date | null; hold: boolean; archived: boolean }>(
@@ -566,8 +562,7 @@ export async function scopeSample(
 
 export type CodeLine = { id: string; text: string; sensitivity: number };
 
-const TRUST_RANK =
-  "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
+const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
 
 /**
  * What changed: the scope's facts written after `since` (the previous edition's `written_at`), at most `perRecord` from
@@ -824,11 +819,7 @@ export async function dedupeTaken(tx: Tx, dedupe: string): Promise<boolean> {
 }
 
 /** Whether the month has room for the reporter's budget (under the month's lock), as POST reports asks it. */
-export async function monthRoom(
-  tx: Tx,
-  month: MonthWindow,
-  lockWaitMs: number,
-): Promise<boolean> {
+export async function monthRoom(tx: Tx, month: MonthWindow, lockWaitMs: number): Promise<boolean> {
   await tx.query("select set_config('lock_timeout', $1, true)", [`${lockWaitMs}ms`]);
   try {
     await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);

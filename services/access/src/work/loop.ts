@@ -313,7 +313,9 @@ export async function reportRound(deps: {
           if (made.created) {
             auto += 1;
             queued += 1;
-            deps.log(`reports: edition ${edition} of the ${at.scope} report of Brain ${b.id} queued`);
+            deps.log(
+              `reports: edition ${edition} of the ${at.scope} report of Brain ${b.id} queued`,
+            );
           }
         };
         if (!state.hasBrain && state.live >= config.firstAt) {
