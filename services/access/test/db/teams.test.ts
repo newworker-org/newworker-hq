@@ -126,6 +126,8 @@ describe("GET /api/teams", () => {
       working: 4,
       waiting_for_person: 0,
       stopped: 1,
+      running: 0,
+      queued: 2,
     });
     expect(teams[1]).toMatchObject({ working: 1, waiting_for_person: 0, stopped: 0 });
   });
@@ -240,5 +242,46 @@ describe("GET /api/teams/:team/tasks", () => {
     expect((await list("?before=yesterday")).status).toBe(400);
     expect((await list("?limit=0")).status).toBe(400);
     expect((await list("?limit=51")).status).toBe(400);
+  });
+});
+
+describe("running and queued", () => {
+  const WORKER_E = unique("ornek-we");
+  const TEAM_E: Team[] = [
+    {
+      key: `${KEY}-e`,
+      mark: "OF",
+      name: "Örnek beşinci",
+      starts_on: ["hand"],
+      steps: [step(WORKER_E)],
+    },
+  ];
+  const lease = (worker: string, state: string, leaseSql: string) =>
+    asOwner<{ id: string }>(
+      `insert into task (worker, trigger, state, lease_until) values ($1, 'hand', $2, ${leaseSql}) returning id`,
+      [worker, state],
+    );
+
+  it("counts a live lease as running, an expired one in neither, a free queued task as queued, and an item's task in neither", async () => {
+    await lease(WORKER_E, "running", "now() + interval '1 hour'");
+    await lease(WORKER_E, "running", "now() - interval '1 hour'");
+    await lease(WORKER_E, "queued", "null");
+    const waiting = await lease(WORKER_E, "waiting", "null");
+    await asOwner("insert into queue_item (kind, title, task_id) values ('approve', 'Örnek', $1)", [
+      waiting[0]?.id ?? "",
+    ]);
+    const h = harness(devSettings(founder), { teams: TEAM_E });
+    try {
+      const { teams } = teamsReply.parse((await h.call("/api/teams")).json);
+      expect(teams[0]).toMatchObject({
+        working: 3,
+        waiting_for_person: 1,
+        stopped: 0,
+        running: 1,
+        queued: 1,
+      });
+    } finally {
+      await h.end();
+    }
   });
 });

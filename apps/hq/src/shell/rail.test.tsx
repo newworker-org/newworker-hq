@@ -98,6 +98,37 @@ describe("the rail", () => {
     expect(rail().querySelector("[data-working]")).toBeNull();
   });
 
+  it("says what runs and what waits when the counts are given, and falls back to open tasks without them", async () => {
+    const line = (key: string, mark: string, name: string, extra: object) => ({
+      key,
+      mark,
+      name,
+      working: 36,
+      waiting_for_person: 0,
+      stopped: 0,
+      ...extra,
+    });
+    const { user } = open("/", {
+      ...signedIn,
+      "GET /api/teams": [
+        200,
+        {
+          teams: [
+            line("arastirma", "AR", "Araştırma", { running: 2, queued: 34 }),
+            line("toplanti", "TO", "Toplantı", { running: 0, queued: 34 }),
+            line("sunum", "SU", "Sunum", {}),
+          ],
+        },
+      ],
+    });
+    await headingIs("Örnek Şirket");
+    await user.click(screen.getByRole("button", { name: "Genişlet" }));
+    expect(await screen.findByText("2 çalışıyor · 34 sırada")).toBeTruthy();
+    expect(screen.getByText("34 sırada")).toBeTruthy();
+    expect(screen.getByText("36 açık iş")).toBeTruthy();
+    expect(list().getByRole("link", { name: "Araştırma, 2 çalışıyor, 34 sırada" })).toBeTruthy();
+  });
+
   it("a team's link says what the team holds, and no link of a team is the current place", async () => {
     const { user } = open("/teams", {
       ...signedIn,

@@ -53,13 +53,36 @@ export function usePinnedRail(): boolean {
   );
 }
 
-/** What a team holds, said in words for a screen reader: "Araştırma, 2 açık iş, 1 bekliyor". */
-export function teamLabel(name: string, working: number | null, waits: number | null): string {
+/** What a team holds now, in words: "2 çalışıyor · 34 sırada", or "34 açık iş" when the counts are not given. */
+export function teamParts(
+  working: number,
+  waits: number,
+  running?: number,
+  queued?: number,
+): string[] {
+  const split = running !== undefined && queued !== undefined && running + queued > 0;
+  return split
+    ? [
+        running > 0 ? `${running} çalışıyor` : "",
+        queued > 0 ? `${queued} sırada` : "",
+        waits > 0 ? `${waits} bekliyor` : "",
+      ].filter(Boolean)
+    : [working > 0 ? `${working} açık iş` : "", waits > 0 ? `${waits} bekliyor` : ""].filter(
+        Boolean,
+      );
+}
+
+/** What a team holds, said in words for a screen reader: "Araştırma, 2 çalışıyor, 34 sırada, 1 bekliyor". */
+export function teamLabel(
+  name: string,
+  working: number | null,
+  waits: number | null,
+  running?: number,
+  queued?: number,
+): string {
   if (working === null || waits === null) return name;
-  if (working === 0 && waits === 0) return `${name}, boşta`;
-  return [name, working > 0 ? `${working} açık iş` : "", waits > 0 ? `${waits} bekliyor` : ""]
-    .filter(Boolean)
-    .join(", ");
+  const parts = teamParts(working, waits, running, queued);
+  return parts.length === 0 ? `${name}, boşta` : [name, ...parts].join(", ");
 }
 
 const box = "relative grid size-8 flex-none place-items-center border border-grey-3 text-grey-6";
@@ -97,7 +120,13 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
             {/* No page shows one team yet, so no team is "the one being shown": a plain link, never aria-current. */}
             <a
               href="/teams"
-              aria-label={teamLabel(team.name, now ? working : null, now ? waits : null)}
+              aria-label={teamLabel(
+                team.name,
+                now ? working : null,
+                now ? waits : null,
+                now?.running,
+                now?.queued,
+              )}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
                 event.preventDefault();
@@ -124,14 +153,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
                 <span className="block truncate font-medium">{team.name}</span>
                 {now && (
                   <span className="block truncate text-[12px] text-grey-5">
-                    {working === 0 && waits === 0
-                      ? "Boşta"
-                      : [
-                          working > 0 ? `${working} açık iş` : "",
-                          waits > 0 ? `${waits} bekliyor` : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                    {teamParts(working, waits, now.running, now.queued).join(" · ") || "Boşta"}
                   </span>
                 )}
               </span>

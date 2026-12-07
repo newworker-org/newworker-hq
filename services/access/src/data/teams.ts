@@ -28,20 +28,41 @@ const BUCKET = `case
     when t.state in ('queued', 'running', 'waiting') then 'working'
   end`;
 
-export type TeamCounts = { working: number; waiting_for_person: number; stopped: number };
+export type TeamCounts = {
+  working: number;
+  waiting_for_person: number;
+  stopped: number;
+  /** State 'running' with a lease that has not run out: a runner holds it. */
+  running: number;
+  /** State 'queued' or 'waiting', not held, no open item. */
+  queued: number;
+};
 
 /** For each team (by its workers), the counts. A team with no task has zeros. */
 export async function teamCounts(tx: Tx, teams: { key: string; workers: string[] }[]) {
-  const rows = await tx.query<{ worker: string; bucket: TeamBucket | null; n: number }>(
-    `select t.worker, ${BUCKET} as bucket, count(*)::int as n
+  const rows = await tx.query<{
+    worker: string;
+    bucket: TeamBucket | null;
+    n: number;
+    running: number;
+    queued: number;
+  }>(
+    `select t.worker, ${BUCKET} as bucket, count(*)::int as n,
+            (count(*) filter (where t.state = 'running' and t.lease_until > now()))::int as running,
+            (count(*) filter (where t.state in ('queued', 'waiting')
+               and (t.lease_until is null or t.lease_until <= now())
+               and not exists (select 1 from queue_item q where q.task_id = t.id and q.state = 'open')))::int as queued
        from task t where t.worker = any($1::text[]) group by 1, 2`,
     [[...new Set(teams.flatMap((t) => t.workers))]],
   );
   const counts = new Map<string, TeamCounts>();
   for (const team of teams) {
-    const c: TeamCounts = { working: 0, waiting_for_person: 0, stopped: 0 };
+    const c: TeamCounts = { working: 0, waiting_for_person: 0, stopped: 0, running: 0, queued: 0 };
     for (const r of rows) {
-      if (r.bucket !== null && team.workers.includes(r.worker)) c[r.bucket] += r.n;
+      if (!team.workers.includes(r.worker)) continue;
+      if (r.bucket !== null) c[r.bucket] += r.n;
+      c.running += r.running;
+      c.queued += r.queued;
     }
     counts.set(team.key, c);
   }
