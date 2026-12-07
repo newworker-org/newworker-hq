@@ -32,6 +32,7 @@ from record_service.r2 import R2Storage
 from record_service.reader import ReadResult, read_file
 from record_service.reading.isolate import read_in_child
 from record_service.reading.wire import Reading
+from record_service.reasons import code_of
 from record_service.settings import ReadLimits
 from record_service.storage import LocalStorage, Storage, raw_key
 
@@ -59,6 +60,40 @@ def a_zip() -> bytes:
     return out.getvalue()
 
 
+def a_macro_workbook() -> bytes:
+    """An .xlsm: the same workbook, its main part typed as macro-enabled in [Content_Types].xml."""
+    plain = zipfile.ZipFile(BytesIO(two_sheets()))
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in plain.namelist():
+            body = plain.read(item)
+            if item == "[Content_Types].xml":
+                body = body.replace(
+                    b"spreadsheetml.sheet.main+xml", b"ms-excel.sheet.macroEnabled.main+xml"
+                ).replace(
+                    b"application/vnd.openxmlformats-officedocument.ms-excel",
+                    b"application/vnd.ms-excel",
+                )
+            z.writestr(item, body)
+    data = out.getvalue()
+    assert b"macroEnabled" in zipfile.ZipFile(BytesIO(data)).read("[Content_Types].xml")
+    return data
+
+
+def an_ods() -> bytes:
+    """An OpenDocument spreadsheet: a zip whose first member, stored, is `mimetype`."""
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+        z.writestr("content.xml", "<office:document-content>Örnek</office:document-content>")
+    return out.getvalue()
+
+
+def an_old_xls() -> bytes:
+    """The header of an old Office (OLE) file, then filler."""
+    return b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(range(256)) * 4
+
+
 # name, content type, bytes, what must be true of the result
 Check = Callable[[ReadResult], None]
 
@@ -75,6 +110,15 @@ def _has(*words: str) -> Check:
 def _is(state: str) -> Check:
     def check(found: ReadResult) -> None:
         assert found.state == state, (found.state, found.reason)
+
+    return check
+
+
+def _skipped_because(reason: str, code: str) -> Check:
+    def check(found: ReadResult) -> None:
+        assert found.state == "skipped", (found.state, found.reason)
+        assert reason in (found.reason or ""), found.reason
+        assert code_of(found.reason, found.state) == code
 
     return check
 
@@ -113,6 +157,31 @@ KINDS: list[tuple[str, str | None, bytes, Check]] = [
         "text/html",
         b"<html><body><p>Ornek sayfa metni.</p></body></html>",
         _has("Ornek sayfa metni."),
+    ),
+    (
+        "makro.xlsm",
+        "application/vnd.ms-excel.sheet.macroEnabled.12",
+        a_macro_workbook(),
+        _two_pages,
+    ),
+    ("makro.xlsm", None, a_macro_workbook(), _two_pages),
+    (
+        "eski.xls",
+        "application/vnd.ms-excel",
+        an_old_xls(),
+        _skipped_because("an old Office file (.doc, .xls, .ppt)", "unsupported"),
+    ),
+    (
+        "tablo.ods",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        an_ods(),
+        _skipped_because("this kind of sheet is not read yet", "unsupported"),
+    ),
+    (
+        "tablo.ods",
+        None,
+        an_ods(),
+        _skipped_because("this kind of sheet is not read yet", "unsupported"),
     ),
     ("arsiv.zip", "application/zip", a_zip(), _is("skipped")),
     ("resim.png", "image/png", PNG, _is("needs_ocr")),
@@ -161,7 +230,7 @@ def test_every_kind_reads_from_the_r2_copy_that_has_no_extension(
 
 
 def test_an_excel_file_with_two_sheets_is_read_after_an_upload_and_in_the_child(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """The fault of the first real run: every upload ended `damaged`. Upload through the
     storage's own key, take the copy R2 hands out (named "raw"), and read it in a child as the
@@ -201,21 +270,28 @@ def test_an_excel_file_with_two_sheets_is_read_after_an_upload_and_in_the_child(
     assert "Örnek Sandalye" in found.text and "100" in found.text
 
 
-def test_the_workbook_is_opened_from_a_file_not_held_whole_in_memory(
+def test_the_workbook_is_opened_from_a_file_in_read_only_mode_and_the_file_is_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """openpyxl gets a file object (so no name is checked) and the file is read from disk."""
+    """openpyxl gets an open file (so no name is checked), read from disk as it is used, in
+    read-only streaming mode (so a large sheet is never a grid in memory), and the file is
+    closed once the reading is done. A workbook with formulas is opened a second time for the
+    saved values: both opens count."""
     import openpyxl
 
-    seen: list[object] = []
+    calls: list[tuple[object, dict[str, object]]] = []
     real = openpyxl.load_workbook
 
     def spy(source: object, *args: object, **kwargs: object) -> Any:
-        seen.append(source)
+        calls.append((source, kwargs))
         return real(source, *args, **kwargs)
 
     monkeypatch.setattr(openpyxl, "load_workbook", spy)
     path = tmp_path / "raw"
-    path.write_bytes(two_sheets())
+    path.write_bytes(two_sheets())  # its second sheet holds a formula
     assert read_file(path, mime=SHEET, name="fiyat.xlsx").state == "parsed"
-    assert seen and all(not isinstance(s, (bytes, bytearray, BytesIO, str, Path)) for s in seen)
+    assert len(calls) == 2  # the rows, then the saved values of the formula
+    for source, kwargs in calls:
+        assert not isinstance(source, (bytes, bytearray, BytesIO, str, Path)), source
+        assert kwargs.get("read_only") is True, kwargs
+        assert getattr(source, "closed", False) is True
