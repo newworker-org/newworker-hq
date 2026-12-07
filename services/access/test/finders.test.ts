@@ -206,6 +206,17 @@ describe("findIdentifiers: values that touch", () => {
     expect(found("Kod 1(90) 528 123 45 67 son.")).toEqual([]);
     expect(found("Kod 90    528 123 45 67 son.")).toEqual([]);
     expect(found("Kod 90\n528 123 45 67 son.")).toEqual([]);
+    // The plus or the 00 in brackets, and a dash with spaces round it after the 90.
+    expect(found("Tel (+90) 528 123 45 67 ara")).toEqual([["phone", "(+90) 528 123 45 67"]]);
+    expect(found("Tel (0090) 528 123 45 67 ara")).toEqual([["phone", "(0090) 528 123 45 67"]]);
+    expect(found("Tel 90 - 528 123 45 67 ara")).toEqual([["phone", "90 - 528 123 45 67"]]);
+    expect(found("Tel (+90)(528) 123 45 67")).toEqual([["phone", "(+90)(528) 123 45 67"]]);
+    // Twins: a wrong area digit, a digit before, one digit too many.
+    expect(found("Kod (+90) 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod (0090) 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 90 - 628 123 45 67 son.")).toEqual([]);
+    expect(found("Kod 1(+90) 528 123 45 67 son.")).toEqual([]);
+    expect(found("Kod (+90) 528 123 45 678 son.")).toEqual([]);
   });
 
   it("a long number is not cut into a value and a leftover", () => {

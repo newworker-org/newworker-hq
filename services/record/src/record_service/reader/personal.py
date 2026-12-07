@@ -175,12 +175,12 @@ def _tc_spans(body: str) -> list[Span]:
     return sorted(found, key=lambda s: s.start)
 
 
-# --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------
+# --- Phone: trunk 0, +90 or 0090 (either may stand in brackets), then 10 national digits ---
 
 _PHONE = re.compile(
     r"(?<![0-9+])"
     r"(?:\(0(?P<a1>[2-5][0-9]{2})\)"
-    r"|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?(?:\((?P<a2>[2-5][0-9]{2})\)|(?P<a3>[2-5][0-9]{2})))"
+    r"|(?:\+90|0090|\(\+90\)|\(0090\)|0)(?:[^\S\r\n]|[.-])?(?:\((?P<a2>[2-5][0-9]{2})\)|(?P<a3>[2-5][0-9]{2})))"
     r"[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])"
 )
 
@@ -192,14 +192,15 @@ after."""
 
 
 _PHONE_90_SPACED = re.compile(
-    r"(?<![0-9+])(?:90(?:[^\S\r\n]{1,3}|[.-])|\(90\)(?:[^\S\r\n]{1,3}|[.-])?)"
+    r"(?<![0-9+])(?:90(?:[^\S\r\n]{1,3}|[^\S\r\n]?[.-][^\S\r\n]?)|\(90\)(?:[^\S\r\n]{1,3}|[.-])?)"
     r"(?:\([2-5][0-9]{2}\)|[2-5][0-9]{2})"
     r"[\s.-]?[0-9]{3}[\s.-]?[0-9]{2}[\s.-]?[0-9]{2}(?![0-9])"
 )
 """The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to 5,
-grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ..." and up to
-3 spaces after the 90. A line break after the 90 stays out on purpose: a 90 ending one line and a
-number starting the next are too often two things."""
+grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ...", up to 3
+spaces after the 90, and a dot or dash with a space on each side ("90 - 528 ..."). A line break
+after the 90 stays out on purpose: a 90 ending one line and a number starting the next are too
+often two things."""
 
 
 def _phone_spans(body: str) -> list[Span]:
@@ -209,7 +210,7 @@ def _phone_spans(body: str) -> list[Span]:
         national = re.sub(r"[^0-9]", "", m.group())
         if national.startswith("0090"):
             national = national[4:]
-        elif national.startswith("90") and m.group().lstrip().startswith("+"):
+        elif national.startswith("90") and m.group().lstrip().startswith(("+", "(+")):
             national = national[2:]
         elif national.startswith("0"):
             national = national[1:]
@@ -452,7 +453,7 @@ _IBAN_CHAR = _Chars(r"[A-Za-z0-9]")
 _HEAD = re.compile(
     r"(?<![0-9])(?="
     r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
-    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]{1,3}|[.-])\(?[2-5]"
+    r"|\(0[2-5]|(?:\+90|0090|\(\+90\)|\(0090\)|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]{1,3}|[^\S\r\n]?[.-][^\S\r\n]?)\(?[2-5]"
     r"|\(90\)(?:[^\S\r\n]{1,3}|[.-])?\(?[2-5]"
     r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
     r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
@@ -470,7 +471,7 @@ _TLD_CHAR = _Chars(r"[^\W\d_]")
 _TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
 _TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
 _PHONE_HEAD = re.compile(
-    r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]{1,3}|[.-])\(?[2-5]"
+    r"\(0[2-5]|(?:\+90|0090|\(\+90\)|\(0090\)|0)(?:[^\S\r\n]|[.-])?\(?[2-5]|90[2-5]|90(?:[^\S\r\n]{1,3}|[^\S\r\n]?[.-][^\S\r\n]?)\(?[2-5]"
     r"|\(90\)(?:[^\S\r\n]{1,3}|[.-])?\(?[2-5]"
 )
 _PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")

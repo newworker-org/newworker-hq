@@ -238,11 +238,11 @@ function tcSpans(body: string): Found[] {
   return found.sort((a, b) => a.start - b.start);
 }
 
-// --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------
+// --- Phone: trunk 0, +90 or 0090 (either may stand in brackets), then 10 national digits ---
 
 const SEP = `(?:${WS}|[.-])`;
 const PHONE = new RegExp(
-  `(?<![0-9+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  `(?<![0-9+])(?:\\(0[2-5][0-9]{2}\\)|(?:\\+90|0090|\\(\\+90\\)|\\(0090\\)|0)(?:${WS_LINE}|[.-])?(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2}))${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
   "gu",
 );
 
@@ -252,11 +252,12 @@ const PHONE = new RegExp(
 const PHONE_90 = /(?<![0-9+])90[2-5][0-9]{9}(?![0-9])/gu;
 
 /** The same written spaced: 90, a space, dot or dash, then the 10 national digits starting 2 to
- * 5, grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ..." and
- * up to 3 spaces after the 90. A line break after the 90 stays out on purpose: a 90 ending one
- * line and a number starting the next are too often two things. */
+ * 5, grouped as a phone is ("90 528 123 45 67", "90 (528) 123 45 67"); also "(90) 528 ...", up to
+ * 3 spaces after the 90, and a dot or dash with a space on each side ("90 - 528 ..."). A line
+ * break after the 90 stays out on purpose: a 90 ending one line and a number starting the next are
+ * too often two things. */
 const PHONE_90_SPACED = new RegExp(
-  `(?<![0-9+])(?:90(?:${WS_LINE}{1,3}|[.-])|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?)(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2})${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
+  `(?<![0-9+])(?:90(?:${WS_LINE}{1,3}|${WS_LINE}?[.-]${WS_LINE}?)|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?)(?:\\([2-5][0-9]{2}\\)|[2-5][0-9]{2})${SEP}?[0-9]{3}${SEP}?[0-9]{2}${SEP}?[0-9]{2}(?![0-9])`,
   "gu",
 );
 
@@ -273,7 +274,7 @@ function phoneSpans(body: string): Found[] {
     if (national.startsWith("0090")) national = national.slice(4);
     else if (
       national.startsWith("90") &&
-      whole.replace(new RegExp(`^${WS}+`, "u"), "").startsWith("+")
+      /^\(?\+/u.test(whole.replace(new RegExp(`^${WS}+`, "u"), ""))
     )
       national = national.slice(2);
     else if (national.startsWith("0")) national = national.slice(1);
@@ -505,7 +506,7 @@ const AFTER: Record<PiiKind, (c: string) => boolean> = {
 const HEAD = new RegExp(
   `(?<![0-9])(?=` +
     `[1-9][0-9]{10}|[1-9][0-9]{2}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{3}${WS_LINE}[0-9]{2}` +
-    `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|[.-])\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]` +
+    `|\\(0[2-5]|(?:\\+90|0090|\\(\\+90\\)|\\(0090\\)|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|${WS_LINE}?[.-]${WS_LINE}?)\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
     `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
     `|(?=[A-Za-z]{2}[0-9]{2})`,
@@ -526,7 +527,7 @@ const TC_GROUPED = new RegExp(
   "uy",
 );
 const PHONE_HEAD = new RegExp(
-  `\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|[.-])\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]`,
+  `\\(0[2-5]|(?:\\+90|0090|\\(\\+90\\)|\\(0090\\)|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]|90(?:${WS_LINE}{1,3}|${WS_LINE}?[.-]${WS_LINE}?)\\(?[2-5]|\\(90\\)(?:${WS_LINE}{1,3}|[.-])?\\(?[2-5]`,
   "uy",
 );
 const PLATE_HEAD = new RegExp(`(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]`, "uy");

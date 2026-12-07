@@ -1106,5 +1106,53 @@
     "note": "Twin: 90 then four spaces",
     "text": "Örnek kod 90    528 123 45 67 son.",
     "spans": []
+  },
+  {
+    "note": "Örnek Can: phone written '(+90) 528 123 45 67'",
+    "text": "Örnek Can Tel (+90) 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 33
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '(0090) 528 123 45 67'",
+    "text": "Örnek Can Tel (0090) 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 34
+      }
+    ]
+  },
+  {
+    "note": "Örnek Can: phone written '90 - 528 123 45 67'",
+    "text": "Örnek Can Tel 90 - 528 123 45 67 ara.",
+    "spans": [
+      {
+        "kind": "phone",
+        "start": 14,
+        "end": 32
+      }
+    ]
+  },
+  {
+    "note": "Twin: (+90) with a wrong area digit",
+    "text": "Örnek kod (+90) 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: (0090) with a wrong area digit",
+    "text": "Örnek kod (0090) 628 123 45 67 son.",
+    "spans": []
+  },
+  {
+    "note": "Twin: 90 - with a wrong area digit",
+    "text": "Örnek kod 90 - 628 123 45 67 son.",
+    "spans": []
   }
 ]

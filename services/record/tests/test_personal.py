@@ -420,6 +420,17 @@ def test_a_phone_written_spaced_with_90_or_90_in_brackets_is_found() -> None:
     assert texts("Kod 1(90) 528 123 45 67 son.") == []
     assert texts("Kod 90    528 123 45 67 son.") == []
     assert texts("Kod 90\n528 123 45 67 son.") == []
+    # The plus or the 00 in brackets, and a dash with spaces round it after the 90.
+    assert texts("Tel (+90) 528 123 45 67 ara") == [("phone", "(+90) 528 123 45 67")]
+    assert texts("Tel (0090) 528 123 45 67 ara") == [("phone", "(0090) 528 123 45 67")]
+    assert texts("Tel 90 - 528 123 45 67 ara") == [("phone", "90 - 528 123 45 67")]
+    assert texts("Tel (+90)(528) 123 45 67") == [("phone", "(+90)(528) 123 45 67")]
+    # Twins: a wrong area digit, a digit before, one digit too many.
+    assert texts("Kod (+90) 628 123 45 67 son.") == []
+    assert texts("Kod (0090) 628 123 45 67 son.") == []
+    assert texts("Kod 90 - 628 123 45 67 son.") == []
+    assert texts("Kod 1(+90) 528 123 45 67 son.") == []
+    assert texts("Kod (+90) 528 123 45 678 son.") == []
 
 
 def test_a_card_glued_to_letters_or_a_sign_is_found() -> None:
