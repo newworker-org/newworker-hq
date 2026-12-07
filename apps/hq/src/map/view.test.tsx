@@ -110,8 +110,8 @@ describe("the dot card", () => {
     expect(card.textContent).toContain(areaName("R"));
     expect(card.textContent).toContain(
       founder.holes
-        ? `${founder.claims} bilgi tutuyor, ${founder.holes} boşluk.`
-        : `${founder.claims} bilgi tutuyor.`,
+        ? `${founder.claims} bilgi, ${founder.holes} boşluk`
+        : `${founder.claims} bilgi`,
     );
     expect(card.textContent).toContain("Bağlı olduğu");
     expect(

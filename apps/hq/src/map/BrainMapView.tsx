@@ -478,14 +478,12 @@ function DotCard({
             "Bu yer henüz boş."
           ) : thing && thing.claims > 0 ? (
             <>
-              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi tutuyor
+              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi
               {thing.holes > 0 ? (
                 <>
-                  , <b className="num font-medium text-paper">{fmt(thing.holes)}</b> boşluk.
+                  , <b className="num font-medium text-paper">{fmt(thing.holes)}</b> boşluk
                 </>
-              ) : (
-                "."
-              )}
+              ) : null}
             </>
           ) : thing && thing.holes > 0 ? (
             <>

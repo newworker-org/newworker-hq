@@ -143,7 +143,7 @@ function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
           id={`gate-${item.id}`}
           checked={done}
           onChange={(event) => void source.tick?.(item, event.target.checked)}
-          className="size-3 flex-none cursor-pointer self-center accent-paper"
+          className="size-2.5 flex-none cursor-pointer appearance-none self-center border border-grey-5 checked:border-paper checked:bg-paper"
         />
       )}
       <span className="min-w-0 flex-1">
@@ -153,7 +153,7 @@ function Item({ item, source }: { item: GateItem; source: PhaseSource }) {
           <label htmlFor={`gate-${item.id}`}>{item.text}</label>
         )}
         <span className="block text-[12px] text-grey-5">
-          {tick ? tick.note : item.auto ? "otomatik · sistem henüz görmedi" : "elle işaretlenir"}
+          {tick ? tick.note : item.auto ? "Otomatik: henüz olmadı" : "elle işaretlenir"}
         </span>
       </span>
     </li>
@@ -298,11 +298,11 @@ function Panel({
                 className={button}
                 onClick={() => setPicking(!picking)}
               >
-                Faz seç
+                Aşama seç
               </button>
               {next && (
                 <button type="button" className={main} onClick={() => setTo(next)}>
-                  {missing.length === 0 ? "Sonraki faza geç" : "Eksikle geç…"}
+                  {missing.length === 0 ? "Sonraki faza geç" : "Eksiklerle geç"}
                 </button>
               )}
             </div>
@@ -347,7 +347,7 @@ export function PhaseBits({ brain, source }: { brain: BrainCard; source?: PhaseS
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="h-6 max-w-[170px] cursor-pointer truncate border border-grey-3 px-2 text-[12px] whitespace-nowrap text-grey-6 -outline-offset-2 hover:bg-grey-2 hover:text-paper"
+        className="h-6 max-w-[280px] cursor-pointer truncate border border-grey-3 px-2 text-[12px] whitespace-nowrap text-grey-6 -outline-offset-2 hover:bg-grey-2 hover:text-paper"
       >
         {nextLine(brain.phase, use.ticks)}
       </button>

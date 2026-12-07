@@ -652,6 +652,17 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
     });
   });
 
+  // The six largest areas (bilgi and boşluk together; on a tie, the earlier pos) take the six data
+  // colours; every smaller one is the rest's grey (7). No two areas share a colour (SW5, M5).
+  const bySize = sections
+    .map((_, i) => i)
+    .sort(
+      (a, b) =>
+        (claimsPer[b] as number) + (holesPer[b] as number) -
+          ((claimsPer[a] as number) + (holesPer[a] as number)) || a - b,
+    );
+  const colourOf = new Map(bySize.map((at, rank) => [at, rank < 6 ? rank + 1 : 7]));
+
   return {
     radius: rMax,
     per,
@@ -660,7 +671,7 @@ export function place(map: SummedMap, stats?: PlaceStats): Placed {
       name: s.name,
       pos: s.pos,
       us_only: s.us_only,
-      colour: (i % 6) + 1,
+      colour: colourOf.get(i) ?? 7,
       claims: claimsPer[i] as number,
       holes: holesPer[i] as number,
       dir: (cone[i] as { dir: Vec }).dir,

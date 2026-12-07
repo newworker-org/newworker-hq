@@ -87,7 +87,7 @@ export function createBrainMap(
 ): MapHandle {
   const css = getComputedStyle(document.documentElement);
   const tok = (name: string) => unitColour(css.getPropertyValue(name) || "000");
-  const COL = [1, 2, 3, 4, 5, 6].map((i) => tok(`--nw-data-${i}`));
+  const COL = [...[1, 2, 3, 4, 5, 6].map((i) => tok(`--nw-data-${i}`)), tok("--nw-grey-5")];
   const PAPER = tok("--nw-paper");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -178,7 +178,7 @@ export function createBrainMap(
   const pxPer = () => height() / (2 * V.dist * TAN);
   const colourOf = (dot: number): [number, number, number] => {
     const a = D?.dots.area[dot] ?? -1;
-    return a < 0 ? PAPER : (COL[((D?.areas[a]?.colour ?? 1) - 1) % 6] as [number, number, number]);
+    return a < 0 ? PAPER : (COL[Math.min(D?.areas[a]?.colour ?? 1, 7) - 1] as [number, number, number]);
   };
   const at = (i: number): Vec => [
     D?.dots.p[i * 3] ?? 0,
@@ -258,7 +258,7 @@ export function createBrainMap(
     const lc = new Float32Array(E * 6);
     const la = new Float32Array(E * 2);
     rel.forEach(([a, c, area, kind], e) => {
-      const rgbA = COL[((placed.areas[area]?.colour ?? 1) - 1) % 6] as number[];
+      const rgbA = COL[Math.min(placed.areas[area]?.colour ?? 1, 7) - 1] as number[];
       for (let k = 0; k < 3; k++) {
         lp[e * 6 + k] = placed.dots.p[a * 3 + k] ?? 0;
         lp[e * 6 + 3 + k] = placed.dots.p[c * 3 + k] ?? 0;

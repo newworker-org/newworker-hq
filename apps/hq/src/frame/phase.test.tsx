@@ -130,7 +130,7 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const start: Ticks = { "p1-hesap": system() };
     const { user, win } = await panel(<Harness phase="P1" start={start} move={move} />);
-    await user.click(within(win).getByRole("button", { name: "Eksikle geç…" }));
+    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     const missing = within(sure).getByRole("region", { name: "Eksik olanlar" });
     expect(
@@ -147,10 +147,10 @@ describe("the phase panel", () => {
     expect(skipped.map((i) => i.id)).toEqual(["p1-siparis", "p1-veri"]);
   });
 
-  it("Faz seç lists all six; a move back says nothing is deleted and misses nothing", async () => {
+  it("Aşama seç lists all six; a move back says nothing is deleted and misses nothing", async () => {
     const move = vi.fn();
     const { user, win } = await panel(<Harness phase="P3" move={move} />);
-    await user.click(within(win).getByRole("button", { name: "Faz seç" }));
+    await user.click(within(win).getByRole("button", { name: "Aşama seç" }));
     const phases = within(win).getByRole("list", { name: "Fazlar" });
     expect(within(phases).getAllByRole("button")).toHaveLength(6);
     expect(
@@ -168,7 +168,7 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const start: Ticks = { "p4-kabul": { by: "hand", note: "elle · ÖK · 5 Ara" } };
     const { user, win } = await panel(<Harness phase="P4" start={start} move={move} />);
-    await user.click(within(win).getByRole("button", { name: "Eksikle geç…" }));
+    await user.click(within(win).getByRole("button", { name: "Eksiklerle geç" }));
     const sure = await screen.findByRole("dialog", { name: /Sınanıyor → Çalışıyor/ });
     expect(within(sure).getByText(/Sınav geçti/)).toBeTruthy();
     expect(sure.textContent).not.toMatch(/ikinci|onay/i);
@@ -180,7 +180,7 @@ describe("the phase panel", () => {
     const { win } = await panel(<Harness phase="P5" />);
     expect(within(win).getByText("Son faz. Geçilecek bir şey kalmadı.")).toBeTruthy();
     expect(within(win).queryByRole("button", { name: /geç/ })).toBeNull();
-    expect(within(win).getByRole("button", { name: "Faz seç" })).toBeTruthy();
+    expect(within(win).getByRole("button", { name: "Aşama seç" })).toBeTruthy();
   });
 
   it("with no call to read ticks and to move, only the squares and the name are drawn: no control that does nothing", () => {
@@ -188,7 +188,7 @@ describe("the phase panel", () => {
     expect(document.querySelector("[data-phase=P1]")?.textContent).toBe("Görüşüldü");
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Sıradaki|hazır|Eksikle|Faz seç|sistem henüz/);
+    expect(document.body.textContent).not.toMatch(/Sıradaki|hazır|Eksikler|Aşama seç|henüz olmadı/);
   });
 
   it("a source that can tick but not move still draws only the squares", () => {

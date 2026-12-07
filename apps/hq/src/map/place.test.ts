@@ -247,9 +247,21 @@ describe("place", () => {
     expect(hole?.thing).toBe(-1);
   });
 
-  it("colours the areas with the six data tokens by pos", () => {
-    expect(placed.areas.map((a) => a.colour)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(place(brainOf(7, 1, () => 1)).areas.map((a) => a.colour)).toEqual([1, 2, 3, 4, 5, 6, 1]);
+  it("colours the areas with the six data tokens, by pos when they are the same size", () => {
+    // Six areas of the sample: each its own data colour, the largest first.
+    expect(placed.areas.map((a) => a.colour).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(place(brainOf(7, 1, () => 1)).areas.map((a) => a.colour)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("never gives two areas one data colour: the six largest take them, the rest are grey (M5)", () => {
+    // Nine areas, the area at index i holding i * 3 bilgi: the last six are the largest.
+    const nine = place(brainOf(9, 1, (i) => i * 3)).areas.map((a) => a.colour);
+    expect(nine).toEqual([7, 7, 7, 6, 5, 4, 3, 2, 1]);
+    const data = nine.filter((c) => c <= 6);
+    expect(new Set(data).size).toBe(data.length);
+    // At scale: 40 areas still use each data colour once.
+    const forty = place(brainOf(40, 1, (i) => i)).areas.map((a) => a.colour);
+    expect(forty.filter((c) => c <= 6).sort()).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it("keeps a very large Brain to a fixed number of dots", () => {
