@@ -310,12 +310,16 @@ function cardInRun(base: number, run: string): Found[] {
 //      into a card and a leftover.
 //   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
 //      joins the winner it overlaps, so no character any finder marked is left out.
-//   3. It runs again over the text with every value found blanked, until a pass finds nothing.
-//      A pass that still finds something after MAX_PASSES passes marks the whole text.
-// personal.py does the same steps in the same order. Its windows and distances count code
+//   3. Where a value it found touches a character that is not white space, blanking the value
+//      gives that character a boundary it did not have. So it runs again, with every value found
+//      blanked, over the text around those values, until a pass finds none that touches. If
+//      MAX_PASSES passes still find one, the whole text is one value.
+// The places it cuts at are only those where a value of some kind may end and another start:
+// each kind has its head (where it may begin) and its length, so a page of plain numbers stays
+// quick. personal.py does the same steps in the same order. Its windows and distances count code
 // points, so here they do too: the steps work on code point offsets and give UTF-16 ones back.
 
-/** Passes over one text before the whole text is marked. Each pass marks at least one value. */
+/** Passes over one text before the whole text is marked. */
 export const MAX_PASSES = 8;
 /** The longest e-mail address the touching search looks for (the longest a mail system takes). */
 const LONGEST = 254;
@@ -324,6 +328,9 @@ const NEAR = 48;
 const FAR = LONGEST + 2;
 /** An e-mail starts at most 64 characters before its @. */
 const LOCAL = 65;
+/** A later pass looks again only this far around each value of the pass before that touched a
+ * character that is not white space: only there did blanking give a value a new boundary. */
+const AROUND = 600;
 /** Values in a run of touching values, each whole on its own, taken in one pass. */
 const LONGEST_RUN = 8;
 /** What stands in a value's place for the next pass: not a letter, a digit or white space. */
@@ -337,8 +344,17 @@ const KIND_ORDER: Record<PiiKind, number> = {
   card: 5,
 };
 
-const isDigit = (c: string) => c >= "0" && c <= "9" && c.length === 1;
-const isCap = (c: string) => c >= "A" && c <= "Z" && c.length === 1;
+const isDigit = (c: string | undefined) =>
+  c !== undefined && c.length === 1 && c >= "0" && c <= "9";
+const isCap = (c: string | undefined) => c !== undefined && c.length === 1 && c >= "A" && c <= "Z";
+const isLineSpace = (c: string | undefined) =>
+  c !== undefined && c !== "\r" && c !== "\n" && isSpace(c);
+const isCardSep = (c: string | undefined) => c === "-" || isLineSpace(c);
+const isProvince = (a: string | undefined, b: string | undefined) =>
+  isDigit(a) && isDigit(b) && `${a}${b}` >= "01" && `${a}${b}` <= "81";
+/** Python's `[^\W_]`: a letter or a number, of any script. */
+const isAlnum = (c: string | undefined) => c !== undefined && ALNUM.test(c);
+const STARTS_A_CARD = "234569";
 
 /** A text seen by code points: each code point, and where each starts in UTF-16 units. */
 class Points {
@@ -377,94 +393,180 @@ class Points {
 function touching(t: Points): Found[] {
   const n = t.length;
   const chars = t.chars;
-  // Counts before each place (digits, capitals), the last @, white space and dot before each
-  // place, the first @ and white space at or after it, and where each run of digits starts.
-  const digits = new Int32Array(n + 1);
-  const caps = new Int32Array(n + 1);
+  const at = (i: number) => chars[i];
+  // The last @, white space and dot before each place, the first @ and white space at or after
+  // it, and the digits before each place.
   const lastAt = new Int32Array(n + 1).fill(-1);
   const lastWs = new Int32Array(n + 1).fill(-1);
   const lastDot = new Int32Array(n + 1).fill(-1);
-  const runStart = new Int32Array(n);
+  const digits = new Int32Array(n + 1);
   const space = new Uint8Array(n);
-  let ats = 0;
   for (let i = 0; i < n; i++) {
     const c = chars[i] as string;
-    const digit = isDigit(c);
     space[i] = isSpace(c) ? 1 : 0;
-    if (c === "@") ats++;
-    digits[i + 1] = (digits[i] as number) + (digit ? 1 : 0);
-    caps[i + 1] = (caps[i] as number) + (isCap(c) ? 1 : 0);
     lastAt[i + 1] = c === "@" ? i : (lastAt[i] as number);
     lastWs[i + 1] = space[i] === 1 ? i : (lastWs[i] as number);
     lastDot[i + 1] = c === "." ? i : (lastDot[i] as number);
-    runStart[i] =
-      digit && i > 0 && isDigit(chars[i - 1] as string) ? (runStart[i - 1] as number) : i;
+    digits[i + 1] = (digits[i] as number) + (isDigit(c) ? 1 : 0);
   }
-  if (ats === 0 && (digits[n] as number) < 4) return [];
+  const hasAt = (lastAt[n] as number) >= 0;
+  if (!hasAt && (digits[n] as number) < 4) return [];
   const nextAt = new Int32Array(n + 1).fill(n);
   const nextWs = new Int32Array(n + 1).fill(n);
   for (let i = n - 1; i >= 0; i--) {
     nextAt[i] = chars[i] === "@" ? i : (nextAt[i + 1] as number);
     nextWs[i] = space[i] === 1 ? i : (nextWs[i + 1] as number);
   }
-  const digitIn = (a: number, b: number) =>
-    (digits[Math.min(n, b)] as number) > (digits[Math.max(0, a)] as number);
-  const capIn = (a: number, b: number) =>
-    (caps[Math.min(n, b)] as number) > (caps[Math.max(0, a)] as number);
+  const digitsIn = (a: number, b: number) =>
+    (digits[Math.min(n, b)] as number) - (digits[Math.max(0, Math.min(n, a))] as number);
+  const isWs = (i: number) => space[i] === 1;
 
   /** An e-mail may end at p: a letter before p, an @ at most 254 before it with no white space
    * between, and a dot between the two. */
   const mailEnd = (p: number): boolean => {
     const left = chars[p - 1] as string;
-    const at = lastAt[p] as number;
-    const letter = (left.codePointAt(0) as number) > 0x7f || /^[A-Za-z]$/.test(left);
+    if (!hasAt || ((left.codePointAt(0) as number) <= 0x7f && !/^[A-Za-z]$/.test(left))) {
+      return false;
+    }
+    const a = lastAt[p] as number;
     return (
-      letter &&
-      at >= 0 &&
-      p - at <= LONGEST &&
-      (lastWs[p] as number) < at &&
-      (lastDot[p - 1] as number) > at
+      a >= 0 && a >= p - LONGEST && (lastWs[p] as number) < a && (lastDot[p - 1] as number) > a
     );
   };
   /** An e-mail may start at p: an @ after p, at most 64 on, with no white space between. */
   const mailStart = (p: number): boolean => {
-    const at = nextAt[p] as number;
-    return p < at && at < n && at - p < LOCAL && (nextWs[p] as number) > at;
+    if (!hasAt || chars[p] === "@") return false;
+    const a = nextAt[p] as number;
+    return a > p && a < n && a < p + LOCAL && (nextWs[p] as number) > a;
   };
-  /** A value may end at p. A value with its own start (not `cut`) that ends in a digit ends in a
-   * run of digits as long as the end of a value is: 1 to 7 (its last groups) or 10 to 19 (a value
-   * written whole), unless it may be an IBAN, which starts with two capitals. A value after a cut
-   * (the next in a run of values that touch) may start inside a run of digits. */
-  const leftOk = (p: number, cut: boolean): boolean => {
-    const left = chars[p - 1] as string;
-    if (isDigit(left)) {
-      const length = p - (runStart[p - 1] as number);
-      return cut || length <= 7 || (length >= 10 && length <= 19) || capIn(p - NEAR, p);
+  /** The end of the stretch from i of characters `ok` takes, at most `longest` on. */
+  const stretch = (i: number, longest: number, ok: (c: string) => boolean): number => {
+    let e = i;
+    while (e < Math.min(n, i + longest) && ok(chars[e] as string)) e++;
+    return e;
+  };
+  const phoneChar = (c: string) => isDigit(c) || ".()+-".includes(c) || isSpace(c);
+  const ibanChar = (c: string) => isDigit(c) || isCap(c) || isSpace(c);
+  const tcAt = (i: number): boolean => {
+    if (!"123456789".includes(at(i) ?? "x")) return false;
+    let whole = true;
+    for (let k = 1; k <= 10; k++) if (!isDigit(at(i + k))) whole = false;
+    if (whole) return true;
+    for (let k = 1; k <= 13; k++) {
+      const c = at(i + k);
+      if (k === 3 || k === 7 || k === 11 ? !isLineSpace(c) : !isDigit(c)) return false;
     }
-    if (isCap(left) && digitIn(p - NEAR, p)) return true;
-    return mailEnd(p);
+    return true;
   };
-  /** A value may start at p. */
+  const plateHeadAt = (i: number) =>
+    isProvince(at(i), at(i + 1)) && isLineSpace(at(i + 2)) && isCap(at(i + 3));
+  const ibanHeadAt = (i: number) =>
+    isCap(at(i)) && isCap(at(i + 1)) && isDigit(at(i + 2)) && isDigit(at(i + 3));
+  /** The phone pattern's start: (0 and an area digit, or +90, 0090 or 0, a separator or none,
+   * then ( or none and an area digit. */
+  const phoneHeadAt = (i: number): boolean => {
+    const area = (j: number) => "2345".includes(at(j) ?? "x");
+    if (at(i) === "(" && at(i + 1) === "0" && area(i + 2)) return true;
+    for (const lead of ["+90", "0090", "0"]) {
+      if (t.slice(i, Math.min(n, i + lead.length)) !== lead) continue;
+      const j = i + lead.length;
+      const tails = [j];
+      const sep = at(j);
+      if (sep !== undefined && (isLineSpace(sep) || sep === "." || sep === "-")) tails.push(j + 1);
+      for (const k of tails) if (area(k) || (at(k) === "(" && area(k + 1))) return true;
+    }
+    return false;
+  };
+  /** A card may start at p: 13 digits or more whole, or groups of 1 to 6 digits split by one
+   * separator holding 13 digits or more (the last group may run on into the next value). */
+  const cardAfter = (p: number): boolean => {
+    if (!STARTS_A_CARD.includes(at(p) ?? "x")) return false;
+    let end = p;
+    while (end < n && isDigit(at(end))) end++;
+    if (end - p >= 13) return true;
+    if (end - p > 6 || end >= n || !isCardSep(at(end))) return false;
+    const sep = at(end);
+    let total = end - p;
+    let groups = 1;
+    while (groups < MAX_GROUPS && end < n && at(end) === sep) {
+      const start = end + 1;
+      end = start;
+      while (end < n && isDigit(at(end))) end++;
+      if (end === start) return false;
+      total += Math.min(end - start, 6);
+      groups++;
+      if (total >= 13) return true;
+      if (end - start > 6) return false;
+    }
+    return false;
+  };
+  /** A value may start at p: the head of a value of some kind stands there (without the
+   * boundary before it, which the cut gives), or an e-mail may start there. */
   const rightOk = (p: number): boolean => {
-    const right = chars[p] as string;
-    return (
-      isDigit(right) ||
-      ((isCap(right) || right === "+" || right === "(") && digitIn(p, p + NEAR)) ||
-      mailStart(p)
-    );
+    if (cardAfter(p)) return true;
+    if ("0+(".includes(at(p) as string) && digitsIn(p, stretch(p, 20, phoneChar)) >= 10) {
+      return true;
+    }
+    return tcAt(p) || plateHeadAt(p) || ibanHeadAt(p) || mailStart(p);
   };
 
-  // The places to look at, between two characters that are not white space: `points`, where a
-  // value with its own start may end and another may start, and `cuts`, where the next value of
-  // a run may start.
-  const cuts = new Set<number>();
+  // Where a value with its own start may end: as far from its head as a value of its kind is
+  // long (personal.py, _HEADS and _card_ends).
+  const ends = new Uint8Array(n + 1);
+  const mark = (from: number, to: number) => {
+    for (let q = Math.max(0, from); q <= Math.min(n, to); q++) ends[q] = 1;
+  };
+  for (let s = 0; s < n; s++) {
+    const before = at(s - 1);
+    const free = !isAlnum(before) && before !== "+";
+    // A T.C. number that touches what follows.
+    if (free && tcAt(s)) {
+      const grouped = !isDigit(at(s + 3));
+      const end = s + (grouped ? 14 : 11);
+      if (end < n && !isWs(end)) mark(end, end);
+    }
+    if (free && phoneHeadAt(s)) {
+      const last = stretch(s, 20, phoneChar);
+      if (digitsIn(s, last) >= 10) mark(s + 11, last);
+    }
+    if (!isAlnum(before) && before !== "_" && plateHeadAt(s)) mark(s + 8, s + 10);
+    if (!isAlnum(before) && ibanHeadAt(s)) mark(s + 15, stretch(s, 43, ibanChar));
+    // A card: written whole, or the first group of a card in groups.
+    if (!isDigit(before) && STARTS_A_CARD.includes(at(s) ?? "x")) {
+      let end = s;
+      while (end < n && isDigit(at(end))) end++;
+      if (end - s >= 13) mark(s + 13, Math.min(s + 19, end));
+      if (end - s <= 6 && isCardSep(at(end)) && isDigit(at(end + 1))) {
+        const sep = at(end);
+        let total = end - s;
+        let next = end;
+        for (let k = 0; k < MAX_GROUPS - 1; k++) {
+          if (next >= n || at(next) !== sep) break;
+          const a = next + 1;
+          let b = a;
+          while (b < n && isDigit(at(b))) b++;
+          if (b === a) break;
+          mark(a + Math.max(1, 13 - total), a + Math.min(6, b - a, 19 - total));
+          total += b - a;
+          if (b - a > 6 || total >= 19) break;
+          next = b;
+        }
+      }
+    }
+  }
+
+  /** The next value of a run may start at p, after one that ends there. */
+  const cutOk = (p: number): boolean => {
+    const left = at(p - 1);
+    return !isWs(p - 1) && !isWs(p) && (isDigit(left) || isCap(left) || mailEnd(p)) && rightOk(p);
+  };
+
+  // The places to look at, between two characters that are not white space, where a value with
+  // its own start may end and another may start: where a head reaches, or an e-mail may end.
   const points: number[] = [];
   for (let p = 1; p < n; p++) {
-    if (space[p - 1] === 1 || space[p] === 1 || !rightOk(p)) continue;
-    if (leftOk(p, true)) {
-      cuts.add(p);
-      if (leftOk(p, false)) points.push(p);
-    }
+    if (isWs(p - 1) || isWs(p)) continue;
+    if ((ends[p] === 1 || mailEnd(p)) && rightOk(p)) points.push(p);
   }
   if (points.length === 0) return [];
 
@@ -504,7 +606,7 @@ function touching(t: Points): Found[] {
       found = null;
       const reach = mailStart(p) ? LONGEST : NEAR;
       for (let q = p + 1; q <= Math.min(n - 1, p + reach); q++) {
-        if (!cuts.has(q)) continue;
+        if (!cutOk(q)) continue;
         const first = whole(p, q);
         if (first === null) continue;
         const rest = runFrom(q, depth + 1);
@@ -587,6 +689,27 @@ function blanked(t: Points, spans: Found[]): string {
   return out + t.slice(at, t.length);
 }
 
+/** The stretches of text within AROUND of the spans, merged where they meet. */
+function around(spans: Found[], n: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (const s of [...spans].sort((a, b) => a.start - b.start)) {
+    const low = Math.max(0, s.start - AROUND);
+    const high = Math.min(n, s.end + AROUND);
+    const last = out[out.length - 1];
+    if (last !== undefined && low <= last[1]) last[1] = Math.max(last[1], high);
+    else out.push([low, high]);
+  }
+  return out;
+}
+
+/** The span touches a character that is not white space: blanking it gives that character a
+ * boundary it did not have, so the next pass may find more. */
+function touches(t: Points, s: Found): boolean {
+  const before = t.chars[s.start - 1];
+  const after = t.chars[s.end];
+  return (before !== undefined && !isSpace(before)) || (after !== undefined && !isSpace(after));
+}
+
 const FINDERS = [ibanSpans, tcSpans, phoneSpans, emailSpans, plateSpans, cardSpans];
 
 /**
@@ -608,20 +731,28 @@ export function findAllSpans(text: string): Found[] {
 export function findIdentifiers(text: string, limit = MAX_SPANS): Found[] {
   // Values that touch are found too: see "Values that touch" above.
   const first = new Points(text);
+  const n = first.length;
+  let found = onePass(first);
+  const spans: Found[] = [...found];
   let work = first;
-  const spans: Found[] = [];
-  let pass = 0;
-  for (; pass < MAX_PASSES; pass++) {
-    const found = onePass(work);
-    if (found.length === 0) break;
-    spans.push(...found);
+  let touched = found.filter((s) => touches(work, s));
+  for (let pass = 1; pass < MAX_PASSES && touched.length > 0; pass++) {
     work = new Points(blanked(work, found));
+    found = [];
+    for (const [low, high] of around(touched, n)) {
+      for (const s of onePass(new Points(work.slice(low, high)))) {
+        if ((low > 0 && s.start === 0) || (high < n && s.end === high - low)) continue;
+        found.push({ kind: s.kind, start: low + s.start, end: low + s.end });
+      }
+    }
+    spans.push(...found);
+    touched = found.filter((s) => touches(work, s));
   }
   let out = spans;
-  if (pass === MAX_PASSES && onePass(work).length > 0) {
+  if (touched.length > 0) {
     let lead = spans[0] as Found;
     for (const s of spans) if (s.start < lead.start) lead = s;
-    out = [{ kind: lead.kind, start: 0, end: first.length }];
+    out = [{ kind: lead.kind, start: 0, end: n }];
   }
   return out
     .sort((a, b) => a.start - b.start)
