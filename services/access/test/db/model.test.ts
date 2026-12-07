@@ -592,6 +592,7 @@ describe("a call that may have been billed", () => {
       throw Object.assign(new TypeError("fetch failed"), {
         cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:443"), {
           code: "ECONNREFUSED",
+          syscall: "connect",
         }),
       });
     }).ask(ask(taskId));

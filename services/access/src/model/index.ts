@@ -364,24 +364,35 @@ export function refusedByProvider(cause: unknown): boolean {
 
 /**
  * Codes of a connection that never opened: the name did not resolve, or the host refused or could not be reached
- * (Node's and undici's codes). No request left this process, so nothing was billed.
+ * (Node's and undici's codes). No request left this process, so nothing was billed. Node's codes count only from
+ * the connect phase (third review R2, finding 1): on an open socket Linux can also report EHOSTUNREACH or
+ * ENETUNREACH ("read EHOSTUNREACH"), after the request was sent.
  */
-const NEVER_CONNECTED_CODES = [
-  "ECONNREFUSED",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "ENETUNREACH",
-  "EHOSTUNREACH",
-  "UND_ERR_CONNECT_TIMEOUT",
-] as const;
-const NEVER_CONNECTED = new RegExp(`\\((${NEVER_CONNECTED_CODES.join("|")})\\)`);
+const CONNECT_CODES = ["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH"] as const;
+const LOOKUP_CODES = ["ENOTFOUND", "EAI_AGAIN"] as const;
+/** undici's own code, raised only while it connects. */
+const CONNECT_TIMEOUT = "UND_ERR_CONNECT_TIMEOUT";
+const NEVER_CONNECTED = new RegExp(
+  `\\bconnect (${CONNECT_CODES.join("|")})\\b|\\bgetaddrinfo (${LOOKUP_CODES.join("|")})\\b|\\(${CONNECT_TIMEOUT}\\)`,
+);
+
+/** Whether one error of a cause chain is a Node or undici code from before the connection opened. */
+function connectPhase(at: unknown): boolean {
+  const { code, syscall } = at as { code?: unknown; syscall?: unknown };
+  if (code === CONNECT_TIMEOUT) return true;
+  if (typeof code !== "string") return false;
+  if (syscall === "connect") return (CONNECT_CODES as readonly string[]).includes(code);
+  if (syscall === "getaddrinfo") return (LOOKUP_CODES as readonly string[]).includes(code);
+  return false;
+}
 
 /**
  * Second review R2, finding 5: whether a call failed before its connection opened, so the provider never saw it and
  * billed nothing (events.md, "Money", rule 4: "may have been billed" is a request that may have reached the
- * provider). Only an error with no status: by the codes under it (ProviderError.under in ./anthropic.ts, "... (CODE)"),
- * or the code of an error in its cause chain. A lost connection (ECONNRESET), a timeout or a Worker's "Network
- * connection lost." may have reached the provider and stay billed at the worst case.
+ * provider). Only an error with no status: by the causes under it (ProviderError.under in ./anthropic.ts,
+ * "Error: connect ECONNREFUSED ... (ECONNREFUSED)"), or an error in its cause chain whose syscall is connect or
+ * getaddrinfo. A lost connection (ECONNRESET, "read EHOSTUNREACH"), a timeout or a Worker's "Network connection
+ * lost." may have reached the provider and stay billed at the worst case.
  */
 export function neverConnected(cause: unknown): boolean {
   if (statusOf(cause) !== null) return false;
@@ -389,9 +400,7 @@ export function neverConnected(cause: unknown): boolean {
   if (typeof under === "string" && NEVER_CONNECTED.test(under)) return true;
   let at: unknown = cause;
   for (let depth = 0; depth < 4 && at !== null && at !== undefined; depth += 1) {
-    const code = (at as { code?: unknown }).code;
-    if (typeof code === "string" && (NEVER_CONNECTED_CODES as readonly string[]).includes(code))
-      return true;
+    if (connectPhase(at)) return true;
     at = (at as { cause?: unknown }).cause;
   }
   return false;

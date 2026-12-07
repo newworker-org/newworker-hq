@@ -321,12 +321,14 @@ describe("the real provider, against a fetch that stays in this process", () => 
       async () => {
         throw Object.assign(new TypeError("fetch failed"), { cause });
       };
-    const code = (message: string, c: string) => Object.assign(new Error(message), { code: c });
+    const code = (message: string, c: string) =>
+      Object.assign(new Error(message), { code: c, syscall: message.split(" ")[0] });
     for (const [c, message] of [
       ["ECONNREFUSED", "connect ECONNREFUSED 127.0.0.1:443"],
       ["ENOTFOUND", "getaddrinfo ENOTFOUND ornek.example"],
       ["EAI_AGAIN", "getaddrinfo EAI_AGAIN ornek.example"],
       ["EHOSTUNREACH", "connect EHOSTUNREACH 10.0.0.1:443"],
+      ["ENETUNREACH", "connect ENETUNREACH 10.0.0.1:443"],
     ] as const) {
       const provider = anthropicProvider({
         apiKey: "ornek-key",
@@ -338,6 +340,9 @@ describe("the real provider, against a fetch that stays in this process", () => 
     }
     for (const cause of [
       code("read ECONNRESET", "ECONNRESET"),
+      // Third review R2, 1: on an open socket the route can be lost after the request was sent.
+      code("read EHOSTUNREACH", "EHOSTUNREACH"),
+      code("write ENETUNREACH", "ENETUNREACH"),
       new Error("Network connection lost."),
       new Error("other side closed"),
     ]) {
@@ -350,6 +355,22 @@ describe("the real provider, against a fetch that stays in this process", () => 
       false,
     );
     expect(neverConnected(null)).toBe(false);
+    // The cause chain counts a Node code only from the connect phase; undici's connect timeout has no syscall.
+    const chain = (inner: object) =>
+      Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("x"), inner) });
+    expect(neverConnected(chain({ code: "EHOSTUNREACH", syscall: "read" }))).toBe(false);
+    expect(neverConnected(chain({ code: "ENETUNREACH", syscall: "write" }))).toBe(false);
+    expect(neverConnected(chain({ code: "EHOSTUNREACH" }))).toBe(false);
+    expect(neverConnected(chain({ code: "EHOSTUNREACH", syscall: "connect" }))).toBe(true);
+    expect(neverConnected(chain({ code: "ENOTFOUND", syscall: "getaddrinfo" }))).toBe(true);
+    expect(neverConnected(chain({ code: "ENOTFOUND", syscall: "connect" }))).toBe(false);
+    expect(neverConnected(chain({ code: "UND_ERR_CONNECT_TIMEOUT" }))).toBe(true);
+    expect(neverConnected({ status: null, under: "Error: read ENETUNREACH (ENETUNREACH)" })).toBe(
+      false,
+    );
+    expect(
+      neverConnected({ status: null, under: "Error: connect ETIMEDOUT (UND_ERR_CONNECT_TIMEOUT)" }),
+    ).toBe(true);
   });
 
   it("an error page from a gateway keeps its status, but has no provider error type", async () => {
