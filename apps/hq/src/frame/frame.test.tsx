@@ -257,6 +257,27 @@ describe("the picker", () => {
     expect(screen.getByText("Görüşüldü")).toBeTruthy();
   });
 
+  it("boşluk beside a Brain is its open questions (holes), never its gap claims", async () => {
+    const { user } = open("/", {
+      ...replies,
+      "GET /api/brains": [
+        200,
+        {
+          brains: [
+            ...sample.brains.filter((b) => b.id !== pub.id && b.id !== cust.id),
+            { ...pub, gaps: 2, holes: 7 },
+            { ...cust, gaps: 4, holes: 0 },
+          ],
+        },
+      ],
+    });
+    await headingIs("Örnek Şirket");
+    await user.click(trigger());
+    await screen.findByRole("combobox", { name: "Beyin ara" });
+    expect(names().find((n) => n.startsWith("Örnek Kimya"))).toBe("Örnek Kimya7 boşluk");
+    expect(names().find((n) => n.startsWith("Örnek Tekstil"))).toBe("Örnek Tekstil");
+  });
+
   it("types to narrow the list, folding Turkish letters", async () => {
     const { user } = open("/", replies);
     await headingIs("Örnek Şirket");
