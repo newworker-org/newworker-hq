@@ -467,7 +467,11 @@ describe("the states of the head", () => {
   });
 
   it("a feed that cannot be reached at the first ask is unknown: no blink, and it says so", async () => {
-    const { "GET /api/live": _a, "GET /api/live?after=0": _b, ...rest } = withApi({
+    const {
+      "GET /api/live": _a,
+      "GET /api/live?after=0": _b,
+      ...rest
+    } = withApi({
       [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
       [CLASH]: [200, page([])],
       [APPROVE]: [200, page([])],
