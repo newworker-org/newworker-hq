@@ -456,8 +456,11 @@ function scopeSql(at: ScopeKey): ScopeSql {
       where: "rr.removed_at is null and gth.type_key = $2 and gth.merged_into is null",
       fullJoins: SECTION_JOIN,
       person: "(ath.kind = 'role' or gth.kind = 'role' or sc.sensitivity_floor >= 3)",
-      grp: "case when {person} then '~people' else gth.id::text end",
-      label: "case when {person} then 'İnsanlar' else gth.name end",
+      // A label thing above the fact's own level gives its name to no one (review B6B-2, finding 1): the edition's level
+      // follows its facts only (report_level), so the row goes to "~other" under the neutral label.
+      grp: "case when {person} then '~people' when gth.sensitivity > c.sensitivity then '~other' else gth.id::text end",
+      label:
+        "case when {person} then 'İnsanlar' when gth.sensitivity > c.sensitivity then 'Diğer' else gth.name end",
       level: "greatest(c.sensitivity, gth.sensitivity)",
     };
   }
@@ -501,8 +504,9 @@ function groupSampleFrom(): { from: string; s: ScopeSql } {
       where: "rr.removed_at is null",
       fullJoins: "",
       person: "(th.akind = 'role' or th.gkind = 'role' or sc.sensitivity_floor >= 3)",
-      grp: "case when {person} then '~people' else th.gid::text end",
-      label: "case when {person} then 'İnsanlar' else th.gname end",
+      grp: "case when {person} then '~people' when th.gsens > c.sensitivity then '~other' else th.gid::text end",
+      label:
+        "case when {person} then 'İnsanlar' when th.gsens > c.sensitivity then 'Diğer' else th.gname end",
       level: "greatest(c.sensitivity, th.gsens)",
     },
   };

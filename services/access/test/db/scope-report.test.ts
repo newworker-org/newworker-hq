@@ -46,7 +46,8 @@ const dataOf = (request: ModelRequest) => {
   const m = /=== DATA (\w+) ===\n([\s\S]*?)\n=== END DATA \1 ===/.exec(text);
   return { text, body: m?.[2] ?? "" };
 };
-const mode = { invented: false, reduce: 4, number: false };
+// echo: the reduce's first sentence names the first group's label, as a real model may.
+const mode = { invented: false, reduce: 4, number: false, echo: false };
 fake.script = (request) => {
   const { text, body } = dataOf(request);
   if (text.startsWith("STEP group")) {
@@ -67,7 +68,9 @@ fake.script = (request) => {
       text:
         mode.number && i === 0
           ? "Örnek tutar 9.999 TL."
-          : `Örnek rapor cümlesi ${["bir", "iki", "üç", "dört", "beş", "altı"][i]}.`,
+          : mode.echo && i === 0
+            ? `Örnek konu ${/^GROUP (.*)$/m.exec(body)?.[1] ?? ""}.`
+            : `Örnek rapor cümlesi ${["bir", "iki", "üç", "dört", "beş", "altı"][i]}.`,
       refs: [mode.invented ? "F99999" : (refs[i % refs.length] as string)],
     })),
     next: [{ text: "Örnek adım.", refs: [refs[0] as string] }],
@@ -386,7 +389,7 @@ describe("the three scopes", () => {
     expect(r?.body.gaps).toEqual([]);
   }, 20_000);
 
-  it("a group's label thing counts in the level: a level 3 target holds its merged facts back in a held Brain and states 3 off hold", async () => {
+  it("a group's label thing counts in the level: a level 3 target holds its merged facts back in a held Brain, states 3 off hold, and gives its name to no request or saved text", async () => {
     const typed = async (hold: boolean) => {
       const b = await newBrain({ hold });
       await owner(
@@ -429,9 +432,37 @@ describe("the three scopes", () => {
     );
     expect(rows).toHaveLength(4);
     expect(rows.every((r) => r.sensitivity === 3)).toBe(true);
+    // The edition is stored at its facts' level (report_level), below the target's 3, so the target's name reaches no
+    // request and no saved text: its rows go under the neutral label (review B6B-2, finding 1).
+    expect(rows.every((r) => r.grp === "~other" && r.label === "Diğer")).toBe(true);
     sent = fake.sent.length;
-    expect((await run(await queue(open, "group", "ornek_tur", 1))).state).toBe("done");
+    mode.echo = true;
+    try {
+      expect((await run(await queue(open, "group", "ornek_tur", 1))).state).toBe("done");
+    } finally {
+      mode.echo = false;
+    }
     expect(fake.sent.length).toBeGreaterThan(sent);
+    expect(sentTexts().slice(sent).join("\n")).not.toContain("ÖRNEK-HEDEF-GIZLI");
+    const [stored] = await owner<{ sensitivity: number; body: unknown }>(
+      "select sensitivity::int as sensitivity, body from report where brain_id = $1 and scope = 'group'",
+      [open],
+    );
+    expect(stored?.sensitivity).toBeLessThanOrEqual(2);
+    // The echo reached the saved text (so the check below can fail), and the name did not.
+    expect(JSON.stringify(stored?.body)).toContain("Örnek konu Diğer.");
+    expect(JSON.stringify(stored?.body)).not.toContain("ÖRNEK-HEDEF-GIZLI");
+    // A target at its facts' level still gives its name.
+    await owner(
+      "update thing set sensitivity_stated = 2 where type_key = 'ornek_tur' and brain_id = $1",
+      [open],
+    );
+    const named = await data.reports.sample(
+      open,
+      { scope: "group", key: "ornek_tur" },
+      { perGroup: config.factsPerGroup, groups: config.groups },
+    );
+    expect(named.every((r) => r.label === "ÖRNEK-HEDEF-GIZLI" && r.sensitivity === 2)).toBe(true);
   }, 20_000);
 
   it("off hold, a call that carries a level 3 fact states 3", async () => {
