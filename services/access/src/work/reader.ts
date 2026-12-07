@@ -563,10 +563,6 @@ const readerRun: Handler = async (task: LoopTask, card: LoopCard, tools: Tools) 
         await refuse(checked.why, fact.quote);
         continue;
       }
-      if (isFileName(name, rec.title)) {
-        await refuse("thing_is_file_name", name);
-        continue;
-      }
       if (!nameIsInText(name, checked.passage, rec.title)) {
         await refuse("thing_not_in_text", name);
         continue;
@@ -746,19 +742,6 @@ export const reader: Handler & { giveUp: GiveUp } = Object.assign(readerRun, {
  * quotes are still matched letter for letter. The title is the source's own subject; a made-up
  * label is in none of the three.
  */
-/** A thing named like the file it was read from ("Fatura 1" from "Fatura 1.pdf") is the file, not a thing. */
-export function isFileName(name: string, title: string): boolean {
-  const bare = (t: string) =>
-    t
-      .normalize("NFC")
-      .replace(/\.[A-Za-z0-9]{2,5}$/, "")
-      .replace(/[\s_-]+/g, " ")
-      .trim()
-      .toLocaleLowerCase("tr");
-  const a = bare(name);
-  return a !== "" && a === bare(title);
-}
-
 export function nameIsInText(name: string, passage: PassageRow, title = ""): boolean {
   const same = (text: string) => normal(text).text.replace(/ı/g, "i");
   const folded = same(name);
