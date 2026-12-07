@@ -21,6 +21,12 @@ export type FileForLevel = {
   title: string;
   path: string | null;
   docKind: string | null;
+  /**
+   * The file came in before cutAfter (record.fetched_at), so its passages may have been cut, and their personal
+   * data marked, before the finders were fixed (7 Dec 2026). Its marks are not trusted: it stays 3 and unsorted.
+   * A passage is never cut before its record was made, so a file made after cutAfter was cut by the new finders.
+   */
+  cutBefore: boolean;
   /** The Brain holds level 3 text back (brain.hold_level3): no call is made. */
   held: boolean;
   passages: number;
@@ -41,6 +47,7 @@ export async function readForLevel(
   brainId: string,
   recordId: string,
   firstChars: number,
+  cutAfter: string,
 ): Promise<FileForLevel | null> {
   return inBrain(tx, brainId, async () => {
     const rec = await tx.query<{
@@ -48,12 +55,13 @@ export async function readForLevel(
       path: string | null;
       doc_kind: string | null;
       held: boolean;
+      cut_before: boolean;
     }>(
-      `select r.title, r.path, r.doc_kind, b.hold_level3 as held
+      `select r.title, r.path, r.doc_kind, b.hold_level3 as held, r.fetched_at < $3::timestamptz as cut_before
          from record r join brain b on b.id = r.brain_id
         where r.brain_id = $1 and r.id = $2 and r.origin = 'upload'
           and r.sorted_by is null and r.removed_at is null`,
-      [brainId, recordId],
+      [brainId, recordId, cutAfter],
     );
     const row = rec[0];
     if (!row) return null;
@@ -81,6 +89,7 @@ export async function readForLevel(
       path: row.path,
       docKind: row.doc_kind,
       held: row.held,
+      cutBefore: row.cut_before,
       passages,
       piiPassages: counts[0]?.pii ?? 0,
       firstText: joined.slice(0, firstChars),

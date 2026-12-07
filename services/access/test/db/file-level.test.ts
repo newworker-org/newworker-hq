@@ -63,13 +63,19 @@ type Part = { body: string; pii?: boolean; person?: boolean };
 async function newFile(
   brain: string,
   parts: Part[],
-  o: { title?: string; path?: string | null; sortedBy?: string | null } = {},
+  o: { title?: string; path?: string | null; sortedBy?: string | null; fetchedAt?: string } = {},
 ) {
   const rec = (
     await owner<{ id: string }>(
-      `insert into record (brain_id, kind, origin, title, path, state, sensitivity, sorted_by)
-       values ($1, 'file', 'upload', $2, $3, 'read', 3, $4) returning id::text`,
-      [brain, o.title ?? "Örnek fiyat listesi.pdf", o.path ?? "Satış", o.sortedBy ?? null],
+      `insert into record (brain_id, kind, origin, title, path, state, sensitivity, sorted_by, fetched_at)
+       values ($1, 'file', 'upload', $2, $3, 'read', 3, $4, coalesce($5::timestamptz, now())) returning id::text`,
+      [
+        brain,
+        o.title ?? "Örnek fiyat listesi.pdf",
+        o.path ?? "Satış",
+        o.sortedBy ?? null,
+        o.fetchedAt ?? null,
+      ],
     )
   )[0]?.id as string;
   const out: { passage: string; claim: string }[] = [];
@@ -304,14 +310,18 @@ describe("a dropped file's level (SL1a)", () => {
       brain,
       Array.from({ length: 41 }, (_, i) => ({ body: `Örnek satır ${i}. [level 2 0.95]` })),
     );
-    expect(await data.fileLevel.read(brain, many.rec, max)).toMatchObject({ whole: false });
+    expect(
+      await data.fileLevel.read(brain, many.rec, max, config.fileLevel.cutAfter),
+    ).toMatchObject({ whole: false });
     await run(brain, many.rec);
     expect(levelCalls()).toEqual([]);
     expect(await recordOf(many.rec)).toMatchObject({ sensitivity: 3, sorted_by: "rule" });
 
     // One passage longer than first_chars on its own: long.
     const one = await newFile(brain, [{ body: `Örnek. [level 2 0.95] ${"y".repeat(max)}` }]);
-    expect(await data.fileLevel.read(brain, one.rec, max)).toMatchObject({ whole: false });
+    expect(await data.fileLevel.read(brain, one.rec, max, config.fileLevel.cutAfter)).toMatchObject(
+      { whole: false },
+    );
 
     // At the limit: a text of exactly first_chars, joined, is whole and goes to the model.
     const head = "Örnek fiyat. [level 2 0.9]";
@@ -319,7 +329,7 @@ describe("a dropped file's level (SL1a)", () => {
       { body: head },
       { body: "z".repeat(max - head.length - 2) },
     ]);
-    const read = await data.fileLevel.read(brain, fits.rec, max);
+    const read = await data.fileLevel.read(brain, fits.rec, max, config.fileLevel.cutAfter);
     expect(read).toMatchObject({ whole: true });
     expect(read?.firstText.length).toBe(max);
     await run(brain, fits.rec);
@@ -408,6 +418,28 @@ describe("a dropped file's level (SL1a)", () => {
     expect(await levelSteps(id)).toMatchObject([
       { state: "skipped", error: "kept 3: the reply was not in the fixed form" },
     ]);
+  });
+
+  it("a file that came in before the finder fixes stays 3 and unsorted, with no call", async () => {
+    const brain = await newBrain();
+    const cut = Date.parse(config.fileLevel.cutAfter);
+    const old = await newFile(brain, [{ body: "Örnek fiyat. [level 2 0.95]" }], {
+      fetchedAt: new Date(cut - 1000).toISOString(),
+    });
+    const { id } = await run(brain, old.rec);
+    expect(levelCalls()).toEqual([]);
+    expect(await recordOf(old.rec)).toEqual({ sensitivity: 3, sorted_by: null, sort_conf: null });
+    expect(await levelSteps(id)).toMatchObject([
+      { state: "ok", error: "kept 3: cut before the finders" },
+    ]);
+    expect(await level2Read(brain, old.rec)).toEqual({ facts: [], seen: [] });
+    // At the limit: a file that came in at cut_after itself was cut by the new finders and goes to the model.
+    const fresh = await newFile(brain, [{ body: "Örnek fiyat. [level 2 0.95]" }], {
+      fetchedAt: new Date(cut).toISOString(),
+    });
+    await run(brain, fresh.rec);
+    expect(levelCalls()).toHaveLength(1);
+    expect(await recordOf(fresh.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
   });
 
   it("a reply of level 4 leaves the file at 3 and unsorted: the model never sets 4", async () => {
@@ -503,7 +535,12 @@ describe("a dropped file's level (SL1a)", () => {
     );
     await owner("analyze passage");
 
-    const file = await data.fileLevel.read(brain, rec, config.fileLevel.firstChars);
+    const file = await data.fileLevel.read(
+      brain,
+      rec,
+      config.fileLevel.firstChars,
+      config.fileLevel.cutAfter,
+    );
     expect(file).toMatchObject({ passages: 20000, piiPassages: 200, held: false, whole: false });
     expect(file?.firstText.length).toBeLessThanOrEqual(config.fileLevel.firstChars);
 

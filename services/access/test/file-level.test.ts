@@ -119,7 +119,13 @@ describe("the file's level", () => {
     await levelFile(
       {
         fileLevel: {
-          read: async () => ({ ...plain, path: "Personel", held: false, firstText: "Örnek" }),
+          read: async () => ({
+            ...plain,
+            path: "Personel",
+            held: false,
+            cutBefore: false,
+            firstText: "Örnek",
+          }),
           write: async (...a: unknown[]) => {
             written.push(a);
             return true;

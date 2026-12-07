@@ -1456,8 +1456,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
     // ---------- a dropped file's level (src/data/file-level.ts; task SL1a) ----------
     fileLevel: {
       /** The file, when it is an upload nobody has sorted: its name, path, kind, counts and first page. */
-      read: (brainId: string, recordId: string, firstChars: number) =>
-        work(pool, (tx) => readForLevel(tx, brainId, recordId, firstChars)),
+      read: (brainId: string, recordId: string, firstChars: number, cutAfter: string) =>
+        work(pool, (tx) => readForLevel(tx, brainId, recordId, firstChars, cutAfter)),
       /** One piece of work under the record's lock, run again whole on 40P01 or 40001. True: a row changed. */
       write: (
         brainId: string,

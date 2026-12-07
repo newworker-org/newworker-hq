@@ -35,3 +35,7 @@ file_level:
                  payroll, resume, employee, salary, medical, health, hr]
   first_chars: 4000     # the most characters of text sent to the model; a longer file stays 3 with no call
   sure_min: 0.7         # the model's level is kept only at or above this
+  # A file that came in (record.fetched_at) before this time stays 3 and unsorted, with no call: its passages may
+  # have been cut, and their personal data marked, before the finder fixes of 7 Dec 2026 (H1d, SW4, SW4b). This is
+  # the merge of the last of them (PR 202); set it to the deploy time if that came later.
+  cut_after: "2026-12-07T20:55:23Z"

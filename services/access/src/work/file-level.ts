@@ -144,7 +144,12 @@ export async function levelFile(
     input.stepsBefore.some((s) => s.verb === LEVEL_VERB && s.state === "ok" && s.target === target)
   )
     return;
-  const file = await data.fileLevel.read(input.brainId, input.recordId, rules.firstChars);
+  const file = await data.fileLevel.read(
+    input.brainId,
+    input.recordId,
+    rules.firstChars,
+    rules.cutAfter,
+  );
   if (!file) return;
   const note = (state: "ok" | "skipped", error: string, reason?: "held_back") =>
     tools.step({
@@ -159,6 +164,11 @@ export async function levelFile(
   const rule = ruleKeeps(file, rules);
   let reply: FileLevelReply | null = null;
   if (!rule) {
+    if (file.cutBefore) {
+      // Its marks of personal data may be from the finders before their fixes: not asked, not sorted.
+      await note("ok", "kept 3: cut before the finders");
+      return;
+    }
     if (file.held) {
       await note("skipped", "kept 3: the Brain holds level 3 text back, no call", "held_back");
       return;
