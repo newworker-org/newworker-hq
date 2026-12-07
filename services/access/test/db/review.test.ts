@@ -482,7 +482,7 @@ describe("one edition", () => {
     )[0]?.id as string;
     const r = await run(odd);
     expect(r.state).toBe("failed");
-    expect(JSON.stringify(r)).toContain("B6 builds this scope");
+    expect(JSON.stringify(r)).toContain("the task names no key");
     // The drop of Brain A named by a task of Brain C: the seal hides it, nothing is written in either.
     const across = (
       await owner<{ id: string }>(

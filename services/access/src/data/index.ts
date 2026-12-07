@@ -502,13 +502,42 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const v = view ?? (await askedAsOf(tx, brain.id));
           return reports.reportById(tx, brain.id, id, v);
         }),
-      ask: (slug: string, input: Omit<Parameters<typeof reports.askReport>[2], "tries">) =>
+      ask: (slug: string, input: Parameters<typeof reports.askReport>[2]) =>
         workAgain(pool, (tx) => reports.askReport(tx, slug, input)),
       groups: (slug: string) =>
         work(pool, async (tx) => {
           const brain = await reports.brainOfSlug(tx, slug);
           return brain ? reports.groupsOf(tx, brain.id) : null;
         }),
+      // ---- B6B: what the reporter reads and writes for the scopes brain, group and thing ----
+      scopeState: (brainId: string, at: reports.ScopeKey, taskId: string | null = null) =>
+        work(pool, (tx) => reports.scopeState(tx, brainId, at, taskId)),
+      sample: (
+        brainId: string,
+        at: reports.ScopeKey,
+        limits: { perGroup: number; groups: number },
+      ) => work(pool, (tx) => reports.scopeSample(tx, brainId, at, limits)),
+      changed: (
+        brainId: string,
+        at: reports.ScopeKey,
+        since: Date,
+        limits: { limit: number; perRecord: number; chars: number },
+      ) => work(pool, (tx) => reports.scopeChanged(tx, brainId, at, since, limits)),
+      gaps: (brainId: string, at: reports.ScopeKey, limits: { limit: number; chars: number }) =>
+        work(pool, (tx) => reports.scopeGaps(tx, brainId, at, limits)),
+      write: (brainId: string, edition: reports.ScopeEdition) =>
+        workAgain(pool, (tx) => reports.writeScopeEdition(tx, brainId, edition)),
+      round: (brainId: string, limit: number, autoLimit: number) =>
+        work(pool, (tx) => reports.roundScopes(tx, brainId, limit, autoLimit)),
+      newSince: (brainId: string, at: reports.ScopeKey, since: Date, limit: number) =>
+        work(pool, (tx) => reports.newSince(tx, brainId, at, since, limit)),
+      dedupeTaken: (dedupe: string) => work(pool, (tx) => reports.dedupeTaken(tx, dedupe)),
+      release: (brainId: string, taskId: string) =>
+        work(pool, (tx) => reports.releaseTry(tx, brainId, taskId)),
+      monthRoom: (month: MonthWindow, lockWaitMs: number) =>
+        workAgain(pool, (tx) => reports.monthRoom(tx, month, lockWaitMs)),
+      queue: (brainId: string, input: Parameters<typeof reports.queueReport>[2]) =>
+        workAgain(pool, (tx) => reports.queueReport(tx, brainId, input)),
     },
 
     // ---------- Phases (migration 0019; B1c) ----------

@@ -18,7 +18,10 @@ export type ScopeKey = { scope: ReportScope; key: string };
 
 /** The worker that writes a report. */
 export const REPORTER = "reporter";
-/** Task tries for one edition number (config/reports.yaml `tries_per_edition`, which B6B adds). */
+/**
+ * Task tries for one edition number a person's ask has. Kept here, not in config/reports.yaml: POST reports runs on a
+ * Worker too, which cannot read the config file (B6B review 6 dropped the unused key).
+ */
 export const TRIES_PER_EDITION = 3;
 /**
  * Only a try that ended `failed` uses one up. A try that ended `done` without writing the edition (no facts yet, the
@@ -396,4 +399,525 @@ export async function groupsOf(tx: Tx, brainId: string): Promise<GroupLine[]> {
     .filter((g) => g.things > 0)
     .sort((a, b) => b.claims - a.claims || b.things - a.things || a.key.localeCompare(b.key))
     .slice(0, GROUPS_LIMIT);
+}
+
+// =====================================================================================================
+// B6B: what the reporter reads and writes for the scopes brain, group and thing.
+// =====================================================================================================
+
+/** The kinds of fact that are not facts: our own thinking (guess, idea) and the gaps, which have their own list. */
+const NOT_FACTS = "('gap', 'guess', 'idea')";
+/**
+ * The level a fact may have to be read for a report: 4, or 2 when the Brain holds level 3 back. `level` is the row's
+ * level as the scope sends it (scopeSql): in a group, also the level of the thing whose name is its label.
+ */
+const levelOk = (level: string): string =>
+  `${level} <= (select case when hb.hold_level3 then 2 else 4 end from brain hb where hb.id = $1)`;
+
+type ScopeSql = {
+  /** Extra parameters after $1 (the Brain): the scope's key, when it has one. */
+  args: unknown[];
+  /** The facts of the scope: joins and where, for `claim c`. */
+  joins: string;
+  where: string;
+  /** More joins for the group and the label (and the person test). */
+  fullJoins: string;
+  person: string;
+  grp: string;
+  label: string;
+  /** The row's level: the fact's, and in a group also the label thing's (a merge target is never below what it holds). */
+  level: string;
+};
+
+const RECORD_JOIN = "left join record rr on rr.id = c.record_id and rr.brain_id = c.brain_id";
+const SECTION_JOIN =
+  "join section sc on sc.brain_kind = (select kind from brain where id = $1) and sc.code = c.section_code";
+
+/** The SQL pieces of a scope. Only text of ours and parameter numbers go in. */
+function scopeSql(at: ScopeKey): ScopeSql {
+  if (at.scope === "brain") {
+    return {
+      args: [],
+      joins: RECORD_JOIN,
+      where: "rr.removed_at is null",
+      fullJoins: `${SECTION_JOIN} left join thing ath on ath.id = c.about_id and ath.brain_id = c.brain_id`,
+      person: "(coalesce(ath.kind = 'role', false) or sc.sensitivity_floor >= 3)",
+      grp: "case when {person} then '~people' else c.section_code end",
+      label: "case when {person} then 'İnsanlar' else sc.name end",
+      level: "c.sensitivity",
+    };
+  }
+  if (at.scope === "group") {
+    return {
+      args: [at.key],
+      joins: `${RECORD_JOIN}
+              join thing ath on ath.id = c.about_id and ath.brain_id = c.brain_id
+              join thing gth on gth.id = coalesce(ath.merged_into, ath.id) and gth.brain_id = c.brain_id`,
+      where: "rr.removed_at is null and gth.type_key = $2 and gth.merged_into is null",
+      fullJoins: SECTION_JOIN,
+      person: "(ath.kind = 'role' or gth.kind = 'role' or sc.sensitivity_floor >= 3)",
+      // A label thing above the fact's own level gives its name to no one (review B6B-2, finding 1): the edition's level
+      // follows its facts only (report_level), so the row goes to "~other" under the neutral label.
+      grp: "case when {person} then '~people' when gth.sensitivity > c.sensitivity then '~other' else gth.id::text end",
+      label:
+        "case when {person} then 'İnsanlar' when gth.sensitivity > c.sensitivity then 'Diğer' else gth.name end",
+      level: "greatest(c.sensitivity, gth.sensitivity)",
+    };
+  }
+  return {
+    args: [at.key],
+    joins: RECORD_JOIN,
+    where: `rr.removed_at is null and (
+              c.about_id = any(array(select x.id from thing x where x.brain_id = $1 and (x.id = $2::uuid or x.merged_into = $2::uuid)))
+              or (c.kind = 'relation' and c.to_id = $2::uuid))`,
+    fullJoins: "",
+    person: "false",
+    grp: "c.kind",
+    label: "null::text",
+    level: "c.sensitivity",
+  };
+}
+const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
+
+/**
+ * The group's facts for the sample, read from the other end (review B6B, finding 4): first the type's things by
+ * `type_key` (thing_type_key), with the things merged into them (thing_merged_into), then each one's live facts
+ * through claim_about_live. The same rows as scopeSql's group, with the same group, label, person test and level.
+ * `offset 0` keeps each part a part: the seal hides the row counts from the planner, and with them flattened it walked
+ * every fact of the Brain against every thing (2.8 s for 20,000 facts in one type).
+ */
+function groupSampleFrom(): { from: string; s: ScopeSql } {
+  const things = (head: string, merged: boolean) => `
+      select g.id as gid, g.name as gname, g.kind as gkind, g.sensitivity as gsens, ${head}
+        from thing g ${merged ? "join thing a on a.brain_id = g.brain_id and a.merged_into = g.id" : ""}
+       where g.brain_id = $1 and g.type_key = $2 and g.merged_into is null`;
+  return {
+    from: `(${things("g.id as aid, g.kind as akind", false)}
+             union all ${things("a.id as aid, a.kind as akind", true)}
+             offset 0) th
+           cross join lateral (
+             select c0.* from claim c0 where c0.brain_id = $1 and c0.about_id = th.aid and c0.state = 'live' offset 0) c
+           ${RECORD_JOIN} ${SECTION_JOIN}`,
+    s: {
+      args: [],
+      joins: "",
+      where: "rr.removed_at is null",
+      fullJoins: "",
+      person: "(th.akind = 'role' or th.gkind = 'role' or sc.sensitivity_floor >= 3)",
+      grp: "case when {person} then '~people' when th.gsens > c.sensitivity then '~other' else th.gid::text end",
+      label:
+        "case when {person} then 'İnsanlar' when th.gsens > c.sensitivity then 'Diğer' else th.gname end",
+      level: "greatest(c.sensitivity, th.gsens)",
+    },
+  };
+}
+
+export type ScopeState = {
+  /** The scope still exists (a thing not merged, a type still allowed). */
+  exists: boolean;
+  /** The newest edition number that is not a room edition (0: none). */
+  newest: number;
+  /** When that edition was written (null: none yet). */
+  previousAt: Date | null;
+  hold: boolean;
+  archived: boolean;
+  /** The handover of `taskId` when that task already wrote an edition (it was taken again): kept as it is. */
+  mine: string | null;
+};
+
+const TOP_VIEW: AskerView = { level: 4, sections: [] };
+
+/** What a reporter task needs to know before it asks anything. */
+export async function scopeState(
+  tx: Tx,
+  brainId: string,
+  at: ScopeKey,
+  taskId: string | null = null,
+): Promise<ScopeState> {
+  const found = await scopeOf(tx, brainId, at.scope, at.key, TOP_VIEW);
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{
+      newest: number;
+      previous_at: Date | null;
+      hold: boolean;
+      archived: boolean;
+      mine: string | null;
+    }>(
+      `select coalesce((select max(r.edition) from report r
+                         where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room), 0)::int as newest,
+              (select r.written_at from report r
+                where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room
+                order by r.edition desc limit 1) as previous_at,
+              b.hold_level3 as hold, (b.state = 'archived') as archived,
+              (select t.handover from task t
+                where t.id = $4::uuid and t.brain_id = $1 and t.handover like 'edition % written%') as mine
+         from brain b where b.id = $1`,
+      [brainId, at.scope, at.key, taskId],
+    ),
+  );
+  const row = rows[0];
+  return {
+    exists: typeof found === "object",
+    newest: row?.newest ?? 0,
+    previousAt: row?.previous_at ?? null,
+    hold: row?.hold ?? false,
+    archived: row?.archived ?? false,
+    mine: row?.mine ?? null,
+  };
+}
+
+export type SampleRow = {
+  id: string;
+  record_id: string | null;
+  grp: string;
+  label: string | null;
+  body: string;
+  sensitivity: number;
+};
+
+/**
+ * The scope's facts as a sample, in one statement: the facts of the scope grouped (the area, the thing, the kind), the
+ * groups past `groups` joined into "~other", the facts about people in "~people", and at most `perGroup` facts of each
+ * group, confirmed first, then checked, then newest. At most `groups * perGroup` rows whatever the size of the Brain.
+ */
+export async function scopeSample(
+  tx: Tx,
+  brainId: string,
+  at: ScopeKey,
+  limits: { perGroup: number; groups: number },
+): Promise<SampleRow[]> {
+  const scope = scopeSql(at);
+  const group = at.scope === "group" ? groupSampleFrom() : null;
+  const s = group?.s ?? scope;
+  const from = group?.from ?? `claim c ${s.joins} ${s.fullJoins}`;
+  const k = 1 + scope.args.length;
+  const perGroup = `$${k + 1}`;
+  const groups = `$${k + 2}`;
+  // The groups are ranked with windows over the facts, not by joining a table of counts back to them: with the
+  // seal's row counts hidden that join was a nested loop of every fact against every group.
+  const sql = `
+    with base as (
+      select c.id, c.record_id, c.body, ${s.level} as sensitivity, c.created_at, c.trust,
+             ${fill(s.grp, s)} as grp, ${fill(s.label, s)} as label
+        from ${from}
+       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
+         and ${levelOk(s.level)} and ${s.where}),
+    counted as (select b.*, count(*) over (partition by b.grp) as n from base b),
+    ranked as (
+      select x.*, dense_rank() over (order by (x.grp = '~people'), x.n desc, x.grp) as dr,
+             max(case when x.grp = '~people' then 1 else 0 end) over () as hp
+        from counted x),
+    mapped as (
+      select y.*, case when y.grp = '~people' then '~people'
+                       when max(y.dr) over () <= ${groups}::int then y.grp
+                       when y.dr <= ${groups}::int - y.hp - 1 then y.grp
+                       else '~other' end as g
+        from ranked y),
+    numbered as (
+      select x.*, row_number() over (partition by x.g
+                    order by (x.trust = 'confirmed') desc, (x.trust = 'checked') desc, x.created_at desc, x.id) as rn
+        from mapped x)
+    select id::text, record_id::text, g as grp,
+           case when g = '~other' then 'Diğer' else label end as label, body, sensitivity::int as sensitivity
+      from numbered where rn <= ${perGroup}::int
+     order by g, rn`;
+  return inBrain(tx, brainId, () =>
+    tx.query<SampleRow>(sql, [brainId, ...scope.args, limits.perGroup, limits.groups]),
+  );
+}
+
+export type CodeLine = { id: string; text: string; sensitivity: number };
+
+const TRUST_RANK = "case c.trust when 'confirmed' then 0 when 'checked' then 1 else 2 end";
+
+/**
+ * What changed: the scope's facts written after `since` (the previous edition's `written_at`), at most `perRecord` from
+ * one record, ranked by trust, the area's order, newest, id; at most `limit`. Code only. Facts about people are left
+ * out (their own list is the map's).
+ */
+export async function scopeChanged(
+  tx: Tx,
+  brainId: string,
+  at: ScopeKey,
+  since: Date,
+  limits: { limit: number; perRecord: number; chars: number },
+): Promise<CodeLine[]> {
+  const s = scopeSql(at);
+  const k = 1 + s.args.length;
+  const sql = `
+    with u as (
+      select c.id, c.short, c.body, ${s.level} as sensitivity, c.created_at, ${TRUST_RANK} as tr, sc.pos,
+             row_number() over (partition by coalesce(c.record_id, c.id)
+                                order by ${TRUST_RANK}, sc.pos, c.created_at desc, c.id) as rn
+        from claim c ${s.joins} ${s.fullJoins} ${at.scope === "thing" ? SECTION_JOIN : ""}
+       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
+         and ${levelOk(s.level)} and ${s.where} and not ${s.person} and c.created_at > $${k + 1})
+    select id::text, case when short <> '' then short else left(body, $${k + 4}::int) end as text, sensitivity::int as sensitivity
+      from u where rn <= $${k + 3}::int
+     order by tr, pos, created_at desc, id limit $${k + 2}::int`;
+  return inBrain(tx, brainId, () =>
+    tx.query<CodeLine>(sql, [
+      brainId,
+      ...s.args,
+      since,
+      limits.limit,
+      limits.perRecord,
+      limits.chars,
+    ]),
+  );
+}
+
+/** The scope's open gaps: live `gap` facts that no live fact closes, newest first, at most `limit`. Code only. */
+export async function scopeGaps(
+  tx: Tx,
+  brainId: string,
+  at: ScopeKey,
+  limits: { limit: number; chars: number },
+): Promise<CodeLine[]> {
+  const s = scopeSql(at);
+  const k = 1 + s.args.length;
+  const sql = `
+    select c.id::text, case when c.short <> '' then c.short else left(c.body, $${k + 2}::int) end as text,
+           (${s.level})::int as sensitivity
+      from claim c ${s.joins}
+     where c.brain_id = $1 and c.kind = 'gap' and c.state = 'live' and ${levelOk(s.level)} and ${s.where}
+       and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
+                        where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live')
+     order by c.created_at desc, c.id limit $${k + 1}::int`;
+  return inBrain(tx, brainId, () =>
+    tx.query<CodeLine>(sql, [brainId, ...s.args, limits.limit, limits.chars]),
+  );
+}
+
+/**
+ * How many facts of the scope were written after `since`, counted up to `limit` (so it never walks past what it needs).
+ * The facts are those a report reads.
+ */
+export async function newSince(
+  tx: Tx,
+  brainId: string,
+  at: ScopeKey,
+  since: Date,
+  limit: number,
+): Promise<number> {
+  const s = scopeSql(at);
+  const k = 1 + s.args.length;
+  const sql = `
+    select count(*)::int as n from (
+      select 1 from claim c ${s.joins}
+       where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
+         and ${levelOk(s.level)} and ${s.where} and c.created_at > $${k + 1}
+       limit $${k + 2}::int) x`;
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{ n: number }>(sql, [brainId, ...s.args, since, limit]),
+  );
+  return rows[0]?.n ?? 0;
+}
+
+export type ScopeEdition = {
+  at: ScopeKey;
+  edition: number;
+  taskId: string;
+  body: unknown;
+  links: { id: string; used: boolean }[];
+  /** Called under the lock with the ids still live in a record not removed; the body and links without the others, or null. */
+  rebuild: (
+    live: ReadonlySet<string>,
+  ) => { body: unknown; links: { id: string; used: boolean }[] } | null;
+};
+export type ScopeWritten =
+  | { kind: "written"; reportId: string; edition: number }
+  | { kind: "skipped"; why: "gone" | "newer" | "again" | "changed" };
+
+/**
+ * One edition, all or none, under `pg_advisory_xact_lock` on the scope: the scope still exists, the newest edition is
+ * the one before this, this task has not written, the linked facts are still live in records not removed (the lines whose
+ * facts left are pruned), then the report, its links in one insert, the deferred check run now with the Brain named, the
+ * freeze (insert first, then update) and the task's handover. The level of the report is the database's.
+ */
+export async function writeScopeEdition(
+  tx: Tx,
+  brainId: string,
+  w: ScopeEdition,
+): Promise<ScopeWritten> {
+  return inBrain(tx, brainId, async (): Promise<ScopeWritten> => {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `report:${brainId}:${w.at.scope}:${w.at.key}`,
+    ]);
+    const exists = await scopeExists(tx, brainId, w.at);
+    if (!exists) return { kind: "skipped", why: "gone" };
+    const state = await tx.query<{ newest: number; mine: boolean }>(
+      `select coalesce((select max(r.edition) from report r
+                         where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room), 0)::int as newest,
+              coalesce((select t.handover like 'edition % written%' from task t
+                         where t.id = $4::uuid and t.brain_id = $1), false) as mine`,
+      [brainId, w.at.scope, w.at.key, w.taskId],
+    );
+    const s = state[0];
+    if (!s) throw new Error("the scope's editions were not read");
+    if (s.mine) return { kind: "skipped", why: "again" };
+    if (s.newest !== w.edition - 1) return { kind: "skipped", why: "newer" };
+    const stillLive = await tx.query<{ id: string }>(
+      `select c.id::text as id from claim c
+         left join record r on r.id = c.record_id and r.brain_id = c.brain_id
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live' and r.removed_at is null`,
+      [brainId, w.links.map((l) => l.id)],
+    );
+    const live = new Set(stillLive.map((r) => r.id));
+    const kept = live.size === w.links.length ? { body: w.body, links: w.links } : w.rebuild(live);
+    if (kept === null) return { kind: "skipped", why: "changed" };
+    const made = await tx.query<{ id: string }>(
+      `insert into report (brain_id, scope, scope_key, edition, room, body, sensitivity, frozen, written_by)
+       values ($1, $2, $3, $4, false, $5::jsonb, 1, false, 'reporter') returning id::text as id`,
+      [brainId, w.at.scope, w.at.key, w.edition, JSON.stringify(kept.body)],
+    );
+    const reportId = made[0]?.id;
+    if (!reportId) throw new Error("the report was not written");
+    await tx.query(
+      `insert into report_claim (report_id, brain_id, claim_id, used)
+       select $1::uuid, $2, x.id, x.used from unnest($3::uuid[], $4::boolean[]) as x (id, used)`,
+      [reportId, brainId, kept.links.map((l) => l.id), kept.links.map((l) => l.used)],
+    );
+    // The check that every claim a body names is one of its links is deferred to the end of the piece of work, when
+    // no Brain is named and the seal would hide the links from it. Run it now, with the Brain named.
+    await tx.query("set constraints report_cites_linked immediate");
+    await tx.query("update report set frozen = true where brain_id = $1 and id = $2::uuid", [
+      brainId,
+      reportId,
+    ]);
+    await tx.query("update task set handover = $3 where id = $1::uuid and brain_id = $2", [
+      w.taskId,
+      brainId,
+      `edition ${w.edition} written (report ${reportId})`,
+    ]);
+    return { kind: "written", reportId, edition: w.edition };
+  });
+}
+
+/** Whether the scope exists, inside a piece of work that has named the Brain (scopeOf names it itself, so it cannot be used there). */
+async function scopeExists(tx: Tx, brainId: string, at: ScopeKey): Promise<boolean> {
+  if (at.scope === "brain") return true;
+  if (at.scope === "thing") {
+    const rows = await tx.query<{ ok: boolean }>(
+      "select exists (select 1 from thing where brain_id = $1 and id = $2::uuid and merged_into is null) as ok",
+      [brainId, at.key],
+    );
+    return rows[0]?.ok === true;
+  }
+  const rows = await tx.query<{ ok: boolean }>(
+    `select exists (
+       select 1 from brain b
+        where b.id = $1 and b.kind = 'company'
+          and (exists (select 1 from brain_type o where o.brain_id = $1 and o.key = $2 and o.state = 'approved')
+               or exists (select 1 from thing_type t where t.key = $2 and (t.pack = 'core' or t.pack = b.pack)))) as ok`,
+    [brainId, at.key],
+  );
+  return rows[0]?.ok === true;
+}
+
+export type RoundScope = { scope: ReportScope; key: string; edition: number; writtenAt: Date };
+export type RoundState = {
+  archived: boolean;
+  live: number;
+  /** Reporter tasks the schedule made in the last 24 hours (counted up to `autoLimit`). */
+  auto: number;
+  hasBrain: boolean;
+  /** The newest non-room edition of each scope whose next edition has no first try yet, oldest first, at most `limit`. */
+  scopes: RoundScope[];
+};
+
+/** What the round needs to know about a Brain, in one statement. */
+export async function roundScopes(
+  tx: Tx,
+  brainId: string,
+  limit: number,
+  autoLimit: number,
+): Promise<RoundState> {
+  const rows = await inBrain(tx, brainId, () =>
+    tx.query<{
+      archived: boolean;
+      live: number;
+      auto: number;
+      has_brain: boolean;
+      scope: ReportScope | null;
+      scope_key: string | null;
+      edition: number | null;
+      written_at: Date | null;
+    }>(
+      `with latest as (
+         select distinct on (scope, scope_key) scope, scope_key, edition, written_at
+           from report where brain_id = $1 and not room and scope in ('brain', 'group', 'thing')
+          order by scope, scope_key, edition desc),
+       -- A scope whose next edition already has a first try (failed, open, or done without giving its k back) is
+       -- left out, so it cannot hold one of the oldest places for good and starve the busy scopes behind it.
+       waiting as (
+         select l.* from latest l
+          where not exists (
+            select 1 from task t
+             where t.dedupe = 'report:' || $1::uuid::text || ':' || l.scope || ':'
+                              || case when l.scope_key = '' then '-' else l.scope_key end || ':' || (l.edition + 1) || ':1')),
+       oldest as (select * from waiting order by written_at, scope, scope_key limit $2)
+       select (select b.state = 'archived' from brain b where b.id = $1) as archived,
+              (select coalesce(sum(n), 0)::int from tally_sum
+                where brain_id = $1 and batch_id is null and key = 'facts:live') as live,
+              (select count(*)::int from (select 1 from task
+                where brain_id = $1 and worker = 'reporter' and trigger = 'schedule'
+                  and created_at > now() - interval '24 hours' limit $3) a) as auto,
+              exists (select 1 from report where brain_id = $1 and scope = 'brain' and not room) as has_brain,
+              o.scope, o.scope_key, o.edition, o.written_at
+         from (select 1) one left join oldest o on true`,
+      [brainId, limit, autoLimit],
+    ),
+  );
+  const head = rows[0];
+  return {
+    archived: head?.archived ?? true,
+    live: head?.live ?? 0,
+    auto: head?.auto ?? 0,
+    hasBrain: head?.has_brain ?? false,
+    scopes: rows.flatMap((r) =>
+      r.scope === null || r.scope_key === null || r.edition === null || r.written_at === null
+        ? []
+        : [{ scope: r.scope, key: r.scope_key, edition: r.edition, writtenAt: r.written_at }],
+    ),
+  };
+}
+
+/**
+ * A reporter try that ended done without writing gives its `k` back: its dedupe is cleared, so the edition's tries are
+ * never used up by tries that never failed (the scope gone, an edition written meanwhile, nothing to write yet).
+ */
+export async function releaseTry(tx: Tx, brainId: string, taskId: string): Promise<void> {
+  await tx.query(
+    "update task set dedupe = null where id = $1::uuid and brain_id = $2 and worker = $3 and state <> 'failed'",
+    [taskId, brainId, REPORTER],
+  );
+}
+
+/** Whether any task already holds the dedupe (the first try of an edition: the round never tries a number twice). */
+export async function dedupeTaken(tx: Tx, dedupe: string): Promise<boolean> {
+  const rows = await tx.query<{ ok: boolean }>(
+    "select exists (select 1 from task where dedupe = $1) as ok",
+    [dedupe],
+  );
+  return rows[0]?.ok === true;
+}
+
+/** Whether the month has room for the reporter's budget (under the month's lock), as POST reports asks it. */
+export async function monthRoom(tx: Tx, month: MonthWindow, lockWaitMs: number): Promise<boolean> {
+  await tx.query("select set_config('lock_timeout', $1, true)", [`${lockWaitMs}ms`]);
+  try {
+    await tx.query("select pg_advisory_xact_lock($1)", [MONTH_LOCK]);
+  } catch (cause) {
+    if (lockTimedOut(cause)) throw new LockWaitEnded("month", { cause });
+    throw cause;
+  }
+  const budgetUsd = await reporterBudget(tx);
+  const room = await monthSpend(tx, month);
+  if (room.monthCapUsd === null) return false;
+  const fits = await tx.query<{ fits: boolean }>(
+    "select $1::numeric + $2::numeric <= $3::numeric as fits",
+    [room.month, budgetUsd, room.monthCapUsd],
+  );
+  return fits[0]?.fits === true;
 }
