@@ -355,6 +355,8 @@ export const api = {
       bytes: number;
       last_modified: number;
       sha256: string;
+      /** B10D: this file is a new version of that record. */
+      replaces?: string;
     },
   ) => {
     brainSlug(slug);

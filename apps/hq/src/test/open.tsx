@@ -56,9 +56,9 @@ export function answerWith(replies: Replies) {
   const calls: { call: string; body: unknown }[] = [];
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     const call = `${init?.method ?? "GET"} ${path}`;
-    // A form (an upload) is kept as the form; any other body is JSON.
+    // A form or a part of an upload is kept as it is; any other body is JSON.
     const body =
-      init?.body instanceof FormData
+      init?.body instanceof FormData || init?.body instanceof Blob
         ? init.body
         : init?.body
           ? JSON.parse(String(init.body))

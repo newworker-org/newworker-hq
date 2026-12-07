@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { brainQuery, claimQuery, useAsked } from "../api/queries.js";
 import { KIND_WORDS } from "../ask/format.js";
+import { TellForm } from "../changes/TellForm.js";
+import { TELL } from "../changes/words.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { FixForm } from "./FixForm.js";
@@ -24,12 +26,16 @@ export function FactSheet({
   const asked = useAsked(claimQuery(slug, id));
   const archived = useAsked(brainQuery(slug)).data?.brain.state === "archived";
   const [fixing, setFixing] = useState(false);
+  const [telling, setTelling] = useState(false);
   const claim = asked.data?.claim;
   // Focus goes back to Düzelt, the button that opened the form, when the form is let go of by
   // Vazgeç, Esc or Kaydet (a fix opens the new bilgi, whose own Düzelt takes it). Without this
   // the focus would fall to the page and the next Esc would close the whole panel.
   const fixButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(replaces !== undefined);
+  // The same for Düzelt: söyle: when its form is let go of, the focus goes back to its button.
+  const tellButton = useRef<HTMLButtonElement>(null);
+  const refocusTell = useRef(false);
   const ready = claim !== undefined;
   useEffect(() => {
     if (ready && !fixing && refocus.current) {
@@ -37,6 +43,12 @@ export function FactSheet({
       fixButton.current?.focus();
     }
   }, [ready, fixing]);
+  useEffect(() => {
+    if (ready && !telling && refocusTell.current) {
+      refocusTell.current = false;
+      tellButton.current?.focus();
+    }
+  }, [ready, telling]);
   if (claim === undefined) return <Waiting asked={asked} />;
 
   // A bilgi a person wrote by a fix is theirs, not "Onaysız": the read says it (`origin`), so a reload
@@ -124,9 +136,18 @@ export function FactSheet({
             panel.open("fact", { slug, id: next, replaces: claim.id });
           }}
         />
+      ) : telling ? (
+        <TellForm
+          slug={slug}
+          area={claim.section_code}
+          onCancel={() => {
+            refocusTell.current = true;
+            setTelling(false);
+          }}
+        />
       ) : (
         canFix && (
-          <div>
+          <div className="flex flex-wrap gap-2">
             <button
               ref={fixButton}
               type="button"
@@ -134,6 +155,14 @@ export function FactSheet({
               className={button(true)}
             >
               {WORDS.fix}
+            </button>
+            <button
+              ref={tellButton}
+              type="button"
+              onClick={() => setTelling(true)}
+              className={button()}
+            >
+              {TELL.open}
             </button>
           </div>
         )
