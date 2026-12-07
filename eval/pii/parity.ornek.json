@@ -12480,40 +12480,40 @@
     "note": "touching pair: email 1 then email 1",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 }
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 }
     ]
   },
   {
     "note": "touching pair: email 2 then email 1",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 }
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 }
     ]
   },
   {
     "note": "touching pair: email 3 then email 1",
     "text": "\u00d6rnek: ali@\u00f6rnek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 19 },
-      { "kind": "email", "start": 19, "end": 46 }
+      { "kind": "email", "start": 7, "end": 31 },
+      { "kind": "email", "start": 31, "end": 46 }
     ]
   },
   {
     "note": "touching pair: email 1 then email 2",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 }
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 }
     ]
   },
   {
     "note": "touching pair: email 1 then email 3",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali@\u00f6rnek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 46 }
+      { "kind": "email", "start": 7, "end": 31 },
+      { "kind": "email", "start": 31, "end": 46 }
     ]
   },
   {
@@ -15414,8 +15414,8 @@
     "note": "touching three: card, email, email",
     "text": "\u00d6rnek: 4111111111111111ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 40 },
-      { "kind": "email", "start": 40, "end": 67 }
+      { "kind": "email", "start": 7, "end": 52 },
+      { "kind": "email", "start": 52, "end": 67 }
     ]
   },
   {
@@ -15716,8 +15716,8 @@
     "note": "touching three: email, card, email",
     "text": "\u00d6rnek: ali.veli@ornek.example4111111111111111ali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 67 }
+      { "kind": "email", "start": 7, "end": 52 },
+      { "kind": "email", "start": 52, "end": 67 }
     ]
   },
   {
@@ -15760,16 +15760,16 @@
     "note": "touching pair beside an emoji: email then email",
     "text": "\ud83d\ude00ali.veli@ornek.exampleali.veli@ornek.example\ud83d\ude00 son",
     "spans": [
-      { "kind": "email", "start": 1, "end": 18 },
-      { "kind": "email", "start": 18, "end": 45 }
+      { "kind": "email", "start": 1, "end": 30 },
+      { "kind": "email", "start": 30, "end": 45 }
     ]
   },
   {
     "note": "touching three: email, email, card",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example4111111111111111 son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 },
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 },
       { "kind": "card", "start": 51, "end": 67 }
     ]
   },
@@ -15777,17 +15777,16 @@
     "note": "touching three: email, email, email",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 46 },
-      { "kind": "email", "start": 46, "end": 73 }
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 73 }
     ]
   },
   {
     "note": "touching three: email, email, iban",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.exampleTR140000000123456789012345 son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 },
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 },
       { "kind": "iban", "start": 51, "end": 77 }
     ]
   },
@@ -15795,8 +15794,8 @@
     "note": "touching three: email, email, phone",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example0528 123 45 67 son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 },
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 },
       { "kind": "phone", "start": 51, "end": 65 }
     ]
   },
@@ -15804,8 +15803,8 @@
     "note": "touching three: email, email, plate",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example34 QX1234 son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 },
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 },
       { "kind": "plate", "start": 51, "end": 60 }
     ]
   },
@@ -15813,8 +15812,8 @@
     "note": "touching three: email, email, tc_kimlik",
     "text": "\u00d6rnek: ali.veli@ornek.exampleali.veli@ornek.example10000000146 son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 24 },
-      { "kind": "email", "start": 24, "end": 51 },
+      { "kind": "email", "start": 7, "end": 36 },
+      { "kind": "email", "start": 36, "end": 51 },
       { "kind": "tc_kimlik", "start": 51, "end": 62 }
     ]
   },
@@ -16138,8 +16137,7 @@
     "text": "\u00d6rnek: TR140000000123456789012345ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "iban", "start": 7, "end": 33 },
-      { "kind": "email", "start": 33, "end": 50 },
-      { "kind": "email", "start": 50, "end": 77 }
+      { "kind": "email", "start": 33, "end": 77 }
     ]
   },
   {
@@ -16506,8 +16504,7 @@
     "text": "\u00d6rnek: 0528 123 45 67ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "phone", "start": 7, "end": 21 },
-      { "kind": "email", "start": 21, "end": 38 },
-      { "kind": "email", "start": 38, "end": 65 }
+      { "kind": "email", "start": 21, "end": 65 }
     ]
   },
   {
@@ -16872,8 +16869,8 @@
     "note": "touching three: plate, email, email",
     "text": "\u00d6rnek: 34 QX1234ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
-      { "kind": "email", "start": 7, "end": 33 },
-      { "kind": "email", "start": 33, "end": 60 }
+      { "kind": "email", "start": 7, "end": 45 },
+      { "kind": "email", "start": 45, "end": 60 }
     ]
   },
   {
@@ -17231,8 +17228,7 @@
     "text": "\u00d6rnek: 10000000146ali.veli@ornek.exampleali.veli@ornek.example son.",
     "spans": [
       { "kind": "tc_kimlik", "start": 7, "end": 18 },
-      { "kind": "email", "start": 18, "end": 35 },
-      { "kind": "email", "start": 35, "end": 62 }
+      { "kind": "email", "start": 18, "end": 62 }
     ]
   },
   {

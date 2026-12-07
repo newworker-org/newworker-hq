@@ -13,10 +13,9 @@ trunk 0 and never between a number and the letters after it.
 Every pattern runs in linear time: only bounded repeats, no nested quantifiers.
 """
 
-import heapq
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -280,37 +279,29 @@ def _all_spans(body: str) -> list[Span]:
 # Each finder wants a boundary on each side of a value: no letter or digit may touch it. So two
 # values written with no space between them ("0528 123 45 67ornek@example.com") hide each other:
 # one is cut short, or neither is found. `find` does not lean on those boundaries alone:
-#   1. At each place p where two characters touch and a value may end on the left and begin on
-#      the right, it cuts the text at p. A value that ends at p, followed by a value that starts
-#      at p (or a run of values, each whole on its own, ending in one that starts where the text
-#      lets it), are values that touch. Both sides must be values, so a long number is not cut
-#      into a card and a leftover.
+#   1. A chain is two values or more, each whole when read alone, written one after the other
+#      with nothing between them, where the first starts where its finder lets a value start and
+#      the last ends where its finder lets a value end. A value any finder found counts as such a
+#      start and end too. Every chain is found, in one walk along the text: forward, the places a
+#      chain can reach; back, the places from which a chain can reach its end. Only the few places
+#      where a value can start are looked at, and each only once, so the time grows with the
+#      length of the text, whatever the text holds. Both ends must be values, so a long number is
+#      not cut into a card and a leftover.
 #   2. Where two values overlap, the earlier kind wins; a loser that reaches past every winner
 #      joins the winner it overlaps, so no character any finder marked is left out.
 #   3. Where a value it found touches a character that is not white space, blanking the value
 #      gives that character a boundary it did not have. So it runs again, with every value found
 #      blanked, over the text around those values, until a pass finds none that touches. If
 #      MAX_PASSES passes still find one, the whole text is one value.
-# The places it cuts at are only those where a value of some kind may end and another start:
-# each kind has its head (where it may begin) and its length, so a page of plain numbers stays
-# quick. The same steps, in the same order and with the same windows (counted in characters),
-# are in the access service's copy (finders.ts); eval/pii/parity.ornek.json holds the two equal.
+# The same steps, in the same order, are in the access service's copy (finders.ts), which counts
+# in code points as this file does; eval/pii/parity.ornek.json holds the two equal.
 
 MAX_PASSES = 8
 """Passes over one text before the whole text is marked."""
-_LONGEST = 254
-"""The longest e-mail address the touching search looks for (the longest a mail system takes)."""
-_NEAR = 48
-"""A window for the values other than an e-mail: the longest, an IBAN in groups, is 43."""
-_FAR = _LONGEST + 2
-_LOCAL = 65
-"""An e-mail starts at most 64 characters before its @."""
 _AROUND = 600
 """A later pass looks again only this far around each value of the pass before that touched a
 character that is not white space: only there did blanking give a value a new boundary."""
-_LONGEST_RUN = 8
-"""Values in a run of touching values, each whole on its own, taken in one pass."""
-_BLANK = "\u2022"
+_BLANK = "•"
 """What stands in a value's place for the next pass: not a letter, a digit or white space."""
 _KIND_ORDER: dict[str, int] = {
     "iban": 0,
@@ -320,316 +311,328 @@ _KIND_ORDER: dict[str, int] = {
     "plate": 4,
     "card": 5,
 }
-_DIGIT = re.compile(r"[0-9]")
-_SPACE = re.compile(r"\s")
-_AT = re.compile(r"@")
-_IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
-_PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
-# A card written whole, and the first group of a card in groups (1 to 6 digits, then a separator
-# and a digit), each starting with a digit that starts a card number.
-_CARD_WHOLE = re.compile(r"(?<![0-9])[234569][0-9]{12}")
-_CARD_GROUP = re.compile(r"(?<![0-9])[234569][0-9]{0,5}(?=(?:-|[^\S\r\n])[0-9])")
-# The characters a phone and an IBAN are written in.
-_PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
-_IBAN_CHARS = re.compile(r"[A-Z0-9\s]*")
-_TC_AT = re.compile(
+
+
+class _Chars(dict[str, bool]):
+    """A class of characters, as one pattern takes them: `chars[c]` is True when `c` is in it.
+    ASCII is read from a table; any other character is matched, and not kept."""
+
+    def __init__(self, pattern: str) -> None:
+        self.pattern = re.compile(pattern)
+        super().__init__((chr(i), self.pattern.match(chr(i)) is not None) for i in range(128))
+
+    def __missing__(self, c: str) -> bool:
+        return self.pattern.match(c) is not None
+
+
+# The character before a value that hides its start from its finder (the finder's lookbehind),
+# and the character after it that hides its end (the finder's lookahead).
+_BEFORE: dict[str, _Chars] = {
+    "iban": _Chars(r"[^\W_]"),
+    "tc_kimlik": _Chars(r"[^\W_]|\+"),
+    "phone": _Chars(r"[^\W_]|\+"),
+    "email": _Chars(r"[\w.%+-]"),
+    "plate": _Chars(r"\w"),
+    "card": _Chars(r"[\w+-]"),
+}
+_AFTER: dict[str, _Chars] = {
+    "iban": _Chars(r"[^\W_]"),
+    "tc_kimlik": _Chars(r"[0-9]"),
+    "phone": _Chars(r"[0-9]"),
+    "email": _Chars(r"[\w-]"),
+    "plate": _Chars(r"\w"),
+    "card": _Chars(r"\w"),
+}
+# A place where a value other than an e-mail may start with its own boundary before it: the head
+# of a T.C. number, a phone, a plate, an IBAN or a card (whole, or its first group).
+_HEAD = re.compile(
+    r"(?<![^\W_])(?="
     r"[1-9][0-9]{10}|[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}"
+    r"|\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]"
+    r"|(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]"
+    r"|[A-Z]{2}[0-9]{2}"
+    r"|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|[^\S\r\n])[0-9])"
 )
+_STARTS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(")
+_AT = re.compile(r"@")
+_LOCAL_CHAR = _Chars(r"[\w.%+-]")
+_LOCAL_RUN = re.compile(r"[\w.%+-]{0,64}")
+_LABEL_CHAR = _Chars(r"[^\W_]")
+_TLD_CHAR = _Chars(r"[^\W\d_]")
+_TC_WHOLE = re.compile(r"[1-9][0-9]{10}")
+_TC_GROUPED = re.compile(r"[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}")
+_PHONE_HEAD = re.compile(r"\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5]")
+_PHONE_CHARS = re.compile(r"[0-9.()+\s-]*")
+_PLATE_HEAD = re.compile(r"(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z]")
+_IBAN_HEAD = re.compile(r"[A-Z]{2}[0-9]{2}")
 
 
 def _is_card_sep(c: str) -> bool:
     return c == "-" or (c.isspace() and c not in "\r\n")
 
 
-def _card_after(body: str, p: int) -> bool:
-    """A card may start at p: 13 digits or more whole, or groups of 1 to 6 digits split by one
-    separator holding 13 digits or more (the last group may run on into the next value)."""
-    if body[p] not in "234569":
-        return False
+def _anywhere(q: int) -> bool:
+    return True
+
+
+def _whole(finder: Callable[[str], list[Span]], piece: str) -> bool:
+    """`piece`, read alone, is one value of the finder's kind, from its first character to its
+    last."""
+    return any(s.start == 0 and s.end == len(piece) for s in finder(piece))
+
+
+def _tc_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a T.C. number that starts at p ends, read alone."""
+    for pattern in (_TC_WHOLE, _TC_GROUPED):
+        m = pattern.match(body, p)
+        if m and keep(m.end()) and _tc_ok("".join(m.group().split())):
+            return [m.end()]
+    return []
+
+
+def _phone_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a phone number that starts at p ends, read alone: after its 11th, 12th or 14th digit
+    (0, +90 or 0090 and ten more), within the 20 characters a phone is written in."""
+    if not _PHONE_HEAD.match(body, p):
+        return []
+    stretch = _PHONE_CHARS.match(body, p, min(len(body), p + 20))
+    last = p if stretch is None else stretch.end()
+    out: list[int] = []
+    digits = 0
+    for q in range(p, last):
+        if "0" <= body[q] <= "9":
+            digits += 1
+            if digits in (11, 12, 14) and keep(q + 1) and _whole(_phone_spans, body[p : q + 1]):
+                out.append(q + 1)
+    return out
+
+
+def _plate_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a plate that starts at p ends, read alone: 8 to 10 characters on."""
+    if not _PLATE_HEAD.match(body, p):
+        return []
+    return [
+        q
+        for q in range(p + 8, min(len(body), p + 10) + 1)
+        if keep(q) and _whole(_plate_spans, body[p:q])
+    ]
+
+
+def _iban_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where an IBAN that starts at p ends, read alone: after as many letters and digits as its
+    country's IBAN holds, in groups split by one white space or none."""
+    if not _IBAN_HEAD.match(body, p):
+        return []
+    length = _IBAN_LENGTH.get(body[p : p + 2])
+    if length is None:
+        return []
     n = len(body)
-    end = p
-    while end < n and _is_digit(body[end]):
-        end += 1
+    q, count, space = p, 0, False
+    while q < n and count < length:
+        c = body[q]
+        if "A" <= c <= "Z" or "0" <= c <= "9":
+            count, space = count + 1, False
+        elif c.isspace() and not space:
+            space = True
+        else:
+            break
+        q += 1
+    if count == length and keep(q) and _whole(_iban_spans, body[p:q]):
+        return [q]
+    return []
+
+
+def _card_ends(body: str, p: int, keep: Callable[[int], bool]) -> list[int]:
+    """Where a card that starts at p ends, read alone: 13 to 19 digits written whole, or groups
+    of 1 to 6 digits split by one separator, at most 7 groups, holding 13 to 19 digits (the last
+    group may be the first digits of a longer run, which the next value goes on from)."""
+    if body[p] not in "234569":
+        return []
+    n = len(body)
+    # A run is read at most 20 digits on, and a group 7: no card needs more to be told apart.
+    run = _DIGITS.match(body, p, p + 20)
+    end = p if run is None else run.end()
+    out: list[int] = []
     if end - p >= 13:
-        return True
-    if end - p > 6 or end >= n or not _is_card_sep(body[end]):
-        return False
-    sep = body[end]
-    total, groups = end - p, 1
-    while groups < _MAX_GROUPS and end < n and body[end] == sep:
-        start = end + 1
-        end = start
-        while end < n and _is_digit(body[end]):
-            end += 1
-        if end == start:
-            return False
-        total += min(end - start, 6)
-        groups += 1
-        if total >= 13:
-            return True
-        if end - start > 6:
-            return False
-    return False
+        for q in range(p + 13, min(p + 19, end) + 1):
+            if keep(q) and _card_ok(body[p:q]):
+                out.append(q)
+        return out
+    if end - p > 6 or end + 1 >= n or not _is_card_sep(body[end]):
+        return out
+    sep, digits, at = body[end], body[p:end], end
+    for _ in range(_MAX_GROUPS - 1):
+        if at >= n or body[at] != sep:
+            break
+        group = _DIGITS.match(body, at + 1, at + 8)
+        if group is None:
+            break
+        a, b = group.start(), group.end()
+        for k in range(1, min(6, b - a) + 1):
+            if 13 <= len(digits) + k <= 19 and keep(a + k) and _card_ok(digits + body[a : a + k]):
+                out.append(a + k)
+        if b - a > 6:
+            break
+        digits += body[a:b]
+        if len(digits) >= 19:
+            break
+        at = b
+    return out
 
 
-def _digits_in_stretch(body: str, at: int, chars: re.Pattern[str], longest: int) -> int:
-    """The digits in the stretch of `chars` that starts at `at`, at most `longest` long."""
-    stretch = chars.match(body, at, min(len(body), at + longest))
-    return 0 if stretch is None else len(_DIGIT.findall(stretch.group()))
-
-
-# Where a value with its own start may end: as far from its head as a value of its kind is long.
-# A head is the start of its finder's pattern, with the same boundary before it. A T.C. number
-# ends 11 or 14 on (only one that touches what follows is looked at), a plate 8 to 10. A phone
-# and an IBAN end 11 to 20 and 15 to 43 on, never past the stretch of the characters they are
-# written in that starts at the head, and a phone needs 10 digits in it. A card: _card_ends.
-_HEADS: tuple[tuple[re.Pattern[str], re.Pattern[str] | None, int, int, int], ...] = (
-    # (head, the characters of the stretch, shortest, longest, digits it needs)
-    (re.compile(r"(?<![^\W_]|\+)(?=[1-9][0-9]{10}\S)"), None, 11, 11, 0),
-    (
-        re.compile(
-            r"(?<![^\W_]|\+)(?=[1-9][0-9]{2}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{3}[^\S\r\n][0-9]{2}\S)"
-        ),
-        None,
-        14,
-        14,
-        0,
-    ),
-    (
-        re.compile(r"(?<![^\W_]|\+)(?=\(0[2-5]|(?:\+90|0090|0)(?:[^\S\r\n]|[.-])?\(?[2-5])"),
-        _PHONE_CHARS,
-        11,
-        20,
-        10,
-    ),
-    (re.compile(r"(?<!\w)(?=(?:0[1-9]|[1-7][0-9]|8[01])[^\S\r\n][A-Z])"), None, 8, 10, 0),
-    (re.compile(r"(?<![^\W_])(?=[A-Z]{2}[0-9]{2})"), _IBAN_CHARS, 15, 43, 0),
+_ENDS: tuple[tuple[Kind, str, Callable[[str, int, Callable[[int], bool]], list[int]]], ...] = (
+    # (kind, the characters a value of that kind may start with, where it ends; only the ends
+    # that `keep` takes are checked)
+    ("iban", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", _iban_ends),
+    ("tc_kimlik", "123456789", _tc_ends),
+    ("phone", "(+0", _phone_ends),
+    ("plate", "012345678", _plate_ends),
+    ("card", "234569", _card_ends),
 )
 
 
-def _ends(body: str) -> set[int]:
-    """Every place where a value with its own start may end (see _HEADS and _card_ends)."""
-    out = _card_ends(body)
-    for head, stretch, shortest, longest, digits in _HEADS:
-        for m in head.finditer(body):
-            at = m.start()
-            last = at + longest
-            if stretch is not None:
-                found = stretch.match(body, at, last)
-                last = at if found is None else found.end()
-                if digits and len(_DIGIT.findall(body, at, last)) < digits:
-                    continue
-            out.update(range(at + shortest, last + 1))
-    return out
-
-
-def _card_ends(body: str) -> set[int]:
-    """Where a card with its own start may end. Either 13 to 19 digits from the start of a run of
-    digits that starts with 2, 3, 4, 5, 6 or 9 (a card written whole). Or 1 to 6 digits into a
-    run that follows a separator (a dash, or white space within a line) after a chain of groups
-    of 1 to 6 digits split by that same separator, at most 7 groups in all, where one group of the
-    chain starts with 2, 3, 4, 5, 6 or 9 and holds, with the groups after it, 13 to 19 digits."""
-    out: set[int] = set()
-    for m in _CARD_WHOLE.finditer(body):
-        run = _DIGITS.match(body, m.start())
-        end = m.start() if run is None else run.end()
-        out.update(range(m.start() + 13, min(m.start() + 19, end) + 1))
-    n = len(body)
-    for m in _CARD_GROUP.finditer(body):
-        total, at = m.end() - m.start(), m.end()
-        sep = body[at]
-        for _ in range(_MAX_GROUPS - 1):
-            if at >= n or body[at] != sep:
-                break
-            run = _DIGITS.match(body, at + 1)
-            if run is None:
-                break
-            a, b = run.start(), run.end()
-            out.update(range(a + max(1, 13 - total), a + min(6, b - a, 19 - total) + 1))
-            total += b - a
-            if b - a > 6 or total >= 19:
-                break
-            at = b
-    return out
-
-
-def _is_digit(c: str) -> bool:
-    return "0" <= c <= "9"
-
-
-def _is_cap(c: str) -> bool:
-    return "A" <= c <= "Z"
-
-
-def _touching(body: str) -> list[Span]:
-    """Values that touch another value (see 1. above), in the order they were found."""
+def _touching(body: str, found: Sequence[Span]) -> list[Span]:
+    """The values of every chain (see 1. above). `found` is what the finders found in `body`."""
     n = len(body)
     has_at = "@" in body
     if not has_at and sum(map(body.count, "0123456789")) < 4:
         return []
 
-    def mail_end(p: int) -> bool:
-        """An e-mail may end at p: a letter before p, an @ at most 254 before it with no white
-        space between, and a dot between the two."""
-        left = body[p - 1]
-        if not has_at or (left.isascii() and not left.isalpha()):
-            return False
-        at = body.rfind("@", max(0, p - _LONGEST), p)
-        return at >= 0 and not _SPACE.search(body, at, p) and body.find(".", at + 1, p - 1) >= 0
+    domains: dict[int, list[int]] = {}
 
-    def mail_start(p: int) -> bool:
-        """An e-mail may start at p: an @ after p, at most 64 on, with no white space between."""
-        if not has_at or body[p] == "@":
-            return False
-        at = body.find("@", p, p + _LOCAL)
-        return at > p and not _SPACE.search(body, p, at)
-
-    def right_ok(p: int) -> bool:
-        """A value may start at p: the head of a value of some kind stands there (without the
-        boundary before it, which the cut gives), or an e-mail may start there."""
-        right = body[p]
-        if _card_after(body, p):
-            return True
-        if right in "0+(" and _digits_in_stretch(body, p, _PHONE_CHARS, 20) >= 10:
-            return True
-        if _TC_AT.match(body, p) or _PLATE_HEAD.match(body, p) or _IBAN_HEAD.match(body, p):
-            return True
-        return mail_start(p)
-
-    # Where a value with its own start may end (see _HEADS).
-    ends = _ends(body)
-
-    def cut_ok(p: int) -> bool:
-        """The next value of a run may start at p, after one that ends there."""
-        left = body[p - 1]
-        return (
-            not left.isspace()
-            and not body[p].isspace()
-            and (_is_digit(left) or _is_cap(left) or mail_end(p))
-            and right_ok(p)
-        )
-
-    # The places to look at, between two characters that are not white space, where a value with
-    # its own start may end and another may start: where a head reaches, or an e-mail may end.
-    candidates = set(ends)
-    if has_at:
-        for m in _AT.finditer(body):
-            last = min(n, m.start() + _LONGEST)
-            space = _SPACE.search(body, m.start(), last)
-            candidates.update(range(m.start() + 2, (space.start() if space else last) + 1))
-    points = [
-        p
-        for p in sorted(candidates)
-        if 0 < p < n
-        and not body[p - 1].isspace()
-        and not body[p].isspace()
-        and right_ok(p)
-        and (p in ends or mail_end(p))
-    ]
-    if not points:
-        return []
-
-    # The finders over a window of the text around p, never the whole text. A span that touches
-    # a cut edge of a window is not taken: it is longer than any value, and the cut gave it a
-    # boundary the text does not have.
-    def ends_at(p: int) -> list[Span]:
-        start = max(0, p - (_FAR if mail_end(p) else _NEAR))
-        return [
-            Span(s.kind, start + s.start, p)
-            for s in _all_spans(body[start:p])
-            if s.end == p - start and (start == 0 or s.start > 0)
-        ]
-
-    def starts_at(p: int) -> list[Span]:
-        end = min(n, p + (_FAR if mail_start(p) else _NEAR))
-        return [
-            Span(s.kind, p, p + s.end)
-            for s in _all_spans(body[p:end])
-            if s.start == 0 and (end == n or s.end < end - p)
-        ]
-
-    def whole(p: int, q: int) -> Span | None:
-        for s in _all_spans(body[p:q]):
-            if s.start == 0 and s.end == q - p:
-                return Span(s.kind, p, q)
-        return None
-
-    # The values that start at p and run on, touching, to one that ends where the text lets it.
-    runs: dict[int, list[Span] | None] = {}
-
-    def run_from(p: int, depth: int) -> list[Span] | None:
-        if p in runs:
-            return runs[p]
-        # So many whole values in a row: take the run so far; the next pass goes on from its end.
-        if depth >= _LONGEST_RUN:
-            return []
-        found: list[Span] | None = starts_at(p)
-        if not found:
-            found = None
-            reach = _LONGEST if mail_start(p) else _NEAR
-            for q in range(p + 1, min(n - 1, p + reach) + 1):
-                if not cut_ok(q):
-                    continue
-                first = whole(p, q)
-                if first is None:
-                    continue
-                rest = run_from(q, depth + 1)
-                if rest is not None:
-                    found = [first, *rest]
+    def domain_ends(a: int) -> list[int]:
+        """Where an e-mail whose @ is at a may end, read alone: up to 8 labels of letters, digits
+        and dashes, each followed by a dot, then 2 to 24 letters."""
+        if a in domains:
+            return domains[a]
+        out: list[int] = []
+        labels, length, letters = 0, 0, True
+        for i in range(a + 1, n):
+            c = body[i]
+            if c == ".":
+                if length == 0 or labels == 8:
                     break
-        runs[p] = found
-        return found
+                labels, length, letters = labels + 1, 0, True
+            elif _LABEL_CHAR[c] or (c == "-" and length > 0):
+                length += 1
+                if length > 63:
+                    break
+                letters = letters and _TLD_CHAR[c]
+                if labels and letters and 2 <= length <= 24:
+                    out.append(i + 1)
+            else:
+                break
+        domains[a] = out
+        return out
 
-    # A value of a run that ends where it touches the next character, where a value may start, is
-    # a place to look at too: the finders do not see that value end there, as it has no boundary
-    # before it, so it is taken as the value on the left.
-    # Each place is looked at once, after every place before it: the runs found before it have
-    # all named their values that end there.
-    given: dict[int, list[Span]] = {}
+    # Where an e-mail may start: each place of the run of characters an address's first part is
+    # written in, at most 64 before its @. The run's first place is a start with its own boundary.
+    mail_from = [-1] * (n + 1) if has_at else []
+    todo = bytearray(n + 1)
+    if has_at:
+        backwards = body[::-1]
+        for m in _AT.finditer(body):
+            a = m.start()
+            local = _LOCAL_RUN.match(backwards, n - a)
+            first = a - (0 if local is None else local.end() - local.start())
+            mail_from[first:a] = [a] * (a - first)
+            if first < a and (first == 0 or not _LOCAL_CHAR[body[first - 1]]) and domain_ends(a):
+                todo[first] = 1
+    for m in _HEAD.finditer(body):
+        todo[m.start()] = 1
 
-    def more(spans: list[Span]) -> None:
-        for s in spans:
-            # The value may also end sooner, where it touches a value that starts there: a value
-            # with its own start has those places among the points, this one has none.
-            reach = _LONGEST if mail_start(s.start) else _NEAR
-            for e in range(s.start + 1, min(n - 1, s.start + reach) + 1):
-                if e == s.end:
-                    short: Span | None = s
-                elif cut_ok(e):
-                    short = whole(s.start, e)
-                else:
+    def can_start(q: int) -> bool:
+        """A value may start at q (with no boundary before it)."""
+        return q < n and (body[q] in _STARTS or (has_at and mail_from[q] >= 0))
+
+    def ends_free(q: int, kind: str) -> bool:
+        """A value of this kind may end at q with its own boundary after it."""
+        if q >= n:
+            return True
+        if kind == "iban":
+            return not body[q].isalnum()
+        return not _AFTER[kind][body[q]]
+
+    # A place that a chain reaches (a value ends there that starts where a chain may start), and
+    # a place from which a chain reaches its end. A value a finder found is both.
+    reach = bytearray(n + 1)
+    goes = bytearray(n + 1)
+    for s in found:
+        reach[s.end] = 1
+        todo[s.end] = 1
+        goes[s.start] = 1
+
+    # Forward: every place where a value may start, in order, with the values that start there.
+    # A place no chain reaches keeps only the values that start with their own boundary and are
+    # followed by a place where another may start: no other could be part of a chain.
+    nodes: list[tuple[int, list[tuple[int, Kind]], list[int]]] = []
+    p = todo.find(1)
+    while 0 <= p < n:
+        reached = reach[p]
+        before = body[p - 1] if p else ""
+        values: list[tuple[int, Kind]] = []
+        c = body[p]
+        if c in _STARTS:
+            keep = _anywhere if reached else can_start
+            # A card in groups may start at any group of a run (_card_in_run).
+            in_run = p > 1 and _is_card_sep(before) and "0" <= body[p - 2] <= "9"
+            for kind, firsts, ends in _ENDS:
+                if c not in firsts:
                     continue
-                if short is None or body[e].isspace() or not right_ok(e):
-                    continue
-                given.setdefault(e, []).append(short)
-                if e not in seen:
-                    seen.add(e)
-                    heapq.heappush(todo, e)
+                if not reached and before and _BEFORE[kind][before]:
+                    if not (kind == "card" and in_run):
+                        continue
+                for q in ends(body, p, keep):
+                    values.append((q, kind))
+                    reach[q] = 1
+                    todo[q] = 1
+        mails: list[int] = []
+        a = mail_from[p] if has_at else -1
+        if (
+            a >= 0
+            and (reached or not before or not _BEFORE["email"][before])
+            and domain_ends(a)
+            and _dots_ok(body[p:a])
+        ):
+            mails = [q for q in domain_ends(a) if reached or can_start(q)]
+            for q in mails:
+                reach[q] = 1
+                todo[q] = 1
+        if values or mails:
+            nodes.append((p, values, mails))
+        p = todo.find(1, p + 1)
 
-    out: list[Span] = []
-    todo = list(points)
-    seen = set(points)
-    while todo:
-        p = heapq.heappop(todo)
-        left_values = ends_at(p)
-        left_values.extend(given.get(p, ()))
-        if not left_values:
+    # Back: from each place, does a chain reach its end?
+    for p, values, mails in reversed(nodes):
+        if goes[p]:
             continue
-        right_values = run_from(p, 0)
-        if right_values is not None:
-            out.extend(left_values)
-            out.extend(right_values)
-            more(right_values)
+        if any(goes[q] or ends_free(q, kind) for q, kind in values) or any(
+            goes[q] or ends_free(q, "email") for q in mails
+        ):
+            goes[p] = 1
+
+    # The values on a chain: those that a chain reaches, or that start one, and from whose end a
+    # chain goes on; and those that a chain reaches and that end with their own boundary.
+    out: list[Span] = []
+    for p, values, mails in nodes:
+        reached = reach[p]
+        for q, kind in values:
+            if goes[q] or (reached and ends_free(q, kind)):
+                out.append(Span(kind, p, q))
+        taken = [q for q in mails if goes[q] or (reached and ends_free(q, "email"))]
+        if taken:
+            out.append(Span("email", p, max(taken)))
     return out
 
 
 def _one_pass(body: str) -> list[Span]:
     """The values of one pass, sorted by start, never overlapping (see 2. above)."""
-    touching = sorted(_touching(body), key=lambda s: (_KIND_ORDER[s.kind], s.start, s.end))
+    found = _all_spans(body)
+    touching = sorted(_touching(body, found), key=lambda s: (_KIND_ORDER[s.kind], s.start, s.end))
     taken = bytearray(len(body))
     kept: list[Span] = []
     lost: list[Span] = []
-    for span in [*touching, *_all_spans(body)]:
+    for span in [*touching, *found]:
         if taken.find(1, span.start, span.end) == -1:
             taken[span.start : span.end] = b"\x01" * (span.end - span.start)
             kept.append(span)

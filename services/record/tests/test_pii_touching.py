@@ -7,6 +7,8 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 from record_service.reader.personal import MAX_PASSES, find
 
 SAMPLES_PATH = Path(__file__).resolve().parents[3] / "eval" / "pii" / "samples.ornek.json"
@@ -147,3 +149,34 @@ def _timed(text: str) -> float:
     start = time.perf_counter()
     find(text)
     return time.perf_counter() - start
+
+
+# Text with no white space, dense with @ and digits, and minified JSON: the walk along the text
+# looks at each place a value may start once, so the time grows with the length. Measured on a
+# shared 4-core machine (best of 3): at most 2.1 ms for 2,000 characters and 145 ms for 100 KB.
+# The limits allow about 5 times that, inside 50 ms and 1 s. Before, 2,000 such characters took
+# up to 3.8 s.
+JSON_ROW = f'{{"mail":"{MAIL}","card":"4111111111111111","tel":"05281234567"}},'
+DENSE = [
+    "a@b.co4111111111111111",  # an e-mail glued to a card
+    "@a.bc4",  # an @ before every short address
+    "a@b.cd1",  # an address glued to a digit
+    "41111111111111110528123456710000000146",  # a card, a phone and a T.C. number glued
+    JSON_ROW,  # minified JSON
+]
+
+
+def _line_of(unit: str, length: int) -> str:
+    return (unit * (length // len(unit) + 1))[:length]
+
+
+@pytest.mark.parametrize("unit", DENSE)
+def test_text_with_no_white_space_takes_time_that_grows_with_its_length(unit: str) -> None:
+    assert min(_timed(_line_of(unit, 2_000)) for _ in range(3)) < 0.015
+    assert min(_timed(_line_of(unit, 100_000)) for _ in range(3)) < 0.75
+
+
+def test_minified_json_still_gives_every_value() -> None:
+    spans = find(JSON_ROW * 100)
+    assert len(spans) == 300
+    assert sum(1 for s in spans if s.kind == "email") == 100

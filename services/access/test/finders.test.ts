@@ -252,4 +252,43 @@ describe("findIdentifiers: values that touch", () => {
     }
     expect(best).toBeLessThan(100);
   });
+
+  // Text with no white space, dense with @ and digits, and minified JSON: the walk along the text
+  // looks at each place a value may start once, so the time grows with the length. Measured on a
+  // shared 4-core machine (best of 3): at most 1.1 ms for 2,000 characters and 38 ms for 100 KB.
+  // The limits allow about 5 times that (10 ms for the short line, where a millisecond is noise),
+  // well inside 50 ms and 1 s. Before, 2,000 such characters took up to 1.1 s and 100 KB 58 s.
+  const JSON_ROW = `{"mail":"${MAIL}","card":"4111111111111111","tel":"05281234567"},`;
+  const DENSE: [string, string][] = [
+    ["an e-mail glued to a card", "a@b.co4111111111111111"],
+    ["an @ before every short address", "@a.bc4"],
+    ["an address glued to a digit", "a@b.cd1"],
+    ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146"],
+    ["minified JSON", JSON_ROW],
+  ];
+  const lineOf = (unit: string, length: number) =>
+    unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+  const bestOf3 = (text: string) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      findIdentifiers(text, Number.POSITIVE_INFINITY);
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
+  };
+
+  for (const [name, unit] of DENSE) {
+    it(`reads ${name}, with no white space, in time that grows with its length`, () => {
+      expect(bestOf3(lineOf(unit, 2_000))).toBeLessThan(10);
+      expect(bestOf3(lineOf(unit, 100_000))).toBeLessThan(200);
+    });
+  }
+
+  it("still finds every value of minified JSON", () => {
+    const text = JSON_ROW.repeat(1_000);
+    const spans = findIdentifiers(text, Number.POSITIVE_INFINITY);
+    expect(spans).toHaveLength(3_000);
+    expect(spans.filter((s) => s.kind === "email")).toHaveLength(1_000);
+  });
 });
