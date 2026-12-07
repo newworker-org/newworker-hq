@@ -1072,11 +1072,12 @@ export function loopTests() {
         // Before the 429 more than one call was on its way at once. After it, the runs already going may still send;
         // the three tasks taken after it each went alone (three at once would have sent them together).
         expect(provider.most).toBeGreaterThan(1);
-        // Review L1, finding 4: every call sent after the cool-down began, past those of the runs already going then,
-        // went alone, and at least the three tasks taken after it sent one.
+        // Review L1, finding 4, and T9 review 3: the two runs still going at the cool-down had sent their calls
+        // before it (they answer only once it has begun), so the cool-down saw exactly two on their way. The three
+        // tasks taken after it each sent one call, and each went alone: nothing else was on its way.
         const cooled = provider.cooled ?? [];
-        expect(cooled.length).toBeGreaterThanOrEqual(3);
-        expect(cooled.slice(goingAtCool).every((n) => n === 0)).toBe(true);
+        expect(goingAtCool).toBe(2);
+        expect(cooled).toEqual([0, 0, 0]);
         expect(provider.sent).toHaveLength(6);
         // The one that waits is queued again for later, with no lease.
         const waiting = await asOwner<{ n: number }>(
