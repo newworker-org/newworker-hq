@@ -74,6 +74,8 @@ const server = {
   batchDelay: 0,
   batchOpen: new Map<string, number>(),
   batchPeak: new Map<string, number>(),
+  /** How many slow GET batches/:id have been answered, by drop. */
+  batchAnswered: new Map<string, number>(),
 };
 
 let n = 0;
@@ -114,6 +116,7 @@ beforeEach(() => {
     batchDelay: 0,
     batchOpen: new Map(),
     batchPeak: new Map(),
+    batchAnswered: new Map(),
     finished: [],
     aborted: [],
     partDelay: 1,
@@ -251,7 +254,9 @@ beforeEach(() => {
           server.batchOpen.set(id, open);
           server.batchPeak.set(id, Math.max(server.batchPeak.get(id) ?? 0, open));
           await new Promise((r) => setTimeout(r, server.batchDelay));
-          server.batchOpen.set(id, open - 1);
+          // What is open now, not what was open when this one came: another may have come or gone since.
+          server.batchOpen.set(id, (server.batchOpen.get(id) ?? 1) - 1);
+          server.batchAnswered.set(id, (server.batchAnswered.get(id) ?? 0) + 1);
         }
         return json(200, {
           batch: {
@@ -647,8 +652,12 @@ describe("a drop of many files, and a big file in parts", () => {
     mount();
     await pick(user, "Dosya seç", file("Örnek yavaş.pdf"));
     await waitFor(() => expect(server.uploads).toHaveLength(1));
-    await new Promise((r) => setTimeout(r, 500));
     const mine = (server.uploads[0] as (typeof server.uploads)[number]).batch;
+    // Four slow answers, one after another: 32 ticks fell while an answer was out. Waited for by count, not by a
+    // fixed time, so a loaded machine that starts the asking late does not fail it.
+    await waitFor(() => expect(server.batchAnswered.get(mine) ?? 0).toBeGreaterThanOrEqual(4), {
+      timeout: 10_000,
+    });
     expect(server.batchPeak.get(mine)).toBe(1);
   });
 
