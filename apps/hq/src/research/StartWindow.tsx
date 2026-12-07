@@ -37,10 +37,12 @@ type Wrong = { name?: string; address?: string; rows: Map<number, string> };
 function Form({
   brain,
   sending,
+  onMade,
   onStarted,
 }: {
   brain: Target;
   sending: RefObject<boolean>;
+  onMade: (slug: string) => void;
   onStarted: (done: Started) => void;
 }) {
   const id = useId();
@@ -171,6 +173,7 @@ function Form({
         const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
         made.current = { slug: fresh.slug, name: fresh.name };
         setMadeName(made.current);
+        onMade(fresh.slug);
         slug = fresh.slug;
         void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
       }
@@ -379,23 +382,40 @@ export function StartWindow({
 }: {
   open: boolean;
   brain: Target;
-  onClose: () => void;
+  /** `made` is the slug of a Brain this window made whose round did not start, or null. */
+  onClose: (made: string | null) => void;
   onStarted: (done: Started) => void;
 }) {
   // True from the press on BAŞLAT until the answer. A ref, because two presses can land before the
   // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
   const sending = useRef(false);
+  // A Brain made here outlives the window: closing then goes to it, where ARAŞTIR starts the round.
+  const made = useRef<string | null>(null);
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        if (!next && !sending.current) onClose();
+        if (!next && !sending.current) {
+          const slug = made.current;
+          made.current = null;
+          onClose(slug);
+        }
       }}
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-10 bg-night/60" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-10 max-h-[calc(100dvh-16px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-grey-2 bg-night outline-none">
-          <Form brain={brain} sending={sending} onStarted={onStarted} />
+          <Form
+            brain={brain}
+            sending={sending}
+            onMade={(slug) => {
+              made.current = slug;
+            }}
+            onStarted={(done) => {
+              made.current = null;
+              onStarted(done);
+            }}
+          />
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
@@ -410,9 +430,10 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   useEffect(() => {
     if (startOpen) setOpen(true);
   }, [startOpen]);
-  const close = () => {
+  const close = (made: string | null) => {
     setOpen(false);
-    if (startOpen) void navigate({ to: "/brains", search: {}, replace: true });
+    if (made !== null) void navigate({ to: "/brains/$slug", params: { slug: made } });
+    else if (startOpen) void navigate({ to: "/brains", search: {}, replace: true });
   };
   return (
     <>

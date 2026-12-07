@@ -218,6 +218,21 @@ describe("a new company", () => {
     expect(count(NEW)).toBe(1);
   });
 
+  it("goes to the Brain it made when the window is closed after a refused round", async () => {
+    const { user, router } = open("/brains?arastir=1", {
+      ...signedIn,
+      [NEW]: [201, { brain: sample.created }],
+      [`POST /api/brains/${sample.created.slug}/research`]: [429, { error: "budget_reached" }],
+    });
+    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await press(user);
+    expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Kapat" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/brains/${sample.created.slug}`),
+    );
+  });
+
   it("asks for a name, and says when it is taken", async () => {
     const { user } = window_({ [NEW]: [409, { error: "slug_taken" }] }, null);
     await press(await Promise.resolve(user));
