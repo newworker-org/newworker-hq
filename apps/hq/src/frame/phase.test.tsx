@@ -52,7 +52,9 @@ function Harness({
 async function panel(ui: ReactNode) {
   const user = userEvent.setup();
   render(ui);
-  await user.click(screen.getByRole("button", { name: /^(Sıradaki|Sonraki aşamaya hazır|Son aşama)/ }));
+  await user.click(
+    screen.getByRole("button", { name: /^(Sıradaki|Sonraki aşamaya hazır|Son aşama)/ }),
+  );
   return { user, win: await screen.findByRole("dialog") };
 }
 
@@ -116,7 +118,9 @@ describe("the phase panel", () => {
     const move = vi.fn();
     const full: Ticks = Object.fromEntries(GATES.P1.map((i) => [i.id, system()]));
     const { user, win } = await panel(<Harness phase="P1" start={full} move={move} />);
-    expect(screen.getByRole("button", { name: "Sonraki aşamaya hazır", hidden: true })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Sonraki aşamaya hazır", hidden: true }),
+    ).toBeTruthy();
     await user.click(within(win).getByRole("button", { name: "Sonraki aşamaya geç" }));
     const sure = await screen.findByRole("dialog", { name: /Görüşüldü → Açıldı/ });
     // Leaving P1 ends the share link: the confirm says it.
