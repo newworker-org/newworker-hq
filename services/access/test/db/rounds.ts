@@ -11,6 +11,7 @@ import { type CompanyCard, companyCard, RESEARCH_QUESTIONS } from "@hq/contracts
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
+import { OPEN_ROUND_SQL } from "../../src/data/research.js";
 import { knownAddresses, queueFetches } from "../../src/data/search.js";
 import { type Tx, work } from "../../src/data/tx.js";
 import { createModel } from "../../src/model/index.js";
@@ -1847,9 +1848,7 @@ export function roundTests() {
             );
           }
           await owner("analyze task");
-          const sql = `select id::text from task where brain_id = $1 and worker = $2
-             and parent_id is null and state in ('queued', 'running', 'waiting')
-             order by created_at desc limit 1`;
+          const sql = OPEN_ROUND_SQL;
           const plan = await owner<Record<string, string>>(`explain ${sql}`, [
             brain,
             "research-plan",

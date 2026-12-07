@@ -85,6 +85,12 @@ export function withOurFields(
   return card;
 }
 
+/** The open-round check of a start ($1 the Brain, $2 the round worker). The scale test times this text. */
+export const OPEN_ROUND_SQL = `select id::text from task
+      where brain_id = $1 and worker = $2 and parent_id is null
+        and state in ('queued', 'running', 'waiting')
+      order by created_at desc limit 1`;
+
 /**
  * Starts a round. Under the month's lock: the Brain is not archived, the month has room for the
  * depth's cap (money spent and held plus the cap does not pass the month's cap), then the note,
@@ -118,13 +124,7 @@ export async function startRound(
   }
   // A Brain runs one round at a time: while a root round task is open, its id is the answer and
   // nothing is written. Read under the month's lock, so a second start sees the first one's task.
-  const open = await tx.query<{ id: string }>(
-    `select id::text from task
-      where brain_id = $1 and worker = $2 and parent_id is null
-        and state in ('queued', 'running', 'waiting')
-      order by created_at desc limit 1`,
-    [brain.id, ROUND_WORKER],
-  );
+  const open = await tx.query<{ id: string }>(OPEN_ROUND_SQL, [brain.id, ROUND_WORKER]);
   if (open[0]) return { kind: "started", taskId: open[0].id, open: true };
 
   const caps = await tx.query<{ usd: string }>("select usd::text from budget where scope = $1", [
