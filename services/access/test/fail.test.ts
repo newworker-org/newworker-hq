@@ -417,10 +417,18 @@ describe("the wait for the model (R2)", () => {
   });
 
   it("5,000 tasks that failed in one moment do not wake in one moment", () => {
+    // A seeded source (mulberry32), so the test never depends on chance (second review R2, finding 6).
+    let seed = 0x5eed;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+    };
     for (const n of [0, 3, 10]) {
       const bySecond = new Map<number, number>();
       for (let i = 0; i < 5000; i += 1) {
-        const at = Math.floor(modelWaitSeconds(n));
+        const at = Math.floor(modelWaitSeconds(n, random));
         bySecond.set(at, (bySecond.get(at) ?? 0) + 1);
       }
       // A minute's wait spreads over 24 seconds: about 210 a second, never all 5,000.
