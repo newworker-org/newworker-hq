@@ -2,7 +2,7 @@
 // The server's value is the one shown; a press posts and the brain query is read again.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, failureCode } from "../api/client.js";
 import { brainQuery } from "../api/queries.js";
 
@@ -28,6 +28,16 @@ export function HoldSwitch({ slug }: { slug: string }) {
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
+  const box = useRef<HTMLInputElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  // The focus goes into the question when it opens (and so it is scrolled into view), and back to the switch when
+  // it closes, so it never falls to the page behind the window.
+  useEffect(() => {
+    if (asking) cancel.current?.focus();
+    else if (wasAsking.current) box.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
   // The field is optional in the contract: a service that does not send it says nothing, so the switch is not drawn.
   if (!brain || brain.hold_level3 === undefined) return null;
   const on = brain.hold_level3;
@@ -59,6 +69,7 @@ export function HoldSwitch({ slug }: { slug: string }) {
       </h3>
       <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[13px]">
         <input
+          ref={box}
           id={id}
           type="checkbox"
           checked={on}
@@ -79,7 +90,13 @@ export function HoldSwitch({ slug }: { slug: string }) {
           <button type="button" className={main} disabled={busy} onClick={() => void set(false)}>
             Kapat
           </button>
-          <button type="button" className={button} disabled={busy} onClick={() => setAsking(false)}>
+          <button
+            ref={cancel}
+            type="button"
+            className={button}
+            disabled={busy}
+            onClick={() => setAsking(false)}
+          >
             Vazgeç
           </button>
         </fieldset>

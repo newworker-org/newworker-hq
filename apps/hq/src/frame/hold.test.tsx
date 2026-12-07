@@ -110,7 +110,9 @@ describe("the level 3 switch in the company window", () => {
     expect(
       within(win).getByText("Kapatınca 3. düzey metin yeniden modele gidebilir."),
     ).toBeTruthy();
+    expect(document.activeElement).toBe(within(win).getByRole("button", { name: "Vazgeç" }));
     await user.click(within(win).getByRole("button", { name: "Vazgeç" }));
+    expect(document.activeElement).toBe(box);
     expect(
       within(win).queryByText("Kapatınca 3. düzey metin yeniden modele gidebilir."),
     ).toBeNull();
@@ -125,6 +127,7 @@ describe("the level 3 switch in the company window", () => {
       }),
     );
     await within(win).findByText(OFF);
+    expect(document.activeElement).toBe(box);
     expect(posts(app)).toHaveLength(2);
     expect(posts(app)[1]?.body).toEqual({ hold_level3: false });
     expect((box as HTMLInputElement).checked).toBe(false);
