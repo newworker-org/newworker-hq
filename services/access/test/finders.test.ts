@@ -333,46 +333,41 @@ describe("findIdentifiers: values that touch", () => {
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
-  const bestOf3 = (text: string) => {
-    let best = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 3; i++) {
+
+  // Time that grows with the length: after a warm-up, the 2,000 and the 100,000 line are timed in
+  // turn, five times each, so a busy moment of the machine falls on both, and the best of each is
+  // kept. Linear time gives 50 times as long for 50 times the text, n^1.5 about 350, quadratic
+  // 2,500. Measured on a 4-core machine shared with four other agents (load 11 to 13, 7 Dec 2026),
+  // the worst of the fifteen units gave 86 to 142 over five whole runs (most units 45 to 100: the
+  // short line fits the processor's caches). The bound of 300 keeps twice the worst seen and fails
+  // anything growing as n^1.46 or faster. (A ratio of 25,000 to 100,000 was tried first: linear 4,
+  // quadratic 16, and the noise of a loaded machine reached 11.)
+  const grows = (unit: string) => {
+    const short = lineOf(unit, 2_000);
+    const long = lineOf(unit, 100_000);
+    const time = (text: string) => {
       const t = performance.now();
       findIdentifiers(text, Number.POSITIVE_INFINITY);
-      best = Math.min(best, performance.now() - t);
-    }
-    return best;
-  };
-
-  // Time that grows with the length: after a warm-up, the 25,000 and the 100,000 line are timed in
-  // turn, five times each, so a busy moment of the machine falls on both, and the best of each is
-  // kept. Linear time gives 4 times as long for 4 times the text, quadratic 16. Measured on a
-  // 4-core machine shared with four other agents (load 9 to 12, 7 Dec 2026), the worst unit of the
-  // fifteen gave 5.1 to 7.7 over five whole runs (most units 3 to 5; a unit whose 100 KB line ends
-  // in the middle of a value takes a second pass that its 25 KB line does not). The bound of 10
-  // fails anything growing as n^1.7 or faster and keeps 30% over the worst seen.
-  const grows = (unit: string) => {
-    const quarter = lineOf(unit, 25_000);
-    const whole = lineOf(unit, 100_000);
-    findIdentifiers(quarter, Number.POSITIVE_INFINITY);
+      return performance.now() - t;
+    };
+    time(short);
+    time(short);
+    time(long);
     let small = Number.POSITIVE_INFINITY;
     let large = Number.POSITIVE_INFINITY;
     for (let i = 0; i < 5; i++) {
-      let t = performance.now();
-      findIdentifiers(quarter, Number.POSITIVE_INFINITY);
-      small = Math.min(small, performance.now() - t);
-      t = performance.now();
-      findIdentifiers(whole, Number.POSITIVE_INFINITY);
-      large = Math.min(large, performance.now() - t);
+      small = Math.min(small, time(short));
+      large = Math.min(large, time(long));
     }
-    return { large, ratio: large / small };
+    return { small, large, ratio: large / small };
   };
 
   for (const [name, unit] of DENSE) {
     it(`reads ${name}, with no white space, in time that grows with its length`, () => {
-      expect(bestOf3(lineOf(unit, 2_000))).toBeLessThan(10);
-      const { large, ratio } = grows(unit);
+      const { small, large, ratio } = grows(unit);
+      expect(small).toBeLessThan(10);
       expect(large).toBeLessThan(200);
-      expect(ratio).toBeLessThan(10);
+      expect(ratio).toBeLessThan(300);
     });
   }
 
