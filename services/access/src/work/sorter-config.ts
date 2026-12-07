@@ -73,10 +73,13 @@ export type SorterConfig = {
   };
 };
 
-/** Whole words, folded the Turkish way (plainQuestion, never lower()): split on anything not a letter or a digit. */
+/**
+ * Whole words, folded the Turkish way (plainQuestion, never lower()): split on anything not a letter or a digit,
+ * and where a letter meets a digit, so "Bordro2026.xlsx" holds "bordro".
+ */
 export const wordsOf = (text: string): string[] =>
   plainQuestion(text)
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^\p{L}\p{N}]+|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u)
     .filter((w) => w !== "");
 
 /** The codes of config/sections.yaml, by kind of Brain. */

@@ -291,7 +291,11 @@ describe("a dropped file's level (SL1a)", () => {
     ]);
     const { id } = await run(brain, long.rec);
     expect(levelCalls()).toEqual([]);
-    expect(await recordOf(long.rec)).toEqual({ sensitivity: 3, sorted_by: "rule", sort_conf: null });
+    expect(await recordOf(long.rec)).toEqual({
+      sensitivity: 3,
+      sorted_by: "rule",
+      sort_conf: null,
+    });
     expect(await levelSteps(id)).toMatchObject([{ state: "ok", error: "kept 3: rule long" }]);
     expect(await level2Read(brain, long.rec)).toEqual({ facts: [], seen: [] });
 
@@ -311,7 +315,10 @@ describe("a dropped file's level (SL1a)", () => {
 
     // At the limit: a text of exactly first_chars, joined, is whole and goes to the model.
     const head = "Örnek fiyat. [level 2 0.9]";
-    const fits = await newFile(brain, [{ body: head }, { body: "z".repeat(max - head.length - 2) }]);
+    const fits = await newFile(brain, [
+      { body: head },
+      { body: "z".repeat(max - head.length - 2) },
+    ]);
     const read = await data.fileLevel.read(brain, fits.rec, max);
     expect(read).toMatchObject({ whole: true });
     expect(read?.firstText.length).toBe(max);

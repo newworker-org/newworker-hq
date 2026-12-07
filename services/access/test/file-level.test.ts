@@ -80,6 +80,28 @@ describe("the file's level", () => {
     expect(ruleKeeps({ ...plain, path: "Arşiv/Bordro-Ocak" }, rules)).toBe("people_word");
     expect(ruleKeeps({ ...plain, title: "Örnek Özgeçmiş.docx" }, rules)).toBe("people_word");
     expect(ruleKeeps({ ...plain, title: "HR_list.xlsx" }, rules)).toBe("people_word");
+    // A word glued to digits is still a word.
+    for (const title of [
+      "Bordro2026.xlsx",
+      "CV2025.pdf",
+      "maas2026",
+      "2026Personel.xlsx",
+      "Ocak_SGK3.pdf",
+    ])
+      expect(ruleKeeps({ ...plain, title }, rules), title).toBe("people_word");
+    // The Turkish personnel words.
+    for (const path of [
+      "Özlük dosyaları",
+      "Sicil",
+      "Performans 2026",
+      "Mülakat notları",
+      "Disiplin",
+      "Zimmet",
+    ])
+      expect(ruleKeeps({ ...plain, path }, rules), path).toBe("people_word");
+    expect(ruleKeeps({ ...plain, title: "Örnek MÜŞTERİ LİSTESİ.xlsx" }, rules)).toBe("people_word");
+    expect(ruleKeeps({ ...plain, title: "Örnek müşteri memnuniyeti.pdf" }, rules)).toBeNull();
+    expect(ruleKeeps({ ...plain, title: "Fiyat2026.xlsx" }, rules)).toBeNull();
     // Whole words only: "hr" inside a word, "ik" inside "teknik", "insan" alone.
     expect(ruleKeeps({ ...plain, path: "Shrink/Teknik/İnsan" }, rules)).toBeNull();
     // At the limit: one marked passage in a hundred keeps the whole file at 3.

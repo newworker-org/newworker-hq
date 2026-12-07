@@ -29,8 +29,9 @@ page: 500
 # 1, never 4), and is heard only when it is at least sure_min sure. Unsure: the file stays 3 and unsorted.
 file_level:
   # Words of a file name or folder that keep it at 3, written folded (plainQuestion: Turkish letters as Latin ones,
-  # small letters). Whole words only.
+  # small letters). Whole words only; a word glued to digits counts (Bordro2026).
   people_words: [cv, ozgecmis, bordro, personel, maas, ucret, saglik, kimlik, insan kaynaklari, ik, aday, izin,
+                 ozluk, sicil, sgk, performans, mulakat, disiplin, zimmet, musteri listesi,
                  payroll, resume, employee, salary, medical, health, hr]
   first_chars: 4000     # the most characters of text sent to the model; a longer file stays 3 with no call
   sure_min: 0.7         # the model's level is kept only at or above this
