@@ -3,12 +3,7 @@
 // bytes stream: the route reads the upload in one piece of work, streams, then writes the part
 // row in another.
 
-import type {
-  RecordState,
-  ReportView,
-  UploadState,
-  UploadView,
-} from "@hq/contracts";
+import type { RecordState, ReportView, UploadState, UploadView } from "@hq/contracts";
 import { UPLOAD_PART_BYTES } from "@hq/contracts";
 import type { AskerView } from "./answer.js";
 import { askedAsOf } from "./ask.js";
@@ -108,12 +103,9 @@ export async function listBatches(
 
 /** `settled`: nothing of the drop is still on its way (api.md, GET batches/:id). */
 export function settledOf(counts: Record<string, number>): boolean {
-  return [
-    "upload:sending",
-    "file:received",
-    "file:parsed",
-    "file:sorted",
-  ].every((key) => (counts[key] ?? 0) === 0);
+  return ["upload:sending", "file:received", "file:parsed", "file:sorted"].every(
+    (key) => (counts[key] ?? 0) === 0,
+  );
 }
 
 /**
@@ -152,20 +144,14 @@ export async function readBatch(
         where brain_id = $1 and batch_id = $2 and state = 'skipped' and meta ->> 'reason' = 'duplicate'`,
       [brainId, batchId],
     );
-    const moved = Math.min(
-      Number(copies[0]?.n ?? 0),
-      counts["file:skipped"] ?? 0,
-    );
+    const moved = Math.min(Number(copies[0]?.n ?? 0), counts["file:skipped"] ?? 0);
     if (moved > 0) {
       counts["file:skipped"] = (counts["file:skipped"] ?? 0) - moved;
       if (counts["file:skipped"] === 0) delete counts["file:skipped"];
       counts["upload:seen"] = (counts["upload:seen"] ?? 0) + moved;
     }
     const reports = await tx.query<
-      Omit<ReportView, "written_at"> & {
-        written_at: string;
-        sensitivity: number;
-      }
+      Omit<ReportView, "written_at"> & { written_at: string; sensitivity: number }
     >(
       `select id, scope, scope_key, edition, room, frozen, written_by, body, sensitivity,
               to_char(written_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as written_at
@@ -175,9 +161,7 @@ export async function readBatch(
       [brainId, batchId],
     );
     const report = reports[0];
-    let summary:
-      | (Omit<ReportView, "written_at"> & { written_at: string })
-      | null = null;
+    let summary: (Omit<ReportView, "written_at"> & { written_at: string }) | null = null;
     if (report) {
       const { sensitivity, ...shown } = report;
       const asked = view ?? (await askedAsOf(tx, brainId));
@@ -255,10 +239,7 @@ export async function readUpload(
   tx: Tx,
   brainId: string,
   uploadId: string,
-): Promise<{
-  upload: Upload;
-  parts: { n: number; bytes: number; etag: string }[];
-} | null> {
+): Promise<{ upload: Upload; parts: { n: number; bytes: number; etag: string }[] } | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<UploadRow>(
       `select ${UPLOAD_COLUMNS} from upload where brain_id = $1 and id = $2`,
@@ -307,9 +288,7 @@ export async function endedUpload(
   tx: Tx,
   brainId: string,
   f: StartedFields & { how: "one_call" | "parts" },
-  end:
-    | { state: "seen"; recordId: string }
-    | { state: "refused"; reason: string },
+  end: { state: "seen"; recordId: string } | { state: "refused"; reason: string },
 ): Promise<string> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
@@ -495,11 +474,7 @@ export async function recordState(
 }
 
 /** Ends an upload as aborted. Returns false when it was not found. An upload already ended stays as it is. */
-export async function abortUpload(
-  tx: Tx,
-  brainId: string,
-  uploadId: string,
-): Promise<void> {
+export async function abortUpload(tx: Tx, brainId: string, uploadId: string): Promise<void> {
   await inBrain(tx, brainId, async () => {
     await tx.query(
       `update upload set state = 'aborted', ended_at = now()
@@ -515,9 +490,7 @@ export async function staleUploads(
   brainId: string,
   days: number,
   limit: number,
-): Promise<
-  { id: string; storage_key: string | null; r2_upload_id: string | null }[]
-> {
+): Promise<{ id: string; storage_key: string | null; r2_upload_id: string | null }[]> {
   return inBrain(tx, brainId, () =>
     tx.query(
       `select id, storage_key, r2_upload_id from upload
@@ -616,14 +589,7 @@ export async function dropLines(
                            else true end)
             order by u.made_at, u.id
             limit $6`,
-          [
-            brainId,
-            batchId,
-            after?.[0] ?? null,
-            after?.[1] ?? null,
-            filter,
-            limit + 1,
-          ],
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
         )
       : await tx.query<LineRow>(
           `select r.id, null::uuid as upload_id, r.title as name, r.state, r.doc_kind,
@@ -638,14 +604,7 @@ export async function dropLines(
                            else true end)
             order by r.fetched_at, r.id
             limit $6`,
-          [
-            brainId,
-            batchId,
-            after?.[0] ?? null,
-            after?.[1] ?? null,
-            filter,
-            limit + 1,
-          ],
+          [brainId, batchId, after?.[0] ?? null, after?.[1] ?? null, filter, limit + 1],
         );
     const page = rows.slice(0, limit).map(
       (r): DropLine => ({
@@ -689,9 +648,7 @@ export async function tallyBacklog(tx: Tx, brainId: string): Promise<boolean> {
  */
 export async function tallyCompact(tx: Tx, brainId: string): Promise<number> {
   return inBrain(tx, brainId, async () => {
-    const rows = await tx.query<{ folded: string }>(
-      "select tally_compact()::text as folded",
-    );
+    const rows = await tx.query<{ folded: string }>("select tally_compact()::text as folded");
     return Number(rows[0]?.folded ?? 0);
   });
 }
