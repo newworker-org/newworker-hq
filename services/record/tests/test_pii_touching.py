@@ -195,6 +195,8 @@ DENSE = [
     "TR12 ",  # an IBAN's head again and again, in groups
     "x110000000146",  # a T.C. number in a run of 12 digits
     "x905281234567",  # a phone written 90 with no plus
+    "tr12",  # a lower-case IBAN's head again and again
+    "iban tr140000000123456789012345tl",  # a lower-case IBAN glued to words
 ]
 
 

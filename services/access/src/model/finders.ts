@@ -57,10 +57,14 @@ const isSpace = charClass(WS_ONE);
 // --- IBAN: two letters, two digits, then as many more as its country's IBAN holds, compact or
 // in groups of 4 ---------------------------------------------------------------------------------
 
-const IBAN_START = /[A-Z]{2}[0-9]{2}/gu;
-const IBAN_COMPACT = /[A-Z0-9]{1,30}/uy;
+// Upper, lower or mixed case: the case is folded before the length lookup and the mod 97 check,
+// and the span keeps the characters as written.
+const IBAN_START = /[A-Za-z]{2}[0-9]{2}/gu;
+const IBAN_COMPACT = /[A-Za-z0-9]{1,30}/uy;
 const isIbanChar = (c: string | undefined) =>
-  c !== undefined && ((c >= "A" && c <= "Z") || (c >= "0" && c <= "9")) && c.length === 1;
+  c !== undefined &&
+  ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9")) &&
+  c.length === 1;
 
 // IBAN length by country code, as the SWIFT IBAN Registry publishes them (same table as
 // personal.py: no banks, no bank codes).
@@ -81,7 +85,16 @@ const IBAN_LENGTH: Record<string, number> = Object.fromEntries(
     }),
 );
 
-function ibanOk(compact: string): boolean {
+const ibanLength = (code: string): number | undefined => IBAN_LENGTH[code.toUpperCase()];
+
+/** The letters after the check digits are in one case, as an IBAN is written: all capitals, or
+ * all small letters when the whole was typed in small letters. A mix is a run of words and
+ * numbers, not an IBAN. */
+const oneCase = (body: string) => !(/[a-z]/u.test(body) && /[A-Z]/u.test(body));
+
+function ibanOk(written: string): boolean {
+  if (!oneCase(written.slice(4))) return false;
+  const compact = written.toUpperCase();
   if (IBAN_LENGTH[compact.slice(0, 2)] !== compact.length) return false;
   const moved = compact.slice(4) + compact.slice(0, 4);
   let rest = 0;
@@ -122,7 +135,7 @@ function ibanSpans(body: string): Found[] {
     const m = IBAN_START.exec(body);
     if (m === null) break;
     const at = m.index;
-    const length = IBAN_LENGTH[body.slice(at, at + 2)];
+    const length = ibanLength(body.slice(at, at + 2));
     const end = length === undefined ? -1 : ibanEnd(body, at, length);
     if (end < 0) {
       pos = at + 1;
@@ -435,10 +448,10 @@ const HEAD = new RegExp(
     `|\\(0[2-5]|(?:\\+90|0090|0)(?:${WS_LINE}|[.-])?\\(?[2-5]|90[2-5]` +
     `|(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]` +
     `|[234569][0-9]{12}|[234569][0-9]{0,5}(?:-|${WS_LINE})[0-9])` +
-    `|(?=[A-Z]{2}[0-9]{2})`,
+    `|(?=[A-Za-z]{2}[0-9]{2})`,
   "gu",
 );
-const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(");
+const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+(");
 const LOCAL_CHAR = charClass(/^[\p{L}\p{N}_.%+-]$/u);
 const LABEL_CHAR = charClass(/^[\p{L}\p{N}]$/u);
 const TLD_CHAR = charClass(/^[\p{L}\p{No}\p{Nl}]$/u);
@@ -453,7 +466,7 @@ const PHONE_HEAD = new RegExp(
   "uy",
 );
 const PLATE_HEAD = new RegExp(`(?:0[1-9]|[1-7][0-9]|8[01])${WS_LINE}[A-Z]`, "uy");
-const IBAN_HEAD = /[A-Z]{2}[0-9]{2}/uy;
+const IBAN_HEAD = /[A-Za-z]{2}[0-9]{2}/uy;
 
 const isDigit = (c: string | undefined) =>
   c !== undefined && c.length === 1 && c >= "0" && c <= "9";
@@ -513,14 +526,14 @@ const ENDS: [PiiKind, string, (t: Points, p: number, keep: (q: number) => boolea
   [
     [
       "iban",
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
       (t, p, keep) => {
         // After as many letters and digits as its country's IBAN holds, one white space allowed
         // before each group of 4: the same reading as ibanSpans. Each of those characters is
         // one UTF-16 unit, so the end in units is the end in code points.
         const at = t.unit[p] as number;
         if (sticky(IBAN_HEAD, t.text, at) === null) return [];
-        const length = IBAN_LENGTH[t.slice(p, p + 2)];
+        const length = ibanLength(t.slice(p, p + 2));
         if (length === undefined) return [];
         const end = ibanEnd(t.text, at, length);
         if (end < 0) return [];

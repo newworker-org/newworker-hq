@@ -11,7 +11,9 @@
 //   2. It looks for values that touch: at each place p where two characters touch, a value that
 //      ends at p when the text is cut there, followed by a value that starts at p (or a run of
 //      values, each whole on its own, ending in one that starts there). Both sides must be values,
-//      so a long number is not cut into a "card" and its leftover.
+//      so a long number is not cut into a "card" and its leftover. An IBAN may be in small
+//      letters: a small letter is such a place only at an IBAN's head (two letters, two digits) or
+//      within an IBAN's length after one, so prose adds no places to look.
 //   3. It runs again over the masked text until a pass finds nothing. After MAX_PASSES passes
 //      that still find something, the whole text is masked: it fails closed.
 
@@ -39,6 +41,13 @@ const START = /^[0-9A-Z+(]$/u;
 /** How an e-mail ends and begins. */
 const MAIL_END = /^[\p{L}\p{No}\p{Nl}]$/u;
 const MAIL_START = /^[\p{L}\p{N}_.%+-]$/u;
+/** An IBAN may be written in small letters: it begins with two letters and two digits, and ends
+ * at most IBAN_LONGEST after that head. Only those places are looked at for a small letter, so
+ * prose in small letters adds no places to look. */
+const IBAN_HEAD = /(?=[A-Za-z]{2}[0-9]{2})/gu;
+const SMALL = /^[a-z]$/u;
+/** The longest IBAN as written: 34 characters and a white space before each group of 4. */
+const IBAN_LONGEST = 42;
 /** The finders look this far on each side of a place where two values may touch. */
 const WINDOW = LONGEST + 2;
 
@@ -53,12 +62,15 @@ function touching(text: string): Span[] {
   if (hints.length === 0 || (!text.includes("@") && hints.length < 4)) return [];
   const ats = hints.filter((i) => text.charAt(i) === "@");
   const atWithin = (from: number, to: number) => ats.some((i) => i >= from && i < to);
+  const heads = [...text.matchAll(IBAN_HEAD)].map((m) => m.index);
+  const headSet = new Set(heads);
 
   // The places where two characters touch and a value may end on the left and begin on the right:
   // every kind but the e-mail ends in a digit or a capital and begins with one (or "+" or "("); an
   // e-mail ends LONGEST at most after its @ and begins at most 64 before it.
   const points: number[] = [];
   let h = 0;
+  let k = 0;
   for (let p = 1; p < text.length; p++) {
     const low = text.charCodeAt(p);
     if (low >= 0xdc00 && low <= 0xdfff) continue; // inside one character
@@ -69,8 +81,14 @@ function touching(text: string): Span[] {
     const before = h > 0 ? (hints[h - 1] as number) : -Infinity;
     const after = h < hints.length ? (hints[h] as number) : Infinity;
     if (p - before > LONGEST || after - p >= LONGEST) continue;
-    const leftOk = END.test(l) || (MAIL_END.test(l) && atWithin(p - LONGEST, p));
-    const rightOk = START.test(r) || (MAIL_START.test(r) && atWithin(p, p + 65));
+    while (k < heads.length && (heads[k] as number) < p) k++;
+    const ibanBefore = k > 0 && p - (heads[k - 1] as number) <= IBAN_LONGEST;
+    const leftOk =
+      END.test(l) ||
+      (MAIL_END.test(l) && atWithin(p - LONGEST, p)) ||
+      (ibanBefore && SMALL.test(l));
+    const rightOk =
+      START.test(r) || (MAIL_START.test(r) && atWithin(p, p + 65)) || headSet.has(p);
     if (leftOk && rightOk) points.push(p);
   }
   if (points.length === 0) return [];
