@@ -955,6 +955,70 @@ export function duzelticiTests() {
       expect(JSON.stringify(fake.sent)).not.toContain("Zeytinyağı Kooperatifi kirası");
     });
 
+    describe("a request made from a fact's own sheet", () => {
+      const from = (id: string, text = INSTRUCTION) => `[bilgi:${id}]\n${text}`;
+      it("always holds that fact, though the person's words reach no thing; the marker is not kept in the note", async () => {
+        const s = await scenario();
+        understood = { do: "replace", names: ["Hiç Kimse A.Ş."], words: ["kira"] };
+        // The words reach only the address by name; the target's own id still decides.
+        const r = await post(s.b.slug, { instruction: from(s.rent) });
+        expect(r.status, JSON.stringify(r.json)).toBe(202);
+        const taskId = changeStarted.parse(r.json).task_id;
+        const task = await taskOf(taskId);
+        expect(task.input).toMatchObject({ claim_id: s.rent });
+        const setId = (
+          await row<{ id: string }>("select id::text from change_set where task_id = $1", [taskId])
+        ).id;
+        const note = await owner<{ body: string }>(
+          "select p.body from passage p join change_set c on c.instruction_record_id = p.record_id where c.id = $1",
+          [setId],
+        );
+        expect(note.map((n) => n.body).join("")).toBe(INSTRUCTION);
+        await run(taskId);
+        const lines = await linesOf(setId);
+        expect(lines.map((l) => l.claim_id)).toEqual([s.rent]);
+        expect(lines[0]).toMatchObject({ action: "replace", before_state: "live" });
+      });
+
+      it("a fact still waiting (proposed) is replaced too, and its line says it was waiting", async () => {
+        const s = await scenario();
+        await owner("update claim set state = 'proposed' where id = $1", [s.rent]);
+        const { taskId, setId } = await (async () => {
+          const r = await post(s.b.slug, { instruction: from(s.rent) });
+          expect(r.status, JSON.stringify(r.json)).toBe(202);
+          const t = changeStarted.parse(r.json).task_id;
+          const set = await row<{ id: string }>(
+            "select id::text from change_set where task_id = $1",
+            [t],
+          );
+          return { taskId: t, setId: set.id };
+        })();
+        await run(taskId);
+        expect(await setOf(setId)).toMatchObject({ state: "proposed" });
+        const lines = await linesOf(setId);
+        // The words reach the thing's other rent too (live); the waiting fact is there with its own state.
+        expect(lines.find((l) => l.claim_id === s.rent)).toMatchObject({
+          action: "replace",
+          before_state: "proposed",
+        });
+        expect(lines.find((l) => l.claim_id === s.hand)?.before_state).toBe("live");
+      });
+
+      it("a fact of another Brain is refused and never reached", async () => {
+        const s = await scenario();
+        const other = await newBrain();
+        const osrc = await source(other.id, "Örnek Yapı kirası 4.000 TL.", 2);
+        const foreign = await fact(other.id, osrc, { body: "Örnek Yapı kirası 4.000 TL." });
+        const r = await post(s.b.slug, { instruction: from(foreign) });
+        expect(r.status).toBe(400);
+        expect(
+          await owner("select 1 from change_set where brain_id = $1 and kind = 'fix'", [s.b.id]),
+        ).toHaveLength(0);
+        // A marker with nothing after it is a bad request too.
+        expect((await post(s.b.slug, { instruction: `[bilgi:${s.rent}]` })).status).toBe(400);
+      });
+    });
+
     it("an area narrows the candidates", async () => {
       const s = await scenario();
       await owner("update claim set section_code = 'Y' where id = $1", [s.hand]);

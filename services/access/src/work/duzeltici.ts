@@ -60,6 +60,11 @@ export function duzelticiHandler(
     const area =
       typeof task.input.area === "string" && AREA.test(task.input.area) ? task.input.area : null;
     const target = `change_set:${setId}`;
+    // The fact the request was made from (a fact's own sheet), when it was.
+    const claimId =
+      typeof task.input.claim_id === "string" && UUID.test(task.input.claim_id)
+        ? task.input.claim_id
+        : null;
 
     // 1. A run taken again finds the set decided: the work is done.
     const todo = await data.changes.fixToDo(brainId, setId);
@@ -141,7 +146,7 @@ export function duzelticiHandler(
         return await fail("error", "The first answer was not in the fixed form twice.");
       if (
         understood.do === "unclear" ||
-        (understood.names.length === 0 && understood.words.length === 0)
+        (claimId === null && understood.names.length === 0 && understood.words.length === 0)
       ) {
         return await fail("unclear", "The words do not say what is wrong.");
       }
@@ -166,6 +171,13 @@ export function duzelticiHandler(
           }
           if (!page.more) break;
           after = (page.facts[page.facts.length - 1] as FixCandidate).id;
+        }
+      }
+      // A request made from a fact's own sheet always holds that fact, live or still waiting, whatever its words reach.
+      if (claimId !== null) {
+        const own = await data.changes.targetCandidate(brainId, view, claimId);
+        if (own && kinds.includes(own.kind) && !candidates.some((c) => c.id === own.id)) {
+          candidates.unshift(own);
         }
       }
       if (candidates.length === 0) return await fail("no_match", "No fact is reached.");

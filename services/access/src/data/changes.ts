@@ -1053,6 +1053,20 @@ export type FixFailure = (typeof FIX_FAILURES)[number];
 const NOTE_PASSAGE_CHARS = 4000;
 const NIL = "00000000-0000-0000-0000-000000000000";
 
+/**
+ * A request made from a fact's own sheet names that fact. The contract's POST changes has no field for it, so the
+ * screen writes it as the first line of the instruction: `[bilgi:<id>]`. The service reads it, takes it off the
+ * words, checks the fact is in this Brain and keeps its id in the task's input. Only this exact form counts.
+ */
+const TARGET_LINE =
+  /^\[bilgi:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\][ \t]*\r?\n?/i;
+export function splitTarget(instruction: string): { target: string | null; words: string } {
+  const m = TARGET_LINE.exec(instruction);
+  return m
+    ? { target: (m[1] as string).toLowerCase(), words: instruction.slice(m[0].length).trim() }
+    : { target: null, words: instruction };
+}
+
 /** The bounds of one Brain's fixes (config/duzeltici.yaml). */
 export type FixLimits = { preparingMax: number; aDayMax: number };
 
@@ -1068,6 +1082,16 @@ export async function startFix(
   if (brain === null) throw new ChangeRefusal("not_found");
   if (brain.state === "archived") throw new ChangeRefusal("brain_archived");
   return inBrain(tx, brain.id, async () => {
+    const { target, words } = splitTarget(body.instruction);
+    if (words === "") return { bad_request: true as const };
+    if (target !== null) {
+      // A fact of another Brain is not reached: the seal hides it, and the request is refused as a bad one.
+      const there = await tx.query(
+        `select 1 from claim where brain_id = $1 and id = $2::uuid and state in ('live', 'proposed')`,
+        [brain.id, target],
+      );
+      if (there.length === 0) return { bad_request: true as const };
+    }
     if (body.area !== undefined) {
       const known = await tx.query(
         `select 1 from section s join brain b on b.kind = s.brain_kind where b.id = $1 and s.code = $2`,
@@ -1103,7 +1127,7 @@ export async function startFix(
     );
     const noteId = made[0]?.id;
     if (!noteId) throw new Error("the instruction note was not written");
-    const letters = Array.from(body.instruction);
+    const letters = Array.from(words);
     for (let at = 0, page = 1; at < letters.length; at += NOTE_PASSAGE_CHARS, page += 1) {
       const text = letters.slice(at, at + NOTE_PASSAGE_CHARS).join("");
       await tx.query(
@@ -1121,6 +1145,7 @@ export async function startFix(
     if (!setId) throw new Error("the change set was not written");
     const input: Record<string, string> = { change_set_id: setId };
     if (body.area !== undefined) input.area = body.area;
+    if (target !== null) input.claim_id = target;
     const tasks = await tx.query<{ id: string }>(
       `insert into task (brain_id, worker, kind, trigger, asked_by, input, budget_usd, state, dedupe)
        values ($1, $2, 'manual', 'ask', $3, $4::jsonb, $5::numeric, 'queued', $6) returning id::text`,
@@ -1369,6 +1394,72 @@ export async function changeCandidates(
   });
 }
 
+/**
+ * The fact a request was made from: live, or still waiting (`proposed`), inside the asker's view, its file not removed.
+ * Null: it is not in this Brain, or the asker may not see it. Parameters only.
+ */
+export async function targetCandidate(
+  tx: Tx,
+  brainId: string,
+  view: AskerView,
+  claimId: string,
+): Promise<FixCandidate | null> {
+  if (!UUID.test(claimId)) return null;
+  return inBrain(tx, brainId, async () => {
+    const rows = await tx.query<{
+      id: string;
+      kind: string;
+      body: string;
+      quote: string | null;
+      thing: string | null;
+      section: string;
+      level: number;
+      about_id: string | null;
+      to_id: string | null;
+      relation: string | null;
+      passage_id: string | null;
+      record_id: string | null;
+      true_from: string | null;
+      true_to: string | null;
+      trust: string;
+      origin: string;
+      seen_by: string;
+    }>(
+      `select c.id::text, c.kind, c.body, c.quote, t.name as thing, c.section_code as section,
+              c.sensitivity as level, c.about_id::text, c.to_id::text, c.relation, c.passage_id::text,
+              c.record_id::text, c.true_from::text, c.true_to::text, c.trust, c.origin, c.seen_by
+         from claim c
+         left join thing t on t.brain_id = c.brain_id and t.id = c.about_id
+        where c.brain_id = $1 and c.id = $2::uuid and c.state in ('live', 'proposed')
+          and c.sensitivity <= $3 and c.section_code = any($4::text[])
+          and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                            and r.removed_at is not null)`,
+      [brainId, claimId, view.level, view.sections],
+    );
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      kind: r.kind,
+      body: r.body,
+      quote: r.quote,
+      thing: r.thing,
+      section: r.section,
+      level: r.level,
+      aboutId: r.about_id,
+      toId: r.to_id,
+      relation: r.relation,
+      passageId: r.passage_id,
+      recordId: r.record_id,
+      trueFrom: r.true_from,
+      trueTo: r.true_to,
+      trust: r.trust,
+      origin: r.origin,
+      seenBy: r.seen_by,
+    };
+  });
+}
+
 /** The words of these passages, inside the asker's view, a removed file's left out. A passage the asker may not see is not in the answer. */
 export async function passageWords(
   tx: Tx,
@@ -1469,7 +1560,7 @@ export async function writeProposal(
     // The old facts, locked in id order, still live and still inside the asker's view.
     const held = await tx.query<{ id: string; state: string }>(
       `select c.id::text, c.state from claim c
-        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state = 'live'
+        where c.brain_id = $1 and c.id = any($2::uuid[]) and c.state in ('live', 'proposed')
           and c.sensitivity <= $3 and c.section_code = any($4::text[])
           and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
                             and r.removed_at is not null)
@@ -1477,6 +1568,7 @@ export async function writeProposal(
       [brainId, lines.map((l) => l.claimId), view.level, view.sections],
     );
     const live = new Set(held.map((h) => h.id));
+    const stateOf = new Map(held.map((h) => [h.id, h.state]));
     const kept = lines
       .filter((l) => live.has(l.claimId))
       .sort(
@@ -1526,8 +1618,8 @@ export async function writeProposal(
     }
     await tx.query(
       `insert into change_set_line (brain_id, set_id, n, claim_id, action, new_claim_id, before_state)
-       select $1, $2::uuid, x.n, x.claim_id, x.action, x.new_id, 'live'
-         from unnest($3::int[], $4::uuid[], $5::text[], $6::uuid[]) as x(n, claim_id, action, new_id)`,
+       select $1, $2::uuid, x.n, x.claim_id, x.action, x.new_id, x.was
+         from unnest($3::int[], $4::uuid[], $5::text[], $6::uuid[], $7::text[]) as x(n, claim_id, action, new_id, was)`,
       [
         brainId,
         setId,
@@ -1535,6 +1627,7 @@ export async function writeProposal(
         kept.map((l) => l.claimId),
         kept.map((l) => l.action),
         kept.map((l) => newIds.get(l.claimId) ?? null),
+        kept.map((l) => stateOf.get(l.claimId) ?? "live"),
       ],
     );
     await tx.query(

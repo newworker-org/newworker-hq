@@ -856,6 +856,11 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         view: Parameters<typeof changeSets.changeCandidates>[2],
         input: Parameters<typeof changeSets.changeCandidates>[3],
       ) => work(pool, (tx) => changeSets.changeCandidates(tx, brainId, view, input)),
+      targetCandidate: (
+        brainId: string,
+        view: Parameters<typeof changeSets.targetCandidate>[2],
+        claimId: string,
+      ) => work(pool, (tx) => changeSets.targetCandidate(tx, brainId, view, claimId)),
       passageWords: (
         brainId: string,
         view: Parameters<typeof changeSets.passageWords>[2],
