@@ -386,6 +386,12 @@ describe("keys", () => {
     await user.keyboard("{Escape}");
     await user.keyboard("k");
     expect(within(side()).getByText(/^Saklandı/)).toBeTruthy();
+    // k leaves the answer kept: its menu now offers to stop keeping it.
+    await user.click(
+      within(side()).getAllByRole("button", { name: "Daha fazla" }).at(-1) as HTMLElement,
+    );
+    expect(await screen.findByRole("menuitem", { name: "Saklamayı bırak" })).toBeTruthy();
+    await user.keyboard("{Escape}");
     await user.keyboard("z");
     expect(within(side()).queryByText(/^Saklandı/)).toBeNull();
     await user.keyboard("c");
