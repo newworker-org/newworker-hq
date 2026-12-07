@@ -9,7 +9,7 @@ import { useRef } from "react";
 import { failureCode } from "../api/client.js";
 import { batchQuery } from "../api/queries.js";
 import { useLiveState } from "../shell/liveFeed.js";
-import { useWait } from "../shell/wait.js";
+import { useBrainWait } from "../shell/wait.js";
 import { waitingWords } from "../shell/waitWords.js";
 import { H1, middle, useTitle } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
@@ -73,7 +73,7 @@ export function Review() {
   });
   const data = read.data;
   // Is a runner on this Brain now? A drop that is not settled but has nobody on it waits, and says why.
-  const wait = useWait(slug);
+  const wait = useBrainWait(slug);
   // Before the feed has answered once nothing is known: the drop shows as working, as before.
   const live = useLiveState();
   const unknown = live.steps === undefined && live.failed === null;

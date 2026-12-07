@@ -168,13 +168,13 @@ const quiet: Replies = {
   "GET /api/live?after=0": [200, { steps: [], cursor: "0", reset: false }],
 };
 // The loop wrote one note: a task waits and why. It is not work, so nothing runs.
-const noted = (reason: string): Replies => {
+const noted = (reason: string, brain: string = SLUG): Replies => {
   const reply: Reply = () =>
     json(200, {
       steps: [
         {
           ...sample.step(2, {
-            brain_slug: SLUG,
+            brain_slug: brain,
             kind: "note",
             verb: "skipped",
             state: "skipped",
@@ -422,6 +422,33 @@ describe("the states of the head", () => {
     expect(screen.getByRole("status").textContent).toContain("Sırada: model bekleniyor.");
     expect(document.querySelector(".live-blink")).toBeNull();
     expect(screen.queryByText("İlk dosyalar okunuyor.")).toBeNull();
+  });
+
+  it("the model being down is named on this Brain though the loop wrote its note on another", async () => {
+    open(
+      address,
+      withApi({
+        ...noted("model_down", "ornek-baska-beyin"),
+        [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Özet bekliyor: model bekleniyor.")).toBeTruthy();
+    expect(document.querySelector(".live-blink")).toBeNull();
+  });
+
+  it("another Brain having no room is not this Brain's reason", async () => {
+    open(
+      address,
+      withApi({
+        ...noted("no_room", "ornek-baska-beyin"),
+        [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Özet bekliyor.")).toBeTruthy();
   });
 
   it("a drop not settled and a quiet feed waits with no reason: Sırada.", async () => {

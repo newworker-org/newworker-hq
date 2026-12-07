@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import { useRef } from "react";
 import { batchesQuery, useAsked } from "../api/queries.js";
 import { useLiveState } from "../shell/liveFeed.js";
-import { useWait } from "../shell/wait.js";
+import { useBrainWait } from "../shell/wait.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { Alive } from "./Alive.js";
@@ -174,7 +174,7 @@ export function EklePanel({
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const { items } = upload;
-  const here = useWait(slug);
+  const here = useBrainWait(slug);
   // Before the feed has answered once nothing is known: a file shows as working, as before.
   const live = useLiveState();
   const unknown = live.steps === undefined && live.failed === null;
