@@ -113,6 +113,17 @@ export const claimQuery = (slug: string, id: string) =>
 export const recordQuery = (slug: string, id: string) =>
   queryOptions({ queryKey: ["brains", slug, "record", id], queryFn: () => api.record(slug, id) });
 
+/** Reports and groups (C4). */
+export const reportsQuery = (slug: string, scope: "brain" | "group" | "thing", key = "") =>
+  queryOptions({
+    queryKey: ["brains", slug, "reports", scope, key],
+    queryFn: () => api.reports(slug, scope, key),
+  });
+export const reportQuery = (slug: string, id: string) =>
+  queryOptions({ queryKey: ["brains", slug, "report", id], queryFn: () => api.report(slug, id) });
+export const groupsQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "groups"], queryFn: () => api.groups(slug) });
+
 /** One question to the access service, as a page needs it. */
 export type Asked<T> = {
   /** The last good answer. It stays while a later ask fails. */
