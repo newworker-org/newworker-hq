@@ -1077,6 +1077,8 @@ export async function startFix(
   personId: string,
   body: { instruction: string; area?: string },
   limits: FixLimits,
+  /** The asker's view; with none named, the one of v1 (`fixView`). */
+  asker?: AskerView,
 ): Promise<{ task_id: string } | { bad_request: true }> {
   const brain = await brainOf(tx, slug);
   if (brain === null) throw new ChangeRefusal("not_found");
@@ -1084,11 +1086,20 @@ export async function startFix(
   return inBrain(tx, brain.id, async () => {
     const { target, words } = splitTarget(body.instruction);
     if (words === "") return { bad_request: true as const };
+    // A second marker after the first is refused, never kept in the note as words.
+    if (target !== null && TARGET_LINE.test(words)) return { bad_request: true as const };
     if (target !== null) {
-      // A fact of another Brain is not reached: the seal hides it, and the request is refused as a bad one.
+      // The same rule as `targetCandidate`, in the asker's view: a fact of another Brain is hidden by the seal, and
+      // one above the asker's level, outside the asker's sections or of a removed file is not reached either. Each
+      // answers the same 400 as a fact that does not exist, so the answer never tells a hidden fact is there.
+      const view = asker ?? (await fixView(tx, brain.id));
       const there = await tx.query(
-        `select 1 from claim where brain_id = $1 and id = $2::uuid and state in ('live', 'proposed')`,
-        [brain.id, target],
+        `select 1 from claim c
+          where c.brain_id = $1 and c.id = $2::uuid and c.state in ('live', 'proposed')
+            and c.sensitivity <= $3 and c.section_code = any($4::text[])
+            and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
+                              and r.removed_at is not null)`,
+        [brain.id, target, view.level, view.sections],
       );
       if (there.length === 0) return { bad_request: true as const };
     }

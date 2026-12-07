@@ -844,9 +844,10 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         personId: string,
         body: Parameters<typeof changeSets.startFix>[3],
         limits: changeSets.FixLimits,
+        view?: Parameters<typeof changeSets.startFix>[5],
       ) =>
         changeSets.refusedChange(
-          workAgain(pool, (tx) => changeSets.startFix(tx, slug, personId, body, limits)),
+          workAgain(pool, (tx) => changeSets.startFix(tx, slug, personId, body, limits, view)),
         ),
       fixToDo: (brainId: string, setId: string) =>
         work(pool, (tx) => changeSets.fixToDo(tx, brainId, setId)),

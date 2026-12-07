@@ -15,6 +15,7 @@ import { engineChange } from "../../src/cli/engine-change.js";
 import { CANDIDATE_GROUP_SQL, CANDIDATE_PAGE_SQL } from "../../src/data/changes.js";
 import type { Data } from "../../src/data/index.js";
 import { work } from "../../src/data/tx.js";
+import { FIX_LIMITS } from "../../src/fix-limits.js";
 import type { ModelRequest } from "../../src/platform/types.js";
 import { duzelticiHandler } from "../../src/work/duzeltici.js";
 import { type DuzelticiConfig, readDuzelticiConfig } from "../../src/work/duzeltici-config.js";
@@ -1016,6 +1017,76 @@ export function duzelticiTests() {
         ).toHaveLength(0);
         // A marker with nothing after it is a bad request too.
         expect((await post(s.b.slug, { instruction: `[bilgi:${s.rent}]` })).status).toBe(400);
+      });
+
+      // SW3 review, finding 3: the target is checked in the asker's view, as the run reads it, and every miss is the
+      // same 400 as a fact that does not exist (no paid run starts on a fact the asker cannot reach).
+      const noFix = async (brainId: string) =>
+        expect(
+          await owner("select 1 from change_set where brain_id = $1 and kind = 'fix'", [brainId]),
+        ).toHaveLength(0);
+
+      it("a fact above the asker's level is refused like one that does not exist", async () => {
+        const s = await scenario({ level: 3 });
+        const view = await data.changes.fixView(s.b.id);
+        const above = await data.changes.start(
+          s.b.slug,
+          me,
+          { instruction: from(s.rent) },
+          FIX_LIMITS,
+          { ...view, level: 2 },
+        );
+        const none = await data.changes.start(
+          s.b.slug,
+          me,
+          { instruction: from("00000000-0000-4000-8000-000000000001") },
+          FIX_LIMITS,
+          { ...view, level: 2 },
+        );
+        expect([above, none]).toEqual([
+          { ok: { bad_request: true } },
+          { ok: { bad_request: true } },
+        ]);
+        await noFix(s.b.id);
+        // At the level of v1 the same request starts.
+        expect(
+          await data.changes.start(s.b.slug, me, { instruction: from(s.rent) }, FIX_LIMITS),
+        ).toHaveProperty("ok.task_id");
+      });
+
+      it("a fact outside the asker's sections is refused", async () => {
+        const s = await scenario();
+        const view = await data.changes.fixView(s.b.id);
+        const r = await data.changes.start(
+          s.b.slug,
+          me,
+          { instruction: from(s.rent) },
+          FIX_LIMITS,
+          { ...view, sections: view.sections.filter((c) => c !== "B") },
+        );
+        expect(r).toEqual({ ok: { bad_request: true } });
+        await noFix(s.b.id);
+      });
+
+      it("a fact of a removed file is refused", async () => {
+        const s = await scenario();
+        await owner(
+          `with s as (insert into change_set (brain_id, kind, state, record_id, made_by)
+                      values ($1, 'remove_file', 'applied', $2, $3) returning id)
+           update record set removed_at = now(), removed_by = (select id from s) where id = $2`,
+          [s.b.id, s.src.rec, me],
+        );
+        expect((await post(s.b.slug, { instruction: from(s.rent) })).status).toBe(400);
+        await noFix(s.b.id);
+      });
+
+      it("a second marker after the first is refused, never kept as words", async () => {
+        const s = await scenario();
+        const r = await post(s.b.slug, {
+          instruction: from(s.rent, `[bilgi:${s.hand}]\n${INSTRUCTION}`),
+        });
+        expect(r.status).toBe(400);
+        await noFix(s.b.id);
       });
     });
 
