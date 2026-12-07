@@ -8,6 +8,9 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useRef } from "react";
 import { failureCode } from "../api/client.js";
 import { batchQuery } from "../api/queries.js";
+import { useLiveState } from "../shell/liveFeed.js";
+import { useBrainWait } from "../shell/wait.js";
+import { waitingWords } from "../shell/waitWords.js";
 import { H1, middle, useTitle } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
 import { Failed, Loading } from "../ui/states.js";
@@ -69,6 +72,11 @@ export function Review() {
     },
   });
   const data = read.data;
+  // Is a runner on this Brain now? A drop that is not settled but has nobody on it waits, and says why.
+  const wait = useBrainWait(slug);
+  // Before the feed has answered once nothing is known: the drop shows as working, as before.
+  const live = useLiveState();
+  const unknown = live.steps === undefined && live.failed === null;
   const tab = sekme === "dosyalar" ? "dosyalar" : "ozet";
   const go = (next: "ozet" | "dosyalar") =>
     void navigate({
@@ -101,8 +109,11 @@ export function Review() {
 
   const { counts, summary, settled } = data;
   // "Şimdiye kadar" and the live mark belong to a drop that is still being read, never to one at rest.
-  const running = !settled;
+  const open = !settled;
+  const running = open && (wait.running || unknown);
   const facts = n(counts, "facts");
+  // Files the Brain was told of, seen ones too: the larger of what was sent and what it has made a row for.
+  const files = Math.max(n(counts, "upload:sent"), n(counts, "files"));
   const key = batchQuery(slug, batch).queryKey;
   return (
     <div
@@ -116,7 +127,7 @@ export function Review() {
             {(
               [
                 ["ozet", W.tabSummary],
-                ["dosyalar", W.tabFiles(n(counts, "files"))],
+                ["dosyalar", W.tabFiles(files)],
               ] as const
             ).map(([id, word]) => (
               <button
@@ -142,6 +153,15 @@ export function Review() {
                 <span className="text-paper">{W.soFar}</span>
                 {summary && <span className="num">{W.lastSummary(clock(summary.written_at))}</span>}
               </>
+            ) : open ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="block size-[9px] flex-none border border-grey-4"
+                />
+                <span className="text-paper">{waitingWords(wait.reason)}</span>
+                {summary && <span className="num">{W.lastSummary(clock(summary.written_at))}</span>}
+              </>
             ) : summary?.frozen ? (
               <span className="text-paper">{W.done}</span>
             ) : summary ? (
@@ -152,7 +172,13 @@ export function Review() {
         </div>
         {tab === "ozet" && summary && <Understood slug={slug} summary={summary} />}
         {tab === "ozet" && !summary && running && <p className="text-grey-6">{W.firstFiles}</p>}
-        {tab === "ozet" && !summary && !running && facts === 0 && (
+        {tab === "ozet" && !summary && open && !running && (
+          <p className="text-grey-6">{W.summaryWaits(wait.reason)}</p>
+        )}
+        {tab === "ozet" && !summary && !open && facts > 0 && (
+          <p className="text-grey-6">{W.noSentence}</p>
+        )}
+        {tab === "ozet" && !summary && !open && facts === 0 && (
           <p className="text-grey-6">
             {W.noFacts}{" "}
             <Link
@@ -161,7 +187,7 @@ export function Review() {
               search={{ sekme: "dosyalar" }}
               className="text-paper underline"
             >
-              {W.tabFiles(n(counts, "files"))}
+              {W.tabFiles(files)}
             </Link>
           </p>
         )}
@@ -175,7 +201,7 @@ export function Review() {
               madeAt={data.batch.made_at}
               counts={counts}
               batchKey={key}
-              running={running}
+              running={open}
             />
             <Changes slug={slug} summary={summary} counts={counts} />
             <Spot slug={slug} madeAt={data.batch.made_at} counts={counts} batchKey={key} />

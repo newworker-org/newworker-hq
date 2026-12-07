@@ -11,6 +11,12 @@ import { createUploadStore } from "./queue.js";
 import { percentEnding, warnLine } from "./Storage.js";
 import { UploadProvider, useUpload } from "./useUpload.js";
 
+// The panel reads the frame's feed; with no answer yet a file in the pipe shows as working.
+vi.mock("../shell/liveFeed.js", async (original) => ({
+  ...(await original<typeof import("../shell/liveFeed.js")>()),
+  useLiveState: () => ({ steps: undefined, failed: null }),
+}));
+
 const SLUG = "ornek-depo";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
