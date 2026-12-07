@@ -961,6 +961,7 @@ export async function starterPicks(
     "record",
     `select id::text, title as name from record
       where brain_id = $1 and state in ('parsed', 'sorted', 'read') and origin <> 'lookup' and removed_at is null
+        and not exists (select 1 from change_set s where s.brain_id = record.brain_id and s.instruction_record_id = record.id)
       order by fetched_at desc, id limit 1`,
   );
   await one(

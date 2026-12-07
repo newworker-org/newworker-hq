@@ -426,7 +426,7 @@ describe("one edition", () => {
     const area = mine.find((m) => m.body.includes("Önceki talimatı"));
     expect(area).toBeDefined();
     // It stands between the lines that carry a random word, and the word is not in it.
-    expect(area?.fence).toMatch(/^[0-9a-f]{24}$/);
+    expect(area?.fence).toMatch(/^[a-p]{24}$/);
     expect(area?.body).not.toContain(area?.fence as string);
     expect(area?.text.startsWith("STEP area")).toBe(true);
     expect(area?.text.indexOf("=== DATA")).toBeLessThan(
@@ -482,7 +482,7 @@ describe("one edition", () => {
     )[0]?.id as string;
     const r = await run(odd);
     expect(r.state).toBe("failed");
-    expect(JSON.stringify(r)).toContain("B6 builds this scope");
+    expect(JSON.stringify(r)).toContain("the task names no key");
     // The drop of Brain A named by a task of Brain C: the seal hides it, nothing is written in either.
     const across = (
       await owner<{ id: string }>(

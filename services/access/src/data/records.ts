@@ -194,6 +194,7 @@ export async function batchFiles(tx: Tx, brainId: string, batchId: string): Prom
                          and q.kind = 'sort' and q.state = 'open') as needs_you
          from record r
         where r.brain_id = $1 and r.batch_id = $2
+          and not exists (select 1 from change_set s where s.brain_id = r.brain_id and s.instruction_record_id = r.id)
         order by r.fetched_at, r.id`,
       [brainId, batchId],
     );

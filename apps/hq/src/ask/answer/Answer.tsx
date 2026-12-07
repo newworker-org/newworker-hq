@@ -4,6 +4,7 @@
 // claim or a dot draws the 1 px line (the Çizgi) from the claim to its note. A click opens the paper.
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { readDates } from "../../ui/read-dates.js";
 import { KIND_WORDS } from "../format.js";
 import type { Answer } from "../types.js";
 import { inkOf } from "./colours.js";
@@ -128,7 +129,7 @@ export function AnswerText({
                   }}
                   className={`${first === undefined ? "" : "cursor-pointer"} underline-offset-[5px] ${on ? `underline decoration-1 ${inkOf(answer, lit).line}` : ""}`}
                 >
-                  {k.sentence}
+                  {readDates(k.sentence)}
                 </span>
                 {k.sources.map((n) => {
                   const source = answer.sources.find((s) => s.n === n);

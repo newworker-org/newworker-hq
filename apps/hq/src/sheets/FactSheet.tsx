@@ -8,6 +8,7 @@ import { TellForm } from "../changes/TellForm.js";
 import { TELL } from "../changes/words.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
+import { readDates } from "../ui/read-dates.js";
 import { FixForm } from "./FixForm.js";
 import { Cut, label, TrustMark, Waiting } from "./parts.js";
 import { period, STATE_WORD, TRUST_WORD, VERDICT_WORD, WORDS } from "./words.js";
@@ -111,7 +112,7 @@ export function FactSheet({
         )}
       </div>
 
-      <Cut text={claim.body} className="text-[16px] leading-[1.6] text-paper" />
+      <Cut text={readDates(claim.body)} className="text-[16px] leading-[1.6] text-paper" />
 
       <dl className="grid gap-2 border-t border-grey-2 pt-3 text-name">
         <div className="grid gap-0.5">

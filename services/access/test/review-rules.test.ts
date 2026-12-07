@@ -267,11 +267,11 @@ describe("config/review.yaml and the card", () => {
     load(readFileSync(join(ROOT, f), "utf8"), { schema: CORE_SCHEMA }) as Yaml;
   const card = yaml("workers/reporter.yaml");
 
-  it("is a card of the job report with no rubric, started by hand, and writes nothing", () => {
+  it("is a card of the job report with no rubric, started by hand or by the schedule, and writes nothing", () => {
     const loop = readLoopCard("reporter", card, 1);
     expect(loop.job).toBe("report");
     expect(loop.rubric).toBeNull();
-    expect(loop.startsOn).toEqual(["hand"]);
+    expect(loop.startsOn).toEqual(["hand", "schedule"]);
     expect(loop.writes).toEqual([]);
     expect(card.team).toBe("report");
     expect(card.reads).toEqual(["claim", "record", "thing", "report"]);

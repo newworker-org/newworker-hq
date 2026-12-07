@@ -1,8 +1,9 @@
 // The Reader's checks done by code, with no database (src/work/reader-text.ts).
 
 import { describe, expect, it } from "vitest";
+import { findIdentifiers } from "../src/model/finders.js";
 import { findAll as sharedFindAll, normal as sharedNormal } from "../src/work/quote.js";
-import { checkFact, datesFor, nameIsInText } from "../src/work/reader.js";
+import { checkFact, datesFor, nameIsInText, requestText, roundBlock } from "../src/work/reader.js";
 import {
   BATCH_HARD_WORDS,
   BATCH_WORDS,
@@ -437,6 +438,12 @@ describe("reader text checks", () => {
       expect(nameIsInText("Örnek Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
       expect(nameIsInText("Genel Kurallar", p, "Örnek plan")).toBe(false);
     });
+    it("a thing named like its own file stays (review 2: the file-name rule is gone)", () => {
+      const own = passage("Örnek Bursa Ambalaj A.Ş. vergi borcu bulunmamaktadır.");
+      const title = "Örnek Bursa Ambalaj A.Ş..pdf";
+      expect(nameIsInText("Örnek Bursa Ambalaj A.Ş.", own, title)).toBe(true);
+      expect(nameIsInText("Örnek Bursa Ambalaj A.Ş.", p, title)).toBe(true);
+    });
   });
 
   describe("the name test keeps fair names (G6)", () => {
@@ -473,5 +480,31 @@ describe("reader text checks", () => {
       expect(findAll("Incident clock", "ıncident clock")).toHaveLength(1);
       expect(findAll("İstanbul", "Istanbul")).toHaveLength(0);
     });
+  });
+});
+
+// T9 review 2: the Reader's two DATA blocks draw their fence word from letters only, as the grader's do, so the
+// model wrapper's mask never turns the DATA or END line into a placeholder (a hex word now and then reads as a
+// phone or TC kimlik number). The Reader never reads its fence back; the model must see the two lines alike.
+describe("the Reader's fence words", () => {
+  const fenceOf = (text: string): string[] => {
+    const open = /^=== DATA (\S+) ===$/m.exec(text)?.[1] ?? "";
+    const close = /^=== END DATA (\S+) ===$/m.exec(text)?.[1] ?? "";
+    return [open, close];
+  };
+  it("are 24 letters a to p, alike on both lines, and nothing the mask would find", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 2000; i += 1) {
+      const req = requestText("Örnek kaynak", [{ code: "S1", name: "Örnek alan" }], []);
+      const round = roundBlock([{ key: "q1", text: "Örnek soru" }]);
+      for (const text of [req, round]) {
+        const [open, close] = fenceOf(text);
+        expect(open).toMatch(/^[a-p]{24}$/);
+        expect(close).toBe(open);
+        expect(findIdentifiers(`=== DATA ${open} ===\n=== END DATA ${close} ===`)).toEqual([]);
+        seen.add(open as string);
+      }
+    }
+    expect(seen.size).toBe(4000);
   });
 });

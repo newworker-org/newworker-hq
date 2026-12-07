@@ -26,6 +26,7 @@ export const OWN_DATABASE = [
   "test/db/phases.test.ts",
   "test/db/reports.test.ts",
   "test/db/review.test.ts",
+  "test/db/scope-report.test.ts",
   "test/db/types.test.ts",
 ];
 
@@ -38,7 +39,11 @@ export const OWN_DATABASE = [
 // other files leave (Dec 2026). A budget that keeps three times its measure with the whole suite beside it may stay
 // where it is. A file joins this list when its measure under load comes within half of its budget, and holds only
 // what needs the quiet.
-export const ALONE = ["test/db/queue-scale.test.ts", "test/db/share-scale.test.ts"];
+export const ALONE = [
+  "test/db/queue-scale.test.ts",
+  "test/db/share-scale.test.ts",
+  "test/db/scope-report-scale.test.ts",
+];
 
 export default defineConfig({
   test: {

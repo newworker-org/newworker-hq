@@ -745,6 +745,12 @@ export function loopTests() {
         cooled: number[] | null = null;
         /** The first `failFirst` calls answer 429. */
         failFirst = 0;
+        /**
+         * A 429 answers only once this many calls are on their way (itself among them), or after 10 s. So "before the
+         * 429 more than one call was on its way" is arranged, not left to how fast the pool takes its next tasks: on a
+         * loaded machine the instant 429 used to end the first run before the pool had taken the second.
+         */
+        failWhenOnWay = 0;
         override async create(request: Parameters<FakeModel["create"]>[0]) {
           this.others.push(this.onWay);
           this.cooled?.push(this.onWay);
@@ -754,6 +760,9 @@ export function loopTests() {
             if (this.failFirst > 0) {
               this.failFirst -= 1;
               this.sent.push(request);
+              const until = performance.now() + 10_000;
+              while (this.onWay < this.failWhenOnWay && performance.now() < until)
+                await new Promise((r) => setTimeout(r, 10));
               throw providerError(429, "Rate limited", "rate_limit_error");
             }
             return await super.create(request);
@@ -1026,7 +1035,16 @@ export function loopTests() {
         for (let i = 0; i < 6; i++) await newTask(w);
         const provider = new Counting(clock);
         provider.failFirst = 1;
+        provider.failWhenOnWay = 3;
         provider.waitsMs = 1_000;
+        // The calls sent before the cool-down answer only once it has begun (or after 10 s): the three runs taken
+        // before the 429 are all going when the loop says it goes one at a time, however slow the machine is, and no
+        // fourth task is taken at three at once because the second call happened to answer first.
+        provider.during = async () => {
+          const until = performance.now() + 10_000;
+          while (provider.cooled === null && performance.now() < until)
+            await new Promise((r) => setTimeout(r, 10));
+        };
         const waitsForModel: Handler = async (_t, _c, tools) => {
           const a = await tools.ask({
             messages: [{ role: "user", content: "Örnek." }],
@@ -1054,11 +1072,12 @@ export function loopTests() {
         // Before the 429 more than one call was on its way at once. After it, the runs already going may still send;
         // the three tasks taken after it each went alone (three at once would have sent them together).
         expect(provider.most).toBeGreaterThan(1);
-        // Review L1, finding 4: every call sent after the cool-down began, past those of the runs already going then,
-        // went alone, and at least the three tasks taken after it sent one.
+        // Review L1, finding 4, and T9 review 3: the two runs still going at the cool-down had sent their calls
+        // before it (they answer only once it has begun), so the cool-down saw exactly two on their way. The three
+        // tasks taken after it each sent one call, and each went alone: nothing else was on its way.
         const cooled = provider.cooled ?? [];
-        expect(cooled.length).toBeGreaterThanOrEqual(3);
-        expect(cooled.slice(goingAtCool).every((n) => n === 0)).toBe(true);
+        expect(goingAtCool).toBe(2);
+        expect(cooled).toEqual([0, 0, 0]);
         expect(provider.sent).toHaveLength(6);
         // The one that waits is queued again for later, with no lease.
         const waiting = await asOwner<{ n: number }>(

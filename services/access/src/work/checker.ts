@@ -320,7 +320,10 @@ export const checker: Handler = async (task, card, tools) => {
         tools,
         {
           target: `record:${recordId}`,
-          system: card.instructions,
+          // The shared instructions stand first and whole and end the cached prefix (a mark on the one system block).
+          // They must be over the cacheable minimum of the model on the "check" route: cache_min_tokens in
+          // config/models.yaml. test/db/checker.ts reads it from there and pins the length at 5 characters a token.
+          system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
           messages: [{ role: "user", content: requestText(view.record, items) }],
           maxTokens: maxTokensFor(items.length),
           effort: EFFORT,

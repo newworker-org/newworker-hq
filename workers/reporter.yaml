@@ -1,8 +1,9 @@
-# The reporter (job B2b; docs/contracts/worker.md, the `reporter` row). This card is the scope `batch`: one summary of what
-# a company's Brain learned from one upload, written as a map then a reduce. B6 adds the other three scopes (brain, group,
-# thing) to this card and to the handler.
-# Handler: services/access/src/work/batch-report.ts. Queued by code (reviewRound in work/loop.ts), never by an event.
-# Numbers in config/review.yaml. Budget sized from the prices in config/models.yaml (the model of the job "report",
+# The reporter (jobs B2b and B6; docs/contracts/worker.md, the `reporter` row). Four scopes, one card. `batch`: one summary
+# of what a company's Brain learned from one upload (STEP area, STEP upload). `brain`, `group` and `thing`: the one-page report
+# of a Brain, a group or a thing (STEP group, STEP report). Each is a map then a reduce.
+# Handlers: services/access/src/work/batch-report.ts (batch) and scope-report.ts (the other three). Queued by code
+# (reviewRound and reportRound in work/loop.ts) or by a person's ask, never by an event.
+# Numbers in config/review.yaml (batch) and config/reports.yaml (the other three). Budget sized from the prices in config/models.yaml (the model of the job "report",
 # $2 in and $10 out for a million tokens, from the price page of 26 Nov 2026): at most 13 calls an edition (12 map, 1 reduce).
 # A map call at its limits is 150 facts of 400 characters, about 22k tokens in, 3,000 tokens out: about $0.08 held, 12 of
 # them $0.93; the reduce is about 6k tokens in and 4,000 out, $0.06. About $0.99 at the worst, so 1.5 USD covers it.
@@ -12,8 +13,8 @@ worker: reporter
 team: report
 name: Raporcu
 job: report
-does: Writes a short summary of what the Brain learned from one upload, from the upload's facts, each sentence naming the facts it rests on.
-starts_on: [hand]
+does: Writes the one-page report of a Brain, a group or a thing from its checked bilgi. Every sentence carries its sources. Says what is not known.
+starts_on: [hand, schedule]
 reads: [claim, record, thing, report]
 writes: []
 write_mode: direct
@@ -33,3 +34,5 @@ instructions: |
   STEP "area": two sentences on what the facts of this one area say.
   STEP "upload": three to five sentences on the whole upload, from the area sums, the most important first.
   Answer with JSON only: {"sentences": [{"text": "...", "refs": ["F1", "F7"]}]}
+  STEP "group": In at most two sentences say what the facts of this one group establish: how things stand now, and what changed most recently. Use only the facts given. No advice, no praise, no sentence the facts do not carry. Write plain Turkish in short sentences. Answer with JSON only: {"sentences": [{"text": "...", "refs": ["F1"]}]}
+  STEP "report": From the group sums write three to six sentences on the whole scope, the most important first: what this is, where it stands now, what is changing or at risk. Then at most three short next steps, each resting on facts given. Plain Turkish, short sentences, no selling words, nothing the sums do not say. Answer with JSON only: {"sentences": [{"text": "...", "refs": ["F1"]}], "next": [{"text": "...", "refs": ["F2"]}]}

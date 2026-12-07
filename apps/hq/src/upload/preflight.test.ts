@@ -52,6 +52,8 @@ describe("the copies", () => {
     [["a", "b", "Exam", "x.txt"], "exam"],
     [["newworker-hq", "product", "proof", "q.yaml"], "product/proof"],
     [["PRODUCT", "Proof"], "product/proof"],
+    [["a", ".~lock.Teklif 0001.docx#"], "lock-file"],
+    [["a", "~$Teklif.docx"], "lock-file"],
   ])("%j is refused", (names, folder) => {
     expect(underNeverLoadNames(names)).toBe(folder);
   });

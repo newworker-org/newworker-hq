@@ -11,6 +11,7 @@ import { ChangeCard } from "../changes/ChangeCard.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
+import { readDates } from "../ui/read-dates.js";
 import { TRUST_WORD } from "../ui/wordlist.js";
 import { Compare, useClashFiles, useOrientedLine } from "./Compare.js";
 import { type DecideBody, DecideForm } from "./DecideForm.js";
@@ -64,7 +65,7 @@ function Fact({ line, slug }: { line: QueueLine; slug: string }) {
   const pageLast = claim.passage?.page_last;
   return (
     <div className="grid gap-2">
-      <p className="line-clamp-3 leading-normal">{claim.body}</p>
+      <p className="line-clamp-3 leading-normal">{readDates(claim.body)}</p>
       <p className="num text-grey-5">
         {TRUST_WORD[claim.trust]}
         {when && ` · ${when}`}

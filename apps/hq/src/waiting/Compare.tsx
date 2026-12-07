@@ -8,6 +8,7 @@ import { claimQuery, clashGroupQuery, recordQuery } from "../api/queries.js";
 import { dayWords, period } from "../sheets/words.js";
 import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
+import { readDates } from "../ui/read-dates.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
 import { W } from "./words.js";
 
@@ -66,7 +67,7 @@ export function Compare({
   return (
     <div className="grid min-w-0 gap-3 desk:grid-cols-2">
       <Side name={W.newName}>
-        <p className="line-clamp-3 leading-normal">{claim.body}</p>
+        <p className="line-clamp-3 leading-normal">{readDates(claim.body)}</p>
         <p className="num text-grey-5">
           {W.validFor}: {period(claim.true_from, claim.true_to)}
         </p>
@@ -95,7 +96,7 @@ export function Compare({
             <p className="text-grey-6">{W.readFailed}</p>
           ) : olderClaim ? (
             <>
-              <p className="line-clamp-3 leading-normal">{olderClaim.body}</p>
+              <p className="line-clamp-3 leading-normal">{readDates(olderClaim.body)}</p>
               <p className="num text-grey-5">
                 {W.validFor}: {period(olderClaim.true_from, olderClaim.true_to)}
               </p>
