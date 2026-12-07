@@ -148,15 +148,15 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
   const mapHoles = map.data?.holes;
   const holes =
     aim.scope === "thing"
-      ? (thing?.open_questions.map((q) => q.label) ?? null)
+      ? (thing?.open_questions.map((q) => ({ ...q, section_code: thing.thing.section_code })) ??
+        null)
       : mapHoles === undefined
         ? null
         : mapHoles
             .filter(
               (h) =>
                 aim.scope === "brain" || (group !== undefined && h.section_code === group.area),
-            )
-            .map((h) => h.label);
+            );
   const newest = editions.find((e) => !e.room)?.id ?? null;
 
   const action =

@@ -164,7 +164,32 @@ describe("the three pages", () => {
     expect(await screen.findByText("Örnek soru dokuz mu?")).toBeTruthy();
   });
 
-  it("Bilmediklerimiz is drawn with its sentence when there is nothing, and the empty page offers Rapor hazırla", async () => {
+  it("Bilmediklerimiz: the first seven questions, then Tümü; one label in two places is listed twice", async () => {
+    const { user } = open(`/brains/${SLUG}/reports`, base);
+    const unknowns = within(await screen.findByRole("region", { name: "Bilmediklerimiz" }));
+    await unknowns.findByText(holeIn(AREA));
+    const all = sampleMap.holes.length;
+    expect(all).toBeGreaterThan(7);
+    expect(unknowns.getAllByRole("listitem")).toHaveLength(1 + 7);
+    await user.click(unknowns.getByRole("button", { name: `Tümü (${all})` }));
+    expect(unknowns.getAllByRole("listitem")).toHaveLength(1 + all);
+    cleanup();
+    open(`/brains/${SLUG}/reports/thing/${THING}`, {
+      ...base,
+      [`GET ${api}/things/${THING}`]: [
+        200,
+        sheet({
+          open_questions: [
+            { question_code: "q1", label: "Örnek aynı soru mu?" },
+            { question_code: "q2", label: "Örnek aynı soru mu?" },
+          ],
+        }),
+      ],
+    });
+    expect(await screen.findAllByText("Örnek aynı soru mu?")).toHaveLength(2);
+  });
+
+    it("Bilmediklerimiz is drawn with its sentence when there is nothing, and the empty page offers Rapor hazırla", async () => {
     open(`/brains/${SLUG}/reports/thing/${THING}`, {
       ...base,
       [`GET ${api}/things/${THING}`]: [200, sheet({ open_questions: [] })],
