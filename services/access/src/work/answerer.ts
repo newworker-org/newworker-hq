@@ -175,7 +175,7 @@ export const answerer: Handler = async (task, card, tools) => {
   const asked = await tools.brain.answers.question(answerId);
   // A follow-up ("Bu vade hangi tarihten beri geçerli?") has its subject in the turn before. Conversational query
   // rewriting (Anantha et al. 2021, QReCC; Yu et al. 2020), done by code from the stored turn: no extra model call.
-  const earlier = (await tools.brain.answers.earlier?.(answerId, asked)) ?? null;
+  const earlier = (await tools.brain.answers.earlier?.(answerId, asked, view)) ?? null;
   const question = withSubject(asked, earlier);
 
   // 1. Sort the question and write three rewrites of it, at the same time (./search-prep.ts). The question's own

@@ -478,6 +478,7 @@ export async function earlierTurnOf(
   taskId: string,
   answerId: string,
   asked: string,
+  view: AskerView,
 ): Promise<EarlierTurn | null> {
   return inBrain(tx, brainId, async () => {
     const prev = await tx.query<{ id: string; question: string }>(
@@ -488,13 +489,17 @@ export async function earlierTurnOf(
     );
     const before = prev[0];
     if (!before) return null;
+    // Read under the asker's view as it is now (review SW6, 5): a fact since rejected, or now above their level or
+    // outside their sections, steers nothing, and neither does a thing they cannot see.
     const things = await tx.query<{ name: string }>(
       `select t.name from answer_fact f
          join claim c on c.brain_id = f.brain_id and c.id = f.claim_id
          join thing t on t.brain_id = c.brain_id and t.id = c.about_id
         where f.brain_id = $1 and f.answer_id = $2 and f.use = 'used' and t.merged_into is null
+          and c.sensitivity <= $3 and c.section_code = any($4::text[]) and ${READABLE}
+          and t.sensitivity <= $3 and t.section_code = any($4::text[])
         group by t.id, t.name order by count(*) desc, t.name limit 3`,
-      [brainId, before.id],
+      [brainId, before.id, view.level, view.sections],
     );
     // A follow-up that names a thing of its own changes subject (review SW6, 4): rewriting resolves a reference, it
     // never stacks two subjects. A name or alias of three letters or more, found in the question as asked.
@@ -502,10 +507,11 @@ export async function earlierTurnOf(
       `select exists (
          select 1 from thing t
           where t.brain_id = $1 and t.merged_into is null
+            and t.sensitivity <= $3 and t.section_code = any($4::text[])
             and ((length(t.name) >= 3 and strpos(lower($2), lower(t.name)) > 0)
                  or exists (select 1 from unnest(t.aliases) as a(name)
                              where length(a.name) >= 3 and strpos(lower($2), lower(a.name)) > 0))) as hit`,
-      [brainId, asked],
+      [brainId, asked, view.level, view.sections],
     );
     return {
       question: before.question,

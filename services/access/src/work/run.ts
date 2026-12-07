@@ -167,6 +167,7 @@ export type AnswerTools = {
   earlier?(
     answerId: string,
     asked: string,
+    view: AskerView,
   ): Promise<{ question: string; things: string[]; ownThing: boolean } | null>;
   /** Fills that row, its packet and, when nothing is known, the gap: all or none. Once. */
   write(
@@ -1093,10 +1094,10 @@ async function runTakenInner(
           if (q === null) throw new Error("the task's answer row is not there");
           return q;
         },
-        async earlier(answerId, asked) {
+        async earlier(answerId, asked, view) {
           await ready();
           if (job !== "answer") throw new Error(`the card of ${worker} is not an answer card`);
-          return data.earlierTurnOf(brainId(), taskId, answerId, asked);
+          return data.earlierTurnOf(brainId(), taskId, answerId, asked, view);
         },
         async write(answerId, answer, packet) {
           await ready();
