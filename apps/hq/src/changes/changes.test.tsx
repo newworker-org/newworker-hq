@@ -707,9 +707,7 @@ describe("Düzeltici'ye anlat", () => {
       await screen.findByText(/Bu bilgiyi değiştirecek bir şey çıkmadı/, {}, { timeout: 6000 }),
     ).toBeTruthy();
     const sent = calls.find((c) => c.call === post);
-    expect((sent?.body as { instruction: string }).instruction).toBe(
-      `[bilgi:${uuid(55)}]\nÖrnek bir yanlış`,
-    );
+    expect(sent?.body).toMatchObject({ instruction: `[bilgi:${uuid(55)}]\nÖrnek bir yanlış` });
   }, 15_000);
 
   it("stops at the time limit with a plain sentence and a way to look again", async () => {
@@ -1071,10 +1069,9 @@ describe("the sheets", () => {
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
     expect(await screen.findByText(/henüz onay bekliyor/)).toBeTruthy();
-    expect(
-      (calls.find((c) => c.call === `POST ${base}/changes`)?.body as { instruction: string })
-        .instruction,
-    ).toBe(`[bilgi:${FACT}]\nÖrnek bir yanlış`);
+    expect(calls.find((c) => c.call === `POST ${base}/changes`)?.body).toMatchObject({
+      instruction: `[bilgi:${FACT}]\nÖrnek bir yanlış`,
+    });
   });
 
   it("a fact sheet offers Düzeltici'ye anlat beside Düzelt, opens the form with the fact's area, and Esc lets go", async () => {
