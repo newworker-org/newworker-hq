@@ -119,7 +119,7 @@ describe("a single clash with no group", () => {
   });
 });
 
-describe("a clash group of one", () => {
+describe("a clash group of one is a single clash", () => {
   const one = line(1, { group_id: G });
   const replies = (): Replies =>
     queue([one], {
@@ -129,7 +129,10 @@ describe("a clash group of one", () => {
 
   it("names both files with their dates, in the compare view and on the buttons", async () => {
     const { user } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    // No group head and no "1 iş": the one clash is a row of its own.
+    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    expect(document.querySelector("[data-group]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ayrı karar ver" })).toBeNull();
     const { fresh, old } = sides();
     await waitFor(() =>
       expect(within(old[0] as HTMLElement).getByText(/10\.01\.2026/)).toBeTruthy(),
@@ -142,7 +145,7 @@ describe("a clash group of one", () => {
     expect(
       screen.getByText("Eski bilgi burada henüz gösterilemiyor; eski dosyayı açıp bakın."),
     ).toBeTruthy();
-    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    const choices = within(screen.getByRole("group", { name: "Karar" }));
     await waitFor(() =>
       expect(
         choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
@@ -150,19 +153,6 @@ describe("a clash group of one", () => {
     );
     expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy();
     expect(choices.getByRole("button", { name: "İkisi de doğru" })).toBeTruthy();
-    expect(screen.getByText(/Yeni: Örnek Duyuru 6/)).toBeTruthy();
-    expect(screen.getByText(/Eski: Örnek Açıklama 0001/)).toBeTruthy();
-  });
-
-  it("a line taken out shows the same compare view and named buttons when its fact is asked for", async () => {
-    const { user } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
-    await user.click(screen.getByRole("button", { name: "Ayrı karar ver" }));
-    await user.click(screen.getByRole("button", { name: "Bilgiyi göster" }));
-    const form = within(screen.getAllByRole("group", { name: "Karar" })[0] as HTMLElement);
-    await waitFor(() =>
-      expect(form.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
-    );
   });
 });
 
@@ -182,7 +172,7 @@ describe("a clash group of three", () => {
   it("shows three example pairs, and its buttons wait until the examples are read", async () => {
     const slow = later();
     const { user } = open("/today", group({ [`${base}/claims/${guid(5002)}`]: slow.reply }));
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const choices = () => within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() => expect(sides().fresh.length).toBeGreaterThanOrEqual(1));
     // One fact is still being read: nothing is decided blind.
@@ -203,7 +193,7 @@ describe("a clash group of three", () => {
       "/today",
       group({ [`${base}/claims/${guid(5002)}`]: [200, claim(2, OLD)] }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     expect(await screen.findByText("Bu grupta yeni bilgi iki dosyadan da geliyor.")).toBeTruthy();
     const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
@@ -215,7 +205,7 @@ describe("a clash group of three", () => {
 
   it("works with the plain words when a read failed", async () => {
     const { user } = open("/today", group({ [`${base}/claims/${guid(5002)}`]: [500, {}] }));
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
       expect((choices.getAllByRole("button")[0] as HTMLButtonElement).disabled).toBe(false),

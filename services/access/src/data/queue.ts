@@ -108,9 +108,95 @@ async function ownIds(tx: Tx, rows: LineRow[]): Promise<Map<string, Set<string>>
   return found;
 }
 
+/**
+ * The title of a line is a string with parts: `headline US original`, US being U+001F. The headline is what the row
+ * says (a fact's short line); the original is what the item was stored with (a fact's area), which the list groups by.
+ * A match item has `question US name A US source A US name B US source B US noun`. The contract has no field for these
+ * yet (see the report of SW1); a title with no US is the stored one, as before. The screen reads it in
+ * apps/hq/src/waiting/words.ts (`parts`).
+ */
+export const US = "\u001f";
+const NOUN: Record<string, [string, string]> = {
+  role: ["kişi", "Bu iki kişi aynı mı?"],
+  org: ["şirket", "Bu iki şirket aynı mı?"],
+  company: ["şirket", "Bu iki şirket aynı mı?"],
+  project: ["proje", "Bu iki proje aynı mı?"],
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Reads, per Brain and in keyed statements, the short line of each fact and the two things of each match. */
+async function wordsOf(tx: Tx, rows: LineRow[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const byBrain = new Map<string, { claims: Set<string>; matches: Set<string> }>();
+  for (const r of rows) {
+    if (r.brain_id === null || r.at_id === null) continue;
+    const want = byBrain.get(r.brain_id) ?? { claims: new Set(), matches: new Set() };
+    if (r.at_type === "claim" && UUID.test(r.at_id)) want.claims.add(r.at_id);
+    if (r.at_type === "thing_match" && UUID.test(r.at_id)) want.matches.add(r.at_id);
+    byBrain.set(r.brain_id, want);
+  }
+  const short = new Map<string, string>();
+  const match = new Map<string, string>();
+  for (const [brainId, want] of byBrain) {
+    await inBrain(tx, brainId, async () => {
+      if (want.claims.size > 0) {
+        const found = await tx.query<{ id: string; short: string }>(
+          "select id::text as id, short from claim where brain_id = $1::uuid and id = any($2::uuid[])",
+          [brainId, [...want.claims]],
+        );
+        for (const c of found) short.set(c.id, c.short);
+      }
+      if (want.matches.size > 0) {
+        const found = await tx.query<{
+          id: string;
+          a_name: string;
+          a_kind: string;
+          b_name: string;
+          a_src: string | null;
+          b_src: string | null;
+        }>(
+          `select m.id::text as id, ta.name as a_name, ta.kind as a_kind, tb.name as b_name,
+                  (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1::uuid
+                    where c.brain_id = $1::uuid and c.about_id = ta.id order by c.created_at, c.id limit 1) as a_src,
+                  (select r.title from claim c join record r on r.id = c.record_id and r.brain_id = $1::uuid
+                    where c.brain_id = $1::uuid and c.about_id = tb.id order by c.created_at, c.id limit 1) as b_src
+             from thing_match m
+             join thing ta on ta.id = m.a_id and ta.brain_id = m.brain_id
+             join thing tb on tb.id = m.b_id and tb.brain_id = m.brain_id
+            where m.brain_id = $1::uuid and m.id = any($2::uuid[])`,
+          [brainId, [...want.matches]],
+        );
+        for (const m of found) {
+          const [noun, question] = NOUN[m.a_kind] ?? ["şey", "Bu ikisi aynı mı?"];
+          match.set(
+            m.id,
+            [question, m.a_name, m.a_src ?? "", m.b_name, m.b_src ?? "", noun].join(US),
+          );
+        }
+      }
+    });
+  }
+  for (const r of rows) {
+    if (r.at_id === null) continue;
+    if (r.at_type === "claim") {
+      const s = short.get(r.at_id);
+      if (s) out.set(r.id, `${s}${US}${r.title}`);
+    } else if (r.at_type === "thing_match") {
+      const m = match.get(r.at_id);
+      if (m) out.set(r.id, m);
+    }
+  }
+  return out;
+}
+
 async function linesOf(tx: Tx, rows: LineRow[]): Promise<QueueLine[]> {
   const own = await ownIds(tx, rows);
-  return rows.map((r) => lineOf(r, own));
+  const words = await wordsOf(tx, rows);
+  return rows.map((r) => {
+    const line = lineOf(r, own);
+    const title = words.get(r.id);
+    return title === undefined ? line : { ...line, title };
+  });
 }
 
 function lineOf(r: LineRow, own: Map<string, Set<string>>): QueueLine {

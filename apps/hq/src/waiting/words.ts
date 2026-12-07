@@ -2,6 +2,7 @@
 
 import type { QueueItemKind, RejectReason } from "@hq/contracts";
 import type { FailureCode } from "../api/client.js";
+import type { QueueLine } from "./types.js";
 
 /** What a button says, by the decision word of the contract (DECISIONS_OF). */
 export const DECISION_WORD: Record<string, string> = {
@@ -92,6 +93,8 @@ export const W = {
   fileOld: "Eski",
   examples: "Örnekler",
   pairsName: "Yeni ve eski bilgi",
+  sourceOf: "Kaynak",
+  noSource: "Kaynak yok",
   onlyN: (n: number) => `${n.toLocaleString("tr-TR")} iş`,
 } as const;
 
@@ -145,3 +148,54 @@ export function age(moment: string, now: Date = new Date()): string {
   const days = Math.floor(hours / 24);
   return days < 30 ? `${days} gün` : `${Math.floor(days / 30)} ay`;
 }
+
+// ---------- what a line says ----------
+// The service fills a line's `title` with parts split by U+001F (data/queue.ts, `wordsOf`): a fact's line is
+// `short US stored title`, a match is `question US name A US source A US name B US source B US noun`. The contract
+// has no fields for them yet. A title with no U+001F is the stored one.
+const US = "\u001f";
+
+export type MatchSide = { name: string; source: string };
+export type MatchWords = { question: string; a: MatchSide; b: MatchSide; noun: string };
+export type Parts = {
+  /** What the row says: a fact's short line, a match's two names, else the stored title. */
+  headline: string;
+  /** The stored title of a fact's item (its area), which long lists are grouped by. */
+  area: string | null;
+  match: MatchWords | null;
+};
+
+export function parts(line: QueueLine): Parts {
+  const p = line.title.split(US);
+  if (line.kind === "match" && p.length === 6) {
+    const [question = "", an = "", sa = "", bn = "", sb = "", noun = ""] = p;
+    return {
+      headline: `${an} ↔ ${bn}`,
+      area: question,
+      match: { question, a: { name: an, source: sa }, b: { name: bn, source: sb }, noun },
+    };
+  }
+  if (p.length === 2) return { headline: p[0] ?? "", area: p[1] ?? null, match: null };
+  return { headline: line.title, area: null, match: null };
+}
+
+/** The two buttons of a match: "Aynı şirket" and "Farklı şirketler". */
+export const MATCH_WORD = (noun: string): { approve: string; dismiss: string } => {
+  const plural =
+    noun === "kişi"
+      ? "kişiler"
+      : noun === "şirket"
+        ? "şirketler"
+        : noun === "proje"
+          ? "projeler"
+          : "";
+  return plural
+    ? { approve: `Aynı ${noun}`, dismiss: `Farklı ${plural}` }
+    : { approve: "Aynı", dismiss: "Farklı" };
+};
+
+/** Past this many open items the list folds into heads, one for each kind and area. */
+export const GROUP_PAST = 30;
+
+/** The word on the head of a group of rows. */
+export const groupName = (line: QueueLine): string => parts(line).area ?? KIND_WORD(line.kind);
