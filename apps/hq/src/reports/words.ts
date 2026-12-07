@@ -31,6 +31,7 @@ export const WORDS = {
   row: (n: number, day: string) => `${n}. baskı · ${day}`,
   room: "Paylaşım baskısı",
   shown: "Gösterilen",
+  all: (n: number) => `Tümü (${n.toLocaleString("tr-TR")})`,
   moreEditions: "Daha fazla",
   source: (i: number) => `Kaynak bilgi ${i}`,
   moreSources: (n: number) => `+${n}`,

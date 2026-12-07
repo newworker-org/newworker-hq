@@ -50,7 +50,7 @@ export function Editions({
           className="cursor-pointer justify-self-start text-num text-grey-6 underline hover:text-paper"
         >
           {limit === EDITIONS_FIRST
-            ? `Tümü (${editions.length.toLocaleString("tr-TR")})`
+            ? WORDS.all(editions.length)
             : WORDS.moreEditions}
         </button>
       )}
