@@ -15,9 +15,11 @@ import {
   useBrainMap,
 } from "../api/queries.js";
 import { Cut, Waiting } from "../sheets/parts.js";
+import { WORDS as SHEET_WORDS } from "../sheets/words.js";
 import { useVerb } from "../shell/keyboard.js";
 import { button, middle, Note, useTitle } from "../ui/bits.js";
 import { trDay } from "../ui/dates.js";
+import { Failed } from "../ui/states.js";
 import { workerWord } from "../ui/words.js";
 import { Alive } from "../upload/Alive.js";
 import { Editions } from "./Editions.js";
@@ -124,6 +126,19 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
     );
   }
 
+  // An edition of another scope or another key (any report of this Brain answers GET reports/:id) is not this page's.
+  const foreign = older.data?.report;
+  if (
+    baski !== undefined &&
+    foreign !== undefined &&
+    (foreign.scope !== aim.scope || foreign.scope_key !== key)
+  ) {
+    return (
+      <div data-middle="" className={`${middle} px-gutter pt-4 pb-12 desk:pt-gutter`}>
+        <Failed what={SHEET_WORDS.gone} />
+      </div>
+    );
+  }
   const shown = baski !== undefined ? (older.data?.report ?? null) : latest;
   const body = shown?.body;
   const mapHoles = map.data?.holes;

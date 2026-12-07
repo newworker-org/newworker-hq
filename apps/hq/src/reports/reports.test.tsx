@@ -251,6 +251,40 @@ describe("the editions", () => {
   });
 });
 
+describe("an edition of another page", () => {
+  const OTHER_THING = uuid(7002);
+  it.each([
+    ["the whole Brain's edition", view(OLDER, 1)],
+    ["another thing's edition", view(OLDER, 1, {}, "thing", OTHER_THING)],
+    ["a drop summary", view(OLDER, 1, {}, "batch", uuid(9001))],
+    ["another group's edition", view(OLDER, 1, {}, "group", "tur1")],
+  ])("%s on a thing page is the sheets' not-found sentence", async (_, report) => {
+    open(`/brains/${SLUG}/reports/thing/${THING}?baski=${OLDER}`, {
+      ...base,
+      [`GET ${api}/reports/${OLDER}`]: [200, { report }],
+    });
+    expect(
+      await screen.findByText("Bu sayfa bulunamadı. Silinmiş ya da görmeye izniniz olmayabilir."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/ana müşterimizdir/)).toBeNull();
+  });
+
+  it("a group page refuses another group's edition, and keeps its own", async () => {
+    open(`/brains/${SLUG}/reports/group/tur0?baski=${OLDER}`, {
+      ...base,
+      [`GET ${api}/reports/${OLDER}`]: [200, { report: view(OLDER, 1, {}, "group", "tur1") }],
+    });
+    expect(await screen.findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
+    cleanup();
+    open(`/brains/${SLUG}/reports/group/tur0?baski=${OLDER}`, {
+      ...base,
+      [`GET ${api}/reports/${OLDER}`]: [200, { report: view(OLDER, 1, {}, "group", "tur0") }],
+    });
+    expect(await screen.findByText(/ana müşterimizdir/)).toBeTruthy();
+    expect(screen.queryByText(/Bu sayfa bulunamadı/)).toBeNull();
+  });
+});
+
 describe("asking for a new edition", () => {
   it("two presses send one POST; the live mark shows; a newer edition replaces the page", async () => {
     let calls = 0;
