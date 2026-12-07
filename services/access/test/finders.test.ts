@@ -192,11 +192,21 @@ describe("findIdentifiers: values that touch", () => {
     for (const text of [
       "Kod 41111111111111111115 son.",
       "Kod 411111111111111111 son.",
-      "Kod 1000000014600 son.",
+      "Kod 10000000146000 son.",
       `Kod ${"7".repeat(40)} son.`,
     ]) {
       expect(findIdentifiers(text)).toEqual([]);
     }
+  });
+
+  it("finds a T.C. number in a run of 12 or 13 digits by its first or last 11 digits", () => {
+    const found = (text: string) =>
+      findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
+    expect(found("Sıra 110000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Kod 1000000014600 son.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 1210000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sipariş 123456789012 tamam.")).toEqual([]);
+    expect(found("Sipariş 1234567890123 tamam.")).toEqual([]);
   });
 
   it("runs again while a pass finds more, and marks the whole text past the last pass", () => {
@@ -209,9 +219,12 @@ describe("findIdentifiers: values that touch", () => {
     const many = findIdentifiers(`Örnek ${phone.repeat(120)}`);
     expect(many).toHaveLength(120);
     expect(many.every((s, i) => s.kind === "phone" && s.start === 6 + 11 * i)).toBe(true);
-    // The first pass finds values that touch, so a second pass looks again around them. With
-    // one pass allowed, the whole text is one value.
-    const glued = `Örnek ${PHONE}${MAIL} son.`;
+    // Two values that touch only each other free nothing when both are blanked: one pass does.
+    const pair = `Örnek ${PHONE}${MAIL} son.`;
+    expect(findIdentifiers(pair, 500, 1).map((s) => s.kind)).toEqual(["phone", "email"]);
+    // The first pass finds a value that touches a sign, so a second pass looks again around it.
+    // With one pass allowed, the whole text is one value.
+    const glued = `Örnek ${PHONE}${MAIL}, son.`;
     expect(findIdentifiers(glued, 500, 2).map((s) => s.kind)).toEqual(["phone", "email"]);
     expect(findIdentifiers(glued, 500, 2)).toEqual(findIdentifiers(glued));
     expect(findIdentifiers(glued, 500, 1)).toEqual([
@@ -280,6 +293,10 @@ describe("findIdentifiers: values that touch", () => {
     ["an address glued to a digit", "a@b.cd1"],
     ["a card, a phone and a T.C. number glued", "41111111111111110528123456710000000146"],
     ["minified JSON", JSON_ROW],
+    ["an IBAN's head again and again, compact", "AD12"],
+    ["an IBAN's head again and again, in groups", "TR12 "],
+    ["a T.C. number in a run of 12 digits", "x110000000146"],
+    ["a phone written 90 with no plus", "x905281234567"],
   ];
   const lineOf = (unit: string, length: number) =>
     unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -305,5 +322,112 @@ describe("findIdentifiers: values that touch", () => {
     const spans = findIdentifiers(text, Number.POSITIVE_INFINITY);
     expect(spans).toHaveLength(3_000);
     expect(spans.filter((s) => s.kind === "email")).toHaveLength(1_000);
+  });
+});
+
+// Glued values (SW4): an identifier glued to a word or a number is read by its own grammar, so the
+// letters and digits around it are walked once. The same texts as test_pii_touching.py: 100 KB of
+// letters and digits glued together, with no identifier and with one every 200 characters.
+describe("identifiers glued to words and numbers", () => {
+  const found = (text: string) =>
+    findIdentifiers(text).map((f) => [f.kind, text.slice(f.start, f.end)]);
+  const VALUES = [
+    "05281234567", // phone
+    "10000000146", // T.C. number
+    "4111111111111111", // card
+    "TR140000000123456789012345", // IBAN
+    "efe@ornek.example", // e-mail
+  ];
+  const lcg = (seed: number) => {
+    let state = seed;
+    return () => {
+      state = (state * 16807) % 2147483647;
+      return state / 2147483647;
+    };
+  };
+  /** Letters and runs of 1 to 10 digits, glued: no T.C. number, card or phone fits in it. */
+  const filler = (length: number) => {
+    const next = lcg(11);
+    const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let out = "";
+    while (out.length < length) {
+      let word = "";
+      for (let i = 1 + Math.floor(next() * 6); i > 0; i--)
+        word += letters[Math.floor(next() * letters.length)];
+      let digits = "";
+      for (let i = 1 + Math.floor(next() * 10); i > 0; i--)
+        digits += String(Math.floor(next() * 10));
+      out += word + digits;
+    }
+    return out.slice(0, length);
+  };
+  const gluedText = (length: number) => {
+    const fill = filler(length);
+    let text = "";
+    const values: string[] = [];
+    for (let i = 0; i < length; i += 200) {
+      const value = VALUES[(i / 200) % VALUES.length] as string;
+      text += `${fill.slice(i, i + 200 - value.length - 2)}x${value}y`;
+      values.push(value);
+    }
+    return { text, values };
+  };
+  const bestOf3 = (text: string) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      findIdentifiers(text, Number.POSITIVE_INFINITY);
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
+  };
+
+  it("finds each kind glued to a word, a sign or a number, by its own grammar", () => {
+    const IBAN = "TR140000000123456789012345";
+    expect(found("Tel05281234567 ara")).toEqual([["phone", "05281234567"]]);
+    expect(found("WhatsApp 905281234567 yazdı")).toEqual([["phone", "905281234567"]]);
+    expect(found("Tel905281234567ara")).toEqual([["phone", "905281234567"]]);
+    expect(found("Kod 9052812345678 son")).toEqual([]);
+    expect(found("Kod 906281234567 son")).toEqual([]);
+    expect(found("GSM:05281234567ara")).toEqual([["phone", "05281234567"]]);
+    expect(found("0299 123 45 67/123")).toEqual([["phone", "0299 123 45 67"]]);
+    expect(found("02991234567dahili123")).toEqual([["phone", "02991234567"]]);
+    expect(found(`${IBAN}1250`)).toEqual([["iban", IBAN]]);
+    expect(found(`IBAN${IBAN}TL`)).toEqual([["iban", IBAN]]);
+    expect(found("TR14 0000 0001 2345 6789 0123 45 12.500,00 TL")).toEqual([
+      ["iban", "TR14 0000 0001 2345 6789 0123 45"],
+    ]);
+    expect(found("efe@ornek.example- yaz")).toEqual([["email", "efe@ornek.example"]]);
+    expect(found(`${"x".repeat(70)}efe@ornek.example`)).toEqual([
+      ["email", `${"x".repeat(61)}efe@ornek.example`],
+    ]);
+    expect(found("TC10000000146ara")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Kart4111111111111111son")).toEqual([["card", "4111111111111111"]]);
+  });
+
+  it("leaves an ordinary number glued to a word alone", () => {
+    expect(found("SiparişNo12345678901234567890123456x")).toEqual([]);
+    expect(found("Tutar1234567890TL")).toEqual([]);
+    expect(found("IBANTR1500000001234567890123451250")).toEqual([]);
+    expect(found("Tel105281234567 ara")).toEqual([]);
+    expect(found("Kart74111111111111111son")).toEqual([]);
+  });
+
+  it("reads 100 KB of glued letters and digits with no identifier in linear time", () => {
+    const text = filler(100_000);
+    expect(findIdentifiers(text)).toEqual([]);
+    expect(bestOf3(text.slice(0, 2_000))).toBeLessThan(9);
+    expect(bestOf3(text)).toBeLessThan(150);
+  });
+
+  it("finds an identifier glued every 200 characters of 100 KB in linear time", () => {
+    const { text, values } = gluedText(100_000);
+    const spans = findIdentifiers(text, Number.POSITIVE_INFINITY);
+    expect(spans).toHaveLength(values.length);
+    spans.forEach((s, i) => {
+      expect(text.slice(s.start, s.end)).toContain(values[i]);
+    });
+    expect(bestOf3(text.slice(0, 2_000))).toBeLessThan(9);
+    expect(bestOf3(text)).toBeLessThan(150);
   });
 });
