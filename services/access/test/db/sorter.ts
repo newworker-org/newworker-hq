@@ -948,6 +948,43 @@ export function sorterTests() {
       expect(fake.sent).toHaveLength(3);
     });
 
+    it("third review R2, 4: three calls in a row that the provider refuses with a 400 end the task failed", async () => {
+      const t = await threePages();
+      fake.during = async () => {
+        fake.fail = Object.assign(new Error("Örnek: the request is not valid"), {
+          status: 400,
+          errorType: "invalid_request_error",
+        });
+      };
+      const ran = await tick(deps(t.name, t.handler), t.task);
+      expect(ran).toMatchObject({ kind: "ran", state: "failed" });
+      expect(fake.sent).toHaveLength(3);
+      const notJudged = await asOwner<{ state: string }>(
+        "select state from run_step where task_id = $1 and verb = 'not_judged'",
+        [t.task],
+      );
+      expect(notJudged).toHaveLength(3);
+      const end = await asOwner<{ reason: string | null; error: string | null }>(
+        "select reason, error from run_step where task_id = $1 order by n desc limit 1",
+        [t.task],
+      );
+      expect(end[0]?.reason).toBe("provider_refused");
+      expect(end[0]?.error).toMatch(/3 calls in a row could not be judged/);
+      // The first two pages wait for a person as low confidence; the page of the third call was not written.
+      for (const id of [...(t.pages[0] ?? []), ...(t.pages[1] ?? [])]) {
+        expect(await claim(id)).toMatchObject({ state: "proposed" });
+        expect((await itemsOf(id))[0]?.payload.reasons).toEqual(["low_confidence", "not_compared"]);
+      }
+      for (const id of t.pages[2] ?? []) expect(await itemsOf(id)).toHaveLength(0);
+      expect(
+        await asOwner(
+          "select 1 from claim where id = any($1::uuid[]) and change_kind is not null",
+          [t.pages[2] ?? []],
+          true,
+        ),
+      ).toHaveLength(0);
+    });
+
     it("second review R2, 1: a 413 about one page sends that page to a person and sorts the pages after it", async () => {
       const t = await threePages();
       fake.during = async () => {

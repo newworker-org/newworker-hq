@@ -109,7 +109,8 @@ function judgedBefore(
 /**
  * Asks the model about one call. A reply not in the form answers nothing (the facts wait as low confidence). A call
  * whose pairs an earlier run of this task already had answered is not asked again (review R2, finding 7): its
- * answers are kept in a note. "failed": the call did not answer (the caller reads tools.failure()).
+ * answers are kept in a note. "failed": the call did not answer (the caller reads tools.failure()). "asked": the
+ * model was asked in this run (false: the answers came from an earlier run's note).
  */
 async function askCall(
   tools: Pick<Tools, "ask" | "step">,
@@ -117,7 +118,7 @@ async function askCall(
   recordId: string,
   call: Call,
   before: Map<string, Relation | null>,
-): Promise<{ judged: Map<string, Judged[]>; failed: boolean }> {
+): Promise<{ judged: Map<string, Judged[]>; failed: boolean; asked: boolean }> {
   if (call.pairs.length > 0 && call.pairs.every((p) => before.has(`${p.fact.id}|${p.old.id}`))) {
     const out = new Map<string, Judged[]>();
     for (const p of call.pairs) {
@@ -126,7 +127,7 @@ async function askCall(
         { old: p.old, relation: before.get(`${p.fact.id}|${p.old.id}`) ?? null },
       ]);
     }
-    return { judged: out, failed: false };
+    return { judged: out, failed: false, asked: false };
   }
   const got = await askForText(
     tools,
@@ -139,7 +140,7 @@ async function askCall(
     },
     { target: `record:${recordId}` },
   );
-  if (!got.ok) return { judged: judgedOf(call, null), failed: true }; // the wrapper wrote its step
+  if (!got.ok) return { judged: judgedOf(call, null), failed: true, asked: true }; // the wrapper wrote its step
   const answers = readRelations(got.text, call);
   if (answers === null) {
     await tools.step({
@@ -151,7 +152,7 @@ async function askCall(
     });
   }
   await keepJudged(tools, recordId, call, answers, before);
-  return { judged: judgedOf(call, answers), failed: false };
+  return { judged: judgedOf(call, answers), failed: false, asked: true };
 }
 
 /**
@@ -181,6 +182,9 @@ async function keepJudged(
   });
 }
 
+/** Calls in a row that could never pass, before the task ends failed (third review R2, finding 4). */
+export const NOT_JUDGED_IN_ROW = 3;
+
 export function sorterHandler(data: Data, config: SorterConfig): Handler {
   return async (task, card, tools) => {
     if (!task.brainId) throw new Error("a Sorter task needs a Brain");
@@ -199,6 +203,10 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
     }
     const run = newTally();
     let pages = 0;
+    // Third review R2, finding 4: calls in a row that could never pass. A fault that repeats on every call (a
+    // request-shape bug of ours the provider refuses, every reply cut) stops the task at NOT_JUDGED_IN_ROW, as three
+    // errors in a row did before task R2. A call that answered resets it.
+    let notJudgedInRow = 0;
     for (;;) {
       const page = await data.sorting.read(brainId, {
         recordId,
@@ -224,7 +232,10 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
       for (const call of buildCalls(withCandidates, config.compare.factsPerCall, page.record)) {
         const asked = await askCall(tools, card.instructions, recordId, call, before);
         for (const [id, list] of asked.judged) judged.set(id, list);
-        if (!asked.failed) continue;
+        if (!asked.failed) {
+          if (asked.asked) notJudgedInRow = 0;
+          continue;
+        }
         // Task R2: a call that failed for a reason that can pass does not send this page's facts to a person:
         // nothing of the page is written, the task waits and is taken again from this page, and the calls that
         // answered are not paid again.
@@ -255,6 +266,16 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
           reason: why.code,
           error: `a call could not be judged (${why.words}): its ${call.pairs.length} pairs wait for a person as low confidence`,
         });
+        notJudgedInRow += 1;
+        if (notJudgedInRow >= NOT_JUDGED_IN_ROW) {
+          return {
+            handover: `Sorted ${run.live + run.waiting} facts in ${pages - 1} pages; page ${pages} was not sorted: ${NOT_JUDGED_IN_ROW} calls in a row could not be judged.`,
+            failed: {
+              reason: why.code,
+              why: `${NOT_JUDGED_IN_ROW} calls in a row could not be judged: ${why.words}`,
+            },
+          };
+        }
         await keepJudged(tools, recordId, call, null, before);
       }
       const decisions: Decision[] = page.facts.map((f) =>
