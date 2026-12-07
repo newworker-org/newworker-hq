@@ -139,6 +139,54 @@ describe("readClose", () => {
     expect(t?.dropped).toBe(1);
   });
 
+  it("drops a shared part citing a clean fact but copying a people fact's name (review 2, finding 1)", () => {
+    const r = read({
+      title: { text: "Örnek Mobilya, Kişi", refs: ["F1"] },
+      tags: [
+        { text: "genel müdür", refs: ["F6"] },
+        { text: "ofis mobilyası", refs: ["F6"] },
+      ],
+      fields: [
+        field("shape", "Çalışan", "2.500 kişi, genel müdür Örnek Kişi", ["F2"]),
+        field("what", "Ürün", "ofis mobilyası, gizli tesis", ["F6"]),
+        field("run", "Araçlar", "ofis mobilyası", ["F6"]),
+        field("who", "Yönetim", "genel müdür Örnek Kişi", ["F2"]),
+      ],
+    });
+    expect(r?.title).toBeNull();
+    expect(r?.tags).toEqual(["ofis mobilyası"]);
+    // "müdür" stands only in the people fact F4, "gizli" only in the level 3 fact F5: dropped.
+    expect(r?.fields.map((f) => f.label)).toEqual(["Araçlar", "Yönetim"]);
+    expect(r?.dropped).toBe(4);
+  });
+
+  it("drops a shared part copying a stored who value's name (review 2, finding 1)", () => {
+    const card: CompanyCard = {
+      title: null,
+      tags: [],
+      groups: [
+        { key: "who", fields: [{ label: "Yönetim", value: "Örnek Zeynepoğlu", state: "found" }] },
+      ],
+      voice: null,
+      for_us: [],
+    };
+    const reply = JSON.stringify({
+      title: { text: "Zeynepoğlu Mobilya", refs: ["F1"] },
+      tags: [{ text: "zeynepoğlu", refs: ["F1"] }],
+      fields: [
+        field("shape", "Çalışan", "2.500 kişi, Zeynepoğlu yönetiminde", ["F2"]),
+        field("what", "Ürün", "ofis mobilyası", ["F6"]),
+      ],
+    });
+    const r = readClose(reply, facts, PACKS, config, card);
+    expect(r?.title).toBeNull();
+    expect(r?.tags).toEqual([]);
+    expect(r?.fields.map((f) => f.label)).toEqual(["Ürün"]);
+    expect(r?.dropped).toBe(3);
+    // Without the stored card the same words are not private: they are kept.
+    expect(readClose(reply, facts, PACKS, config)?.title).toBe("Zeynepoğlu Mobilya");
+  });
+
   it("checks numbers against the cited facts", () => {
     const r = read({
       fields: [

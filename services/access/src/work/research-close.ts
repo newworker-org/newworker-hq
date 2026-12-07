@@ -118,7 +118,7 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
             CALL_TARGET,
             level,
           );
-          return text === null ? null : readClose(text, facts, names, config);
+          return text === null ? null : readClose(text, facts, names, config, storedCard);
         };
         const kept = (await ask(request)) ?? (await ask(`${request}\n\n${AGAIN}`));
         if (kept === null) {

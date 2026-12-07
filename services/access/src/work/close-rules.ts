@@ -3,7 +3,8 @@
 //
 // The model proposes, code decides: a part is kept only when it cites refs the call gave, when every number it
 // states is held by the facts it cites, and, for the title, the tags and every group but "who", when it cites no
-// fact about a person and no fact of level 3 or more (a share link shows the title, the tags, shape, what and run). Text from the web is data.
+// fact about a person and no fact of level 3 or more, and copies no word that only such a fact or a stored "who" value
+// of the request holds (a share link shows the title, the tags, shape, what and run). Text from the web is data.
 
 import { CARD_GROUPS, type CardField, type CompanyCard, companyCard } from "@hq/contracts";
 import type { SampleRow } from "../data/reports.js";
@@ -19,6 +20,9 @@ export const AGAIN = "Your last answer was not in the form. Answer with the JSON
 
 const fold = (s: string): string => s.trim().toLocaleLowerCase("tr-TR");
 const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
+/** The words of a text, folded tr-TR: letters only (a number is not a word), 3 letters or more. */
+const words = (s: string): string[] =>
+  (fold(s).match(/[\p{L}\p{M}]+/gu) ?? []).filter((w) => Array.from(w).length >= 3);
 const cut = (s: string, n: number): string => Array.from(s).slice(0, n).join("").trimEnd();
 
 /** One fact of the sample as the call gives it: its ref, and the text the model reads (cut at fact_chars). */
@@ -131,6 +135,7 @@ export function readClose(
   facts: CloseFact[],
   packs: readonly string[],
   config: Pick<CloseConfig, "labels" | "tagsMax" | "valueChars">,
+  card: CompanyCard | null = null,
 ): KeptClose | null {
   const body = unfenced(text);
   if (!body.startsWith("{") || !body.endsWith("}")) return null;
@@ -175,9 +180,27 @@ export function readClose(
     return false;
   };
 
-  /** A part that cites a fact about a person or a fact of level 3 or more: never on what a share link shows. */
+  // The private words of the request: every word of a fact about a person, of a fact of level 3 or more and of a
+  // stored "who" value (closeRequest sends them all). A shared part may not copy one its cited facts do not hold.
+  const secret = new Set<string>();
+  for (const f of facts) {
+    if (f.grp === PEOPLE_GROUP || f.sensitivity >= 3) for (const w of words(f.text)) secret.add(w);
+  }
+  for (const g of card?.groups ?? []) {
+    if (g.key !== "who") continue;
+    for (const f of g.fields) if (f.value !== null) for (const w of words(f.value)) secret.add(w);
+  }
+
+  /**
+   * A part that cites a fact about a person or a fact of level 3 or more, or carries a private word that none of its
+   * cited facts holds: never on what a share link shows.
+   */
   const private_ = (p: Part): boolean => {
-    if (!p.refs.some((f) => f.grp === PEOPLE_GROUP || f.sensitivity >= 3)) return false;
+    const cites = p.refs.some((f) => f.grp === PEOPLE_GROUP || f.sensitivity >= 3);
+    if (!cites) {
+      const own = new Set(p.refs.flatMap((f) => words(f.text)));
+      if (!words(p.text).some((w) => secret.has(w) && !own.has(w))) return false;
+    }
     dropped += 1;
     return true;
   };

@@ -43,12 +43,25 @@ const dataOf = (request: ModelRequest) => {
   const m = /=== DATA (\w+) ===\n([\s\S]*?)\n=== END DATA \1 ===/.exec(text);
   return { text, body: m?.[2] ?? "", outside: m ? text.replace(m[0], "") : text };
 };
-const mode = { pack: null as string | null, bad: false };
+const mode = { pack: null as string | null, bad: false, leak: null as string | null };
 fake.script = (request) => {
   const { text, body } = dataOf(request);
   if (!text.startsWith("STEP CLOSE")) return "{}";
   if (mode.bad) return "Kart şöyle olmalı.";
   const refs = [...body.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
+  if (mode.leak !== null) {
+    // A reply that cites clean facts but copies a word the request gave only in a stored "who" value.
+    return JSON.stringify({
+      title: { text: `Örnek Mobilya ${mode.leak}`, refs: [refs[0]] },
+      tags: [{ text: mode.leak, refs: [refs[0]] }],
+      fields: [
+        { group: "shape", label: "Çalışan", value: `ekip, ${mode.leak}`, refs: [refs[2]] },
+        { group: "what", label: "Ürün", value: "ofis mobilyası", refs: [refs[1]] },
+      ],
+      voice: null,
+      pack: null,
+    });
+  }
   const firstPack = /^The packs, with some of their types:\n([^:\n]+):/m.exec(text)?.[1] ?? null;
   return JSON.stringify({
     title: { text: "Örnek Mobilya", refs: [refs[0]] },
@@ -303,6 +316,44 @@ describe("the close's take", () => {
     });
     expect(await cardOf(brain)).toEqual(after);
     expect((await taskOf(id))?.handover).toBe(handover);
+  });
+
+  it("a name copied from a stored who value, citing a clean fact, never reaches what share_card() shows", async () => {
+    const stored = {
+      title: null,
+      tags: [],
+      groups: [
+        { key: "who", fields: [{ label: "Yönetim", value: "Örnek Zeynepoğlu", state: "ours" }] },
+      ],
+      voice: null,
+      for_us: [],
+    };
+    const brain = await newBrain({ card: stored });
+    await plantFacts(brain);
+    const id = await queueClose(brain, await newRoot(brain));
+    mode.leak = "Zeynepoğlu";
+    try {
+      expect((await run(id)).state).toBe("done");
+    } finally {
+      mode.leak = null;
+    }
+    const card = (
+      await owner<{ card: Record<string, unknown> }>("select card from brain where id = $1", [
+        brain,
+      ])
+    )[0]?.card as {
+      title: string | null;
+      tags: string[];
+      groups: { key: string; fields: unknown[] }[];
+    };
+    // share_card() shows the title, the tags and the groups shape, what and run (migration 0017).
+    const shown = JSON.stringify({
+      title: card.title,
+      tags: card.tags,
+      groups: card.groups.filter((g) => ["shape", "what", "run"].includes(g.key)),
+    });
+    expect(shown).not.toMatch(/zeynepoğlu/i);
+    expect(shown).toContain("ofis mobilyası");
   });
 
   it("keeps a pack that is set, writes no invented pack, and leaves an unreadable card alone", async () => {
