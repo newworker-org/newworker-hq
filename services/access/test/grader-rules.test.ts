@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
+import { findIdentifiers } from "../src/model/finders.js";
 import type { CardRubric } from "../src/work/card.js";
 import { parseGraderConfig } from "../src/work/grader-config.js";
-import { findIdentifiers } from "../src/model/finders.js";
 import { gradeRequest, newFence, passedAt, readGrades, totalOf } from "../src/work/grader-rules.js";
 
 const rubric: CardRubric = {
