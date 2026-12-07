@@ -276,7 +276,7 @@ describe("the source", () => {
     );
   }
 
-  it("lets only the Ekle panel, the Brain place, the review head and the report page (its writing mark) use the shared yellow square (upload/Alive)", () => {
+  it("lets only the Ekle panel, the Brain place, the review head and the report page (its writing mark) use the shared yellow square (upload/Alive; the research rounds show it for a round that runs)", () => {
     const users = linesWith(
       /from\s+["'][^"']*upload\/Alive(\.js)?["']|from\s+["']\.\/Alive(\.js)?["']/,
     )
@@ -285,6 +285,8 @@ describe("the source", () => {
     expect(users).toEqual([
       "places/Brain.tsx",
       "reports/ReportPage.tsx",
+      "research/Rounds.tsx",
+      "research/StartWindow.tsx",
       "review/Review.tsx",
       "upload/EklePanel.tsx",
     ]);
@@ -378,17 +380,7 @@ describe("the source", () => {
             : [`${relative(src, file)}:${i + 1}`],
         ),
     );
-    // The research window is another builder's, in flight: its capitals labels are pinned line by
-    // line, so the list can only shrink. The follow-up ("Capitals in research/", after SW5) sets them
-    // in sentence case and empties this list.
-    expect(caps).toEqual([
-      "research/words.ts:26",
-      "research/words.ts:27",
-      "research/words.ts:28",
-      "research/words.ts:31",
-      "research/words.ts:34",
-      "research/words.ts:47",
-    ]);
+    expect(caps).toEqual([]);
   });
 
   it("sets no inline style: every colour and size comes from index.css", () => {
@@ -423,7 +415,7 @@ describe("the source", () => {
     expect(linesWith(/-(night|paper|yellow|grey-\d|risk|data-\d)\/\d/, shipped)).toEqual([
       "places/NewBrain.tsx:106",
       // The same dialog backdrop, in the research start window.
-      "research/StartWindow.tsx:413",
+      "research/StartWindow.tsx:477",
     ]);
   });
 

@@ -12,8 +12,10 @@ import { brainsQuery, cardQuery, monthQuery, roundsQuery } from "../api/queries.
 import { useVerb } from "../shell/keyboard.js";
 import { button, Note } from "../ui/bits.js";
 import { fixed } from "../ui/money.js";
+import { Alive } from "../upload/Alive.js";
 import { webAddress } from "./address.js";
 import { CardRows, type Row } from "./CardRows.js";
+import { isOpen, Rounds } from "./Rounds.js";
 import {
   DEPTH_ORDER,
   DEPTHS,
@@ -66,6 +68,31 @@ function Form({
   const [busy, setBusy] = useState(false);
 
   const month = useQuery(monthQuery).data;
+  // The Brain's rounds, asked again when the window opens.
+  const read = useQuery({
+    ...roundsQuery(target?.slug ?? ""),
+    enabled: target !== null,
+    refetchOnMount: "always",
+  });
+  const asked = read.data?.rounds;
+  const running = asked?.some(isOpen) ?? false;
+  const again = asked !== undefined && asked.length > 0 && !running;
+  const newest = asked?.[0];
+  // "Bir tur zaten sürüyor." belongs to the open round: once it ends, the sentence goes with it.
+  useEffect(() => {
+    if (!running) setRefused((was) => (was === words.alreadyRunning ? null : was));
+  }, [running]);
+  // "Bir tur daha" starts from the newest round's depth, once: from a list read since the window opened
+  // (a cached one may be stale), and never over a depth or Sunum the person has already picked.
+  const seeded = useRef(false);
+  const picked = useRef(false);
+  const readNow = read.isFetchedAfterMount && !read.isError;
+  useEffect(() => {
+    if (seeded.current || picked.current || !readNow || !newest) return;
+    seeded.current = true;
+    setDepth(newest.depth);
+    setDeck(newest.make_deck && newest.depth !== "light");
+  }, [newest, readNow]);
   const card = useQuery({
     ...cardQuery(target?.slug ?? "", target?.name ?? ""),
     enabled: target !== null,
@@ -95,10 +122,11 @@ function Form({
   const noCap = month !== undefined && month.cap_usd === null;
   const fits = (d: Depth) => room === null || room >= DEPTHS[d].cap;
   const nothingFits = month !== undefined && !DEPTH_ORDER.some(fits);
-  // The depth chosen at first may not fit the month: the first one that does is taken.
+  // The depth chosen may not fit the month: the deepest shallower one that does is taken, else any.
   useEffect(() => {
     if (!fits(depth)) {
-      const first = DEPTH_ORDER.find(fits);
+      const shallower = DEPTH_ORDER.slice(0, DEPTH_ORDER.indexOf(depth)).reverse();
+      const first = shallower.find(fits) ?? DEPTH_ORDER.find(fits);
       if (first) {
         setDepth(first);
         if (first === "light") setDeck(false);
@@ -155,13 +183,13 @@ function Form({
     const cardBody: Record<string, string> = {};
     if (where && where !== known) cardBody[WEB_LABEL] = where;
     for (const row of kept) cardBody[row.label] = row.value;
-    const asked = researchBody.safeParse({
+    const body = researchBody.safeParse({
       depth,
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(Object.keys(cardBody).length > 0 ? { card: cardBody } : {}),
       ...(deckOn ? { make_deck: true } : {}),
     });
-    if (!asked.success) {
+    if (!body.success) {
       setRefused(words.refused.bad_request);
       return;
     }
@@ -173,6 +201,7 @@ function Form({
     try {
       let slug = (target ?? made.current)?.slug;
       const isNew = !brain;
+      const madeNow = slug === undefined;
       if (slug === undefined) {
         const { brain: fresh } = await api.newBrain({ name: typed, kind: "company" });
         made.current = { slug: fresh.slug, name: fresh.name };
@@ -182,7 +211,23 @@ function Form({
         void queries.invalidateQueries({ queryKey: brainsQuery.queryKey });
       }
       step = "round";
-      await api.startResearch(slug, asked.data);
+      // The rounds read fresh right before the send, never from the cache: another tab or person may
+      // have started one since the list was drawn. A Brain made by this press has none.
+      const before = madeNow ? [] : (await api.rounds(slug)).rounds;
+      if (before.some(isOpen)) {
+        // Not sent. The list shows the open round; the note and rows stay as typed for later.
+        queries.setQueryData(roundsQuery(slug).queryKey, { rounds: before });
+        setRefused(words.alreadyRunning);
+        return;
+      }
+      const { task_id } = await api.startResearch(slug, body.data);
+      // The answer names a round the fresh read already listed: nothing new began. (A round opened
+      // between the read and the send is still reported as new; only the 202 itself could tell.)
+      if (before.some((r) => r.task_id === task_id)) {
+        void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
+        setRefused(words.alreadyRunning);
+        return;
+      }
       void queries.invalidateQueries({ queryKey: roundsQuery(slug).queryKey });
       void queries.invalidateQueries({ queryKey: ["brains", slug, "card"] });
       onStarted({ slug, isNew, word: DEPTHS[depth].word, questions: DEPTHS[depth].questions });
@@ -209,7 +254,11 @@ function Form({
     <form ref={form} onSubmit={submit} autoComplete="off" noValidate>
       <div className="flex h-row items-center justify-between border-b border-grey-2 pl-pad">
         <Dialog.Title className="lbl text-grey-6">
-          {target ? words.headBrain(target.name) : words.headNew}
+          {again
+            ? words.headAgain(target?.name ?? "")
+            : target
+              ? words.headBrain(target.name)
+              : words.headNew}
         </Dialog.Title>
         <Dialog.Close
           aria-label={words.close}
@@ -221,161 +270,176 @@ function Form({
         </Dialog.Close>
       </div>
 
-      {!target && (
-        <div className={field}>
-          <label htmlFor={`${id}name`} className="lbl text-grey-6">
-            {words.name}
-          </label>
-          <input
-            ref={nameBox}
-            id={`${id}name`}
-            value={name}
-            maxLength={120}
-            spellCheck={false}
-            aria-invalid={wrong.name !== undefined}
-            aria-describedby={wrong.name === undefined ? undefined : `${id}nameline`}
-            className={`${input} text-head leading-[1.3] font-medium`}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (wrong.name) setWrong({ ...wrong, name: undefined });
-            }}
-          />
-          {wrong.name !== undefined && (
-            <p id={`${id}nameline`} role="alert">
-              {wrong.name}
-            </p>
-          )}
+      {target && asked !== undefined && <Rounds rounds={asked} />}
+      {again && <p className="border-b border-grey-2 px-pad py-3 text-grey-6">{words.againNote}</p>}
+      {running ? (
+        <div className="grid gap-2 px-pad py-3">
+          {refused !== null && <p role="alert">{refused}</p>}
+          <p>{words.running}</p>
         </div>
-      )}
-
-      <div className={field}>
-        <label htmlFor={`${id}address`} className="lbl text-grey-6">
-          {words.address}
-        </label>
-        <input
-          ref={addressBox}
-          id={`${id}address`}
-          value={address}
-          maxLength={300}
-          inputMode="url"
-          spellCheck={false}
-          placeholder={words.addressHint}
-          aria-invalid={wrong.address !== undefined}
-          aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
-          className={input}
-          onChange={(e) => {
-            touched.current = true;
-            setAddress(e.target.value);
-            if (wrong.address) setWrong({ ...wrong, address: undefined });
-          }}
-        />
-        {wrong.address !== undefined && (
-          <p id={`${id}addressline`} role="alert">
-            {wrong.address}
-          </p>
-        )}
-      </div>
-
-      <fieldset className="border-b border-grey-2">
-        {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
-        <legend className="lbl float-left w-full px-pad pt-3 text-grey-6">{words.depth}</legend>
-        <div className="clear-both grid grid-cols-3">
-          {DEPTH_ORDER.map((d, i) => {
-            const off = !fits(d);
-            return (
-              <label
-                key={d}
-                className={`grid cursor-pointer content-start gap-1 border-y-2 border-transparent px-pad py-3 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:text-grey-5 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="depth"
-                  value={d}
-                  checked={depth === d}
-                  disabled={off}
-                  className="sr-only"
-                  onChange={() => {
-                    setDepth(d);
-                    if (d === "light") setDeck(false);
-                  }}
-                />
-                <span className="font-medium">{DEPTHS[d].word}</span>
-                <span className="num text-grey-6">
-                  {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
-                </span>
-                {off && <span className="text-grey-5">{words.noRoom}</span>}
+      ) : (
+        <>
+          {!target && (
+            <div className={field}>
+              <label htmlFor={`${id}name`} className="lbl text-grey-6">
+                {words.name}
               </label>
-            );
-          })}
-        </div>
-      </fieldset>
+              <input
+                ref={nameBox}
+                id={`${id}name`}
+                value={name}
+                maxLength={120}
+                spellCheck={false}
+                aria-invalid={wrong.name !== undefined}
+                aria-describedby={wrong.name === undefined ? undefined : `${id}nameline`}
+                className={`${input} text-head leading-[1.3] font-medium`}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (wrong.name) setWrong({ ...wrong, name: undefined });
+                }}
+              />
+              {wrong.name !== undefined && (
+                <p id={`${id}nameline`} role="alert">
+                  {wrong.name}
+                </p>
+              )}
+            </div>
+          )}
 
-      <div className={field}>
-        <label htmlFor={`${id}note`} className="lbl text-grey-6">
-          {words.note}
-        </label>
-        <textarea
-          id={`${id}note`}
-          value={note}
-          rows={4}
-          maxLength={NOTE_MAX}
-          placeholder={words.noteHint}
-          className={`${input} resize-none`}
-          onChange={(e) => setNote(e.target.value)}
-        />
-        {noteLeft && (
-          <p className="num text-grey-6">
-            {note.length.toLocaleString("tr-TR")} / {NOTE_MAX.toLocaleString("tr-TR")}
-          </p>
-        )}
-      </div>
+          <div className={field}>
+            <label htmlFor={`${id}address`} className="lbl text-grey-6">
+              {words.address}
+            </label>
+            <input
+              ref={addressBox}
+              id={`${id}address`}
+              value={address}
+              maxLength={300}
+              inputMode="url"
+              spellCheck={false}
+              placeholder={words.addressHint}
+              aria-invalid={wrong.address !== undefined}
+              aria-describedby={wrong.address === undefined ? undefined : `${id}addressline`}
+              className={input}
+              onChange={(e) => {
+                touched.current = true;
+                setAddress(e.target.value);
+                if (wrong.address) setWrong({ ...wrong, address: undefined });
+              }}
+            />
+            {wrong.address !== undefined && (
+              <p id={`${id}addressline`} role="alert">
+                {wrong.address}
+              </p>
+            )}
+          </div>
 
-      <div className={field}>
-        <span id={`${id}rows`} className="lbl text-grey-6">
-          {words.fields}
-        </span>
-        <CardRows rows={rows} lines={lines} onChange={setRows} />
-      </div>
+          <fieldset className="border-b border-grey-2">
+            {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
+            <legend className="lbl float-left w-full px-pad pt-3 text-grey-6">{words.depth}</legend>
+            <div className="clear-both grid grid-cols-3">
+              {DEPTH_ORDER.map((d, i) => {
+                const off = !fits(d);
+                return (
+                  <label
+                    key={d}
+                    className={`grid cursor-pointer content-start gap-1 border-y-2 border-transparent px-pad py-3 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:text-grey-5 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
+                  >
+                    <input
+                      type="radio"
+                      name="depth"
+                      value={d}
+                      checked={depth === d}
+                      disabled={off}
+                      className="sr-only"
+                      onChange={() => {
+                        picked.current = true;
+                        setDepth(d);
+                        if (d === "light") setDeck(false);
+                      }}
+                    />
+                    <span className="font-medium">{DEPTHS[d].word}</span>
+                    <span className="num text-grey-6">
+                      {words.depthLine(DEPTHS[d].questions, DEPTHS[d].cap)}
+                    </span>
+                    {off && <span className="text-grey-5">{words.noRoom}</span>}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
 
-      <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
-        <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
-          <input
-            type="checkbox"
-            checked={deckOn}
-            disabled={depth === "light"}
-            onChange={(e) => setDeck(e.target.checked)}
-            className="size-3.5 accent-paper"
-          />
-          {words.deck}
-        </label>
-        {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
-      </div>
+          <div className={field}>
+            <label htmlFor={`${id}note`} className="lbl text-grey-6">
+              {words.note}
+            </label>
+            <textarea
+              id={`${id}note`}
+              value={note}
+              rows={4}
+              maxLength={NOTE_MAX}
+              placeholder={words.noteHint}
+              className={`${input} resize-none`}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            {noteLeft && (
+              <p className="num text-grey-6">
+                {note.length.toLocaleString("tr-TR")} / {NOTE_MAX.toLocaleString("tr-TR")}
+              </p>
+            )}
+          </div>
 
-      <div className="grid gap-3 p-pad">
-        {noCap ? (
-          <p>{words.noCap}</p>
-        ) : (
-          <>
-            <p className="num text-grey-6">
-              {words.cap(fixed(DEPTHS[depth].cap, 2), room === null ? null : fixed(room, 2))}
-            </p>
-            {nothingFits ? (
-              <p>{words.refused.budget_reached}</p>
+          <div className={field}>
+            <span id={`${id}rows`} className="lbl text-grey-6">
+              {words.fields}
+            </span>
+            <CardRows rows={rows} lines={lines} onChange={setRows} />
+          </div>
+
+          <div className={`${field} grid-cols-[auto_1fr] items-center gap-x-3`}>
+            <label className="flex cursor-pointer items-center gap-2 has-disabled:cursor-default has-disabled:text-grey-5">
+              <input
+                type="checkbox"
+                checked={deckOn}
+                disabled={depth === "light"}
+                onChange={(e) => {
+                  picked.current = true;
+                  setDeck(e.target.checked);
+                }}
+                className="size-3.5 accent-paper"
+              />
+              {words.deck}
+            </label>
+            {depth === "light" && <span className="text-grey-6">{words.deckNeeds}</span>}
+          </div>
+
+          <div className="grid gap-3 p-pad">
+            {noCap ? (
+              <p>{words.noCap}</p>
             ) : (
               <>
-                {refused !== null && <p role="alert">{refused}</p>}
-                <button
-                  type="submit"
-                  aria-disabled={busy}
-                  className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
-                >
-                  {busy ? words.starting : words.start}
-                </button>
+                <p className="num text-grey-6">
+                  {words.cap(fixed(DEPTHS[depth].cap, 2), room === null ? null : fixed(room, 2))}
+                </p>
+                {nothingFits ? (
+                  <p>{words.refused.budget_reached}</p>
+                ) : (
+                  <>
+                    {refused !== null && <p role="alert">{refused}</p>}
+                    <button
+                      type="submit"
+                      aria-disabled={busy}
+                      className="flex h-9 w-full cursor-pointer items-center bg-paper px-pad font-medium text-night"
+                    >
+                      {busy ? words.starting : again ? words.again : words.start}
+                    </button>
+                  </>
+                )}
               </>
             )}
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
     </form>
   );
 }
@@ -393,10 +457,10 @@ export function StartWindow({
   onClose: (made: string | null) => void;
   onStarted: (done: Started) => void;
 }) {
-  // True from the press on BAŞLAT until the answer. A ref, because two presses can land before the
+  // True from the press on Başlat until the answer. A ref, because two presses can land before the
   // page has drawn the first one. No way out meanwhile: a Brain made cannot be taken back.
   const sending = useRef(false);
-  // A Brain made here outlives the window: closing then goes to it, where ARAŞTIR starts the round.
+  // A Brain made here outlives the window: closing then goes to it, where Araştır starts the round.
   const made = useRef<string | null>(null);
   return (
     <Dialog.Root
@@ -435,7 +499,7 @@ export function StartWindow({
  */
 const toSay = new Map<string, string>();
 
-/** "YENİ ARAŞTIRMA" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
+/** "Yeni araştırma" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const [said, setSaid] = useState("");
@@ -471,11 +535,19 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   );
 }
 
-/** "ARAŞTIR" on a company Brain's page, and the key `b`. */
+/** "Araştır" on a company Brain's page, and the key `b`. */
 export function BrainResearch({ brain }: { brain: { slug: string; name: string } }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState("");
   useVerb("send-agent", () => setOpen(true));
+  // Asked again every 10 s only while the newest round is open; this component lives on the Brain's page.
+  // A failed read stops it (a reconnect asks again), so an error never asks every 10 s.
+  const rounds = useQuery({
+    ...roundsQuery(brain.slug),
+    refetchInterval: (q) =>
+      q.state.status !== "error" && q.state.data?.rounds.some(isOpen) ? 10_000 : false,
+  }).data?.rounds;
+  const alive = rounds?.[0] !== undefined && isOpen(rounds[0]);
   // Set after the note is drawn, so a reader of the live region hears it.
   useEffect(() => {
     const text = toSay.get(brain.slug);
@@ -487,6 +559,7 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
     <>
       <button type="button" className={button()} onClick={() => setOpen(true)}>
         {words.openBrain}
+        {alive && <Alive className="live-blink ml-2" />}
       </button>
       <span className="sr-only">
         <Note live>{said}</Note>

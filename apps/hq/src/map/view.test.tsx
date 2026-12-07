@@ -175,14 +175,14 @@ describe("the dot card", () => {
 });
 
 describe("the row of tools", () => {
-  it("holds the turn, show all, ARAŞTIR and EKLE, in that order", async () => {
+  it("holds the turn, show all, Araştır and EKLE, in that order", async () => {
     await openMap();
     const row = await screen.findByRole("group", { name: "Harita araçları" });
     expect(
       within(row)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
-    ).toEqual(["Dönüşü durdur", "Tümünü göster", "ARAŞTIR", "Ekle"]);
+    ).toEqual(["Dönüşü durdur", "Tümünü göster", "Araştır", "Ekle"]);
   });
 });
 
