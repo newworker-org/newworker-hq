@@ -765,7 +765,7 @@ export type RoundState = {
   /** Reporter tasks the schedule made in the last 24 hours (counted up to `autoLimit`). */
   auto: number;
   hasBrain: boolean;
-  /** The newest non-room edition of each scope, oldest first, at most `limit`. */
+  /** The newest non-room edition of each scope whose next edition has no first try yet, oldest first, at most `limit`. */
   scopes: RoundScope[];
 };
 
@@ -791,7 +791,15 @@ export async function roundScopes(
          select distinct on (scope, scope_key) scope, scope_key, edition, written_at
            from report where brain_id = $1 and not room and scope in ('brain', 'group', 'thing')
           order by scope, scope_key, edition desc),
-       oldest as (select * from latest order by written_at, scope, scope_key limit $2)
+       -- A scope whose next edition already has a first try (failed, open, or done without giving its k back) is
+       -- left out, so it cannot hold one of the oldest places for good and starve the busy scopes behind it.
+       waiting as (
+         select l.* from latest l
+          where not exists (
+            select 1 from task t
+             where t.dedupe = 'report:' || $1::uuid::text || ':' || l.scope || ':'
+                              || case when l.scope_key = '' then '-' else l.scope_key end || ':' || (l.edition + 1) || ':1')),
+       oldest as (select * from waiting order by written_at, scope, scope_key limit $2)
        select (select b.state = 'archived' from brain b where b.id = $1) as archived,
               (select coalesce(sum(n), 0)::int from tally_sum
                 where brain_id = $1 and batch_id is null and key = 'facts:live') as live,

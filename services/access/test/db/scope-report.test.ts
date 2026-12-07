@@ -551,6 +551,24 @@ describe("the round", () => {
     expect(await tasksOf(b)).toHaveLength(0);
   }, 30_000);
 
+  it("a scope whose next edition already has a try does not hold the round's places: a busier scope behind it is queued", async () => {
+    const b = await newBrain();
+    const stuck = await newThing(b, "Örnek eski konu");
+    const busy = await newThing(b, "Örnek yoğun konu");
+    for (const t of [stuck, busy]) {
+      for (let i = 0; i < 4; i++) await newFact(b, { about: t, ageDays: 3 });
+      expect((await run(await queue(b, "thing", t, 1))).state).toBe("done");
+    }
+    const failed = await queue(b, "thing", stuck, 2, 1);
+    await owner("update task set state = 'failed' where id = $1", [failed]);
+    for (let i = 0; i < config.rewriteAfter; i++) await newFact(b, { about: busy });
+    clock.move((config.restHours + 1) * 3_600_000);
+    clock.move(config.roundSeconds * 1000 + 1000);
+    await reportRound({ data, clock, log: () => {}, config: { ...config, roundScopes: 1 } });
+    const made = (await tasksOf(b)).filter((t) => t.trigger === "schedule");
+    expect(made.map((t) => t.input)).toContainEqual({ scope: "thing", key: busy, edition: 2 });
+  }, 30_000);
+
   it("an archived Brain and a group with no edition get nothing", async () => {
     const b = await newBrain();
     for (let i = 0; i < config.firstAt; i++) await newFact(b);

@@ -330,6 +330,7 @@ export async function reportRound(deps: {
           if (auto >= config.autoPerDay) break;
           if (now - s.writtenAt.getTime() < config.restHours * HOUR_MS) continue;
           const at: ScopeKey = { scope: s.scope, key: s.key };
+          // roundScopes already left out a scope whose next edition has a first try, before any newSince walk.
           const fresh = await deps.data.reports.newSince(
             b.id,
             at,
