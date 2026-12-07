@@ -18,7 +18,7 @@ export type ScopeKey = { scope: ReportScope; key: string };
 
 /** The worker that writes a report. */
 export const REPORTER = "reporter";
-/** Task tries for one edition number (config/reports.yaml `tries_per_edition`, which B6B adds). */
+/** Task tries for one edition number when the caller gives none; POST reports passes config/reports.yaml `tries_per_edition`. */
 export const TRIES_PER_EDITION = 3;
 /**
  * Only a try that ended `failed` uses one up. A try that ended `done` without writing the edition (no facts yet, the

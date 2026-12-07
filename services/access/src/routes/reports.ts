@@ -16,6 +16,7 @@ import type { SignedIn } from "../auth/sign-in.js";
 import type { Data } from "../data/index.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../model/index.js";
 import type { Platform } from "../platform/types.js";
+import { type ReportConfig, readReportConfig } from "../work/report-config.js";
 
 const ID = z.guid();
 const BODY_LIMIT_BYTES = 16 * 1024;
@@ -24,7 +25,11 @@ const readQuery = z.object({
   key: z.string().max(200).optional(),
 });
 
-export function reportRoutes(platform: Platform, data: Data) {
+export function reportRoutes(
+  platform: Platform,
+  data: Data,
+  config: Pick<ReportConfig, "triesPerEdition"> = readReportConfig(),
+) {
   const api = new Hono<SignedIn>();
   const small = bodyLimit({
     maxSize: BODY_LIMIT_BYTES,
@@ -80,6 +85,7 @@ export function reportRoutes(platform: Platform, data: Data) {
       personId: c.get("person").id,
       month: monthWindow(platform.clock.now()),
       lockWaitMs: MONTH_LOCK_WAIT_MS,
+      tries: config.triesPerEdition,
     });
     if (started.kind === "bad") return badRequest(c);
     if (started.kind === "not_found") return notFound(c);

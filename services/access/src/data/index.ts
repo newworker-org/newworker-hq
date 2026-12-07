@@ -502,7 +502,7 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           const v = view ?? (await askedAsOf(tx, brain.id));
           return reports.reportById(tx, brain.id, id, v);
         }),
-      ask: (slug: string, input: Omit<Parameters<typeof reports.askReport>[2], "tries">) =>
+      ask: (slug: string, input: Parameters<typeof reports.askReport>[2]) =>
         workAgain(pool, (tx) => reports.askReport(tx, slug, input)),
       groups: (slug: string) =>
         work(pool, async (tx) => {
