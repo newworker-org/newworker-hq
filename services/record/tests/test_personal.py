@@ -391,7 +391,15 @@ def test_a_lower_or_mixed_case_iban_is_found_by_its_length_and_check() -> None:
     assert texts("Hesap Gb80 oRNK 0000 0012 3456 78 son") == [
         ("iban", "Gb80 oRNK 0000 0012 3456 78")
     ]
-    assert texts("Hesap GB80 OrNk 0000 0012 3456 78 son") == []
+    # In groups of four, any case: length and mod 97 decide. Glued, the letters keep one style.
+    assert texts("Hesap GB80 OrNk 0000 0012 3456 78 son") == [
+        ("iban", "GB80 OrNk 0000 0012 3456 78")
+    ]
+    assert texts("Hesap GB80 ORnk 0000 0012 3456 78 son") == [
+        ("iban", "GB80 ORnk 0000 0012 3456 78")
+    ]
+    assert texts("Hesap GB80OrNk00000012345678son") == []
+    assert texts("Hesap GB80ORnk00000012345678son") == []
 
 
 def test_a_phone_written_90_with_no_plus_is_found_compact() -> None:

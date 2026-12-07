@@ -85,10 +85,11 @@ def _cases_ok(body: str) -> bool:
     return up or low or title or inverted
 
 
-def _iban_ok(written: str) -> bool:
-    # Any case the letters are written in, by one style (_cases_ok); then the exact length for the
-    # country and mod 97 decide.
-    if not _cases_ok(written[4:]):
+def _iban_ok(written: str, glued: bool) -> bool:
+    # The exact length for the country and mod 97 decide, in any case. A candidate written glued
+    # together (`glued`) must also keep one style of letters (_cases_ok): random case glued to
+    # digits is a run of words and numbers. One written in groups of four is found in any case.
+    if glued and not _cases_ok(written[4:]):
         return False
     compact = written.upper()
     if _IBAN_LENGTH.get(compact[:2]) != len(compact):
@@ -107,7 +108,7 @@ def _iban_end(body: str, at: int, length: int) -> int:
     white space allowed before each group of 4. -1 when it is not one (shape or check)."""
     n = len(body)
     if _IBAN_COMPACT.fullmatch(body, at + 4, at + length):  # written compact: no walk needed
-        return at + length if _iban_ok(body[at : at + length]) else -1
+        return at + length if _iban_ok(body[at : at + length], True) else -1
     q, count = at + 4, 4
     while count < length:
         if count % 4 == 0 and q + 1 < n and body[q].isspace() and _IBAN_CHAR[body[q + 1]]:
@@ -115,7 +116,8 @@ def _iban_end(body: str, at: int, length: int) -> int:
         if q >= n or not _IBAN_CHAR[body[q]]:
             return -1
         q, count = q + 1, count + 1
-    return q if _iban_ok("".join(body[at:q].split())) else -1
+    # Written in groups (a space was taken, or the walk would have ended): any case.
+    return q if _iban_ok("".join(body[at:q].split()), False) else -1
 
 
 def _iban_spans(body: str) -> list[Span]:

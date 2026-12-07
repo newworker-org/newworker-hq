@@ -463,7 +463,15 @@ describe("identifiers glued to words and numbers", () => {
     expect(found("Hesap Gb80 oRNK 0000 0012 3456 78 son")).toEqual([
       ["iban", "Gb80 oRNK 0000 0012 3456 78"],
     ]);
-    expect(found("Hesap GB80 OrNk 0000 0012 3456 78 son")).toEqual([]);
+    // In groups of four, any case: length and mod 97 decide. Glued, the letters keep one style.
+    expect(found("Hesap GB80 OrNk 0000 0012 3456 78 son")).toEqual([
+      ["iban", "GB80 OrNk 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap GB80 ORnk 0000 0012 3456 78 son")).toEqual([
+      ["iban", "GB80 ORnk 0000 0012 3456 78"],
+    ]);
+    expect(found("Hesap GB80OrNk00000012345678son")).toEqual([]);
+    expect(found("Hesap GB80ORnk00000012345678son")).toEqual([]);
     expect(found("TR14 0000 0001 2345 6789 0123 45 12.500,00 TL")).toEqual([
       ["iban", "TR14 0000 0001 2345 6789 0123 45"],
     ]);

@@ -132,9 +132,10 @@ const casesOk = (body: string) => {
   return up || low || title || inverted;
 };
 
-/** Any case the letters are written in, by one style (casesOk); then the exact length for the
- * country and mod 97 decide. */
-function ibanOk(written: string): boolean {
+/** The exact length for the country and mod 97 decide, in any case. A candidate written glued
+ * together (`glued`) must also keep one style of letters (casesOk): random case glued to digits
+ * is a run of words and numbers. One written in groups of four is found in any case. */
+function ibanOk(written: string, glued: boolean): boolean {
   if (ibanLength(written, 0) !== written.length) return false;
   let rest = 0;
   // Read from the fifth character on, then the first four: the check needs no moved copy.
@@ -145,7 +146,7 @@ function ibanOk(written: string): boolean {
     rest = k <= 57 ? (rest * 10 + (k - 48)) % 97 : (rest * 100 + (k - 55)) % 97;
   }
   // The style of the letters last: it is read only where the check holds.
-  return rest === 1 && casesOk(written.slice(4));
+  return rest === 1 && (!glued || casesOk(written.slice(4)));
 }
 
 /** Where the IBAN whose country code is at `at` ends: after `length` capitals and digits, one
@@ -154,8 +155,8 @@ function ibanOk(written: string): boolean {
 function ibanEnd(body: string, at: number, length: number): number {
   const n = body.length;
   if ((sticky(IBAN_COMPACT, body, at + 4)?.[0].length ?? 0) >= length - 4) {
-    // Written compact: no walk needed.
-    return ibanOk(body.slice(at, at + length)) ? at + length : -1;
+    // Written compact: no walk needed; the style of the letters counts.
+    return ibanOk(body.slice(at, at + length), true) ? at + length : -1;
   }
   let q = at + 4;
   for (let count = 4; count < length; count++) {
@@ -163,7 +164,8 @@ function ibanEnd(body: string, at: number, length: number): number {
     if (q >= n || !isIbanChar(body[q])) return -1;
     q++;
   }
-  return ibanOk(compactOf(body.slice(at, q))) ? q : -1;
+  // Written in groups (a space was taken, or the walk would have ended): any case.
+  return ibanOk(compactOf(body.slice(at, q)), false) ? q : -1;
 }
 
 /** Each place with two capitals and two digits is read on for its country's length, whatever
