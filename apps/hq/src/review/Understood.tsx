@@ -25,7 +25,7 @@ function FactButton({ slug, id }: { slug: string; id: string }) {
         className="w-full cursor-pointer truncate text-left text-grey-6 hover:text-paper"
         onClick={() => panel.open("fact", { slug, id })}
       >
-        {claim ? readDates(claim.short || claim.body.split("\n")[0]) : "…"}
+        {claim ? readDates(claim.short || claim.body.split("\n")[0] || "") : "…"}
       </button>
     </li>
   );
