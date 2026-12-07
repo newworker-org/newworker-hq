@@ -471,6 +471,67 @@ describe("the close's take", () => {
     expect(dataOf(closeCalls().at(-1) as ModelRequest).body).toContain(word);
   });
 
+  it("with the hold off, a call carrying a level 3 fact states 3; level 2 facts state 2", async () => {
+    const levels: unknown[] = [];
+    const handler = researchClose(data, config);
+    const spy: LoopDeps = {
+      ...deps(),
+      handlers: {
+        "research-close": (task, card, tools) => {
+          const seen: typeof tools = {
+            ...tools,
+            ask: (input) => {
+              levels.push(input.level);
+              return tools.ask(input);
+            },
+          };
+          return handler(task, card, seen);
+        },
+      },
+    };
+    const plain = await newBrain();
+    await plantFacts(plain);
+    const id = await queueClose(plain, await newRoot(plain));
+    expect(await tick(spy, id, { rounds: false })).toMatchObject({ kind: "ran", state: "done" });
+    expect(levels).toEqual([2]);
+    const high = await newBrain();
+    await plantFacts(high);
+    await owner(
+      "update claim set sensitivity = 3, sensitivity_stated = 3 where brain_id = $1 and body like $2",
+      [high, "%showroom%"],
+    );
+    const id2 = await queueClose(high, await newRoot(high));
+    expect((await tick(spy, id2, { rounds: false })).kind).toBe("ran");
+    expect(levels).toEqual([2, 3]);
+    expect((await taskOf(id2))?.state).toBe("done");
+  });
+
+  it("a group a person dismissed is not proposed again", async () => {
+    const brain = await newBrain();
+    await plantFacts(brain);
+    await owner(
+      `insert into brain_type (brain_id, key, label, plural, area, base, state)
+       values ($1, 'g_0000000001', 'Örnekfon', 'Örnekfonlar', 'B', 'org', 'dismissed')`,
+      [brain],
+    );
+    for (const i of [1, 2, 3]) {
+      const t = await owner<{ id: string }>(
+        "insert into thing (brain_id, name, section_code, kind) values ($1, $2, $3, 'other') returning id::text",
+        [brain, `Örnek fon ${i}`, sections[0]],
+      );
+      await owner(
+        "insert into group_hint (brain_id, thing_id, label, label_key) values ($1, $2, 'Örnekfon', 'ornekfon')",
+        [brain, t[0]?.id],
+      );
+    }
+    const id = await queueClose(brain, await newRoot(brain));
+    expect((await run(id)).state).toBe("done");
+    expect(
+      await owner("select 1 from queue_item where brain_id = $1 and kind = 'proposal'", [brain]),
+    ).toEqual([]);
+    expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed\.$/);
+  });
+
   it("a close card cap too small refuses the call, writes no card, and ends failed", async () => {
     const brain = await newBrain();
     await plantFacts(brain);
