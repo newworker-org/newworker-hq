@@ -31,7 +31,7 @@ import { ChangeLines } from "./ChangeLines.js";
 import { ChangesList } from "./ChangesList.js";
 import { FileActions } from "./FileActions.js";
 import { TellForm, WAIT } from "./TellForm.js";
-import { canUndo, stateWord } from "./words.js";
+import { canUndo, failedWord, stateWord } from "./words.js";
 
 const SLUG = "ornek-danismanlik";
 const base = `/api/brains/${SLUG}`;
@@ -722,6 +722,26 @@ describe("Düzeltici'ye anlat", () => {
     ).toBeTruthy();
     const sent = calls.find((c) => c.call === post);
     expect(sent?.body).toMatchObject({ instruction: `[bilgi:${uuid(55)}]\nÖrnek bir yanlış` });
+  }, 15_000);
+
+  it("from a fact that is out of reach: the set's own code says so, also when the card is opened later", async () => {
+    const mine = set({ id: uuid(309), state: "proposed", lines: 0 });
+    const failed = set({ id: uuid(309), state: "failed", lines: 0, note: "out_of_reach" });
+    let n = 0;
+    const { user } = show(<TellForm slug={SLUG} claimId={uuid(58)} />, {
+      [changes]: () => {
+        n++;
+        return new Response(JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [mine] })));
+      },
+      [post]: [202, { task_id: uuid(905) }],
+      [`GET ${base}/changes/${uuid(309)}`]: [200, read(failed, 0)],
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(
+      await screen.findByText("Bu bilgiye artık ulaşılamıyor.", {}, { timeout: 6000 }),
+    ).toBeTruthy();
+    expect(failedWord("out_of_reach")).toBe("Bu bilgiye artık ulaşılamıyor.");
   }, 15_000);
 
   it("stops at the time limit with a plain sentence and a way to look again", async () => {

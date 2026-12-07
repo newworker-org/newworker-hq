@@ -19,6 +19,7 @@ export const FAILED_WORD: Record<string, string> = {
   cap: "Aylık sınır doldu; öneri hazırlanamadı.",
   error: "Öneri hazırlanamadı.",
   not_read: "Öneri hazırlanamadı.",
+  out_of_reach: "Bu bilgiye artık ulaşılamıyor.",
 };
 export const failedWord = (note: string | null): string =>
   FAILED_WORD[note ?? ""] ?? FAILED_WORD.error ?? "";

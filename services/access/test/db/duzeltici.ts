@@ -1080,6 +1080,19 @@ export function duzelticiTests() {
         await noFix(s.b.id);
       });
 
+      it("a fact that left the asker's reach before the run ends the set out_of_reach, not no_match", async () => {
+        const s = await scenario();
+        const r = await post(s.b.slug, { instruction: from(s.rent) });
+        expect(r.status, JSON.stringify(r.json)).toBe(202);
+        const taskId = changeStarted.parse(r.json).task_id;
+        const setId = (
+          await row<{ id: string }>("select id::text from change_set where task_id = $1", [taskId])
+        ).id;
+        await owner("update claim set state = 'superseded' where id = $1", [s.rent]);
+        await run(taskId);
+        expect(await setOf(setId)).toMatchObject({ state: "failed", note: "out_of_reach" });
+      });
+
       it("a second marker after the first is refused, never kept as words", async () => {
         const s = await scenario();
         const r = await post(s.b.slug, {

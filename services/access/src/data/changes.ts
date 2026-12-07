@@ -1048,7 +1048,14 @@ export async function refusedChange<T>(
 
 export const DUZELTICI = "duzeltici";
 /** The words a failed fix may carry in `note`: fixed codes, never a person's words. */
-export const FIX_FAILURES = ["no_match", "too_many", "unclear", "cap", "error"] as const;
+export const FIX_FAILURES = [
+  "no_match",
+  "too_many",
+  "unclear",
+  "cap",
+  "error",
+  "out_of_reach",
+] as const;
 export type FixFailure = (typeof FIX_FAILURES)[number];
 const NOTE_PASSAGE_CHARS = 4000;
 const NIL = "00000000-0000-0000-0000-000000000000";

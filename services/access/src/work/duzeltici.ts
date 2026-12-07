@@ -176,9 +176,16 @@ export function duzelticiHandler(
       // A request made from a fact's own sheet always holds that fact, live or still waiting, whatever its words reach.
       if (claimId !== null) {
         const own = await data.changes.targetCandidate(brainId, view, claimId);
-        if (own && kinds.includes(own.kind) && !candidates.some((c) => c.id === own.id)) {
-          candidates.unshift(own);
-        }
+        // Not reached any more (out of the asker's view, its file removed, no longer live or waiting) or not of a
+        // kind this worker writes: the set says so in its own code, never as words that reached nothing.
+        if (own === null || !kinds.includes(own.kind))
+          return await fail(
+            "out_of_reach",
+            own === null
+              ? "The fact the request was made from is not reached."
+              : `The fact the request was made from is a ${own.kind}, not a kind this worker writes.`,
+          );
+        if (!candidates.some((c) => c.id === own.id)) candidates.unshift(own);
       }
       if (candidates.length === 0) return await fail("no_match", "No fact is reached.");
       await tools.step({
