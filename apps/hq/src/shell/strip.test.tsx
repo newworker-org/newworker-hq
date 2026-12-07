@@ -115,6 +115,25 @@ describe("the live strip", () => {
     sessionStorage.clear();
   });
 
+  it("a failure that stands says why, once (M8)", async () => {
+    sessionStorage.clear();
+    await show(
+      "/brains",
+      feed(
+        sample.step(3, {
+          worker: "reporter",
+          verb: "briefed",
+          state: "failed",
+          target: null,
+          reason: "timeout",
+        }),
+      ),
+    );
+    const line = await within(strip()).findByText("Raporcu", { selector: "[data-newest] span" });
+    expect(line.parentElement?.textContent).toContain("Yapılamadı (model zamanında yanıt vermedi)");
+    sessionStorage.clear();
+  });
+
   it("has no daily count: it cannot be made from the steps the service sends", async () => {
     await show("/brains", feed(...sample.steps));
     await within(strip()).findByText("Ajan", { selector: "[data-newest] span" });

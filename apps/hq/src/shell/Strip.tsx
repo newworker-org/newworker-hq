@@ -17,7 +17,7 @@ import { meQuery } from "../api/queries.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
 import { workerWord } from "../ui/words.js";
-import { Deck, hour, RUNNING_MS } from "./Deck.js";
+import { Deck, hour, PROBLEM_WORDS, RUNNING_MS } from "./Deck.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 import { glide } from "./room.js";
@@ -74,14 +74,16 @@ function useNewestLine(steps: readonly LiveStep[] | undefined): LiveStep | undef
   return newest;
 }
 
-/** What the line says: who did what, on what. */
+/** What the line says: who did what, on what, and for a step that did not go through, why (M8). */
 function Line({ step }: { step: LiveStep }) {
+  const why = step.reason ? PROBLEM_WORDS[step.reason] : undefined;
   return (
     <>
       <span className="num flex-none text-grey-5">{hour(step.at)}</span>
       <span className="flex-none font-medium">{workerWord(step.worker)}</span>
       <span className="min-w-0 truncate text-grey-6">
         {stepLine(step)}
+        {step.state !== "ok" && why !== undefined ? ` (${why})` : ""}
         {step.brain_name ? ` · ${step.brain_name}` : ""}
       </span>
     </>
