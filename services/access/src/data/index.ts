@@ -16,6 +16,7 @@ import type { MatchAction, MatchInput } from "../work/match.js";
 import type { AskerView } from "./answer.js";
 import {
   answerOfTask,
+  earlierTurnOf,
   factLists,
   findFacts,
   questionOf,
@@ -1212,6 +1213,13 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       work(pool, (tx) => replacedFacts(tx, brainId, view, passageIds)),
     questionOf: (brainId: string, taskId: string, answerId: string) =>
       work(pool, (tx) => questionOf(tx, brainId, taskId, answerId)),
+    earlierTurnOf: (
+      brainId: string,
+      taskId: string,
+      answerId: string,
+      asked: string,
+      view: AskerView,
+    ) => work(pool, (tx) => earlierTurnOf(tx, brainId, taskId, answerId, asked, view)),
     queueAnswer: (brainId: string, input: Parameters<typeof queueAnswer>[2], budgetUsd: string) =>
       work(pool, (tx) => queueAnswer(tx, brainId, input, budgetUsd)),
     answerOfTask: (brainId: string, taskId: string) =>

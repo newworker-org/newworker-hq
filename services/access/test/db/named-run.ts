@@ -156,8 +156,8 @@ export function namedRunTests() {
       );
       // 10,000 dollars per million tokens: one cent a token, so the sums read by eye.
       await asOwner(
-        `insert into model_price (model, valid_from, source, usd_in, usd_out)
-         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 10000, 10000)`,
+        `insert into model_price (model, valid_from, source, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 10000, 10000, 0.1, 1.25, 2)`,
         [RUN_MODEL],
       );
       await monthCap("1000");

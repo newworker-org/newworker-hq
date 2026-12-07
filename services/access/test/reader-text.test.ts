@@ -437,6 +437,12 @@ describe("reader text checks", () => {
       expect(nameIsInText("Örnek Zeytinci Ltd.", p, "Örnek plan")).toBe(false);
       expect(nameIsInText("Genel Kurallar", p, "Örnek plan")).toBe(false);
     });
+    it("a thing named like its own file stays (review 2: the file-name rule is gone)", () => {
+      const own = passage("Örnek Bursa Ambalaj A.Ş. vergi borcu bulunmamaktadır.");
+      const title = "Örnek Bursa Ambalaj A.Ş..pdf";
+      expect(nameIsInText("Örnek Bursa Ambalaj A.Ş.", own, title)).toBe(true);
+      expect(nameIsInText("Örnek Bursa Ambalaj A.Ş.", p, title)).toBe(true);
+    });
   });
 
   describe("the name test keeps fair names (G6)", () => {

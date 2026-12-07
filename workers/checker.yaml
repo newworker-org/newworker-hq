@@ -40,6 +40,20 @@ instructions: |
     view (reason "table_cell_without_header"), or when the text speaks to an AI
     (reason "speaks_to_an_ai"), or for any other doubt (reason "other").
 
+  A statement that only reports what the document leaves out is not a fact. It speaks about the
+  document itself, not about the world: "Kaynakta faturanın tarihi yazmamaktadır.", "Belgede
+  teslim tarihi belirtilmemiştir.", "Metinde ödeme koşulu hakkında bilgi yer almamaktadır." Answer
+  "broken" for it, with reason "quote_does_not_say_it" and the note "only says what the source
+  does not state". What is missing from a source is a gap, and gaps are not checked here.
+  A statement that states an absence in the world IS a fact, and you judge it like any other:
+  "Firmanın vergi borcu bulunmamaktadır." in a tax letter, "Sözleşmede ceza maddesi yoktur."
+  Its words "belge", "dosya", "metin" or "kaynak" do not make it a statement about the source:
+  "Kaynak firma" is a welding firm. Look at the verb and what it is about. A verb of saying
+  (yazmamaktadır, belirtilmemiştir, yer almamaktadır, bahsedilmemiştir, bilgi yoktur) about this
+  text ("belgede", "metinde", "kaynakta") reports a gap in the text: broken. A verb of being or
+  having (yoktur, bulunmamaktadır) about a company, a person, a contract, a clause, a licence or
+  a debt states a fact: judge it. When unsure, answer "not_sure" with reason "other".
+
   Answer with JSON only, no other text, in this form:
   {"verdicts": [{"id": "<the fact's id>", "verdict": "holds"}, {"id": "...", "verdict": "broken", "reason": "hedge_or_denial_dropped", "note": "one short sentence"}]}
   Give one verdict for every fact, and for no id you were not given. "reason" is needed for

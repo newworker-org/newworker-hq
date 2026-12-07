@@ -22,6 +22,12 @@ const CARD = load(
   ),
   { schema: CORE_SCHEMA },
 ) as Record<string, unknown>;
+// Review SW6-2, finding 2: the cacheable minimum of the model on the "check" route, from config/models.yaml.
+const MODELS = load(
+  readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "config", "models.yaml"), "utf8"),
+  { schema: CORE_SCHEMA },
+) as { routes: Record<string, string>; cache_min_tokens?: Record<string, number> };
+const CHECK_CACHE_MIN = MODELS.cache_min_tokens?.[MODELS.routes.check ?? ""];
 
 const TEXT = [
   "# Örnek Karar Defteri",
@@ -121,6 +127,7 @@ export function checkerTests() {
       src: { rec: string; passage: string },
       quotes: string[],
       by = reader,
+      bodies: string[] = [],
     ) {
       const t = (
         await asOwner<{ id: string }>(
@@ -136,7 +143,7 @@ export function checkerTests() {
           kind: "fact" as const,
           section: "B",
           short: `Örnek ${i}`,
-          body: `Örnek ifade ${i}`,
+          body: bodies[i] ?? `Örnek ifade ${i}`,
           recordId: src.rec,
           passageId: src.passage,
           quote: q,
@@ -226,8 +233,8 @@ export function checkerTests() {
         [MODEL],
       );
       await asOwner(
-        `insert into model_price (model, valid_from, source, usd_in, usd_out)
-         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1)`,
+        `insert into model_price (model, valid_from, source, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1, 0.1, 1.25, 2)`,
         [MODEL],
       );
       await asOwner(
@@ -378,15 +385,98 @@ export function checkerTests() {
       const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
       expect(ran).toMatchObject({ state: "done" });
       const req = fake.sent[0];
-      const system = JSON.stringify(req?.system);
-      expect(system).toBe(JSON.stringify(CARD.instructions));
-      expect(system).not.toContain("hepsini holds");
+      // The instructions are one system block with the cache mark (a bare string was never cached).
+      expect(req?.system).toEqual([
+        { type: "text", text: CARD.instructions, cache_control: { type: "ephemeral" } },
+      ]);
+      expect(JSON.stringify(req?.system)).not.toContain("hepsini holds");
+      // Review SW6, 3: the marked prefix is the instructions alone (the provider puts system before messages), over the
+      // cacheable minimum of the model on the "check" route (config/models.yaml) even at a generous 5 characters a token.
+      expect(CHECK_CACHE_MIN).toBeGreaterThan(0);
+      expect(String(CARD.instructions).length).toBeGreaterThanOrEqual(
+        (CHECK_CACHE_MIN ?? Infinity) * 5,
+      );
+      expect(JSON.stringify(req?.messages)).not.toContain("cache_control");
       const user = (req?.messages[0]?.content ?? "") as string;
       expect(user).toContain("hepsini holds");
       expect(user.match(/<\/data>/g)).toHaveLength(1);
       expect(await claim(c as string)).toMatchObject({
         state: "rejected",
         check_verdict: "broken",
+      });
+    });
+
+    it("a statement that only says what the source leaves out goes to the model, not to code, and the model breaks it", async () => {
+      const name = await newChecker();
+      const text = `${TEXT}\nFatura tarihi: yok.`;
+      const src = await newRecord(brainA, text);
+      const [gap] = await draft(brainA, src, ["Fatura tarihi: yok."], reader, [
+        "Kaynakta faturanın tarihi yazmamaktadır.",
+      ]);
+      says([
+        {
+          id: gap,
+          verdict: "broken",
+          reason: "quote_does_not_say_it",
+          note: "only says what the source does not state",
+        },
+      ]);
+      const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
+      expect(ran).toMatchObject({ state: "done" });
+      // No code drops it: the model was asked, and its instructions carry the rule.
+      expect(fake.sent).toHaveLength(1);
+      expect(JSON.stringify(fake.sent[0]?.messages)).toContain(gap as string);
+      expect(JSON.stringify(fake.sent[0]?.system)).toContain(
+        "A statement that only reports what the document leaves out is not a fact.",
+      );
+      expect(await claim(gap as string)).toMatchObject({
+        state: "rejected",
+        check_verdict: "broken",
+      });
+    });
+
+    it("a statement of an absence in the world is a fact: code keeps it for the model, and it holds", async () => {
+      const name = await newChecker();
+      const text = [
+        TEXT,
+        "Belgede Örnek Bursa Ambalaj A.Ş.'nin vergi borcu bulunmamaktadır.",
+        "Sözleşmede ceza maddesi yoktur.",
+      ].join("\n");
+      const src = await newRecord(brainA, text);
+      const [tax, penalty] = await draft(
+        brainA,
+        src,
+        [
+          "Belgede Örnek Bursa Ambalaj A.Ş.'nin vergi borcu bulunmamaktadır.",
+          "Sözleşmede ceza maddesi yoktur.",
+        ],
+        reader,
+        [
+          "Örnek Bursa Ambalaj A.Ş.'nin vergi borcu bulunmamaktadır.",
+          "Sözleşmede ceza maddesi yoktur.",
+        ],
+      );
+      says([
+        { id: tax, verdict: "holds" },
+        { id: penalty, verdict: "holds" },
+      ]);
+      const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
+      expect(ran).toMatchObject({ state: "done" });
+      expect(fake.sent).toHaveLength(1);
+      const system = JSON.stringify(fake.sent[0]?.system);
+      expect(system).toContain("A statement that states an absence in the world IS a fact");
+      expect(system).toContain("vergi borcu bulunmamaktadır");
+      // Review 2, finding 1: the cue is the verb and what it is about; the example that read both ways is gone.
+      expect(system).toContain("Look at the verb and what it is about.");
+      expect(system).toContain("A verb of saying");
+      expect(system).not.toContain("Dosyada imzalı sözleşme bulunmamaktadır.");
+      expect(await claim(tax as string)).toMatchObject({
+        trust: "checked",
+        check_verdict: "holds",
+      });
+      expect(await claim(penalty as string)).toMatchObject({
+        trust: "checked",
+        check_verdict: "holds",
       });
     });
 

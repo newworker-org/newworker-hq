@@ -601,6 +601,7 @@ export async function dropLines(
                   r.fetched_at::text as made_key, r.id::text as sort_id
              from record r
             where r.brain_id = $1 and r.batch_id = $2 and r.removed_at is null
+              and not exists (select 1 from change_set s where s.brain_id = r.brain_id and s.instruction_record_id = r.id)
               and ($3::timestamptz is null or (r.fetched_at, r.id) > ($3::timestamptz, $4::uuid))
               and (case $5 when 'problems' then ${recordProblems}
                            when 'waiting' then ${NEEDS_YOU}
