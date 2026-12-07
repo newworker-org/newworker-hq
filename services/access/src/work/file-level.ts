@@ -3,7 +3,8 @@
 // sorted; intake.md, "Sorting"). Then the fact sorting goes on as before.
 //
 // Safety first. Rules come first and keep the file at 3 with no call and no money: a CV, a people word in the name
-// or folder, any passage marked with personal data, or a file longer than what the model would be sent. Then one
+// or folder, any passage marked with personal data, a file with no text, or a file longer than what the model
+// would be sent. Then one
 // call, job "sort", stated as level 3, so a held Brain never sends it (and a held Brain is not asked at all: a step
 // says so). The model may answer only 2 or "keep 3", and is heard only when at least SURE_MIN sure: never 1 (a
 // person's word) and never 4 (until a person can see and correct a level, task SL1b, a wrong or planted "secret"
@@ -84,7 +85,7 @@ export function readFileLevelReply(text: string): FileLevelReply | null {
   return p.success ? p.data : null;
 }
 
-export type RuleReason = "cv" | "people_word" | "pii" | "long";
+export type RuleReason = "cv" | "people_word" | "pii" | "empty" | "long";
 
 /**
  * A people word of STEM_MIN letters or more matches as the start of a word, so Turkish plurals and case endings
@@ -110,6 +111,8 @@ export function ruleKeeps(
   // Any passage marked with personal data shows the file holds people; the name, the role and the pay beside the
   // mark are not marked. So one mark keeps the whole file at 3 until a person can correct it (task SL1b).
   if (file.piiPassages > 0) return "pii";
+  // No text at all: the model would guess from the name and folder alone. It stays 3, with no call.
+  if (file.passages === 0) return "empty";
   // The model never levels text it did not read: a file longer than what it would be sent stays 3.
   if (!file.whole) return "long";
   return null;

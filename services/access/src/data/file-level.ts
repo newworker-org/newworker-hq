@@ -90,6 +90,7 @@ export async function readForLevel(
     const joined = first.map((p) => p.body).join("\n\n");
     const whole =
       !row.unread &&
+      passages > 0 &&
       passages <= first.length &&
       first.every((p) => p.len <= firstChars) &&
       joined.length <= firstChars;

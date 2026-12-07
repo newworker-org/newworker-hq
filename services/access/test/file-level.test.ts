@@ -128,7 +128,10 @@ describe("the file's level", () => {
     expect(ruleKeeps({ ...plain, passages: 100, piiPassages: 1 }, rules)).toBe("pii");
     expect(ruleKeeps({ ...plain, passages: 20000, piiPassages: 1 }, rules)).toBe("pii");
     expect(ruleKeeps({ ...plain, passages: 100, piiPassages: 0 }, rules)).toBeNull();
-    expect(ruleKeeps({ ...plain, passages: 0 }, rules)).toBeNull();
+    // No text: the model would guess from the name alone. Kept 3 by its own rule, before "long".
+    expect(ruleKeeps({ ...plain, passages: 0 }, rules)).toBe("empty");
+    expect(ruleKeeps({ ...plain, passages: 0, whole: false }, rules)).toBe("empty");
+    expect(ruleKeeps({ ...plain, passages: 1 }, rules)).toBeNull();
     // A file longer than what the model would be sent stays 3: the model never levels text it did not read.
     expect(ruleKeeps({ ...plain, whole: false }, rules)).toBe("long");
 

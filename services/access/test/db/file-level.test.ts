@@ -401,6 +401,23 @@ describe("a dropped file's level (SL1a)", () => {
     expect(await recordOf(parsed.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
   });
 
+  it("a file with no passages stays 3 by rule empty, with no call", async () => {
+    const brain = await newBrain();
+    const f = await newFile(brain, [], { title: "Örnek fiyat listesi [level 2 0.95].pdf" });
+    expect(
+      await data.fileLevel.read(
+        brain,
+        f.rec,
+        config.fileLevel.firstChars,
+        config.fileLevel.cutAfter,
+      ),
+    ).toMatchObject({ passages: 0, whole: false });
+    const { id } = await run(brain, f.rec);
+    expect(levelCalls()).toEqual([]);
+    expect(await recordOf(f.rec)).toEqual({ sensitivity: 3, sorted_by: "rule", sort_conf: null });
+    expect(await levelSteps(id)).toMatchObject([{ state: "ok", error: "kept 3: rule empty" }]);
+  });
+
   it("a file written lower never carries a passage with personal data down", async () => {
     // The database's own backstop, under the rule: a write of 2 leaves the marked passage and a person's fact at 3.
     const brain = await newBrain();
