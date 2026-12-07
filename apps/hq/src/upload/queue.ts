@@ -1456,6 +1456,48 @@ export function createUploadStore(options: Options = {}) {
     return lines;
   }
 
+  // ---------- after a reload: the drop that was still running ----------
+  const reopened = new Set<string>();
+  /**
+   * A reload loses the lines of a drop that is still being read. Once for each Brain, the newest drop is asked
+   * for; if it is not settled its files come back as lines of the Ekle panel, with their steps, and the polling
+   * goes on. Nothing is made when the person has already picked or started something here.
+   */
+  async function reopen(slug: string): Promise<void> {
+    if (reopened.has(slug)) return;
+    reopened.add(slug);
+    if (items.some((i) => i.slug === slug) || plans[slug] !== undefined) return;
+    try {
+      const newest = (await api.batches(slug, 1)).batches[0];
+      if (newest === undefined) return;
+      const [count, lines] = await Promise.all([
+        api.batch(slug, newest.id),
+        allLines(slug, newest.id),
+      ]);
+      if (count.settled || lines.length === 0) return;
+      if (items.some((i) => i.slug === slug) || plans[slug] !== undefined) return;
+      const back: Item[] = lines.map((f) => ({
+        key: `f${++counter}`,
+        slug,
+        name: f.name,
+        path: "",
+        file: null,
+        batch: newest.id,
+        phase: "kept" as const,
+        bytes: f.bytes ?? 0,
+        id: f.id,
+        line: f,
+      }));
+      items = [...items, ...back];
+      made = { ...made, [slug]: newest.id };
+      counts = { ...counts, [newest.id]: count.counts };
+      changedAt = Date.now();
+      emit();
+    } catch {
+      // Nothing is shown of a drop that cannot be read: the list of last drops is still there.
+    }
+  }
+
   // ---------- leaving the page ----------
   if (typeof window !== "undefined") {
     window.addEventListener("beforeunload", (event) => {
@@ -1491,6 +1533,7 @@ export function createUploadStore(options: Options = {}) {
     retry,
     retryAll,
     stop,
+    reopen,
     replaceFile,
     outcome,
     discard,
@@ -1511,6 +1554,7 @@ export function createUploadStore(options: Options = {}) {
       made = {};
       nothing = {};
       resumedKeys.clear();
+      reopened.clear();
       opening.clear();
       planRuntime.clear();
       stalled = false;

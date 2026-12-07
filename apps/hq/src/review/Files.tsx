@@ -10,7 +10,8 @@ import { api, failureCode } from "../api/client.js";
 import { usePanel } from "../shell/panel.js";
 import { Failed, Loading } from "../ui/states.js";
 import { reasonWords } from "../upload/steps.js";
-import { DOC_KIND_WORD, STATE_WORD, W } from "./words.js";
+import { SEEN_REASONS } from "./counts.js";
+import { DOC_KIND_WORD, SEEN_WORD, STATE_WORD, W } from "./words.js";
 
 type FileLine = z.infer<typeof fileLine>;
 type Filter = "all" | "waiting" | "problems";
@@ -83,6 +84,7 @@ export function Files({
         <ul aria-label={W.fileList} className="border-b border-grey-2">
           {lines.map((f) => {
             const reason = reasonWords(f.reason);
+            const copy = f.reason !== undefined && SEEN_REASONS.includes(f.reason);
             return (
               <li key={f.id} data-file={f.id} className="flex items-stretch border-t border-grey-2">
                 <button
@@ -92,13 +94,17 @@ export function Files({
                 >
                   <span className="truncate font-medium">{f.name}</span>
                   <span className={f.needs_you ? "text-paper" : "text-grey-6"}>
-                    {f.needs_you ? STATE_WORD.needs_you : (STATE_WORD[f.state] ?? f.state)}
+                    {copy
+                      ? SEEN_WORD
+                      : f.needs_you
+                        ? STATE_WORD.needs_you
+                        : (STATE_WORD[f.state] ?? f.state)}
                   </span>
                   <span className="truncate text-grey-5">
                     {f.doc_kind ? (DOC_KIND_WORD[f.doc_kind] ?? "Diğer") : ""}
                   </span>
                   <span className="num text-grey-5 desk:text-right">
-                    {f.claims.toLocaleString("tr-TR")} bilgi
+                    {copy ? "" : `${f.claims.toLocaleString("tr-TR")} bilgi`}
                   </span>
                   {(reason || f.summary) && (
                     <span className="line-clamp-2 text-grey-5 desk:col-span-4">

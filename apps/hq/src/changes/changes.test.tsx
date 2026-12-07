@@ -1071,9 +1071,10 @@ describe("the sheets", () => {
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
     expect(await screen.findByText(/henüz onay bekliyor/)).toBeTruthy();
-    expect((calls.find((c) => c.call === `POST ${base}/changes`)?.body as { instruction: string }).instruction).toBe(
-      `[bilgi:${FACT}]\nÖrnek bir yanlış`,
-    );
+    expect(
+      (calls.find((c) => c.call === `POST ${base}/changes`)?.body as { instruction: string })
+        .instruction,
+    ).toBe(`[bilgi:${FACT}]\nÖrnek bir yanlış`);
   });
 
   it("a fact sheet offers Düzeltici'ye anlat beside Düzelt, opens the form with the fact's area, and Esc lets go", async () => {

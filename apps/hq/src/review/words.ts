@@ -114,6 +114,9 @@ export const DOC_KIND_WORD: Record<string, string> = {
   other: "Diğer",
 };
 
+/** A file the Brain already had: its own state word, never a read file with 0 bilgi. */
+export const SEEN_WORD = "Zaten vardı";
+
 /** The state of a file in one word (steps.ts has Geldi, Okundu, Ayrıldı, Anlaşıldı). */
 export const STATE_WORD: Record<string, string> = {
   received: "Geldi",
