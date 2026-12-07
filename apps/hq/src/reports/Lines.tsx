@@ -50,11 +50,11 @@ function Sources({ slug, claims }: { slug: string; claims: readonly string[] }) 
           type="button"
           aria-label={WORDS.source(i + 1)}
           onClick={() => panel.open("fact", { slug, id })}
-          className="grid size-4 cursor-pointer place-items-center"
+          className="group grid size-4 cursor-pointer place-items-center"
         >
           <i
             aria-hidden="true"
-            className="size-2 bg-grey-5 transition-colors duration-(--nw-fast) ease-(--nw-ease) hover:bg-paper"
+            className="size-2 bg-grey-5 transition-colors duration-(--nw-fast) ease-(--nw-ease) group-hover:bg-paper group-focus-visible:bg-paper"
           />
         </button>
       ))}

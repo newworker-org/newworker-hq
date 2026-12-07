@@ -238,6 +238,12 @@ describe("the sources of a line", () => {
       "+1995",
     );
     expect(claimCalls(server.calls)).toHaveLength(0);
+    // The square turns paper when its whole 16 px button is under the pointer or has the focus.
+    const square = notable.getByRole("button", { name: "Kaynak bilgi 1" });
+    expect(square.classList.contains("group")).toBe(true);
+    const mark = square.querySelector("i")?.classList;
+    expect(mark?.contains("group-hover:bg-paper")).toBe(true);
+    expect(mark?.contains("group-focus-visible:bg-paper")).toBe(true);
     await server.user.click(notable.getByRole("button", { name: "Kaynak bilgi 1" }));
     await waitFor(() => expect(claimCalls(server.calls).length).toBeGreaterThan(0));
   });
