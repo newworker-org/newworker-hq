@@ -260,7 +260,13 @@ export function apiRoutes(platform: Platform, data: Data) {
           key: t.key,
           mark: t.mark,
           name: t.name,
-          ...(counts.get(t.key) ?? { working: 0, waiting_for_person: 0, stopped: 0 }),
+          ...(counts.get(t.key) ?? {
+            working: 0,
+            waiting_for_person: 0,
+            stopped: 0,
+            running: 0,
+            queued: 0,
+          }),
         })),
       }),
     );

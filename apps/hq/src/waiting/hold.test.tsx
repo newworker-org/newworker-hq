@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { open, type Replies, signedIn } from "../test/open.js";
 import { HOLD, resetHolds } from "./hold.js";
+import { REST_MS } from "./Item.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const LOJ = { slug: "ornek-lojistik", name: "Örnek Lojistik" };
@@ -162,6 +163,41 @@ describe("a decision on a line is held", () => {
     expect(document.querySelector("[data-item]")).toBeNull();
     await wait(10_500);
     await waitFor(() => expect(posts(calls).length).toBe(1));
+  });
+
+  // Leaving the screen during the hold: by brief A2 the hold is a module store that outlives the row,
+  // so the decision is still sent, once, when its 10 seconds are over (and at once on pagehide).
+  it("leaving the screen during the hold: the decision is still sent, once, never twice", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    cleanup();
+    await wait(5_000);
+    expect(posts(calls).length).toBe(0);
+    await wait(30_000);
+    expect(posts(calls).length).toBe(1);
+  });
+
+  it("Geri al, then leaving the screen: nothing is ever sent", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await user.click(screen.getByRole("button", { name: "Geri al" }));
+    cleanup();
+    await wait(30_000);
+    expect(posts(calls).length).toBe(0);
+  });
+
+  it("leaving the screen after the call went out sends no second call", async () => {
+    const { user, calls } = open("/today", withQueue([line(1)], { [DECIDE(1)]: done(1) }));
+    await user.click(await head(1));
+    await user.click(screen.getByRole("button", { name: "Onayla" }));
+    await wait(10_500);
+    await waitFor(() => expect(posts(calls).length).toBe(1));
+    cleanup();
+    window.dispatchEvent(new Event("pagehide"));
+    await wait(30_000);
+    expect(posts(calls).length).toBe(1);
   });
 
   it("the open line lives in the address (?is=) and is pinned again on load", async () => {
@@ -364,6 +400,37 @@ describe("a clash group decision is held the same way", () => {
     await waitFor(() => expect(posts(calls).length).toBe(1));
     expect(posts(calls)[0]?.body).toEqual({ decision: "take_new", except: [lines[0]?.id] });
   });
+  it("a pointer resting on a group row and then leaving the screen never calls onPoint late", async () => {
+    open("/today", replies());
+    const row = (await screen.findByRole("button", { name: /Çelişki: / })).closest(
+      "li",
+    ) as HTMLElement;
+    const ids: unknown[] = [];
+    const set = globalThis.setTimeout;
+    const clear = globalThis.clearTimeout;
+    const cleared: unknown[] = [];
+    globalThis.setTimeout = ((f: () => void, ms?: number, ...a: unknown[]) => {
+      const id = (set as (...x: unknown[]) => unknown)(f, ms, ...a);
+      if (ms === REST_MS) ids.push(id);
+      return id;
+    }) as typeof setTimeout;
+    globalThis.clearTimeout = ((id: unknown) => {
+      cleared.push(id);
+      return (clear as (x: unknown) => void)(id);
+    }) as typeof clearTimeout;
+    try {
+      fireEvent.pointerEnter(row, { pointerType: "mouse" });
+      expect(ids.length).toBe(1);
+      cleared.length = 0;
+      cleanup();
+      // The rest timer of the row is cleared with the row.
+      expect(cleared).toContain(ids[0]);
+    } finally {
+      globalThis.setTimeout = set;
+      globalThis.clearTimeout = clear;
+    }
+  });
+
   it("a line whose own decision is held goes back to the group with that hold taken back: nothing of it is sent", async () => {
     const { user, calls } = open("/today", replies());
     await user.click(await screen.findByRole("button", { name: /Çelişki: / }));

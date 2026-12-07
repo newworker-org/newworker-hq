@@ -2,10 +2,12 @@
 // The tests use a team of their own, whose workers no other test uses, so counts are exact.
 
 import { teamsReply, teamTasksReply } from "@hq/contracts";
+import pg from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
+import { TEAM_COUNTS_SQL, teamCounts } from "../../src/data/teams.js";
 import type { Team } from "../../src/teams.js";
 import { devSettings } from "../support/platform.js";
-import { addPerson, asOwner, harness, unique } from "./support.js";
+import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
 const WORKER_A = unique("ornek-wa");
 const WORKER_B = unique("ornek-wb");
@@ -126,6 +128,8 @@ describe("GET /api/teams", () => {
       working: 4,
       waiting_for_person: 0,
       stopped: 1,
+      running: 0,
+      queued: 2,
     });
     expect(teams[1]).toMatchObject({ working: 1, waiting_for_person: 0, stopped: 0 });
   });
@@ -240,5 +244,150 @@ describe("GET /api/teams/:team/tasks", () => {
     expect((await list("?before=yesterday")).status).toBe(400);
     expect((await list("?limit=0")).status).toBe(400);
     expect((await list("?limit=51")).status).toBe(400);
+  });
+});
+
+describe("running and queued", () => {
+  const WORKER_E = unique("ornek-we");
+  const TEAM_E: Team[] = [
+    {
+      key: `${KEY}-e`,
+      mark: "OF",
+      name: "Örnek beşinci",
+      starts_on: ["hand"],
+      steps: [step(WORKER_E)],
+    },
+  ];
+  const lease = (worker: string, state: string, leaseSql: string) =>
+    asOwner<{ id: string }>(
+      `insert into task (worker, trigger, state, lease_until) values ($1, 'hand', $2, ${leaseSql}) returning id`,
+      [worker, state],
+    );
+
+  it("a running task with a live lease and an open item waits for the person only, never twice", async () => {
+    const WORKER_F = unique("ornek-wf");
+    const live = await lease(WORKER_F, "running", "now() + interval '1 hour'");
+    await asOwner("insert into queue_item (kind, title, task_id) values ('approve', 'Örnek', $1)", [
+      live[0]?.id ?? "",
+    ]);
+    await lease(WORKER_F, "running", "now() + interval '1 hour'");
+    const h = harness(devSettings(founder), {
+      teams: [
+        {
+          key: unique("ornek-ekip"),
+          mark: "OG",
+          name: "Örnek altıncı",
+          starts_on: ["hand"],
+          steps: [step(WORKER_F)],
+        },
+      ],
+    });
+    try {
+      const { teams } = teamsReply.parse((await h.call("/api/teams")).json);
+      expect(teams[0]).toMatchObject({ working: 1, waiting_for_person: 1, running: 1, queued: 0 });
+    } finally {
+      await h.end();
+    }
+  });
+
+  it("with 10,000 finished tasks and 50 open ones: one statement, and only the open ones are read", async () => {
+    const WORKER_G = unique("ornek-wg");
+    await asOwner(
+      `insert into task (worker, trigger, state) select $1, 'hand', case when g % 2 = 0 then 'done' else 'failed' end
+         from generate_series(1, 10000) g`,
+      [WORKER_G],
+    );
+    const open = await asOwner<{ id: string }>(
+      `insert into task (worker, trigger, state, lease_until)
+       select $1, 'hand', case when g <= 20 then 'running' else 'queued' end,
+              case when g <= 20 then now() + interval '1 hour' end
+         from generate_series(1, 50) g returning id`,
+      [WORKER_G],
+    );
+    // Five of the open ones also wait for a person, and one finished task has an item too.
+    for (const row of open.slice(0, 5)) {
+      await asOwner(
+        "insert into queue_item (kind, title, task_id) values ('approve', 'Örnek', $1)",
+        [row.id],
+      );
+    }
+    const client = new pg.Client({ connectionString: ACCESS_URL });
+    await client.connect();
+    try {
+      await client.query("begin");
+      await client.query("set local role hq_app");
+      let statements = 0;
+      const counts = await teamCounts(
+        {
+          query: async (sql, values) => {
+            statements++;
+            return (await client.query(sql, values as unknown[])).rows as never;
+          },
+        },
+        [{ key: "g", workers: [WORKER_G] }],
+      );
+      expect(statements).toBe(1);
+      expect(counts.get("g")).toEqual({
+        working: 45,
+        waiting_for_person: 5,
+        stopped: 0,
+        running: 15,
+        queued: 30,
+      });
+      // Rows read: the plan's rows into the grouping, and the loops of the open-item look.
+      const plan = (
+        await client.query(`explain (analyze, format json) ${TEAM_COUNTS_SQL}`, [[WORKER_G]])
+      ).rows[0]["QUERY PLAN"][0].Plan;
+      type Node = {
+        "Node Type": string;
+        "Relation Name"?: string;
+        "Actual Rows": number;
+        "Actual Loops": number;
+        Plans?: Node[];
+      };
+      const nodes: Node[] = [];
+      const walk = (n: Node) => {
+        nodes.push(n);
+        for (const c of n.Plans ?? []) walk(c);
+      };
+      walk(plan);
+      const grouped = nodes.find((n) => n["Node Type"] === "Aggregate" && n.Plans?.length);
+      const fed = (grouped?.Plans ?? []).reduce(
+        (sum, n) => sum + n["Actual Rows"] * n["Actual Loops"],
+        0,
+      );
+      expect(fed).toBeLessThanOrEqual(50);
+      const itemLooks = nodes
+        .filter((n) => n["Relation Name"] === "queue_item")
+        .reduce((sum, n) => sum + n["Actual Loops"], 0);
+      // Once for the list of open items, once for each row read, never for the 10,000 finished tasks.
+      expect(itemLooks).toBeLessThanOrEqual(50 + 5);
+      await client.query("rollback");
+    } finally {
+      await client.end();
+    }
+  });
+
+  it("counts a live lease as running, an expired one in neither, a free queued task as queued, and an item's task in neither", async () => {
+    await lease(WORKER_E, "running", "now() + interval '1 hour'");
+    await lease(WORKER_E, "running", "now() - interval '1 hour'");
+    await lease(WORKER_E, "queued", "null");
+    const waiting = await lease(WORKER_E, "waiting", "null");
+    await asOwner("insert into queue_item (kind, title, task_id) values ('approve', 'Örnek', $1)", [
+      waiting[0]?.id ?? "",
+    ]);
+    const h = harness(devSettings(founder), { teams: TEAM_E });
+    try {
+      const { teams } = teamsReply.parse((await h.call("/api/teams")).json);
+      expect(teams[0]).toMatchObject({
+        working: 3,
+        waiting_for_person: 1,
+        stopped: 0,
+        running: 1,
+        queued: 1,
+      });
+    } finally {
+      await h.end();
+    }
   });
 });

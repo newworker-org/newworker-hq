@@ -243,7 +243,7 @@ describe("the rail", () => {
     open("/", feed());
     await headingIs("Örnek Şirket");
     expect(
-      await screen.findByRole("link", { name: "Araştırma, 34 açık iş, 1 bekliyor" }),
+      await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" }),
     ).toBeTruthy();
     expect(document.querySelector("[data-working]")).toBeNull();
     expect(document.body.textContent).not.toContain("çalışıyor");
@@ -253,7 +253,7 @@ describe("the rail", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 14, 0, 10) });
     open("/", feed(sample.step(3, { at: new Date(2026, 10, 27, 14, 0, 8).toISOString() })));
     await headingIs("Örnek Şirket");
-    await screen.findByRole("link", { name: "Araştırma, 34 açık iş, 1 bekliyor" });
+    await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 34 açık iş" });
     expect(document.querySelector("[data-working]")).toBeTruthy();
   });
 });
