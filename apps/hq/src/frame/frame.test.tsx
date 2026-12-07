@@ -82,7 +82,7 @@ describe("the tabs follow the scope", () => {
     expect(bar()).toBeNull();
     expect(banner().queryByRole("button", { name: "Onlar" })).toBeNull();
     expect(document.querySelector("[data-line]")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/Durdur|Durdur|\$/);
+    expect(document.body.textContent).not.toMatch(/durdur|\$/i);
   });
 
   it("Bugün and Harita are two places: Bugün is the waiting list, the page's name follows the tab, and Harita is the Map", async () => {
@@ -187,7 +187,7 @@ describe("the tabs follow the scope", () => {
     expect(within(bar()).queryByRole("button", { name: /kopyala/ })).toBeNull();
     expect(within(bar()).getByText("4g 12s")).toBeTruthy();
     expect(banner().queryByRole("button", { name: "Onlar" })).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Durdur|Durdur|\$/);
+    expect(document.body.textContent).not.toMatch(/durdur|\$/i);
   });
 
   it("from a Brain one press of the mark lands on Bugün and one press of Beyinler on Beyinler", async () => {
