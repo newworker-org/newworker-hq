@@ -10,7 +10,7 @@ import type { z } from "zod";
 import { api, failureCode } from "../api/client.js";
 import { claimQuery, clashGroupQuery, doorQuery } from "../api/queries.js";
 import { button } from "../ui/bits.js";
-import { Compare, FileDate, olderIdsOf, useExampleFiles } from "./Compare.js";
+import { Compare, FileDate, type Pair, useExampleFiles, useOrientedPairs } from "./Compare.js";
 import { clearDraft, readDraft, writeDraft } from "./draft.js";
 import { HoldStrip } from "./HoldStrip.js";
 import { cancelHold, startHold, takeRefocus, useAnyHolding } from "./hold.js";
@@ -18,7 +18,7 @@ import { ItemBody, NeedsMark, REST_MS, useDecisionOutcome, whereOf } from "./Ite
 import { useGroupLeft } from "./left.js";
 import { refreshAfterDecision } from "./refresh.js";
 import type { ClashGroupData, QueueLine } from "./types.js";
-import { age, cutTitle, DECISION_WORD, FILTER_WORD, refusal, W } from "./words.js";
+import { age, cutTitle, DECISION_WORD, FILTER_WORD, parts, refusal, W } from "./words.js";
 
 const GROUP_DECISIONS = ["keep_old", "take_new", "both_true"] as const;
 
@@ -55,7 +55,8 @@ function GroupLine({
   const [showFact, setShowFact] = useState(false);
   const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
   const read = useQuery({ ...claimQuery(slug, claimId), enabled: peek && claimId !== "" });
-  const tells = read.data?.claim.short || read.data?.claim.body.split("\n")[0] || line.title;
+  const tells =
+    read.data?.claim.short || read.data?.claim.body.split("\n")[0] || parts(line).headline;
   return (
     <li
       className="border-t border-grey-2 py-2"
@@ -92,22 +93,21 @@ function GroupLine({
   );
 }
 
-/** One example of a group: one line's new bilgi beside the old one. Its old file is the group's other record. */
-function Pair({
+/** One example of a group: the newer fact beside the older one. Its old file is the group's other record. */
+function PairView({
   slug,
-  line,
+  pair,
   data,
 }: {
   slug: string;
-  line: QueueLine;
+  pair: Pair;
   data: ClashGroupData | undefined;
 }) {
-  const claimId = line.points_at?.type === "claim" ? line.points_at.id : "";
-  const read = useQuery(claimQuery(slug, claimId));
+  const read = useQuery(claimQuery(slug, pair.newId));
   const source = read.data?.claim.source ?? null;
   const oldFile = source ? (data?.group.records.find((r) => r.id !== source.id) ?? null) : null;
   return (
-    <Compare slug={slug} newClaimId={claimId} olderClaimIds={olderIdsOf(line)} oldFile={oldFile} />
+    <Compare slug={slug} newClaimId={pair.newId} olderClaimIds={pair.olderIds} oldFile={oldFile} />
   );
 }
 
@@ -117,6 +117,7 @@ export function ClashGroup({
   data,
   loaded,
   open,
+  pinned = false,
   dim,
   leaving,
   gone,
@@ -133,6 +134,8 @@ export function ClashGroup({
   /** The lines of this group that the page has loaded, newest first. */
   loaded: QueueLine[];
   open: boolean;
+  /** Held open by a press or the keys: it has its own height in the list. */
+  pinned?: boolean;
   dim: boolean;
   leaving: boolean;
   gone: ReadonlySet<string>;
@@ -203,10 +206,18 @@ export function ClashGroup({
   // A line taken out whose own decision is still held keeps its Geri al: the group is not decided over it.
   const apartBusy = useAnyHolding(apart.map((l) => `item:${l.id}`));
 
-  const examples = base.filter((l) => l.points_at?.type === "claim").slice(0, 3);
-  const sides = useExampleFiles(slug, data, examples);
+  const { pairs, pending: ordering } = useOrientedPairs(
+    slug,
+    base.filter((l) => l.points_at?.type === "claim").slice(0, 12),
+  );
+  const sides = useExampleFiles(
+    slug,
+    data,
+    pairs.map((p) => p.newId),
+    ordering,
+  );
   // A group is never decided blind: its buttons wait until the examples' facts are read (or failed).
-  const blind = !decided && examples.length > 0 && sides.pending;
+  const blind = !decided && pairs.length > 0 && sides.pending;
   const named = sides.files;
   const labelOf = (decision: (typeof GROUP_DECISIONS)[number]): string => {
     const word = DECISION_WORD[decision] ?? decision;
@@ -307,7 +318,7 @@ export function ClashGroup({
     <li
       data-group={groupId}
       data-open={open ? "" : undefined}
-      className={`relative border-t border-grey-2 transition-transform ${leaving ? "-translate-x-6 text-grey-5" : ""} ${open ? "z-10" : ""}`}
+      className={`relative border-t border-grey-2 transition-transform ${leaving ? "-translate-x-6 text-grey-5" : ""} ${open && !pinned ? "z-10" : ""}`}
       onPointerEnter={(e) => {
         if (e.pointerType === "touch") return;
         clearTimeout(timer.id);
@@ -321,18 +332,17 @@ export function ClashGroup({
     >
       <button
         type="button"
+        aria-label={`${FILTER_WORD.clash}: ${names ?? "…"} · ${decided ? `${W.groupDecided} · ` : ""}${W.onlyN(openCount)}`}
         aria-expanded={open && !holding}
         aria-controls={open && !holding ? panelId : undefined}
         onClick={() => onPin(key)}
-        className={`grid h-9 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-3 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_120px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
+        className={`grid h-12 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)_auto] items-center gap-x-4 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2 desk:grid-cols-[11px_minmax(0,1fr)_minmax(0,200px)_56px] ${open ? "bg-grey-1" : ""} ${dim ? "text-grey-5" : ""}`}
       >
         {holding ? <i aria-hidden="true" className="block size-square flex-none" /> : <NeedsMark />}
-        <span className="lbl text-grey-5 max-desk:hidden">{FILTER_WORD.clash}</span>
-        <span className="flex min-w-0 items-baseline">
-          <span className="truncate font-medium">
-            {FILTER_WORD.clash}: {names ?? "…"}
-          </span>
-          <span className="num ml-3 flex-none whitespace-nowrap text-grey-5">
+        <span className="flex min-w-0 items-baseline gap-3">
+          <span className="truncate font-medium">{names ?? "…"}</span>
+          <span className="lbl flex-none text-grey-5">{FILTER_WORD.clash}</span>
+          <span className="num flex-none whitespace-nowrap text-grey-5">
             {decided && `${W.groupDecided} · `}
             {openCount.toLocaleString("tr-TR")} iş
           </span>
@@ -345,7 +355,7 @@ export function ClashGroup({
       {open && (
         <div
           id={panelId}
-          className={`${holding ? "hidden " : ""}absolute inset-x-0 top-full z-10 grid max-h-[calc(100vh-16rem)] gap-3 overflow-y-auto border border-grey-3 bg-grey-1 p-pad`}
+          className={`${holding ? "hidden " : ""}grid gap-3 bg-grey-1 p-pad ${pinned ? "" : "absolute inset-x-0 top-full z-10 max-h-[calc(100vh-16rem)] overflow-y-auto border border-grey-3"}`}
         >
           {decided ? (
             <p className="leading-normal text-grey-6">{W.groupDecidedNote(openCount)}</p>
@@ -356,10 +366,10 @@ export function ClashGroup({
                   {W.unsent}
                 </p>
               )}
-              {examples.length > 0 && (
+              {pairs.length > 0 && (
                 <div className="grid gap-3">
-                  {examples.map((l) => (
-                    <Pair key={l.id} slug={slug} line={l} data={data} />
+                  {pairs.map((p) => (
+                    <PairView key={p.newId} slug={slug} pair={p} data={data} />
                   ))}
                   {named && (
                     <p className="num text-grey-5">

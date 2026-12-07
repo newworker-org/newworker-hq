@@ -586,6 +586,104 @@ describe("GET /api/queue", () => {
     }
   });
 
+  it("a row says what it is about: a fact's short line, and the two things of a match with their sources", async () => {
+    const b = await brain();
+    const src = await record(b.id, "Örnek Fatura 3");
+    const f = await claim(b.id, src);
+    await asOwner("update claim set short = 'Örnek kısa söz' where id = $1", [f], true);
+    const fact = await item(b.id, { kind: "approve", claim: f, title: "Riskli alan: İnsanlar" });
+    const things = [] as string[];
+    for (const name of ["Örnek Bursa A.Ş.", "Örnek Bursa Anonim"]) {
+      things.push(
+        (
+          await asOwner<{ id: string }>(
+            "insert into thing (brain_id, kind, name, section_code) values ($1, 'org', $2, 'B') returning id::text",
+            [b.id, name],
+            true,
+          )
+        )[0]?.id as string,
+      );
+    }
+    await asOwner("update claim set about_id = $2 where id = $1", [f, things[0]], true);
+    const m = (
+      await asOwner<{ id: string }>(
+        "insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker) values ($1, $2, $3, 'suggested', 'suggested', 'ornek-matcher') returning id::text",
+        [b.id, things[0], things[1]],
+        true,
+      )
+    )[0]?.id as string;
+    const mi = await item(b.id, {
+      kind: "match",
+      payload: { match_id: m },
+      title: "Are these two companies the same company?",
+    });
+    const US = "\u001f";
+    const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);
+    const titleOf = (id: string) => read.items.find((i) => i.id === id)?.title;
+    expect(titleOf(fact)).toBe(`Örnek kısa söz${US}Riskli alan: İnsanlar`);
+    expect(titleOf(mi)).toBe(
+      [
+        "Bu iki şirket aynı mı?",
+        "Örnek Bursa A.Ş.",
+        "Örnek Fatura 3",
+        "Örnek Bursa Anonim",
+        "",
+        "şirket",
+      ].join(US),
+    );
+  });
+
+  it("a match of builds asks about companies; a match of two kinds, or of a kind with no noun, asks plainly", async () => {
+    const b = await brain();
+    const thing = async (kind: string, name: string) =>
+      (
+        await asOwner<{ id: string }>(
+          "insert into thing (brain_id, kind, name, section_code) values ($1, $2, $3, 'B') returning id::text",
+          [b.id, kind, name],
+          true,
+        )
+      )[0]?.id as string;
+    const matchOf = async (x: string, y: string) => {
+      const m = (
+        await asOwner<{ id: string }>(
+          "insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker) values ($1, $2, $3, 'suggested', 'suggested', 'ornek-matcher') returning id::text",
+          [b.id, x, y],
+          true,
+        )
+      )[0]?.id as string;
+      return item(b.id, { kind: "match", payload: { match_id: m } });
+    };
+    const builds = await matchOf(
+      await thing("build", "Örnek Yapı A"),
+      await thing("build", "Örnek Yapı B"),
+    );
+    const mixed = await matchOf(
+      await thing("role", "Örnek Kişi"),
+      await thing("org", "Örnek Şirket"),
+    );
+    const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);
+    const split = (id: string) => read.items.find((i) => i.id === id)?.title.split("\u001f") ?? [];
+    expect([split(builds)[0], split(builds)[5]]).toEqual(["Bu iki şirket aynı mı?", "şirket"]);
+    expect([split(mixed)[0], split(mixed)[5]]).toEqual(["Bu ikisi aynı mı?", "şey"]);
+  });
+
+  it("a part never holds U+001F: a short line or a stored title with control characters keeps its parts", async () => {
+    const b = await brain();
+    const src = await record(b.id);
+    const f = await claim(b.id, src);
+    await asOwner("update claim set short = $2 where id = $1", [f, "Örnek\u001fkısa\nsöz"], true);
+    const fact = await item(b.id, {
+      kind: "approve",
+      claim: f,
+      title: "Riskli alan:\u001fİnsanlar",
+    });
+    const bare = await item(b.id, { kind: "approve", title: "Örnek\u001fbaşlık" });
+    const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);
+    const titleOf = (id: string) => read.items.find((i) => i.id === id)?.title;
+    expect(titleOf(fact)).toBe("Örnek kısa söz\u001fRiskli alan: İnsanlar");
+    expect(titleOf(bare)).toBe("Örnek başlık");
+  });
+
   it("120 items sharing one moment, paged by 50, give each once", async () => {
     const b = await brain();
     await asOwner(
@@ -796,6 +894,90 @@ describe("clash groups", () => {
     // An excepted item is decided alone later; the group stays decided.
     ok(await decide(facts[0]?.it as string, { decision: "keep_old" }));
     expect(await claimOf(facts[0]?.nw as string)).toMatchObject({ state: "rejected" });
+    await noDrift(b.id);
+  }, 15_000);
+
+  it("new and old follow the files' dates, for one item, a group and a pair written both ways round", async () => {
+    const b = await brain();
+    const older = await record(b.id, "Örnek eski");
+    const newer = await record(b.id, "Örnek yeni");
+    await asOwner("update record set doc_date = '2025-01-10' where id = $1", [older.rec], true);
+    await asOwner("update record set doc_date = '2026-03-02' where id = $1", [newer.rec], true);
+    // Written the wrong way round: the item's own fact comes from the older file.
+    const pair = async () => ({
+      x: await claim(b.id, older),
+      y: await claim(b.id, newer, { state: "live", trust: "checked" }),
+    });
+    const group = async () => groupOf(b.id, older.rec, (await record(b.id)).rec);
+    const decideGroup = async (g: string, decision: string) =>
+      clashDecideReply.parse(
+        (
+          await h.call(`/api/brains/${b.slug}/clash-groups/${g}/decide`, {
+            method: "POST",
+            body: { decision },
+          })
+        ).json,
+      );
+    const live = async (id: string) => (await claimOf(id)).state === "live";
+
+    // One item, "Yenisi geçsin": the newer file's fact is live, the older one's is not.
+    const s1 = await pair();
+    ok(
+      await decide(
+        await item(b.id, { kind: "clash", claim: s1.x, payload: { other_claim_ids: [s1.y] } }),
+        { decision: "take_new" },
+      ),
+    );
+    expect(await claimOf(s1.y)).toMatchObject({ state: "live", trust: "confirmed" });
+    expect(await live(s1.x)).toBe(false);
+    // One item, "Eskisi kalsın": the reverse.
+    const s2 = await pair();
+    ok(
+      await decide(
+        await item(b.id, { kind: "clash", claim: s2.x, payload: { other_claim_ids: [s2.y] } }),
+        { decision: "keep_old" },
+      ),
+    );
+    expect(await claimOf(s2.x)).toMatchObject({ state: "live", trust: "confirmed" });
+    expect(await live(s2.y)).toBe(false);
+
+    for (const decision of ["take_new", "keep_old"] as const) {
+      // A group with the pair written the wrong way round.
+      const g1 = await group();
+      const p1 = await pair();
+      await item(b.id, {
+        kind: "clash",
+        claim: p1.x,
+        group: g1,
+        payload: { other_claim_ids: [p1.y] },
+      });
+      expect((await decideGroup(g1, decision)).closed).toBe(1);
+      expect(await live(p1.y)).toBe(decision === "take_new");
+      expect(await live(p1.x)).toBe(decision === "keep_old");
+      // A group with the pair written both ways round: one decision, one fact live.
+      const g2 = await group();
+      const p2 = await pair();
+      await asOwner(
+        "update claim set state = 'proposed', trust = 'draft' where id = $1",
+        [p2.y],
+        true,
+      );
+      await item(b.id, {
+        kind: "clash",
+        claim: p2.x,
+        group: g2,
+        payload: { other_claim_ids: [p2.y] },
+      });
+      await item(b.id, {
+        kind: "clash",
+        claim: p2.y,
+        group: g2,
+        payload: { other_claim_ids: [p2.x] },
+      });
+      expect((await decideGroup(g2, decision)).closed).toBe(2);
+      expect(await live(p2.y)).toBe(decision === "take_new");
+      expect(await live(p2.x)).toBe(decision === "keep_old");
+    }
     await noDrift(b.id);
   }, 15_000);
 
@@ -1285,6 +1467,247 @@ describe("older facts and the true total", () => {
     // (harmless: no other test reads this Brain, and the sealed counts of other files are not touched).
     await asOwner("delete from queue_item where brain_id is null and title = 'Örnek'", [], true);
   }, 120_000);
+});
+
+describe("a pair of facts is one decision on every path", () => {
+  /** A Brain with an older and a newer file. */
+  async function files() {
+    const b = await brain();
+    const older = await record(b.id, "Örnek eski");
+    const newer = await record(b.id, "Örnek yeni");
+    await asOwner("update record set doc_date = '2025-01-10' where id = $1", [older.rec], true);
+    await asOwner("update record set doc_date = '2026-03-02' where id = $1", [newer.rec], true);
+    return { b, older, newer };
+  }
+  /** The facts that are live, of those given. */
+  const liveOf = async (ids: string[]) => {
+    const out: string[] = [];
+    for (const id of ids) if ((await claimOf(id)).state === "live") out.push(id);
+    return out;
+  };
+  /** The open items on any of the given facts. */
+  const openOn = async (ids: string[]) =>
+    (
+      await row<{ n: number }>(
+        "select count(*)::int as n from queue_item where state = 'open' and claim_id = any($1::uuid[])",
+        [ids],
+      )
+    ).n;
+  /** A twin pair as two single items: A on the older file's fact (written the wrong way round), B the other way. */
+  async function twins(f: Awaited<ReturnType<typeof files>>, group?: string) {
+    const x = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+    const y = await claim(f.b.id, f.newer);
+    const a = await item(f.b.id, {
+      kind: "clash",
+      claim: x,
+      group: group ?? null,
+      payload: { other_claim_ids: [y] },
+    });
+    const bb = await item(f.b.id, { kind: "clash", claim: y, payload: { other_claim_ids: [x] } });
+    return { x, y, a, bb };
+  }
+
+  it("a single decision closes the twin written the other way round, for each decision", async () => {
+    const f = await files();
+    for (const decision of ["take_new", "keep_old", "both_true"] as const) {
+      const t = await twins(f);
+      ok(await decide(t.a, { decision }));
+      expect(await itemOf(t.bb)).toMatchObject({ state: "dismissed", decision: "superseded" });
+      expect(await openOn([t.x, t.y])).toBe(0);
+      const want = decision === "take_new" ? [t.y] : decision === "keep_old" ? [t.x] : [t.x, t.y];
+      expect(await liveOf([t.x, t.y])).toEqual(want);
+      // The twin can no longer undo it.
+      expect((await decide(t.bb, { decision: "keep_old" })).status).toBe(409);
+      expect(await liveOf([t.x, t.y])).toEqual(want);
+    }
+    await noDrift(f.b.id);
+  });
+
+  it("a retry of a decision finds it decided and changes nothing", async () => {
+    const f = await files();
+    const t = await twins(f);
+    ok(await decide(t.a, { decision: "take_new" }));
+    expect((await decide(t.a, { decision: "keep_old" })).status).toBe(409);
+    expect(await liveOf([t.x, t.y])).toEqual([t.y]);
+    expect(await openOn([t.x, t.y])).toBe(0);
+  });
+
+  it("two people deciding the two twins at once leave one fact live, the winner's", async () => {
+    for (let round = 0; round < 6; round++) {
+      const f = await files();
+      const t = await twins(f);
+      const go = [
+        () => decide(t.a, { decision: "take_new" }),
+        () => decide(t.bb, { decision: "keep_old" }),
+      ];
+      if (round % 2) go.reverse();
+      const out = await Promise.all(go.map((g) => g()));
+      expect(out.map((r) => r.status).sort()).toEqual([200, 409]);
+      // Both items say take_new or keep_old of the same pair: x older, y newer, either way round.
+      const won = (await itemOf(t.a)).decision === "take_new" ? t.a : t.bb;
+      const live = await liveOf([t.x, t.y]);
+      expect(live).toHaveLength(1);
+      expect(live).toEqual(won === t.a ? [t.y] : [t.x]);
+      expect(await openOn([t.x, t.y])).toBe(0);
+      await noDrift(f.b.id);
+    }
+  }, 30_000);
+
+  it("an item with several older facts: the newest file is new, alone and in a group alike", async () => {
+    const f = await files();
+    const mid = await record(f.b.id, "Örnek orta");
+    await asOwner("update record set doc_date = '2025-08-01' where id = $1", [mid.rec], true);
+    for (const path of ["single", "group"] as const) {
+      for (const decision of ["take_new", "keep_old"] as const) {
+        // The item's own fact comes from the middle file; one older fact is newer than it, one older.
+        const own = await claim(f.b.id, mid);
+        const nw = await claim(f.b.id, f.newer, { state: "live", trust: "checked" });
+        const old = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+        const gg =
+          path === "group" ? await groupOf(f.b.id, mid.rec, (await record(f.b.id)).rec) : null;
+        const it1 = await item(f.b.id, {
+          kind: "clash",
+          claim: own,
+          group: gg,
+          payload: { other_claim_ids: [old, nw] },
+        });
+        if (gg === null) ok(await decide(it1, { decision }));
+        else {
+          const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${gg}/decide`, {
+            method: "POST",
+            body: { decision },
+          });
+          expect(clashDecideReply.parse(r.json).closed).toBe(1);
+        }
+        const live = await liveOf([own, nw, old]);
+        if (decision === "take_new") expect(live, path).toEqual([nw]);
+        else expect(live, path).toEqual([own, old]);
+        expect(await openOn([own, nw, old])).toBe(0);
+      }
+    }
+    await noDrift(f.b.id);
+  });
+
+  it("a chain of three files in one group: take_new leaves the newest live, keep_old the oldest", async () => {
+    const f = await files();
+    const mid = await record(f.b.id, "Örnek orta");
+    await asOwner("update record set doc_date = '2025-08-01' where id = $1", [mid.rec], true);
+    for (const decision of ["take_new", "keep_old"] as const) {
+      const g = await groupOf(f.b.id, mid.rec, (await record(f.b.id)).rec);
+      const a = await claim(f.b.id, mid);
+      const b0 = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+      const d = await claim(f.b.id, f.newer);
+      // Pairs (a, b0) and (d, a): a is new in one and old in the other.
+      await item(f.b.id, { kind: "clash", claim: a, group: g, payload: { other_claim_ids: [b0] } });
+      await item(f.b.id, { kind: "clash", claim: d, group: g, payload: { other_claim_ids: [a] } });
+      const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(r.json).closed).toBe(2);
+      expect(await liveOf([a, b0, d])).toEqual(decision === "take_new" ? [d] : [b0]);
+      expect(await openOn([a, b0, d])).toBe(0);
+    }
+    await noDrift(f.b.id);
+  });
+
+  it("keeping a waiting older fact the person wrote is refused alone and left open in a group", async () => {
+    const f = await files();
+    for (const decision of ["keep_old", "both_true"] as const) {
+      // Written the wrong way round: the item's own fact is the person's, from the older file, and only waits.
+      const x = await claim(f.b.id, f.older, { by: me });
+      const y = await claim(f.b.id, f.newer, { state: "live", trust: "checked" });
+      const single = await item(f.b.id, {
+        kind: "clash",
+        claim: x,
+        payload: { other_claim_ids: [y] },
+      });
+      const r = await decide(single, { decision });
+      expect(r.status, JSON.stringify(r.json)).toBe(403);
+      expect(err(r.json)).toBe("not_allowed");
+      expect((await itemOf(single)).state).toBe("open");
+      expect(await liveOf([x, y])).toEqual([y]);
+      await asOwner("delete from queue_item where id = $1", [single], true);
+
+      const g = await groupOf(f.b.id, f.older.rec, (await record(f.b.id)).rec);
+      const grouped = await item(f.b.id, {
+        kind: "clash",
+        claim: x,
+        group: g,
+        payload: { other_claim_ids: [y] },
+      });
+      const rg = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(rg.json).closed).toBe(0);
+      expect((await itemOf(grouped)).state).toBe("open");
+      expect((await claimOf(x)).state).toBe("proposed");
+      expect(await liveOf([x, y])).toEqual([y]);
+    }
+    await noDrift(f.b.id);
+  });
+
+  // Pinned choice (review 2, finding 4): a fact with no file (typed by a person, or from the web) has no date, and the
+  // item's own way holds. Falling back to the fact's created_at needs that field on the claim read (claimSheet), which
+  // the contract does not carry, so the screen could not show the same sides as the service decides.
+  it("a missing or an equal date keeps the item's own way, alone and in a group", async () => {
+    const f = await files();
+    const same = await record(f.b.id, "Örnek aynı gün");
+    await asOwner("update record set doc_date = '2025-01-10' where id = $1", [same.rec], true);
+    for (const path of ["single", "group"] as const) {
+      // Missing: the item is on the 2025 file's fact against a fact a person typed (no file).
+      const own = await claim(f.b.id, f.older);
+      const typed = await claim(f.b.id, f.older, { state: "live", trust: "checked", hand: true });
+      // Equal: two files of the same day.
+      const own2 = await claim(f.b.id, same);
+      const other2 = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+      const g = path === "group" ? await groupOf(f.b.id, f.older.rec, same.rec) : null;
+      const i1 = await item(f.b.id, {
+        kind: "clash",
+        claim: own,
+        group: g,
+        payload: { other_claim_ids: [typed] },
+      });
+      const i2 = await item(f.b.id, {
+        kind: "clash",
+        claim: own2,
+        group: g,
+        payload: { other_claim_ids: [other2] },
+      });
+      if (g === null) {
+        ok(await decide(i1, { decision: "take_new" }));
+        ok(await decide(i2, { decision: "take_new" }));
+      } else {
+        const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+          method: "POST",
+          body: { decision: "take_new" },
+        });
+        expect(clashDecideReply.parse(r.json).closed).toBe(2);
+      }
+      expect(await liveOf([own, typed]), path).toEqual([own]);
+      expect(await liveOf([own2, other2]), path).toEqual([own2]);
+      expect(await openOn([own, typed, own2, other2])).toBe(0);
+    }
+    await noDrift(f.b.id);
+  });
+
+  it("a group decision closes a twin outside the group", async () => {
+    const f = await files();
+    for (const decision of ["take_new", "keep_old"] as const) {
+      const g = await groupOf(f.b.id, f.older.rec, f.newer.rec);
+      const t = await twins(f, g);
+      const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(r.json).closed).toBe(1);
+      expect(await itemOf(t.bb)).toMatchObject({ state: "dismissed", decision: "superseded" });
+      expect(await openOn([t.x, t.y])).toBe(0);
+      expect(await liveOf([t.x, t.y])).toEqual(decision === "take_new" ? [t.y] : [t.x]);
+    }
+    await noDrift(f.b.id);
+  });
 });
 
 it("the contract's own rule for the body is the one the service applies", () => {

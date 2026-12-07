@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeQueryClient } from "../api/queries.js";
 import { PanelProvider } from "../shell/panel.js";
 import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
-import { Compare } from "./Compare.js";
+import { Compare, newestOf } from "./Compare.js";
 import { HOLD, resetHolds } from "./hold.js";
 
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -119,7 +119,7 @@ describe("a single clash with no group", () => {
   });
 });
 
-describe("a clash group of one", () => {
+describe("a clash group of one is a single clash", () => {
   const one = line(1, { group_id: G });
   const replies = (): Replies =>
     queue([one], {
@@ -129,7 +129,10 @@ describe("a clash group of one", () => {
 
   it("names both files with their dates, in the compare view and on the buttons", async () => {
     const { user } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    // No group head and no "1 iş": the one clash is a row of its own.
+    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    expect(document.querySelector("[data-group]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ayrı karar ver" })).toBeNull();
     const { fresh, old } = sides();
     await waitFor(() =>
       expect(within(old[0] as HTMLElement).getByText(/10\.01\.2026/)).toBeTruthy(),
@@ -142,7 +145,7 @@ describe("a clash group of one", () => {
     expect(
       screen.getByText("Eski bilgi burada henüz gösterilemiyor; eski dosyayı açıp bakın."),
     ).toBeTruthy();
-    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    const choices = within(screen.getByRole("group", { name: "Karar" }));
     await waitFor(() =>
       expect(
         choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
@@ -150,19 +153,6 @@ describe("a clash group of one", () => {
     );
     expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy();
     expect(choices.getByRole("button", { name: "İkisi de doğru" })).toBeTruthy();
-    expect(screen.getByText(/Yeni: Örnek Duyuru 6/)).toBeTruthy();
-    expect(screen.getByText(/Eski: Örnek Açıklama 0001/)).toBeTruthy();
-  });
-
-  it("a line taken out shows the same compare view and named buttons when its fact is asked for", async () => {
-    const { user } = open("/today", replies());
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
-    await user.click(screen.getByRole("button", { name: "Ayrı karar ver" }));
-    await user.click(screen.getByRole("button", { name: "Bilgiyi göster" }));
-    const form = within(screen.getAllByRole("group", { name: "Karar" })[0] as HTMLElement);
-    await waitFor(() =>
-      expect(form.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
-    );
   });
 });
 
@@ -182,7 +172,7 @@ describe("a clash group of three", () => {
   it("shows three example pairs, and its buttons wait until the examples are read", async () => {
     const slow = later();
     const { user } = open("/today", group({ [`${base}/claims/${guid(5002)}`]: slow.reply }));
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const choices = () => within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() => expect(sides().fresh.length).toBeGreaterThanOrEqual(1));
     // One fact is still being read: nothing is decided blind.
@@ -203,7 +193,7 @@ describe("a clash group of three", () => {
       "/today",
       group({ [`${base}/claims/${guid(5002)}`]: [200, claim(2, OLD)] }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     expect(await screen.findByText("Bu grupta yeni bilgi iki dosyadan da geliyor.")).toBeTruthy();
     const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
@@ -215,7 +205,7 @@ describe("a clash group of three", () => {
 
   it("works with the plain words when a read failed", async () => {
     const { user } = open("/today", group({ [`${base}/claims/${guid(5002)}`]: [500, {}] }));
-    await user.click(await screen.findByRole("button", { name: /Çelişki: / }));
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
     const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
     await waitFor(() =>
       expect((choices.getAllByRole("button")[0] as HTMLButtonElement).disabled).toBe(false),
@@ -284,5 +274,87 @@ describe("a clash line that carries its older facts", () => {
     await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
     expect(await screen.findByText("Örnek eski söz.")).toBeTruthy();
     expect(screen.getByText("+2 eski bilgi daha")).toBeTruthy();
+  });
+});
+
+describe("one clash of two facts, whichever way round it was written", () => {
+  // Fact 1 is in the older file, fact 2 in the newer one. Item 1 was written for fact 1 against fact 2 (the wrong
+  // way round), item 2 for fact 2 against fact 1. Both are one clash, and the newer file is on the Yeni side.
+  const lines = [
+    line(1, { group_id: G, other_claim_ids: [guid(5002)] }),
+    line(2, { group_id: G, other_claim_ids: [guid(5001)] }),
+  ];
+  const replies = (): Replies =>
+    queue(lines, {
+      [`${base}/records/${NEW.id}`]: [200, record(NEW, "2026-02-20")],
+      [`${base}/clash-groups/${G}`]: [200, clashGroupReply.parse({ group: view(2), items: lines })],
+      [`${base}/claims/${guid(5001)}`]: [200, claim(1, OLD)],
+      [`${base}/claims/${guid(5002)}`]: [200, claim(2, NEW)],
+    });
+
+  it("shows it once, the newer file as Yeni", async () => {
+    const { user } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
+    await waitFor(() => expect(sides().fresh.length).toBe(1));
+    expect(sides().old.length).toBe(1);
+    expect(within(sides().fresh[0] as HTMLElement).getByText("Örnek yeni söz 2.")).toBeTruthy();
+    expect(within(sides().old[0] as HTMLElement).getByText("Örnek yeni söz 1.")).toBeTruthy();
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    await waitFor(() =>
+      expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
+    );
+  });
+});
+
+describe("a lone clash written the wrong way round", () => {
+  // The line was written for fact 1 (in the older file) against fact 2 (in the newer one): the service decides by the
+  // files' dates, so the screen puts fact 2 and its file on Yeni, and the buttons name the files that way.
+  const one = line(1, { group_id: G, other_claim_ids: [guid(5002)] });
+  const replies = (): Replies =>
+    queue([one], {
+      [`${base}/records/${NEW.id}`]: [200, record(NEW, "2026-02-20")],
+      [`${base}/clash-groups/${G}`]: [200, clashGroupReply.parse({ group: view(1), items: [one] })],
+      [`${base}/claims/${guid(5001)}`]: [200, claim(1, OLD)],
+      [`${base}/claims/${guid(5002)}`]: [200, claim(2, NEW)],
+    });
+
+  it("puts the newer file's fact on Yeni, and Yenisi geçsin names the newer file", async () => {
+    const { user } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /Örnek çelişki 1/ }));
+    await waitFor(() =>
+      expect(within(sides().fresh[0] as HTMLElement).getByText("Örnek yeni söz 2.")).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(within(sides().old[0] as HTMLElement).getByText("Örnek yeni söz 1.")).toBeTruthy(),
+    );
+    const choices = within(screen.getByRole("group", { name: "Karar" }));
+    await waitFor(() =>
+      expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
+    );
+    expect(
+      choices.getByRole("button", { name: "Eskisi kalsın: Örnek Açıklama 0001" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("newestOf: the service's rule for which fact is new", () => {
+  const days: Record<string, string | null> = {
+    a: "2025-01-10",
+    b: "2026-03-02",
+    c: "2025-06-01",
+    d: null,
+  };
+  const dayOf = (id: string) => days[id] ?? null;
+  it("the newest file among the own fact and all its older facts is new; the rest are old", () => {
+    expect(newestOf("a", ["c", "b"], dayOf)).toEqual({ newId: "b", olderIds: ["a", "c"] });
+    expect(newestOf("b", ["a", "c"], dayOf)).toEqual({ newId: "b", olderIds: ["a", "c"] });
+  });
+  it("a missing or equal date keeps the own way", () => {
+    expect(newestOf("d", ["b"], dayOf)).toEqual({ newId: "d", olderIds: ["b"] });
+    expect(newestOf("a", ["d"], dayOf)).toEqual({ newId: "a", olderIds: ["d"] });
+    expect(newestOf("a", ["a2"], (id) => (id === "a2" ? "2025-01-10" : dayOf(id)))).toEqual({
+      newId: "a",
+      olderIds: ["a2"],
+    });
   });
 });

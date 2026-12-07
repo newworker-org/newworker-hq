@@ -30,6 +30,7 @@ export function DecideForm({
   message,
   onSend,
   files,
+  words,
   draftKey,
 }: {
   kind: QueueItemKind;
@@ -42,6 +43,8 @@ export function DecideForm({
   onSend: (body: DecideBody, decision: string, words: string) => void;
   /** A clash: the two files, so the buttons say which one stays and which one passes. */
   files?: { old: string; new: string };
+  /** Words of the buttons that replace the fixed ones (a match: "Aynı şirket"). */
+  words?: Record<string, string>;
   /** Where what the person typed is kept (sessionStorage), and read back when the form shows again. */
   draftKey?: string;
 }) {
@@ -75,7 +78,7 @@ export function DecideForm({
     });
   };
   const label = (decision: string): string => {
-    const word = DECISION_WORD[decision] ?? decision;
+    const word = words?.[decision] ?? DECISION_WORD[decision] ?? decision;
     if (!files) return word;
     if (decision === "keep_old") return `${word}: ${cutTitle(files.old)}`;
     if (decision === "take_new") return `${word}: ${cutTitle(files.new)}`;

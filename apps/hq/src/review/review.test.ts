@@ -132,6 +132,25 @@ describe("rank", () => {
     ]);
   });
 
+  it("ranks packed titles (a fact's short line, then its area) by their area: money first", () => {
+    const pack = (short: string, area: string) => `${short}\u001f${area}`;
+    const rows = rank(
+      [],
+      [
+        line(1, { title: pack("Örnek düşük", SORTER_TITLES.low_confidence) }),
+        line(2, { title: pack("Örnek başka", "Başka bir başlık") }),
+        line(3, { title: pack("Örnek onaylı", SORTER_TITLES.touches_confirmed) }),
+        line(4, { title: pack("Örnek kişi", SORTER_TITLES.area_people) }),
+        line(5, { title: pack("Örnek para", SORTER_TITLES.area_money) }),
+        line(6, { title: SORTER_TITLES.area_money }),
+      ],
+      MADE,
+    );
+    expect(rows.map((r) => (r.type === "line" ? Number(r.line.id.slice(-4)) - 1000 : 0))).toEqual([
+      6, 5, 4, 3, 1, 2,
+    ]);
+  });
+
   it("leaves out an item older than the drop, and an item that points at a change set", () => {
     const rows = rank(
       [line(-5, { kind: "clash", title: SORTER_TITLES.clash })],
