@@ -322,7 +322,9 @@ describe("the close's take", () => {
     expect(after?.card.title).toBe("Örnek Mobilya");
     expect(after?.pack).not.toBeNull();
     const handover = (await taskOf(id))?.handover;
-    expect(handover).toMatch(/^Closed: card 2 fields, pack set, \d+ groups proposed\.$/);
+    expect(handover).toMatch(
+      /^Closed: card 2 fields, pack set, \d+ groups proposed, edition 0 not asked, grade not queued\.$/,
+    );
     // Taken again: no call, no second step, the same card.
     await again(id);
     expect((await run(id)).state).toBe("done");
@@ -570,7 +572,7 @@ describe("the close's take", () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.worker).toBe("research-close");
     expect(Object.keys(items[0]?.payload ?? {})).toEqual(["brain_type_key"]);
-    expect((await taskOf(id))?.handover).toMatch(/, 1 groups proposed\.$/);
+    expect((await taskOf(id))?.handover).toMatch(/, 1 groups proposed, edition 0 not asked, /);
     // A second round's close proposes nothing more.
     const id2 = await queueClose(brain, await newRoot(brain));
     await run(id2);
@@ -674,7 +676,7 @@ describe("the close's take", () => {
     expect(
       await owner("select 1 from queue_item where brain_id = $1 and kind = 'proposal'", [brain]),
     ).toEqual([]);
-    expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed\.$/);
+    expect((await taskOf(id))?.handover).toMatch(/, 0 groups proposed, edition 0 not asked, /);
   });
 
   it("the seal: a close of Brain A sends nothing of Brain B, and writes nothing to it", async () => {
