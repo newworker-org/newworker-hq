@@ -28,7 +28,8 @@ export function HoldSwitch({ slug }: { slug: string }) {
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
-  if (!brain) return null;
+  // The field is optional in the contract: a service that does not send it says nothing, so the switch is not drawn.
+  if (!brain || brain.hold_level3 === undefined) return null;
   const on = brain.hold_level3;
 
   async function set(next: boolean) {

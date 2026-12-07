@@ -80,6 +80,19 @@ describe("the level 3 switch in the company window", () => {
     expect(within(win).queryByRole("region", { name: "Kişisel veri ve model" })).toBeNull();
   });
 
+  it("is not drawn when the service does not send the switch", async () => {
+    const { hold_level3: _left, ...without } = cust;
+    const { win } = await openWindow({
+      ...server(),
+      "GET /api/brains/ornek-tekstil": () =>
+        new Response(JSON.stringify(brainReply.parse({ ...sample.brain, brain: without })), {
+          status: 200,
+        }),
+    });
+    expect(within(win).queryByRole("region", { name: "Kişisel veri ve model" })).toBeNull();
+    expect(within(win).queryByRole("checkbox")).toBeNull();
+  });
+
   it("pressing on posts true once and shows the on line after the refresh; off asks first", async () => {
     const app = await openWindow(server());
     const { win, user } = app;
