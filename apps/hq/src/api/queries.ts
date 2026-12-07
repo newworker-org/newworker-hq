@@ -68,6 +68,10 @@ export const storageQuery = (slug: string) =>
     staleTime: 0,
   });
 
+/** The Brain's newest research rounds (C5), at most 20. */
+export const roundsQuery = (slug: string) =>
+  queryOptions({ queryKey: ["brains", slug, "research"], queryFn: () => api.rounds(slug) });
+
 export const useBrainMap = (slug: string) => useAsked(mapQuery(slug));
 
 /**

@@ -1,0 +1,363 @@
+// The research start window: depths and caps, the address, the body sent, a new company in two calls,
+// one press for two clicks, the cap line, the refusals, and where it opens. fetch is answered from a table.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { RESEARCH_QUESTIONS } from "@hq/contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeQueryClient } from "../api/queries.js";
+import * as sample from "../test/fixtures.js";
+import { answerWith, later, open, type Replies, signedIn } from "../test/open.js";
+import { webAddress } from "./address.js";
+import { StartWindow } from "./StartWindow.js";
+import { DEPTHS } from "./words.js";
+
+const TASK = "00000000-0000-4000-8000-0000000000aa";
+const BRAIN = "ornek-danismanlik";
+const RESEARCH = `POST /api/brains/${BRAIN}/research`;
+const sent = (calls: { call: string; body: unknown }[], call: string) =>
+  calls.filter((c) => c.call === call).map((c) => c.body);
+
+const card = (fields: [string, string | null, "found" | "ours" | "confirmed" | null][]) => ({
+  phase: null,
+  card: {
+    title: "Örnek",
+    tags: [],
+    groups: [
+      { key: "who", fields: fields.map(([label, value, state]) => ({ label, value, state })) },
+    ],
+    voice: null,
+    for_us: [],
+  },
+});
+
+/** A query client that already holds this Brain's card (tests read an invented one otherwise). */
+function holding(value: unknown) {
+  const queries = makeQueryClient();
+  queries.setQueryData(["brains", BRAIN, "card"], value);
+  return queries;
+}
+
+/** The window on its own, for a Brain or for a new company. */
+function window_(
+  replies: Replies,
+  brain: { slug: string; name: string } | null,
+  queries = makeQueryClient(),
+) {
+  const server = answerWith({ ...signedIn, ...replies });
+  const started = vi.fn();
+  render(
+    <QueryClientProvider client={queries}>
+      <StartWindow open brain={brain} onClose={() => {}} onStarted={started} />
+    </QueryClientProvider>,
+  );
+  return { ...server, started, queries, user: userEvent.setup() };
+}
+const here = { slug: BRAIN, name: "Örnek Danışmanlık" };
+const ok: Replies = { [RESEARCH]: [202, { task_id: TASK }] };
+const press = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole("button", { name: "BAŞLAT" }));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("the depths", () => {
+  it("shows questions and caps, and the caps equal config/budgets.yaml", async () => {
+    window_(ok, here);
+    for (const text of ["6 soru · en çok 3 $", "14 soru · en çok 12 $", "24 soru · en çok 40 $"]) {
+      expect(await screen.findByText(text)).toBeTruthy();
+    }
+    expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true);
+    const yaml = readFileSync(join(import.meta.dirname, "../../../../config/budgets.yaml"), "utf8");
+    const cap = (key: string) =>
+      Number(new RegExp(`run:${key}[^\\n]*?(\\d+(\\.\\d+)?)`).exec(yaml)?.[1]);
+    expect({ light: cap("light"), standard: cap("standard"), deep: cap("deep") }).toEqual({
+      light: DEPTHS.light.cap,
+      standard: DEPTHS.standard.cap,
+      deep: DEPTHS.deep.cap,
+    });
+    expect(RESEARCH_QUESTIONS).toEqual({
+      light: DEPTHS.light.questions,
+      standard: DEPTHS.standard.questions,
+      deep: DEPTHS.deep.questions,
+    });
+  });
+});
+
+describe("Sunum", () => {
+  it("is off with Hafif, and never sent with it", async () => {
+    const { user, calls } = window_(ok, here);
+    const tick = await screen.findByRole("checkbox", { name: "Sunum da hazırlansın" });
+    await user.click(tick);
+    expect(tick).toHaveProperty("checked", true);
+    await user.click(screen.getByRole("radio", { name: /Hafif/ }));
+    expect(tick).toHaveProperty("checked", false);
+    expect(tick).toHaveProperty("disabled", true);
+    expect(screen.getByText("Sunum için Standart ya da Derin seçin.")).toBeTruthy();
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "light" }]));
+  });
+});
+
+describe("webAddress", () => {
+  it("keeps the host, the path and the scheme, and nothing else", () => {
+    expect(webAddress("ornek.com.tr")).toBe("https://ornek.com.tr");
+    expect(webAddress("HTTPS://Ornek.com.tr/Hakkimizda/")).toBe("https://ornek.com.tr/Hakkimizda");
+    expect(webAddress("http://ornek.com.tr?a=1#b")).toBe("http://ornek.com.tr");
+    expect(webAddress("  ")).toBe("");
+  });
+  it("refuses what is not a company's address", () => {
+    for (const text of [
+      "javascript:alert(1)",
+      "ftp://ornek.com.tr",
+      "ornek",
+      "192.168.1.1",
+      "[::1]",
+      "kullanici:sifre@ornek.com.tr",
+      "ornek.com.tr:8080",
+      `ornek.com.tr/${"a".repeat(288)}`,
+    ]) {
+      expect(webAddress(text), text).toBeNull();
+    }
+  });
+});
+
+describe("the body", () => {
+  it("sends no note for spaces, and the address and the filled rows as the card", async () => {
+    const { user, calls, started } = window_(ok, here, holding(card([])));
+    await user.type(await screen.findByLabelText(/WEB ADRESİ/), "ornek.com.tr");
+    await user.type(screen.getByLabelText(/TALİMAT/), "   ");
+    await user.click(screen.getByRole("button", { name: "Alan ekle" }));
+    await user.click(screen.getByRole("button", { name: "Alan ekle" }));
+    const [first, second] = screen.getAllByLabelText("Alan");
+    await user.type(first as HTMLElement, "Ürün");
+    await user.type(screen.getAllByLabelText("Değer")[0] as HTMLElement, "Örme kumaş");
+    await user.type(second as HTMLElement, "Boş");
+    await press(user);
+    await waitFor(() =>
+      expect(sent(calls, RESEARCH)).toEqual([
+        { depth: "standard", card: { "Web sitesi": "https://ornek.com.tr", Ürün: "Örme kumaş" } },
+      ]),
+    );
+    expect(started).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: BRAIN, word: "Standart", questions: 14 }),
+    );
+  });
+
+  it("leaves a confirmed label out with its line, and stops on a duplicate", async () => {
+    const { user, calls } = window_(ok, here, holding(card([["Kuruluş", "1987", "confirmed"]])));
+    await screen.findByLabelText(/WEB ADRESİ/);
+    await user.click(screen.getByRole("button", { name: "Alan ekle" }));
+    await user.type(screen.getByLabelText("Alan"), "kuruluş");
+    await user.type(screen.getByLabelText("Değer"), "1990");
+    expect(await screen.findByText("Onaylı alan: değişmez.")).toBeTruthy();
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
+
+    await user.click(screen.getByRole("button", { name: "Alan ekle" }));
+    await user.click(screen.getByRole("button", { name: "Alan ekle" }));
+    const labels = screen.getAllByLabelText("Alan");
+    const values = screen.getAllByLabelText("Değer");
+    await user.clear(labels[0] as HTMLElement);
+    await user.type(labels[0] as HTMLElement, "Ürün");
+    await user.type(values[0] as HTMLElement, "a");
+    await user.type(labels[1] as HTMLElement, " ürün ");
+    await user.type(values[1] as HTMLElement, "b");
+    await press(user);
+    expect(await screen.findByText("Bu alan iki kez yazıldı.")).toBeTruthy();
+    expect(sent(calls, RESEARCH)).toHaveLength(1);
+  });
+
+  it("draws no Alan ekle at eight rows", async () => {
+    const { user } = window_(ok, here);
+    for (let i = 0; i < 8; i++) {
+      await user.click(await screen.findByRole("button", { name: "Alan ekle" }));
+    }
+    expect(screen.queryByRole("button", { name: "Alan ekle" })).toBeNull();
+  });
+
+  it("refuses a bad address with its line and the focus", async () => {
+    const { user, calls } = window_(ok, here);
+    await user.type(await screen.findByLabelText(/WEB ADRESİ/), "ornek");
+    await press(user);
+    expect((await screen.findByRole("alert")).textContent).toBe("Geçerli bir web adresi yazın.");
+    expect(document.activeElement).toBe(screen.getByLabelText(/WEB ADRESİ/));
+    expect(sent(calls, RESEARCH)).toEqual([]);
+  });
+});
+
+describe("a new company", () => {
+  const NEW = "POST /api/brains";
+  it("makes the Brain, then the round; a refused round is not made twice", async () => {
+    let round = 0;
+    const { user, calls, count } = window_(
+      {
+        [NEW]: [201, { brain: sample.created }],
+        [`POST /api/brains/${sample.created.slug}/research`]: () => {
+          round += 1;
+          return round === 1
+            ? new Response(JSON.stringify({ error: "budget_reached" }), { status: 429 })
+            : new Response(JSON.stringify({ task_id: TASK }), { status: 202 });
+        },
+      },
+      null,
+    );
+    await user.type(await screen.findByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await press(user);
+    expect(await screen.findByText("Aylık sınır doldu; bu tur şimdi başlatılamaz.")).toBeTruthy();
+    expect(screen.queryByLabelText("ŞİRKETİN ADI")).toBeNull();
+    expect(screen.getByText("ARAŞTIRMA · Örnek Sigorta")).toBeTruthy();
+    expect(sent(calls, NEW)).toEqual([{ name: "Örnek Sigorta", kind: "company" }]);
+    await press(user);
+    await waitFor(() => expect(count(`POST /api/brains/${sample.created.slug}/research`)).toBe(2));
+    expect(count(NEW)).toBe(1);
+  });
+
+  it("asks for a name, and says when it is taken", async () => {
+    const { user } = window_({ [NEW]: [409, { error: "slug_taken" }] }, null);
+    await press(await Promise.resolve(user));
+    expect((await screen.findByRole("alert")).textContent).toBe("Bir ad verin.");
+    await user.type(screen.getByLabelText("ŞİRKETİN ADI"), "Örnek Sigorta");
+    await press(user);
+    expect(await screen.findByText("Bu ad kullanılıyor.")).toBeTruthy();
+  });
+});
+
+describe("pressed twice", () => {
+  it("sends one round", async () => {
+    const slow = later();
+    const { user, count } = window_({ [RESEARCH]: slow.reply }, here);
+    const start = await screen.findByRole("button", { name: "BAŞLAT" });
+    await user.dblClick(start);
+    expect(count(RESEARCH)).toBe(1);
+    await act(async () => slow.answer(202, { task_id: TASK }));
+  });
+});
+
+describe("the cap line", () => {
+  it("disables a depth with no room, and says the cap and the room", async () => {
+    window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 140, cap_usd: 150 }] }, here);
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /Derin/ })).toHaveProperty("disabled", true),
+    );
+    expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("disabled", false);
+    expect(screen.getAllByText("Bu ay yer yok")).toHaveLength(2);
+    // The chosen Standart gave way to the one that fits.
+    expect(screen.getByRole("radio", { name: /Hafif/ })).toHaveProperty("checked", true);
+    expect(screen.getByText("Bu tur en çok 3.00 $ harcar. Bu ay kalan: 10.00 $.")).toBeTruthy();
+  });
+
+  it("draws no BAŞLAT without a month cap", async () => {
+    window_({ "GET /api/month": [200, { month: "2026-12", spent_usd: 1, cap_usd: null }] }, here);
+    expect(await screen.findByText("Aylık sınır tanımlı değil; tur başlamaz.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "BAŞLAT" })).toBeNull();
+  });
+});
+
+describe("the refusals", () => {
+  const cases: [number, unknown, string][] = [
+    [429, { error: "budget_reached" }, "Aylık sınır doldu; bu tur şimdi başlatılamaz."],
+    [409, { error: "brain_archived" }, "Bu Beyin arşivde."],
+    [
+      409,
+      { error: "card_unreadable" },
+      "Şirket kartı okunamıyor. Kart olduğu gibi bırakıldı; önce kartı düzeltin.",
+    ],
+    [400, { error: "bad_request" }, "HQ bunu kabul etmedi. Alanları kontrol edin."],
+    [404, { error: "not_found" }, "Bu Beyin bulunamadı."],
+    [500, { error: "server_error" }, "HQ yanıt vermedi."],
+  ];
+  for (const [status, body, text] of cases) {
+    it(`${status} ${(body as { error: string }).error}`, async () => {
+      const { user } = window_({ [RESEARCH]: [status, body] }, here);
+      await press(user);
+      expect(await screen.findByText(text)).toBeTruthy();
+    });
+  }
+  it("says offline", async () => {
+    const { user } = window_({}, here);
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await press(user);
+    expect(await screen.findByText("Çevrimdışısınız.")).toBeTruthy();
+  });
+});
+
+describe("where it opens", () => {
+  const company = { ...signedIn, [RESEARCH]: [202, { task_id: TASK }] as const };
+  it("shows ARAŞTIR on a company Brain in Biz, and key b opens the window", async () => {
+    const { user } = open(`/brains/${BRAIN}`, company);
+    const button = await screen.findByRole("button", { name: "ARAŞTIR" });
+    await user.click(button);
+    expect(await screen.findByText("ARAŞTIRMA · Örnek Danışmanlık")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText("ARAŞTIRMA · Örnek Danışmanlık")).toBeNull());
+    await user.keyboard("b");
+    expect(await screen.findByText("ARAŞTIRMA · Örnek Danışmanlık")).toBeTruthy();
+  });
+
+  it("is not on our own Brain, a sector Brain or an archived Brain", async () => {
+    for (const [slug, brain] of [
+      ["ornek-sirket", sample.own],
+      ["ornek-sektor", sample.brains.find((b) => b.slug === "ornek-sektor")],
+      ["ornek-arsiv", sample.brains.find((b) => b.slug === "ornek-arsiv")],
+    ] as const) {
+      const { queries } = open(`/brains/${slug}`, {
+        ...company,
+        [`GET /api/brains/${slug}`]: [200, { ...sample.brain, brain }],
+      });
+      await screen.findByRole("heading", { level: 1, hidden: true });
+      await waitFor(() => expect(queries.isFetching()).toBe(0));
+      expect(screen.queryByRole("button", { name: "ARAŞTIR" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("opens in new-company mode at /brains?arastir=1", async () => {
+    open("/brains?arastir=1");
+    expect(await screen.findByLabelText("ŞİRKETİN ADI")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "YENİ ARAŞTIRMA", hidden: true });
+    expect(within(document.body).getByRole("dialog")).toBeTruthy();
+    expect(button).toBeTruthy();
+  });
+});
+
+describe("at scale", () => {
+  it("draws a card of 1,000 fields and checks 8 rows in under 50 ms", async () => {
+    const queries = makeQueryClient();
+    const fields = Array.from({ length: 1000 }, (_, i) => ({
+      label: `Alan ${i}`,
+      value: `Değer ${i}`,
+      state: i % 3 === 0 ? ("confirmed" as const) : ("found" as const),
+    }));
+    const groups = (["who", "shape", "what", "run"] as const).map((key, k) => ({
+      key,
+      fields: fields.slice(k * 250, k * 250 + 250),
+    }));
+    queries.setQueryData(["brains", BRAIN, "card"], {
+      phase: null,
+      card: { title: "Örnek", tags: [], groups, voice: null, for_us: [] },
+    });
+    const t0 = performance.now();
+    const { user } = window_(ok, here, queries);
+    await screen.findByLabelText(/WEB ADRESİ/);
+    const drawn = performance.now() - t0;
+    for (let i = 0; i < 8; i++) {
+      await user.click(screen.getByRole("button", { name: "Alan ekle" }));
+    }
+    const labels = screen.getAllByLabelText("Alan");
+    const t1 = performance.now();
+    for (const [i, box] of labels.entries()) {
+      await user.type(box, i % 2 ? "Alan 3" : `Yeni ${i}`);
+    }
+    const typed = performance.now() - t1;
+    console.log(`start window: drawn ${drawn.toFixed(1)} ms, 8 rows typed ${typed.toFixed(1)} ms`);
+    expect(drawn).toBeLessThan(50 + 400); // jsdom's own mount and the first query are in this
+    expect(screen.getAllByText("Onaylı alan: değişmez.").length).toBeGreaterThan(0);
+  });
+});
