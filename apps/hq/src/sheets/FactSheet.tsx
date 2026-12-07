@@ -10,7 +10,7 @@ import { usePanel } from "../shell/panel.js";
 import { button } from "../ui/bits.js";
 import { readDates } from "../ui/read-dates.js";
 import { FixForm } from "./FixForm.js";
-import { Cut, label, TrustMark, Waiting } from "./parts.js";
+import { Cut, label, TrustMark, tidy, Waiting } from "./parts.js";
 import { period, STATE_WORD, TRUST_WORD, VERDICT_WORD, WORDS } from "./words.js";
 
 export function FactSheet({
@@ -60,6 +60,16 @@ export function FactSheet({
   const state = STATE_WORD[claim.state];
   const { passage, source } = claim;
   const spans = passage?.pii !== undefined && passage.pii.length > 0 ? passage.pii : undefined;
+  const quote = tidy(claim.quote ?? "");
+  // The text around the quote. The spans count into the body, so a passage with a span is shown by
+  // its body, as read. Text that only repeats the quote or the record's name is not drawn.
+  const context =
+    passage === null ? "" : spans === undefined ? tidy(passage.context ?? passage.body) : passage.body;
+  const around =
+    context === "" ||
+    (spans === undefined && (context === quote || context === tidy(source?.title ?? "")))
+      ? null
+      : context;
   const canFix = claim.state === "live" && !archived;
   // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
   const canTell = (claim.state === "live" || claim.state === "proposed") && !archived;
@@ -112,7 +122,7 @@ export function FactSheet({
         )}
       </div>
 
-      <Cut text={readDates(claim.body)} className="text-[16px] leading-[1.6] text-paper" />
+      <Cut text={readDates(claim.body)} className="text-head leading-[1.6] text-paper" />
 
       <dl className="grid gap-2 border-t border-grey-2 pt-3 text-name">
         <div className="grid gap-0.5">
@@ -177,38 +187,41 @@ export function FactSheet({
 
       <section aria-label={WORDS.source} className="grid gap-2 border-t border-grey-2 pt-3">
         <h4 className={label}>{WORDS.source}</h4>
-        {claim.quote !== null && claim.quote !== "" && (
-          <blockquote className="border-l-2 border-grey-4 pl-3.5">
-            <Cut text={claim.quote} className="text-[15px] leading-[1.6] text-paper" />
-          </blockquote>
+        {(source !== null || quote !== "") && (
+          <div className="grid gap-1">
+            {source !== null && (
+              <button
+                type="button"
+                onClick={() => panel.open("source", { slug, id: source.id })}
+                className="flex w-full cursor-pointer items-baseline gap-2.5 text-left text-name hover:underline"
+              >
+                <span className="min-w-0 flex-1 break-words">{source.title}</span>
+                <span className="text-num text-grey-5">{KIND_WORDS[source.kind]}</span>
+              </button>
+            )}
+            {quote !== "" && (
+              <blockquote className="border-l-2 border-grey-4 pl-3.5">
+                <Cut text={quote} className="text-name leading-[1.6] text-paper" />
+              </blockquote>
+            )}
+          </div>
         )}
-        {passage !== null && (
+        {passage !== null && (around !== null || passage.page !== null) && (
           <div className="grid gap-1">
             {passage.page !== null && (
               <span className="num text-grey-5">{WORDS.page(passage.page, passage.page_last)}</span>
             )}
-            <span className={label}>{WORDS.around}</span>
-            {/* The spans count into the body, so a passage with a span is shown by its body. */}
-            <Cut
-              text={spans === undefined ? (passage.context ?? passage.body) : passage.body}
-              spans={spans}
-              className="text-name leading-normal text-grey-6"
-            />
-            {spans !== undefined && <p className="text-num text-grey-5">{WORDS.personal}</p>}
+            {around !== null && (
+              <>
+                <span className={label}>{WORDS.around}</span>
+                <Cut text={around} spans={spans} className="text-name leading-normal text-grey-6" />
+                {spans !== undefined && <p className="text-num text-grey-5">{WORDS.personal}</p>}
+              </>
+            )}
           </div>
         )}
-        {passage === null && (claim.quote === null || claim.quote === "") && (
+        {passage === null && quote === "" && (
           <p className="text-name text-grey-6">{WORDS.noPassage}</p>
-        )}
-        {source !== null && (
-          <button
-            type="button"
-            onClick={() => panel.open("source", { slug, id: source.id })}
-            className="flex w-full cursor-pointer items-baseline gap-2.5 py-1 text-left text-name hover:underline"
-          >
-            <span className="min-w-0 flex-1 break-words">{source.title}</span>
-            <span className="text-num text-grey-5">{KIND_WORDS[source.kind]}</span>
-          </button>
         )}
       </section>
     </div>

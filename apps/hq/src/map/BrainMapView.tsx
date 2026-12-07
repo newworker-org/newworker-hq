@@ -178,8 +178,9 @@ export function BrainMapView({ map: whole, view, end }: Props) {
   const order = placed.areas
     .map((a, i) => ({ a, i, n: countOf(a.code) }))
     .sort((x, y) => y.n - x.n || x.a.pos - y.a.pos);
-  const holes = map.holes.length;
-  const total = order.reduce((s, x) => s + x.n, 0) + holes || 1;
+  // The kept sums of the reply (under Onlar, forView sums the areas they see): never a list's length.
+  const holes = map.total.holes;
+  const total = map.total.claims + holes || 1;
   const focus = alone >= 0 ? alone : selected > 0 ? (placed.dots.area[selected] ?? -1) : -1;
   const selThing = selected > 0 ? (placed.dots.thing[selected] ?? -1) : -1;
 
@@ -484,16 +485,6 @@ function DotCard({
           ) : thing && thing.claims > 0 ? (
             <>
               <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi
-              {thing.holes > 0 ? (
-                <>
-                  , <b className="num font-medium text-paper">{fmt(thing.holes)}</b> boşluk
-                </>
-              ) : null}
-            </>
-          ) : thing && thing.holes > 0 ? (
-            <>
-              Henüz boş. <b className="num font-medium text-paper">{fmt(thing.holes)}</b> yer
-              bekliyor.
             </>
           ) : (
             "Henüz bilgi yok."

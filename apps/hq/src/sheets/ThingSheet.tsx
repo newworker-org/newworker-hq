@@ -71,8 +71,9 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
   const more = grown !== null && grown.of === sheet ? grown : null;
   const cursor = more !== null ? more.next : (sheet.claims_next ?? null);
   const shownRows = more === null ? claims : [...claims, ...more.rows];
+  // One number: the Map's count for the thing, the same one its dot's card and Gruplar show. There
+  // is no kept sum per thing; with no Map held, the rows loaded, which do not claim to be the total.
   const known = map?.things.find((t) => t.id === thing.id)?.claims;
-  const total = Math.max(known ?? shownRows.length, shownRows.length);
 
   const groups = KIND_ORDER.map((kind) => ({
     kind,
@@ -128,8 +129,17 @@ export function ThingSheet({ slug, id }: { slug: string; id: string }) {
       </header>
 
       <p className="text-name text-grey-6">
-        <b className="num font-medium text-paper">{WORDS.count(total)}</b>
-        {total > shownRows.length && <span> · {WORDS.firstOnly(shownRows.length)}</span>}
+        {known === undefined ? (
+          <>
+            <b className="num font-medium text-paper">{WORDS.count(shownRows.length)}</b>
+            {cursor !== null && <span> {WORDS.loaded}</span>}
+          </>
+        ) : (
+          <>
+            <b className="num font-medium text-paper">{WORDS.count(known)}</b>
+            {known > shownRows.length && <span> · {WORDS.firstOnly(shownRows.length)}</span>}
+          </>
+        )}
       </p>
 
       {report !== null && (

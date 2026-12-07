@@ -99,6 +99,22 @@ describe("the size chart", () => {
     expect(items.at(-1)?.textContent).toContain("Boşluk");
   });
 
+  it("counts Boşluk from the kept sum, not from the listed holes (4b)", async () => {
+    const was = { holes: sampleMap.holes, total: sampleMap.total };
+    sampleMap.holes = was.holes.slice(0, 3);
+    sampleMap.total = { ...was.total, holes: 9 };
+    try {
+      await openMap();
+      const chart = screen.getByRole("list", { name: "Büyüklük" });
+      const last = within(chart).getAllByRole("listitem").at(-1);
+      expect(last?.textContent).toContain("Boşluk");
+      expect(last?.textContent).toMatch(/^9%\d+Boşluk$/);
+    } finally {
+      sampleMap.holes = was.holes;
+      sampleMap.total = was.total;
+    }
+  });
+
   it("puts an empty first item before each figure, so a figure with no room wraps away whole (M7)", async () => {
     await openMap();
     const chart = screen.getByRole("list", { name: "Büyüklük" });
@@ -121,11 +137,9 @@ describe("the dot card", () => {
     const founder = thing("Örnek Kurucu");
     const card = await screen.findByRole("region", { name: "Örnek Kurucu" });
     expect(card.textContent).toContain(areaName("R"));
-    expect(card.textContent).toContain(
-      founder.holes
-        ? `${founder.claims} bilgi, ${founder.holes} boşluk`
-        : `${founder.claims} bilgi`,
-    );
+    expect(card.textContent).toContain(`${founder.claims} bilgi`);
+    // The card's holes were dealt out for the drawing, not counted: it names no boşluk (4b).
+    expect(card.textContent).not.toMatch(/boşluk/i);
     expect(card.textContent).toContain("Bağlı olduğu");
     expect(
       within(card)

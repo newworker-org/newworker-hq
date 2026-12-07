@@ -259,6 +259,26 @@ describe("Aç and the thing sheet", () => {
     expect(within(group).getAllByRole("listitem")).toHaveLength(200);
   });
 
+  it("shows the Map's count once: the Map says 12, five rows are loaded (4b)", async () => {
+    const claims = Array.from({ length: 5 }, (_, i) => ref(i + 1));
+    const page = open(`/brains/${SLUG}`, {
+      ...signedIn,
+      [base]: [200, ownBrain],
+      [`${base}/things/${kimya.id}`]: [200, thing(claims)],
+    });
+    await screen.findByRole("list", { name: "Gruplar" });
+    page.queries.setQueryData(["brains", SLUG, "map"], {
+      ...sampleMap,
+      brain: { ...sampleMap.brain, slug: SLUG },
+      things: sampleMap.things.map((t) => (t.id === kimya.id ? { ...t, claims: 12 } : t)),
+    });
+    await openThing({}, page);
+    const panel = side();
+    expect(await within(panel).findByText("12 bilgi")).toBeTruthy();
+    expect(within(panel).getAllByText(/\b12 bilgi/)).toHaveLength(1);
+    expect(within(panel).queryByText(/^5 bilgi/)).toBeNull();
+  });
+
   it("says plainly when the thing is not found", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [404, { error: "not_found" }] });
     expect(await within(side()).findByText(/Bu sayfa bulunamadı/)).toBeTruthy();
@@ -638,6 +658,31 @@ describe("the bilgi sheet and the fix by hand", () => {
   it("a bilgi with no quote and no passage says it has no place in the source", async () => {
     await viaThing(factOnly({}, claim({ quote: null, passage: null, source: null })));
     expect(within(side()).getByText(/kaynakta tuttuğu bir yer yok/)).toBeTruthy();
+  });
+
+  it("a quote stands with no blank line, under its source row (P3)", async () => {
+    await viaThing(
+      factOnly({}, claim({ quote: "Fatura 1\n\n\n  Sipariş numarası: 1.", passage: null })),
+    );
+    const quote = within(side()).getByText(/Sipariş numarası: 1\./);
+    expect(quote.textContent).toBe("Fatura 1\nSipariş numarası: 1.");
+    const source = within(side()).getByRole("region", { name: "Kaynak" });
+    const row = within(source).getByRole("button", { name: /Örnek sözleşme\.pdf/ });
+    // the source row comes before the quote
+    expect(row.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("the text around is not drawn when it only repeats the record's name (P3)", async () => {
+    const passage = {
+      id: uuid(7001),
+      page: null,
+      page_last: null,
+      body: "Örnek sözleşme.pdf",
+      context: "Örnek sözleşme.pdf",
+    };
+    await viaThing(factOnly({}, claim({ passage })));
+    expect(within(side()).queryByText("Çevresindeki metin")).toBeNull();
+    expect(within(side()).getAllByText("Örnek sözleşme.pdf")).toHaveLength(1);
   });
 });
 
