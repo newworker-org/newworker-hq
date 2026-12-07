@@ -11,7 +11,7 @@ import {
   startersReply,
   stepsReply,
 } from "@hq/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as sample from "../test/fixtures.js";
 import { headingIs, open, signedIn } from "../test/open.js";
@@ -898,20 +898,42 @@ describe("a production build asks the access service (batch 3b)", () => {
 
   it("a 429 budget_reached pauses asking (state 7), and the pause lifts so the next send tries again", async () => {
     vi.stubEnv("DEV", false);
-    pace.pauseMs = 40;
-    const app = open("/ask", {
-      ...live,
-      [`POST ${BRAIN}/ask`]: [429, { error: "budget_reached" }],
-    });
-    await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
-    await app.user.type(field(), "bir soru{Enter}");
-    await screen.findByText(/Bu ayın bütçesi doldu/);
-    expect((field() as HTMLTextAreaElement).value).toBe("bir soru");
-    expect(send().getAttribute("aria-disabled")).toBe("true");
-    await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
-    expect(screen.queryByText(/Bu ayın bütçesi doldu/)).toBeNull();
-    await app.user.click(send());
-    await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
+    // The pause's own timer is caught and run by the test, not left to the clock: a pause of a
+    // few real milliseconds could lift on a busy machine before the paused screen was read.
+    pace.pauseMs = 3_600_000;
+    const lifts: (() => void)[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const clock = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      if (ms === pace.pauseMs) lifts.push(run);
+      return realSetTimeout(run, ms, ...rest);
+    }) as typeof setTimeout);
+    try {
+      const app = open("/ask", {
+        ...live,
+        [`POST ${BRAIN}/ask`]: [429, { error: "budget_reached" }],
+      });
+      await screen.findByText("Örnek Yapı hakkında ne biliyoruz?");
+      await app.user.type(field(), "bir soru{Enter}");
+      await screen.findByText(/Bu ayın bütçesi doldu/);
+      expect((field() as HTMLTextAreaElement).value).toBe("bir soru");
+      expect(send().getAttribute("aria-disabled")).toBe("true");
+      // One pause timer, of pace.pauseMs; until it runs the screen stays paused.
+      await waitFor(() => expect(lifts).toHaveLength(1));
+      await new Promise((done) => realSetTimeout(done, 40));
+      expect(send().getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText(/Bu ayın bütçesi doldu/)).toBeTruthy();
+      act(() => lifts[0]?.());
+      await waitFor(() => expect(send().getAttribute("aria-disabled")).toBe("false"));
+      expect(screen.queryByText(/Bu ayın bütçesi doldu/)).toBeNull();
+      await app.user.click(send());
+      await waitFor(() => expect(app.count(`POST ${BRAIN}/ask`)).toBe(2));
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("a paused screen asks again when the window comes back into focus", async () => {

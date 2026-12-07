@@ -461,6 +461,8 @@ describe("groups", () => {
 });
 
 describe("at scale", () => {
+  // Each test plants tens of thousands of rows before it measures, and that set-up may take longer than the
+  // default 5 s on a busy machine. So each has a time limit of its own; what is measured stays under 100 ms.
   it("1,000 editions read in one statement on report, under 100 ms, through a keyed index of report", async () => {
     const b = await made();
     await type(b.id, "orn_buyuk");
@@ -552,7 +554,7 @@ describe("at scale", () => {
     const best = Math.min(...times);
     console.log(`GET reports, 1,000 editions: ${times.join(", ")} ms (fastest ${best})`);
     expect(best).toBeLessThan(100);
-  });
+  }, 60_000);
 
   it("50 types with 20,000 things: GET groups in two statements, under 100 ms", async () => {
     const b = await made();
@@ -597,5 +599,5 @@ describe("at scale", () => {
     const best = Math.min(...times);
     console.log(`GET groups, 50 types, 20,000 things: ${times.join(", ")} ms (fastest ${best})`);
     expect(best).toBeLessThan(100);
-  });
+  }, 60_000);
 });
