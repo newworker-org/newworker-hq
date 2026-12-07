@@ -404,8 +404,12 @@ export async function groupsOf(tx: Tx, brainId: string): Promise<GroupLine[]> {
 
 /** The kinds of fact that are not facts: our own thinking (guess, idea) and the gaps, which have their own list. */
 const NOT_FACTS = "('gap', 'guess', 'idea')";
-/** The level a fact may have to be read for a report: 4, or 2 when the Brain holds level 3 back. */
-const LEVEL_OK = `c.sensitivity <= (select case when hb.hold_level3 then 2 else 4 end from brain hb where hb.id = $1)`;
+/**
+ * The level a fact may have to be read for a report: 4, or 2 when the Brain holds level 3 back. `level` is the row's
+ * level as the scope sends it (scopeSql): in a group, also the level of the thing whose name is its label.
+ */
+const levelOk = (level: string): string =>
+  `${level} <= (select case when hb.hold_level3 then 2 else 4 end from brain hb where hb.id = $1)`;
 
 type ScopeSql = {
   /** Extra parameters after $1 (the Brain): the scope's key, when it has one. */
@@ -418,6 +422,8 @@ type ScopeSql = {
   person: string;
   grp: string;
   label: string;
+  /** The row's level: the fact's, and in a group also the label thing's (a merge target is never below what it holds). */
+  level: string;
 };
 
 const RECORD_JOIN = "left join record rr on rr.id = c.record_id and rr.brain_id = c.brain_id";
@@ -435,6 +441,7 @@ function scopeSql(at: ScopeKey): ScopeSql {
       person: "(coalesce(ath.kind = 'role', false) or sc.sensitivity_floor >= 3)",
       grp: "case when {person} then '~people' else c.section_code end",
       label: "case when {person} then 'İnsanlar' else sc.name end",
+      level: "c.sensitivity",
     };
   }
   if (at.scope === "group") {
@@ -448,6 +455,7 @@ function scopeSql(at: ScopeKey): ScopeSql {
       person: "(ath.kind = 'role' or gth.kind = 'role' or sc.sensitivity_floor >= 3)",
       grp: "case when {person} then '~people' else gth.id::text end",
       label: "case when {person} then 'İnsanlar' else gth.name end",
+      level: "greatest(c.sensitivity, gth.sensitivity)",
     };
   }
   return {
@@ -460,6 +468,7 @@ function scopeSql(at: ScopeKey): ScopeSql {
     person: "false",
     grp: "c.kind",
     label: "null::text",
+    level: "c.sensitivity",
   };
 }
 const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
@@ -528,11 +537,11 @@ export async function scopeSample(
   const groups = `$${k + 2}`;
   const sql = `
     with base as (
-      select c.id, c.record_id, c.body, c.sensitivity, c.created_at, c.trust,
+      select c.id, c.record_id, c.body, ${s.level} as sensitivity, c.created_at, c.trust,
              ${fill(s.grp, s)} as grp, ${fill(s.label, s)} as label
         from claim c ${s.joins} ${s.fullJoins}
        where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
-         and ${LEVEL_OK} and ${s.where}),
+         and ${levelOk(s.level)} and ${s.where}),
     cnt as (select grp, count(*) as n from base group by grp),
     ranked as (
       select grp,
@@ -580,12 +589,12 @@ export async function scopeChanged(
   const k = 1 + s.args.length;
   const sql = `
     with u as (
-      select c.id, c.short, c.body, c.sensitivity, c.created_at, ${TRUST_RANK} as tr, sc.pos,
+      select c.id, c.short, c.body, ${s.level} as sensitivity, c.created_at, ${TRUST_RANK} as tr, sc.pos,
              row_number() over (partition by coalesce(c.record_id, c.id)
                                 order by ${TRUST_RANK}, sc.pos, c.created_at desc, c.id) as rn
         from claim c ${s.joins} ${s.fullJoins} ${at.scope === "thing" ? SECTION_JOIN : ""}
        where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
-         and ${LEVEL_OK} and ${s.where} and not ${s.person} and c.created_at > $${k + 1})
+         and ${levelOk(s.level)} and ${s.where} and not ${s.person} and c.created_at > $${k + 1})
     select id::text, case when short <> '' then short else left(body, $${k + 4}::int) end as text, sensitivity::int as sensitivity
       from u where rn <= $${k + 3}::int
      order by tr, pos, created_at desc, id limit $${k + 2}::int`;
@@ -612,9 +621,9 @@ export async function scopeGaps(
   const k = 1 + s.args.length;
   const sql = `
     select c.id::text, case when c.short <> '' then c.short else left(c.body, $${k + 2}::int) end as text,
-           c.sensitivity::int as sensitivity
+           (${s.level})::int as sensitivity
       from claim c ${s.joins}
-     where c.brain_id = $1 and c.kind = 'gap' and c.state = 'live' and ${LEVEL_OK} and ${s.where}
+     where c.brain_id = $1 and c.kind = 'gap' and c.state = 'live' and ${levelOk(s.level)} and ${s.where}
        and not exists (select 1 from claim_tie t join claim x on x.id = t.from_id and x.brain_id = t.brain_id
                         where t.brain_id = c.brain_id and t.to_id = c.id and t.tie = 'closes' and x.state = 'live')
      order by c.created_at desc, c.id limit $${k + 1}::int`;
@@ -640,7 +649,7 @@ export async function newSince(
     select count(*)::int as n from (
       select 1 from claim c ${s.joins}
        where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
-         and ${LEVEL_OK} and ${s.where} and c.created_at > $${k + 1}
+         and ${levelOk(s.level)} and ${s.where} and c.created_at > $${k + 1}
        limit $${k + 2}::int) x`;
   const rows = await inBrain(tx, brainId, () =>
     tx.query<{ n: number }>(sql, [brainId, ...s.args, since, limit]),

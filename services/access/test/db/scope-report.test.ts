@@ -385,6 +385,53 @@ describe("the three scopes", () => {
     expect(r?.body.gaps).toEqual([]);
   }, 20_000);
 
+  it("a group's label thing counts in the level: a level 3 target holds its merged facts back in a held Brain and states 3 off hold", async () => {
+    const typed = async (hold: boolean) => {
+      const b = await newBrain({ hold });
+      await owner(
+        `insert into brain_type (brain_id, key, label, plural, area, base, state, approved_by)
+         values ($1, 'ornek_tur', 'Örnek tür', 'Örnek türler', 'B', 'org', 'approved', (select id from person limit 1))`,
+        [b],
+      );
+      const target = await newThing(b, "ÖRNEK-HEDEF-GIZLI", { type: "ornek_tur" });
+      // Raised by hand to level 3; what is merged into it stays below.
+      await owner("update thing set sensitivity_stated = 3 where id = $1", [target]);
+      const merged = await newThing(b, "Örnek eski konu", { type: "ornek_tur" });
+      for (let i = 0; i < 4; i++) await newFact(b, { about: merged, body: `GIZLI-BIRLESMIS ${i}` });
+      await owner("update thing set merged_into = $2 where id = $1", [merged, target]);
+      const level = await owner<{ n: number }>(
+        "select max(sensitivity)::int as n from claim where about_id = $1",
+        [merged],
+      );
+      expect(level[0]?.n).toBeLessThanOrEqual(2);
+      const raised = await owner<{ n: number }>("select sensitivity::int as n from thing where id = $1", [
+        target,
+      ]);
+      expect(raised[0]?.n).toBe(3);
+      return b;
+    };
+    const held = await typed(true);
+    let sent = fake.sent.length;
+    const task = await queue(held, "group", "ornek_tur", 1);
+    expect((await run(task)).state).toBe("done");
+    expect(fake.sent.length).toBe(sent);
+    expect((await tasksOf(held)).find((t) => t.id === task)?.handover).toBe("nothing to write yet");
+    expect(await reportsOf(held, "group", "ornek_tur")).toEqual([]);
+    // Off hold the rows are read at the target's level 3, which is the level the map call states (scopeCalls takes
+    // the highest of its rows; report-rules.test.ts pins that).
+    const open = await typed(false);
+    const rows = await data.reports.sample(
+      open,
+      { scope: "group", key: "ornek_tur" },
+      { perGroup: config.factsPerGroup, groups: config.groups },
+    );
+    expect(rows).toHaveLength(4);
+    expect(rows.every((r) => r.sensitivity === 3)).toBe(true);
+    sent = fake.sent.length;
+    expect((await run(await queue(open, "group", "ornek_tur", 1))).state).toBe("done");
+    expect(fake.sent.length).toBeGreaterThan(sent);
+  }, 20_000);
+
   it("a fact of a removed record is not read", async () => {
     const b = await newBrain();
     const rec = await newFile(b);
