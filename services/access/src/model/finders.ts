@@ -467,7 +467,8 @@ const HEAD = new RegExp(
 const STARTS = new Set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+(");
 /** A small letter starts a value only as an IBAN's head (two letters, two digits): only there is
  * it a place to look, so prose in small letters adds none. */
-const isSmall = (c: string | undefined) => c !== undefined && c.length === 1 && c >= "a" && c <= "z";
+const isSmall = (c: string | undefined) =>
+  c !== undefined && c.length === 1 && c >= "a" && c <= "z";
 const LOCAL_CHAR = charClass(/^[\p{L}\p{N}_.%+-]$/u);
 const LABEL_CHAR = charClass(/^[\p{L}\p{N}]$/u);
 const TLD_CHAR = charClass(/^[\p{L}\p{No}\p{Nl}]$/u);
