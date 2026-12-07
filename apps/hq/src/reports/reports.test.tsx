@@ -385,9 +385,7 @@ describe("asking for a new edition", () => {
     fireEvent.click(button);
     expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
     expect(server.count(`POST ${api}/reports`)).toBe(1);
-    await act(async () => {
-      server.queries.invalidateQueries({ queryKey: ["brains", SLUG, "reports", "brain", ""] });
-    });
+    // The poll itself brings the third edition, 3 s later: nothing is asked again by hand.
     expect(await screen.findByText(/Üçüncü baskının cümlesi/, {}, { timeout: 8000 })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Raporcu yazıyor.")).toBeNull());
     expect(document.activeElement?.tagName).toBe("H1");
@@ -408,7 +406,55 @@ describe("asking for a new edition", () => {
     expect(server.count(`POST ${api}/reports`)).toBe(1);
   });
 
-  it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
+  it("the poll asks every 3 s while the writer is at work, and stops on leaving the page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const asks = `GET ${api}/reports?scope=brain`;
+    const server = open(`/brains/${SLUG}/reports`, base);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+    await waitFor(() => expect(server.count(asks)).toBe(2));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(server.count(asks)).toBe(3);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(server.count(asks)).toBe(4);
+    cleanup();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(server.count(asks)).toBe(4);
+  });
+
+  it("the poll stops after the give-up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const asks = `GET ${api}/reports?scope=brain`;
+    const server = open(`/brains/${SLUG}/reports`, base);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_200_000);
+    });
+    expect(await screen.findByText(/Yeni baskı gelmedi/)).toBeTruthy();
+    const after = server.count(asks);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(server.count(asks)).toBe(after);
+  });
+
+  it("Shift+R on the empty page asks for the first edition", async () => {
+    const server = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(null)],
+    });
+    await screen.findByRole("button", { name: "Rapor hazırla" });
+    fireEvent.keyDown(document.body, { key: "R", shiftKey: true });
+    await waitFor(() => expect(server.count(`POST ${api}/reports`)).toBe(1));
+    expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
+  });
+
+    it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     open(`/brains/${SLUG}/reports`, base);
     fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
