@@ -1644,6 +1644,40 @@ describe("a pair of facts is one decision on every path", () => {
     await noDrift(f.b.id);
   });
 
+  // Pinned choice (review 2, finding 4): a fact with no file (typed by a person, or from the web) has no date, and the
+  // item's own way holds. Falling back to the fact's created_at needs that field on the claim read (claimSheet), which
+  // the contract does not carry, so the screen could not show the same sides as the service decides.
+  it("a missing or an equal date keeps the item's own way, alone and in a group", async () => {
+    const f = await files();
+    const same = await record(f.b.id, "Örnek aynı gün");
+    await asOwner("update record set doc_date = '2025-01-10' where id = $1", [same.rec], true);
+    for (const path of ["single", "group"] as const) {
+      // Missing: the item is on the 2025 file's fact against a fact a person typed (no file).
+      const own = await claim(f.b.id, f.older);
+      const typed = await claim(f.b.id, f.older, { state: "live", trust: "checked", hand: true });
+      // Equal: two files of the same day.
+      const own2 = await claim(f.b.id, same);
+      const other2 = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+      const g = path === "group" ? await groupOf(f.b.id, f.older.rec, same.rec) : null;
+      const i1 = await item(f.b.id, { kind: "clash", claim: own, group: g, payload: { other_claim_ids: [typed] } });
+      const i2 = await item(f.b.id, { kind: "clash", claim: own2, group: g, payload: { other_claim_ids: [other2] } });
+      if (g === null) {
+        ok(await decide(i1, { decision: "take_new" }));
+        ok(await decide(i2, { decision: "take_new" }));
+      } else {
+        const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+          method: "POST",
+          body: { decision: "take_new" },
+        });
+        expect(clashDecideReply.parse(r.json).closed).toBe(2);
+      }
+      expect(await liveOf([own, typed]), path).toEqual([own]);
+      expect(await liveOf([own2, other2]), path).toEqual([own2]);
+      expect(await openOn([own, typed, own2, other2])).toBe(0);
+    }
+    await noDrift(f.b.id);
+  });
+
   it("a group decision closes a twin outside the group", async () => {
     const f = await files();
     for (const decision of ["take_new", "keep_old"] as const) {
