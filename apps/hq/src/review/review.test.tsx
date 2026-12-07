@@ -439,6 +439,32 @@ describe("the states of the head", () => {
     expect(document.querySelector(".live-blink")).toBeNull();
   });
 
+  it("a feed that cannot be reached at the first ask is unknown: no blink, and it says so", async () => {
+    const { "GET /api/live": _a, "GET /api/live?after=0": _b, ...rest } = withApi({
+      [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+      [CLASH]: [200, page([])],
+      [APPROVE]: [200, page([])],
+    });
+    open(address, rest);
+    expect(await screen.findByText("Özet bekliyor: Bağlantı yok, yeniden deniyor.")).toBeTruthy();
+    expect(screen.queryByText("Şimdiye kadar")).toBeNull();
+    expect(document.querySelector(".live-blink")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Bağlantı yok, yeniden deniyor.");
+  });
+
+  it("a settled drop with bilgi and no summary says no sentence could be written", async () => {
+    open(
+      address,
+      withApi({
+        ...quiet,
+        [BATCH_CALL]: [200, read({ files: 3, facts: 5 }, { settled: true })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Bu yükleme için özet yazılamadı.")).toBeTruthy();
+  });
+
   it("the duplicates are counted under Tekrar and the files tab counts what was sent", async () => {
     open(
       address,

@@ -176,7 +176,8 @@ export function EklePanel({
   const { items } = upload;
   const here = useWait(slug);
   // Before the feed has answered once nothing is known: a file shows as working, as before.
-  const unknown = useLiveState().steps === undefined;
+  const live = useLiveState();
+  const unknown = live.steps === undefined && live.failed === null;
   const wait: WaitIn = { working: here.running || unknown, reason: here.reason };
   const failed = items.filter((i) => i.phase === "failed").length;
   // What needs a person comes first, so it is never lost below the 50th line.

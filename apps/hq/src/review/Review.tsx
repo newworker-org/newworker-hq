@@ -75,7 +75,8 @@ export function Review() {
   // Is a runner on this Brain now? A drop that is not settled but has nobody on it waits, and says why.
   const wait = useWait(slug);
   // Before the feed has answered once nothing is known: the drop shows as working, as before.
-  const unknown = useLiveState().steps === undefined;
+  const live = useLiveState();
+  const unknown = live.steps === undefined && live.failed === null;
   const tab = sekme === "dosyalar" ? "dosyalar" : "ozet";
   const go = (next: "ozet" | "dosyalar") =>
     void navigate({
@@ -173,6 +174,9 @@ export function Review() {
         {tab === "ozet" && !summary && running && <p className="text-grey-6">{W.firstFiles}</p>}
         {tab === "ozet" && !summary && open && !running && (
           <p className="text-grey-6">{W.summaryWaits(wait.reason)}</p>
+        )}
+        {tab === "ozet" && !summary && !open && facts > 0 && (
+          <p className="text-grey-6">{W.noSentence}</p>
         )}
         {tab === "ozet" && !summary && !open && facts === 0 && (
           <p className="text-grey-6">
