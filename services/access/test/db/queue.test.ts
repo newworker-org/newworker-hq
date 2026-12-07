@@ -1469,6 +1469,109 @@ describe("older facts and the true total", () => {
   }, 120_000);
 });
 
+describe("a pair of facts is one decision on every path", () => {
+  /** A Brain with an older and a newer file. */
+  async function files() {
+    const b = await brain();
+    const older = await record(b.id, "Örnek eski");
+    const newer = await record(b.id, "Örnek yeni");
+    await asOwner("update record set doc_date = '2025-01-10' where id = $1", [older.rec], true);
+    await asOwner("update record set doc_date = '2026-03-02' where id = $1", [newer.rec], true);
+    return { b, older, newer };
+  }
+  /** The facts that are live, of those given. */
+  const liveOf = async (ids: string[]) => {
+    const out: string[] = [];
+    for (const id of ids) if ((await claimOf(id)).state === "live") out.push(id);
+    return out;
+  };
+  /** The open items on any of the given facts. */
+  const openOn = async (ids: string[]) =>
+    (
+      await row<{ n: number }>(
+        "select count(*)::int as n from queue_item where state = 'open' and claim_id = any($1::uuid[])",
+        [ids],
+      )
+    ).n;
+  /** A twin pair as two single items: A on the older file's fact (written the wrong way round), B the other way. */
+  async function twins(f: Awaited<ReturnType<typeof files>>, group?: string) {
+    const x = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
+    const y = await claim(f.b.id, f.newer);
+    const a = await item(f.b.id, {
+      kind: "clash",
+      claim: x,
+      group: group ?? null,
+      payload: { other_claim_ids: [y] },
+    });
+    const bb = await item(f.b.id, { kind: "clash", claim: y, payload: { other_claim_ids: [x] } });
+    return { x, y, a, bb };
+  }
+
+  it("a single decision closes the twin written the other way round, for each decision", async () => {
+    const f = await files();
+    for (const decision of ["take_new", "keep_old", "both_true"] as const) {
+      const t = await twins(f);
+      ok(await decide(t.a, { decision }));
+      expect(await itemOf(t.bb)).toMatchObject({ state: "dismissed", decision: "superseded" });
+      expect(await openOn([t.x, t.y])).toBe(0);
+      const want =
+        decision === "take_new" ? [t.y] : decision === "keep_old" ? [t.x] : [t.x, t.y];
+      expect(await liveOf([t.x, t.y])).toEqual(want);
+      // The twin can no longer undo it.
+      expect((await decide(t.bb, { decision: "keep_old" })).status).toBe(409);
+      expect(await liveOf([t.x, t.y])).toEqual(want);
+    }
+    await noDrift(f.b.id);
+  });
+
+  it("a retry of a decision finds it decided and changes nothing", async () => {
+    const f = await files();
+    const t = await twins(f);
+    ok(await decide(t.a, { decision: "take_new" }));
+    expect((await decide(t.a, { decision: "keep_old" })).status).toBe(409);
+    expect(await liveOf([t.x, t.y])).toEqual([t.y]);
+    expect(await openOn([t.x, t.y])).toBe(0);
+  });
+
+  it("two people deciding the two twins at once leave one fact live, the winner's", async () => {
+    for (let round = 0; round < 6; round++) {
+      const f = await files();
+      const t = await twins(f);
+      const go = [
+        () => decide(t.a, { decision: "take_new" }),
+        () => decide(t.bb, { decision: "keep_old" }),
+      ];
+      if (round % 2) go.reverse();
+      const out = await Promise.all(go.map((g) => g()));
+      expect(out.map((r) => r.status).sort()).toEqual([200, 409]);
+      // Both items say take_new or keep_old of the same pair: x older, y newer, either way round.
+      const won = (await itemOf(t.a)).decision === "take_new" ? t.a : t.bb;
+      const live = await liveOf([t.x, t.y]);
+      expect(live).toHaveLength(1);
+      expect(live).toEqual(won === t.a ? [t.y] : [t.x]);
+      expect(await openOn([t.x, t.y])).toBe(0);
+      await noDrift(f.b.id);
+    }
+  }, 30_000);
+
+  it("a group decision closes a twin outside the group", async () => {
+    const f = await files();
+    for (const decision of ["take_new", "keep_old"] as const) {
+      const g = await groupOf(f.b.id, f.older.rec, f.newer.rec);
+      const t = await twins(f, g);
+      const r = await h.call(`/api/brains/${f.b.slug}/clash-groups/${g}/decide`, {
+        method: "POST",
+        body: { decision },
+      });
+      expect(clashDecideReply.parse(r.json).closed).toBe(1);
+      expect(await itemOf(t.bb)).toMatchObject({ state: "dismissed", decision: "superseded" });
+      expect(await openOn([t.x, t.y])).toBe(0);
+      expect(await liveOf([t.x, t.y])).toEqual(decision === "take_new" ? [t.y] : [t.x]);
+    }
+    await noDrift(f.b.id);
+  });
+});
+
 it("the contract's own rule for the body is the one the service applies", () => {
   expect(decideBodyFor("approve", true).safeParse({ decision: "dismiss" }).success).toBe(false);
 });

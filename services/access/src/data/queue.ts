@@ -430,6 +430,38 @@ async function orient(
   return rows[0]?.newer === true ? { newId: other, older: [own] } : { newId: own, older };
 }
 
+/** Locks facts of one Brain in the order of their ids. */
+async function lockFacts(tx: Tx, brainId: string, ids: string[]): Promise<void> {
+  await inBrain(tx, brainId, () =>
+    tx.query("select id from claim where brain_id = $1 and id = any($2::uuid[]) order by id for update", [
+      brainId,
+      ids,
+    ]),
+  );
+}
+
+/**
+ * Closes every other open clash item on a pair the decision settled: its fact is one side of the pair and its older
+ * facts hold the other side (a twin written the other way round, or the same pair twice). Answers how many it closed.
+ */
+async function closeTwins(
+  tx: Tx,
+  brainId: string,
+  pairs: { newId: string; older: string[] },
+  except: string,
+  personId: string,
+): Promise<number> {
+  const rows = await tx.query(
+    `update queue_item q set state = 'dismissed', decision = 'superseded', decided_by = $5::uuid, decided_at = now()
+      where q.brain_id = $1::uuid and q.kind = 'clash' and q.state = 'open' and q.id <> $4::uuid
+        and ((q.claim_id = $2::uuid and q.payload->'other_claim_ids' ?| $3::text[])
+          or (q.claim_id = any($3::uuid[]) and q.payload->'other_claim_ids' ? $2::text))
+     returning q.id`,
+    [brainId, pairs.newId, pairs.older, except, personId],
+  );
+  return rows.length;
+}
+
 /** A fact that waits (or is live and not sure) becomes live and confirmed. */
 async function confirmNew(tx: Tx, brainId: string, claimId: string, personId: string) {
   const rows = await tx.query(
@@ -527,6 +559,10 @@ async function applyDecision(
         );
         gone.push(...out.map((r) => r.id));
       }
+      // One decision settles the pair: its twins close with it, before anyone can decide them the other way.
+      if (CLASH.has(body.decision)) {
+        await closeTwins(tx, brainId, { newId: claimId, older }, item.id, personId);
+      }
       if (body.decision === "both_true") {
         await tx.query(
           `insert into claim_tie (brain_id, from_id, to_id, tie)
@@ -592,6 +628,11 @@ export async function decideItem(
     await inBrain(tx, first.brain_id, () =>
       tx.query("select 1 from clash_group where id = $1::uuid for share", [groupId]),
     );
+  }
+  // A clash locks its facts first, in the order of their ids, as a group decision does: two decisions on one pair of
+  // facts (an item and its twin written the other way round, or a group) take turns instead of interleaving.
+  if (first.kind === "clash" && first.claim_id !== null && first.brain_id !== null) {
+    await lockFacts(tx, first.brain_id, [first.claim_id, ...idList(first.payload.other_claim_ids)]);
   }
   const item = (await tx.query<ItemRow>(`${ITEM} for update of q`, [id]))[0];
   if (!item) throw new QueueRefusal("not_found");
@@ -865,6 +906,20 @@ export async function decideGroup(
         throw new QueueRefusal("bad_request", "an item to leave open is not an item of this group");
       }
     }
+    // The facts of the open items first, in the order of their ids, as a single decision locks its own: a decision on a
+    // twin of one of these items outside the group waits for this one, or this one for it.
+    await tx.query(
+      `select c.id from claim c
+        where c.brain_id = $1::uuid and c.id in (
+          select q.claim_id from queue_item q
+           where q.brain_id = $1::uuid and q.group_id = $2::uuid and q.state = 'open'
+          union
+          select o.value::uuid from queue_item q,
+                 jsonb_array_elements_text(coalesce(q.payload->'other_claim_ids', '[]'::jsonb)) o
+           where q.brain_id = $1::uuid and q.group_id = $2::uuid and q.state = 'open')
+        order by c.id for update`,
+      [brainId, id],
+    );
     const open = await tx.query<{ id: string }>(
       `select id::text from queue_item
         where brain_id = $1::uuid and group_id = $2::uuid and state = 'open' and id <> all($3::uuid[])
@@ -917,6 +972,20 @@ export async function decideGroup(
         where q.brain_id = $1::uuid and q.group_id = $2::uuid and q.id = any($3::uuid[]) and q.state = 'open'
         returning q.id`,
       [...args, body.decision, personId],
+    );
+    // Every twin of a decided pair, in this group or not: an item written the other way round, or the same pair again.
+    await tx.query(
+      `${ITEMS}, ${PAIRS}, twins as (
+         select q.id from oriented o
+           join queue_item q on q.brain_id = $1::uuid and q.claim_id = o.new_id and q.state = 'open'
+                             and q.kind = 'clash' and q.payload->'other_claim_ids' ? o.old_id::text
+         union
+         select q.id from oriented o
+           join queue_item q on q.brain_id = $1::uuid and q.claim_id = o.old_id and q.state = 'open'
+                             and q.kind = 'clash' and q.payload->'other_claim_ids' ? o.new_id::text)
+       update queue_item q set state = 'dismissed', decision = 'superseded', decided_by = $4::uuid, decided_at = now()
+         from twins t where q.id = t.id and q.state = 'open'`,
+      [...args, personId],
     );
     if (gone.length > 0) {
       await tx.query(
