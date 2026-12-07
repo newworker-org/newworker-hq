@@ -14,7 +14,8 @@ import {
 } from "@hq/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { later, open, type Replies, signedIn } from "../test/open.js";
+import * as sample from "../test/fixtures.js";
+import { later, open, type Replies, type Reply, signedIn } from "../test/open.js";
 import { HOLD, resetHolds } from "../waiting/hold.js";
 import { FAST_MS, GIVE_UP_MS, readEvery, SETTLED_FOR_MS, SLOW_MS } from "./Review.js";
 import { waitingTiming } from "./Waiting.js";
@@ -154,7 +155,47 @@ const groupReply = (openCount: number, items: unknown[] = []) =>
     items,
   });
 
-const withApi = (replies: Replies = {}): Replies => ({ ...signedIn, ...replies });
+// A runner is on the Brain: the feed's newest step is from now, never a wait note. Each ask gets a fresh one.
+const workingNow = (): Reply => () =>
+  json(200, {
+    steps: [{ ...sample.step(1, { brain_slug: SLUG }), at: new Date().toISOString() }],
+    cursor: "0",
+    reset: false,
+  });
+// Nothing runs and nobody wrote a note: the feed answers with no step at all.
+const quiet: Replies = {
+  "GET /api/live": [200, { steps: [], cursor: "0", reset: false }],
+  "GET /api/live?after=0": [200, { steps: [], cursor: "0", reset: false }],
+};
+// The loop wrote one note: a task waits and why. It is not work, so nothing runs.
+const noted = (reason: string, brain: string = SLUG): Replies => {
+  const reply: Reply = () =>
+    json(200, {
+      steps: [
+        {
+          ...sample.step(2, {
+            brain_slug: brain,
+            kind: "note",
+            verb: "skipped",
+            state: "skipped",
+            target: null,
+            error: "waiting: no model key",
+          }),
+          reason,
+          at: new Date().toISOString(),
+        },
+      ],
+      cursor: "0",
+      reset: false,
+    });
+  return { "GET /api/live": reply, "GET /api/live?after=0": reply };
+};
+const withApi = (replies: Replies = {}): Replies => ({
+  ...signedIn,
+  "GET /api/live": workingNow(),
+  "GET /api/live?after=0": workingNow(),
+  ...replies,
+});
 const address = `/brains/${SLUG}/uploads/${BATCH}`;
 const claimCall = (id: string) => `GET /api/brains/${SLUG}/claims/${id}`;
 // The bar's own count of open items (a queue read with no kind) is not the review's.
@@ -354,6 +395,7 @@ describe("the states of the head", () => {
     open(
       address,
       withApi({
+        ...quiet,
         [BATCH_CALL]: [200, read(BIG, { settled: true, summary: summary(false) })],
         [CLASH]: [200, page([])],
         [APPROVE]: [200, page([])],
@@ -363,6 +405,109 @@ describe("the states of the head", () => {
     expect(screen.queryByText("Şimdiye kadar")).toBeNull();
     expect(screen.queryByText("Bitti")).toBeNull();
     expect(document.querySelector(".live-blink")).toBeNull();
+  });
+
+  it("a drop not settled with nobody on it waits: a still mark, the reason, no blink", async () => {
+    open(
+      address,
+      withApi({
+        ...noted("model_down"),
+        [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Özet bekliyor: model bekleniyor.")).toBeTruthy();
+    expect(screen.queryByText("Şimdiye kadar")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Sırada: model bekleniyor.");
+    expect(document.querySelector(".live-blink")).toBeNull();
+    expect(screen.queryByText("İlk dosyalar okunuyor.")).toBeNull();
+  });
+
+  it("the model being down is named on this Brain though the loop wrote its note on another", async () => {
+    open(
+      address,
+      withApi({
+        ...noted("model_down", "ornek-baska-beyin"),
+        [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Özet bekliyor: model bekleniyor.")).toBeTruthy();
+    expect(document.querySelector(".live-blink")).toBeNull();
+  });
+
+  it("another Brain having no room is not this Brain's reason", async () => {
+    open(
+      address,
+      withApi({
+        ...noted("no_room", "ornek-baska-beyin"),
+        [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Özet bekliyor.")).toBeTruthy();
+  });
+
+  it("a drop not settled and a quiet feed waits with no reason: Sırada.", async () => {
+    open(
+      address,
+      withApi({
+        ...quiet,
+        [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Özet bekliyor.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Sırada.");
+    expect(document.querySelector(".live-blink")).toBeNull();
+  });
+
+  it("a feed that cannot be reached at the first ask is unknown: no blink, and it says so", async () => {
+    const {
+      "GET /api/live": _a,
+      "GET /api/live?after=0": _b,
+      ...rest
+    } = withApi({
+      [BATCH_CALL]: [200, read({ files: 12, facts: 0 })],
+      [CLASH]: [200, page([])],
+      [APPROVE]: [200, page([])],
+    });
+    open(address, rest);
+    expect(await screen.findByText("Özet bekliyor: Bağlantı yok, yeniden deniyor.")).toBeTruthy();
+    expect(screen.queryByText("Şimdiye kadar")).toBeNull();
+    expect(document.querySelector(".live-blink")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Bağlantı yok, yeniden deniyor.");
+  });
+
+  it("a settled drop with bilgi and no summary says no sentence could be written", async () => {
+    open(
+      address,
+      withApi({
+        ...quiet,
+        [BATCH_CALL]: [200, read({ files: 3, facts: 5 }, { settled: true })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByText("Bu yükleme için özet yazılamadı.")).toBeTruthy();
+  });
+
+  it("the duplicates are counted under Tekrar and the files tab counts what was sent", async () => {
+    open(
+      address,
+      withApi({
+        [BATCH_CALL]: [200, read({ files: 34, "upload:sent": 50, "upload:seen": 16, facts: 0 })],
+        [CLASH]: [200, page([])],
+        [APPROVE]: [200, page([])],
+      }),
+    );
+    expect(await screen.findByRole("tab", { name: "Dosyalar (50)" })).toBeTruthy();
+    const kinds = await screen.findByRole("list", { name: "Değişiklik türleri" });
+    expect(kinds.querySelector('[data-kind="upload:seen"]')?.textContent).toContain("16");
   });
 
   it("the first minute: no summary yet, the counts and one line", async () => {

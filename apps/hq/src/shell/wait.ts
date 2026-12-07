@@ -131,3 +131,22 @@ export function useWait(slug?: string, reasonSlug: string | undefined = slug): W
   }, [until, now]);
   return answer;
 }
+
+/**
+ * One Brain's wait for its own screens (the Ekle panel, a drop's review). Working is this Brain's. The loop
+ * writes one wait note for the whole company (the model is down, the cap is full) on whichever Brain's task
+ * is oldest, so those two reasons are read from the whole feed; a Brain's own note comes first, and the lack
+ * of room is only ever named by the Brain that has none.
+ */
+export function useBrainWait(slug: string): Wait {
+  const here = useWait(slug);
+  const all = useWait();
+  const shared = all.reason === "no_room" ? null : all.reason;
+  const reason = here.reason ?? shared;
+  const ends = [here.until, all.until].filter((n): n is number => n !== null);
+  return {
+    running: here.running,
+    reason,
+    until: ends.length ? Math.min(...ends) : null,
+  };
+}

@@ -1,5 +1,11 @@
 // Every fixed word of the review page ("Bu yükleme Beyne ne kattı"), in one place. Plain Turkish.
 
+import { OFFLINE_WORDS, REASON_WORDS } from "../shell/waitWords.js";
+
+/** Why the summary waits, said short: "model bekleniyor". With no reason, nothing is said of it. */
+const whyWaits = (reason: keyof typeof REASON_WORDS | "offline" | null): string | null =>
+  reason === null ? null : reason === "offline" ? OFFLINE_WORDS : `${REASON_WORDS[reason]}.`;
+
 /** The Sorter's fixed titles (data.md, "The Sorter's queue items"; TITLES in work/sorter-rules.ts). A test pins them. */
 export const SORTER_TITLES = {
   clash: "Çelişki",
@@ -32,6 +38,11 @@ export const W = {
   waitingNone: "Seni bekleyen bir şey yok.",
   changes: "Önemli değişiklikler",
   firstFiles: "İlk dosyalar okunuyor.",
+  /** No summary yet and nobody is on the drop: "Özet bekliyor: model bekleniyor." */
+  summaryWaits: (reason: keyof typeof REASON_WORDS | "offline" | null) => {
+    const why = whyWaits(reason);
+    return why === null ? "Özet bekliyor." : `Özet bekliyor: ${why}`;
+  },
   noFacts: "Bu yüklemeden bilgi çıkmadı.",
   noSentence: "Bu yükleme için özet yazılamadı.",
   more: "Devamı",

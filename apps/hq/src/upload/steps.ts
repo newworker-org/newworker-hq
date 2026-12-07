@@ -1,6 +1,7 @@
 // Where a file is on its four steps: Geldi (stored), Okundu (text read), Ayrıldı (the Sorter
 // labelled it), Anlaşıldı (bilgi written). One pure function, so the panel only draws.
 
+import { OFFLINE_WORDS, REASON_WORDS } from "../shell/waitWords.js";
 import { atRest, type Item, type Why } from "./useUpload.js";
 
 export const STEPS = ["Geldi", "Okundu", "Ayrıldı", "Anlaşıldı"] as const;
@@ -48,8 +49,24 @@ const REASONS: Record<string, string> = {
 export const reasonWords = (code: string | undefined): string | null =>
   code === undefined ? null : (REASONS[code] ?? REASONS.other ?? null);
 
+/**
+ * What the feed says of the Brain: is a runner on it now, and if not, why work waits (a wait note's reason,
+ * or "offline" when the feed is lost). Left out, a file in the pipe shows as working.
+ */
+export type WaitIn = {
+  working: boolean;
+  reason: keyof typeof REASON_WORDS | "offline" | null;
+};
+
+/** "Sırada." alone, or with the reason. The reader of files needs no model: only a lost feed is named. */
+function queued(step: "received" | "parsed" | "sorted", wait: WaitIn): string {
+  if (wait.reason === "offline") return OFFLINE_WORDS;
+  if (step === "received" || wait.reason === null) return "Sırada.";
+  return `Sırada: ${REASON_WORDS[wait.reason]}.`;
+}
+
 /** `stalled`: we stopped asking, so a step that was moving is shown still. */
-export function whereIs(item: Item, stalled = false): Where {
+export function whereIs(item: Item, stalled = false, wait?: WaitIn): Where {
   const rest = { working: null, needsYou: false, stopped: false, retry: false };
   switch (item.phase) {
     case "hashing":
@@ -93,14 +110,24 @@ export function whereIs(item: Item, stalled = false): Where {
           note: "Bekliyor. Sayfa artık sormuyor.",
         };
       }
-      if (!line) return { ...rest, done: 1, working: 1, note: null };
+      const idle = wait !== undefined && !wait.working;
+      if (!line)
+        return idle
+          ? { ...rest, done: 1, note: queued("received", wait) }
+          : { ...rest, done: 1, working: 1, note: null };
       switch (line.state) {
         case "received":
-          return { ...rest, done: 1, working: 1, note: null };
+          return idle
+            ? { ...rest, done: 1, note: queued("received", wait) }
+            : { ...rest, done: 1, working: 1, note: null };
         case "parsed":
-          return { ...rest, done: 2, working: 2, note: null };
+          return idle
+            ? { ...rest, done: 2, note: queued("parsed", wait) }
+            : { ...rest, done: 2, working: 2, note: null };
         case "sorted":
-          return { ...rest, done: 3, working: 3, note: null };
+          return idle
+            ? { ...rest, done: 3, note: queued("sorted", wait) }
+            : { ...rest, done: 3, working: 3, note: null };
         case "needs_you":
           return { ...rest, done: 2, note: "seni bekliyor", needsYou: true };
         case "read":
@@ -134,7 +161,9 @@ export function whereIs(item: Item, stalled = false): Where {
             stopped: true,
           };
       }
-      return { ...rest, done: 1, working: 1, note: null };
+      return idle
+        ? { ...rest, done: 1, note: queued("received", wait) }
+        : { ...rest, done: 1, working: 1, note: null };
     }
   }
 }
