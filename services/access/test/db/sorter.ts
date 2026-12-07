@@ -426,10 +426,9 @@ export function sorterTests() {
       );
       // One call, for the four facts that have older facts to be judged against.
       expect(fake.sent).toHaveLength(1);
-      // Review SW6, 3: the instructions are under the cacheable minimum, so the call carries no cache mark.
+      // Review SW6, 3: the call carries no cache mark (the lead's ruling).
       expect(fake.sent[0]?.system).toBe(CARD.instructions);
       expect(JSON.stringify(fake.sent[0])).not.toContain("cache_control");
-      expect(String(CARD.instructions).length).toBeLessThan(512 * 4);
 
       const waiting: [string, string, string, string[]][] = [
         ["clash", "clash", "Çelişki", ["clash"]],

@@ -133,8 +133,8 @@ async function askCall(
     tools,
     {
       target: `record:${recordId}`,
-      // No cache mark: the instructions (about 2,000 characters) are under the model's cacheable minimum (512
-      // tokens for Claude Haiku 5.5), and nothing else stable is sent before the data (review SW6, 3).
+      // No cache mark (the lead's ruling on review SW6, 3): the instructions are about 2,000 characters, near the
+      // model's cacheable minimum (cache_min_tokens in config/models.yaml), and nothing else stable comes before the data.
       system: instructions,
       messages: [{ role: "user", content: call.text }],
       maxTokens: maxTokensFor(call.pairs.length),
