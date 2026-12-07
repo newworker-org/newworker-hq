@@ -586,6 +586,53 @@ describe("GET /api/queue", () => {
     }
   });
 
+  it("a row says what it is about: a fact's short line, and the two things of a match with their sources", async () => {
+    const b = await brain();
+    const src = await record(b.id, "Örnek Fatura 3");
+    const f = await claim(b.id, src);
+    await asOwner("update claim set short = 'Örnek kısa söz' where id = $1", [f], true);
+    const fact = await item(b.id, { kind: "approve", claim: f, title: "Riskli alan: İnsanlar" });
+    const things = [] as string[];
+    for (const name of ["Örnek Bursa A.Ş.", "Örnek Bursa Anonim"]) {
+      things.push(
+        (
+          await asOwner<{ id: string }>(
+            "insert into thing (brain_id, kind, name, section_code) values ($1, 'org', $2, 'B') returning id::text",
+            [b.id, name],
+            true,
+          )
+        )[0]?.id as string,
+      );
+    }
+    await asOwner("update claim set about_id = $2 where id = $1", [f, things[0]], true);
+    const m = (
+      await asOwner<{ id: string }>(
+        "insert into thing_match (brain_id, a_id, b_id, basis, state, by_worker) values ($1, $2, $3, 'suggested', 'suggested', 'ornek-matcher') returning id::text",
+        [b.id, things[0], things[1]],
+        true,
+      )
+    )[0]?.id as string;
+    const mi = await item(b.id, {
+      kind: "match",
+      payload: { match_id: m },
+      title: "Are these two companies the same company?",
+    });
+    const US = "\u001f";
+    const read = queueReply.parse((await h.call(`/api/queue?brain=${b.slug}&limit=50`)).json);
+    const titleOf = (id: string) => read.items.find((i) => i.id === id)?.title;
+    expect(titleOf(fact)).toBe(`Örnek kısa söz${US}Riskli alan: İnsanlar`);
+    expect(titleOf(mi)).toBe(
+      [
+        "Bu iki şirket aynı mı?",
+        "Örnek Bursa A.Ş.",
+        "Örnek Fatura 3",
+        "Örnek Bursa Anonim",
+        "",
+        "şirket",
+      ].join(US),
+    );
+  });
+
   it("120 items sharing one moment, paged by 50, give each once", async () => {
     const b = await brain();
     await asOwner(

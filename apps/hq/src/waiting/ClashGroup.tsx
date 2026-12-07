@@ -332,6 +332,7 @@ export function ClashGroup({
     >
       <button
         type="button"
+        aria-label={`${FILTER_WORD.clash}: ${names ?? "…"} · ${decided ? `${W.groupDecided} · ` : ""}${W.onlyN(openCount)}`}
         aria-expanded={open && !holding}
         aria-controls={open && !holding ? panelId : undefined}
         onClick={() => onPin(key)}

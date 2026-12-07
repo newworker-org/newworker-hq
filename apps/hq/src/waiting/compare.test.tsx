@@ -276,3 +276,32 @@ describe("a clash line that carries its older facts", () => {
     expect(screen.getByText("+2 eski bilgi daha")).toBeTruthy();
   });
 });
+
+describe("one clash of two facts, whichever way round it was written", () => {
+  // Fact 1 is in the older file, fact 2 in the newer one. Item 1 was written for fact 1 against fact 2 (the wrong
+  // way round), item 2 for fact 2 against fact 1. Both are one clash, and the newer file is on the Yeni side.
+  const lines = [
+    line(1, { group_id: G, other_claim_ids: [guid(5002)] }),
+    line(2, { group_id: G, other_claim_ids: [guid(5001)] }),
+  ];
+  const replies = (): Replies =>
+    queue(lines, {
+      [`${base}/records/${NEW.id}`]: [200, record(NEW, "2026-02-20")],
+      [`${base}/clash-groups/${G}`]: [200, clashGroupReply.parse({ group: view(2), items: lines })],
+      [`${base}/claims/${guid(5001)}`]: [200, claim(1, OLD)],
+      [`${base}/claims/${guid(5002)}`]: [200, claim(2, NEW)],
+    });
+
+  it("shows it once, the newer file as Yeni", async () => {
+    const { user } = open("/today", replies());
+    await user.click(await screen.findByRole("button", { name: /\d iş/ }));
+    await waitFor(() => expect(sides().fresh.length).toBe(1));
+    expect(sides().old.length).toBe(1);
+    expect(within(sides().fresh[0] as HTMLElement).getByText("Örnek yeni söz 2.")).toBeTruthy();
+    expect(within(sides().old[0] as HTMLElement).getByText("Örnek yeni söz 1.")).toBeTruthy();
+    const choices = within(screen.getByRole("group", { name: "Grup kararı" }));
+    await waitFor(() =>
+      expect(choices.getByRole("button", { name: "Yenisi geçsin: Örnek Duyuru 6" })).toBeTruthy(),
+    );
+  });
+});

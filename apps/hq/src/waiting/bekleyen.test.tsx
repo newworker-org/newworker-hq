@@ -1041,3 +1041,100 @@ describe("a Brain that does not exist", () => {
     expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
   });
 });
+
+describe("every row says what it is about", () => {
+  const US = "\u001f";
+  const fact = (n: number, area = "Riskli alan: İnsanlar", rest: Rest = {}) =>
+    line(n, { title: `Örnek bilgi ${n}${US}${area}`, ...rest });
+
+  it("a row is the fact's short line with the kind beside it, not the area", async () => {
+    const { user } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([fact(1), fact(2, "Kontrol örneği", { kind: "score" })])],
+      }),
+    );
+    const first = await screen.findByRole("button", { name: /Örnek bilgi 1/ });
+    expect(first.textContent).toContain("Onay");
+    expect(first.textContent).not.toContain("Riskli alan");
+    const spot = await screen.findByRole("button", { name: /Örnek bilgi 2/ });
+    expect(spot.textContent).toContain("Kontrol örneği");
+    await user.click(first);
+  });
+
+  it("past 30 rows the list stands in heads with counts, and a head opens in place", async () => {
+    const items = [
+      ...Array.from({ length: 40 }, (_, i) => fact(i)),
+      ...Array.from({ length: 10 }, (_, i) => fact(100 + i, "Kontrol örneği", { kind: "score" })),
+    ];
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page(items, null, null, 50)] }));
+    const head = await screen.findByRole("button", { name: /Riskli alan: İnsanlar/ });
+    expect(head.textContent).toContain("40");
+    expect(document.querySelectorAll("[data-item]").length).toBe(0);
+    await user.click(head);
+    expect(document.querySelectorAll("[data-item]").length).toBe(40);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    const spots = screen.getByRole("button", { name: /Kontrol örneği.*10/ });
+    expect(spots.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("10,000 open items: one keyed page of 50 is read, and it stands in a few heads", async () => {
+    const items = Array.from({ length: 50 }, (_, i) => fact(i, `Alan ${i % 3}`));
+    const { calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page(items, items[49]?.created_at, items[49]?.id, 10_000)],
+      }),
+    );
+    await headingIs("10.000 iş sizi bekliyor.");
+    expect(document.querySelectorAll('[aria-label="Sizi bekleyen"] > li').length).toBe(3);
+    expect(calls.filter((c) => c.call.includes("/api/queue")).length).toBe(1);
+  });
+
+  it("a pinned open row has its own height: the panel is in the flow, not over the next row", async () => {
+    const { user } = open("/today", withQueue({ [FIRST]: [200, page([fact(1), fact(2)])] }));
+    await user.click(await screen.findByRole("button", { name: /Örnek bilgi 1/ }));
+    const panel = document.getElementById(`item-${guid(1001)}`) as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.className).not.toContain("absolute");
+    expect(row(guid(1001)).contains(panel)).toBe(true);
+  });
+
+  const MATCH = `Bu iki şirket aynı mı?${US}Örnek Bursa A.Ş.${US}Örnek Fatura 3${US}Örnek Bursa Anonim${US}Örnek Sözleşme 9${US}şirket`;
+  const match = line(7, {
+    kind: "match",
+    title: MATCH,
+    points_at: { type: "thing_match", id: guid(7007) },
+  });
+
+  it("a match names both things with their sources and asks in Turkish", async () => {
+    const { user, calls } = open(
+      "/today",
+      withQueue({
+        [FIRST]: [200, page([match])],
+        [`POST /api/queue/${match.id}/decide`]: [
+          200,
+          decideReply.parse({ item: { ...match, state: "done" } }),
+        ],
+      }),
+    );
+    const head = await screen.findByRole("button", {
+      name: /Örnek Bursa A\.Ş\. ↔ Örnek Bursa Anonim/,
+    });
+    expect(head.textContent).toContain("Eşleşme");
+    await user.click(head);
+    const panel = within(document.getElementById(`item-${match.id}`) as HTMLElement);
+    expect(panel.getByText("Bu iki şirket aynı mı?")).toBeTruthy();
+    expect(panel.getByText("Örnek Bursa A.Ş.")).toBeTruthy();
+    expect(panel.getByText("Örnek Bursa Anonim")).toBeTruthy();
+    expect(panel.getByText(/Kaynak: Örnek Fatura 3/)).toBeTruthy();
+    expect(panel.getByText(/Kaynak: Örnek Sözleşme 9/)).toBeTruthy();
+    expect(panel.getByRole("button", { name: "Farklı şirketler" })).toBeTruthy();
+    await user.click(panel.getByRole("button", { name: "Aynı şirket" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.call.endsWith(`/queue/${match.id}/decide`))?.body).toEqual({
+        decision: "approve",
+      }),
+    );
+  });
+});
