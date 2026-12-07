@@ -155,9 +155,7 @@ describe("no label on a dot (M5)", () => {
       { kind: "area" as const, x: 300, y: 200, w: 90, side: 0 },
       { kind: "area" as const, x: 520, y: 360, w: 90, side: 0 },
     ];
-    const boxes = fitLabels(wants, room, [...small, ...balls]).filter(
-      (b): b is Box => b !== null,
-    );
+    const boxes = fitLabels(wants, room, [...small, ...balls]).filter((b): b is Box => b !== null);
     expect(boxes.length).toBeGreaterThan(0);
     for (const b of boxes) for (const d of [...small, ...balls]) expect(onDot(b, d)).toBe(false);
   });

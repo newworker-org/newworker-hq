@@ -64,7 +64,11 @@ export function FactSheet({
   // The text around the quote. The spans count into the body, so a passage with a span is shown by
   // its body, as read. Text that only repeats the quote or the record's name is not drawn.
   const context =
-    passage === null ? "" : spans === undefined ? tidy(passage.context ?? passage.body) : passage.body;
+    passage === null
+      ? ""
+      : spans === undefined
+        ? tidy(passage.context ?? passage.body)
+        : passage.body;
   const around =
     context === "" ||
     (spans === undefined && (context === quote || context === tidy(source?.title ?? "")))
