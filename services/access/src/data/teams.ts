@@ -28,6 +28,32 @@ const BUCKET = `case
     when t.state in ('queued', 'running', 'waiting') then 'working'
   end`;
 
+/**
+ * The counts, in one statement. Only tasks that are open are read: queued, running, waiting or stopped, and
+ * any task with an open item (the planner finds those once, from the open items). Done and failed tasks
+ * without an item are never touched. The open-item test is made once for each row read (`o.held`) and used by
+ * the bucket and by both sums, so a task is in at most one of running, queued and waiting_for_person.
+ * A task whose lease ran out (state 'running', lease_until past) is in neither running nor queued: it stays in
+ * `working` (docs/contracts/api.md). A worker that holds it is `running`; a free queued or waiting task is `queued`.
+ */
+export const TEAM_COUNTS_SQL = `select t.worker,
+       case
+         when t.state = 'stopped' then 'stopped'
+         when t.state <> 'failed' and o.held then 'waiting_for_person'
+         when t.state in ('queued', 'running', 'waiting') then 'working'
+       end as bucket,
+       count(*)::int as n,
+       (count(*) filter (where t.state = 'running' and t.lease_until > now() and not o.held))::int as running,
+       (count(*) filter (where t.state in ('queued', 'waiting')
+          and (t.lease_until is null or t.lease_until <= now()) and not o.held))::int as queued
+  from task t
+  left join lateral (select exists (select 1 from queue_item q
+                                     where q.task_id = t.id and q.state = 'open') as held) o on true
+ where t.worker = any($1::text[])
+   and (t.state in ('queued', 'running', 'waiting', 'stopped')
+        or t.id in (select q.task_id from queue_item q where q.state = 'open' and q.task_id is not null))
+ group by 1, 2`;
+
 export type TeamCounts = {
   working: number;
   waiting_for_person: number;
@@ -46,15 +72,7 @@ export async function teamCounts(tx: Tx, teams: { key: string; workers: string[]
     n: number;
     running: number;
     queued: number;
-  }>(
-    `select t.worker, ${BUCKET} as bucket, count(*)::int as n,
-            (count(*) filter (where t.state = 'running' and t.lease_until > now()))::int as running,
-            (count(*) filter (where t.state in ('queued', 'waiting')
-               and (t.lease_until is null or t.lease_until <= now())
-               and not exists (select 1 from queue_item q where q.task_id = t.id and q.state = 'open')))::int as queued
-       from task t where t.worker = any($1::text[]) group by 1, 2`,
-    [[...new Set(teams.flatMap((t) => t.workers))]],
-  );
+  }>(TEAM_COUNTS_SQL, [[...new Set(teams.flatMap((t) => t.workers))]]);
   const counts = new Map<string, TeamCounts>();
   for (const team of teams) {
     const c: TeamCounts = { working: 0, waiting_for_person: 0, stopped: 0, running: 0, queued: 0 };
