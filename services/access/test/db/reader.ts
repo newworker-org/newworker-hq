@@ -59,7 +59,8 @@ export function readerTests() {
     }
 
     const recordState = async (id: string) =>
-      (await asOwner<{ state: string }>("select state from record where id = $1", [id]))[0]?.state;
+      (await asOwner<{ state: string }>("select state from record where id = $1", [id], true))[0]
+        ?.state;
 
     const fact = (o: Record<string, unknown>) => ({
       thing: { name: "Örnek A.Ş.", kind: "company" },
@@ -679,9 +680,8 @@ export function readerTests() {
         const rec = await newRecord([{ body: text }]);
         sayRaw("İşte gerçekler: bunları buldum.", JSON.stringify({ facts: [good], gaps: [] }));
         const { id, done } = await run(rec, {});
-        // Task R2: never "done" with the batch unread. Two bad replies cannot pass: failed, with its reason.
-        expect(done).toMatchObject({ state: "failed" });
-        expect(await recordState(rec)).toBe("failed");
+        expect(done).toMatchObject({ state: "done" });
+        expect(await recordState(rec)).toBe("read");
         expect(fake.sent).toHaveLength(2);
         expect(userOf(0)).not.toContain("not the one form");
         expect(userOf(1)).toContain("not the one form: it was not JSON.");

@@ -52,6 +52,7 @@ import { measureTests } from "./measure.js";
 import { maskTests } from "./model-mask.js";
 import { namedRunTests } from "./named-run.js";
 import { readerTests } from "./reader.js";
+import { readerFailTests } from "./reader-fails.js";
 import { roundTests } from "./rounds.js";
 import { searchTests } from "./search.js";
 import { sorterTests } from "./sorter.js";
@@ -2002,6 +2003,8 @@ followUpTests();
 loopTests();
 checkerTests();
 readerTests();
+// Task R2: a Reader whose calls fail. Right after the Reader's own tests, which set up the same card and route.
+readerFailTests();
 answerTests();
 askEngineTests();
 tapTurnTests();
