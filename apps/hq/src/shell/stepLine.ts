@@ -148,10 +148,17 @@ export function detailOf(verb: string, target: string | null): Detail {
 const upper = (text: string) => text.charAt(0).toLocaleUpperCase("tr") + text.slice(1);
 
 /** "Fatura 1 okundu: 3 bilgi". The step's own name alone when its detail has no mapping. */
-export function stepLine(step: Pick<LiveStep, "verb" | "target" | "state" | "claims">): string {
+export function stepLine(
+  step: Pick<LiveStep, "verb" | "target" | "state" | "claims">,
+  /** false: the line says what was tried, and the state is said beside it (Sorunlar), so it is never said twice. */
+  withState = true,
+): string {
   if (step.verb === "timed" && step.state === "ok") return "Cevap hazır";
   const { name, tail } = detailOf(step.verb, step.target);
-  const done = STATE_WORDS[step.state] ?? STEP_VERB_WORDS[step.verb] ?? "işlem yapıldı";
+  const done =
+    (withState ? STATE_WORDS[step.state] : undefined) ??
+    STEP_VERB_WORDS[step.verb] ??
+    "işlem yapıldı";
   const said = name === null ? upper(done) : `${name} ${done}`;
   const more =
     step.state === "ok" && step.claims > 0 ? `${count(String(step.claims))} bilgi` : tail;

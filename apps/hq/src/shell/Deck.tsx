@@ -57,7 +57,7 @@ function Line({ step, reason = false }: { step: LiveStep; reason?: boolean }) {
       <span className="num flex-none text-grey-5">{hour(step.at)}</span>
       <span className="flex-none font-medium">{workerWord(step.worker)}</span>
       <span className="min-w-0 truncate text-grey-6">
-        {stepLine(step)}
+        {stepLine(step, !reason)}
         {step.brain_name ? ` · ${step.brain_name}` : ""}
       </span>
       {reason && <span className="ml-auto flex-none text-risk">{problemWord(step)}</span>}
