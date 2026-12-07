@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cardQuery } from "../api/queries.js";
 import type { MapView } from "../map/types.js";
 import { Icon } from "../shell/icons.js";
+import { HoldSwitch } from "./HoldSwitch.js";
 
 const GROUP_NAME: Record<CompanyCard["groups"][number]["key"], string> = {
   who: "Kim",
@@ -71,7 +72,17 @@ export function initials(name: string): string {
     .join("");
 }
 
-function Body({ name, card, view }: { name: string; card: CompanyCard; view: MapView }) {
+function Body({
+  slug,
+  name,
+  card,
+  view,
+}: {
+  slug: string;
+  name: string;
+  card: CompanyCard;
+  view: MapView;
+}) {
   return (
     <>
       <div className="sticky top-0 flex items-start gap-4 border-b border-grey-2 bg-grey-1 py-4 pr-3 pl-6">
@@ -130,6 +141,7 @@ function Body({ name, card, view }: { name: string; card: CompanyCard; view: Map
           ))}
         </section>
       )}
+      {view === "our" && <HoldSwitch slug={slug} />}
       <p className="flex gap-4 px-6 py-3 text-[12px] text-grey-5">
         {(["found", "ours", "confirmed"] as const).map((state) => (
           <span key={state} className="flex items-center gap-1.5">
@@ -163,7 +175,7 @@ export function CompanyWindow({
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-night opacity-80" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100%-48px)] w-[min(760px,calc(100%-32px))] -translate-1/2 overflow-auto border border-grey-3 bg-grey-1 outline-none">
           {card ? (
-            <Body name={name} card={card} view={view} />
+            <Body slug={slug} name={name} card={card} view={view} />
           ) : (
             <div className="flex items-center justify-between gap-4 py-4 pr-3 pl-6">
               <Dialog.Title className="text-[20px] font-medium">{name}</Dialog.Title>

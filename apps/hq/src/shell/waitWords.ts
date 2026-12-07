@@ -5,6 +5,7 @@ export const REASON_WORDS = {
   model_down: "model bekleniyor",
   cap: "çalışma sınırı doldu",
   no_room: "bu ayın bütçesi doldu",
+  held_back: "kişisel veri modele gönderilmiyor",
 } as const;
 
 /** The feed itself is lost: the one line, whole. */

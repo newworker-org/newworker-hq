@@ -7,7 +7,7 @@ import { type LiveStep, useLiveState } from "./liveFeed.js";
 
 /** A step younger than this means a runner is on it now. */
 export const RUNNING_MS = 15_000;
-export const WAIT_REASONS = ["model_down", "cap", "no_room"] as const;
+export const WAIT_REASONS = ["model_down", "cap", "no_room", "held_back"] as const;
 export type WaitReason = (typeof WAIT_REASONS)[number];
 /** How long a wait note still names the reason. */
 export const WAIT_FRESH_MS = 10 * 60_000;
@@ -22,13 +22,24 @@ export type Wait = {
   until: number | null;
 };
 
-/** A step the loop wrote to say a task waits. Only these three reasons count. */
+/**
+ * The loop's own note that a task waits while its Brain holds level 3 back (H1c): its fixed `error` text, written by
+ * services/access/src/work/loop.ts (WAIT_WORDS.held_back). A call or a search held back writes another text
+ * ("held back: …", "… was held back: …"), whatever its target. Both sides pin this text in a test.
+ */
+export const HELD_WAIT_NOTE = "waiting: this Brain holds level 3 text back";
+
+/**
+ * A step the loop wrote to say a task waits. Only these reasons count. "held_back" counts only with the loop's own
+ * text (HELD_WAIT_NOTE): a call or a search held back has the same reason and is not a wait.
+ */
 export function isWaitNote(step: LiveStep): boolean {
   return (
     step.kind === "note" &&
     step.verb === "skipped" &&
     step.state === "skipped" &&
-    (WAIT_REASONS as readonly string[]).includes(step.reason ?? "")
+    (WAIT_REASONS as readonly string[]).includes(step.reason ?? "") &&
+    (step.reason !== "held_back" || step.error === HELD_WAIT_NOTE)
   );
 }
 

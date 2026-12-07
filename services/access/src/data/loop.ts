@@ -32,10 +32,13 @@ export type TakenTask = {
  * Step 2 is in the same statement: a task whose worker is switched off, or has no current card,
  * is not taken and stays exactly as it was (call: "put back" without first taking it, so a
  * paused worker's task never moves). Rows another runner is taking are passed over.
+ * With "waitWhenHeld" (the loop), a task of a Brain that holds level 3 back, whose worker's card names a job other
+ * than "meaning" (never held back, events.md "Hold back level 3"), is not taken either: it waits, as it is, until the
+ * switch goes off.
  */
 export async function takeTask(
   tx: Tx,
-  input: { workers: string[]; leaseSeconds: number; only?: string },
+  input: { workers: string[]; leaseSeconds: number; only?: string; waitWhenHeld?: boolean },
 ): Promise<TakenTask | null> {
   // A run that dies every time (out of memory, a host's time limit) is not taken again for good.
   await tx.query(
@@ -65,6 +68,10 @@ export async function takeTask(
             or (t.state = 'running' and t.lease_until < now()))
           and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current')
           and not exists (select 1 from worker_switch s where s.worker = t.worker and s.paused)
+          and not ($4::boolean and exists (
+                select 1 from brain b where b.id = t.brain_id and b.hold_level3
+                   and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'
+                                  and w.card ->> 'job' is not null and w.card ->> 'job' <> 'meaning')))
         order by t.wake_at, t.created_at
         limit 1
         for update of t skip locked)
@@ -75,7 +82,7 @@ export async function takeTask(
                t.parent_id::text,
                (select w.n from worker_card w where w.worker = t.worker and w.status = 'current') as card_n,
                (select w.card from worker_card w where w.worker = t.worker and w.status = 'current') as card`,
-    [input.workers, input.leaseSeconds, input.only ?? null],
+    [input.workers, input.leaseSeconds, input.only ?? null, input.waitWhenHeld === true],
   );
   const r = rows[0];
   if (!r) return null;
@@ -338,6 +345,31 @@ export async function dueModelTask(
     `select distinct on (brain_id) id::text, worker, brain_id::text as "brainId" from task
       where state = 'queued' and wake_at <= now() and worker = any($1::text[])
       order by brain_id, wake_at, id`,
+    [workers],
+  );
+}
+
+/**
+ * The oldest due task in each Brain that holds level 3 back (brain.hold_level3), of these workers, whose current card
+ * calls a model that is held back: the task a "waiting" note is written on (src/work/loop.ts, waitNotes). Reads only.
+ */
+export async function dueHeldTask(
+  tx: Tx,
+  workers: string[],
+): Promise<{ id: string; worker: string; brainId: string }[]> {
+  if (workers.length === 0) return [];
+  return tx.query<{ id: string; worker: string; brainId: string }>(
+    `select t.id::text, t.worker, t.brain_id::text as "brainId"
+       from brain b
+       cross join lateral (
+         select t.id, t.worker, t.brain_id from task t
+          where t.brain_id = b.id and t.state = 'queued' and t.wake_at <= now()
+            and t.worker = any($1::text[])
+            and exists (select 1 from worker_card w where w.worker = t.worker and w.status = 'current'
+                           and w.card ->> 'job' is not null and w.card ->> 'job' <> 'meaning')
+          order by t.wake_at, t.id
+          limit 1) t
+      where b.hold_level3`,
     [workers],
   );
 }

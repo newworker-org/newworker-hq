@@ -58,6 +58,12 @@
 // nothing is held; one step "skipped" with the reason held_back, and the answer "held_back".
 // heldBack() writes the same step for a web search whose query holds an identifier.
 //
+// Level 3 (events.md, "Hold back level 3"): while brain.hold_level3 is on, a call that states a
+// level below 3 is sent; one that states 3 or 4, or none (4), is refused right after the task is
+// found running, before routes, prices and caps: one step "skipped" (held_back), no money moves.
+// The switch is read again in reserve(), under the task's row, the last piece of work before the
+// request leaves: one turned on while the tokens were counted stops that send too.
+//
 // Each call that is sent has an id of its own (crypto.randomUUID), and its step carries it. A
 // task has one step per call id, so when a step's COMMIT went through and its answer was lost,
 // the next try of record() writes nothing and moves no money (events.md, "Money", rule 4).
@@ -110,6 +116,15 @@ export const withMargin = (counted: number) =>
   counted + Math.ceil((counted * COUNT_MARGIN_PERCENT) / 100);
 /** The error of a call held back because it holds too many values of one kind to mask. */
 const HELD_BACK_MODEL = "held back: too many personal values in one call";
+/** The error of a call held back because its Brain holds level 3 text back. */
+const HELD_BACK_LEVEL3 = "held back: this Brain holds level 3 text back";
+/**
+ * The level a call carries, denying by default: only a stated 1 or 2 is below 3. Anything else
+ * (left out, 3, 4, or a value untyped code passed: 0, null, "3", 2.5) is 4.
+ */
+export function levelOf(stated: unknown): 1 | 2 | 4 {
+  return stated === 1 || stated === 2 ? stated : 4;
+}
 /** Texts in a step (target, error) are cut to this many characters. */
 const STEP_TEXT = 500;
 /** How long to wait before writing a step again, after each failed try. Three tries in all. */
@@ -146,6 +161,11 @@ export type Ask = {
   what?: string;
   maxTokens: number;
   effort?: Effort;
+  /**
+   * The highest level of the Brain text this call carries. Left out, 4: while the Brain holds
+   * level 3 back, a call that states no level, or 3 or 4, is not sent (events.md, "Hold back level 3").
+   */
+  level?: 1 | 2 | 3 | 4;
 };
 
 /**
@@ -185,8 +205,9 @@ export type Answer =
       step: WrittenStep;
       unbilled?: boolean;
     }
-  // "held_back": the call holds more personal values of one kind than a call can mask. Nothing was sent or held.
-  | { ok: false; why: "held_back"; reason: string; step: WrittenStep }
+  // "held_back": the call holds more personal values of one kind than a call can mask, or (level3) its Brain
+  // holds level 3 text back (brain.hold_level3). Nothing was sent or held.
+  | { ok: false; why: "held_back"; reason: string; step: WrittenStep; level3?: true }
   // Busy writes its skipped step when it can, and none when the task's row or the pool was busy.
   | { ok: false; why: "busy"; reason: string; step: WrittenStep | null }
   | { ok: false; why: "task_not_running"; reason: string; step: null };
@@ -480,6 +501,19 @@ export function createModel(deps: ModelDeps) {
       step: null,
     });
     if (task.state !== "running") return notRunning(task.state);
+    const level = levelOf(input.level);
+    const taskOfCall = task;
+    /** The answer of a call its Brain holds back: one step "skipped" (held_back), nothing sent or held. */
+    async function heldLevel3(): Promise<Answer> {
+      const reason = HELD_BACK_LEVEL3;
+      log(`model call for task ${taskOfCall.id} held back: ${reason}`);
+      const step = await writeHeldBack(input.task, input.target ?? null, reason);
+      return { ok: false, why: "held_back", reason, step, level3: true };
+    }
+
+    // The switch of the Brain, read with the task in this call's own piece of work. A call that
+    // states no level is level 4. Nothing is counted, held or sent; no Queue item; the task goes on.
+    if (plan.holdLevel3 && level >= 3) return heldLevel3();
 
     const base: Omit<NewStep, "state" | "verb" | "kind" | "error" | "costUsd" | "at"> = {
       taskId: task.id,
@@ -801,6 +835,9 @@ export function createModel(deps: ModelDeps) {
       { taskId: task.id, month, worstUsd: held, lockWaitMs, ...known },
       (view: ReserveView) => {
         if (view.state !== "running") return "not_running";
+        // The switch again, under the task's row: one turned on while the tokens were counted
+        // stops this send. Nothing is held, so nothing is given back.
+        if (view.holdLevel3 && level >= 3) return "held_back";
         const caps = capsOf(view);
         const over: Over | null =
           caps === null
@@ -817,6 +854,7 @@ export function createModel(deps: ModelDeps) {
       },
     );
     if (reserved.kind === "not_running") return notRunning(reserved.state);
+    if (reserved.kind === "held_back") return heldLevel3();
     if (reserved.kind === "refused") {
       return refused("cap", capReason, reserved.written, capName);
     }
