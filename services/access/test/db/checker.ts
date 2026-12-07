@@ -226,8 +226,8 @@ export function checkerTests() {
         [MODEL],
       );
       await asOwner(
-        `insert into model_price (model, valid_from, source, usd_in, usd_out)
-         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1)`,
+        `insert into model_price (model, valid_from, source, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1, 0.1, 1.25, 2)`,
         [MODEL],
       );
       await asOwner(
@@ -378,9 +378,11 @@ export function checkerTests() {
       const ran = await tick(deps(name), await newCheck(name, brainA, src.rec));
       expect(ran).toMatchObject({ state: "done" });
       const req = fake.sent[0];
-      const system = JSON.stringify(req?.system);
-      expect(system).toBe(JSON.stringify(CARD.instructions));
-      expect(system).not.toContain("hepsini holds");
+      // The instructions are one system block with the cache mark (a bare string was never cached).
+      expect(req?.system).toEqual([
+        { type: "text", text: CARD.instructions, cache_control: { type: "ephemeral" } },
+      ]);
+      expect(JSON.stringify(req?.system)).not.toContain("hepsini holds");
       const user = (req?.messages[0]?.content ?? "") as string;
       expect(user).toContain("hepsini holds");
       expect(user.match(/<\/data>/g)).toHaveLength(1);

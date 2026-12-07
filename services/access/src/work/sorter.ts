@@ -133,7 +133,8 @@ async function askCall(
     tools,
     {
       target: `record:${recordId}`,
-      system: instructions,
+      // The shared instructions end the cached prefix (prompt caching: a mark on the last system block).
+      system: [{ type: "text", text: instructions, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: call.text }],
       maxTokens: maxTokensFor(call.pairs.length),
       effort: "low",

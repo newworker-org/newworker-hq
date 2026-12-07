@@ -338,7 +338,8 @@ export const checker: Handler = async (task, card, tools) => {
         tools,
         {
           target: `record:${recordId}`,
-          system: card.instructions,
+          // The shared instructions end the cached prefix (prompt caching: a mark on the last system block).
+          system: [{ type: "text", text: card.instructions, cache_control: { type: "ephemeral" } }],
           messages: [{ role: "user", content: requestText(view.record, items) }],
           maxTokens: maxTokensFor(items.length),
           effort: EFFORT,

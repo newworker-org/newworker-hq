@@ -301,8 +301,8 @@ export function sorterTests() {
         [MODEL],
       );
       await asOwner(
-        `insert into model_price (model, valid_from, source, usd_in, usd_out)
-         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1)`,
+        `insert into model_price (model, valid_from, source, usd_in, usd_out, usd_cache_read, usd_cache_write, usd_cache_write_1h)
+         values ($1, '2026-11-01', 'https://ornek.example.com/prices', 1, 1, 0.1, 1.25, 2)`,
         [MODEL],
       );
       await asOwner(
