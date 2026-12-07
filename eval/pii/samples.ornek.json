@@ -836,9 +836,15 @@
     "spans": []
   },
   {
-    "note": "Glued twin: a T.C. number glued to a digit",
+    "note": "Glued: a T.C. number glued to a digit before it",
     "text": "Örnek Ayşe TC110000000146ara",
-    "spans": []
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 14,
+        "end": 25
+      }
+    ]
   },
   {
     "note": "Glued twin: a T.C. number with a wrong check, glued",
@@ -853,6 +859,27 @@
   {
     "note": "Glued twin: a card glued to a digit",
     "text": "Örnek Kart74111111111111111son.",
+    "spans": []
+  },
+  {
+    "note": "Glued: a T.C. number glued to a digit after it",
+    "text": "Örnek Ayşe Sıra 1000000014600 tamam.",
+    "spans": [
+      {
+        "kind": "tc_kimlik",
+        "start": 16,
+        "end": 27
+      }
+    ]
+  },
+  {
+    "note": "Glued twin: a run of 12 digits that holds no T.C. number",
+    "text": "Örnek sipariş 123456789012 tamam.",
+    "spans": []
+  },
+  {
+    "note": "Glued twin: a run of 14 digits around a T.C. number stays alone",
+    "text": "Örnek kod 10000000146000 son.",
     "spans": []
   }
 ]

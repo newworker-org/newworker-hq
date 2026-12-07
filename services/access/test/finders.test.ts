@@ -192,11 +192,21 @@ describe("findIdentifiers: values that touch", () => {
     for (const text of [
       "Kod 41111111111111111115 son.",
       "Kod 411111111111111111 son.",
-      "Kod 1000000014600 son.",
+      "Kod 10000000146000 son.",
       `Kod ${"7".repeat(40)} son.`,
     ]) {
       expect(findIdentifiers(text)).toEqual([]);
     }
+  });
+
+  it("finds a T.C. number in a run of 12 or 13 digits by its first or last 11 digits", () => {
+    const found = (text: string) =>
+      findIdentifiers(text).map((s) => [s.kind, text.slice(s.start, s.end)]);
+    expect(found("Sıra 110000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Kod 1000000014600 son.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sıra 1210000000146 tamam.")).toEqual([["tc_kimlik", "10000000146"]]);
+    expect(found("Sipariş 123456789012 tamam.")).toEqual([]);
+    expect(found("Sipariş 1234567890123 tamam.")).toEqual([]);
   });
 
   it("runs again while a pass finds more, and marks the whole text past the last pass", () => {

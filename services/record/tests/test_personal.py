@@ -92,10 +92,17 @@ def test_a_tc_kimlik_with_a_wrong_check_digit_is_refused() -> None:
     assert texts(f"Örnek {wrong} {p0.tckn_spaced(wrong)}") == []
 
 
+def test_a_tc_kimlik_in_a_run_of_12_or_13_digits_is_found_by_its_check() -> None:
+    good = tc()
+    assert texts(f"1{good}") == [("tc_kimlik", good)]
+    assert texts(f"{good}5") == [("tc_kimlik", good)]
+    assert texts(f"12{good}") == [("tc_kimlik", good)]
+
+
 def test_a_tc_kimlik_in_a_longer_run_or_inside_an_iban_is_not_its_own_span() -> None:
     good = tc()
-    assert texts(f"1{good}") == []
-    assert texts(f"{good}5") == []
+    assert texts(f"123{good}") == []
+    assert texts(f"{good}567") == []
     assert texts(f"+{good}") == []
     # An IBAN whose digits hold a valid T.C. shape gives the iban span only.
     inside = iban("TR", "00000" + "0" + good + "00000")

@@ -123,12 +123,31 @@ def _tc_ok(digits: str) -> bool:
     return d[9] == d10 and d[10] == sum(d[:10]) % 10
 
 
+_TC_GLUED = re.compile(r"(?<![0-9+])[0-9]{12,13}(?![0-9])")
+"""A run of exactly 12 or 13 digits: a T.C. number glued to a digit on one side ("Sıra 1" read
+against the T.C. column of a table). Its first 11 and its last 11 digits are each checked; the one
+that passes is marked, and when both pass the whole run is. Longer runs stay alone."""
+
+
+def _tc_at(run: str, start: int) -> bool:
+    return run[start] != "0" and _tc_ok(run[start : start + 11])
+
+
 def _tc_spans(body: str) -> list[Span]:
-    return [
+    found = [
         Span("tc_kimlik", m.start(), m.end())
         for m in _TC.finditer(body)
         if _tc_ok("".join(m.group().split()))
     ]
+    for m in _TC_GLUED.finditer(body):
+        run = m.group()
+        head = _tc_at(run, 0)
+        tail = _tc_at(run, len(run) - 11)
+        if head or tail:
+            start = m.start() + (0 if head else len(run) - 11)
+            end = m.start() + (len(run) if tail else 11)
+            found.append(Span("tc_kimlik", start, end))
+    return sorted(found, key=lambda s: s.start)
 
 
 # --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------

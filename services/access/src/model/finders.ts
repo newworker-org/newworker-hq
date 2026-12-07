@@ -150,6 +150,15 @@ function tcOk(digits: string): boolean {
   return at(9) === (d10 + 10) % 10 && at(10) === sum % 10;
 }
 
+/** A run of exactly 12 or 13 digits: a T.C. number glued to a digit on one side ("Sıra 1" read
+ * against the T.C. column of a table). Its first 11 and its last 11 digits are each checked; the
+ * one that passes is marked, and when both pass the whole run is. Longer runs stay alone. */
+const TC_GLUED = /(?<![0-9+])[0-9]{12,13}(?![0-9])/gu;
+
+function tcAt(run: string, from: number): boolean {
+  return run[from] !== "0" && tcOk(run.slice(from, from + 11));
+}
+
 function tcSpans(body: string): Found[] {
   const found: Found[] = [];
   for (const m of body.matchAll(TC)) {
@@ -157,7 +166,15 @@ function tcSpans(body: string): Found[] {
       found.push({ kind: "tc_kimlik", start: m.index, end: m.index + m[0].length });
     }
   }
-  return found;
+  for (const m of body.matchAll(TC_GLUED)) {
+    const run = m[0];
+    const head = tcAt(run, 0);
+    const tail = tcAt(run, run.length - 11);
+    const start = m.index + (head ? 0 : run.length - 11);
+    const end = m.index + (tail ? run.length : 11);
+    if (head || tail) found.push({ kind: "tc_kimlik", start, end });
+  }
+  return found.sort((a, b) => a.start - b.start);
 }
 
 // --- Phone: trunk 0, +90 or 0090, then 10 national digits starting 2 to 5 --------------------

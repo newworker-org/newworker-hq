@@ -100,10 +100,19 @@ def test_a_long_number_is_not_cut_into_a_value_and_a_leftover() -> None:
     for text in (
         "Kod 41111111111111111115 son.",
         "Kod 411111111111111111 son.",
-        "Kod 1000000014600 son.",
+        "Kod 10000000146000 son.",
         f"Kod {'7' * 40} son.",
     ):
         assert find(text) == []
+
+
+def test_finds_a_tc_number_in_a_run_of_12_or_13_digits_by_its_first_or_last_11() -> None:
+    for text in ("Sıra 110000000146 tamam.", "Kod 1000000014600 son.", "Sıra 1210000000146 tamam."):
+        assert [(s.kind, text[s.start : s.end]) for s in find(text)] == [
+            ("tc_kimlik", "10000000146")
+        ]
+    assert find("Sipariş 123456789012 tamam.") == []
+    assert find("Sipariş 1234567890123 tamam.") == []
 
 
 def test_runs_again_while_a_pass_finds_more_and_marks_the_whole_text_past_the_last() -> None:
