@@ -457,6 +457,10 @@ export function checkerTests() {
       const system = JSON.stringify(fake.sent[0]?.system);
       expect(system).toContain("A statement that states an absence in the world IS a fact");
       expect(system).toContain("vergi borcu bulunmamaktadır");
+      // Review 2, finding 1: the cue is the verb and what it is about; the example that read both ways is gone.
+      expect(system).toContain("Look at the verb and what it is about.");
+      expect(system).toContain("A verb of saying");
+      expect(system).not.toContain("Dosyada imzalı sözleşme bulunmamaktadır.");
       expect(await claim(tax as string)).toMatchObject({
         trust: "checked",
         check_verdict: "holds",
