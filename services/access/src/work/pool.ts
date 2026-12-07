@@ -69,7 +69,9 @@ export async function runPool(deps: LoopDeps, o: PoolOptions): Promise<number> {
     o.say(`task ${end.task}: ${end.state}: ${end.why}`.slice(0, 300));
     if (end.state !== "lost" && end.modelWait !== undefined) {
       if (now() >= coolUntil && o.slots > 1) {
-        o.say(`The model asks to wait (${end.modelWait}): one task at a time for ${Math.round(coolMs / 1000)} s.`);
+        o.say(
+          `The model asks to wait (${end.modelWait}): one task at a time for ${Math.round(coolMs / 1000)} s.`,
+        );
       }
       coolUntil = now() + coolMs;
     }

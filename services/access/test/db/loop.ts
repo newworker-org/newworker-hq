@@ -795,7 +795,13 @@ export function loopTests() {
           expect(readSlots({ HQ_WORK_SLOTS: bad })).toHaveProperty("why");
         }
         const run = (slots: number) =>
-          runPool(deps({}), { slots, mode: "once", stopped: () => false, say: () => {}, idleMs: 1 });
+          runPool(deps({}), {
+            slots,
+            mode: "once",
+            stopped: () => false,
+            say: () => {},
+            idleMs: 1,
+          });
         return Promise.all([
           expect(run(0)).rejects.toThrow(/1 to 8/),
           expect(run(9)).rejects.toThrow(/1 to 8/),
@@ -813,9 +819,13 @@ export function loopTests() {
         const gate = new Promise<void>((r) => {
           open = r;
         });
-        provider.during = () => Promise.race([gate, new Promise<void>((r) => setTimeout(r, 3_000))]);
+        provider.during = () =>
+          Promise.race([gate, new Promise<void>((r) => setTimeout(r, 3_000))]);
         const big: Handler = async (_t, _c, tools) => {
-          const a = await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 1000 });
+          const a = await tools.ask({
+            messages: [{ role: "user", content: "Örnek." }],
+            maxTokens: 1000,
+          });
           if (!a.ok) open();
           return { handover: a.ok ? "Örnek: done." : `no answer: ${a.why}` };
         };
@@ -856,7 +866,8 @@ export function loopTests() {
         await Promise.all([loop(), loop()]);
         expect([...runs.keys()].sort()).toEqual([...ids].sort());
         expect([...runs.values()].every((n) => n === 1)).toBe(true);
-        for (const id of ids) expect(await taskRow(id)).toMatchObject({ state: "done", attempts: 1 });
+        for (const id of ids)
+          expect(await taskRow(id)).toMatchObject({ state: "done", attempts: 1 });
         expect(provider.sent).toHaveLength(12);
         // Each loop ran up to four at once: more than one call was on its way together.
         expect(provider.most).toBeGreaterThan(1);
@@ -893,7 +904,9 @@ export function loopTests() {
           expect(await taskRow(id)).toMatchObject({ state: "done", lease_until: null });
         }
         expect(await taskRow(late)).toMatchObject({ state: "queued", attempts: 0 });
-        expect(await asOwner("select 1 from worker_beat where task_id = any($1::uuid[])", [first])).toEqual([]);
+        expect(
+          await asOwner("select 1 from worker_beat where task_id = any($1::uuid[])", [first]),
+        ).toEqual([]);
         // Not left for another test's loop.
         await asOwner("update task set state = 'stopped' where id = $1", [late]);
       }, 15_000);
@@ -905,7 +918,10 @@ export function loopTests() {
         provider.failFirst = 1;
         provider.waitsMs = 1_000;
         const waitsForModel: Handler = async (_t, _c, tools) => {
-          const a = await tools.ask({ messages: [{ role: "user", content: "Örnek." }], maxTokens: 10 });
+          const a = await tools.ask({
+            messages: [{ role: "user", content: "Örnek." }],
+            maxTokens: 10,
+          });
           if (a.ok) return { handover: "Örnek: done." };
           return { handover: "Örnek: waits.", later: { seconds: 60, wait: "model_down" } };
         };
@@ -932,7 +948,9 @@ export function loopTests() {
           [w],
         );
         expect(waiting[0]?.n).toBe(1);
-        await asOwner("update task set state = 'stopped' where worker = $1 and state = 'queued'", [w]);
+        await asOwner("update task set state = 'stopped' where worker = $1 and state = 'queued'", [
+          w,
+        ]);
       }, 15_000);
 
       it("three at once with a provider that takes 2 s a call is about three times faster than one at a time", async () => {

@@ -21,7 +21,7 @@ import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
-import { runPool, readSlots } from "../work/pool.js";
+import { readSlots, runPool } from "../work/pool.js";
 import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 
