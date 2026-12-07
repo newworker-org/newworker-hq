@@ -53,13 +53,13 @@ function Field({ field }: { field: CardField }) {
   );
 }
 
-const head = "mb-2 text-[11px] font-medium tracking-[0.09em] text-grey-5";
+const head = "mb-2 text-[11px] font-medium text-grey-5";
 /** The headings in capitals, typed so (no case is changed by code). */
 const GROUP_HEAD: Record<CompanyCard["groups"][number]["key"], string> = {
-  who: "KİM",
-  shape: "BİÇİM",
-  what: "NE YAPAR",
-  run: "NASIL ÇALIŞIR",
+  who: "Kim",
+  shape: "Biçim",
+  what: "Ne yapar",
+  run: "Nasıl çalışır",
 };
 
 /** "ÖT" for "Örnek Tekstil": the first letter of the first two words, as typed. */
@@ -135,7 +135,7 @@ function Body({
       )}
       {view === "our" && card.for_us.length > 0 && (
         <section aria-label="Bizim için" className="border-b border-grey-2 px-6 py-4">
-          <h3 className={head}>BİZİM İÇİN</h3>
+          <h3 className={head}>Bizim için</h3>
           {card.for_us.map((item) => (
             <Field key={item.label} field={{ label: item.label, value: item.value, state: null }} />
           ))}

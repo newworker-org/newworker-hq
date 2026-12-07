@@ -80,7 +80,7 @@ function LastDrops({ slug }: { slug: string }) {
   if (list.length === 0) return null;
   return (
     <div className="border-t border-grey-2 px-3 py-3">
-      <p className="lbl pb-2 text-grey-5">SON YÜKLEMELER</p>
+      <p className="lbl pb-2 text-grey-5">Son yüklemeler</p>
       <ul className="grid gap-1.5">
         {list.map((b) => (
           <li key={b.id} className="flex items-baseline justify-between gap-3">
@@ -188,7 +188,7 @@ function Line({
           {at.note}
           {at.retry && (
             <button type="button" className={`${button()} ml-auto`} onClick={retry}>
-              TEKRAR DENE
+              Tekrar dene
             </button>
           )}
         </p>
@@ -253,10 +253,10 @@ export function EklePanel({
         </p>
         <div className="flex gap-2">
           <button type="button" className={button(true)} onClick={() => files.current?.click()}>
-            DOSYA SEÇ
+            Dosya seç
           </button>
           <button type="button" className={button()} onClick={() => folder.current?.click()}>
-            KLASÖR SEÇ
+            Klasör seç
           </button>
           <input
             ref={files}

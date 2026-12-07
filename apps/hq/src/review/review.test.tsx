@@ -313,7 +313,12 @@ describe("the review of a big drop that still runs", () => {
         },
       }),
     );
-    await user.click(await screen.findByRole("button", { name: /Çelişki: Örnek Fiyat Listesi A/ }));
+    const head = await screen.findByRole("button", { name: /Çelişki: Örnek Fiyat Listesi A/ });
+    await user.click(head);
+    // A pinned group has its own height in the list: its panel is in the flow, not over the next row.
+    const panel = document.getElementById(head.getAttribute("aria-controls") ?? "") as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.className).not.toContain("absolute");
     const before = calls.filter((c) => c.call === BATCH_CALL).length;
     await user.click(await screen.findByRole("button", { name: "Yenisi geçsin" }));
     await waitFor(() =>
@@ -343,9 +348,14 @@ describe("the review of a big drop that still runs", () => {
         ],
       }),
     );
-    await user.click(
-      await screen.findByRole("button", { name: new RegExp(SORTER_TITLES.low_confidence) }),
-    );
+    const head = await screen.findByRole("button", {
+      name: new RegExp(SORTER_TITLES.low_confidence),
+    });
+    await user.click(head);
+    // A pinned single item has its own height in the list too: its panel is in the flow.
+    const panel = document.getElementById(head.getAttribute("aria-controls") ?? "") as HTMLElement;
+    expect(panel).toBeTruthy();
+    expect(panel.className).not.toContain("absolute");
     await user.click(await screen.findByRole("button", { name: "Onayla" }));
     await waitFor(() =>
       expect(calls.some((c) => c.call === `POST /api/queue/${one.id}/decide`)).toBe(true),

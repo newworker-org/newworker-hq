@@ -1,6 +1,6 @@
 // Under the answer (preview "Cevap"): a dot per document and "N kaynak, M belge", which opens the
 // list of all sources; then the actions. The API has no depth and no Düzelt write call, so only
-// what works today is drawn: Kopyala, Sakla, and "…" with İşaretle and Ayrıntılar (call).
+// what works today is drawn: Kopyala, and "…" with İşaretle, Sakla and Ayrıntılar (SW5, M14).
 
 import { Menu } from "@base-ui/react/menu";
 import { useState } from "react";
@@ -78,7 +78,7 @@ export function Sources({ answer, open }: { answer: Answer; open: (n: number) =>
 const act =
   "group relative flex min-h-7 cursor-pointer items-center gap-[7px] px-2.5 py-1.5 text-[13px] text-grey-6 hover:bg-grey-2 hover:text-paper max-[640px]:min-h-11 max-[640px]:min-w-11 max-[640px]:justify-center";
 
-/** Kopyala, Sakla and "…" (İşaretle, Ayrıntılar). The "…" menu is the flag menu `w` opens. */
+/** Kopyala and "…" (İşaretle, Sakla, Ayrıntılar). The "…" menu is the flag menu `w` opens. */
 export function Actions({
   turn,
   moreOpen,
@@ -111,29 +111,13 @@ export function Actions({
         <span>{copied ? "Kopyalandı" : "Kopyala"}</span>
         <Tip name="Kopyala" keys="c" align="left" above />
       </button>
-      {canKeep && (
-        <button
-          type="button"
-          aria-label="Sakla"
-          aria-pressed={kept}
-          onClick={(event) => {
-            event.stopPropagation();
-            ask.keep(answer.id);
-          }}
-          className={`${act} ${kept ? "text-paper" : ""}`}
-        >
-          <Icon name="keep" size={14} filled={kept} />
-          <span>Sakla</span>
-          <Tip name="Sakla" keys="k" align="left" above />
-        </button>
-      )}
       <Menu.Root
         open={moreOpen}
         onOpenChange={(next) => {
           setMoreOpen(next);
         }}
       >
-        <Menu.Trigger aria-label="Daha fazla" className={`${act} tracking-[0.1em]`}>
+        <Menu.Trigger aria-label="Daha fazla" className={act}>
           <span aria-hidden="true">…</span>
           <Tip name="Daha fazla" align="left" above />
         </Menu.Trigger>
@@ -165,6 +149,17 @@ export function Actions({
                 </>
               )}
               <div className="my-1.5 border-t border-grey-3" />
+              {canKeep && (
+                // Sakla is not one of the three actions under an answer (design/README.md, section 5):
+                // it lives here, with its key `k` (SW5, M14).
+                <Menu.Item
+                  onClick={() => ask.keep(answer.id)}
+                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"
+                >
+                  <Icon name="keep" size={14} filled={kept} />
+                  {kept ? "Saklamayı bırak" : "Sakla"}
+                </Menu.Item>
+              )}
               <Menu.Item
                 onClick={() => panel.open("details", { about: answer.id })}
                 className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-[14px] -outline-offset-2 data-[highlighted]:bg-grey-3"

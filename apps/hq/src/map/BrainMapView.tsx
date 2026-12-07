@@ -362,13 +362,17 @@ export function BrainMapView({ map: whole, view, end }: Props) {
                 setOpen(i);
                 setFilter(i);
               }}
-              className={`group w-full cursor-pointer truncate border-t-[3px] pt-2 text-left text-num text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
+              className={`group flex h-6 w-full cursor-pointer flex-wrap items-baseline overflow-hidden border-t-[3px] pt-2 text-left text-num leading-4 text-grey-5 transition-colors data-[dim]:border-grey-3 ${pick(AREA_BORDER, a.colour)}`}
             >
-              <b className="num mr-1.5 font-medium text-paper in-data-[dim]:text-grey-5">
+              {/* Whole or absent (M7): an empty first item holds the shown line, so a figure with no
+                  room wraps away to the hidden second line instead of standing there cut. */}
+              <span aria-hidden="true" data-room="" className="h-4 w-0" />
+              <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">
                 <span className="group-hover:hidden">{fmt(n)}</span>
                 <span className="hidden group-hover:inline">%{Math.round((n / total) * 100)}</span>
               </b>
-              <span className="max-[700px]:hidden">{a.name}</span>
+              {/* Whole or absent (M7): a name with no room wraps to a second line the bar does not show. */}
+              <span className="whitespace-nowrap max-[700px]:hidden">{a.name}</span>
             </button>
           </li>
         ))}
@@ -376,15 +380,16 @@ export function BrainMapView({ map: whole, view, end }: Props) {
           <li
             title="Boşluklar haritada içi boş halkalar."
             data-dim={focus >= 0 ? "" : undefined}
-            className={`group min-w-0 basis-0 truncate border-t-[3px] border-dashed border-grey-4 pt-2 text-num text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 6)}`}
+            className={`group flex h-6 min-w-0 basis-0 flex-wrap items-baseline overflow-hidden border-t-[3px] border-dashed border-grey-4 pt-2 text-num leading-4 text-grey-5 data-[dim]:border-grey-3 grow-${Math.max(Math.round((holes / total) * 100), 6)}`}
           >
-            <b className="num mr-1.5 font-medium text-paper in-data-[dim]:text-grey-5">
+            <span aria-hidden="true" data-room="" className="h-4 w-0" />
+            <b className="num mr-1.5 whitespace-nowrap font-medium text-paper in-data-[dim]:text-grey-5">
               <span className="group-hover:hidden">{fmt(holes)}</span>
               <span className="hidden group-hover:inline">
                 %{Math.round((holes / total) * 100)}
               </span>
             </b>
-            <span className="max-[700px]:hidden">Boşluk</span>
+            <span className="whitespace-nowrap max-[700px]:hidden">Boşluk</span>
           </li>
         )}
       </ul>
@@ -478,14 +483,12 @@ function DotCard({
             "Bu yer henüz boş."
           ) : thing && thing.claims > 0 ? (
             <>
-              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi tutuyor
+              <b className="num font-medium text-paper">{fmt(thing.claims)}</b> bilgi
               {thing.holes > 0 ? (
                 <>
-                  , <b className="num font-medium text-paper">{fmt(thing.holes)}</b> boşluk.
+                  , <b className="num font-medium text-paper">{fmt(thing.holes)}</b> boşluk
                 </>
-              ) : (
-                "."
-              )}
+              ) : null}
             </>
           ) : thing && thing.holes > 0 ? (
             <>

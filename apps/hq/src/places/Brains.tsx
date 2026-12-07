@@ -11,11 +11,11 @@ import { Empty, Unready } from "../ui/states.js";
 import { NewBrain } from "./NewBrain.js";
 
 const GROUPS = [
-  { state: "ours", label: "BİZİM BEYNİMİZ" },
-  { state: "customer", label: "MÜŞTERİLER" },
-  { state: "prospect", label: "ADAYLAR" },
-  { state: "target", label: "HEDEFLER" },
-  { state: "sector", label: "SEKTÖR BEYİNLERİ" },
+  { state: "ours", label: "Bizim Beynimiz" },
+  { state: "customer", label: "Müşteriler" },
+  { state: "prospect", label: "Adaylar" },
+  { state: "target", label: "Hedefler" },
+  { state: "sector", label: "Sektör Beyinleri" },
 ] as const;
 
 const tr = (n: number) => n.toLocaleString("tr-TR");
@@ -95,7 +95,7 @@ function Table({ brains }: { brains: readonly BrainCard[] }) {
         <thead className="max-desk:sr-only">
           <tr>
             <td />
-            {["BEYİN", "SEKTÖR", "BİLGİ", "BOŞLUK", "SONRAKİ GÖRÜŞME"].map((name) => (
+            {["Beyin", "Sektör", "Bilgi", "Boşluk", "Sonraki görüşme"].map((name) => (
               <th key={name} scope="col" className={head}>
                 {name}
               </th>

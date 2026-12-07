@@ -11,8 +11,8 @@ import { button } from "../ui/bits.js";
 import { NotSaved } from "../ui/states.js";
 
 const KINDS = [
-  { value: "company", label: "ŞİRKET" },
-  { value: "sector", label: "SEKTÖR BEYNİ" },
+  { value: "company", label: "Şirket" },
+  { value: "sector", label: "Sektör Beyni" },
 ] as const;
 
 const field = "grid gap-2 border-b border-grey-2 px-pad py-3";
@@ -101,7 +101,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
         else if (!sending.current) close();
       }}
     >
-      <Dialog.Trigger className={button(true)}>YENİ BEYİN</Dialog.Trigger>
+      <Dialog.Trigger className={button(true)}>Yeni Beyin</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-10 bg-night/60" />
         <Dialog.Popup
@@ -110,7 +110,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
         >
           <form onSubmit={submit} autoComplete="off" noValidate>
             <div className="flex h-row items-center justify-between border-b border-grey-2 pl-pad">
-              <Dialog.Title className="lbl text-grey-6">YENİ BEYİN</Dialog.Title>
+              <Dialog.Title className="lbl text-grey-6">Yeni Beyin</Dialog.Title>
               <Dialog.Close
                 aria-label="Kapat"
                 className="grid h-[29px] w-row cursor-pointer place-items-center border-l border-grey-2 text-grey-6 -outline-offset-2 hover:bg-grey-2"
@@ -122,7 +122,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
             </div>
             <div className={field}>
               <label htmlFor={`${id}name`} className="lbl text-grey-6">
-                AD
+                Ad
               </label>
               <input
                 ref={nameBox}
@@ -165,7 +165,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
             </fieldset>
             <div className={field}>
               <label htmlFor={`${id}sector`} className="lbl text-grey-6">
-                SEKTÖR
+                Sektör
               </label>
               <input
                 id={`${id}sector`}
@@ -182,7 +182,7 @@ export function NewBrain({ startOpen = false }: { startOpen?: boolean }) {
               {code !== null && code !== "not_signed_in" && !made && <NotSaved />}
               {made ? (
                 <Link to="/brains" className={`${button()} justify-self-start`} onClick={close}>
-                  BEYİNLER
+                  Beyinler
                 </Link>
               ) : (
                 // Not "disabled": that would drop the focus out of the dialog.

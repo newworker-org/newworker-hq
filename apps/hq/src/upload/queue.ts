@@ -967,7 +967,7 @@ export function createUploadStore(options: Options = {}) {
     else if (code === "storage_full") stop({ phase: "refused", why: "full" });
     else if (code === "bad_request") stop({ phase: "refused", why: "not_taken" });
     else {
-      // The file stays in the queue, so TEKRAR DENE can send it again (its parts go on from where they are).
+      // The file stays in the queue, so Tekrar dene can send it again (its parts go on from where they are).
       if (rt) rt.stage = "idle";
       patch(key, { phase: "failed", code, finishing: false });
     }
