@@ -528,9 +528,15 @@ describe("POST /api/brains/:slug/privacy", () => {
     expect(await auditOf(b.id)).toEqual([]);
   });
 
-  it("a Brain that is not there is 404", async () => {
+  it("a Brain that is not there is 404, and so is a slug that is not a slug", async () => {
+    // There is no rule yet for a Brain a signed-in person may not see (every signed-in person sees every Brain), so
+    // "one the person may not see" cannot be tested apart from "one that is not there".
     const r = await post("ornek-yok-boyle-bir-beyin", { hold_level3: true });
     expect(r.status).toBe(404);
+    expect(apiError.parse(r.json).error).toBe("not_found");
+    const bad = await post("ORNEK_Yok", { hold_level3: true });
+    expect(bad.status).toBe(404);
+    expect(apiError.parse(bad.json).error).toBe("not_found");
   });
 
   it("a write from another site is 403 cross_site and nothing changes", async () => {

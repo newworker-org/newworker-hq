@@ -1,7 +1,7 @@
 // POST /api/brains/:slug/privacy (api.md, "Personal data and the model"): the Brain's switch that
 // holds level 3 text back from models. The shapes are in packages/contracts (api.ts).
 
-import { privacyBody, privacyReply } from "@hq/contracts";
+import { privacyBody, privacyReply, slug as slugShape } from "@hq/contracts";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { SignedIn } from "../auth/sign-in.js";
@@ -16,6 +16,10 @@ export function privacyRoutes(_platform: Platform, data: Data) {
   });
 
   api.post("/brains/:slug/privacy", small, async (c) => {
+    // A slug that is not a slug names no Brain, as on every other /brains/:slug route.
+    if (!slugShape.safeParse(c.req.param("slug")).success) {
+      return c.json({ error: "not_found" }, 404);
+    }
     const body = privacyBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json({ error: "bad_request" }, 400);
     const done = await data.setHoldLevel3(
