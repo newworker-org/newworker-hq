@@ -36,7 +36,12 @@ const server = {
   release: [] as (() => void)[],
   answer: (_name: string): [number, unknown] => [201, null],
   lines: new Map<string, Line[]>(),
-  polls: 0,
+  /**
+   * The queue's asks for a drop's lines (GET files?batch=), by drop. Only these: the panel's storage read also
+   * goes by GET, and its query asks again on a timer of its own (1 s, 2 s, 4 s) when the reply does not parse,
+   * so a count of every GET took one more "poll" whenever a slow run reached that second.
+   */
+  polls: new Map<string, number>(),
   // the drop's calls
   batches: [] as { batch_id: string; files?: number; bytes?: number }[],
   seenCalls: [] as string[][],
@@ -120,7 +125,7 @@ beforeEach(() => {
     peak: 0,
     hold: false,
     release: [],
-    polls: 0,
+    polls: new Map(),
     lines: new Map(),
     batches: [],
     seenCalls: [],
@@ -304,7 +309,9 @@ beforeEach(() => {
         });
       }
       const batch = url.searchParams.get("batch") ?? "";
-      server.polls += 1;
+      if (method === "GET" && tail === "/files" && batch !== "") {
+        server.polls.set(batch, (server.polls.get(batch) ?? 0) + 1);
+      }
       const lines = server.lines.get(batch) ?? [];
       return json(200, { files: lines });
     }),
@@ -408,9 +415,10 @@ describe("the Ekle panel", () => {
 
     // All at rest: the asking stops.
     await new Promise((r) => setTimeout(r, 80));
-    const after = server.polls;
+    const after = server.polls.get(batch) ?? 0;
+    expect(after).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 120));
-    expect(server.polls).toBe(after);
+    expect(server.polls.get(batch) ?? 0).toBe(after);
   });
 
   it("with nobody on the Brain the file waits: Sırada and why, and nothing blinks", async () => {
@@ -485,7 +493,8 @@ describe("the Ekle panel", () => {
     mount();
     await pick(user, "Dosya seç", file("Örnek belirsiz.docx"));
     await waitFor(() => expect(server.uploads).toHaveLength(1));
-    server.lines.set(server.uploads[0]?.batch ?? "", [
+    const batch = server.uploads[0]?.batch ?? "";
+    server.lines.set(batch, [
       {
         id: "00000000-0000-4000-8000-000000000001",
         name: "Örnek belirsiz.docx",
@@ -499,9 +508,10 @@ describe("the Ekle panel", () => {
     // Ayrıldı is the step that waits for the person: two done, none moving.
     expect(stepsOf("Örnek belirsiz.docx")).toEqual(["done", "done", "next", "next"]);
     await new Promise((r) => setTimeout(r, 80));
-    const after = server.polls;
+    const after = server.polls.get(batch) ?? 0;
+    expect(after).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 100));
-    expect(server.polls).toBe(after);
+    expect(server.polls.get(batch) ?? 0).toBe(after);
   });
 
   it("says plainly when a file was seen before, and when one is refused", async () => {
