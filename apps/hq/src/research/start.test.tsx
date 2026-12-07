@@ -173,6 +173,17 @@ describe("the body", () => {
     expect(sent(calls, RESEARCH)).toHaveLength(1);
   });
 
+  it("neither checks nor sends the card's own address when it is left as it is", async () => {
+    const stored = "http://ornek.com.tr:8080/?a=1";
+    const { user, calls } = window_(ok, here, holding(card([["Web sitesi", stored, "found"]])));
+    await waitFor(() =>
+      expect((screen.getByLabelText(/WEB ADRESİ/) as HTMLInputElement).value).toBe(stored),
+    );
+    await press(user);
+    await waitFor(() => expect(sent(calls, RESEARCH)).toEqual([{ depth: "standard" }]));
+    expect(screen.queryByText("Geçerli bir web adresi yazın.")).toBeNull();
+  });
+
   it("draws no Alan ekle at eight rows", async () => {
     const { user } = window_(ok, here);
     for (let i = 0; i < 8; i++) {

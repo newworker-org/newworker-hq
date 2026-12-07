@@ -125,7 +125,8 @@ function Form({
     const next: Wrong = { rows: new Map() };
     const typed = name.trim();
     if (!target && !typed) next.name = words.noName;
-    const where = webAddress(address);
+    // The card's own address, untouched, is neither checked nor sent: it may predate the check.
+    const where = !touched.current && address === known ? known : webAddress(address);
     if (where === null) next.address = words.badAddress;
     const used = new Set<string>(where ? [fold(WEB_LABEL)] : []);
     const kept: { label: string; value: string }[] = [];
