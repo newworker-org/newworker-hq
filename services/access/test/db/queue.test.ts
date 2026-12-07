@@ -1514,8 +1514,7 @@ describe("a pair of facts is one decision on every path", () => {
       ok(await decide(t.a, { decision }));
       expect(await itemOf(t.bb)).toMatchObject({ state: "dismissed", decision: "superseded" });
       expect(await openOn([t.x, t.y])).toBe(0);
-      const want =
-        decision === "take_new" ? [t.y] : decision === "keep_old" ? [t.x] : [t.x, t.y];
+      const want = decision === "take_new" ? [t.y] : decision === "keep_old" ? [t.x] : [t.x, t.y];
       expect(await liveOf([t.x, t.y])).toEqual(want);
       // The twin can no longer undo it.
       expect((await decide(t.bb, { decision: "keep_old" })).status).toBe(409);
@@ -1564,7 +1563,8 @@ describe("a pair of facts is one decision on every path", () => {
         const own = await claim(f.b.id, mid);
         const nw = await claim(f.b.id, f.newer, { state: "live", trust: "checked" });
         const old = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
-        const gg = path === "group" ? await groupOf(f.b.id, mid.rec, (await record(f.b.id)).rec) : null;
+        const gg =
+          path === "group" ? await groupOf(f.b.id, mid.rec, (await record(f.b.id)).rec) : null;
         const it1 = await item(f.b.id, {
           kind: "clash",
           claim: own,
@@ -1617,7 +1617,11 @@ describe("a pair of facts is one decision on every path", () => {
       // Written the wrong way round: the item's own fact is the person's, from the older file, and only waits.
       const x = await claim(f.b.id, f.older, { by: me });
       const y = await claim(f.b.id, f.newer, { state: "live", trust: "checked" });
-      const single = await item(f.b.id, { kind: "clash", claim: x, payload: { other_claim_ids: [y] } });
+      const single = await item(f.b.id, {
+        kind: "clash",
+        claim: x,
+        payload: { other_claim_ids: [y] },
+      });
       const r = await decide(single, { decision });
       expect(r.status, JSON.stringify(r.json)).toBe(403);
       expect(err(r.json)).toBe("not_allowed");
@@ -1659,8 +1663,18 @@ describe("a pair of facts is one decision on every path", () => {
       const own2 = await claim(f.b.id, same);
       const other2 = await claim(f.b.id, f.older, { state: "live", trust: "checked" });
       const g = path === "group" ? await groupOf(f.b.id, f.older.rec, same.rec) : null;
-      const i1 = await item(f.b.id, { kind: "clash", claim: own, group: g, payload: { other_claim_ids: [typed] } });
-      const i2 = await item(f.b.id, { kind: "clash", claim: own2, group: g, payload: { other_claim_ids: [other2] } });
+      const i1 = await item(f.b.id, {
+        kind: "clash",
+        claim: own,
+        group: g,
+        payload: { other_claim_ids: [typed] },
+      });
+      const i2 = await item(f.b.id, {
+        kind: "clash",
+        claim: own2,
+        group: g,
+        payload: { other_claim_ids: [other2] },
+      });
       if (g === null) {
         ok(await decide(i1, { decision: "take_new" }));
         ok(await decide(i2, { decision: "take_new" }));

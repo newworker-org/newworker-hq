@@ -338,7 +338,12 @@ describe("a lone clash written the wrong way round", () => {
 });
 
 describe("newestOf: the service's rule for which fact is new", () => {
-  const days: Record<string, string | null> = { a: "2025-01-10", b: "2026-03-02", c: "2025-06-01", d: null };
+  const days: Record<string, string | null> = {
+    a: "2025-01-10",
+    b: "2026-03-02",
+    c: "2025-06-01",
+    d: null,
+  };
   const dayOf = (id: string) => days[id] ?? null;
   it("the newest file among the own fact and all its older facts is new; the rest are old", () => {
     expect(newestOf("a", ["c", "b"], dayOf)).toEqual({ newId: "b", olderIds: ["a", "c"] });

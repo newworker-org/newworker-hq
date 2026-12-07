@@ -438,10 +438,10 @@ async function orient(
 /** Locks facts of one Brain in the order of their ids. */
 async function lockFacts(tx: Tx, brainId: string, ids: string[]): Promise<void> {
   await inBrain(tx, brainId, () =>
-    tx.query("select id from claim where brain_id = $1 and id = any($2::uuid[]) order by id for update", [
-      brainId,
-      ids,
-    ]),
+    tx.query(
+      "select id from claim where brain_id = $1 and id = any($2::uuid[]) order by id for update",
+      [brainId, ids],
+    ),
   );
 }
 
