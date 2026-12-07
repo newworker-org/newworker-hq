@@ -4,15 +4,17 @@
 // file (this request) wrong?
 //   - No: the provider is down or overloaded, a rate limit or the provider's spend limit, no credit left, a key that
 //     was refused, a model name the provider does not know or a setting of ours in config/ it refuses, a lost
-//     connection, a timeout (also a body that did not arrive in time), our own month lock busy, the level 3 hold. Asking again later can work: the task waits, with a wait note, and the loop takes it again,
-//     at most once an hour, for as long as it takes. The reason is the nearest existing code ("model_down",
-//     "timeout", "held_back", "cap").
+//     connection, a timeout (also a body that did not arrive in time), our own month lock busy, the level 3 hold.
+//     Asking again later can work: the task waits, with a wait note, and the loop takes it again, at most once an
+//     hour, for as long as it takes. The reason is the nearest existing code ("model_down", "timeout", "held_back",
+//     "cap").
 //   - Yes: the request's own content was refused (too large after our own splitting, not valid, unprocessable), or
 //     the reply is never in the form after the tries the card allows, or the model refused it. The same request
 //     fails again: the task ends failed with that reason, so it shows in Sorunlar and its file is a problem.
-//   - Not known: an error with no status that is not a lost connection or a timeout (a fault in our own code, say),
-//     or a status the provider's documents do not list. It is tried at most UNKNOWN_TRIES times, with the same
-//     back-off, and then the task ends failed with "other" and the error's class name.
+//   - Not known: an error with no status that is not a lost connection or a timeout (a fault in our own code, say,
+//     also one in our own fetch wrapper under a connection error), or a status the provider's documents do not
+//     list. It is tried at most UNKNOWN_TRIES times, with the same back-off, and then the task ends failed with
+//     "other" and the error's class name.
 //
 // The rows of FAILURE_TABLE follow the provider's documented error shapes: the Anthropic SDK's error classes
 // (the SDK that src/model/anthropic.ts loads, version 1.11.0: src/core/error.ts and the error codes in
