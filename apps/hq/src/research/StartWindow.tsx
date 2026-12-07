@@ -423,6 +423,12 @@ export function StartWindow({
   );
 }
 
+/**
+ * What a new company's Brain page says once when it opens: the start was pressed on Beyinler, which
+ * is left at once, so its own live note is never heard. Keyed by slug, taken on first read.
+ */
+const toSay = new Map<string, string>();
+
 /** "YENİ ARAŞTIRMA" on Beyinler: a new company. `startOpen` is the address /brains?arastir=1. */
 export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
   const [open, setOpen] = useState(startOpen);
@@ -450,6 +456,7 @@ export function NewResearch({ startOpen = false }: { startOpen?: boolean }) {
         onClose={close}
         onStarted={(done) => {
           setSaid(words.started(done.word, done.questions));
+          toSay.set(done.slug, words.started(done.word, done.questions));
           setOpen(false);
           void navigate({ to: "/brains/$slug", params: { slug: done.slug } });
         }}
@@ -463,6 +470,13 @@ export function BrainResearch({ brain }: { brain: { slug: string; name: string }
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState("");
   useVerb("send-agent", () => setOpen(true));
+  // Set after the note is drawn, so a reader of the live region hears it.
+  useEffect(() => {
+    const text = toSay.get(brain.slug);
+    if (text === undefined) return;
+    toSay.delete(brain.slug);
+    setSaid(text);
+  }, [brain.slug]);
   return (
     <>
       <button type="button" className={button()} onClick={() => setOpen(true)}>
