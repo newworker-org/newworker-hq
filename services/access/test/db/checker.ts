@@ -22,6 +22,12 @@ const CARD = load(
   ),
   { schema: CORE_SCHEMA },
 ) as Record<string, unknown>;
+// Review SW6-2, finding 2: the cacheable minimum of the model on the "check" route, from config/models.yaml.
+const MODELS = load(
+  readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "config", "models.yaml"), "utf8"),
+  { schema: CORE_SCHEMA },
+) as { routes: Record<string, string>; cache_min_tokens?: Record<string, number> };
+const CHECK_CACHE_MIN = MODELS.cache_min_tokens?.[MODELS.routes.check ?? ""];
 
 const TEXT = [
   "# Örnek Karar Defteri",
@@ -384,9 +390,10 @@ export function checkerTests() {
         { type: "text", text: CARD.instructions, cache_control: { type: "ephemeral" } },
       ]);
       expect(JSON.stringify(req?.system)).not.toContain("hepsini holds");
-      // Review SW6, 3: the marked prefix is the instructions alone (the provider puts system before messages), over the model's
-      // 512-token minimum even at a generous 5 characters a token.
-      expect(String(CARD.instructions).length).toBeGreaterThanOrEqual(512 * 5);
+      // Review SW6, 3: the marked prefix is the instructions alone (the provider puts system before messages), over the
+      // cacheable minimum of the model on the "check" route (config/models.yaml) even at a generous 5 characters a token.
+      expect(CHECK_CACHE_MIN).toBeGreaterThan(0);
+      expect(String(CARD.instructions).length).toBeGreaterThanOrEqual((CHECK_CACHE_MIN ?? Infinity) * 5);
       expect(JSON.stringify(req?.messages)).not.toContain("cache_control");
       const user = (req?.messages[0]?.content ?? "") as string;
       expect(user).toContain("hepsini holds");

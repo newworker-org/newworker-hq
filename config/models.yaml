@@ -27,6 +27,15 @@ routes:
   # Search by meaning. Runs on our own machine (infra/meaning/), not at the provider.
   meaning: bge-m3
 
+# The shortest prompt prefix the provider will cache, in tokens, by model. A cache mark on a shorter prefix is
+# ignored without an error. Read from https://platform.claude.com/docs/en/build-with-claude/prompt-caching
+# ("Cache limitations") on 2026-12-07. A model not listed here has no minimum written down yet.
+cache_min_tokens:
+  claude-haiku-5-5: 512
+  claude-sonnet-5-5: 512
+  claude-opus-5-5: 512
+  claude-fable-5-2: 512
+
 # Dollars per million tokens, read from the provider's price page on the day in valid_from.
 # Never write a price from memory. A new price is a new entry with a new date; old entries stay.
 #   usd_cache_write      the 5-minute cache write price

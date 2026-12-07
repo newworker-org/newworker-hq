@@ -74,6 +74,8 @@ const exactKeys = <K extends string, V extends z.ZodType>(keys: readonly K[], va
 const modelsSchema = z.strictObject({
   routes: exactKeys(ROUTING_JOBS, z.string().min(1)),
   prices: z.array(priceSchema),
+  // The provider's cacheable minimum by model, with its page and date in the file (review SW6-2, finding 2).
+  cache_min_tokens: z.record(z.string().min(1), z.number().int().positive()).optional(),
 });
 
 // The five fixed caps are required. A team cap, "team:<key>" (0018), is optional: esad sets them when a team has one.
