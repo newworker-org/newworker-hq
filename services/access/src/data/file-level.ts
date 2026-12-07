@@ -3,7 +3,9 @@
 // one call need, and writes the level. Every statement names the Brain (inBrain), so the seal decides row by row.
 // SQL takes parameters only.
 //
-// Only an upload nobody has sorted is ever read or written here: origin 'upload', sorted_by null, not removed.
+// Only an upload nobody has sorted is ever read or written here: origin 'upload', sorted_by null, not removed, and
+// read to the end (state parsed, read or sorted). A file still being read (received, a long file mid-parts) holds
+// only some of its passages, so it is not asked and not written, whatever starts a task on it.
 // A level a person set (sorted_by 'hand') is never touched. The write sets sensitivity and sorted_by in one
 // statement (check record_unsorted_is_personal), and writes no passage or claim level: the triggers
 // record_level_changed, passage_inherit and claim_level move them, and a passage with personal data stays at 3.
@@ -65,6 +67,7 @@ export async function readForLevel(
                     or (r.meta ? 'cut' and r.meta -> 'cut' <> '[]'::jsonb), false) as unread
          from record r join brain b on b.id = r.brain_id
         where r.brain_id = $1 and r.id = $2 and r.origin = 'upload'
+          and r.state in ('parsed', 'read', 'sorted')
           and r.sorted_by is null and r.removed_at is null`,
       [brainId, recordId, cutAfter],
     );
@@ -124,6 +127,7 @@ export async function writeLevel(
     const rows = await tx.query<{ id: string }>(
       `update record set sensitivity = $3, sorted_by = $4, sort_conf = $5
         where brain_id = $1 and id = $2 and origin = 'upload' and sorted_by is null and removed_at is null
+          and state in ('parsed', 'read', 'sorted')
        returning id::text`,
       [brainId, recordId, level, by, conf],
     );

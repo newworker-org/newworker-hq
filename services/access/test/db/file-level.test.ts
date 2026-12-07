@@ -376,6 +376,31 @@ describe("a dropped file's level (SL1a)", () => {
     expect(await recordOf(done.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
   });
 
+  it("a file still being read is neither asked nor written: it stays 3 and unsorted", async () => {
+    // A long file mid-parts (received) already holds the passages of its finished parts; the rest come later.
+    const brain = await newBrain();
+    const max = config.fileLevel.firstChars;
+    for (const state of ["received", "needs_ocr", "failed"]) {
+      const f = await newFile(brain, [{ body: "Örnek ilk bölüm. [level 2 0.95]" }], { state });
+      expect(
+        await data.fileLevel.read(brain, f.rec, max, config.fileLevel.cutAfter),
+        state,
+      ).toBeNull();
+      expect(await data.fileLevel.write(brain, f.rec, 2, "model", 0.95), state).toBe(false);
+      const { id } = await run(brain, f.rec);
+      expect(levelCalls()).toEqual([]);
+      expect(await recordOf(f.rec)).toEqual({ sensitivity: 3, sorted_by: null, sort_conf: null });
+      expect(await levelSteps(id)).toEqual([]);
+    }
+    // Read to the end: parsed is asked.
+    const parsed = await newFile(brain, [{ body: "Örnek ilk bölüm. [level 2 0.95]" }], {
+      state: "parsed",
+    });
+    await run(brain, parsed.rec);
+    expect(levelCalls()).toHaveLength(1);
+    expect(await recordOf(parsed.rec)).toMatchObject({ sensitivity: 2, sorted_by: "model" });
+  });
+
   it("a file written lower never carries a passage with personal data down", async () => {
     // The database's own backstop, under the rule: a write of 2 leaves the marked passage and a person's fact at 3.
     const brain = await newBrain();
