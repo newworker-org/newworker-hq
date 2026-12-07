@@ -433,6 +433,30 @@ describe("twice", () => {
   }, 30_000);
 });
 
+describe("tries that write nothing", () => {
+  it("23 tries that end done without writing give their k back: the next ask still queues a new try", async () => {
+    const b = await newBrain();
+    const at = { scope: "brain" as const, key: "" };
+    const input = { ...at, edition: 1, trigger: "ask" as const, askedBy: null, tries: 3 };
+    for (let i = 0; i < 23; i++) {
+      const made = await data.reports.queue(b, input);
+      expect(made.created).toBe(true);
+      const out = await run(made.taskId);
+      expect(out.state).toBe("done");
+    }
+    const ended = await tasksOf(b);
+    expect(ended).toHaveLength(23);
+    expect(ended.every((t) => t.handover === "nothing to write yet" && t.dedupe === null)).toBe(
+      true,
+    );
+    const again = await data.reports.queue(b, input);
+    expect(again.created).toBe(true);
+    expect((await tasksOf(b)).find((t) => t.id === again.taskId)?.dedupe).toBe(
+      reportDedupe(b, at, 1, 1),
+    );
+  }, 60_000);
+});
+
 describe("the round", () => {
   const round = async (log: string[] = []) => {
     clock.move(config.roundSeconds * 1000 + 1000);
@@ -470,6 +494,15 @@ describe("the round", () => {
     await round();
     expect((await tasksOf(small)).filter((t) => t.trigger === "schedule")).toHaveLength(2);
   }, 60_000);
+
+  it("a held Brain whose live facts are all level 3 gets no first edition: the round counts what the writer can read", async () => {
+    const b = await newBrain({ hold: true });
+    for (let i = 0; i < config.firstAt + 5; i++) await newFact(b, { sensitivity: 3 });
+    expect(Number((await live(b))[0]?.n)).toBeGreaterThanOrEqual(config.firstAt);
+    await round();
+    await round();
+    expect(await tasksOf(b)).toHaveLength(0);
+  }, 30_000);
 
   it("an archived Brain and a group with no edition get nothing", async () => {
     const b = await newBrain();

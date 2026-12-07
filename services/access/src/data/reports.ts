@@ -809,6 +809,17 @@ export async function roundScopes(
   };
 }
 
+/**
+ * A reporter try that ended done without writing gives its `k` back: its dedupe is cleared, so the edition's tries are
+ * never used up by tries that never failed (the scope gone, an edition written meanwhile, nothing to write yet).
+ */
+export async function releaseTry(tx: Tx, brainId: string, taskId: string): Promise<void> {
+  await tx.query(
+    "update task set dedupe = null where id = $1::uuid and brain_id = $2 and worker = $3 and state <> 'failed'",
+    [taskId, brainId, REPORTER],
+  );
+}
+
 /** Whether any task already holds the dedupe (the first try of an edition: the round never tries a number twice). */
 export async function dedupeTaken(tx: Tx, dedupe: string): Promise<boolean> {
   const rows = await tx.query<{ ok: boolean }>(

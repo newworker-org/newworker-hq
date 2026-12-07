@@ -57,15 +57,21 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
     const at: ScopeKey = { scope: scope as ReportScope, key };
     const target = `report:${at.scope}:${at.key === "" ? "-" : at.key}`;
 
+    // A try that ends done without writing gives its k back (data/reports.ts releaseTry).
+    const nothing = async (handover: string) => {
+      await data.reports.release(brainId, task.id);
+      return { handover };
+    };
+
     const state = await data.reports.scopeState(brainId, at);
-    if (!state.exists) return { handover: DAY_NOTE.gone };
-    if (state.newest >= edition) return { handover: DAY_NOTE.newer };
+    if (!state.exists) return nothing(DAY_NOTE.gone);
+    if (state.newest >= edition) return nothing(DAY_NOTE.newer);
 
     const rows = await data.reports.sample(brainId, at, {
       perGroup: config.factsPerGroup,
       groups: config.groups,
     });
-    if (rows.length === 0) return { handover: "nothing to write yet" };
+    if (rows.length === 0) return nothing("nothing to write yet");
 
     const calls = scopeCalls(
       rows.map((r) => ({
@@ -193,7 +199,7 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
         error: `dry run: an edition of ${sentences.length} sentences was not written`,
         message: counts,
       });
-      return { handover: `dry run: ${sentences.length} sentences, nothing written` };
+      return nothing(`dry run: ${sentences.length} sentences, nothing written`);
     }
 
     const written = await data.reports.write(brainId, {
@@ -205,7 +211,9 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
       rebuild: (live) => pruneScope(body, links, live, config.sentences.min),
     });
     if (written.kind === "skipped") {
-      return { handover: `nothing written: ${DAY_NOTE[written.why]}` };
+      // "again": this very task wrote the edition on an earlier take, so it keeps its k.
+      if (written.why === "again") return { handover: `nothing written: ${DAY_NOTE.again}` };
+      return nothing(`nothing written: ${DAY_NOTE[written.why]}`);
     }
     await tools.step({
       kind: "action",

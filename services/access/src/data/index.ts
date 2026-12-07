@@ -532,6 +532,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
       newSince: (brainId: string, at: reports.ScopeKey, since: Date, limit: number) =>
         work(pool, (tx) => reports.newSince(tx, brainId, at, since, limit)),
       dedupeTaken: (dedupe: string) => work(pool, (tx) => reports.dedupeTaken(tx, dedupe)),
+      release: (brainId: string, taskId: string) =>
+        work(pool, (tx) => reports.releaseTry(tx, brainId, taskId)),
       monthRoom: (month: MonthWindow, lockWaitMs: number) =>
         workAgain(pool, (tx) => reports.monthRoom(tx, month, lockWaitMs)),
       queue: (brainId: string, input: Parameters<typeof reports.queueReport>[2]) =>

@@ -318,8 +318,13 @@ export async function reportRound(deps: {
             );
           }
         };
+        // The tally of live facts is only a first look: the count that decides is the one the writer reads from
+        // (no gaps, guesses or ideas, no removed record, nothing above a held Brain's level), so a first try never
+        // ends "nothing to write yet" on a Brain the round picked.
         if (!state.hasBrain && state.live >= config.firstAt) {
-          await queueIt({ scope: "brain", key: "" }, 1);
+          const whole: ScopeKey = { scope: "brain", key: "" };
+          const readable = await deps.data.reports.newSince(b.id, whole, new Date(0), config.firstAt);
+          if (readable >= config.firstAt) await queueIt(whole, 1);
         }
         for (const s of state.scopes) {
           if (auto >= config.autoPerDay) break;
