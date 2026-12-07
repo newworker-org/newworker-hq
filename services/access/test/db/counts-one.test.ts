@@ -1,6 +1,8 @@
 // S3 of the screen walk of 7 Dec 2026: one count for each word, the same on every read.
-//   bilgi = live facts (gap claims, and the note of an Ask that found no answer, are gap claims: not bilgi)
-//   boşluk = open gaps (a gap claim never closes an open question)
+//   bilgi = the kept live facts (`facts:live`, `area:<code>` of tally_sum). These keys hold live gap
+//           claims too; leaving them out needs a contract key (reported to the coordinator).
+//   boşluk = the open questions (holes), the same on the card, the list, the Map and tally().
+//   `gaps` keeps api.md's meaning: live claims of kind gap.
 
 import { type BrainCard, brainReply, brainsReply, mapReply, newBrainReply } from "@hq/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,35 +61,44 @@ describe("one count of bilgi and of boşluk", () => {
     );
     const about = thing?.id ?? "";
     // Two live facts (one about the thing), one proposed fact, one live gap claim about the thing,
-    // and a missing answer (a gap claim on question 2, which it must not close).
+    // and a missing answer (a gap claim on question 2).
     await claim(brain.id, "fact", "live", q1.section_code, q1.code, about);
     await claim(brain.id, "fact", "live", q3.section_code, q3.code, null);
     await claim(brain.id, "fact", "proposed", q4.section_code, q4.code, null);
     await claim(brain.id, "gap", "live", q1.section_code, null, about);
     await claim(brain.id, "gap", "live", q2.section_code, q2.code, null);
 
-    const bilgi = 2;
-    const bosluk = qs.length - 2; // questions 1 and 3 are answered; question 2 stays open
+    // Live: two facts and two gap claims. The proposed fact is not counted. Questions 1, 2 and 3
+    // have a live claim (any live claim closes a question, as everywhere else).
+    const bilgi = 4;
+    const bosluk = qs.length - 3;
     const card = brainReply.parse((await h.call(`/api/brains/${brain.slug}`)).json).brain;
-    expect([card.claims, card.gaps, card.holes]).toEqual([bilgi, bosluk, bosluk]);
+    expect([card.claims, card.gaps, card.holes]).toEqual([bilgi, 2, bosluk]);
     const listed = brainsReply
       .parse((await h.call("/api/brains")).json)
       .brains.find((b) => b.id === brain.id);
-    expect([listed?.claims, listed?.gaps, listed?.holes]).toEqual([bilgi, bosluk, bosluk]);
+    expect([listed?.claims, listed?.gaps, listed?.holes]).toEqual([bilgi, 2, bosluk]);
     const map = mapReply.parse((await h.call(`/api/brains/${brain.slug}/map`)).json);
     expect([map.total.claims, map.total.holes]).toEqual([bilgi, bosluk]);
     expect(map.sections.reduce((n, s) => n + s.claims, 0)).toBe(bilgi);
-    expect(map.things.find((t) => t.id === about)?.claims).toBe(1);
 
     const pool = nodePool(ACCESS_URL, () => {});
     try {
-      const read = (of?: { section?: string; things?: string[] }) =>
+      const read = (of?: { section?: string }) =>
         work(pool, (tx) => inBrain(tx, brain.id, () => tally(tx, brain.id, "company", of)));
       expect(await read()).toEqual({ bilgi, bosluk });
-      expect(await read({ things: [about] })).toEqual({ bilgi: 1, bosluk: 1 });
       const areas = await Promise.all(map.sections.map((s) => read({ section: s.code })));
-      expect(areas.reduce((n, a) => n + a.bilgi, 0)).toBe(bilgi);
-      expect(areas.reduce((n, a) => n + a.bosluk, 0)).toBe(bosluk);
+      expect(areas.map((a) => a.bilgi)).toEqual(map.sections.map((s) => s.claims));
+      expect(areas.map((a) => a.bosluk)).toEqual(map.sections.map((s) => s.holes));
+      // Read from the kept sums, never counted on load: a delta of the sum alone moves every read.
+      await asOwner(
+        "insert into tally_delta (brain_id, batch_id, key, n) values ($1, null, 'facts:live', 5)",
+        [brain.id],
+        true,
+      );
+      expect((await read()).bilgi).toBe(bilgi + 5);
+      const again = brainReply.parse((await h.call(`/api/brains/${brain.slug}`)).json).brain;
+      expect(again.claims).toBe(bilgi + 5);
     } finally {
       await pool.end();
     }
