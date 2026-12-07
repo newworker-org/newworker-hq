@@ -580,7 +580,7 @@ describe("the round", () => {
 });
 
 describe("at scale", () => {
-  it("samples a Brain of 20,000 live facts in one statement of at most 1,800 rows, and a group and a thing likewise", async () => {
+  it("samples a Brain of 20,000 live facts in one type in one statement of at most 1,800 rows, and a group and a thing likewise", async () => {
     const b = await newBrain();
     await owner(
       `insert into brain_type (brain_id, key, label, plural, area, base, state, approved_by)
@@ -622,9 +622,9 @@ describe("at scale", () => {
       console.log(`B6B scale: ${label} sample ${rows.length} rows in ${ms.toFixed(0)} ms`);
       expect(rows.length).toBeLessThanOrEqual(config.factsPerGroup * config.groups);
       expect(rows.length).toBeGreaterThan(0);
-      // The group sample measures 1.8 to 2.7 s at 20,000 facts (the brain and thing samples under 0.4 s): the budget is
-      // 5 s until the group plan is looked at (listed in the PR as left undone).
-      expect(ms).toBeLessThan(5000);
+      // One type holding every fact of the Brain, the group sample's hardest shape. The brief's Brain of 100,000 facts
+      // is in scope-report-scale.test.ts, which runs alone.
+      expect(ms).toBeLessThan(2000);
     }
     const t1 = performance.now();
     const fresh = await data.reports.newSince(

@@ -476,6 +476,38 @@ function scopeSql(at: ScopeKey): ScopeSql {
 }
 const fill = (text: string, s: ScopeSql): string => text.replaceAll("{person}", s.person);
 
+/**
+ * The group's facts for the sample, read from the other end (review B6B, finding 4): first the type's things by
+ * `type_key` (thing_type_key), with the things merged into them (thing_merged_into), then each one's live facts
+ * through claim_about_live. The same rows as scopeSql's group, with the same group, label, person test and level.
+ * `offset 0` keeps each part a part: the seal hides the row counts from the planner, and with them flattened it walked
+ * every fact of the Brain against every thing (2.8 s for 20,000 facts in one type).
+ */
+function groupSampleFrom(): { from: string; s: ScopeSql } {
+  const things = (head: string, merged: boolean) => `
+      select g.id as gid, g.name as gname, g.kind as gkind, g.sensitivity as gsens, ${head}
+        from thing g ${merged ? "join thing a on a.brain_id = g.brain_id and a.merged_into = g.id" : ""}
+       where g.brain_id = $1 and g.type_key = $2 and g.merged_into is null`;
+  return {
+    from: `(${things("g.id as aid, g.kind as akind", false)}
+             union all ${things("a.id as aid, a.kind as akind", true)}
+             offset 0) th
+           cross join lateral (
+             select c0.* from claim c0 where c0.brain_id = $1 and c0.about_id = th.aid and c0.state = 'live' offset 0) c
+           ${RECORD_JOIN} ${SECTION_JOIN}`,
+    s: {
+      args: [],
+      joins: "",
+      where: "rr.removed_at is null",
+      fullJoins: "",
+      person: "(th.akind = 'role' or th.gkind = 'role' or sc.sensitivity_floor >= 3)",
+      grp: "case when {person} then '~people' else th.gid::text end",
+      label: "case when {person} then 'İnsanlar' else th.gname end",
+      level: "greatest(c.sensitivity, th.gsens)",
+    },
+  };
+}
+
 export type ScopeState = {
   /** The scope still exists (a thing not merged, a type still allowed). */
   exists: boolean;
@@ -534,31 +566,33 @@ export async function scopeSample(
   at: ScopeKey,
   limits: { perGroup: number; groups: number },
 ): Promise<SampleRow[]> {
-  const s = scopeSql(at);
-  const k = 1 + s.args.length;
+  const scope = scopeSql(at);
+  const group = at.scope === "group" ? groupSampleFrom() : null;
+  const s = group?.s ?? scope;
+  const from = group?.from ?? `claim c ${s.joins} ${s.fullJoins}`;
+  const k = 1 + scope.args.length;
   const perGroup = `$${k + 1}`;
   const groups = `$${k + 2}`;
+  // The groups are ranked with windows over the facts, not by joining a table of counts back to them: with the
+  // seal's row counts hidden that join was a nested loop of every fact against every group.
   const sql = `
     with base as (
       select c.id, c.record_id, c.body, ${s.level} as sensitivity, c.created_at, c.trust,
              ${fill(s.grp, s)} as grp, ${fill(s.label, s)} as label
-        from claim c ${s.joins} ${s.fullJoins}
+        from ${from}
        where c.brain_id = $1 and c.state = 'live' and c.kind not in ${NOT_FACTS}
          and ${levelOk(s.level)} and ${s.where}),
-    cnt as (select grp, count(*) as n from base group by grp),
+    counted as (select b.*, count(*) over (partition by b.grp) as n from base b),
     ranked as (
-      select grp,
-             case when grp = '~people' then 0
-                  else row_number() over (partition by (grp = '~people') order by n desc, grp) end as r,
-             count(*) filter (where grp <> '~people') over () as nonp,
-             count(*) filter (where grp = '~people') over () as hp
-        from cnt),
+      select x.*, dense_rank() over (order by (x.grp = '~people'), x.n desc, x.grp) as dr,
+             max(case when x.grp = '~people' then 1 else 0 end) over () as hp
+        from counted x),
     mapped as (
-      select b.*, case when m.grp = '~people' then '~people'
-                       when m.nonp + m.hp <= ${groups}::int then m.grp
-                       when m.r <= ${groups}::int - m.hp - 1 then m.grp
+      select y.*, case when y.grp = '~people' then '~people'
+                       when max(y.dr) over () <= ${groups}::int then y.grp
+                       when y.dr <= ${groups}::int - y.hp - 1 then y.grp
                        else '~other' end as g
-        from base b join ranked m on m.grp = b.grp),
+        from ranked y),
     numbered as (
       select x.*, row_number() over (partition by x.g
                     order by (x.trust = 'confirmed') desc, (x.trust = 'checked') desc, x.created_at desc, x.id) as rn
@@ -568,7 +602,7 @@ export async function scopeSample(
       from numbered where rn <= ${perGroup}::int
      order by g, rn`;
   return inBrain(tx, brainId, () =>
-    tx.query<SampleRow>(sql, [brainId, ...s.args, limits.perGroup, limits.groups]),
+    tx.query<SampleRow>(sql, [brainId, ...scope.args, limits.perGroup, limits.groups]),
   );
 }
 
