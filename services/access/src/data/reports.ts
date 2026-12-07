@@ -521,23 +521,38 @@ export type ScopeState = {
   previousAt: Date | null;
   hold: boolean;
   archived: boolean;
+  /** The handover of `taskId` when that task already wrote an edition (it was taken again): kept as it is. */
+  mine: string | null;
 };
 
 const TOP_VIEW: AskerView = { level: 4, sections: [] };
 
 /** What a reporter task needs to know before it asks anything. */
-export async function scopeState(tx: Tx, brainId: string, at: ScopeKey): Promise<ScopeState> {
+export async function scopeState(
+  tx: Tx,
+  brainId: string,
+  at: ScopeKey,
+  taskId: string | null = null,
+): Promise<ScopeState> {
   const found = await scopeOf(tx, brainId, at.scope, at.key, TOP_VIEW);
   const rows = await inBrain(tx, brainId, () =>
-    tx.query<{ newest: number; previous_at: Date | null; hold: boolean; archived: boolean }>(
+    tx.query<{
+      newest: number;
+      previous_at: Date | null;
+      hold: boolean;
+      archived: boolean;
+      mine: string | null;
+    }>(
       `select coalesce((select max(r.edition) from report r
                          where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room), 0)::int as newest,
               (select r.written_at from report r
                 where r.brain_id = $1 and r.scope = $2 and r.scope_key = $3 and not r.room
                 order by r.edition desc limit 1) as previous_at,
-              b.hold_level3 as hold, (b.state = 'archived') as archived
+              b.hold_level3 as hold, (b.state = 'archived') as archived,
+              (select t.handover from task t
+                where t.id = $4::uuid and t.brain_id = $1 and t.handover like 'edition % written%') as mine
          from brain b where b.id = $1`,
-      [brainId, at.scope, at.key],
+      [brainId, at.scope, at.key, taskId],
     ),
   );
   const row = rows[0];
@@ -547,6 +562,7 @@ export async function scopeState(tx: Tx, brainId: string, at: ScopeKey): Promise
     previousAt: row?.previous_at ?? null,
     hold: row?.hold ?? false,
     archived: row?.archived ?? false,
+    mine: row?.mine ?? null,
   };
 }
 

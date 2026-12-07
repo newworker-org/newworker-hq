@@ -510,8 +510,8 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
           return brain ? reports.groupsOf(tx, brain.id) : null;
         }),
       // ---- B6B: what the reporter reads and writes for the scopes brain, group and thing ----
-      scopeState: (brainId: string, at: reports.ScopeKey) =>
-        work(pool, (tx) => reports.scopeState(tx, brainId, at)),
+      scopeState: (brainId: string, at: reports.ScopeKey, taskId: string | null = null) =>
+        work(pool, (tx) => reports.scopeState(tx, brainId, at, taskId)),
       sample: (
         brainId: string,
         at: reports.ScopeKey,

@@ -589,7 +589,10 @@ describe("twice", () => {
     expect(fake.sent.length).toBe(asked);
     expect(await reportsOf(b, "brain")).toHaveLength(1);
     expect((await tasksOf(b)).find((t) => t.id === two)?.handover).toMatch(/meanwhile/);
-    // Taken again after it wrote: the same task writes nothing more.
+    // Taken again after it wrote: the same task writes nothing more, and keeps its handover and its k (review B6B-2,
+    // finding 2: the "newer" check came first and gave both up).
+    const wrote = (await tasksOf(b)).find((t) => t.id === one);
+    expect(wrote?.handover).toMatch(/^edition 1 written \(report /);
     await owner(
       "update task set state = 'queued', wake_at = now(), lease_until = null where id = $1",
       [one],
@@ -597,6 +600,10 @@ describe("twice", () => {
     await run(one);
     expect(await reportsOf(b, "brain")).toHaveLength(1);
     expect(fake.sent.length).toBe(asked);
+    const again = (await tasksOf(b)).find((t) => t.id === one);
+    expect(again?.handover).toBe(wrote?.handover);
+    expect(again?.dedupe).toBe(wrote?.dedupe);
+    expect(again?.dedupe).not.toBeNull();
     // A thing merged after the task was queued: no edition, no call.
     const t = await newThing(b, "Örnek Birleşen");
     await newFact(b, { about: t });

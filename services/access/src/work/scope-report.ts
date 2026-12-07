@@ -63,7 +63,10 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
       return { handover };
     };
 
-    const state = await data.reports.scopeState(brainId, at);
+    const state = await data.reports.scopeState(brainId, at, task.id);
+    // Taken again after it wrote (its lease ran out before it was marked done): it keeps its k and its own handover,
+    // before the "newer" check below can give both up (review B6B-2, finding 2).
+    if (state.mine !== null) return { handover: state.mine };
     if (!state.exists) return nothing(DAY_NOTE.gone);
     if (state.newest >= edition) return nothing(DAY_NOTE.newer);
 
@@ -211,7 +214,7 @@ export function scopeReport(data: Data, config: ReportConfig): Handler {
       rebuild: (live) => pruneScope(body, links, live, config.sentences.min),
     });
     if (written.kind === "skipped") {
-      // "again": this very task wrote the edition on an earlier take, so it keeps its k.
+      // "again": this very task wrote the edition on an earlier take (caught above as `mine`), so it keeps its k.
       if (written.why === "again") return { handover: `nothing written: ${DAY_NOTE.again}` };
       return nothing(`nothing written: ${DAY_NOTE[written.why]}`);
     }
