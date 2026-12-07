@@ -1,6 +1,9 @@
 // pnpm work:run                runs the worker loop (src/work/run.ts) until it is stopped
 // pnpm work:run --once         one tick
-// pnpm work:run --until-idle   ticks until nothing is due
+// pnpm work:run --until-idle   ticks until nothing is due and nothing runs
+//
+// It runs up to HQ_WORK_SLOTS tasks at once (default 3, 1 to 8; src/work/pool.ts, task L1). Each task keeps its own
+// lease and its model calls one after another; the caps hold as with two loops at once.
 //
 // With the key (ANTHROPIC_API_KEY or HQ_MODEL_KEY) a worker's model calls go through the money wrapper with the real
 // provider. Without it the loop starts anyway, with the off provider (src/model/off.ts): only the workers that call no
@@ -18,7 +21,8 @@ import { readSerperKey, readWebSearchConfig } from "../search/config.js";
 import { readModelSettings } from "../settings.js";
 import { readAskConfig } from "../work/ask-config.js";
 import { createHandlers } from "../work/handlers.js";
-import { type Handler, tick } from "../work/run.js";
+import { runPool, readSlots } from "../work/pool.js";
+import type { Handler } from "../work/run.js";
 import { meaningFromEnv, readSearchConfig } from "../work/search-config.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
@@ -43,6 +47,11 @@ export async function workRun(
     say("ACCESS_DATABASE_URL is not set. It is the hq_access login: see .env.example.");
     return 2;
   }
+  const slots = readSlots(env);
+  if ("why" in slots) {
+    say(slots.why);
+    return 2;
+  }
   const key = settings.anthropicApiKey;
   const modelOff = key === null;
   if (modelOff) {
@@ -55,11 +64,12 @@ export async function workRun(
     : options.provider
       ? options.provider(key)
       : realProvider(key);
-  const pool = nodePool(url, say);
+  // Room for every task at once, the tick between them and the beats.
+  const pool = nodePool(url, say, { max: Math.max(10, slots.slots + 4) });
   let stop = false;
   const onSignal = () => {
     stop = true;
-    say("Stopping after this tick.");
+    say("Stopping: no new task is taken; the tasks running end first.");
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
@@ -85,19 +95,13 @@ export async function workRun(
       // Uploads left sending for 7 days are aborted by the loop.
       files: folderStore(storageDir(env)),
     };
-    let ticks = 0;
-    let saidCap: string | null = null;
-    while (!stop && !(options.stopped?.() ?? false)) {
-      const done = await tick(deps);
-      ticks += 1;
-      if (done.kind === "ran") say(`task ${done.task}: ${done.state}: ${done.why}`.slice(0, 300));
-      // The open run's cap keeps tasks waiting: said once, and again when it changes.
-      const capped = done.kind === "idle" ? (done.why ?? null) : null;
-      if (capped !== null && capped !== saidCap) say(capped);
-      saidCap = capped;
-      if (once || (untilIdle && done.kind === "idle")) break;
-      if (done.kind === "idle") await new Promise((r) => setTimeout(r, IDLE_MS));
-    }
+    const ticks = await runPool(deps, {
+      slots: slots.slots,
+      mode: once ? "once" : untilIdle ? "until-idle" : "loop",
+      stopped: () => stop || (options.stopped?.() ?? false),
+      say,
+      idleMs: IDLE_MS,
+    });
     say(`${ticks} tick(s).`);
     return 0;
   } finally {

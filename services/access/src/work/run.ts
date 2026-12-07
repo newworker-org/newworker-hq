@@ -310,11 +310,23 @@ export type LoopDeps = {
 };
 
 export type RunEnd =
-  | { state: "done" | "failed" | "stopped"; why: string; task: string; followUps: string[] }
+  | {
+      state: "done" | "failed" | "stopped";
+      why: string;
+      task: string;
+      followUps: string[];
+      /**
+       * Task L1: the run ended waiting for the model (a rate limit, the provider down or overloaded, a timeout), with
+       * this reason. The loop of several tasks at once (src/work/pool.ts) then goes back to one task at a time for a while.
+       */
+      modelWait?: ReasonCode;
+    }
   | { state: "lost"; why: string; task: string; followUps: [] };
 
 /** "why" is there only when the open run's cap kept tasks from being taken. */
 export type TickResult = { kind: "idle"; why?: string } | ({ kind: "ran" } & RunEnd);
+/** Task L1: what tickStart answers. "started": a task was taken and its run handed to `background`. */
+export type StartResult = { kind: "idle"; why?: string } | { kind: "started"; task: string };
 
 /** What a stop by "budget" names, by the cap that refused (src/model/index.ts, payload.cap). */
 const CAP_WORDS: Record<string, string> = {
@@ -458,6 +470,26 @@ export async function tick(
   only?: string,
   options: { rounds?: boolean } = {},
 ): Promise<TickResult> {
+  return (await tickWith(deps, only, options)) as TickResult;
+}
+
+/**
+ * Task L1: a tick of the loop that does not wait for the task it takes. The run is handed to `background`, and the
+ * tick answers "started". The run is exactly the one tick() waits for: its lease, its card, its caps, its calls one
+ * after another. src/work/pool.ts keeps several of them running at once.
+ */
+export async function tickStart(
+  deps: LoopDeps,
+  background: (run: Promise<RunEnd>, task: string) => void,
+): Promise<StartResult> {
+  return (await tickWith(deps, undefined, { background })) as StartResult;
+}
+
+async function tickWith(
+  deps: LoopDeps,
+  only: string | undefined,
+  options: { rounds?: boolean; background?: (run: Promise<RunEnd>, task: string) => void },
+): Promise<TickResult | StartResult> {
   let round: Awaited<ReturnType<typeof queueFollowUps>> | null = null;
   if (options.rounds !== false) {
     round = await queueFollowUps({ data: deps.data, clock: deps.clock, log: deps.log });
@@ -486,9 +518,13 @@ export async function tick(
           // until the switch goes off. A named task (an Ask, the exam, model:try) is taken as before.
           ...(only ? { only } : { waitWhenHeld: true }),
         });
-  const ran: TickResult | null = taken
-    ? { kind: "ran", ...(await runTaken(deps, taken, !only)) }
-    : null;
+  let ran: TickResult | StartResult | null = null;
+  if (taken && options.background) {
+    options.background(runTaken(deps, taken, !only), taken.id);
+    ran = { kind: "started", task: taken.id };
+  } else if (taken) {
+    ran = { kind: "ran", ...(await runTaken(deps, taken, !only)) };
+  }
   // Work that waits says why: after an idle tick, or one that could take only the tasks that need no model.
   if (!only && (!ran || free.length < all.length)) {
     const modelWorkers = all.filter((w) => !free.includes(w));
@@ -1142,7 +1178,14 @@ async function runTakenInner(
       log(`task ${taskId}: the wait note could not be written: ${String(cause)}`);
     }
     log(`task ${taskId}: waits ${seconds} s for the model (${failure.code}: ${failure.words})`);
-    return { state: "done", why: handover, task: taskId, followUps: [] };
+    return {
+      state: "done",
+      why: handover,
+      task: taskId,
+      followUps: [],
+      // A Brain's own level 3 switch is not the provider: it does not slow the loop.
+      ...(failure.code === "held_back" ? {} : { modelWait: failure.code }),
+    };
   };
   /** Task R2: the run ends failed with its reason: the events first (what was done goes on), then the end. */
   const endFailed = async (
