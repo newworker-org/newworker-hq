@@ -153,11 +153,9 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
         null)
       : mapHoles === undefined
         ? null
-        : mapHoles
-            .filter(
-              (h) =>
-                aim.scope === "brain" || (group !== undefined && h.section_code === group.area),
-            );
+        : mapHoles.filter(
+            (h) => aim.scope === "brain" || (group !== undefined && h.section_code === group.area),
+          );
   const newest = editions.find((e) => !e.room)?.id ?? null;
 
   const action =
@@ -217,14 +215,17 @@ export function ReportPage({ slug, aim, baski }: { slug: string; aim: Aim; baski
 
       <div className="grid items-start gap-gutter desk:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="grid min-w-0 gap-6">
-          {baski !== undefined && shown !== null && latest !== null && shown.edition < latest.edition && (
-            <p className="flex flex-wrap items-baseline gap-x-3 text-name text-grey-6">
-              {WORDS.old(latest.edition)}
-              <Link to="." search={{}} className="underline hover:text-paper">
-                {WORDS.openNewest}
-              </Link>
-            </p>
-          )}
+          {baski !== undefined &&
+            shown !== null &&
+            latest !== null &&
+            shown.edition < latest.edition && (
+              <p className="flex flex-wrap items-baseline gap-x-3 text-name text-grey-6">
+                {WORDS.old(latest.edition)}
+                <Link to="." search={{}} className="underline hover:text-paper">
+                  {WORDS.openNewest}
+                </Link>
+              </p>
+            )}
           {olderComing ? (
             <Waiting asked={older} />
           ) : body === undefined ? (

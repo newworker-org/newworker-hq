@@ -200,7 +200,7 @@ describe("the three pages", () => {
     expect(await screen.findAllByText("Örnek aynı soru mu?")).toHaveLength(2);
   });
 
-    it("Bilmediklerimiz is drawn with its sentence when there is nothing, and the empty page offers Rapor hazırla", async () => {
+  it("Bilmediklerimiz is drawn with its sentence when there is nothing, and the empty page offers Rapor hazırla", async () => {
     open(`/brains/${SLUG}/reports/thing/${THING}`, {
       ...base,
       [`GET ${api}/things/${THING}`]: [200, sheet({ open_questions: [] })],
@@ -296,7 +296,10 @@ describe("the editions", () => {
     const tenth = editions[9]?.id ?? "";
     const { user } = open(`/brains/${SLUG}/reports`, {
       ...base,
-      [`GET ${api}/reports?scope=brain`]: [200, reportsOf(view(editions[0]?.id ?? REPORT, 20), editions)],
+      [`GET ${api}/reports?scope=brain`]: [
+        200,
+        reportsOf(view(editions[0]?.id ?? REPORT, 20), editions),
+      ],
       [`GET ${api}/reports/${tenth}`]: [200, { report: view(tenth, 11) }],
     });
     await user.click(await screen.findByRole("button", { name: "Yeniden yaz" }));
@@ -311,7 +314,7 @@ describe("the editions", () => {
     expect(screen.getByText("Raporcu yazıyor.")).toBeTruthy();
   });
 
-    it.each([
+  it.each([
     ["the newest edition's own id", REPORT, 2],
     ["a room edition newer than the newest", uuid(8500), 3],
   ])("?baski= with %s shows no old-edition banner", async (_, id, edition) => {
@@ -323,7 +326,7 @@ describe("the editions", () => {
     expect(screen.queryByText(/Bu eski bir baskı/)).toBeNull();
   });
 
-    it("an older edition: the banner, its own lead and the way back", async () => {
+  it("an older edition: the banner, its own lead and the way back", async () => {
     open(`/brains/${SLUG}/reports?baski=${OLDER}`, base);
     expect(await screen.findByText("Bu eski bir baskı. En yenisi: 2. baskı.")).toBeTruthy();
     expect(screen.getByText(/Eski baskının ilk cümlesi/)).toBeTruthy();
@@ -393,7 +396,10 @@ describe("asking for a new edition", () => {
 
   it("a press that comes after the POST is answered but before the page redrew sends nothing", async () => {
     const post = later();
-    const server = open(`/brains/${SLUG}/reports`, { ...base, [`POST ${api}/reports`]: post.reply });
+    const server = open(`/brains/${SLUG}/reports`, {
+      ...base,
+      [`POST ${api}/reports`]: post.reply,
+    });
     const button = await screen.findByRole("button", { name: "Yeniden yaz" });
     fireEvent.click(button);
     await waitFor(() => expect(server.count(`POST ${api}/reports`)).toBe(1));
@@ -454,7 +460,7 @@ describe("asking for a new edition", () => {
     expect(await screen.findByText("Raporcu yazıyor.")).toBeTruthy();
   });
 
-    it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
+  it("after 1,200 s with no newer edition: the sentence, and the button again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     open(`/brains/${SLUG}/reports`, base);
     fireEvent.click(await screen.findByRole("button", { name: "Yeniden yaz" }));

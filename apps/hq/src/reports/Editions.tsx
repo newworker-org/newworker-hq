@@ -49,9 +49,7 @@ export function Editions({
           onClick={() => setLimit(limit === EDITIONS_FIRST ? EDITIONS_STEP : limit + EDITIONS_STEP)}
           className="cursor-pointer justify-self-start text-num text-grey-6 underline hover:text-paper"
         >
-          {limit === EDITIONS_FIRST
-            ? WORDS.all(editions.length)
-            : WORDS.moreEditions}
+          {limit === EDITIONS_FIRST ? WORDS.all(editions.length) : WORDS.moreEditions}
         </button>
       )}
     </section>

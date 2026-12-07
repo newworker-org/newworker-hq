@@ -1056,7 +1056,7 @@ describe("the report links of the thing sheet", () => {
     expect(within(side()).getByText(/Şirket ·/)).toBeTruthy();
   });
 
-    it("without a report: Rapor sayfası goes to the same page", async () => {
+  it("without a report: Rapor sayfası goes to the same page", async () => {
     await openThing({ [`${base}/things/${kimya.id}`]: [200, thing([])] });
     const link = await within(side()).findByRole("link", { name: "Rapor sayfası" });
     expect(link.getAttribute("href")).toBe(`/brains/${SLUG}/reports/thing/${kimya.id}`);
