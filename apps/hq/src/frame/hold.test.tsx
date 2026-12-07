@@ -64,7 +64,7 @@ describe("the level 3 switch in the company window", () => {
   it("shows in Biz and not in Onlar; off shows the off line", async () => {
     const { win } = await openWindow(server());
     const section = await within(win).findByRole("region", { name: "Kişisel veri ve model" });
-    expect(within(section).getByRole("heading", { name: "KİŞİSEL VERİ VE MODEL" })).toBeTruthy();
+    expect(within(section).getByRole("heading", { name: "Kişisel veri ve model" })).toBeTruthy();
     const box = within(section).getByRole("checkbox", { name: "3. düzey metni modele gönderme" });
     expect((box as HTMLInputElement).checked).toBe(false);
     expect(within(section).getByText(OFF)).toBeTruthy();

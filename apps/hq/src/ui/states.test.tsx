@@ -16,9 +16,9 @@ import {
 
 describe("the nine other states, each one small shared part", () => {
   it("1 empty: says what would fill it, offers the one action, never blank", () => {
-    render(<Empty what="Henüz kaynak yok." action={<button type="button">EKLE</button>} />);
+    render(<Empty what="Henüz kaynak yok." action={<button type="button">Ekle</button>} />);
     expect(screen.getByText("Henüz kaynak yok.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "EKLE" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ekle" })).toBeTruthy();
   });
 
   it("2 loading: nothing at first, then one quiet line, no spinner", () => {
@@ -34,7 +34,7 @@ describe("the nine other states, each one small shared part", () => {
     render(<Working what="Okunuyor: Örnek rapor" cost="$0.12" onStop={stop} />);
     expect(screen.getByText("Okunuyor: Örnek rapor")).toBeTruthy();
     expect(screen.getByText("Şu ana kadar $0.12")).toBeTruthy();
-    const button = screen.getByRole("button", { name: /DURDUR/ });
+    const button = screen.getByRole("button", { name: /Durdur/ });
     expect(button.querySelector("[role=tooltip]")?.textContent).toBe("Durdur");
     await userEvent.click(button);
     expect(stop).toHaveBeenCalled();
@@ -59,10 +59,10 @@ describe("the nine other states, each one small shared part", () => {
     );
     expect(screen.getByRole("alert").textContent).toBe("Kaydedilemedi.");
     expect(screen.getByText("Yazdığınız duruyor.")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
     expect(again).toHaveBeenCalledTimes(1);
     rerender(<Failed what="Kaydedilemedi." onRetry={again} retrying />);
-    await userEvent.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
     expect(again).toHaveBeenCalledTimes(1);
   });
 
@@ -90,10 +90,10 @@ describe("the nine other states, each one small shared part", () => {
   it("9 not saved: stays in sight, with a way to try again when there is one", async () => {
     const again = vi.fn();
     const { rerender } = render(<NotSaved />);
-    expect(screen.getByRole("status").textContent).toBe("KAYDEDİLMEDİ");
+    expect(screen.getByRole("status").textContent).toBe("Kaydedilmedi");
     expect(screen.queryByRole("button")).toBeNull();
     rerender(<NotSaved onRetry={again} />);
-    await userEvent.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
+    await userEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
     expect(again).toHaveBeenCalled();
   });
 
