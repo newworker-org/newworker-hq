@@ -53,23 +53,28 @@ export function usePinnedRail(): boolean {
   );
 }
 
-/** What a team holds now, in words: "2 çalışıyor · 34 sırada", or "34 açık iş" when the counts are not given. */
+/**
+ * What a team holds now, in words: "1 bekliyor · 2 çalışıyor · 34 sırada", or "34 açık iş" when the counts are
+ * not given. The part that needs the person comes first: the line is cut at its end, never at its start.
+ */
 export function teamParts(
   working: number,
   waits: number,
   running?: number,
   queued?: number,
 ): string[] {
-  const split = running !== undefined && queued !== undefined && running + queued > 0;
-  return split
-    ? [
-        running > 0 ? `${running} çalışıyor` : "",
-        queued > 0 ? `${queued} sırada` : "",
-        waits > 0 ? `${waits} bekliyor` : "",
-      ].filter(Boolean)
-    : [working > 0 ? `${working} açık iş` : "", waits > 0 ? `${waits} bekliyor` : ""].filter(
-        Boolean,
-      );
+  const tr = (n: number) => n.toLocaleString("tr-TR");
+  const wait = waits > 0 ? `${tr(waits)} bekliyor` : "";
+  const split = running !== undefined && queued !== undefined;
+  return (
+    split
+      ? [
+          wait,
+          running > 0 ? `${tr(running)} çalışıyor` : "",
+          queued > 0 ? `${tr(queued)} sırada` : "",
+        ]
+      : [wait, working > 0 ? `${tr(working)} açık iş` : ""]
+  ).filter(Boolean);
 }
 
 /** What a team holds, said in words for a screen reader: "Araştırma, 2 çalışıyor, 34 sırada, 1 bekliyor". */
@@ -103,7 +108,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
   // What each team holds now. Until the teams route answers, the numbers are left out.
   const held = useQuery(teamsQuery).data?.teams;
   const { pins } = usePins();
-  // The yellow corner is a worker at work now: open tasks alone do not light it.
+  // The yellow corner: a team that needs the person or has work alive now; open tasks alone do not light it.
   const { running } = useWait();
   const navigate = useNavigate();
   const shown = BUILT.teams ? TEAMS : [];
@@ -115,6 +120,12 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
         const now = held?.find((t) => t.key === team.key);
         const working = now?.working ?? 0;
         const waits = now?.waiting_for_person ?? 0;
+        // Yellow: the team needs the person, or one of its own tasks is held by a runner now. Never for
+        // "sırada" alone. Without the split counts, the frame's own "a worker wrote a step just now" decides.
+        const lit =
+          now?.running !== undefined && now.queued !== undefined
+            ? waits > 0 || now.running > 0
+            : working > 0 && running;
         return (
           <li key={team.key}>
             {/* No page shows one team yet, so no team is "the one being shown": a plain link, never aria-current. */}
@@ -137,7 +148,7 @@ export function RailList({ wide, onGo }: { wide: boolean; onGo?: () => void }) {
             >
               <span aria-hidden="true" data-team={team.mark} className={`${box} num font-medium`}>
                 {team.mark}
-                {working > 0 && running && (
+                {lit && (
                   <i
                     data-working=""
                     className="absolute -top-px -right-px block size-[7px] bg-yellow"

@@ -92,7 +92,7 @@ describe("the rail", () => {
     await headingIs("Örnek Şirket");
     await user.click(screen.getByRole("button", { name: "Genişlet" }));
     expect(rail().dataset.rail).toBe("wide");
-    expect(await screen.findByText("2 açık iş · 1 bekliyor")).toBeTruthy();
+    expect(await screen.findByText("1 bekliyor · 2 açık iş")).toBeTruthy();
     expect(screen.getByText("Boşta")).toBeTruthy();
     // Open tasks are not a worker at work: with nothing running the corner stays dark.
     expect(rail().querySelector("[data-working]")).toBeNull();
@@ -129,6 +129,50 @@ describe("the rail", () => {
     expect(list().getByRole("link", { name: "Araştırma, 2 çalışıyor, 34 sırada" })).toBeTruthy();
   });
 
+  it("puts bekliyor first so a cut line never loses it, writes numbers the Turkish way, and lights the corner only for a person's need or a live run", async () => {
+    const line = (key: string, mark: string, name: string, extra: object) => ({
+      key,
+      mark,
+      name,
+      working: 0,
+      waiting_for_person: 0,
+      stopped: 0,
+      ...extra,
+    });
+    const { user } = open("/", {
+      ...signedIn,
+      "GET /api/teams": [
+        200,
+        {
+          teams: [
+            line("arastirma", "AR", "Araştırma", {
+              working: 123,
+              running: 120,
+              queued: 3,
+              waiting_for_person: 1,
+            }),
+            line("toplanti", "TO", "Toplantı", { working: 1234, running: 0, queued: 1234 }),
+            line("sunum", "SU", "Sunum", { working: 3, running: 0, queued: 0 }),
+            line("beyin", "BE", "Beyin ekibi", { working: 2, running: 0, queued: 0 }),
+          ],
+        },
+      ],
+    });
+    await headingIs("Örnek Şirket");
+    await user.click(screen.getByRole("button", { name: "Genişlet" }));
+    expect(await screen.findByText("1 bekliyor · 120 çalışıyor · 3 sırada")).toBeTruthy();
+    expect(screen.getByText("1.234 sırada")).toBeTruthy();
+    // Fields given, nothing running or queued (lapsed tasks): never the old words beside the new ones.
+    expect(screen.getAllByText("Boşta")).toHaveLength(2);
+    expect(screen.queryByText("3 açık iş")).toBeNull();
+    // A team of "sırada" alone has no yellow corner; the team that runs and needs a person has one.
+    const corner = (mark: string) =>
+      rail().querySelector(`[data-team="${mark}"] [data-working]`) !== null;
+    expect(corner("AR")).toBe(true);
+    expect(corner("TO")).toBe(false);
+    expect(corner("SU")).toBe(false);
+  });
+
   it("a team's link says what the team holds, and no link of a team is the current place", async () => {
     const { user } = open("/teams", {
       ...signedIn,
@@ -158,7 +202,7 @@ describe("the rail", () => {
     });
     await headingIs("Ekipler");
     expect(
-      await screen.findByRole("link", { name: "Araştırma, 2 açık iş, 1 bekliyor" }),
+      await screen.findByRole("link", { name: "Araştırma, 1 bekliyor, 2 açık iş" }),
     ).toBeTruthy();
     expect(list().getByRole("link", { name: "Toplantı, boşta" })).toBeTruthy();
     // Before the numbers are known, or for a team the answer leaves out, only the name.
