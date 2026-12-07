@@ -32,7 +32,7 @@ function SignIn() {
   return (
     <Bare line="E-postanızla giriş yapın.">
       <a href={here} className={button(true)}>
-        GİRİŞ YAPIN
+        Giriş yapın
       </a>
     </Bare>
   );
@@ -45,7 +45,7 @@ function NotOnTheList() {
       <NoAccess
         action={
           <button type="button" className={button()} onClick={() => out.mutate()}>
-            ÇIKIŞ
+            Çıkış
           </button>
         }
       />

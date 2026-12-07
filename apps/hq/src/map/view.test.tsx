@@ -98,6 +98,19 @@ describe("the size chart", () => {
     expect(items.at(-1)?.textContent).toContain(`${sampleMap.holes.length}`);
     expect(items.at(-1)?.textContent).toContain("Boşluk");
   });
+
+  it("puts an empty first item before each figure, so a figure with no room wraps away whole (M7)", async () => {
+    await openMap();
+    const chart = screen.getByRole("list", { name: "Büyüklük" });
+    for (const item of within(chart).getAllByRole("listitem")) {
+      const row = item.querySelector("button") ?? item;
+      const [room, figure] = Array.from(row.children);
+      expect(room?.hasAttribute("data-room")).toBe(true);
+      expect(room?.textContent).toBe("");
+      expect(figure?.tagName).toBe("B");
+      expect(figure?.className).toContain("whitespace-nowrap");
+    }
+  });
 });
 
 describe("the dot card", () => {
@@ -110,8 +123,8 @@ describe("the dot card", () => {
     expect(card.textContent).toContain(areaName("R"));
     expect(card.textContent).toContain(
       founder.holes
-        ? `${founder.claims} bilgi tutuyor, ${founder.holes} boşluk.`
-        : `${founder.claims} bilgi tutuyor.`,
+        ? `${founder.claims} bilgi, ${founder.holes} boşluk`
+        : `${founder.claims} bilgi`,
     );
     expect(card.textContent).toContain("Bağlı olduğu");
     expect(
@@ -169,7 +182,7 @@ describe("the row of tools", () => {
       within(row)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
-    ).toEqual(["Dönüşü durdur", "Tümünü göster", "ARAŞTIR", "EKLE"]);
+    ).toEqual(["Dönüşü durdur", "Tümünü göster", "ARAŞTIR", "Ekle"]);
   });
 });
 

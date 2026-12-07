@@ -78,7 +78,7 @@ export function missingFor(from: Phase, to: Phase, ticks: Ticks): GateItem[] {
 /** The bar's line: the first missing item, or that the Brain is ready for the next phase. */
 export function nextLine(phase: Phase, ticks: Ticks): string {
   const next = nextPhase(phase);
-  if (next === null) return "Son faz";
+  if (next === null) return "Son aşama";
   const first = missingOf(phase, ticks)[0];
-  return first ? `Sıradaki: ${first.text}` : "Sonraki faza hazır";
+  return first ? `Sıradaki: ${first.text}` : "Sonraki aşamaya hazır";
 }

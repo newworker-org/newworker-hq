@@ -1006,7 +1006,7 @@ describe("a Brain that does not exist", () => {
   it("on /today the filter says so and one button clears it", async () => {
     const { user, router } = open("/today?beyin=yok-boyle-beyin", gone);
     expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /YENİDEN DENE/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Yeniden dene/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Tüm Beyinler" }));
     await waitFor(() => expect(router.state.location.search).not.toHaveProperty("beyin"));
     await headingIs("Sizi bekleyen iş yok.");
@@ -1025,7 +1025,7 @@ describe("a Brain that does not exist", () => {
       "GET /api/brains/yok-boyle-beyin": [200, { ...sample.brain, brain: sample.brains[4] }],
     });
     expect((await screen.findByRole("alert")).textContent).toBe("Liste okunamadı.");
-    expect(screen.getByRole("button", { name: /YENİDEN DENE/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Yeniden dene/ })).toBeTruthy();
   });
 
   it("while the Brain is still being read there is no retry, then the answer shows", async () => {
@@ -1035,7 +1035,7 @@ describe("a Brain that does not exist", () => {
       "GET /api/brains/yok-boyle-beyin": slow.reply,
     });
     await new Promise((r) => setTimeout(r, 150));
-    expect(screen.queryByRole("button", { name: /YENİDEN DENE/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Yeniden dene/ })).toBeNull();
     expect(screen.queryByText("Liste okunamadı.")).toBeNull();
     slow.answer(404, { error: "not_found" });
     expect(await screen.findByText("Bu Beyin yok.")).toBeTruthy();

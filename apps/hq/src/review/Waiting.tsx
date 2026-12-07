@@ -180,6 +180,7 @@ export function Waiting({
                 line={row.line}
                 open={opened === row.line.id}
                 dim={opened !== null && opened !== row.line.id}
+                pinned={pinned === row.line.id}
                 leaving={leaving.has(row.line.id)}
                 onPoint={setHot}
                 onPin={pin}
@@ -197,6 +198,7 @@ export function Waiting({
                 loaded={row.lines}
                 open={opened === row.id}
                 dim={opened !== null && opened !== row.id}
+                pinned={pinned === row.id}
                 leaving={row.lines.every((l) => leaving.has(l.id))}
                 gone={gone}
                 onPoint={setHot}
