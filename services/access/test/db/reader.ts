@@ -38,10 +38,10 @@ export function readerTests() {
         )
       )[0]?.id ?? "";
 
-    async function newRecord(passages: P[], lang: string | null = null) {
+    async function newRecord(passages: P[], lang: string | null = null, title = "Örnek belge") {
       const rec = await asOwner<{ id: string }>(
-        `insert into record (brain_id, kind, origin, title, state, sensitivity, lang) values ($1, 'note', 'typed', 'Örnek belge', 'parsed', 1, $2) returning id`,
-        [brain, lang],
+        `insert into record (brain_id, kind, origin, title, state, sensitivity, lang) values ($1, 'note', 'typed', $3, 'parsed', 1, $2) returning id`,
+        [brain, lang, title],
         true,
       );
       const id = rec[0]?.id ?? "";
@@ -183,6 +183,27 @@ export function readerTests() {
       // does not sync workers/, and the Checker's test cards start on "hand". The real cards'
       // chain, Reader to Checker to Matcher, is tested in chain.ts.
       expect(followUps).toEqual([]);
+    });
+
+    it("keeps a fact about a company the record's file is named after (review SW6-2, 5)", async () => {
+      // The file name equals the thing's name, and the text names the company too: no file-name rule refuses it.
+      const body =
+        "Örnek Bursa Ambalaj A.Ş. yeni bir depo açmayı planlıyor ve bunu 2026 yılında yapacak.";
+      const rec = await newRecord([{ body }], null, "Örnek Bursa Ambalaj A.Ş..pdf");
+      const { id, done } = await run(rec, {
+        facts: [
+          fact({
+            thing: { name: "Örnek Bursa Ambalaj A.Ş.", kind: "company" },
+            statement: "Örnek Bursa Ambalaj A.Ş. yeni bir depo açmayı planlıyor.",
+            quote: "yeni bir depo açmayı planlıyor",
+          }),
+        ],
+        gaps: [],
+      });
+      expect(done).toMatchObject({ state: "done" });
+      expect(await reasons(id)).toEqual([]);
+      const [c] = await claims(rec);
+      expect(c).toMatchObject({ kind: "fact", trust: "draft", name: "Örnek Bursa Ambalaj A.Ş." });
     });
 
     it("refuses a quote that is not in the text", async () => {
