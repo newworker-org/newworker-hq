@@ -1147,7 +1147,18 @@ export function answerTests() {
       said = {
         sort: { names: [], words: ["vadesi"], kind: "lookup" },
         answer: (res) => [
-          { text: FA, citations: [cite(res, Math.max(0, res.findIndex((r) => r.content.some((c) => c.text === FA))))] },
+          {
+            text: FA,
+            citations: [
+              cite(
+                res,
+                Math.max(
+                  0,
+                  res.findIndex((r) => r.content.some((c) => c.text === FA)),
+                ),
+              ),
+            ],
+          },
         ],
       };
       const first = await turn("Örnek Bursa Ambalaj A.Ş. ile ödeme vadesi kaç gün?", 1);

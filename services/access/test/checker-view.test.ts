@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { DraftRow, DraftView } from "../src/data/checks.js";
 import {
   itemOf,
-  onlySaysNotStated,
   nearestHeading,
+  onlySaysNotStated,
   parseAnswer,
   requestText,
   tableHeader,

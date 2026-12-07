@@ -4,10 +4,10 @@
 // claim or a dot draws the 1 px line (the Çizgi) from the claim to its note. A click opens the paper.
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { readDates } from "../../ui/read-dates.js";
 import { KIND_WORDS } from "../format.js";
 import type { Answer } from "../types.js";
 import { inkOf } from "./colours.js";
-import { readDates } from "../../ui/read-dates.js";
 
 export type Claim = { n: number; sentence: string; sources: number[] };
 

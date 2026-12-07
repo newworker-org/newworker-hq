@@ -406,7 +406,12 @@ export const answerer: Handler = async (task, card, tools) => {
                 ...linkAdd.notes.map((text) => ({ type: "text" as const, text })),
                 ...(timeNote ? [{ type: "text" as const, text: timeNote }] : []),
                 ...(earlier
-                  ? [{ type: "text" as const, text: `Earlier question in this conversation: ${earlier.question}` }]
+                  ? [
+                      {
+                        type: "text" as const,
+                        text: `Earlier question in this conversation: ${earlier.question}`,
+                      },
+                    ]
                   : []),
                 { type: "text", text: `Question: ${asked}` },
               ],

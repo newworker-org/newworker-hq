@@ -12,7 +12,9 @@ describe("the Worker's never-load list", () => {
   });
 
   it("refuses an office lock file by its name, in step with the app's copy", () => {
-    expect(underNeverLoadNames(["a", ".~lock.Teklif 0001.docx#"], NEVER_LOAD_LIST)).toBe("lock-file");
+    expect(underNeverLoadNames(["a", ".~lock.Teklif 0001.docx#"], NEVER_LOAD_LIST)).toBe(
+      "lock-file",
+    );
     expect(underNeverLoadNames(["a", "~$Teklif.docx"], NEVER_LOAD_LIST)).toBe("lock-file");
     expect(underNeverLoadNames(["a", "Teklif ~$ 1.docx"], NEVER_LOAD_LIST)).toBeNull();
   });
