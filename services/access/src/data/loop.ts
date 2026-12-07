@@ -167,13 +167,21 @@ export async function endLater(
   task: { id: string; attempts: number },
   seconds: number,
   handover: string,
+  /**
+   * Task R2 (review 4): "one" gives back this run's own take at any count (attempts - 1): a run that waits for the
+   * model did not die, so a task that waits many times after a lease lapsed once is never failed by MAX_TAKES for
+   * its waits, and the lapsed take still counts. A lapsed runner holds a lower count, which the next take never
+   * matches. "only" (the default): given back only when it was the only one.
+   */
+  giveBack: "only" | "one" = "only",
 ): Promise<boolean> {
   const rows = await tx.query(
     `update task set state = 'queued', wake_at = now() + make_interval(secs => $3),
                      lease_until = null, handover = $4,
-                     attempts = case when attempts = 1 then 0 else attempts end
+                     attempts = case when $5 = 'one' then greatest(attempts - 1, 0)
+                                     when attempts = 1 then 0 else attempts end
       where id = $1 and attempts = $2 and state = 'running' returning id`,
-    [task.id, task.attempts, seconds, handover.slice(0, 1000)],
+    [task.id, task.attempts, seconds, handover.slice(0, 1000), giveBack],
   );
   return rows.length === 1;
 }

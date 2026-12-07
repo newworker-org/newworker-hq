@@ -26,6 +26,11 @@ export type ReadingTools = {
     /** Other kinds the thing may stand under already. */
     alsoKinds?: string[];
   }): Promise<string | null>;
+  /**
+   * Task R2: the record's end: "read" (every batch read) or "failed" (left for a reason that cannot pass). A dry run
+   * moves nothing. Held to the task: a run that is no longer this runner's moves nothing.
+   */
+  finish(recordId: string, state: "read" | "failed"): Promise<void>;
   /** The group the Reader guessed for a thing it found no type for, in its sealed place. A dry run writes nothing. */
   groupHint(input: { thingId: string; label: string; plural: string | null }): Promise<void>;
 };
@@ -69,6 +74,11 @@ export function readingTools(args: {
       return track(
         data.findOrMakeThing(args.brainId(), { taskId: own.id, attempts: own.attempts }, input),
       );
+    },
+    async finish(recordId, state) {
+      await ready();
+      if (dryRun) return;
+      await track(data.endReading(args.brainId(), recordId, state));
     },
     async groupHint(input) {
       await ready();

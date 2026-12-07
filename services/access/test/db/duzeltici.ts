@@ -19,7 +19,7 @@ import type { ModelRequest } from "../../src/platform/types.js";
 import { duzelticiHandler } from "../../src/work/duzeltici.js";
 import { type DuzelticiConfig, readDuzelticiConfig } from "../../src/work/duzeltici-config.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
-import { FakeModel } from "../support/model.js";
+import { FakeModel, providerError } from "../support/model.js";
 import { devSettings, TestClock } from "../support/platform.js";
 import { ACCESS_URL, addPerson, asOwner, harness, unique } from "./support.js";
 
@@ -632,6 +632,34 @@ export function duzelticiTests() {
       understood = "I think the rent is wrong.";
       await failed(await scenario(), "error");
       expect(fake.sent).toHaveLength(2);
+    });
+    it("R2: a first call that fails for a reason that can pass: the set stays proposed and the task waits, then runs", async () => {
+      const s = await scenario();
+      // The loop takes the oldest due task: tasks other tests left queued are not this one's.
+      await owner(
+        "update task set state = 'stopped' where worker = 'duzeltici' and state in ('queued', 'waiting')",
+      );
+      const { taskId, setId } = await start(s.b.slug);
+      fake.fail = providerError(503, "Örnek: unavailable", "api_error");
+      await tick(deps(duzelticiHandler(data, config)), undefined, { rounds: false });
+      expect((await taskOf(taskId)).state).toBe("queued");
+      expect(await setOf(setId)).toMatchObject({ state: "proposed", lines: 0 });
+      expect((await taskOf(taskId)).handover).toBe(
+        "Waiting for the model: the provider is down or overloaded.",
+      );
+      // Taken again with the model back: it gets as far as the model lets it.
+      fake.fail = null;
+      understood = { do: "unclear", names: [], words: [] };
+      await owner("update task set wake_at = now() where id = $1", [taskId]);
+      await tick(deps(duzelticiHandler(data, config)), undefined, { rounds: false });
+      expect(await setOf(setId)).toMatchObject({ state: "failed", note: "unclear" });
+    });
+    it("R2: a first call the provider refuses for good: 'error', and the handover says why", async () => {
+      fake.fail = providerError(400, "Örnek: bad request", "invalid_request_error");
+      const { taskId } = await failed(await scenario(), "error");
+      expect((await taskOf(taskId)).handover).toContain(
+        "The first call gave no answer: the provider refused the request.",
+      );
     });
     it("no_match: names and words that reach nothing", async () => {
       understood = { do: "replace", names: ["Örnek Yokşirket"], words: ["bulunmayankelime"] };

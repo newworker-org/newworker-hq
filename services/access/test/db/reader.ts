@@ -58,6 +58,10 @@ export function readerTests() {
       return id;
     }
 
+    const recordState = async (id: string) =>
+      (await asOwner<{ state: string }>("select state from record where id = $1", [id], true))[0]
+        ?.state;
+
     const fact = (o: Record<string, unknown>) => ({
       thing: { name: "Örnek A.Ş.", kind: "company" },
       statement: "Örnek A.Ş. yeni bir ofis açmayı planlıyor.",
@@ -513,7 +517,8 @@ export function readerTests() {
       };
       const stepsOf = (id: string) =>
         asOwner<{ verb: string; state: string; error: string | null }>(
-          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'read') order by n",
+          // The worker's own steps: the loop's end note (task R2) is read on its own.
+          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'read') and target like 'record:%' order by n",
           [id],
         );
 
@@ -557,7 +562,14 @@ export function readerTests() {
           id,
         ]);
         expect(row[0]?.handover).toContain("Read 0 of 1 batches");
-        expect(done).toMatchObject({ state: "done" });
+        // Task R2: a batch left unread is never "done". A cut twice cannot pass: failed, with its reason.
+        expect(done).toMatchObject({ state: "failed" });
+        const end = await asOwner<{ verb: string; reason: string | null }>(
+          "select verb, reason from run_step where task_id = $1 and kind = 'note' order by n desc limit 1",
+          [id],
+        );
+        expect(end[0]).toEqual({ verb: "failed", reason: "bad_reply" });
+        expect(await recordState(rec)).toBe("failed");
         // And none of it says "not the one form": the form was never the problem.
         expect(JSON.stringify(steps)).not.toContain("one form");
       });
@@ -581,7 +593,7 @@ export function readerTests() {
       };
       const stepsOf = (id: string) =>
         asOwner<{ verb: string; state: string; error: string | null }>(
-          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'skipped', 'repaired', 'read') order by n",
+          "select verb, state, error from run_step where task_id = $1 and verb in ('failed', 'skipped', 'repaired', 'read') and target like 'record:%' order by n",
           [id],
         );
       const userOf = (n: number) => JSON.stringify(fake.sent[n]?.messages);
@@ -669,6 +681,7 @@ export function readerTests() {
         sayRaw("İşte gerçekler: bunları buldum.", JSON.stringify({ facts: [good], gaps: [] }));
         const { id, done } = await run(rec, {});
         expect(done).toMatchObject({ state: "done" });
+        expect(await recordState(rec)).toBe("read");
         expect(fake.sent).toHaveLength(2);
         expect(userOf(0)).not.toContain("not the one form");
         expect(userOf(1)).toContain("not the one form: it was not JSON.");
@@ -698,7 +711,9 @@ export function readerTests() {
         const rec = await newRecord([{ body: text }]);
         sayRaw("hiç JSON değil", "yine JSON değil");
         const { id, done } = await run(rec, {});
-        expect(done).toMatchObject({ state: "done" });
+        // Task R2: never "done" with the batch unread. Two bad replies cannot pass: failed, with its reason.
+        expect(done).toMatchObject({ state: "failed" });
+        expect(await recordState(rec)).toBe("failed");
         expect(fake.sent).toHaveLength(2);
         const steps = await stepsOf(id);
         expect(steps.filter((x) => x.state === "failed").map((x) => x.error)).toEqual([
