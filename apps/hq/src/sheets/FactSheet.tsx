@@ -60,6 +60,8 @@ export function FactSheet({
   const { passage, source } = claim;
   const spans = passage?.pii !== undefined && passage.pii.length > 0 ? passage.pii : undefined;
   const canFix = claim.state === "live" && !archived;
+  // A fact still waiting in Bekleyen can be told to the Düzeltici too (not fixed by hand: that needs a live one).
+  const canTell = (claim.state === "live" || claim.state === "proposed") && !archived;
 
   return (
     <div className="grid gap-4">
@@ -140,27 +142,31 @@ export function FactSheet({
         <TellForm
           slug={slug}
           area={claim.section_code}
+          claimId={claim.id}
+          claimWaiting={claim.state === "proposed"}
           onCancel={() => {
             refocusTell.current = true;
             setTelling(false);
           }}
         />
       ) : (
-        canFix && (
+        canTell && (
           <div className="flex flex-wrap gap-2">
-            <button
-              ref={fixButton}
-              type="button"
-              onClick={() => setFixing(true)}
-              className={button(true)}
-            >
-              {WORDS.fix}
-            </button>
+            {canFix && (
+              <button
+                ref={fixButton}
+                type="button"
+                onClick={() => setFixing(true)}
+                className={button(true)}
+              >
+                {WORDS.fix}
+              </button>
+            )}
             <button
               ref={tellButton}
               type="button"
               onClick={() => setTelling(true)}
-              className={button()}
+              className={canFix ? button() : button(true)}
             >
               {TELL.open}
             </button>

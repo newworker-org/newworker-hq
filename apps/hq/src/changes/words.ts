@@ -65,7 +65,18 @@ export const W = {
   undoNote: "Geri alma bir kez yapılır.",
   more: "Daha eski değişiklikler",
   ownFile: "Dosya",
+  forFile: "Bu dosyanın değişiklikleri",
+  noneForFile: "Bu dosyada henüz bir değişiklik yok.",
+  allChanges: "Tüm değişiklikler",
 };
+
+/** "7 Ara 11:21": the day and the time of a moment, in the browser's own time. */
+export function dayTime(moment: string): string {
+  const at = new Date(moment);
+  const hh = String(at.getHours()).padStart(2, "0");
+  const mm = String(at.getMinutes()).padStart(2, "0");
+  return `${at.getDate()} ${DAYS[at.getMonth()]} ${hh}:${mm}`;
+}
 
 export type Tense = "will" | "did" | "would";
 /** The tense of the counts: what will change, what changed, what would have changed. */
@@ -123,8 +134,10 @@ export function stateWord(set: ChangeSetView, now = Date.now()): { word: string;
 }
 
 export const TELL = {
-  open: "Düzelt: söyle",
-  title: "Düzelt: söyle",
+  open: "Düzeltici'ye anlat",
+  title: "Düzeltici'ye anlat",
+  stillWaiting: "Bu bilgi henüz onay bekliyor. Düzeltme onunla birlikte karara bağlanır.",
+  fromFact: "Bu bilgiyi değiştirecek bir şey çıkmadı. Doğrusunu daha açık yazın.",
   field: "Ne yanlış, doğrusu ne?",
   count: (n: number, max: number) =>
     `${n.toLocaleString("tr-TR")} / ${max.toLocaleString("tr-TR")}`,
@@ -134,7 +147,6 @@ export const TELL = {
   asking: "Gönderiliyor",
   working: "Düzeltici çalışıyor.",
   waitedLong: "Öneri henüz gelmedi. Değişiklikler'den bakabilirsiniz.",
-  failed: "Öneri hazırlanamadı.",
   lookAgain: "Yeniden bak",
   onTheWay: "Öneri hazır olunca onay için Bekleyen'e düşer.",
   another: "Yeni bir istek yaz",

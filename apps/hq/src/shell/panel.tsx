@@ -37,7 +37,7 @@ export type PanelPayloads = {
   /** One change set of a Brain (B10D): its counts, its ten examples and its full list. */
   change: { slug: string; id: string };
   /** The Brain's change sets, newest first (B10D). */
-  changes: { slug: string };
+  changes: { slug: string; recordId?: string; name?: string };
 };
 export type PanelKind = keyof PanelPayloads;
 

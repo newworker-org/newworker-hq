@@ -35,11 +35,17 @@ function oldestNew<T extends { id: string; kind: string }>(
 export function TellForm({
   slug,
   area: given,
+  claimId,
+  claimWaiting = false,
   onCancel,
 }: {
   slug: string;
   /** The area of the fact it was opened from. */
   area?: string;
+  /** The fact it was opened from: the request always holds this fact. */
+  claimId?: string;
+  /** That fact is still waiting in Bekleyen (it is `proposed`). */
+  claimWaiting?: boolean;
   onCancel?: () => void;
 }) {
   const queries = useQueryClient();
@@ -56,20 +62,16 @@ export function TellForm({
   const [mineId, setMineId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [late, setLate] = useState(false);
-  // The Düzeltici's own task, from the 202: when it fails and no set has come, the screen says so and stops.
-  const [taskId, setTaskId] = useState<string | null>(null);
-  const [ended, setEnded] = useState(false);
   const root = useRef<HTMLElement>(null);
   const sent = useRef(false);
   const message = useRef<HTMLParagraphElement>(null);
 
+  // The contract's POST changes has no field for a fact: it goes as the first line, `[bilgi:<id>]`, which the
+  // service takes off the words and keeps as the task's target.
+  const mark = claimId === undefined ? "" : `[bilgi:${claimId}]\n`;
+  const room = INSTRUCTION_MAX - mark.length;
   const trimmed = text.trim();
-  const problem =
-    trimmed === ""
-      ? TELL.empty
-      : trimmed.length > INSTRUCTION_MAX
-        ? TELL.tooLong(INSTRUCTION_MAX)
-        : null;
+  const problem = trimmed === "" ? TELL.empty : trimmed.length > room ? TELL.tooLong(room) : null;
 
   const submit = async () => {
     if (problem !== null) {
@@ -84,11 +86,9 @@ export function TellForm({
     setFailure(null);
     let before: ReadonlySet<string> = new Set();
     let posted = false;
-    const wait = (taskOf: string | null, setOf: string | null) => {
+    const wait = (setOf: string | null) => {
       setKnown(before);
-      setTaskId(taskOf);
       setMineId(setOf);
-      setEnded(false);
       setReady(false);
       setLate(false);
       setSince(Date.now());
@@ -104,10 +104,11 @@ export function TellForm({
       before = new Set(first.sets.map((s) => s.id));
       posted = true;
       const started = await api.proposeChange(slug, {
-        instruction: trimmed,
+        instruction: `${mark}${trimmed}`,
         ...(area === "" ? {} : { area }),
       });
-      wait(started.task_id, null);
+      void started;
+      wait(null);
     } catch (error) {
       sent.current = false;
       const code = failureCode(error);
@@ -122,7 +123,7 @@ export function TellForm({
           const found = oldestNew(list.sets, before);
           if (found !== undefined) {
             sent.current = true;
-            return wait(null, found.id);
+            return wait(found.id);
           }
         } catch {
           // Nothing readable: the person is told, and may send again.
@@ -142,7 +143,7 @@ export function TellForm({
   // leaves "Hazırlanıyor". It stops when the set is ready, at the time limit, when the form goes away, and it
   // reads nothing while the panel is shut (the panel stays drawn but `inert`).
   useEffect(() => {
-    if (!waiting || ready || late || ended) return;
+    if (!waiting || ready || late) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let id = mineId;
@@ -163,13 +164,8 @@ export function TellForm({
           if (id !== null) {
             const read = await queries.fetchQuery({ ...changeQuery(slug, id), staleTime: 0 });
             if (stopped) return;
+            // A set that failed has left Hazırlanıyor: the card says why, in the sentence of its code.
             if (!(read.set.state === "proposed" && read.set.lines === 0)) return setReady(true);
-            if (taskId !== null) {
-              const task = await api.steps(slug, taskId, 0);
-              if (stopped) return;
-              // The Düzeltici is over and the set never left Hazırlanıyor: nothing more will come.
-              if (task.state === "failed" || task.state === "stopped") return setEnded(true);
-            }
           }
         } catch {
           // The next turn reads again.
@@ -182,7 +178,7 @@ export function TellForm({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [waiting, ready, late, ended, slug, since, known, mineId, taskId, queries]);
+  }, [waiting, ready, late, slug, since, known, mineId, queries]);
 
   if (waiting) {
     return (
@@ -193,14 +189,15 @@ export function TellForm({
         className="grid gap-3 border border-grey-3 p-3 outline-none"
       >
         {ready && mineId !== null ? (
-          <ChangeCard slug={slug} id={mineId} />
+          <ChangeCard slug={slug} id={mineId} fromFact={claimId !== undefined} />
         ) : (
           <p role="status" className="flex items-center gap-2 text-name">
             <Mark />
-            {ended ? TELL.failed : late ? TELL.waitedLong : TELL.working}
+            {late ? TELL.waitedLong : TELL.working}
           </p>
         )}
-        {(ready || late || ended) && (
+        {claimWaiting && <p className="text-grey-6 leading-normal">{TELL.stillWaiting}</p>}
+        {(ready || late) && (
           <div className="flex gap-2">
             {late && (
               <button
@@ -223,8 +220,6 @@ export function TellForm({
                 setMineId(null);
                 setReady(false);
                 setLate(false);
-                setEnded(false);
-                setTaskId(null);
               }}
             >
               {TELL.another}
@@ -255,7 +250,7 @@ export function TellForm({
       <label htmlFor={`${ids}-text`} className="grid gap-1 text-num text-grey-5">
         <span className="flex justify-between">
           {TELL.field}
-          <span className="num">{TELL.count(trimmed.length, INSTRUCTION_MAX)}</span>
+          <span className="num">{TELL.count(trimmed.length, room)}</span>
         </span>
         <textarea
           id={`${ids}-text`}

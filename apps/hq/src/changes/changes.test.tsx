@@ -377,6 +377,66 @@ describe("Değişiklikler", () => {
     expect(factReads(calls)).toBe(0);
   });
 
+  it("opened from a file: only that file's changes, and a fix is titled with its time", async () => {
+    const FILE_ID = uuid(777);
+    const mine = set({
+      id: uuid(311),
+      kind: "remove_file",
+      state: "applied",
+      record_id: FILE_ID,
+      note: "Örnek Fatura 1.pdf",
+      lines: 2,
+    });
+    const newer = set({
+      id: uuid(312),
+      kind: "replace_file",
+      state: "proposed",
+      record_id: uuid(778),
+      new_record_id: FILE_ID,
+      lines: 1,
+    });
+    const other = set({
+      id: uuid(313),
+      kind: "remove_file",
+      state: "applied",
+      record_id: uuid(779),
+      note: "Örnek başka.pdf",
+      lines: 3,
+    });
+    const fix = set({ id: uuid(314), kind: "fix", state: "undone", lines: 5 });
+    const reads = Object.fromEntries(
+      [mine, newer, other, fix].map((x) => [
+        `GET ${base}/changes/${x.id}`,
+        [200, changeRead.parse({ set: x, by_action: { retire: 0, replace: 0 }, examples: [] })],
+      ]),
+    );
+    show(<ChangesList slug={SLUG} recordId={FILE_ID} />, {
+      [`GET ${base}/changes?limit=50`]: [
+        200,
+        changesReply.parse({ sets: [other, mine, fix, newer] }),
+      ],
+      ...reads,
+    });
+    const list = within(await screen.findByRole("list", { name: "Değişiklikler" }));
+    expect(list.getAllByRole("article")).toHaveLength(2);
+    expect(list.queryByText("Örnek başka.pdf")).toBeNull();
+    expect(screen.getByText("Bu dosyanın değişiklikleri")).toBeTruthy();
+  });
+
+  it("a fix card is titled Düzeltme önerisi with its day and time", async () => {
+    const fix = set({ id: uuid(315), kind: "fix", state: "undone", lines: 5 });
+    show(<ChangeCard slug={SLUG} id={fix.id} />, {
+      [`GET ${base}/changes/${fix.id}`]: [200, read(fix, 0)],
+    });
+    expect(
+      (
+        await screen.findByRole("article", {
+          name: /^Düzeltme önerisi · \d{1,2} \p{L}{3} \d{2}:\d{2}$/u,
+        })
+      ).tagName,
+    ).toBe("ARTICLE");
+  });
+
   it("says so when there is nothing yet", async () => {
     show(<ChangesList slug={SLUG} />, { [`GET ${base}/changes?limit=50`]: [200, { sets: [] }] });
     expect(await screen.findByText("Bu Beyinde henüz bir değişiklik yok.")).toBeTruthy();
@@ -425,7 +485,7 @@ describe("Bekleyen", () => {
   });
 });
 
-describe("Düzelt: söyle", () => {
+describe("Düzeltici'ye anlat", () => {
   const changes = `GET ${base}/changes?limit=50`;
   const post = `POST ${base}/changes`;
 
@@ -606,25 +666,50 @@ describe("Düzelt: söyle", () => {
     expect(calls.filter((c) => c.call.startsWith("POST"))).toHaveLength(0);
   });
 
-  it("says Öneri hazırlanamadı and stops when the Düzeltici's task failed and no set came to life", async () => {
+  it("never reads the task's steps (that route answers 404): a set that failed ends the wait with its own sentence", async () => {
     const mine = set({ id: uuid(307), state: "proposed", lines: 0 });
+    const failed = set({ id: uuid(307), state: "failed", lines: 0, note: "error" });
     let n = 0;
+    let reads = 0;
     const { user, calls } = show(<TellForm slug={SLUG} />, {
       [changes]: () => {
         n++;
         return new Response(JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [mine] })));
       },
       [post]: [202, { task_id: uuid(902) }],
-      [`GET ${base}/tasks/${uuid(902)}/steps?after=0`]: [200, { state: "failed", steps: [] }],
-      [`GET ${base}/changes/${uuid(307)}`]: [200, read(mine, 0)],
+      [`GET ${base}/changes/${uuid(307)}`]: () => {
+        reads++;
+        return new Response(JSON.stringify(read(reads > 1 ? failed : mine, 0)));
+      },
     });
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
-    expect(await screen.findByText("Öneri hazırlanamadı.", {}, { timeout: 5000 })).toBeTruthy();
+    expect(await screen.findByText("Öneri hazırlanamadı.", {}, { timeout: 6000 })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Yeni bir istek yaz" })).toBeTruthy();
-    const steps = calls.filter((c) => c.call.includes("/steps")).length;
-    await new Promise((r) => setTimeout(r, 2300));
-    expect(calls.filter((c) => c.call.includes("/steps")).length).toBe(steps);
+    expect(calls.filter((c) => c.call.includes("/steps"))).toHaveLength(0);
+  }, 15_000);
+
+  it("from a fact: the instruction starts with the fact's id, the typed words follow, and a failed set says so in words about that fact", async () => {
+    const mine = set({ id: uuid(308), state: "proposed", lines: 0 });
+    const failed = set({ id: uuid(308), state: "failed", lines: 0, note: "no_match" });
+    let n = 0;
+    const { user, calls } = show(<TellForm slug={SLUG} claimId={uuid(55)} />, {
+      [changes]: () => {
+        n++;
+        return new Response(JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [mine] })));
+      },
+      [post]: [202, { task_id: uuid(904) }],
+      [`GET ${base}/changes/${uuid(308)}`]: [200, read(failed, 0)],
+    });
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(
+      await screen.findByText(/Bu bilgiyi değiştirecek bir şey çıkmadı/, {}, { timeout: 6000 }),
+    ).toBeTruthy();
+    const sent = calls.find((c) => c.call === post);
+    expect((sent?.body as { instruction: string }).instruction).toBe(
+      `[bilgi:${uuid(55)}]\nÖrnek bir yanlış`,
+    );
   }, 15_000);
 
   it("stops at the time limit with a plain sentence and a way to look again", async () => {
@@ -703,7 +788,7 @@ describe("Düzelt: söyle", () => {
     });
     await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
     await user.click(screen.getByRole("button", { name: "Öneri iste" }));
-    const section = await screen.findByRole("region", { name: "Düzelt: söyle" });
+    const section = await screen.findByRole("region", { name: "Düzeltici'ye anlat" });
     await waitFor(() => expect(document.activeElement).toBe(section));
   });
 });
@@ -968,26 +1053,49 @@ describe("the file actions", () => {
 describe("the sheets", () => {
   const FACT = uuid(9001);
   const RECORD = uuid(9101);
-  it("a fact sheet offers Düzelt: söyle beside Düzelt, opens the form with the fact's area, and Esc lets go", async () => {
+  it("a fact still waiting offers only Düzeltici'ye anlat, sends its id, and says on the card that it is waiting", async () => {
+    const waiting = claimSheet.parse({ claim: { ...claim(FACT).claim, state: "proposed" } });
+    const mine = set({ id: uuid(316), state: "proposed", lines: 0 });
+    let n = 0;
+    const { user, calls } = show(<FactSheet slug={SLUG} id={FACT} />, {
+      [`GET ${base}/claims/${FACT}`]: [200, waiting],
+      [`GET ${base}/changes?limit=50`]: () => {
+        n++;
+        return new Response(JSON.stringify(changesReply.parse({ sets: n === 1 ? [] : [mine] })));
+      },
+      [`POST ${base}/changes`]: [202, { task_id: uuid(905) }],
+      [`GET ${base}/changes/${uuid(316)}`]: [200, read(mine, 0)],
+    });
+    await user.click(await screen.findByRole("button", { name: "Düzeltici'ye anlat" }));
+    expect(screen.queryByRole("button", { name: "Elle düzelt" })).toBeNull();
+    await user.type(screen.getByLabelText(/Ne yanlış/), "Örnek bir yanlış");
+    await user.click(screen.getByRole("button", { name: "Öneri iste" }));
+    expect(await screen.findByText(/henüz onay bekliyor/)).toBeTruthy();
+    expect((calls.find((c) => c.call === `POST ${base}/changes`)?.body as { instruction: string }).instruction).toBe(
+      `[bilgi:${FACT}]\nÖrnek bir yanlış`,
+    );
+  });
+
+  it("a fact sheet offers Düzeltici'ye anlat beside Düzelt, opens the form with the fact's area, and Esc lets go", async () => {
     const own = claimSheet.parse({
       claim: { ...claim(FACT).claim, section_code: "F" },
     });
     const { user } = show(<FactSheet slug={SLUG} id={FACT} />, {
       [`GET ${base}/claims/${FACT}`]: [200, own],
     });
-    expect(await screen.findByRole("button", { name: "Düzelt" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Düzelt: söyle" }));
-    expect(screen.getByRole("form", { name: "Düzelt: söyle" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Elle düzelt" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Düzeltici'ye anlat" }));
+    expect(screen.getByRole("form", { name: "Düzeltici'ye anlat" })).toBeTruthy();
     await screen.findByRole("option", { name: "Fit" });
     expect((screen.getByLabelText("Alan") as HTMLSelectElement).value).toBe("F");
     // Esc in the field leaves the field and keeps the form (and what was typed).
     await user.keyboard("{Escape}");
-    expect(screen.getByRole("form", { name: "Düzelt: söyle" })).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Düzeltici'ye anlat" })).toBeTruthy();
     screen.getByRole("button", { name: "Vazgeç" }).focus();
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("form", { name: "Düzelt: söyle" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Düzeltici'ye anlat" })).toBeNull();
     // The focus goes back to the button that opened it.
-    const opener = screen.getByRole("button", { name: "Düzelt: söyle" });
+    const opener = screen.getByRole("button", { name: "Düzeltici'ye anlat" });
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 

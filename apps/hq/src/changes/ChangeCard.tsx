@@ -12,7 +12,17 @@ import { button } from "../ui/bits.js";
 import { refreshAfterChange } from "./after.js";
 import { ChangeLines } from "./ChangeLines.js";
 import { useInView } from "./useInView.js";
-import { canUndo, countWord, KIND_TITLE, refusalWord, stateWord, tenseOf, W } from "./words.js";
+import {
+  canUndo,
+  countWord,
+  dayTime,
+  KIND_TITLE,
+  refusalWord,
+  stateWord,
+  TELL,
+  tenseOf,
+  W,
+} from "./words.js";
 
 /** How often a set that is moving is read again. */
 export const MOVING_MS = 3000;
@@ -40,6 +50,7 @@ export function ChangeCard({
   id,
   rest = false,
   set: given,
+  fromFact = false,
 }: {
   slug: string;
   id: string;
@@ -47,6 +58,8 @@ export function ChangeCard({
   rest?: boolean;
   /** The set as a list gave it: shown at once, before the read. */
   set?: ChangeSetView;
+  /** The request was made from one fact: a set with no line says so in its own words. */
+  fromFact?: boolean;
 }) {
   const queries = useQueryClient();
   const panel = usePanel();
@@ -87,11 +100,15 @@ export function ChangeCard({
       </p>
     );
 
-  const state = stateWord(set);
+  const state =
+    fromFact && set.state === "failed" && set.note === "no_match"
+      ? { word: TELL.fromFact, live: false }
+      : stateWord(set);
   const tense = tenseOf(set.state);
   const by = read.data?.by_action;
   const examples = read.data?.examples ?? [];
-  const title = KIND_TITLE[set.kind];
+  const title =
+    set.kind === "fix" ? `${KIND_TITLE.fix} · ${dayTime(set.made_at)}` : KIND_TITLE[set.kind];
   const file = set.kind !== "fix" && set.note !== null && set.note !== "" ? set.note : null;
   return (
     <article ref={ref} aria-label={title} className="grid gap-3 text-name">

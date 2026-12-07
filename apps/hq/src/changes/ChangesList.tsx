@@ -8,7 +8,7 @@ import { W } from "./words.js";
 
 const PAGE = 50;
 
-export function ChangesList({ slug }: { slug: string }) {
+export function ChangesList({ slug, recordId }: { slug: string; recordId?: string }) {
   const pages = useInfiniteQuery({
     queryKey: ["changes", slug, "list"],
     initialPageParam: undefined as string | undefined,
@@ -17,7 +17,12 @@ export function ChangesList({ slug }: { slug: string }) {
     // The reply has no cursor: a full page may have more after it, keyed by its last made_at.
     getNextPageParam: (last) => (last.sets.length === PAGE ? last.sets.at(-1)?.made_at : undefined),
   });
-  const sets = pages.data?.pages.flatMap((p) => p.sets) ?? [];
+  const all = pages.data?.pages.flatMap((p) => p.sets) ?? [];
+  // Opened from a file: that file's changes only (a removal, a move, a new version of it, or of the file it replaced).
+  const sets =
+    recordId === undefined
+      ? all
+      : all.filter((s) => s.record_id === recordId || s.new_record_id === recordId);
   if (pages.isError && sets.length === 0)
     return (
       <p className="text-grey-6">
@@ -28,9 +33,11 @@ export function ChangesList({ slug }: { slug: string }) {
       </p>
     );
   if (pages.isPending) return <p className="text-grey-6">{W.reading}</p>;
-  if (sets.length === 0) return <p className="text-grey-6">{W.noChanges}</p>;
+  if (sets.length === 0 && !pages.hasNextPage)
+    return <p className="text-grey-6">{recordId === undefined ? W.noChanges : W.noneForFile}</p>;
   return (
     <div className="grid gap-4">
+      {recordId !== undefined && <p className="lbl text-grey-5">{W.forFile}</p>}
       <ul aria-label={W.changes} className="grid gap-4">
         {sets.map((s) => (
           <li key={s.id} className="border-t border-grey-2 pt-3">

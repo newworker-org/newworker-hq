@@ -64,7 +64,7 @@ function Body({ entry }: { entry: PanelEntry }) {
     case "change":
       return <ChangeCard slug={entry.payload.slug} id={entry.payload.id} />;
     case "changes":
-      return <ChangesList slug={entry.payload.slug} />;
+      return <ChangesList slug={entry.payload.slug} recordId={entry.payload.recordId} />;
   }
 }
 
