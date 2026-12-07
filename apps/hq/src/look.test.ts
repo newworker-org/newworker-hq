@@ -123,7 +123,7 @@ describe("the tokens", () => {
     expect(css).toMatch(/--nw-sign:\s*420ms;/);
   });
 
-  it("name the type: Archivo for text, Chivo Mono for labels and numbers", () => {
+  it("name the type: Archivo for every word, Chivo Mono kept for a bare figure", () => {
     const css = read("index.css");
     expect(css).toMatch(/--nw-sans:\s*"Archivo"/);
     expect(css).toMatch(/--nw-mono:\s*"Chivo Mono"/);
@@ -292,6 +292,46 @@ describe("the source", () => {
       [],
     );
     expect(linesWith(/toUpperCase|toLocaleUpperCase/)).toEqual([]);
+  });
+
+  it("speaks in Archivo: the mono face only on a bare figure, never on words (SW5, design/README.md section 2)", () => {
+    // The shared label and small-line classes are Archivo.
+    const css = read("index.css");
+    for (const name of ["lbl", "num"]) {
+      const body = new RegExp(`@utility ${name} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+      expect(body, name).toMatch(/var\(--font-sans\)/);
+      expect(body, name).not.toMatch(/mono/);
+    }
+    // A mono class may stand only on an element whose own text has no letters: a count, a time,
+    // money. The text is read as the lines that follow the class up to the element's end.
+    const shipped = files.filter((file) => !/[/\\]test[/\\]|\.test\.tsx?$|\.css$/.test(file));
+    const wrong = shipped.flatMap((file) => {
+      const lines = readFileSync(file, "utf8").split("\n");
+      return lines.flatMap((line, i) => {
+        if (!/(?<![\w-])font-mono(?![\w-])|--font-mono|--nw-mono/.test(line)) return [];
+        const after = [line.slice(line.search(/font-mono|--font-mono|--nw-mono/)), ...lines.slice(i + 1, i + 4)]
+          .join(" ")
+          .split(/<\//)[0] as string;
+        const text = after.slice(after.indexOf(">") + 1).replace(/\{[^}]*\}/g, "");
+        return /\p{L}/u.test(text) ? [`${relative(src, file)}:${i + 1}`] : [];
+      });
+    });
+    expect(wrong).toEqual([]);
+    // No label typed in capitals: a string of two or more capital words, or one long capital word.
+    const caps = shipped.flatMap((file) =>
+      readFileSync(file, "utf8")
+        .split("\n")
+        .flatMap((line, i) =>
+          /^\s*(\/\/|\*|\/\*)/.test(line) ||
+          !/["`>]\s*[A-ZÇĞİÖŞÜ]{2,}(\s+[A-ZÇĞİÖŞÜ]{2,})+\s*["`<]|^\s*[A-ZÇĞİÖŞÜ]{4,}(\s+[A-ZÇĞİÖŞÜ]+)*\s*$|"[A-ZÇĞİÖŞÜ]*[ÇĞİÖŞÜ][A-ZÇĞİÖŞÜ]*"/.test(
+            line,
+          )
+            ? []
+            : [`${relative(src, file)}:${i + 1}`],
+        ),
+    );
+    // The research window is another builder's, in flight (SW5 left it alone; it follows).
+    expect(caps.filter((at) => !/^research[/\\]/.test(at))).toEqual([]);
   });
 
   it("sets no inline style: every colour and size comes from index.css", () => {
