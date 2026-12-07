@@ -14,7 +14,16 @@ import { ClashGroup } from "./ClashGroup.js";
 import { useHeldKeys } from "./hold.js";
 import { Item, LEAVE_MS } from "./Item.js";
 import type { ClashGroupData, QueueLine, QueuePage } from "./types.js";
-import { FILTER_WORD, heading, KIND_FILTERS, type KindFilter, refusal, W } from "./words.js";
+import {
+  FILTER_WORD,
+  GROUP_PAST,
+  groupName,
+  heading,
+  KIND_FILTERS,
+  type KindFilter,
+  refusal,
+  W,
+} from "./words.js";
 
 const PAGE = 50;
 /** For "Diğer" the service has no kind for it: pages are read until 50 lines are left or there are no more (at most this many reads). */
@@ -170,6 +179,14 @@ export function Bekleyen({ brain }: { brain?: string }) {
   now.current.list = list;
   now.current.key = filterKey;
 
+  // The heads of a long list that the person opened. A new choice of kind starts them shut.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const [foldKey, setFoldKey] = useState(filterKey);
+  if (foldKey !== filterKey) {
+    setFoldKey(filterKey);
+    setUnfolded(new Set());
+  }
+
   const lines = useMemo(() => {
     const seenIds = new Set<string>();
     const out: QueueLine[] = [];
@@ -321,7 +338,14 @@ export function Bekleyen({ brain }: { brain?: string }) {
       made.add(gid);
       const mine = lines.filter((l) => l.group_id === gid && !gone.has(l.id));
       if ((mine.length > 0 || (data?.group.open ?? 0) > 0) && data?.group.open !== 0) {
-        out.push({ type: "group", id: gid, slug: slugOf, lines: mine });
+        // One clash alone is a row of its own: a group of one adds nothing.
+        const alone =
+          mine.length === 1 && data?.group.open === 1 && data.group.state === "open" && mine[0];
+        out.push(
+          alone
+            ? { type: "line", line: alone }
+            : { type: "group", id: gid, slug: slugOf, lines: mine },
+        );
       }
     }
     return out;
@@ -419,6 +443,108 @@ export function Bekleyen({ brain }: { brain?: string }) {
       search: ((prev: Record<string, unknown>) => ({ ...prev, beyin: undefined })) as never,
     });
 
+  // Past 30 rows (a clash group is one row) the list folds into one head for each kind and area, with the count it holds.
+  const folded = rows.length > GROUP_PAST;
+  const buckets = (() => {
+    const out: { key: string; kind: string; name: string; n: number; rows: Row[] }[] = [];
+    const by = new Map<string, (typeof out)[number]>();
+    for (const row of rows) {
+      const key = row.type === "line" ? `${row.line.kind}|${groupName(row.line)}` : "clash|";
+      const name = row.type === "line" ? groupName(row.line) : FILTER_WORD.clash;
+      const n = row.type === "line" ? 1 : (groups.get(row.id)?.group.open ?? row.lines.length);
+      const found = by.get(key);
+      if (found) {
+        found.n += n;
+        found.rows.push(row);
+      } else {
+        const made = {
+          key,
+          kind: row.type === "line" ? row.line.kind : "clash",
+          name,
+          n,
+          rows: [row],
+        };
+        by.set(key, made);
+        out.push(made);
+      }
+    }
+    return out;
+  })();
+  // What a head's count says. All read: the loaded count. More to read: the service's total when the list is of one
+  // kind and this head is that kind's only area; else "en az N", as more may come on the next page.
+  const headCount = (b: (typeof buckets)[number]): string => {
+    const n = b.n.toLocaleString("tr-TR");
+    if (!more) return n;
+    const alone = buckets.filter((x) => x.kind === b.kind).length === 1;
+    if (kind === b.kind && alone && total !== undefined && total >= b.n) {
+      return total.toLocaleString("tr-TR");
+    }
+    return W.atLeast(n);
+  };
+  // A line the address or the keys open sits in a head that is open.
+  const openedKey = pinned ?? hot;
+  useEffect(() => {
+    if (!folded || openedKey === null) return;
+    const b = buckets.find((x) =>
+      x.rows.some((r) => (r.type === "line" ? r.line.id : r.id) === openedKey),
+    );
+    if (b && !unfolded.has(b.key)) setUnfolded((u) => new Set([...u, b.key]));
+  });
+
+  const renderRow = (row: Row) =>
+    row.type === "line" ? (
+      <Item
+        key={row.line.id}
+        line={row.line}
+        open={opened === row.line.id}
+        pinned={pinned === row.line.id}
+        dim={opened !== null && opened !== row.line.id}
+        leaving={leaving.has(row.line.id)}
+        onPoint={setHot}
+        onPin={pin}
+        onGone={(id, said) => leave([id], said, id)}
+      />
+    ) : (
+      <ClashGroup
+        key={row.id}
+        slug={row.slug}
+        groupId={row.id}
+        data={groups.get(row.id)}
+        loaded={row.lines}
+        open={opened === row.id}
+        pinned={pinned === row.id}
+        dim={opened !== null && opened !== row.id}
+        leaving={row.lines.every((l) => leaving.has(l.id))}
+        gone={gone}
+        onPoint={setHot}
+        onPin={pin}
+        onGone={(id, said) => leave([id], said)}
+        onGroupDecided={(gid, kept, others) => {
+          const keep = new Set(kept.map((k) => k.id));
+          const closing = lines
+            .filter((l) => l.group_id === gid && !keep.has(l.id))
+            .map((l) => l.id);
+          if (kept.length + others === 0) {
+            leave(closing, undefined, gid);
+            return;
+          }
+          // The service left some lines open (taken out, or facts the person wrote): the group
+          // stays one line, now decided, and those lines are decided one by one inside it.
+          setNotice(others > 0 ? W.othersOwn(others) : null);
+          setPinned((p) => (p === gid ? null : p));
+          setHot((h) => (h === gid ? null : h));
+          focusQuiet(document.querySelector<HTMLElement>(`[data-group="${gid}"] > button`));
+          setGone((n) => new Set([...n, ...closing]));
+          void quietRefresh();
+        }}
+        onGroupConflict={() => {
+          // Someone else decided it first: the group read comes again and shows what is still open.
+          setNotice(refusal("already_decided"));
+          void quietRefresh();
+        }}
+      />
+    );
+
   const brainName = lines.find((l) => l.brain?.slug === slug)?.brain?.name ?? slug;
   const failed = list.isError && !list.data;
   // The queue answers an unknown Brain with the same error as a bad page, so the Brain is read to tell
@@ -489,60 +615,31 @@ export function Bekleyen({ brain }: { brain?: string }) {
       ) : (
         <div>
           <ul aria-label={W.list} className="border-b border-grey-2">
-            {rows.map((row) =>
-              row.type === "line" ? (
-                <Item
-                  key={row.line.id}
-                  line={row.line}
-                  open={opened === row.line.id}
-                  dim={opened !== null && opened !== row.line.id}
-                  leaving={leaving.has(row.line.id)}
-                  onPoint={setHot}
-                  onPin={pin}
-                  onGone={(id, said) => leave([id], said, id)}
-                />
-              ) : (
-                <ClashGroup
-                  key={row.id}
-                  slug={row.slug}
-                  groupId={row.id}
-                  data={groups.get(row.id)}
-                  loaded={row.lines}
-                  open={opened === row.id}
-                  dim={opened !== null && opened !== row.id}
-                  leaving={row.lines.every((l) => leaving.has(l.id))}
-                  gone={gone}
-                  onPoint={setHot}
-                  onPin={pin}
-                  onGone={(id, said) => leave([id], said)}
-                  onGroupDecided={(gid, kept, others) => {
-                    const keep = new Set(kept.map((k) => k.id));
-                    const closing = lines
-                      .filter((l) => l.group_id === gid && !keep.has(l.id))
-                      .map((l) => l.id);
-                    if (kept.length + others === 0) {
-                      leave(closing, undefined, gid);
-                      return;
-                    }
-                    // The service left some lines open (taken out, or facts the person wrote): the group
-                    // stays one line, now decided, and those lines are decided one by one inside it.
-                    setNotice(others > 0 ? W.othersOwn(others) : null);
-                    setPinned((p) => (p === gid ? null : p));
-                    setHot((h) => (h === gid ? null : h));
-                    focusQuiet(
-                      document.querySelector<HTMLElement>(`[data-group="${gid}"] > button`),
-                    );
-                    setGone((n) => new Set([...n, ...closing]));
-                    void quietRefresh();
-                  }}
-                  onGroupConflict={() => {
-                    // Someone else decided it first: the group read comes again and shows what is still open.
-                    setNotice(refusal("already_decided"));
-                    void quietRefresh();
-                  }}
-                />
-              ),
-            )}
+            {folded
+              ? buckets.map((b) => (
+                  <li key={b.key} className="border-t border-grey-2 first:border-t-0">
+                    <button
+                      type="button"
+                      aria-expanded={unfolded.has(b.key)}
+                      className="grid h-12 w-full cursor-pointer grid-cols-[11px_minmax(0,1fr)] items-center gap-x-4 px-pad text-left -outline-offset-2 outline-paper focus-visible:outline-2"
+                      onClick={() =>
+                        setUnfolded((u) => {
+                          const next = new Set(u);
+                          if (!next.delete(b.key)) next.add(b.key);
+                          return next;
+                        })
+                      }
+                    >
+                      <i aria-hidden="true" className="block size-square flex-none bg-grey-3" />
+                      <span className="flex min-w-0 items-baseline gap-3">
+                        <span className="truncate font-medium">{b.name}</span>
+                        <span className="num flex-none text-grey-5">{headCount(b)}</span>
+                      </span>
+                    </button>
+                    {unfolded.has(b.key) && <ul>{b.rows.map(renderRow)}</ul>}
+                  </li>
+                ))
+              : rows.map(renderRow)}
           </ul>
           {more && (
             <div className="pt-gutter">
