@@ -1091,6 +1091,27 @@ export function duzelticiTests() {
         await owner("update claim set state = 'superseded' where id = $1", [s.rent]);
         await run(taskId);
         expect(await setOf(setId)).toMatchObject({ state: "failed", note: "out_of_reach" });
+        // SW3 review 2, finding 6: found before any paid call.
+        expect(fake.sent).toHaveLength(0);
+      });
+
+      it("a fact of a kind the Düzeltici does not write is refused at the start, and found before any paid call in a run", async () => {
+        const s = await scenario();
+        await owner("update claim set kind = 'guess' where id = $1", [s.rent]);
+        expect((await post(s.b.slug, { instruction: from(s.rent) })).status).toBe(400);
+        await noFix(s.b.id);
+        // A fact whose kind changes after the start ends the set out_of_reach, with no model call.
+        await owner("update claim set kind = 'fact' where id = $1", [s.rent]);
+        const r = await post(s.b.slug, { instruction: from(s.rent) });
+        expect(r.status, JSON.stringify(r.json)).toBe(202);
+        const taskId = changeStarted.parse(r.json).task_id;
+        const setId = (
+          await row<{ id: string }>("select id::text from change_set where task_id = $1", [taskId])
+        ).id;
+        await owner("update claim set kind = 'guess' where id = $1", [s.rent]);
+        await run(taskId);
+        expect(await setOf(setId)).toMatchObject({ state: "failed", note: "out_of_reach" });
+        expect(fake.sent).toHaveLength(0);
       });
 
       it("a second marker after the first is refused, never kept as words", async () => {

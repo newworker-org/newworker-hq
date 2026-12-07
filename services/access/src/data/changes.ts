@@ -1098,15 +1098,19 @@ export async function startFix(
     if (target !== null) {
       // The same rule as `targetCandidate`, in the asker's view: a fact of another Brain is hidden by the seal, and
       // one above the asker's level, outside the asker's sections or of a removed file is not reached either. Each
-      // answers the same 400 as a fact that does not exist, so the answer never tells a hidden fact is there.
+      // answers the same 400 as a fact that does not exist, so the answer never tells a hidden fact is there. A fact
+      // of a kind the Düzeltici does not write (its card's `writes`) is refused here too, before any model call:
+      // its kind is shown to the asker on its sheet, so the refusal tells nothing new (SW3 review 2, finding 6).
       const view = asker ?? (await fixView(tx, brain.id));
       const there = await tx.query(
         `select 1 from claim c
           where c.brain_id = $1 and c.id = $2::uuid and c.state in ('live', 'proposed')
             and c.sensitivity <= $3 and c.section_code = any($4::text[])
+            and c.kind in (select jsonb_array_elements_text(w.card -> 'writes') from worker_card w
+                            where w.worker = $5 and w.status = 'current')
             and not exists (select 1 from record r where r.brain_id = c.brain_id and r.id = c.record_id
                               and r.removed_at is not null)`,
-        [brain.id, target, view.level, view.sections],
+        [brain.id, target, view.level, view.sections, DUZELTICI],
       );
       if (there.length === 0) return { bad_request: true as const };
     }

@@ -109,6 +109,20 @@ export function duzelticiHandler(
       return await fail("error", `${which} gave no answer: ${(failure ?? BAD_REPLY).words}.`);
     };
 
+    const kinds = card.writes;
+    // The fact the request was made from is checked before any paid call (SW3 review 2, finding 6). Not reached any
+    // more (out of the asker's view, its file removed, no longer live or waiting) or not of a kind this worker
+    // writes: the set says so in its own code, never as words that reached nothing.
+    const own =
+      claimId === null ? null : await data.changes.targetCandidate(brainId, view, claimId);
+    if (claimId !== null && (own === null || !kinds.includes(own.kind)))
+      return await fail(
+        "out_of_reach",
+        own === null
+          ? "The fact the request was made from is not reached."
+          : `The fact the request was made from is a ${own.kind}, not a kind this worker writes.`,
+      );
+
     try {
       // 2. Call 1, understand.
       let understood: ReturnType<typeof readUnderstood> = null;
@@ -151,7 +165,6 @@ export function duzelticiHandler(
         return await fail("unclear", "The words do not say what is wrong.");
       }
       const doWhat = understood.do;
-      const kinds = card.writes;
 
       // 3. Candidates, by code: keyed by id, a page at a time, stopping past the most.
       const candidates: FixCandidate[] = [];
@@ -174,19 +187,7 @@ export function duzelticiHandler(
         }
       }
       // A request made from a fact's own sheet always holds that fact, live or still waiting, whatever its words reach.
-      if (claimId !== null) {
-        const own = await data.changes.targetCandidate(brainId, view, claimId);
-        // Not reached any more (out of the asker's view, its file removed, no longer live or waiting) or not of a
-        // kind this worker writes: the set says so in its own code, never as words that reached nothing.
-        if (own === null || !kinds.includes(own.kind))
-          return await fail(
-            "out_of_reach",
-            own === null
-              ? "The fact the request was made from is not reached."
-              : `The fact the request was made from is a ${own.kind}, not a kind this worker writes.`,
-          );
-        if (!candidates.some((c) => c.id === own.id)) candidates.unshift(own);
-      }
+      if (own !== null && !candidates.some((c) => c.id === own.id)) candidates.unshift(own);
       if (candidates.length === 0) return await fail("no_match", "No fact is reached.");
       await tools.step({
         kind: "note",
