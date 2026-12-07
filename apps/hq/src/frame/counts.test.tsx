@@ -47,7 +47,7 @@ describe("what the count readout is made of", () => {
     await headingIs("Örnek Şirket");
     await waitFor(() =>
       expect(line()).toBe(
-        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 13 bekliyor`,
+        `${f(total.claims)} bilgi · ${f(total.ties)} bağ · ${f(total.holes)} boşluk · 13 bekliyor tüm Beyinlerde`,
       ),
     );
     expect(calls.some((c) => c.call === "GET /api/queue?state=open")).toBe(true);
@@ -59,13 +59,13 @@ describe("what the count readout is made of", () => {
       "GET /api/queue?state=open": [200, queue(50, "2026-11-27T10:00:00Z")],
     });
     await headingIs("Örnek Şirket");
-    await waitFor(() => expect(line()).toMatch(/50\+ bekliyor$/));
+    await waitFor(() => expect(line()).toMatch(/50\+ bekliyor tüm Beyinlerde$/));
   });
 
   it("on the other pages of the newworker scope: no bilgi, bağ or boşluk, only bekliyor", async () => {
     open("/brains", { ...signedIn, "GET /api/queue?state=open": [200, queue(13)] });
     await headingIs("Beyinler");
-    await waitFor(() => expect(line()).toBe("13 bekliyor"));
+    await waitFor(() => expect(line()).toBe("13 bekliyor tüm Beyinlerde"));
   });
 
   it("on Bugün the heading says what waits, so the bar does not", async () => {

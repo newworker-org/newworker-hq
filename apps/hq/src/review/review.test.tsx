@@ -257,7 +257,9 @@ describe("the review of a big drop that still runs", () => {
     expect(num("change:closes_gap")).toBe("0");
     expect(within(kinds).getAllByRole("listitem")).toHaveLength(11);
     expect(screen.getByText("5.000 dosya, 21.000 sayfa, 10.000 bilgi")).toBeTruthy();
-    expect(screen.getByText("3 bölümde kişisel veri bulundu, gizli tutuluyor.")).toBeTruthy();
+    expect(
+      screen.getByText("3 bölümde kişisel veri bulundu; yalnızca 3. düzey ve üstü görür."),
+    ).toBeTruthy();
     expect(screen.getByText("9.000 bilgi onay beklemeden Beyne girdi.")).toBeTruthy();
     // the sentences, then the lists
     expect(screen.getByText(/depoları ve fiyat listeleri Beyne girdi/)).toBeTruthy();

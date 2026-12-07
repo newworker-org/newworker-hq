@@ -105,7 +105,7 @@ describe("the screens", () => {
     });
     const reply = [200, { steps: [step], cursor: "1", reset: false }] as const;
     open("/live", { ...signedIn, "GET /api/live": reply, "GET /api/live?after=0": reply });
-    await screen.findByRole("table");
+    await screen.findByText("Bugün");
     noEnglish("/live");
   });
 

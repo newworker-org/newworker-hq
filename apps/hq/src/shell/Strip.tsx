@@ -16,11 +16,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { meQuery } from "../api/queries.js";
 import { scopeSlug } from "../frame/scope.js";
 import { useView } from "../frame/View.js";
-import { stepWords, workerWord } from "../ui/words.js";
-import { Deck, hour, RUNNING_MS } from "./Deck.js";
+import { workerWord } from "../ui/words.js";
+import { Deck, hour, PROBLEM_WORDS, RUNNING_MS } from "./Deck.js";
 import { useKeyboard } from "./keyboard.js";
 import { type LiveStep, useLiveState } from "./liveFeed.js";
 import { glide } from "./room.js";
+import { stepLine } from "./stepLine.js";
 import { isWaitNote, useWait } from "./wait.js";
 import { waitingWords } from "./waitWords.js";
 import { useZone } from "./zone.js";
@@ -31,14 +32,58 @@ export const POINT_MS = 400;
 /** The lines shown when the strip has grown. */
 export const GROWN_LINES = 7;
 
-/** What the line says: who did what, on what. */
+/** How long a failure stands in the strip before it is taken as seen (M8 of the walk of 7 Dec 2026). */
+export const SEEN_MS = 8000;
+const SEEN_KEY = "hq.strip.seen";
+
+function readSeen(): Set<number> {
+  try {
+    return new Set<number>(JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? "[]") as number[]);
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * A step that failed or was held back is a line nobody can act on from the strip. It is said once, and
+ * after SEEN_MS it leaves the strip; it stays in Sorunlar and in Geçmiş. The seen ones are kept for
+ * the session, so a reload does not say them again.
+ */
+function useNewestLine(steps: readonly LiveStep[] | undefined): LiveStep | undefined {
+  const [seen, setSeen] = useState<Set<number>>(readSeen);
+  const newest = steps?.find(
+    (s) => !isWaitNote(s) && !((s.state === "failed" || s.state === "blocked") && seen.has(s.seq)),
+  );
+  const seq = newest?.seq;
+  const bad = newest !== undefined && (newest.state === "failed" || newest.state === "blocked");
+  useEffect(() => {
+    if (seq === undefined || !bad) return;
+    const timer = setTimeout(() => {
+      setSeen((last) => {
+        const next = new Set(last).add(seq);
+        try {
+          sessionStorage.setItem(SEEN_KEY, JSON.stringify([...next].slice(-200)));
+        } catch {
+          // Nothing to keep the seen ones in: they leave this tab's strip anyway.
+        }
+        return next;
+      });
+    }, SEEN_MS);
+    return () => clearTimeout(timer);
+  }, [seq, bad]);
+  return newest;
+}
+
+/** What the line says: who did what, on what, and for a step that did not go through, why (M8). */
 function Line({ step }: { step: LiveStep }) {
+  const why = step.reason ? PROBLEM_WORDS[step.reason] : undefined;
   return (
     <>
       <span className="num flex-none text-grey-5">{hour(step.at)}</span>
       <span className="flex-none font-medium">{workerWord(step.worker)}</span>
       <span className="min-w-0 truncate text-grey-6">
-        {stepWords(step.verb, step.target)}
+        {stepLine(step)}
+        {step.state !== "ok" && why !== undefined ? ` (${why})` : ""}
         {step.brain_name ? ` · ${step.brain_name}` : ""}
       </span>
     </>
@@ -79,8 +124,8 @@ export function Strip() {
   const [pointed, setPointed] = useState(false);
   const rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { failed } = useLiveState();
-  // A wait note is not a line of work: the newest line is the newest step that is not one.
-  const newest = steps?.find((s) => !isWaitNote(s));
+  // A wait note is not a line of work, and a failure that was seen has left: the newest line is the newest other step.
+  const newest = useNewestLine(steps);
   // Inside a Brain the reason is that Brain's own; in the all-Brains view it is named once.
   const wait = useWait(only, scope);
   const { running, reason } = wait;

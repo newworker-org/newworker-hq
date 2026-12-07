@@ -15,7 +15,11 @@ import { forView } from "../map/place.js";
 import type { MapReply } from "../map/types.js";
 import type { Scope, View } from "./scope.js";
 
-export type CountPart = { key: string; n: number | string; word: string };
+/** "of" names whose count it is when that is not the scope on screen (M9): bekliyor in the newworker scope is every Brain's. */
+export type CountPart = { key: string; n: number | string; word: string; of?: string };
+
+/** Our own scope's waiting count is the queue of all Brains, and says so. */
+export const ALL_BRAINS = "tüm Beyinlerde";
 
 const f = (n: number) => n.toLocaleString("tr-TR");
 
@@ -23,6 +27,7 @@ const f = (n: number) => n.toLocaleString("tr-TR");
 export function countParts(
   map: Pick<MapReply, "total"> | undefined,
   waiting: number | string | null,
+  waitingOf?: string,
 ): CountPart[] {
   const parts: CountPart[] = [];
   if (map) {
@@ -30,7 +35,13 @@ export function countParts(
     parts.push({ key: "bag", n: map.total.ties, word: "bağ" });
     parts.push({ key: "bosluk", n: map.total.holes, word: "boşluk" });
   }
-  if (waiting !== null) parts.push({ key: "bekliyor", n: waiting, word: "bekliyor" });
+  if (waiting !== null)
+    parts.push({
+      key: "bekliyor",
+      n: waiting,
+      word: "bekliyor",
+      ...(waitingOf === undefined ? {} : { of: waitingOf }),
+    });
   return parts;
 }
 
@@ -59,6 +70,7 @@ export function useCountParts(scope: Scope, view: View, ownSlug: string | null):
   return countParts(
     map && showMap ? forView(map, view) : undefined,
     queue && !isToday(path) ? waitingCount(queue) : null,
+    scope.type === "brain" ? undefined : ALL_BRAINS,
   );
 }
 
@@ -87,6 +99,7 @@ export function Counts({
           ) : (
             p.word
           )}
+          {p.of !== undefined && ` ${p.of}`}
         </span>
       ))}
     </p>
