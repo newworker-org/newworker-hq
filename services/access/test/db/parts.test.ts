@@ -416,6 +416,36 @@ describe("a file in parts", () => {
     );
   });
 
+  it("a second copy sent before the first was read is seen, and the review counts it under Tekrar, not Okunamayan", async () => {
+    // SW3 review, finding 1: the first copy's record has no hash yet (only the browser's claim), so the
+    // second was kept and the record service ended it skipped, reason duplicate, counted as file:skipped.
+    const x = await brain();
+    const file = content(9 * MIB, 8);
+    const first = uploadStartReply.parse((await start(x.slug, randomUUID(), file)).json);
+    if (!("upload" in first)) throw new Error("not started");
+    await sendPart(x.slug, first.upload.id, 1, file);
+    await sendPart(x.slug, first.upload.id, 2, file);
+    const kept = await req(me, "POST", `${x.slug}/uploads/${first.upload.id}/finish`);
+    expect(kept.status).toBe(201);
+    const recordId = (await uploadRow(first.upload.id))?.record_id;
+    const asked = seenReply.parse(
+      (await req(me, "POST", `${x.slug}/files/seen`, { json: { sha256: [sha(file)] } })).json,
+    );
+    expect(asked.seen).toEqual([{ sha256: sha(file), record_id: recordId }]);
+    const batch = randomUUID();
+    const fresh = content(9 * MIB, 9);
+    const other = uploadStartReply.parse(
+      (await start(x.slug, batch, fresh, { name: "yeni.bin" })).json,
+    );
+    expect("upload" in other).toBe(true);
+    const again = await start(x.slug, batch, file, { name: "kopya.bin" });
+    expect(uploadStartReply.parse(again.json)).toEqual({ skipped: "seen", record_id: recordId });
+    const read = batchRead.parse((await req(me, "GET", `${x.slug}/batches/${batch}`)).json);
+    expect(read.counts["upload:seen"]).toBe(1);
+    expect(read.counts["file:skipped"] ?? 0).toBe(0);
+    expect(Object.keys(read.counts).filter((k) => k.startsWith("upload:refused:"))).toEqual([]);
+  });
+
   it("abort twice: 200 both times, the parts are gone, a closed upload takes no part", async () => {
     const x = await brain();
     const file = content(9 * MIB, 7);

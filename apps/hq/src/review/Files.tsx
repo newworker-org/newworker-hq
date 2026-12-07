@@ -10,7 +10,6 @@ import { api, failureCode } from "../api/client.js";
 import { usePanel } from "../shell/panel.js";
 import { Failed, Loading } from "../ui/states.js";
 import { reasonWords } from "../upload/steps.js";
-import { SEEN_REASONS } from "./counts.js";
 import { DOC_KIND_WORD, SEEN_WORD, STATE_WORD, W } from "./words.js";
 
 type FileLine = z.infer<typeof fileLine>;
@@ -84,7 +83,7 @@ export function Files({
         <ul aria-label={W.fileList} className="border-b border-grey-2">
           {lines.map((f) => {
             const reason = reasonWords(f.reason);
-            const copy = f.reason !== undefined && SEEN_REASONS.includes(f.reason);
+            const copy = f.reason === "seen";
             return (
               <li key={f.id} data-file={f.id} className="flex items-stretch border-t border-grey-2">
                 <button

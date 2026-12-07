@@ -157,7 +157,16 @@ export async function readBatch(
   });
 }
 
-/** Which of these hashes (computed by the server) the Brain already has, with the record. */
+/**
+ * A record holds this hash: its own (computed) one, or, while a parts upload is still waiting to be read, the
+ * browser's claim in `meta.sha256_claim`. Without the claim a second copy of a large file, sent before the
+ * first was read, was kept, and the record service then ended it `skipped`, reason `duplicate`: the review
+ * counted it under Okunamayan instead of Tekrar (SW3 review, finding 1). `h` is a column or a parameter.
+ */
+const SAME_HASH = (h: string) =>
+  `(sha256 = ${h} or (sha256 is null and state = 'received' and meta ->> 'sha256_claim' = ${h}))`;
+
+/** Which of these hashes the Brain already has, with the record (a received file's claim counts too). */
 export async function seenHashes(
   tx: Tx,
   brainId: string,
@@ -165,7 +174,10 @@ export async function seenHashes(
 ): Promise<{ sha256: string; record_id: string }[]> {
   return inBrain(tx, brainId, () =>
     tx.query<{ sha256: string; record_id: string }>(
-      "select sha256, id as record_id from record where brain_id = $1 and sha256 = any($2::text[])",
+      `select distinct on (h) h as sha256, id as record_id
+         from record, unnest($2::text[]) h
+        where brain_id = $1 and ${SAME_HASH("h")}
+        order by h, (sha256 is null), fetched_at`,
       [brainId, hashes],
     ),
   );
@@ -256,7 +268,8 @@ export async function recordWithHash(
 ): Promise<string | null> {
   return inBrain(tx, brainId, async () => {
     const rows = await tx.query<{ id: string }>(
-      "select id from record where brain_id = $1 and sha256 = $2",
+      `select id from record where brain_id = $1 and ${SAME_HASH("$2::text")}
+        order by (sha256 is null), fetched_at limit 1`,
       [brainId, sha256],
     );
     return rows[0]?.id ?? null;
