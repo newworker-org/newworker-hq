@@ -17,6 +17,7 @@ import { defineConfig } from "vitest/config";
 export const OWN_DATABASE = [
   "test/db/model.test.ts",
   "test/db/hold-level3.test.ts",
+  "test/db/file-level.test.ts",
   "test/db/meaning.test.ts",
   "test/db/changes.test.ts",
   "test/db/file-actions.test.ts",

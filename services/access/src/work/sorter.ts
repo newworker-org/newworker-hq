@@ -14,6 +14,7 @@ import { CLAIM_CHANGE_KINDS } from "@hq/contracts";
 import type { Data } from "../data/index.js";
 import type { OlderFact } from "../data/sorting.js";
 import { BAD_REPLY } from "./fail.js";
+import { levelFile } from "./file-level.js";
 import { askForText } from "./reply.js";
 import type { Handler, Tools } from "./run.js";
 import type { SorterConfig } from "./sorter-config.js";
@@ -198,6 +199,13 @@ export function sorterHandler(data: Data, config: SorterConfig): Handler {
     // A run taken again after its lease ran out starts after the last page it stepped.
     let after: string | null = null;
     const stepsBefore = await tools.stepsBefore();
+    // Task SL1a: an uploaded file nobody has sorted gets its level first (work/file-level.ts). Never fails the task.
+    await levelFile(data, config.fileLevel, tools, {
+      brainId,
+      recordId,
+      dryRun: task.dryRun,
+      stepsBefore,
+    });
     const before = judgedBefore(stepsBefore, recordId);
     for (const s of stepsBefore) {
       const m = s.verb === "sorted" && s.state === "ok" ? STEP.exec(s.target ?? "") : null;

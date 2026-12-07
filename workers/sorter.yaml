@@ -6,9 +6,9 @@ worker: sorter
 team: intake
 name: Sorter
 job: sort
-does: Sorts each new fact of a source. A clash, a low-confidence fact, a fact about people or money, and a change to a confirmed fact wait for a person in Bekleyen. The rest go live as onaysız, and a few of them are picked as spot checks. Writes no fact.
+does: First, for an uploaded file nobody has sorted, it decides the file's level (rules, then one small call; unsure, the file stays at 3). Then it sorts each new fact of a source. A clash, a low-confidence fact, a fact about people or money, and a change to a confirmed fact wait for a person in Bekleyen. The rest go live as onaysız, and a few of them are picked as spot checks. Writes no fact.
 starts_on: [claims.checked]
-reads: [record, claim, thing]
+reads: [record, passage, claim, thing]
 writes: []
 write_mode: direct
 tools: []

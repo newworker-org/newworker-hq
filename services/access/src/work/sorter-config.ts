@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { CHECK_VERDICTS, CLAIM_DATE_BASES } from "@hq/contracts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { z } from "zod";
+import { plainQuestion } from "../data/ask.js";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..");
 export const SORTER_CONFIG = join(REPO_ROOT, "config", "sorter.yaml");
@@ -41,6 +42,13 @@ const shape = z
       .object({ one_in: count(1000), per_batch: count(1000), per_record: count(1000) })
       .strict(),
     page: count(5000),
+    file_level: z
+      .object({
+        people_words: z.array(z.string().min(1)).min(1),
+        first_chars: count(20000),
+        cut_after: z.iso.datetime({ offset: true }),
+      })
+      .strict(),
   })
   .strict();
 
@@ -57,7 +65,24 @@ export type SorterConfig = {
   };
   spotCheck: { oneIn: number; perBatch: number; perRecord: number };
   page: number;
+  /** Task SL1a: a dropped file's level (work/file-level.ts). Each people word is a list of folded words. */
+  fileLevel: {
+    peopleWords: readonly (readonly string[])[];
+    firstChars: number;
+    /** A file that came in before this time stays 3 and unsorted: its passages were cut by the older finders. */
+    cutAfter: string;
+  };
 };
+
+/**
+ * Whole words, folded the Turkish way (plainQuestion, never lower()): split on anything not a letter or a digit,
+ * where a letter meets a digit, so "Bordro2026.xlsx" holds "bordro", and where a small letter meets a capital
+ * (before folding), so "MüşteriListesi" holds "musteri" and "listesi".
+ */
+export const wordsOf = (text: string): string[] =>
+  plainQuestion(text.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " "))
+    .split(/[^\p{L}\p{N}]+|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u)
+    .filter((w) => w !== "");
 
 /** The codes of config/sections.yaml, by kind of Brain. */
 export function readSectionCodes(file = SECTIONS_FILE): Record<string, string[]> {
@@ -111,6 +136,11 @@ export function parseSorterConfig(
       perRecord: c.spot_check.per_record,
     },
     page: c.page,
+    fileLevel: {
+      peopleWords: c.file_level.people_words.map((w) => wordsOf(w)),
+      firstChars: c.file_level.first_chars,
+      cutAfter: c.file_level.cut_after,
+    },
   };
 }
 

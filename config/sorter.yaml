@@ -22,3 +22,22 @@ spot_check:
   per_record: 2         # at most this many from one record
 # Facts read in one page. Each page is read, decided and written on its own.
 page: 500
+# A dropped file's level (task SL1a). At the start of its run the Sorter decides the level of an uploaded file that
+# nobody has sorted yet. Rules first: they keep it at 3 with no call. A file with even one passage marked with
+# personal data is one of them (a rule in code, not a number here: until a person can see and correct the level,
+# task SL1b, any mark keeps the whole file at 3). Then one call; the model may answer only 2 or "keep 3" (never
+# 1, never 4), and is heard only when it is at least 0.7 sure (SURE_MIN in src/work/file-level.ts, a rule in code
+# too, so an edit here cannot let an unsure 2 through). Unsure: the file stays 3 and unsorted.
+file_level:
+  # Words of a file name or folder that keep it at 3, written folded (plainQuestion: Turkish letters as Latin ones,
+  # small letters). A word of 4 letters or more matches as the start of a word, so plurals and case endings count
+  # (Bordrolar, Maaşlar, Sicili); a shorter one only whole (cv, ik, hr, sgk). A word glued to digits counts
+  # (Bordro2026), and so does a word in camel case (MüşteriListesi).
+  people_words: [cv, ozgecmis, bordro, personel, maas, ucret, saglik, kimlik, insan kaynaklari, ik, aday, izin,
+                 ozluk, ozlugu, sicil, sgk, performans, mulakat, disiplin, zimmet, musteri listesi, calisan,
+                 payroll, resume, employee, salary, salaries, medical, health, hr]
+  first_chars: 4000     # the most characters of text sent to the model; a longer file stays 3 with no call
+  # A file that came in (record.fetched_at) before this time stays 3 and unsorted, with no call: its passages may
+  # have been cut, and their personal data marked, before the finder fixes of 7 Dec 2026 (H1d, SW4, SW4b). This is
+  # the merge of the last of them (PR 202); set it to the deploy time if that came later.
+  cut_after: "2026-12-07T20:55:23Z"
