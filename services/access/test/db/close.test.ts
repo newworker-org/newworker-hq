@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createData, type Data } from "../../src/data/index.js";
+import type { NewStep } from "../../src/data/money.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { ModelRequest } from "../../src/platform/types.js";
 import { readCloseConfig } from "../../src/work/close-config.js";
+import { mergeFound } from "../../src/work/close-rules.js";
 import { researchClose } from "../../src/work/research-close.js";
 import { type LoopDeps, tick } from "../../src/work/run.js";
 import { PLAIN_SEARCH } from "../../src/work/search-setting.js";
@@ -174,6 +176,27 @@ const cardOf = (brain: string) =>
     };
     pack: string | null;
   }>("select card, pack from brain where id = $1", [brain]).then((r) => r[0]);
+
+const closeStep = (taskId: string): NewStep => ({
+  taskId,
+  worker: "research-close",
+  workerVersion: 1,
+  kind: "action",
+  verb: "wrote",
+  target: "close card",
+  state: "ok",
+  model: null,
+  tokensIn: null,
+  tokensOut: null,
+  tokensCacheRead: null,
+  tokensCacheWrite: null,
+  tokensCacheWrite1h: null,
+  costUsd: "0",
+  ms: null,
+  error: null,
+  message: null,
+  at: new Date(),
+});
 
 async function syncCard(worker: string, card: Record<string, unknown>) {
   await owner(
@@ -354,6 +377,77 @@ describe("the close's take", () => {
     });
     expect(shown).not.toMatch(/zeynepoğlu/i);
     expect(shown).toContain("ofis mobilyası");
+  });
+
+  it("a step that fails inside the card write: no card, no pack, no step (one transaction)", async () => {
+    const brain = await newBrain();
+    const root = await newRoot(brain);
+    const id = await queueClose(brain, root);
+    await owner(
+      "update task set state = 'running', attempts = 1, lease_until = now() + interval '5 minutes' where id = $1",
+      [id],
+    );
+    const pack = (await data.close.packs())[0]?.pack ?? null;
+    const kept = {
+      title: "Örnek Mobilya",
+      tags: [],
+      fields: [{ group: "what" as const, label: "Ürün", value: "ofis mobilyası" }],
+      voice: null,
+      pack,
+      dropped: 0,
+    };
+    // A step the database refuses (no such kind): the card and the pack written before it go back with it.
+    const bad = { ...closeStep(id), kind: "nonsense" } as unknown as NewStep;
+    await expect(
+      data.close.writeCard(
+        brain,
+        { taskId: id, attempts: 1 },
+        kept,
+        (st) => mergeFound(st, kept, 8),
+        bad,
+      ),
+    ).rejects.toThrow();
+    expect(await cardOf(brain)).toEqual({ card: null, pack: null });
+    expect(await stepsOf(id)).toEqual([]);
+    // The same write with a good step goes through: the refusal above was the step's.
+    const ok = await data.close.writeCard(
+      brain,
+      { taskId: id, attempts: 1 },
+      kept,
+      (st) => mergeFound(st, kept, 8),
+      closeStep(id),
+    );
+    expect(ok).toMatchObject({ kind: "written", fields: 1 });
+    expect((await cardOf(brain))?.card.title).toBe("Örnek Mobilya");
+    expect(await stepsOf(id)).toHaveLength(1);
+  });
+
+  it("a lost lease: the card write answers null and writes nothing", async () => {
+    const brain = await newBrain();
+    const id = await queueClose(brain, await newRoot(brain));
+    // Another runner took it since: attempts 2.
+    await owner(
+      "update task set state = 'running', attempts = 2, lease_until = now() + interval '5 minutes' where id = $1",
+      [id],
+    );
+    const kept = {
+      title: "Örnek Mobilya",
+      tags: [],
+      fields: [{ group: "what" as const, label: "Ürün", value: "ofis mobilyası" }],
+      voice: null,
+      pack: (await data.close.packs())[0]?.pack ?? null,
+      dropped: 0,
+    };
+    const out = await data.close.writeCard(
+      brain,
+      { taskId: id, attempts: 1 },
+      kept,
+      (st) => mergeFound(st, kept, 8),
+      closeStep(id),
+    );
+    expect(out).toBeNull();
+    expect(await cardOf(brain)).toEqual({ card: null, pack: null });
+    expect(await stepsOf(id)).toEqual([]);
   });
 
   it("keeps a pack that is set, writes no invented pack, and leaves an unreadable card alone", async () => {
