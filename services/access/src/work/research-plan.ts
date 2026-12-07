@@ -20,7 +20,6 @@
 // has a lookup of this round, queues no address twice (the Brain's address list says so), plans a
 // pass once (its plan step is read back) and writes each step of a pass once. A model call cut off before its step may be paid again.
 
-import { randomBytes } from "node:crypto";
 import { companyCard, RESEARCH_QUESTIONS, researchInput } from "@hq/contracts";
 import { z } from "zod";
 import type { Candidate, RoundQuestion } from "../data/rounds.js";
@@ -28,6 +27,7 @@ import { usdToAtto } from "../model/price.js";
 import { keptKey } from "../search/address.js";
 import { resultLine, type SearchResult } from "../search/types.js";
 import type { LoopCard } from "./card.js";
+import { newFence } from "./grader-rules.js";
 import { askForText } from "./reply.js";
 import type { ResearchConfig } from "./research-config.js";
 import type { Handler, HandlerResult, LoopTask, Tools, WebTools } from "./run.js";
@@ -239,7 +239,7 @@ export function researchPlan(config: ResearchConfig): Handler {
       head: string[],
       data: string[],
     ) {
-      const nonce = randomBytes(8).toString("hex");
+      const nonce = newFence();
       const user = [
         `STEP: ${step}`,
         ...head,

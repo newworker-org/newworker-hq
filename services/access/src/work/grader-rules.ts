@@ -23,8 +23,18 @@ export function totalOf(rubric: CardRubric, scores: Scores): number {
 
 export const passedAt = (rubric: CardRubric, total: number): boolean => total >= rubric.pass;
 
-/** A fence word no work can know: new for every request, from the system's random source. */
-export const newFence = (): string => randomBytes(12).toString("hex");
+/**
+ * A fence word no work can know: new for every request, from the system's random source. Letters only (the 96 bits
+ * of 12 random bytes, each half-byte one of the 16 letters a to p): the model wrapper masks identifiers in every
+ * request (src/model/mask.ts), and a word in hex now and then held 11 digits that read as a phone number or a
+ * TC kimlik number (about 1 draw in 900). Masked, the DATA and END lines carried a placeholder such as
+ * `[[phone-1]]` instead of the word: a placeholder any data line can spell, and not the word the caller checked.
+ */
+const FENCE_LETTERS = "abcdefghijklmnop";
+export const newFence = (): string =>
+  randomBytes(12)
+    .toString("hex")
+    .replace(/[0-9a-f]/g, (c) => FENCE_LETTERS[Number.parseInt(c, 16)] as string);
 
 /**
  * The user message: the rubric, our own notes about what was cut, then the work between two DATA lines

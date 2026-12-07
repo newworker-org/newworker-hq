@@ -121,17 +121,24 @@ describe("at scale: 100,000 room facts in 5 shown areas, 5,000 things, 20,000 fa
     expect(map.things.length).toBe(200);
     expect(map.sections.reduce((n, s) => n + (s.things ?? 0), 0)).toBe(5000);
     expect(map.total.claims).toBe(100_000); // only the room's facts: the 20,000 of ours are not counted
-    const u0 = performance.now();
-    const u = await unlock(l, "000000".replace(/0/g, l.code === "000000" ? "1" : "0"));
-    const unlockMs = performance.now() - u0;
-    expect(u.status).toBe(403);
+    // The unlock is one statement on the link, found by its token's hash: it does not grow with the Brain. What the
+    // 20 ms guards is that cost, so it is the best of five warm calls; one call alone also measured the machine (64 ms
+    // once on GitHub, while the processor was busy). Five wrong codes stay under the lock at ten.
+    const wrong = "000000".replace(/0/g, l.code === "000000" ? "1" : "0");
+    let unlockMs = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i += 1) {
+      const u0 = performance.now();
+      const u = await unlock(l, wrong);
+      unlockMs = Math.min(unlockMs, performance.now() - u0);
+      expect(u.status).toBe(403);
+    }
     // the http route too
     const t1 = performance.now();
     const viaRoute = await page(l, l.code);
     const routeMs = performance.now() - t1;
     expect(viaRoute.status).toBe(200);
     console.log(
-      `S4A scale: page ${pageMs.toFixed(0)} ms (data), ${routeMs.toFixed(0)} ms (route); unlock ${unlockMs.toFixed(1)} ms; statements in the read piece: ${(pieces[1] as string[]).length}`,
+      `S4A scale: page ${pageMs.toFixed(0)} ms (data), ${routeMs.toFixed(0)} ms (route); unlock ${unlockMs.toFixed(1)} ms (best of 5); statements in the read piece: ${(pieces[1] as string[]).length}`,
     );
     expect(pageMs).toBeLessThan(1500);
     expect(routeMs).toBeLessThan(1500);

@@ -1402,6 +1402,11 @@ export function roundTests() {
         expect(asked).toHaveLength(1);
         expect(asked[0]).not.toContain("gizli soru");
         expect(asked[0]).toContain("açık soru");
+        // T9 review 2: the round's fence word is 24 letters a to p, so the mask never turns the DATA or END
+        // line into a placeholder; the model sees both lines alike.
+        const fence = /^=== DATA ([a-p]{24}) ===$/m.exec(asked[0] ?? "")?.[1];
+        expect(fence).toBeDefined();
+        expect(asked[0]).toContain(`\n=== END DATA ${fence} ===`);
       });
     });
 
