@@ -20,10 +20,16 @@ import { createModel } from "../../src/model/index.js";
 import { nodePool } from "../../src/platform/node.js";
 import type { FileStore, ModelRequest } from "../../src/platform/types.js";
 import { readWebSearchConfig, type WebSearchConfig } from "../../src/search/config.js";
+import { reporterHandler } from "../../src/work/batch-report.js";
+import { readCloseConfig } from "../../src/work/close-config.js";
 import { mergeFound } from "../../src/work/close-rules.js";
+import { graderHandler } from "../../src/work/grader.js";
+import { readGraderConfig } from "../../src/work/grader-config.js";
 import { reader } from "../../src/work/reader.js";
+import { researchClose } from "../../src/work/research-close.js";
 import { type ResearchConfig, readResearchConfig } from "../../src/work/research-config.js";
 import { researchPlan } from "../../src/work/research-plan.js";
+import { readReviewConfig } from "../../src/work/review-config.js";
 import { type Handler, type LoopDeps, tick } from "../../src/work/run.js";
 import { FakeModel, fakeCards, reply } from "../support/model.js";
 import { devSettings, noFiles, TestClock } from "../support/platform.js";
@@ -279,6 +285,40 @@ export function roundTests() {
       };
       fake.script = (req) => {
         const user = lastUser(req);
+        // W6B: the close (STEP CLOSE), the reporter (STEP group, STEP report) and the grader (a rubric's keys).
+        const fenced = /=== DATA (\w+) ===\n([\s\S]*?)\n=== END DATA \1 ===/.exec(user)?.[2] ?? "";
+        const lineRefs = [...fenced.matchAll(/^(F\d+) /gm)].map((m) => m[1] as string);
+        if (user.startsWith("STEP CLOSE")) {
+          const pack = /^The packs, with some of their types:\n([^:\n]+):/m.exec(user)?.[1] ?? null;
+          return JSON.stringify({
+            title: { text: "Örnek A.Ş.", refs: [lineRefs[0]] },
+            tags: [],
+            fields: [{ group: "what", label: "Ürün", value: "ofis", refs: [lineRefs[0]] }],
+            voice: null,
+            pack,
+          });
+        }
+        if (user.startsWith("STEP group")) {
+          return JSON.stringify({ sentences: [{ text: "Örnek grup cümlesi.", refs: [lineRefs[0]] }] });
+        }
+        if (user.startsWith("STEP report")) {
+          const refs = [...fenced.matchAll(/\[((?:F\d+(?:, )?)+)\]/g)].flatMap((m) =>
+            (m[1] as string).split(", "),
+          );
+          return JSON.stringify({
+            sentences: ["bir", "iki", "üç", "dört"].map((w, i) => ({
+              text: `Örnek rapor cümlesi ${w}.`,
+              refs: [refs[i % refs.length]],
+            })),
+            next: [],
+          });
+        }
+        const rubric = [...user.matchAll(/^([a-z_]+) \(weight \d+\)/gm)].map((m) => m[1] ?? "");
+        if (rubric.length > 0) {
+          return JSON.stringify({
+            items: rubric.map((key) => ({ key, why: `Örnek neden ${key}.`, score: 2 })),
+          });
+        }
         const step = /^STEP: (PLAN|PICK|NEXT)/.exec(user)?.[1];
         const keys = [...user.matchAll(/^- key (\S+) \|/gm)].map((m) => m[1] ?? "");
         if (step === "PLAN") {
@@ -1091,7 +1131,92 @@ export function roundTests() {
         // A guest may not open Brains at all (403), so the money field is null only by code
         // (seesMoney, tested in its own file); the founder above sees it.
         expect((await guest.call(`/api/brains/${slug}/research`)).status).toBe(403);
-      }, 10_000);
+
+        // ---- W6B: after the round stops, the loop goes on until idle: one close, one brain edition, one grade
+        const closeCards: [string, Record<string, unknown>][] = [];
+        for (const worker of ["research-close", "reporter", "grader"]) {
+          const was = await owner<{ n: number }>(
+            "update worker_card set status = 'retired' where worker = $1 and status = 'current' returning n",
+            [worker],
+          );
+          closeCards.push([worker, { was: was.map((w) => w.n) }]);
+          const card = load(readFileSync(join(WORKERS, `${worker}.yaml`), "utf8"), {
+            schema: CORE_SCHEMA,
+          }) as Record<string, unknown>;
+          await owner(
+            `insert into worker_card (worker, n, card, status)
+             values ($1, (select coalesce(max(n), 0) + 1 from worker_card where worker = $1), $2::jsonb, 'current')`,
+            [worker, JSON.stringify({ ...card, job: CARD_JOB })],
+          );
+        }
+        try {
+          // The round's facts and a few more, so the Brain holds report_min_facts live facts.
+          await owner(
+            `insert into claim (brain_id, kind, section_code, short, body, origin, state, sensitivity, sensitivity_stated)
+             select $1, 'fact', 'B', 'Örnek', 'Örnek A.Ş. örnek bilgi ' || g || '.', 'hand', 'live', 1, 1
+               from generate_series(1, $2::int) g`,
+            [brain, readCloseConfig().reportMinFacts],
+          );
+          // The close was queued by done() before these cards were set: queue it again if it was not (no card).
+          await data.close.queue(brain, root);
+          const closing = {
+            "research-close": researchClose(data, readCloseConfig()),
+            reporter: reporterHandler(data, readReviewConfig()),
+            grader: graderHandler(data, readGraderConfig(), {}),
+          };
+          for (let i = 0; i < 12; i += 1) {
+            const open = await owner<{ id: string }>(
+              `select id::text from task where brain_id = $1 and state = 'queued'
+                  and worker in ('research-close', 'reporter', 'grader') order by created_at, id`,
+              [brain],
+            );
+            if (open.length === 0) break;
+            for (const o of open) {
+              await wake(o.id);
+              await take(closing, o.id);
+            }
+          }
+          const closes = await owner<{ id: string; state: string }>(
+            "select id::text, state from task where brain_id = $1 and worker = 'research-close'",
+            [brain],
+          );
+          expect(closes.map((c) => c.state)).toEqual(["done"]);
+          const editions = await owner<{ id: string; frozen: boolean }>(
+            "select id::text, frozen from report where brain_id = $1 and scope = 'brain' and not room",
+            [brain],
+          );
+          expect(editions).toHaveLength(1);
+          expect(editions[0]?.frozen).toBe(true);
+          const grades = await owner<{ report_id: string; task_id: string; worker: string }>(
+            "select report_id::text, task_id::text, worker from grade where brain_id = $1",
+            [brain],
+          );
+          expect(grades).toEqual([
+            { report_id: editions[0]?.id, task_id: closes[0]?.id, worker: "research-close" },
+          ]);
+          // Outside the round's cap: the round's money did not move.
+          const after = await owner<{ usd: string }>(
+            `select coalesce(sum(cost_usd), 0)::text as usd from run_step
+              where task_id in (select id from task where id = $1 or parent_id = $1
+                                or parent_id in (select id from task where parent_id = $1))`,
+            [root],
+          );
+          expect(after[0]?.usd).toBe(all[0]?.usd);
+        } finally {
+          for (const [worker, { was }] of closeCards as [string, { was: number[] }][]) {
+            await owner(
+              "update worker_card set status = 'retired' where worker = $1 and status = 'current'",
+              [worker],
+            );
+            for (const n of was) {
+              await owner("update worker_card set status = 'current' where worker = $1 and n = $2", [
+                worker,
+                n,
+              ]);
+            }
+          }
+        }
+      }, 20_000);
     });
 
     // ---------- the stop rules, each on its own ----------
