@@ -273,35 +273,38 @@ function Form({
         )}
       </div>
 
-      <fieldset className="grid grid-cols-3 border-b border-grey-2">
-        <legend className="sr-only">{words.depth}</legend>
-        {DEPTH_ORDER.map((d, i) => {
-          const off = !fits(d);
-          return (
-            <label
-              key={d}
-              className={`grid cursor-pointer content-start gap-1 border-y-2 border-transparent px-pad py-3 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:text-grey-5 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
-            >
-              <input
-                type="radio"
-                name="depth"
-                value={d}
-                checked={depth === d}
-                disabled={off}
-                className="sr-only"
-                onChange={() => {
-                  setDepth(d);
-                  if (d === "light") setDeck(false);
-                }}
-              />
-              <span className="font-medium">{DEPTHS[d].word}</span>
-              <span className="num text-grey-6">
-                {DEPTHS[d].questions} soru · en çok {DEPTHS[d].cap} $
-              </span>
-              {off && <span className="text-grey-5">{words.noRoom}</span>}
-            </label>
-          );
-        })}
+      <fieldset className="border-b border-grey-2">
+        {/* Floated, so the legend stands as the other fields' labels do, in the field's padding. */}
+        <legend className="lbl float-left w-full px-pad pt-3 text-grey-6">{words.depth}</legend>
+        <div className="clear-both grid grid-cols-3">
+          {DEPTH_ORDER.map((d, i) => {
+            const off = !fits(d);
+            return (
+              <label
+                key={d}
+                className={`grid cursor-pointer content-start gap-1 border-y-2 border-transparent px-pad py-3 -outline-offset-2 outline-paper has-checked:border-b-paper has-checked:bg-grey-3 has-focus-visible:outline-2 has-disabled:cursor-default has-disabled:text-grey-5 ${i > 0 ? "border-l border-l-grey-2" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="depth"
+                  value={d}
+                  checked={depth === d}
+                  disabled={off}
+                  className="sr-only"
+                  onChange={() => {
+                    setDepth(d);
+                    if (d === "light") setDeck(false);
+                  }}
+                />
+                <span className="font-medium">{DEPTHS[d].word}</span>
+                <span className="num text-grey-6">
+                  {DEPTHS[d].questions} soru · en çok {DEPTHS[d].cap} $
+                </span>
+                {off && <span className="text-grey-5">{words.noRoom}</span>}
+              </label>
+            );
+          })}
+        </div>
       </fieldset>
 
       <div className={field}>

@@ -73,6 +73,8 @@ describe("the depths", () => {
       expect(await screen.findByText(text)).toBeTruthy();
     }
     expect(screen.getByRole("radio", { name: /Standart/ })).toHaveProperty("checked", true);
+    expect(screen.getByRole("group", { name: "DERİNLİK" })).toBeTruthy();
+    expect(screen.getByText("DERİNLİK").className).not.toMatch(/sr-only/);
     const yaml = readFileSync(join(import.meta.dirname, "../../../../config/budgets.yaml"), "utf8");
     const cap = (key: string) =>
       Number(new RegExp(`run:${key}[^\\n]*?(\\d+(\\.\\d+)?)`).exec(yaml)?.[1]);
