@@ -2,12 +2,7 @@
 // POST reports is not here: the contract has no answer for "this scope cannot be written yet" and the writer is B6B's.
 // The ask is `data.reports.ask`; B6B mounts the route when its handler writes.
 
-import {
-  groupsReply,
-  reportReply,
-  reportsReply,
-  slug as slugShape,
-} from "@hq/contracts";
+import { groupsReply, reportReply, reportsReply, slug as slugShape } from "@hq/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { SignedIn } from "../auth/sign-in.js";

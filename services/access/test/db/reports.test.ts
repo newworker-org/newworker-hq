@@ -14,7 +14,7 @@ import {
 } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { REPORTS_SQL, reportsOf } from "../../src/data/reports.js";
+import { REPORTS_SQL } from "../../src/data/reports.js";
 import { MONTH_LOCK_WAIT_MS, monthWindow } from "../../src/model/index.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
@@ -148,6 +148,7 @@ async function plant(brainId: string, p: Plant) {
 const get = (slug: string, path: string) => h.call(`/api/brains/${slug}/${path}`);
 // POST reports is not wired in B6A (the writer is B6B's: a task for these scopes would only fail), so the ask is
 // called on the data module, as the route will. It answers the shape of the route's reply.
+const ERRORS: Record<string, string> = { archived: "brain_archived", no_room: "budget_reached" };
 const ask = async (slug: string, body: { scope: string; key?: string }) => {
   const started = await h.data.reports.ask(slug, {
     scope: body.scope,
@@ -166,7 +167,7 @@ const ask = async (slug: string, body: { scope: string; key?: string }) => {
   const json =
     started.kind === "started"
       ? { task_id: started.taskId }
-      : { error: { archived: "brain_archived", no_room: "budget_reached" }[started.kind] ?? started.kind };
+      : { error: ERRORS[started.kind] ?? started.kind };
   return { status, json };
 };
 const tasksOf = (brainId: string) =>
@@ -363,9 +364,13 @@ describe("the ask", () => {
       ids.push(id);
       await settle(id, "failed");
     }
-    expect((await tasksOf(b.id)).map((t) => t.dedupe.split(":").pop())).toEqual(
-      ["1", "2", "3", "4", "5"],
-    );
+    expect((await tasksOf(b.id)).map((t) => t.dedupe.split(":").pop())).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+    ]);
     // Blocked: the newest failed try's id, nothing written.
     const blocked = await ask(b.slug, g);
     expect(taskStarted.parse(blocked.json).task_id).toBe(ids[4]);
