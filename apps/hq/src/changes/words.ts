@@ -68,7 +68,6 @@ export const W = {
   ownFile: "Dosya",
   forFile: "Bu dosyanın değişiklikleri",
   noneForFile: "Bu dosyada henüz bir değişiklik yok.",
-  allChanges: "Tüm değişiklikler",
 };
 
 /** "7 Ara 11:21": the day and the time of a moment, in the browser's own time. */
