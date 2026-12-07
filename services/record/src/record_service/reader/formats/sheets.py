@@ -25,6 +25,8 @@ as a grid. Reading stops at the row and cell limits, and the result says what wa
 
 import re
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
@@ -203,6 +205,21 @@ def _sheet_rows(
     return rows, formulas, False
 
 
+@contextmanager
+def _open_book(path: Path, *, data_only: bool) -> Iterator[Any]:
+    """The workbook, opened from a file object. openpyxl refuses a path that does not end in
+    .xlsx, and the stored copy has no ending at all (its key is the SHA-256). What kind the file
+    is was decided from its bytes before this; the name of the copy says nothing. A file object
+    is read from disk as it is used: a large workbook is not held in memory. The workbook and
+    then the file are closed on every way out."""
+    with path.open("rb") as stream:
+        book = openpyxl.load_workbook(stream, read_only=True, data_only=data_only, keep_links=False)
+        try:
+            yield book
+        finally:
+            book.close()
+
+
 def _put_saved_values(
     path: Path,
     rows_of: dict[int, list[list[str]]],
@@ -210,8 +227,7 @@ def _put_saved_values(
     clock: Clock,
 ) -> None:
     """A second look at the sheets with formulas: the value Excel saved replaces the formula."""
-    book = openpyxl.load_workbook(path, read_only=True, data_only=True, keep_links=False)
-    try:
+    with _open_book(path, data_only=True) as book:
         for index, sheet in enumerate(book.worksheets):
             places = formulas_of.get(index)
             if not places:
@@ -227,8 +243,6 @@ def _put_saved_values(
                     into = places.get((at_row, at_cell))
                     if into is not None and cell.value is not None:
                         rows_of[index][into][at_cell] = _shown(cell.value)
-    finally:
-        book.close()
     for index, places in formulas_of.items():
         for (_, at_cell), into in places.items():
             if rows_of[index][into][at_cell] == "=":
@@ -237,14 +251,13 @@ def _put_saved_values(
 
 
 def _read(path: Path, limits: Limits, clock: Clock) -> tuple[list[PageDraft], list[str]]:
-    book = openpyxl.load_workbook(path, read_only=True, data_only=False, keep_links=False)
     budget = _Budget(limits)
     labels: list[str] = []
     rows_of: dict[int, list[list[str]]] = {}  # by worksheet, counted without chart sheets
     formulas_of: dict[int, dict[tuple[int, int], int]] = {}
     tab_of: dict[int, int] = {}
     cut: list[str] = []
-    try:
+    with _open_book(path, data_only=False) as book:
         # openpyxl's own list of the tabs, worksheets and chart sheets in order. It has no
         # public one: book.worksheets leaves the chart sheets out.
         tabs = list(book._sheets)
@@ -266,8 +279,6 @@ def _read(path: Path, limits: Limits, clock: Clock) -> tuple[list[PageDraft], li
                     f"sheet {tab + 1} ({name}): only the first {len(rows_of[index]):,} rows "
                     f"were read, {budget.spent()} was reached"
                 )
-    finally:
-        book.close()
     if formulas_of:
         _put_saved_values(path, rows_of, formulas_of, clock)
     rows_at = {tab_of[index]: rows for index, rows in rows_of.items()}

@@ -29,6 +29,7 @@ _SNIFF = 8192
 _OFFICE: dict[str, Kind] = {kinds.DOCX: "docx", kinds.PPTX: "pptx", kinds.XLSX: "xlsx"}
 _NOT_READ = {
     kinds.ZIP: "a zip file",
+    kinds.ODS: "this kind of sheet is not read yet",
     kinds.OLD_OFFICE: "an old Office file (.doc, .xls, .ppt) or an Office file with a password",
     "application/rtf": "an RTF file",
     kinds.UNKNOWN: "not text and not a known document type",
