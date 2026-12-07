@@ -15,8 +15,9 @@
 //     back-off, and then the task ends failed with "other" and the error's class name.
 //
 // The rows of FAILURE_TABLE follow the provider's documented error shapes: the Anthropic SDK's error classes
-// (node_modules/@anthropic-ai/sdk/src/core/error.ts and its error codes in resources/shared.ts, SDK 1.11.0) and the
-// API's errors page (platform.claude.com/docs/en/api/errors, read 7 Dec 2026). test/fail.test.ts has a row each.
+// (the SDK that src/model/anthropic.ts loads, version 1.11.0: src/core/error.ts and the error codes in
+// src/resources/shared.ts) and the API's errors page (platform.claude.com/docs/en/api/errors, read 7 Dec 2026).
+// test/fail.test.ts has a row each.
 //
 // The reason is a code of REASON_CODES (packages/contracts). The contract has no code for a rate limit or a
 // provider that is down: both are "model_down" here, the nearest one (listed under "Contract needs" in the PR).
