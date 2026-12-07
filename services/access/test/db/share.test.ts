@@ -6,9 +6,9 @@ import { randomInt } from "node:crypto";
 import { prospectPage } from "@hq/contracts";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createGuestData, guestWork } from "../../src/data/guest.js";
+import { createGuestData, guestWork, MAP_SQL } from "../../src/data/guest.js";
 import { findIdentifiers } from "../../src/model/finders.js";
-import { nodeCrypto } from "../../src/platform/node.js";
+import { GUEST_POOL, guestPool, nodeCrypto } from "../../src/platform/node.js";
 import type { DbClient, DbPool } from "../../src/platform/types.js";
 import { devSettings } from "../support/platform.js";
 import { addPerson, asOwner, harness, OWNER_URL, unique } from "./support.js";
@@ -900,6 +900,118 @@ describe("a fault and the log (T6, T24)", () => {
       expect(all).not.toContain(secret);
     }
   });
+});
+
+describe("a guest read has a time limit, and the guest pool a size and a wait limit (review should-fix 1)", () => {
+  /** The guest pool, with every statement that `pick` chooses replaced by `instead`. */
+  const swapping = (pick: (sql: string) => boolean, instead: string): DbPool => ({
+    connect: async () => {
+      const client = await (h.platform.guestDb as DbPool).connect();
+      const query = client.query.bind(client);
+      return {
+        query: (sql: string, v?: unknown[]) => (pick(sql) ? query(instead) : query(sql, v)),
+        release: (d?: boolean) => client.release(d),
+      } as DbClient;
+    },
+  });
+
+  it("a guest transaction carries statement_timeout 3 s and lock_timeout 2 s, for itself only", async () => {
+    const pool = h.platform.guestDb as DbPool;
+    const inside = await guestWork(pool, "a".repeat(64), "b".repeat(64), (tx) =>
+      tx.query<{ s: string; l: string }>(
+        "select current_setting('statement_timeout') as s, current_setting('lock_timeout') as l",
+      ),
+    );
+    expect(inside[0]).toEqual({ s: "3s", l: "2s" });
+    const client = await pool.connect();
+    try {
+      const after = await client.query<{ s: string; l: string }>(
+        "select current_setting('statement_timeout') as s, current_setting('lock_timeout') as l",
+      );
+      expect(after.rows[0]).toEqual({ s: "0", l: "0" });
+    } finally {
+      client.release();
+    }
+  });
+
+  it("a slow statement is cut at 3 s and the page answers the bare 500 with the headers", async () => {
+    const s = await simple();
+    const logs: string[] = [];
+    // The Map read stands in for a read that has gone slow: pg_sleep(30) through the guest pool.
+    const slow = swapping((sql) => sql === MAP_SQL, "select pg_sleep(30)");
+    const f = harness(devSettings(email), { guestDb: slow, log: (l) => logs.push(l) });
+    const began = Date.now();
+    const r = await f.call(`/api/p/${s.l.token}/page`, { headers: { "x-share-code": s.l.code } });
+    const took = Date.now() - began;
+    expect(r.status).toBe(500);
+    expect(r.json).toEqual({ error: "server_error" });
+    expectGuestHeaders(r.headers, "500 after a cut statement");
+    expect(took).toBeGreaterThanOrEqual(2_900);
+    expect(took).toBeLessThan(8_000);
+    const all = [...logs, ...f.logs].join("\n");
+    expect(all).toContain("57014"); // query_canceled, by statement_timeout
+    expect(all).not.toContain(s.l.token);
+    await f.end();
+  }, 30_000);
+
+  it("an unlock that waits for the link's row lock gives up after 2 s: 500, and no try is counted", async () => {
+    const s = await simple();
+    const logs: string[] = [];
+    const f = harness(devSettings(email), { log: (l) => logs.push(l) });
+    const holder = new pg.Client({ connectionString: OWNER_URL });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("set local hq.all_brains = 'on'");
+      await holder.query("select id from share_link where id = $1 for update", [s.l.id]);
+      const began = Date.now();
+      const r = await f.call(`/api/p/${s.l.token}/unlock`, {
+        method: "POST",
+        body: { code: "000000" },
+      });
+      const took = Date.now() - began;
+      expect(r.status).toBe(500);
+      expect(r.json).toEqual({ error: "server_error" });
+      expectGuestHeaders(r.headers, "500 after a lock wait");
+      expect(took).toBeGreaterThanOrEqual(1_900);
+      expect(took).toBeLessThan(6_000);
+      expect([...logs, ...f.logs].join("\n")).toContain("55P03"); // lock_not_available
+    } finally {
+      await holder.query("rollback");
+      await holder.end();
+      await f.end();
+    }
+    expect((await linkRow(s.l.id)).tries).toBe(0);
+  }, 30_000);
+
+  it("the guest pool holds at most 4 connections and a request waits at most 5 s for one", async () => {
+    expect(GUEST_POOL).toEqual({ max: 4, connectionTimeoutMillis: 5_000 });
+    const s = await simple();
+    const logs: string[] = [];
+    const pool = guestPool(process.env.GUEST_DATABASE_URL as string, () => {});
+    const f = harness(devSettings(email), { guestDb: pool, log: (l) => logs.push(l) });
+    const held: DbClient[] = [];
+    try {
+      for (let i = 0; i < GUEST_POOL.max; i++) held.push(await pool.connect());
+      const began = Date.now();
+      const r = await f.call(`/api/p/${s.l.token}/page`, {
+        headers: { "x-share-code": s.l.code },
+      });
+      const took = Date.now() - began;
+      expect(r.status).toBe(500);
+      expect(r.json).toEqual({ error: "server_error" });
+      expectGuestHeaders(r.headers, "500 after the wait for a connection");
+      expect(took).toBeGreaterThanOrEqual(4_900);
+      expect(took).toBeLessThan(9_000);
+      expect([...logs, ...f.logs].join("\n")).not.toContain(s.l.token);
+    } finally {
+      for (const c of held) c.release();
+      await f.end();
+      await pool.end();
+    }
+    // Nothing was counted: the request never reached the database.
+    expect((await linkRow(s.l.id)).tries).toBe(0);
+  }, 30_000);
 });
 
 describe("the page call's statements are few (T21 and the scale)", () => {

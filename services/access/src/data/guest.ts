@@ -39,7 +39,13 @@ export async function guestWork<T>(
     await client.query("set local role hq_share");
     await client.query(
       // JIT is off for this transaction: compiling a query that runs for milliseconds costs seconds.
-      "select set_config('hq.share_token_sha256', $1, true), set_config('hq.share_code_sha256', $2, true), set_config('jit', 'off', true)",
+      // Every later statement of this transaction is cut after 3 s, and a wait for a row lock (the
+      // unlock's "for update" of the link) after 2 s: anyone with a link can call it again and again,
+      // and the database's time is shared with the signed-in HQ. A cut statement throws, so the
+      // route answers the bare 500.
+      `select set_config('hq.share_token_sha256', $1, true), set_config('hq.share_code_sha256', $2, true),
+              set_config('jit', 'off', true), set_config('statement_timeout', '3s', true),
+              set_config('lock_timeout', '2s', true)`,
       [tokenHash, codeHash],
     );
     const tx: GuestTx = {
