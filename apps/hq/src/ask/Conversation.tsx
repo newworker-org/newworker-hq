@@ -108,7 +108,7 @@ function Empty() {
   }
   return (
     <div className="my-auto flex flex-col gap-0.5">
-      <p className="num mb-1.5 text-[10.5px] tracking-[0.09em] text-grey-5">ŞUNU SORABİLİRSİNİZ</p>
+      <p className="lbl mb-1.5 text-grey-5">Şunu sorabilirsiniz</p>
       {ask.starters.map((starter) => (
         <button
           key={starter.text}
@@ -140,7 +140,7 @@ function Turns({
     const day = dayOf(answer.asked_at);
     if (days.size > 1 && day !== lastDay) {
       out.push(
-        <p key={`day-${day}`} className="num -mb-3 text-[11px] tracking-[0.08em] text-grey-5">
+        <p key={`day-${day}`} className="lbl -mb-3 text-grey-5">
           {dayWord(day, ask.today)}
         </p>,
       );
@@ -313,7 +313,7 @@ export function Conversation({ size }: { size: "panel" | "page" }) {
       >
         {/* One centred column (his 3 Dec 8:53 PM): the question, the answer and the field share
             its edges, 760 px with 16 px sides as the field's. Margin notes hang outside it. */}
-        <div className={`${COLUMN} flex min-h-full flex-col gap-14 pt-10 pb-3`}>
+        <div className={`${COLUMN} flex min-h-full flex-col gap-8 pt-8 pb-3`}>
           {empty ? (
             <Empty />
           ) : ask.live ? (

@@ -9,7 +9,7 @@ import { dayCaps, dayOf, dayWord } from "./format.js";
 import { type Ask, useAsk } from "./store.js";
 import type { Conversation } from "./types.js";
 
-const dayLabel = "px-3 pt-3 pb-1.5 text-[12px] font-medium tracking-[0.04em] text-grey-5";
+const dayLabel = "px-3 pt-3 pb-1.5 text-[12px] font-medium text-grey-5";
 
 function titleOf(c: Conversation): string {
   return c.title ?? `${c.turns} soru soruldu`;
@@ -122,7 +122,7 @@ export function HistoryList({
           <>
             {saved.length > 0 && (
               <>
-                <p className={dayLabel}>KAYDEDİLENLER</p>
+                <p className={dayLabel}>Kaydedilenler</p>
                 {saved.map((s) =>
                   item(`k-${s.answerId}`, s.text, false, () => open(s.conversationId, s.answerId)),
                 )}

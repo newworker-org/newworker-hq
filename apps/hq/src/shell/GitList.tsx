@@ -184,14 +184,14 @@ export function GitList() {
                 </span>
                 <span className="lbl flex-none text-grey-5">
                   {row.type === "place"
-                    ? "YER"
+                    ? "Yer"
                     : row.type === "brain"
-                      ? "BEYİN"
+                      ? "Beyin"
                       : row.type === "thing"
-                        ? "ŞEY"
+                        ? "Şey"
                         : row.type === "verb"
-                          ? "EYLEM"
-                          : "SOR"}
+                          ? "Eylem"
+                          : "Sor"}
                 </span>
                 {row.type === "verb" && <Kbd>{row.verb.key}</Kbd>}
               </div>

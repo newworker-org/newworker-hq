@@ -27,7 +27,7 @@ describe("signed in or not", () => {
     open("/brains?x=1", { "GET /api/me": [401, { error: "not_signed_in" }] });
     await headingIs("E-postanızla giriş yapın.");
     // The address the person is at, not the top of the HQ. A plain link: the browser loads it whole.
-    expect(screen.getByRole("link", { name: "GİRİŞ YAPIN" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Giriş yapın" }).getAttribute("href")).toBe(
       "/brains?x=1",
     );
     expect(document.title).toBe("HQ");
@@ -49,14 +49,14 @@ describe("signed in or not", () => {
     });
     await headingIs("Bu adres listede yok.");
     noFrame();
-    await user.click(screen.getByRole("button", { name: "ÇIKIŞ" }));
+    await user.click(screen.getByRole("button", { name: "Çıkış" }));
     expect(await screen.findByText("E-postanızla giriş yapın.")).toBeTruthy();
     expect(count("POST /api/sign-out")).toBe(1);
   });
 
   it("not on the list: a sign out that fails says so", async () => {
     const { user } = open("/", { "GET /api/me": [403, { error: "not_on_the_list" }] });
-    await user.click(await screen.findByRole("button", { name: "ÇIKIŞ" }));
+    await user.click(await screen.findByRole("button", { name: "Çıkış" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Çıkış yapılamadı.");
     await headingIs("Bu adres listede yok.");
   });
@@ -75,10 +75,10 @@ describe("signed in or not", () => {
     noFrame();
     const slow = later();
     Object.assign(replies, signedIn, { "GET /api/me": slow.reply });
-    const again = screen.getByRole("button", { name: "YENİDEN DENE" });
+    const again = screen.getByRole("button", { name: "Yeniden dene" });
     await user.click(again);
     await headingIs("Yeniden soruluyor.");
-    expect(screen.getByRole("button", { name: "YENİDEN DENE" })).toBe(again);
+    expect(screen.getByRole("button", { name: "Yeniden dene" })).toBe(again);
     expect(document.activeElement).toBe(again);
     await user.click(again);
     expect(count("GET /api/me")).toBe(2);
@@ -294,7 +294,7 @@ describe("Home", () => {
     expect(await screen.findByText("HQ yanıt vermedi.")).toBeTruthy();
     await headingIs("Harita");
     replies["GET /api/brains"] = [200, { brains: sample.brains }];
-    await user.click(screen.getByRole("button", { name: "YENİDEN DENE" }));
+    await user.click(screen.getByRole("button", { name: "Yeniden dene" }));
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Örnek Şirket"),
     );
@@ -318,12 +318,12 @@ describe("a session that ends, and an HQ that stops answering, while a page is o
 
   it("/api/me fails later: the frame and what the person typed stay", async () => {
     const { user, replies, queries, count } = open("/brains");
-    await user.click(await screen.findByRole("button", { name: "YENİ BEYİN" }));
-    await user.type(await screen.findByRole("textbox", { name: "AD" }), "Örnek Sigorta");
+    await user.click(await screen.findByRole("button", { name: "Yeni Beyin" }));
+    await user.type(await screen.findByRole("textbox", { name: "Ad" }), "Örnek Sigorta");
     replies["GET /api/me"] = [500, "no"];
     await queries.invalidateQueries({ queryKey: ["me"] });
     expect(count("GET /api/me")).toBe(2);
-    expect(screen.getByRole("textbox", { name: "AD" })).toHaveProperty("value", "Örnek Sigorta");
+    expect(screen.getByRole("textbox", { name: "Ad" })).toHaveProperty("value", "Örnek Sigorta");
     expect(screen.getByRole("banner", { hidden: true })).toBeTruthy();
   });
 

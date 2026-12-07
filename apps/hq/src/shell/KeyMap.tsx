@@ -65,7 +65,7 @@ export function KeyMap() {
         {shared.length > 0 && (
           <section aria-labelledby="km-shared">
             <h2 id="km-shared" className={head}>
-              SIK KULLANILAN
+              Sık kullanılan
             </h2>
             <Rows verbs={shared} />
           </section>
@@ -73,14 +73,14 @@ export function KeyMap() {
         {more.length > 0 && (
           <section aria-labelledby="km-more">
             <h2 id="km-more" className={head}>
-              DAHA
+              Daha
             </h2>
             <Rows verbs={more} />
           </section>
         )}
         <section aria-labelledby="km-frame">
           <h2 id="km-frame" className={head}>
-            ÇERÇEVE
+            Çerçeve
           </h2>
           <ul>
             {FRAME_KEYS.map((k) => (
