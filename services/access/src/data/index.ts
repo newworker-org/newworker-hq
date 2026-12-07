@@ -1515,12 +1515,12 @@ export function createData(pool: DbPool, options: { poolWaitMs?: number } = {}) 
         brainId: string,
         by: { taskId: string; attempts: number },
         kept: Parameters<typeof writeCloseCard>[2],
-        tagsMax: number,
+        merge: Parameters<typeof writeCloseCard>[3],
         step: Parameters<typeof writeCloseCard>[4],
       ) =>
         work(pool, async (tx): Promise<CloseCardWritten | null> => {
           if (!(await holdTask(tx, { id: by.taskId, attempts: by.attempts }))) return null;
-          return writeCloseCard(tx, brainId, kept, tagsMax, step);
+          return writeCloseCard(tx, brainId, kept, merge, step);
         }),
     },
   };

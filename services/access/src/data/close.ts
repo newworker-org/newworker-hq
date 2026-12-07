@@ -4,7 +4,7 @@
 // on the brain row by id, under the lock startRound takes (data/research.ts), so a start and a close never lose
 // each other's fields.
 
-import { type KeptClose, mergeFound } from "../work/close-rules.js";
+import type { CompanyCard } from "@hq/contracts";
 import { type NewStep, writeStep } from "./money.js";
 import { type SampleRow, scopeSample } from "./reports.js";
 import { ROUND_KIND, ROUND_WORKER, roundOpenTasks } from "./rounds.js";
@@ -111,6 +111,11 @@ export function packsOf(tx: Tx): Promise<{ pack: string; labels: string[] }[]> {
   return tx.query<{ pack: string; labels: string[] }>(PACKS_SQL);
 }
 
+/** The kept card merged into the stored one (work/close-rules.ts mergeFound), passed in so this module stays free of it. */
+export type CloseMerge = (
+  stored: unknown,
+) => { card: CompanyCard; fields: number; keptOurs: number; keptConfirmed: number } | "unreadable";
+
 export type CloseCardWritten =
   | { kind: "again" }
   | {
@@ -132,8 +137,8 @@ export type CloseCardWritten =
 export async function writeCloseCard(
   tx: Tx,
   brainId: string,
-  kept: KeptClose,
-  tagsMax: number,
+  kept: { pack: string | null; dropped: number },
+  merge: CloseMerge,
   step: NewStep,
 ): Promise<CloseCardWritten> {
   const held = await tx.query<{ card: unknown; pack: string | null }>(
@@ -148,7 +153,7 @@ export async function writeCloseCard(
   );
   if (done.length > 0) return { kind: "again" };
 
-  const merged = mergeFound(row.card, kept, tagsMax);
+  const merged = merge(row.card);
   const unreadable = merged === "unreadable";
   if (merged !== "unreadable") {
     await tx.query("update brain set card = $2::jsonb where id = $1", [

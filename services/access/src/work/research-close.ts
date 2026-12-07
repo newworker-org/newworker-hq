@@ -17,7 +17,14 @@ import type { Data } from "../data/index.js";
 import type { NewStep } from "../data/money.js";
 import { askOnce } from "./batch-report.js";
 import type { CloseConfig } from "./close-config.js";
-import { AGAIN, closeFacts, closeHandover, closeRequest, readClose } from "./close-rules.js";
+import {
+  AGAIN,
+  closeFacts,
+  closeHandover,
+  closeRequest,
+  mergeFound,
+  readClose,
+} from "./close-rules.js";
 import { newFence } from "./grader-rules.js";
 import { levelOf } from "./report-rules.js";
 import type { Handler, HandlerResult } from "./run.js";
@@ -142,7 +149,7 @@ export function researchClose(data: Data, config: CloseConfig): Handler {
             brainId,
             { taskId: task.id, attempts: task.attempts },
             kept,
-            config.tagsMax,
+            (stored) => mergeFound(stored, kept, config.tagsMax),
             step,
           );
           if (written === null)
